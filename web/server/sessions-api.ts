@@ -40,8 +40,14 @@ export interface SessionApiOptions {
   alive(c: Context): () => boolean;
 }
 
-function fromBase64(s: string): Uint8Array {
-  const b = atob(s);
+// Undefined for text that is not base64, which the caller refuses.
+function fromBase64(s: string): Uint8Array | undefined {
+  let b: string;
+  try {
+    b = atob(s);
+  } catch {
+    return undefined;
+  }
   const out = new Uint8Array(b.length);
   for (let i = 0; i < b.length; i++) out[i] = b.charCodeAt(i);
   return out;
@@ -61,6 +67,7 @@ function imagesOf(v: unknown): { mimeType: string; data: Uint8Array }[] | string
     if (!mimeType || !IMAGE_TYPES.includes(mimeType)) return `an image is one of ${IMAGE_TYPES.join(", ")}`;
     if (!data || !/^[A-Za-z0-9+/]*={0,2}$/.test(data)) return "an image's data is base64";
     const bytes = fromBase64(data);
+    if (!bytes) return "an image's data is base64";
     if (bytes.length === 0 || bytes.length > IMAGE_BYTES_MAX) return `an image is at most ${IMAGE_BYTES_MAX >> 20} MiB`;
     out.push({ mimeType, data: bytes });
   }
@@ -86,6 +93,7 @@ function filesOf(v: unknown, requestId: string): { attachments: { id: string; na
     if (!MIME.test(mimeType)) return "a file's type is a media type";
     if (data === undefined || !/^[A-Za-z0-9+/]*={0,2}$/.test(data)) return "a file's data is base64";
     const bytes = fromBase64(data);
+    if (!bytes) return "a file's data is base64";
     total += bytes.length;
     if (total > FILES_BYTES_MAX) return `a message's files are at most ${FILES_BYTES_MAX >> 20} MiB`;
     const id = `${requestId}.${i}`;

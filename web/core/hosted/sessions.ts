@@ -289,6 +289,12 @@ export class HostedSessions implements ClientChannelEvents {
     this.o.onEnded?.();
   }
 
+  /** The account's list rose by another way than this one's take (another tab): acted on as a newer one. */
+  listChanged(): void {
+    if (this.disposed || this.ended) return;
+    this.newer();
+  }
+
   private newer(): void {
     if (!this.o.list.listed()) return this.endNow();
     // Channels to computers no longer on it, and their sessions, go.

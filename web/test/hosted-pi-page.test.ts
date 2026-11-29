@@ -64,7 +64,8 @@ before(async () => {
     }
     if (path === "/" || !existsSync(file)) file = join(dist, "hosted.html");
     res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" });
-    res.end(readFileSync(file));
+    // The test relay is plain ws://, which the page's policy allows only here.
+    res.end(file.endsWith(".html") ? readFileSync(file, "utf8").replace("connect-src 'self' wss:", "connect-src 'self' wss: ws:") : readFileSync(file));
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;

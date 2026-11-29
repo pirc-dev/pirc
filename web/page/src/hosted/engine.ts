@@ -8,6 +8,7 @@
 // devices, web push) answers that it is not offered here.
 import { Hono } from "hono";
 
+import { IMAGE_TYPES } from "../../../core/api.ts";
 import { Client, type ClientOptions } from "../../../core/client.ts";
 import type { RelayView } from "../../../core/view.ts";
 import { sessionApi } from "../../../server/sessions-api.ts";
@@ -51,7 +52,10 @@ export class Engine {
     if (had) return had;
     const it = this.client.image(key);
     if (!it) return "";
-    const url = URL.createObjectURL(new Blob([it.data.slice()], { type: it.mimeType }));
+    // Only an image type the prompt takes: a computer names the type, and a
+    // blob URL is this page's origin, so anything else could run as it.
+    const type = IMAGE_TYPES.includes(it.mimeType) ? it.mimeType : "application/octet-stream";
+    const url = URL.createObjectURL(new Blob([it.data.slice()], { type }));
     this.images.set(key, url);
     return url;
   }
@@ -98,7 +102,11 @@ class LocalEvents {
   private async run(open: () => Promise<Response>): Promise<void> {
     try {
       const r = await open();
-      if (this.readyState === 2) return;
+      if (this.closed) {
+        // Closed before it opened: the stream, and its listener, go too.
+        await r.body?.cancel().catch(() => {});
+        return;
+      }
       if (!r.ok || !r.body) throw new Error(`events: ${r.status}`);
       this.reader = r.body.getReader();
       this.readyState = 1;

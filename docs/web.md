@@ -718,7 +718,11 @@ hosted sessions (`core/hosted/sessions.ts`, the app's
 `hosted/sessions.dart` in TypeScript) turn the account's sealed
 announcements, its channels to each pi process (`relay-client/channel.ts`)
 and its names into those frames, and the Client's requests into channel
-messages. Its own code is `web/page/src/hosted/`. The relay a new join goes to
+messages. Its own code is `web/page/src/hosted/`. The page carries its
+Content Security Policy in `hosted.html`: its own files only, the relay
+over `wss:`, WebAssembly for libsodium, and the chat's images as blobs,
+each typed only as an image type a prompt takes, since a blob is the
+page's own origin. The relay a new join goes to
 is named in `hosted.json`, served beside the page:
 `{"relay": "wss://relay.pirc.dev"}`; a joined browser keeps the relay it
 joined.

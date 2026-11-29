@@ -152,7 +152,7 @@ function Joined(p: { held: Held; libs: { e2e: E2e; noise: Noise }; again: () => 
       leave: () => setLeaving(true),
       note: evictable() ? "Add this page to your Dock or Home Screen: otherwise Safari deletes its keys after seven days without use, and you will have to add it again." : undefined,
     });
-    void a.start();
+    a.start().catch((e: unknown) => setStatus({ kind: "offline", reason: `this browser's keys could not be opened: ${(e as Error).message}` }));
     setReady(true);
     return () => a.stop();
   }, [p.held, p.libs]);

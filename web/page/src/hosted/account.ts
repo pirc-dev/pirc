@@ -88,8 +88,14 @@ export class BrowserAccount {
   async start(): Promise<void> {
     const keys = this.o.held.keys;
     const channel = await secretOf(keys, "channel");
-    this.boxSecret = await secretOf(keys, "box");
-    if (this.over) return;
+    const box = await secretOf(keys, "box");
+    // Stopped meanwhile: the secrets go at once.
+    if (this.over) {
+      channel.fill(0);
+      box.fill(0);
+      return;
+    }
+    this.boxSecret = box;
     this.staticKey = this.o.noise.staticKey(channel);
     channel.fill(0);
     this.sessions = new HostedSessions({
@@ -148,7 +154,11 @@ export class BrowserAccount {
         if (r.result === "gone") return this.end({ kind: "left" }), "ended";
         if (r.result === "ended") return this.end({ kind: r.ended }), "ended";
         if (r.result === "refused") return "refused";
-        if (r.counter > this.newest.counter) this.newest = parsed(r.counter, r.bytes);
+        if (r.counter > this.newest.counter) {
+          this.newest = parsed(r.counter, r.bytes);
+          // Stored by another tab first: acted on here as a newer one.
+          if (r.result === "old") this.sessions?.listChanged();
+        }
         if (r.result === "newer" && this.conn.current.kind === "ready") this.connected();
         return r.result;
       },
@@ -166,6 +176,7 @@ export class BrowserAccount {
         if (held.ended) return this.end({ kind: held.ended });
         if (held.list.counter > this.newest.counter) {
           this.newest = parsed(held.list.counter, held.list.bytes);
+          this.sessions?.listChanged();
           if (this.conn.current.kind === "ready") this.connected();
         }
       })

@@ -109,7 +109,8 @@ test("the browser's Client sees a hosted pi's session, prompts it and gets the r
   try {
     // The session, from its sealed announcement, then the channel's.
     const view = await until("the session", () => client.snapshot().sessions.find((s) => s.cwd !== ""), 30_000);
-    assert.equal(view.hostLabel !== undefined, true);
+    // Named as the computer sealed its name, which only this account's clients can open.
+    assert.ok(view.hostLabel, JSON.stringify(view));
 
     // A prompt through the channel, and pi's reply back through it.
     const reply = await client.ask(view.id, { case: "prompt", value: { requestId: client.id(), text: "hello from the browser" } });
@@ -120,6 +121,14 @@ test("the browser's Client sees a hosted pi's session, prompts it and gets the r
       30_000,
     );
     assert.ok(client.chat(view.id)!.items.some((i) => i.kind === "user" && JSON.stringify(i).includes("hello from the browser")));
+
+    // Another tab stored a newer list without the computer, which this one
+    // learns from the record: the computer's session and channel go here too.
+    const elsewhere = version(nextCounter(), [phone, alice], undefined, latest);
+    list.latest.counter = list.latest.counter + 1n;
+    list.latest.bytes = elsewhere;
+    sessions.listChanged();
+    await until("the computer's session gone", () => (client.snapshot().sessions.some((s) => s.id === view.id) ? undefined : true), 5000);
 
     // The phone removes the browser: it stops, and says why.
     const without = version(nextCounter(), [phone, computer!], undefined, latest);

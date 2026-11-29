@@ -60,7 +60,8 @@ before(async () => {
       file = join(dist, "hosted.html");
     }
     res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" });
-    res.end(readFileSync(file));
+    // The test relay is plain ws://, which the page's policy allows only here.
+    res.end(file.endsWith(".html") ? readFileSync(file, "utf8").replace("connect-src 'self' wss:", "connect-src 'self' wss: ws:") : readFileSync(file));
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
@@ -97,11 +98,13 @@ async function approve(pg: Page) {
   return offered;
 }
 
-// Joined: the web app's own screens, over the account's sessions, none yet.
+// Joined: the web app's own screens, over the account's sessions, none yet,
+// and connected to the relay: no banner saying otherwise.
 async function connected(pg: Page) {
   await pg.getByText("No pi sessions are running.").waitFor({ timeout: 15_000 }).catch(async (e) => {
     throw new Error(`${(e as Error).message}\nthe page shows: ${await pg.locator("body").innerText()}`);
   });
+  await pg.getByText(/Reconnecting to the relay|Connecting to the server/).waitFor({ state: "hidden", timeout: 15_000 });
 }
 
 // Leaving, from Settings.

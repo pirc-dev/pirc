@@ -202,14 +202,19 @@ export class ClientChannel {
 
   /** A Noise message from the computer. */
   message(m: Uint8Array): void {
-    this.chain = this.chain.then(() => this.take(m));
+    // A throw, here or in the owner's handlers, ends the channel, which the
+    // owner then opens again, rather than stalling every message after it.
+    this.chain = this.chain.then(() => this.take(m)).catch((e: unknown) => this.close(ErrorCode.INTERNAL, `a message failed: ${(e as Error).message}`));
   }
 
   private async take(m: Uint8Array): Promise<void> {
     if (this.over) return;
     if (this.phase === "handshake") {
       const r = await this.handshake!.readMessage(m);
-      if (this.over) return;
+      if (this.over) {
+        if (r.ok) r.transport?.close();
+        return;
+      }
       if (!r.ok || !r.transport) return this.close(ErrorCode.PERMISSION_DENIED, "the computer's answer did not check out");
       this.transport = r.transport;
       this.handshake = undefined;
