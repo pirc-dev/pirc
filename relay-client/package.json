@@ -7,7 +7,8 @@
     "./service": "./service.ts",
     "./hosted": "./hosted.ts",
     "./hosted-ws": "./hosted-ws.ts",
-    "./join": "./join.ts"
+    "./join": "./join.ts",
+    "./channel": "./channel.ts"
   },
   "dependencies": {
     "@bufbuild/protobuf": "2.16.0",

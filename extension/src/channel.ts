@@ -6,76 +6,19 @@ import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import type { Handshake, Noise, StaticKey, Transport } from "@pirc/e2e/noise";
 import { ErrorCode } from "@pirc/protocol";
 import { ChannelFrameSchema, FrameSchema, type ChannelFrame, type Device, type Frame, type SessionFrame } from "@pirc/protocol/v1alpha2";
+import { ACK_BYTES, ACK_MESSAGES, Joiner, LAST, pieces, QUEUE_BYTES, WINDOW_BYTES, WINDOW_MESSAGES } from "@pirc/relay-client/channel";
 
 import { clientByChannelKey, type HeldList, type Offered } from "./account.ts";
 
-// A Noise message's plaintext is at most 65,519 bytes; one goes to the piece's flag.
-export const PIECE_DATA_MAX = 65_518;
-export const FRAME_MAX = (1 << 20) + 4096;
-const LAST = 1;
-const MORE = 0;
+// The pieces, their flow and the joiner are shared with the client's end
+// (relay-client/channel.ts).
+export { ACK_BYTES, ACK_MESSAGES, FRAME_MAX, Joiner, PIECE_DATA_MAX, pieces, QUEUE_BYTES, WINDOW_BYTES, WINDOW_MESSAGES } from "@pirc/relay-client/channel";
 
-// Flow, the same both ways (channel.proto): each side keeps at most 16 Noise
-// messages and 256 KiB in flight beyond what the other has counted with
-// `received`, and counts once it has taken 8 messages or 128 KiB since its
-// last count. `received` itself is sent outside the window and not counted.
-// The relay closes a channel past 64 frames or 1 MiB queued toward one end,
-// and a connection past 256 frames or 4 MiB: a client holds its counts back
-// to keep the sum over its channels under that.
-export const WINDOW_MESSAGES = 16;
-export const WINDOW_BYTES = 256 * 1024;
-export const ACK_MESSAGES = 8;
-export const ACK_BYTES = 128 * 1024;
-// What one channel may hold back before it gives up on a slow client.
-export const QUEUE_BYTES = 4 << 20;
 // Responder states: those still waiting for the client's list, and all.
 export const MAX_WAITING = 16;
 export const MAX_CHANNELS = 128;
 export const WAIT_MS = 30_000;
 export const IK_MESSAGE_1_BYTES = 96;
-
-/** A frame's pieces, each a Noise message's plaintext. */
-export function pieces(frame: Uint8Array): Uint8Array[] {
-  const out: Uint8Array[] = [];
-  for (let at = 0; ; at += PIECE_DATA_MAX) {
-    const data = frame.subarray(at, at + PIECE_DATA_MAX);
-    const last = at + PIECE_DATA_MAX >= frame.length;
-    const p = new Uint8Array(1 + data.length);
-    p[0] = last ? LAST : MORE;
-    p.set(data, 1);
-    out.push(p);
-    if (last) return out;
-  }
-}
-
-/** Joins pieces into frames: a frame when one ends, undefined for more, "invalid" past the cap or for a bad flag. */
-export class Joiner {
-  private parts: Uint8Array[] = [];
-  private size = 0;
-
-  /** Whether no frame is part way. */
-  get empty(): boolean {
-    return this.parts.length === 0;
-  }
-
-  push(piece: Uint8Array): Uint8Array | undefined | "invalid" {
-    if (piece.length < 1 || (piece[0] !== LAST && piece[0] !== MORE)) return "invalid";
-    const data = piece.subarray(1);
-    this.size += data.length;
-    if (this.size > FRAME_MAX) return "invalid";
-    this.parts.push(data);
-    if (piece[0] === MORE) return undefined;
-    const frame = new Uint8Array(this.size);
-    let at = 0;
-    for (const p of this.parts) {
-      frame.set(p, at);
-      at += p.length;
-    }
-    this.parts = [];
-    this.size = 0;
-    return frame;
-  }
-}
 
 /** What the channels need of the process. */
 export interface ChannelHost {
