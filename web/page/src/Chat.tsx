@@ -523,6 +523,11 @@ function Items(p: {
   // taken it instead).
   const fingerY = useRef(0);
   const fingerFrom = useRef(0);
+  // The screen's keyboard put away, from the box it is up for.
+  const putAway = () => {
+    const a = document.activeElement;
+    if (a instanceof HTMLTextAreaElement || a instanceof HTMLInputElement) a.blur();
+  };
   const reaching = useRef(0);
   const reach = () => (reaching.current = performance.now());
   const follow = () => atEnd.current && performance.now() - reaching.current > 250;
@@ -603,10 +608,13 @@ function Items(p: {
           fingerY.current = y;
           // The chat dragged puts the keyboard away, as in Messages: an
           // iPhone's has no key for it, and its return key makes a line.
-          if (Math.abs(y - fingerFrom.current) > 8) {
-            const a = document.activeElement;
-            if (a instanceof HTMLTextAreaElement || a instanceof HTMLInputElement) a.blur();
-          }
+          if (Math.abs(y - fingerFrom.current) > 8) putAway();
+        }}
+        // A tap in the chat puts the keyboard away too, which a phone's
+        // browser does not do itself; a link or Copy still does its job.
+        onClick={(e) => {
+          if (e.target instanceof Element && e.target.closest("input, textarea, select, [contenteditable]")) return;
+          putAway();
         }}
         className="min-h-0 flex-1 overflow-y-auto px-5 py-4 native:px-3.5 cockpit:px-3.5" style={p.top ? { paddingTop: p.top + 16 } : undefined}>
         <div className="mx-auto flex max-w-[40rem] flex-col gap-4">

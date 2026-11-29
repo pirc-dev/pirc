@@ -2084,6 +2084,21 @@ void main() {
     await tester.drag(find.byType(CustomScrollView).first, const Offset(0, 120));
     await tester.pump();
     expect(inBox(), isFalse, reason: 'the chat dragged hides the keyboard');
+    // So does a tap in the chat, but not one on the box's own buttons.
+    await tester.showKeyboard(find.byType(CupertinoTextField));
+    await tester.tap(find.byKey(const ValueKey('send')), warnIfMissed: false);
+    await tester.pump();
+    expect(inBox(), isTrue, reason: 'Send is part of the box');
+    // Beside the messages, where nothing else takes the tap: on a message's
+    // words it would start a selection, which takes the focus by itself.
+    final beside = tester.getTopLeft(find.byType(CustomScrollView).first) + Offset(4, tester.getSize(find.byType(CustomScrollView).first).height / 2);
+    await tester.tapAt(beside);
+    await tester.pump();
+    expect(inBox(), isFalse, reason: 'a tap in the chat hides the keyboard');
+    await tester.showKeyboard(find.byType(CupertinoTextField));
+    await tester.tapAt(beside, kind: ui.PointerDeviceKind.mouse);
+    await tester.pump();
+    expect(inBox(), isFalse, reason: 'a click, as on a computer');
     await tester.pump(const Duration(seconds: 46));
   });
 

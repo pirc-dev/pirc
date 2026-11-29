@@ -11,6 +11,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kTouchSlop;
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/services.dart';
 
@@ -449,7 +450,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
                       if (!_atEnd) Positioned(right: 16 + MediaQuery.paddingOf(context).right, bottom: 12, child: _ToEnd(more: _more, onTap: _toEnd)),
                     ]),
                   ),
-                  if (s != null) _Composer(model: model, session: s, text: _text, images: _images, files: _files, wide: widget.wide, room: room),
+                  if (s != null) _KeyboardAway(child: _Composer(model: model, session: s, text: _text, images: _images, files: _files, wide: widget.wide, room: room)),
                   if (ended) _Ended(model: model, was: _seen, wide: widget.wide, open: widget.open),
                 ],
               ),
@@ -1879,6 +1880,42 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
       ),
     );
   }
+}
+
+// A tap in the chat, outside the message box, puts the screen's keyboard
+// away, as a drag of the chat does: an iPhone's keyboard has no key for it.
+// The box's buttons, Stop and a question over it are one region with the
+// box, so a tap there leaves the keyboard up. A touch hides it when lifted
+// where it went down, so that a scroll is not a tap; a mouse's click, at
+// once, as on a computer.
+class _KeyboardAway extends StatefulWidget {
+  const _KeyboardAway({required this.child});
+  final Widget child;
+
+  @override
+  State<_KeyboardAway> createState() => _KeyboardAwayState();
+}
+
+class _KeyboardAwayState extends State<_KeyboardAway> {
+  Offset? _down;
+
+  late final _actions = <Type, Action<Intent>>{
+    EditableTextTapOutsideIntent: CallbackAction<EditableTextTapOutsideIntent>(onInvoke: (i) {
+      final e = i.pointerDownEvent;
+      _down = e.kind == PointerDeviceKind.touch ? e.position : null;
+      if (e.kind != PointerDeviceKind.touch) i.focusNode.unfocus();
+      return null;
+    }),
+    EditableTextTapUpOutsideIntent: CallbackAction<EditableTextTapUpOutsideIntent>(onInvoke: (i) {
+      final down = _down;
+      _down = null;
+      if (down != null && (i.pointerUpEvent.position - down).distance < kTouchSlop) i.focusNode.unfocus();
+      return null;
+    }),
+  };
+
+  @override
+  Widget build(BuildContext context) => TextFieldTapRegion(child: Actions(actions: _actions, child: widget.child));
 }
 
 // Whether text fits on one line of width at the text size: the box is one
