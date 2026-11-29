@@ -29,9 +29,10 @@ export async function support(): Promise<Support> {
 }
 
 // Whether IndexedDB gives back a key put in it, in a database of its own
-// that is deleted afterwards.
+// that is deleted afterwards: named afresh each time, since tabs sharing one
+// name wait on each other's deletion of it.
 async function keeps(key: CryptoKey): Promise<boolean> {
-  const name = "pirc-hosted-probe";
+  const name = `pirc-hosted-probe-${crypto.randomUUID()}`;
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
     const r = indexedDB.open(name, 1);
     r.onupgradeneeded = () => r.result.createObjectStore("s");
