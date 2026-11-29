@@ -3,7 +3,7 @@
 // account by `/pirc join`, the test phone adds it and a browser's keys,
 // and the Client, as the browser, sees the session from its sealed
 // announcement, opens a channel to the pi process, reads its history,
-// sends a prompt and gets pi's reply; and when the phone removes the
+// sends a prompt and gets pi's reply and the turn's notice; and when the phone removes the
 // browser, it stops. Needs tmux and pi on PATH.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -121,6 +121,10 @@ test("the browser's Client sees a hosted pi's session, prompts it and gets the r
       30_000,
     );
     assert.ok(client.chat(view.id)!.items.some((i) => i.kind === "user" && JSON.stringify(i).includes("hello from the browser")));
+    // The turn's end, as the session's notice, from its whole announcement.
+    const notice = await until("the notice", () => client.snapshot().sessions.find((s) => s.id === view.id)?.notice, 15_000);
+    assert.equal(notice.kind, "finished");
+    assert.match(notice.text, /Hi there, from the fake model/);
 
     // Another tab stored a newer list without the computer, which this one
     // learns from the record: the computer's session and channel go here too.

@@ -786,8 +786,10 @@ relay's is older, and stops on a version without it or a conflict.
 
 **Tests**: `web/test/hosted-pi-page.test.ts` runs the page in Chromium,
 Firefox and WebKit with a real pi joined by `/pirc join`: the session
-listed, opened, prompted, and pi's reply shown. `web/test/hosted-sessions.test.ts`
-runs the hosted sessions under the Client in Node, to a removal.
+listed, opened, sent a prompt with a file, pi's reply shown, and the file
+saved where pi was told, with its bytes. `web/test/hosted-sessions.test.ts`
+runs the hosted sessions under the Client in Node: a prompt, the reply,
+the turn's notice, and a removal.
 `web/test/hosted-page.test.ts` runs the page in Chromium,
 Firefox and WebKit (Playwright) against the hosted relay and the test
 phone, with one tab and with several; it is skipped where Playwright's

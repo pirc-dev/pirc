@@ -1,7 +1,7 @@
 // The hosted web client's page with a real pi, in Chromium, Firefox and
 // WebKit: pi with the extension joins the account by `/pirc join`, the
 // test phone adds it, then the page by its code, and the page lists pi's
-// session, opens it, sends a prompt and shows pi's reply, all through the
+// session, opens it, sends a prompt with a file and shows pi's reply, all through the
 // relay end to end encrypted. Needs tmux and pi on PATH, and Playwright's
 // browsers.
 import assert from "node:assert/strict";
@@ -47,6 +47,7 @@ let url = "";
 let latest = v1;
 let computer: Awaited<ReturnType<typeof phoneJoins>>;
 let folder = "";
+let pi: Awaited<ReturnType<typeof startPi>>;
 
 before(async () => {
   if (skip) return;
@@ -71,7 +72,7 @@ before(async () => {
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
 
   // pi joins by its code; the phone adds it.
-  const pi = await startPi(h, undefined, "", "pi");
+  pi = await startPi(h, undefined, "", "pi");
   folder = basename(pi.work);
   await until("pi", () => (pi.screen().trim().length > 0 ? true : undefined), 20_000);
   await sleep(1000);
@@ -88,7 +89,7 @@ after(async () => {
 });
 
 for (const [name, engine] of engines) {
-  test(`${name}: the page lists a hosted pi's session, opens it, prompts it and shows the reply`, { skip, timeout: 120_000 }, async () => {
+  test(`${name}: the page lists a hosted pi's session, opens it, sends a prompt with a file, and shows the reply; pi has the file`, { skip, timeout: 120_000 }, async () => {
     const browser = await engine.launch();
     try {
       const pg = await (await browser.newContext()).newPage();
@@ -108,12 +109,19 @@ for (const [name, engine] of engines) {
       await row.click();
       const box = pg.getByRole("textbox", { name: "Message" });
       await box.waitFor({ timeout: 15_000 });
+      // A file with the prompt: its bytes go through the channel ahead of
+      // it, and pi is told where the extension saved it.
+      await pg.locator('input[type="file"]').setInputFiles({ name: `notes-${name}.txt`, mimeType: "text/plain", buffer: Buffer.from(`notes from ${name}\n`) });
+      await pg.getByText(`notes-${name}.txt`).first().waitFor({ timeout: 10_000 });
       await box.fill(`hello from ${name}`);
       await pg.getByRole("button", { name: "Send", exact: true }).click();
       await pg.getByText(`hello from ${name}`).first().waitFor({ timeout: 15_000 });
       await pg.getByText("Hi there, from the fake model.").last().waitFor({ timeout: 30_000 }).catch(async (e) => {
         throw new Error(`${(e as Error).message}\nthe page shows: ${await pg.locator("body").innerText()}`);
       });
+      // pi has the file, as the extension saved it, with its bytes.
+      const saved = await until("the file in pi's prompt", () => new RegExp(`\\[pirc attachment\\] (\\S*notes-${name}\\.txt)`).exec(pi.screen().replace(/\n/g, ""))?.[1], 15_000);
+      assert.equal(readFileSync(saved, "utf8"), `notes from ${name}\n`);
     } finally {
       await browser.close();
     }
