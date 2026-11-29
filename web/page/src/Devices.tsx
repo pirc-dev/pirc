@@ -1,16 +1,18 @@
 // The hosts or the clients registered with the relay (docs/design.md, 5.3),
 // as rows of one of Settings' sections, each online or not; one tapped
 // opens a sheet to rename or remove it; below them, adding one. The names
-// are the relay's, shared by every client.
+// are the relay's, shared by every client. Read-only on a hosted account,
+// whose phone adds, renames and removes them.
 import { useEffect, useState } from "react";
 import type { DeviceView } from "../../core/view.ts";
 import { Icon } from "./icons.tsx";
 import { Invite } from "./Invite.tsx";
 import { useLayer } from "./layer.ts";
 import { live } from "./live.ts";
+import { hostedMode } from "./mode.ts";
 import { Answers, Sheet, SheetRow } from "./Sheet.tsx";
 
-export function Devices(p: { role: "host" | "client"; devices: DeviceView[]; connected: boolean }) {
+export function Devices(p: { role: "host" | "client"; devices: DeviceView[]; connected: boolean; readOnly?: boolean }) {
   const [key, setKey] = useState<string>();
   const layer = useLayer(key !== undefined, () => setKey(undefined));
   const [adding, setAdding] = useState(false);
@@ -25,6 +27,21 @@ export function Devices(p: { role: "host" | "client"; devices: DeviceView[]; con
   if (!p.connected) return <p className="px-5 py-3 text-[14px] text-ink2 cards:px-3.5 native:px-4 cockpit:px-4 cockpit:font-mono cockpit:text-[13px]">Not connected to the relay.</p>;
   // This web app first among the clients.
   const shown = p.devices.filter((d) => d.role === p.role).sort((a, b) => Number(b.self) - Number(a.self));
+  if (p.readOnly) {
+    return (
+      <>
+        {shown.map((d) => (
+          <div key={d.key} className="flex min-h-14 w-full items-center gap-3 border-t border-rule px-5 py-2.5 first:border-t-0 cards:px-3.5 native:px-4 cockpit:px-4">
+            <span className={`size-2 flex-none rounded-full ${d.online ? "bg-done" : "ring-1 ring-ink3 ring-inset"}`} aria-hidden="true" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-base cockpit:text-[15px]">{name(d)}</span>
+              <span className="block truncate text-[13px] text-ink2 cockpit:font-mono cockpit:text-xs cockpit:text-ink3">{line(d)}</span>
+            </span>
+          </div>
+        ))}
+      </>
+    );
+  }
   return (
     <>
       {shown.map((d) => (
@@ -61,13 +78,15 @@ export function Devices(p: { role: "host" | "client"; devices: DeviceView[]; con
   );
 }
 
-// This server shows as what it is, its label in its sheet.
+// This server shows as what it is, its label in its sheet; on a hosted
+// account, this browser, which is a device of its own.
 function name(d: DeviceView): string {
-  return d.self ? "This web app" : d.label || "Unnamed";
+  if (d.self) return hostedMode() ? "This browser" : "This web app";
+  return d.label || "Unnamed";
 }
 
 function line(d: DeviceView): string {
-  if (d.self) return "Every browser signs in through it";
+  if (d.self && !hostedMode()) return "Every browser signs in through it";
   // An app the relay wakes when a turn ends, even when closed (design.md, 5.3).
   const push = d.push ? " · Notifications on" : "";
   return `${d.online ? "Online" : "Offline"}${push} · key ${d.key.slice(0, 8)}…`;

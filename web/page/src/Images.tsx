@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 
 import type { ImageView } from "../../core/view.ts";
 import { Icon } from "./icons.tsx";
+import { imageUrl } from "./live.ts";
 import { useLayer } from "./layer.ts";
 import { useModal } from "./modal.ts";
 
@@ -16,7 +17,7 @@ export function Thumbs(p: { images: (ImageView & { url?: string })[]; onRemove?:
   return (
     <div className="flex flex-wrap gap-1.5">
       {p.images.map((im, i) => {
-        const url = im.url ?? (im.key ? `/api/images/${encodeURIComponent(im.key)}` : undefined);
+        const url = im.url ?? (im.key ? imageUrl(im.key) : undefined);
         return (
           <span key={i} className="relative">
             <Thumb url={url} open={(u) => {

@@ -709,9 +709,16 @@ them (`e2e.md`, sections 2, 6 and 7). It joins an account whose phone adds
 it, free, and never makes an account (design step 14, decision 1).
 
 **Its build** is apart from the self-hosted one: `web/page/hosted.html`,
-built by `vite.hosted.config.ts` into `dist-hosted/`, with the self-hosted
-page's look and parts (`screen.tsx`, `qr.tsx`) but none of its connection to
-a server. Its code is `web/page/src/hosted/`. The relay a new join goes to
+built by `vite.hosted.config.ts` into `dist-hosted/`. Once joined, it shows
+the self-hosted page's own screens, which talk to the same session API
+(`server/sessions-api.ts`: the snapshot, the event stream, the commands)
+run inside the page instead of on a server (`hosted/engine.ts`), over the
+same Client (`core/client.ts`). The Client reads v1alpha1 frames; the
+hosted sessions (`core/hosted/sessions.ts`, the app's
+`hosted/sessions.dart` in TypeScript) turn the account's sealed
+announcements, its channels to each pi process (`relay-client/channel.ts`)
+and its names into those frames, and the Client's requests into channel
+messages. Its own code is `web/page/src/hosted/`. The relay a new join goes to
 is named in `hosted.json`, served beside the page:
 `{"relay": "wss://relay.pirc.dev"}`; a joined browser keeps the relay it
 joined.
@@ -726,11 +733,13 @@ joined.
   or paste. It works once, for ten minutes; a failed or expired join says
   why and offers a new code. Once the phone has the code: "Confirm on your
   phone".
-- **This browser is in your account**: which phone added it, whether it is
-  connected and how many computers the account has, and Leave this account.
-  In Safari outside an installed app, a line says to add it to the Dock or
-  Home Screen, since Safari deletes a site's storage after seven days
-  without use.
+- **The sessions**, as the self-hosted web app shows them: the list, a
+  chat, prompts, the actions. Settings lists the computers and the phones
+  and browsers without changing them, since the account's phone adds,
+  renames and removes them, and offers Leave this account in place of
+  signing out; web push is not offered. In Safari outside an installed
+  app, Settings says to add it to the Dock or Home Screen, since Safari
+  deletes a site's storage after seven days without use.
 - **Your phone removed this browser**, when the phone's newest list leaves
   it out, whether the browser was open then or learns it at its next login
   (the relay gives a removed key the newest version, then refuses it), with
@@ -763,7 +772,11 @@ storage (`navigator.storage.persist`).
 version signed by the account's phone, gives the relay its own when the
 relay's is older, and stops on a version without it or a conflict.
 
-**Tests**: `web/test/hosted-page.test.ts` runs the page in Chromium,
+**Tests**: `web/test/hosted-pi-page.test.ts` runs the page in Chromium,
+Firefox and WebKit with a real pi joined by `/pirc join`: the session
+listed, opened, prompted, and pi's reply shown. `web/test/hosted-sessions.test.ts`
+runs the hosted sessions under the Client in Node, to a removal.
+`web/test/hosted-page.test.ts` runs the page in Chromium,
 Firefox and WebKit (Playwright) against the hosted relay and the test
 phone, with one tab and with several; it is skipped where Playwright's
 browsers are not installed. `web/test/hosted-offer.test.ts` holds the list's handling to cases.

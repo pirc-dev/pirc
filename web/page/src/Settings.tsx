@@ -7,6 +7,7 @@ import type { DeviceView } from "../../core/view.ts";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { Devices } from "./Devices.tsx";
+import { hostedMode } from "./mode.ts";
 import { Icon } from "./icons.tsx";
 import { SideToggle } from "./SideToggle.tsx";
 import { free, setKeys, useKey, useKeyboard, useKeys } from "./keys.ts";
@@ -15,6 +16,7 @@ import { live } from "./live.ts";
 import { unblock, unsubscribe, useNotify } from "./Notify.tsx";
 
 export function Settings(p: { back: () => void; wide: boolean; devices: DeviceView[]; connected: boolean }) {
+  const hosted = hostedMode();
   // Focus comes to the title, so that a screen reader starts here.
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
@@ -43,20 +45,45 @@ export function Settings(p: { back: () => void; wide: boolean; devices: DeviceVi
           )}
           <h1 ref={heading} tabIndex={-1} className={`mb-1.5 truncate outline-none font-read text-[34px] leading-tight tracking-[-0.015em] cards:mb-2.5 cards:text-[28px] cards:font-[650] cards:tracking-[-0.03em] native:text-[34px] native:font-bold native:tracking-[0.01em] cockpit:mb-1 cockpit:font-mono cockpit:text-[22px] cockpit:font-bold cockpit:tracking-[-0.02em] ${p.wide ? "mt-0" : "mt-0.5 cockpit:mt-1"}`}>Settings</h1>
         </header>
-        <Section title="This browser" sub="Kept here: each browser has its own.">
-          <Notifications />
-          <LookChoice />
-          <Keys />
-          <SignOut />
+        {hosted ? (
+          <Section title="This browser" sub="Kept here: each browser has its own.">
+            <LookChoice />
+            <Keys />
+            {hosted.note && <Row label="Keep this browser" sub={hosted.note} />}
+            <Leave leave={hosted.leave} />
+          </Section>
+        ) : (
+          <Section title="This browser" sub="Kept here: each browser has its own.">
+            <Notifications />
+            <LookChoice />
+            <Keys />
+            <SignOut />
+          </Section>
+        )}
+        <Section title={hosted ? "Computers" : "Hosts"} sub={hosted ? "Computers running pi, whose sessions show here. Your phone adds and removes them." : "Computers running pi, whose sessions show here."}>
+          <Devices role="host" devices={p.devices} connected={p.connected} readOnly={!!hosted} />
         </Section>
-        <Section title="Hosts" sub="Computers running pi, whose sessions show here.">
-          <Devices role="host" devices={p.devices} connected={p.connected} />
-        </Section>
-        <Section title="Clients" sub="This web app and the phone apps, each reaching every host.">
-          <Devices role="client" devices={p.devices} connected={p.connected} />
+        <Section title={hosted ? "Phones and browsers" : "Clients"} sub={hosted ? "Each reaches every computer. Your phone adds and removes them." : "This web app and the phone apps, each reaching every host."}>
+          <Devices role="client" devices={p.devices} connected={p.connected} readOnly={!!hosted} />
         </Section>
       </div>
     </div>
+  );
+}
+
+// Leaving a hosted account: this browser forgets its keys (hosted/Hosted.tsx
+// asks first).
+function Leave(p: { leave: () => void }) {
+  return (
+    <Row
+      label="Leave this account"
+      sub="This browser forgets its keys and loses access to your computers."
+      end={
+        <button className="min-h-11 flex-none rounded-full px-4 text-[15px] font-semibold text-block ring-1 ring-block ring-inset cards:bg-block-wash cards:ring-0 native:rounded-xl cockpit:rounded-[10px] cockpit:bg-block-wash" onClick={p.leave}>
+          Leave
+        </button>
+      }
+    />
   );
 }
 

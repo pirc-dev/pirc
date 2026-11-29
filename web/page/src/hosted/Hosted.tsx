@@ -1,12 +1,15 @@
-// The hosted web client's first screens (docs/web.md, section 7): joining
-// the account by the phone's camera, then this browser in the account,
-// and how it ends: left, removed by the phone, or stopped on a list it
-// cannot trust. What a joined browser shows of the sessions comes later.
+// The hosted web client's screens (docs/web.md, section 7): joining the
+// account by the phone's camera; then the web app's own screens, over the
+// account's sessions run in the page (account.ts, engine.ts); and how it
+// ends: left, removed by the phone, or stopped on a list it cannot trust.
 import { load as loadE2e, type E2e } from "@pirc/e2e";
 import { load as loadNoise, type Noise } from "@pirc/e2e/noise";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { App } from "../App.tsx";
 import { CopyButton } from "../Copy.tsx";
+import { setTransport } from "../live.ts";
+import { setHosted } from "../mode.ts";
 import { Qr } from "../qr.tsx";
 import { button, Screen } from "../screen.tsx";
 import { BrowserAccount, type Status } from "./account.ts";
@@ -43,7 +46,8 @@ export function Hosted() {
       const s = await support();
       if (!s.ok) return setView({ kind: "unsupported", missing: s.missing });
       const [e2e, noise] = await Promise.all([loadE2e(), loadNoise()]);
-      setLibs({ e2e, noise });
+      // Made once: the account's connection is made again whenever they change.
+      setLibs((l) => l ?? { e2e, noise });
       const stored = await read();
       // Marked removed here if a list stored earlier already left it out.
       const held = stored && (await current(stored.keys.self.signingKey));
@@ -74,7 +78,7 @@ export function Hosted() {
   const held = view.held;
   // Forgets only this browser's own record: one another tab joined since stays.
   const again = () => void forget(held.keys.self.signingKey).then(refresh);
-  return <Joined key={`${held.keys.self.signingKey.join()} ${held.ended ?? ""}`} held={held} e2e={libs!.e2e} again={again} refresh={refresh} />;
+  return <Joined key={`${held.keys.self.signingKey.join()} ${held.ended ?? ""}`} held={held} libs={libs!} again={again} refresh={refresh} />;
 }
 
 type JoinState = { kind: "starting" } | { kind: "waiting"; join: BrowserJoin } | { kind: "paired"; join: BrowserJoin } | { kind: "failed"; message: string };
@@ -133,48 +137,47 @@ function Join(p: { libs: { e2e: E2e; noise: Noise }; joined: (h: Held) => void }
   );
 }
 
-function statusLine(s: Status): string {
-  switch (s.kind) {
-    case "connecting":
-      return "Connecting to the relay…";
-    case "connected":
-      return s.computers === 1 ? "Connected. Your account has 1 computer." : `Connected. Your account has ${s.computers} computers.`;
-    case "offline":
-      return `Not connected: ${s.reason}. Trying again.`;
-    case "unsupported":
-      return `The relay does not take this version of PiRC: ${s.reason}.`;
-    default:
-      return "";
-  }
-}
-
-function Joined(p: { held: Held; e2e: E2e; again: () => void; refresh: () => Promise<void> }) {
+function Joined(p: { held: Held; libs: { e2e: E2e; noise: Noise }; again: () => void; refresh: () => Promise<void> }) {
   const [status, setStatus] = useState<Status>(() => (p.held.ended ? { kind: p.held.ended } : { kind: "connecting" }));
   const [leaving, setLeaving] = useState(false);
+  // The account's connection, and with it the page's server: the sessions
+  // show once it exists, so that the page's live layer reaches it.
+  const [ready, setReady] = useState(false);
+  const shown = useRef(false);
   useEffect(() => {
     if (p.held.ended) return;
-    const a = new BrowserAccount({ held: p.held, e2e: p.e2e, onStatus: setStatus });
-    a.start();
+    const a = new BrowserAccount({ held: p.held, e2e: p.libs.e2e, noise: p.libs.noise, onStatus: setStatus });
+    setTransport(a.engine.transport());
+    setHosted({
+      leave: () => setLeaving(true),
+      note: evictable() ? "Add this page to your Dock or Home Screen: otherwise Safari deletes its keys after seven days without use, and you will have to add it again." : undefined,
+    });
+    void a.start();
+    setReady(true);
     return () => a.stop();
-  }, [p.held, p.e2e]);
+  }, [p.held, p.libs]);
   useEffect(() => {
     // Asked, not counted on: a browser may keep the site's storage anyway.
     void navigator.storage?.persist?.().catch(() => false);
   }, []);
-  // Left, or joined again, in another tab: show what the record now holds.
-  const { refresh } = p;
+  if (ready && !leaving) shown.current = true;
+  // An account that ends once its sessions were shown starts the page
+  // afresh, which then shows what the record now holds: the page's live
+  // layer holds that account's state.
+  const ended = status.kind === "removed" || status.kind === "conflict" || status.kind === "left";
   useEffect(() => {
-    if (status.kind === "left") void refresh();
-  }, [status.kind, refresh]);
+    if (ended && shown.current) location.reload();
+    else if (status.kind === "left") void p.refresh();
+  }, [ended, status.kind, p]);
 
-  if (status.kind === "removed") {
+  if (status.kind === "removed" && !shown.current) {
     return (
       <Screen title="Your phone removed this browser" lead="It no longer has access to your computers. To use it again, add it from your phone.">
         <button className={button} onClick={p.again}>Join again</button>
       </Screen>
     );
   }
-  if (status.kind === "conflict") {
+  if (status.kind === "conflict" && !shown.current) {
     return (
       <Screen title="This browser stopped, to be safe" lead="Your account's phone signed two different versions of the account's list, so this browser cannot tell which is right. Add it again from your phone.">
         <button className={button} onClick={p.again}>Join again</button>
@@ -184,17 +187,11 @@ function Joined(p: { held: Held; e2e: E2e; again: () => void; refresh: () => Pro
   if (leaving) {
     return (
       <Screen title="Leave your account?" lead="This browser forgets its keys and loses access to your computers. Your phone keeps listing it until you remove it there.">
-        <button className={button} onClick={p.again}>Leave</button>
+        <button className={button} onClick={() => void forget(p.held.keys.self.signingKey).then(() => location.replace("/"))}>Leave</button>
         <button className={quiet} onClick={() => setLeaving(false)}>Cancel</button>
       </Screen>
     );
   }
-  const name = p.held.account.phoneName;
-  return (
-    <Screen title="This browser is in your account" lead={name ? `Added by ${name}.` : "Added by your phone."}>
-      <p className={small} role="status" data-testid="status">{statusLine(status)}</p>
-      {evictable() && <p className={small}>Add this page to your Dock or Home Screen: otherwise Safari deletes its keys after seven days without use, and you will have to add it again.</p>}
-      <button className={quiet} onClick={() => setLeaving(true)}>Leave this account</button>
-    </Screen>
-  );
+  if (!ready || ended) return <div className="h-dvh bg-paper" />;
+  return <App />;
 }

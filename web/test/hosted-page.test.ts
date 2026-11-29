@@ -7,9 +7,10 @@
 // (`pnpm exec playwright install chromium firefox webkit`).
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
 import { after, before, test } from "node:test";
 
@@ -22,7 +23,8 @@ import { phone, v1, version } from "../../extension/test/account-fixture.ts";
 import { nextCounter, nextRequest, p, phoneJoins, relay } from "../../extension/test/join-phone.ts";
 
 const page = join(import.meta.dirname, "..", "page");
-const dist = join(page, "dist-hosted");
+// Built afresh for this file, apart from any other test file building it at once.
+const dist = mkdtempSync(join(tmpdir(), "pirc-hosted-page-"));
 const engines: [string, BrowserType][] = [
   ["chromium", chromium],
   ["firefox", firefox],
@@ -37,17 +39,25 @@ let url = "";
 
 before(async () => {
   if (skip) return;
-  execFileSync(join(page, "..", "node_modules", ".bin", "vite"), ["build", "--config", "vite.hosted.config.ts", "--logLevel", "error"], { cwd: page, stdio: "inherit" });
+  execFileSync(join(page, "..", "node_modules", ".bin", "vite"), ["build", "--config", "vite.hosted.config.ts", "--outDir", dist, "--emptyOutDir", "--logLevel", "error"], { cwd: page, stdio: "inherit" });
   server = createServer((req, res) => {
     const path = new URL(req.url ?? "/", "http://x").pathname;
     if (path === "/hosted.json") {
       res.writeHead(200, { "content-type": "application/json" });
       return res.end(JSON.stringify({ relay: relay.origin }));
     }
-    const file = normalize(join(dist, path === "/" ? "hosted.html" : path));
-    if (!file.startsWith(dist) || !existsSync(file)) {
+    // Any other path is the page's own, as on Cloudflare Pages: it routes in the browser.
+    let file = normalize(join(dist, path));
+    if (!file.startsWith(dist)) {
       res.writeHead(404);
       return res.end();
+    }
+    if (path === "/" || !existsSync(file)) {
+      if (path.startsWith("/assets/")) {
+        res.writeHead(404);
+        return res.end();
+      }
+      file = join(dist, "hosted.html");
     }
     res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" });
     res.end(readFileSync(file));
@@ -55,7 +65,10 @@ before(async () => {
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
 });
-after(() => server?.close());
+after(() => {
+  server?.close();
+  rmSync(dist, { recursive: true, force: true });
+});
 
 // The newest version the relay holds: each is built on it.
 let latest = v1;
@@ -84,12 +97,20 @@ async function approve(pg: Page) {
   return offered;
 }
 
+// Joined: the web app's own screens, over the account's sessions, none yet.
 async function connected(pg: Page) {
-  await pg.getByText("This browser is in your account").waitFor({ timeout: 15_000 }).catch(async (e) => {
+  await pg.getByText("No pi sessions are running.").waitFor({ timeout: 15_000 }).catch(async (e) => {
     throw new Error(`${(e as Error).message}\nthe page shows: ${await pg.locator("body").innerText()}`);
   });
-  await pg.getByText("Added by Pixel 9.").waitFor();
-  await pg.getByText("Connected. Your account has 0 computers.").waitFor({ timeout: 15_000 });
+}
+
+// Leaving, from Settings.
+async function leave(pg: Page) {
+  await pg.getByRole("button", { name: "Settings" }).click();
+  await pg.getByText("Leave this account").waitFor();
+  await pg.getByRole("button", { name: "Leave", exact: true }).click();
+  await pg.getByText("Leave your account?").waitFor();
+  await pg.getByRole("button", { name: "Leave", exact: true }).click();
 }
 
 for (const [name, engine] of engines) {
@@ -151,9 +172,7 @@ for (const [name, engine] of engines) {
       await connected(pg2);
 
       // Leaving forgets it: a reload shows a new code.
-      await pg2.getByRole("button", { name: "Leave this account" }).click();
-      await pg2.getByText("Leave your account?").waitFor();
-      await pg2.getByRole("button", { name: "Leave", exact: true }).click();
+      await leave(pg2);
       await pg2.getByText("Add this browser").waitFor();
       await pg2.reload();
       await joinText(pg2);
@@ -211,8 +230,7 @@ for (const [name, engine] of engines) {
       await connected(a);
 
       // Leaving in A ends B at once.
-      await a.getByRole("button", { name: "Leave this account" }).click();
-      await a.getByRole("button", { name: "Leave", exact: true }).click();
+      await leave(a);
       await joinText(a);
       await joinText(b);
       await publish(version(nextCounter(), [phone], undefined, latest));

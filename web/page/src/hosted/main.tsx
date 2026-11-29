@@ -6,8 +6,11 @@ import { createRoot } from "react-dom/client";
 
 import "../fonts.ts";
 import "../index.css";
+import { announcer } from "../announce.ts";
 import { applyLook } from "../look.ts";
+import "../update.ts";
 import { Hosted } from "./Hosted.tsx";
 
 applyLook();
+announcer();
 createRoot(document.getElementById("root")!).render(<StrictMode><Hosted /></StrictMode>);

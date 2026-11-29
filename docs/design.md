@@ -2845,9 +2845,10 @@ built; steps 14 and 15 are not finished.
          noticed live or at the next login, leaving, and a browser that
          lacks what it needs told so (`web.md`, section 7). Tested in
          Chromium, Firefox and WebKit against the relay and a test phone.
-       - **9b, the sessions**: channels to each pi process, sessions,
-         history, prompts and files, names and notices opened, on the same
-         client logic as the self-hosted web app.
+       - **9b, the sessions** (built): channels to each pi process,
+         sessions, history, prompts and files, names opened, on the same
+         client logic and screens as the self-hosted web app, its session
+         API run in the page (`web.md`, section 7).
        - **9c, the deploy**: the page on Cloudflare Pages with a strict
          Content Security Policy, deployed from a signed tag.
 

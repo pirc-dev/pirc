@@ -1,16 +1,23 @@
 // A joined browser's connection to its hosted relay (docs/e2e.md, sections
-// 3 and 7): it logs in with its signing key, takes each newer version of
-// the account's list the relay gives it, gives the relay its own when the
-// relay's is older, and stops for good once a version leaves it out (the
-// phone removed it) or the phone signed two versions with one counter. It
-// follows the stored record too: another tab's newer list, ending or
-// leaving reaches it at once, and it reads the record again at each login.
-import { create, fromBinary } from "@bufbuild/protobuf";
+// 3 to 7), and what runs on it: the hosted sessions
+// (core/hosted/sessions.ts) and the in-page server the page's screens talk
+// to (engine.ts). It logs in with its signing key; the list it holds is the
+// stored record's, taken and kept as store.ts says, and it stops for good
+// once a version leaves it out (the phone removed it) or the phone signed
+// two versions with one counter. It follows the stored record too: another
+// tab's newer list, ending or leaving reaches it at once, and it reads the
+// record again at each login.
+import { fromBinary } from "@bufbuild/protobuf";
 import { ROLE_COMPUTER, type E2e } from "@pirc/e2e";
-import { FrameSchema, ListBodySchema, type Frame } from "@pirc/protocol/v1alpha2";
+import type { Noise, SodiumStaticKey } from "@pirc/e2e/noise";
+import { ListBodySchema, type ListBody } from "@pirc/protocol/v1alpha2";
 import { browserSocket, HostedConnection, type OpenSocket } from "@pirc/relay-client/hosted";
 
-import { current, offerList, onChange, signWith, type Held } from "./store.ts";
+import { HostedSessions, type HostedList } from "../../../core/hosted/sessions.ts";
+import type { RelayView } from "../../../core/view.ts";
+import { Engine } from "./engine.ts";
+import { listsSelf } from "./offer.ts";
+import { current, offerList, onChange, secretOf, signWith, type Held } from "./store.ts";
 
 export type Status =
   | { kind: "connecting" }
@@ -30,122 +37,145 @@ export type Status =
 export interface AccountOptions {
   held: Held;
   e2e: E2e;
+  noise: Noise;
   onStatus(s: Status): void;
   open?: OpenSocket;
   log?(msg: string): void;
 }
 
+interface Newest {
+  counter: bigint;
+  bytes: Uint8Array;
+  body: ListBody;
+}
+
 // The list as signed: the 64-byte signature, then the body, already checked.
-const computersIn = (bytes: Uint8Array) => {
-  try {
-    return fromBinary(ListBodySchema, bytes.subarray(64)).devices.filter((d) => d.role === ROLE_COMPUTER).length;
-  } catch {
-    return 0;
-  }
-};
+const parsed = (counter: bigint, bytes: Uint8Array): Newest => ({ counter, bytes, body: fromBinary(ListBodySchema, bytes.subarray(64)) });
 
 export class BrowserAccount {
+  readonly engine: Engine;
   private readonly conn: HostedConnection;
-  private counter: bigint;
-  private bytes: Uint8Array;
+  private newest: Newest;
+  private sessions: HostedSessions | undefined;
+  private staticKey: SodiumStaticKey | undefined;
+  private boxSecret: Uint8Array | undefined;
   private over = false;
   private chain: Promise<void> = Promise.resolve();
-  private request = 0;
   private unwatch: () => void = () => {};
 
   constructor(private readonly o: AccountOptions) {
     const { keys, account, list } = o.held;
-    this.counter = list.counter;
-    this.bytes = list.bytes;
+    this.newest = parsed(list.counter, list.bytes);
+    this.engine = new Engine((f) => this.sessions?.fromClient(f) ?? false, keys.self.signingKey);
     this.conn = new HostedConnection({
       origin: account.origin,
       accountId: account.accountId,
       signer: { publicKey: keys.self.signingKey, sign: (m) => signWith(keys, m) },
-      listCounter: () => this.counter,
+      listCounter: () => this.newest.counter,
       open: o.open ?? browserSocket,
-      onFrame: (f) => this.onFrame(f),
+      onFrame: (f) => {
+        if (!this.over) this.sessions?.onFrame(f);
+      },
       onState: (s) => {
         if (this.over) return;
-        if (s.kind === "ready") {
-          this.reread();
-          if (s.welcome.list.length) this.take(s.welcome.list);
-          else this.queue(async () => void (s.welcome.listCounter < this.counter && this.publish()));
-          this.queue(async () => this.status({ kind: "connected", computers: computersIn(this.bytes) }));
-        } else if (s.kind === "connecting") this.status({ kind: "connecting" });
-        else if (s.kind === "offline") this.status({ kind: "offline", reason: s.reason });
-        else if (s.kind === "refused") this.status({ kind: "offline", reason: "the relay refuses this browser" });
-        else if (s.kind === "unsupported") this.status({ kind: "unsupported", reason: s.reason });
+        if (s.kind === "ready") this.reread();
+        this.sessions?.onState(s);
       },
       onError: (where, e) => o.log?.(`relay ${where}: ${(e as Error).message}`),
     });
   }
 
-  start(): void {
+  async start(): Promise<void> {
+    const keys = this.o.held.keys;
+    const channel = await secretOf(keys, "channel");
+    this.boxSecret = await secretOf(keys, "box");
+    if (this.over) return;
+    this.staticKey = this.o.noise.staticKey(channel);
+    channel.fill(0);
+    this.sessions = new HostedSessions({
+      e2e: this.o.e2e,
+      noise: this.o.noise,
+      list: this.list(),
+      channelKey: this.staticKey,
+      boxSecret: this.boxSecret,
+      sendRelay: (f) => this.conn.send(f),
+      toClient: (f) => this.engine.client.onFrame(f),
+      relayState: (r) => this.relay(r),
+      log: this.o.log,
+    });
     this.unwatch = onChange(() => this.reread());
     this.conn.start();
   }
 
   stop(): void {
     this.over = true;
+    this.dispose();
+  }
+
+  private dispose(): void {
     this.unwatch();
+    this.sessions?.dispose();
     this.conn.stop();
+    this.staticKey?.dispose();
+    this.boxSecret?.fill(0);
+    this.engine.dispose();
+  }
+
+  private relay(r: RelayView): void {
+    this.engine.onRelay(r);
+    if (this.over) return;
+    if (r.state === "ready") this.connected();
+    else if (r.state === "connecting") this.o.onStatus({ kind: "connecting" });
+    else if (r.state === "offline") this.o.onStatus({ kind: "offline", reason: r.reason ?? "" });
+    else if (r.state === "refused" && this.conn.current.kind === "unsupported") this.o.onStatus({ kind: "unsupported", reason: r.reason ?? "" });
+  }
+
+  private connected(): void {
+    this.o.onStatus({ kind: "connected", computers: this.newest.body.devices.filter((d) => d.role === ROLE_COMPUTER).length });
+  }
+
+  // The account's list for the sessions: the stored record's.
+  private list(): HostedList {
+    const { account, keys } = this.o.held;
+    return {
+      accountId: account.accountId,
+      phoneKey: account.phoneKey,
+      newest: () => this.newest,
+      listed: () => listsSelf(this.newest.body, keys.self),
+      take: async (bytes) => {
+        if (this.over) return "ended";
+        const r = await offerList(this.o.e2e, keys.self.signingKey, bytes);
+        if (r.result === "gone") return this.end({ kind: "left" }), "ended";
+        if (r.result === "ended") return this.end({ kind: r.ended }), "ended";
+        if (r.result === "refused") return "refused";
+        if (r.counter > this.newest.counter) this.newest = parsed(r.counter, r.bytes);
+        if (r.result === "newer" && this.conn.current.kind === "ready") this.connected();
+        return r.result;
+      },
+    };
   }
 
   // The record as another tab may have left it.
   private reread(): void {
-    this.queue(async () => {
-      if (this.over) return;
-      const held = await current(this.o.held.keys.self.signingKey);
-      if (this.over) return;
-      if (!held) return this.end({ kind: "left" });
-      if (held.ended) return this.end({ kind: held.ended });
-      if (held.list.counter > this.counter) {
-        this.counter = held.list.counter;
-        this.bytes = held.list.bytes;
-        if (this.conn.current.kind === "ready") this.status({ kind: "connected", computers: computersIn(this.bytes) });
-      }
-    });
-  }
-
-  private status(s: Status): void {
-    if (!this.over) this.o.onStatus(s);
-  }
-
-  private queue(f: () => Promise<void>): void {
-    this.chain = this.chain.then(f).catch((e) => this.o.log?.(`account: ${(e as Error).message}`));
-  }
-
-  private onFrame(f: Frame): void {
-    if (this.over) return;
-    if (f.body.case === "list") this.take(f.body.value.list);
-  }
-
-  // The relay's newest list holds a counter below this browser's: given back.
-  private publish(): void {
-    this.conn.send(create(FrameSchema, { body: { case: "publishList", value: { requestId: `b${++this.request}`, list: this.bytes } } }));
-  }
-
-  private take(bytes: Uint8Array): void {
-    this.queue(async () => {
-      if (this.over) return;
-      const r = await offerList(this.o.e2e, this.o.held.keys.self.signingKey, bytes);
-      if (this.over) return;
-      if (r.result === "gone") return this.end({ kind: "left" });
-      if (r.result === "ended") return this.end({ kind: r.ended });
-      if (r.result === "refused") return this.o.log?.(`a list from the relay was refused: ${r.reason}`);
-      if (r.counter > this.counter || r.result === "newer") {
-        this.counter = r.counter;
-        this.bytes = r.bytes;
-      }
-      if (this.conn.current.kind === "ready") this.status({ kind: "connected", computers: computersIn(this.bytes) });
-    });
+    this.chain = this.chain
+      .then(async () => {
+        if (this.over) return;
+        const held = await current(this.o.held.keys.self.signingKey);
+        if (this.over) return;
+        if (!held) return this.end({ kind: "left" });
+        if (held.ended) return this.end({ kind: held.ended });
+        if (held.list.counter > this.newest.counter) {
+          this.newest = parsed(held.list.counter, held.list.bytes);
+          if (this.conn.current.kind === "ready") this.connected();
+        }
+      })
+      .catch((e) => this.o.log?.(`account: ${(e as Error).message}`));
   }
 
   private end(s: Status): void {
     if (this.over) return;
     this.over = true;
-    this.unwatch();
-    this.conn.stop();
+    this.dispose();
     this.o.onStatus(s);
   }
 }

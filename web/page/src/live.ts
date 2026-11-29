@@ -40,8 +40,35 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * How the page reaches its server: over the network to the self-hosted
+ * server, or, in the hosted web client, to the same API run inside the
+ * page (hosted/engine.ts).
+ */
+export interface Transport {
+  fetch(path: string, init?: RequestInit): Promise<Response>;
+  events(url: string): EventSource;
+  imageUrl(key: string): string;
+}
+
+let transport: Transport = {
+  fetch: (path, init) => fetch(path, init),
+  events: (url) => new EventSource(url),
+  imageUrl: (key) => `/api/images/${encodeURIComponent(key)}`,
+};
+
+/** Replaces the network, before anything is asked of it. */
+export function setTransport(t: Transport): void {
+  transport = t;
+}
+
+/** Where an image of the chat is fetched from. */
+export function imageUrl(key: string): string {
+  return transport.imageUrl(key);
+}
+
 async function call<T>(path: string, body?: unknown): Promise<T> {
-  const r = await fetch(path, body === undefined
+  const r = await transport.fetch(path, body === undefined
     ? { credentials: "same-origin" }
     : { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
@@ -200,7 +227,7 @@ export class Live {
     const chatId = this.state.chatId;
     const q = new URLSearchParams({ after: this.last ?? "" });
     if (chatId) q.set("chat", chatId);
-    const source = new EventSource(`/api/events?${q}`);
+    const source = transport.events(`/api/events?${q}`);
     this.source = source;
     this.set({ stream: "connecting" });
     source.onopen = () => this.set({ stream: "open" });
