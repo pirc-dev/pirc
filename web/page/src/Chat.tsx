@@ -522,6 +522,7 @@ function Items(p: {
   // scroll says whether the chat moved (a code block inside may have
   // taken it instead).
   const fingerY = useRef(0);
+  const fingerFrom = useRef(0);
   const reaching = useRef(0);
   const reach = () => (reaching.current = performance.now());
   const follow = () => atEnd.current && performance.now() - reaching.current > 250;
@@ -595,11 +596,17 @@ function Items(p: {
         // Before the scroll itself: a token rendered in between would
         // otherwise take the chat back to the end.
         onWheel={(e) => e.deltaY < 0 && reach()}
-        onTouchStart={(e) => (fingerY.current = e.touches[0].clientY)}
+        onTouchStart={(e) => (fingerY.current = fingerFrom.current = e.touches[0].clientY)}
         onTouchMove={(e) => {
           const y = e.touches[0].clientY;
           if (y > fingerY.current + 2) reach();
           fingerY.current = y;
+          // The chat dragged puts the keyboard away, as in Messages: an
+          // iPhone's has no key for it, and its return key makes a line.
+          if (Math.abs(y - fingerFrom.current) > 8) {
+            const a = document.activeElement;
+            if (a instanceof HTMLTextAreaElement || a instanceof HTMLInputElement) a.blur();
+          }
         }}
         className="min-h-0 flex-1 overflow-y-auto px-5 py-4 native:px-3.5 cockpit:px-3.5" style={p.top ? { paddingTop: p.top + 16 } : undefined}>
         <div className="mx-auto flex max-w-[40rem] flex-col gap-4">

@@ -416,6 +416,10 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
                             child: CustomScrollView(
                               controller: _scroll,
                               physics: _PinnedEnd(() => _atEnd),
+                              // Dragged, the chat puts the keyboard away, as in
+                              // Messages: an iPhone's has no key for it, and its
+                              // return key makes a line.
+                              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                               // Each split laid out anew: a row that changes list
                               // would keep where it was in the other.
                               center: ValueKey('newer $split'),

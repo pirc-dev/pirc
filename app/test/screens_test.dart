@@ -2027,6 +2027,7 @@ void main() {
   });
 
   testWidgets("a hardware keyboard in the box: Return sends, Shift-Return does not, Option-Return queues, nor Return with the screen's keyboard up; Esc leaves the box, then stops pi", (tester) async {
+    bool inBox() => FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<EditableText>() != null;
     await phone(tester);
     final model = await fixture(tester);
     const id = '0101010101010101-i1';
@@ -2071,11 +2072,18 @@ void main() {
     sent.clear();
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
-    expect(FocusManager.instance.primaryFocus?.context?.widget, isNot(isA<EditableText>()));
+    expect(inBox(), isFalse);
     expect(sent.where((f) => f.hasRouted() && SessionMessage.fromBuffer(f.routed.payload).hasAbort()), isEmpty);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
     expect(sent.where((f) => f.hasRouted() && SessionMessage.fromBuffer(f.routed.payload).hasAbort()), hasLength(1));
+    // The chat dragged puts the screen's keyboard away: an iPhone's has no
+    // key for it.
+    await tester.showKeyboard(find.byType(CupertinoTextField));
+    expect(inBox(), isTrue);
+    await tester.drag(find.byType(CustomScrollView).first, const Offset(0, 120));
+    await tester.pump();
+    expect(inBox(), isFalse, reason: 'the chat dragged hides the keyboard');
     await tester.pump(const Duration(seconds: 46));
   });
 
