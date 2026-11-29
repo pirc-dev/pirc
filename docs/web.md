@@ -717,7 +717,13 @@ them (`e2e.md`, sections 2, 6 and 7). It joins an account whose phone adds
 it, free, and never makes an account (design step 14, decision 1).
 
 **Its build** is apart from the self-hosted one: `web/page/hosted.html`,
-built by `vite.hosted.config.ts` into `dist-hosted/`. Once joined, it shows
+built by `vite.hosted.config.ts` into `dist-hosted/`, or by
+`sh/build.sh web-hosted <dir>` with the licences and the version, as
+static files for a host such as Cloudflare Pages: `index.html` at the
+root, every address it does not have answered with it (a chat's is
+`/s/<id>`), its code under `/assets/` named by content, and `_headers`
+for the HTTP headers. The build is reproducible, so what a site serves
+can be checked against a tag's build file by file. Once joined, it shows
 the self-hosted page's own screens, which talk to the same session API
 (`server/sessions-api.ts`: the snapshot, the event stream, the commands)
 run inside the page instead of on a server (`hosted/engine.ts`), over the
@@ -730,8 +736,12 @@ messages. Its own code is `web/page/src/hosted/`. The page carries its
 Content Security Policy in `hosted.html`: its own files only, the relay
 over `wss:`, WebAssembly for libsodium, and the chat's images as blobs,
 each typed only as an image type a prompt takes, since a blob is the
-page's own origin. The relay a new join goes to
-is named in `hosted.json`, served beside the page:
+page's own origin. `_headers` sends the same policy as a header, with
+what only a header can say: no site may frame the page
+(`frame-ancestors 'none'`), with no referrer, `nosniff`, and the
+camera, microphone and location refused. A deployment may narrow
+`connect-src` there to its relay alone. The relay a new join goes to
+is named in `hosted.json`, which the deployment serves beside the page:
 `{"relay": "wss://relay.pirc.dev"}`; a joined browser keeps the relay it
 joined.
 
@@ -786,8 +796,10 @@ relay's is older, and stops on a version without it or a conflict.
 
 **Tests**: `web/test/hosted-pi-page.test.ts` runs the page in Chromium,
 Firefox and WebKit with a real pi joined by `/pirc join`: the session
-listed, opened, sent a prompt with a file, pi's reply shown, and the file
-saved where pi was told, with its bytes. `web/test/hosted-sessions.test.ts`
+listed, opened, sent a prompt with a file, pi's reply shown, the file
+saved where pi was told, with its bytes, and the chat shown again when
+reloaded on its address. The tests serve the build as Cloudflare Pages
+does, its `_headers` included (`web/test/hosted-serve.ts`). `web/test/hosted-sessions.test.ts`
 runs the hosted sessions under the Client in Node: a prompt, the reply,
 the turn's notice, and a removal.
 `web/test/hosted-page.test.ts` runs the page in Chromium,

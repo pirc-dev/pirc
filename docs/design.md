@@ -2849,8 +2849,12 @@ built; steps 14 and 15 are not finished.
          sessions, history, prompts and files, names opened, on the same
          client logic and screens as the self-hosted web app, its session
          API run in the page (`web.md`, section 7).
-       - **9c, the deploy**: the page on Cloudflare Pages with a strict
-         Content Security Policy, deployed from a signed tag.
+       - **9c, the deploy**: the page on Cloudflare Pages at
+         `app.pirc.dev`, its own project, with a strict Content Security
+         Policy sent as a header too, built by `sh/build.sh web-hosted`
+         from a signed tag and deployed by the publisher's setup; the
+         build is reproducible, so anyone can check what the site serves
+         against the tag.
 
     **Open**, before the stage that needs it: the relay's domain (stage 6),
     and who is invited to the beta (stage 7).

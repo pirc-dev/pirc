@@ -31,7 +31,7 @@ const sameKey = (a: Held, b: Held) => a.keys.self.signingKey.join() === b.keys.s
 
 /** The relay a new join goes to: the deployment's own, from hosted.json beside the page. */
 async function relayOrigin(): Promise<string> {
-  const r = await fetch("hosted.json", { cache: "no-store" });
+  const r = await fetch("/hosted.json", { cache: "no-store" });
   if (!r.ok) throw new Error(`hosted.json: ${r.status}`);
   const j = (await r.json()) as { relay?: unknown };
   if (typeof j.relay !== "string" || !j.relay) throw new Error("hosted.json names no relay");

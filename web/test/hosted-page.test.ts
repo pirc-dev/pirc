@@ -3,15 +3,10 @@
 // (extension/test/join-phone.ts): it joins by its code, keeps its keys and
 // account across a reload, learns from the relay that the phone removed
 // it, joins again, leaves, and says plainly when the browser lacks the
-// keys it needs. Skipped where Playwright's browsers are not installed
+// keys it needs; and the build serves as it should. Skipped where Playwright's browsers are not installed
 // (`pnpm exec playwright install chromium firefox webkit`).
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
-import { extname, join, normalize } from "node:path";
+import { existsSync } from "node:fs";
 import { after, before, test } from "node:test";
 
 import { create } from "@bufbuild/protobuf";
@@ -21,10 +16,8 @@ import { chromium, firefox, webkit, type Browser, type BrowserType, type Page } 
 
 import { phone, v1, version } from "../../extension/test/account-fixture.ts";
 import { nextCounter, nextRequest, p, phoneJoins, relay } from "../../extension/test/join-phone.ts";
+import { serveHosted, type Served } from "./hosted-serve.ts";
 
-const page = join(import.meta.dirname, "..", "page");
-// Built afresh for this file, apart from any other test file building it at once.
-const dist = mkdtempSync(join(tmpdir(), "pirc-hosted-page-"));
 const engines: [string, BrowserType][] = [
   ["chromium", chromium],
   ["firefox", firefox],
@@ -33,42 +26,16 @@ const engines: [string, BrowserType][] = [
 const missing = engines.filter(([, e]) => !existsSync(e.executablePath())).map(([n]) => n);
 const skip = missing.length ? `Playwright's ${missing.join(", ")} not installed` : false;
 
-const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".wasm": "application/wasm", ".json": "application/json" };
-let server: Server;
+let served: Served | undefined;
 let url = "";
 
 before(async () => {
   if (skip) return;
-  execFileSync(join(page, "..", "node_modules", ".bin", "vite"), ["build", "--config", "vite.hosted.config.ts", "--outDir", dist, "--emptyOutDir", "--logLevel", "error"], { cwd: page, stdio: "inherit" });
-  server = createServer((req, res) => {
-    const path = new URL(req.url ?? "/", "http://x").pathname;
-    if (path === "/hosted.json") {
-      res.writeHead(200, { "content-type": "application/json" });
-      return res.end(JSON.stringify({ relay: relay.origin }));
-    }
-    // Any other path is the page's own, as on Cloudflare Pages: it routes in the browser.
-    let file = normalize(join(dist, path));
-    if (!file.startsWith(dist)) {
-      res.writeHead(404);
-      return res.end();
-    }
-    if (path === "/" || !existsSync(file)) {
-      if (path.startsWith("/assets/")) {
-        res.writeHead(404);
-        return res.end();
-      }
-      file = join(dist, "hosted.html");
-    }
-    res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" });
-    // The test relay is plain ws://, which the page's policy allows only here.
-    res.end(file.endsWith(".html") ? readFileSync(file, "utf8").replace("connect-src 'self' wss:", "connect-src 'self' wss: ws:") : readFileSync(file));
-  });
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  served = await serveHosted(relay.origin);
+  url = served.url;
 });
 after(() => {
-  server?.close();
-  rmSync(dist, { recursive: true, force: true });
+  served?.close();
 });
 
 // The newest version the relay holds: each is built on it.
@@ -115,6 +82,22 @@ async function leave(pg: Page) {
   await pg.getByText("Leave your account?").waitFor();
   await pg.getByRole("button", { name: "Leave", exact: true }).click();
 }
+
+test("the build: the page at the root with its policy also as a header, which refuses framing; the licences beside it; no service worker", { skip }, async () => {
+  const r = await fetch(url);
+  const csp = r.headers.get("content-security-policy") ?? "";
+  assert.match(csp, /frame-ancestors 'none'/);
+  assert.match(csp, /script-src 'self' 'wasm-unsafe-eval';/);
+  assert.equal(r.headers.get("x-frame-options"), "DENY");
+  const html = await r.text();
+  assert.ok(html.includes(`content="${csp.replace("; frame-ancestors 'none'", "")}"`), "the meta tag's policy is the header's");
+  assert.match(await (await fetch(new URL("third-party-licenses.txt", url))).text(), /react/);
+  // Gone from the build, so the address is the page's.
+  assert.equal(await (await fetch(new URL("sw.js", url))).text(), html);
+  const asset = /src="(\/assets\/[^"]+\.js)"/.exec(html)?.[1];
+  assert.ok(asset, html);
+  assert.match((await fetch(new URL(asset, url))).headers.get("cache-control") ?? "", /immutable/);
+});
 
 for (const [name, engine] of engines) {
   test(`${name}: joins by its code, keeps it across a reload, learns of its removal closed and open, and leaves`, { skip }, async () => {

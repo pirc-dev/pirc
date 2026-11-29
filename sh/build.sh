@@ -2,7 +2,7 @@
 # Builds one part of PiRC at HEAD into a directory, ready to install
 # (docs/design.md, section 12, step 9; docs/self-hosting.md).
 #
-#   sh/build.sh relay|gateway|web|extension <out-dir>
+#   sh/build.sh relay|gateway|web|web-hosted|extension <out-dir>
 #   sh/build.sh version      prints the version a build would have
 #
 # The relay and the gateway are built for this machine (or for GOOS and GOARCH, when set).
@@ -19,7 +19,7 @@ cd "$(dirname "$0")/.."
 
 die() { echo "build: $*" >&2; exit 1; }
 
-usage="usage: sh/build.sh relay|gateway|web|extension <out-dir>, or sh/build.sh version"
+usage="usage: sh/build.sh relay|gateway|web|web-hosted|extension <out-dir>, or sh/build.sh version"
 [ $# -ge 1 ] || die "$usage"
 what=$1
 
@@ -147,6 +147,21 @@ $linked"
     cp web/service/* "$out/service/"
     [ -s "$out/page/third-party-licenses.txt" ] && [ -s "$out/third-party-licenses.txt" ] || die "the web app's third-party licences were not written"
     [ "$(node "$out/pirc-web.mjs" version)" = "$version" ] || die "the web app does not report version $version"
+    ;;
+
+  web-hosted)
+    # The hosted web client's page (docs/web.md, section 7), AGPL-3.0 as
+    # the web app is: static files for a host such as Cloudflare Pages,
+    # served as they are, with the licences beside them. The deployment
+    # adds hosted.json, naming its relay.
+    (cd web/page && ../node_modules/.bin/vite build --config vite.hosted.config.ts --logLevel warn --outDir "$out" --emptyOutDir)
+    cp web/LICENSE "$out/LICENSE"
+    cp NOTICE "$out/"
+    echo "$version" > "$out/version.txt"
+    for f in index.html _headers third-party-licenses.txt manifest.webmanifest; do
+      [ -s "$out/$f" ] || die "the hosted page has no $f"
+    done
+    [ ! -e "$out/hosted.json" ] && [ ! -e "$out/sw.js" ] || die "the hosted page carries a deployment's file"
     ;;
 
   *) die "$usage" ;;
