@@ -50,6 +50,10 @@ jobs:
           fi
           npm install -g "@earendil-works/pi-coding-agent@${version}"
           pi --version
+      - name: Playwright's browsers, for the hosted web client's page
+        run: |
+          COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack pnpm install --frozen-lockfile --silent
+          COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack pnpm --dir web exec playwright install --with-deps chromium firefox webkit
       - run: sh/check.sh
 
   macos:

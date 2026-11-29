@@ -2,11 +2,11 @@
 // relay, shown once and kept nowhere. A host's as the /pirc enrol line to
 // run in its pi; an app's as a pirc://join link and its QR code, for the
 // mobile app to scan.
-import { useEffect, useMemo, useState } from "react";
-import { encode } from "uqr";
+import { useEffect, useState } from "react";
 
 import { CopyButton } from "./Copy.tsx";
 import { live } from "./live.ts";
+import { Qr } from "./qr.tsx";
 import { Answers, Sheet } from "./Sheet.tsx";
 
 type Role = "host" | "client";
@@ -111,21 +111,5 @@ function Token(p: { made: Made; close: () => void }) {
         </button>
       </div>
     </Sheet>
-  );
-}
-
-// Dark on white whatever the look, with the quiet zone scanners need.
-function Qr(p: { text: string }) {
-  const { size, path } = useMemo(() => {
-    const q = encode(p.text, { ecc: "M", border: 4 });
-    let d = "";
-    q.data.forEach((row, y) => row.forEach((on, x) => on && (d += `M${x} ${y}h1v1h-1z`)));
-    return { size: q.size, path: d };
-  }, [p.text]);
-  return (
-    <svg viewBox={`0 0 ${size} ${size}`} className="mx-auto block aspect-square w-full max-w-64 rounded-xl" role="img" aria-label="QR code of the link" shapeRendering="crispEdges">
-      <rect width={size} height={size} fill="#fff" />
-      <path d={path} fill="#000" />
-    </svg>
   );
 }

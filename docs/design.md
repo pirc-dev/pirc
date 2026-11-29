@@ -2458,8 +2458,9 @@ built; steps 14 and 15 are not finished.
           - **One joining side for every device**: `DeviceJoin` takes the
             device's role and keys, its channel key as a Noise static key
             and a signing function, so a computer (`/pirc join`, which
-            makes its keys with libsodium) and a browser (whose signing and
-            channel keys stay in WebCrypto, not exportable) run the same
+            makes its keys with libsodium) and a browser (whose signing key
+            stays in WebCrypto, not exportable, and whose channel key it
+            opens from its encrypted copy, `e2e.md` section 2) run the same
             steps. The list it takes must hold it in its own role: a
             browser listed as a computer, or a computer as a client, is
             refused.
@@ -2838,7 +2839,17 @@ built; steps 14 and 15 are not finished.
        in IndexedDB, joining by showing a QR code, served from Cloudflare
        Pages, on `web/core` and stage 5's hosted client. A browser joins a
        phone's account and never makes one (decision 1). After the phones,
-       since an account's first device is a phone.
+       since an account's first device is a phone. In three parts:
+       - **9a, joining** (built): the browser's keys and its account kept
+         in IndexedDB, joining by its QR code, a removal by the phone
+         noticed live or at the next login, leaving, and a browser that
+         lacks what it needs told so (`web.md`, section 7). Tested in
+         Chromium, Firefox and WebKit against the relay and a test phone.
+       - **9b, the sessions**: channels to each pi process, sessions,
+         history, prompts and files, names and notices opened, on the same
+         client logic as the self-hosted web app.
+       - **9c, the deploy**: the page on Cloudflare Pages with a strict
+         Content Security Policy, deployed from a signed tag.
 
     **Open**, before the stage that needs it: the relay's domain (stage 6),
     and who is invited to the beta (stage 7).

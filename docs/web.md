@@ -696,3 +696,62 @@ A message's files show as chips in its bubble, sent or still pending, by
 name and size, from History (`UserMessage.attachments`); they do not
 open, since only their names come back. The session list names a message
 of files alone by its file, or as "N files"; images come first.
+
+## 7. The hosted web client
+
+A browser on a hosted account is a client of its own: the page talks to the
+relay directly, with its own keys, and there is no server of PiRC's between
+them (`e2e.md`, sections 2, 6 and 7). It joins an account whose phone adds
+it, free, and never makes an account (design step 14, decision 1).
+
+**Its build** is apart from the self-hosted one: `web/page/hosted.html`,
+built by `vite.hosted.config.ts` into `dist-hosted/`, with the self-hosted
+page's look and parts (`screen.tsx`, `qr.tsx`) but none of its connection to
+a server. Its code is `web/page/src/hosted/`. The relay a new join goes to
+is named in `hosted.json`, served beside the page:
+`{"relay": "wss://relay.pirc.dev"}`; a joined browser keeps the relay it
+joined.
+
+**What the person sees:**
+
+- **A browser that cannot hold the keys** (no WebCrypto Ed25519 or X25519,
+  or no IndexedDB that keeps its keys, as in older browsers): "This browser
+  can't hold PiRC's keys", with what it lacks and which browsers do.
+- **Add this browser**: the code as a QR code, its text with Copy under it,
+  and how to use it: on the account's phone, Settings, Add a device, scan
+  or paste. It works once, for ten minutes; a failed or expired join says
+  why and offers a new code. Once the phone has the code: "Confirm on your
+  phone".
+- **This browser is in your account**: which phone added it, whether it is
+  connected and how many computers the account has, and Leave this account.
+  In Safari outside an installed app, a line says to add it to the Dock or
+  Home Screen, since Safari deletes a site's storage after seven days
+  without use.
+- **Your phone removed this browser**, when the phone's newest list leaves
+  it out, whether the browser was open then or learns it at its next login
+  (the relay gives a removed key the newest version, then refuses it), with
+  Join again, which makes new keys.
+- **This browser stopped, to be safe**, when the phone signed two versions
+  of the list with one counter, with Join again.
+- **Leave your account?**: the browser forgets its keys and its account; the
+  phone keeps listing it until it is removed there.
+
+**What it keeps**, in IndexedDB, one record, written whole by a join and
+changed only by a newer list, an ending or leaving: the signing key as a
+WebCrypto key pair that cannot be exported, the channel and box keys
+encrypted under a WebCrypto AES-GCM key that cannot be exported
+(`e2e.md`, section 2), the relay's origin, the account ID, the phone's key
+and name, and the newest version of the list. Nothing is written before
+the phone approves, so a failed join leaves nothing. Tabs share the record;
+each change is one transaction that reads it and writes it back. The page
+asks the browser to keep its storage (`navigator.storage.persist`).
+
+**On the relay** it does what a computer does with the list: takes a newer
+version signed by the account's phone, gives the relay its own when the
+relay's is older, and stops on a version without it or a conflict.
+
+**Tests**: `web/test/hosted-page.test.ts` runs the page in Chromium,
+Firefox and WebKit (Playwright) against the hosted relay and the test
+phone; it is skipped where Playwright's browsers are not installed.
+`web/test/hosted-offer.test.ts` holds the list's handling to cases.
+

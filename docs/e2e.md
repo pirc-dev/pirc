@@ -64,12 +64,15 @@ until the phone is removed
 (section 8), and not the conversation or the rest of the announcements. That is what a
 notification needs, and so what a locked phone gives up.
 
-**In a browser** the signing and channel keys are WebCrypto keys that cannot be exported: Ed25519
-to sign, X25519 for the two key agreements in Noise that use the static key. The box key is a
-libsodium key stored encrypted under a WebCrypto AES-GCM key that cannot be exported, opened with
-a fresh random nonce each time. Script injected into the page can use the first two only while it
-runs, but can copy the box key once it is open, and with it read session names and notices for
-good.
+**In a browser** the signing key is a WebCrypto Ed25519 key that cannot be exported. The channel
+and box keys are libsodium keys, made by WebCrypto and read out once, then kept only encrypted under
+a WebCrypto AES-GCM key that cannot be exported, each with its own random nonce; the page opens
+them when it needs them. Safari leaves no choice for the channel key: it makes X25519 keys in
+WebCrypto but cannot keep one in IndexedDB, which takes it without an error and stores nothing.
+Script injected into the page can use the signing
+key only while it runs, but can copy the other two once they are open: with the box key it reads
+session names and notices for good, and with the channel key and the relay's help it can open
+channels to the computers as this browser, until the account's phone removes it.
 
 **Libraries.** libsodium everywhere, verified to give the same bytes on every platform:
 

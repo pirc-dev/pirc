@@ -7,7 +7,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { Chat } from "./Chat.tsx";
 import { live } from "./live.ts";
 import { whatListed } from "./listing.ts";
-import { Mark, Pair, SignIn } from "./SignIn.tsx";
+import { Mark } from "./screen.tsx";
+import { Pair, SignIn } from "./SignIn.tsx";
 import { type Scope, scopePath, Sessions } from "./Sessions.tsx";
 import { Settings } from "./Settings.tsx";
 import { SideEdge, SideToggle } from "./SideToggle.tsx";
