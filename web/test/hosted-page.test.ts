@@ -178,6 +178,49 @@ for (const [name, engine] of engines) {
     }
   });
 
+  test(`${name}: tabs share one browser: a removal, a new join and leaving reach the others; a tab that missed them keeps the newer join`, { skip }, async () => {
+    const browser = await engine.launch();
+    try {
+      const ctx = await browser.newContext();
+      const a = await ctx.newPage();
+      await a.goto(url);
+      await approve(a);
+      await connected(a);
+      const b = await ctx.newPage();
+      await b.goto(url);
+      await connected(b);
+      // C hears of no other tab's change, as a browser without
+      // BroadcastChannel, or a message missed.
+      const c = await ctx.newPage();
+      await c.addInitScript(() => delete (globalThis as { BroadcastChannel?: unknown }).BroadcastChannel);
+      await c.goto(url);
+      await connected(c);
+
+      await publish(version(nextCounter(), [phone], undefined, latest));
+      for (const pg of [a, b, c]) await pg.getByText("Your phone removed this browser").waitFor({ timeout: 15_000 });
+
+      // A joins again: B follows at once; C, which missed it, shows the
+      // removal still, and its Join again keeps A's new keys.
+      await a.getByRole("button", { name: "Join again" }).click();
+      await approve(a);
+      await connected(a);
+      await connected(b);
+      await c.getByText("Your phone removed this browser").waitFor();
+      await c.getByRole("button", { name: "Join again" }).click();
+      await connected(c);
+      await connected(a);
+
+      // Leaving in A ends B at once.
+      await a.getByRole("button", { name: "Leave this account" }).click();
+      await a.getByRole("button", { name: "Leave", exact: true }).click();
+      await joinText(a);
+      await joinText(b);
+      await publish(version(nextCounter(), [phone], undefined, latest));
+    } finally {
+      await browser.close();
+    }
+  });
+
   test(`${name}: a browser without WebCrypto's Ed25519 is told so`, { skip }, async () => {
     const browser = await engine.launch();
     try {

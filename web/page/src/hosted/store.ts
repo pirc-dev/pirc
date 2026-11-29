@@ -20,9 +20,33 @@
 import type { DeviceKeys, E2e } from "@pirc/e2e";
 import { ROLE_CLIENT } from "@pirc/e2e";
 
-import { decide, sameBytes, type Offered } from "./offer.ts";
+import { decide, holdsSelf, sameBytes, type Ended } from "./offer.ts";
 
-export { listsSelf, type Offered } from "./offer.ts";
+export type { Ended } from "./offer.ts";
+
+// Every tab hears of a change another made to the record, and reads it
+// again: a tab left open must not keep using keys another tab forgot.
+const CHANNEL = "pirc-hosted";
+const announce = () => {
+  try {
+    const c = new BroadcastChannel(CHANNEL);
+    c.postMessage("changed");
+    c.close();
+  } catch {
+    // No BroadcastChannel: each tab finds out at its next login.
+  }
+};
+
+/** Calls `f` whenever another tab changed the record; returns a function that stops it. */
+export function onChange(f: () => void): () => void {
+  try {
+    const c = new BroadcastChannel(CHANNEL);
+    c.onmessage = () => f();
+    return () => c.close();
+  } catch {
+    return () => {};
+  }
+}
 
 const DB = "pirc-hosted";
 const STORE = "state";
@@ -56,8 +80,6 @@ export interface AccountInfo {
   phoneName: string;
   joinedAt: number;
 }
-
-export type Ended = "removed" | "conflict";
 
 export interface Held {
   keys: BrowserKeys;
@@ -166,29 +188,64 @@ export function read(): Promise<Held | undefined> {
 }
 
 /** The join's outcome, replacing whatever was there. */
-export function writeJoined(held: Held): Promise<void> {
-  return transact(() => ({ write: held, result: undefined }));
+export async function writeJoined(held: Held): Promise<void> {
+  await transact(() => ({ write: held, result: undefined }));
+  announce();
 }
 
-/** Leaving: the keys and the account, gone from this browser. */
-export function forget(): Promise<void> {
-  return transact(() => ({ write: null, result: undefined }));
-}
+const mine = (held: Held | undefined, expect: Uint8Array): held is Held => !!held && sameBytes(held.keys.self.signingKey, expect);
 
-export function markEnded(ended: Ended): Promise<void> {
-  return transact((held) => ({ write: held && !held.ended ? { ...held, ended } : undefined, result: undefined }));
+/**
+ * Leaving, or joining again after an ending: the keys and the account of
+ * the browser whose signing key is `expect`, gone. A record another tab
+ * has since made, with other keys, is left alone.
+ */
+export async function forget(expect: Uint8Array): Promise<void> {
+  await transact((held) => ({ write: mine(held, expect) ? null : undefined, result: undefined }));
+  announce();
 }
 
 /**
- * A version from the relay: checked against the account's phone, and kept
- * if newer. Another version under the counter held, signed by the phone
- * too, is a conflict. `gone` when the record is not the account `expect`
- * names (left, or joined again in another tab).
+ * The record of the browser whose signing key is `expect`, as it now is;
+ * marked removed first if its list no longer holds it, which a list
+ * stored before anything else noticed may.
  */
-export function offerList(e2e: E2e, expect: Uint8Array, bytes: Uint8Array): Promise<Offered> {
-  return transact<Offered>((held) => {
-    if (!held || held.ended || !sameBytes(held.keys.self.signingKey, expect)) return { result: { result: "gone" } };
-    const r = decide(e2e, { ...held.account, list: held.list }, bytes);
-    return { write: r.result === "newer" ? { ...held, list: { counter: r.counter, bytes } } : undefined, result: r };
+export async function current(expect: Uint8Array): Promise<Held | undefined> {
+  const r = await transact<{ held: Held | undefined; changed: boolean }>((held) => {
+    if (!mine(held, expect)) return { result: { held: undefined, changed: false } };
+    if (held.ended || holdsSelf(held.list.bytes, held.keys.self)) return { result: { held, changed: false } };
+    const ended: Held = { ...held, ended: "removed" };
+    return { write: ended, result: { held: ended, changed: true } };
   });
+  if (r.changed) announce();
+  return r.held;
+}
+
+export type Offered =
+  | { result: "newer"; counter: bigint; bytes: Uint8Array }
+  // The record's own, which another tab may have made newer.
+  | { result: "old"; counter: bigint; bytes: Uint8Array }
+  | { result: "ended"; ended: Ended }
+  | { result: "refused"; reason: string }
+  // Not this browser's record any more: left, or joined again elsewhere.
+  | { result: "gone" };
+
+/**
+ * A version from the relay, decided (offer.ts) and stored in one
+ * transaction: a newer list, and a removal or conflict with it, are
+ * written together, so no crash can keep one without the other.
+ */
+export async function offerList(e2e: E2e, expect: Uint8Array, bytes: Uint8Array): Promise<Offered> {
+  const r = await transact<Offered>((held) => {
+    if (!mine(held, expect)) return { result: { result: "gone" } };
+    if (held.ended) return { result: { result: "ended", ended: held.ended } };
+    const d = decide(e2e, { ...held.account, list: held.list, self: held.keys.self }, bytes);
+    if (d.result === "refused") return { result: d };
+    if (d.result === "old") return { result: { result: "old", counter: held.list.counter, bytes: held.list.bytes } };
+    const list = { counter: d.counter, bytes: d.bytes };
+    if (d.result === "ended") return { write: { ...held, list, ended: d.ended }, result: { result: "ended", ended: d.ended } };
+    return { write: { ...held, list }, result: { result: "newer", counter: d.counter, bytes: d.bytes } };
+  });
+  if (r.result === "ended" || r.result === "newer") announce();
+  return r;
 }

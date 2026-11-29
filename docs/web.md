@@ -741,10 +741,19 @@ changed only by a newer list, an ending or leaving: the signing key as a
 WebCrypto key pair that cannot be exported, the channel and box keys
 encrypted under a WebCrypto AES-GCM key that cannot be exported
 (`e2e.md`, section 2), the relay's origin, the account ID, the phone's key
-and name, and the newest version of the list. Nothing is written before
-the phone approves, so a failed join leaves nothing. Tabs share the record;
-each change is one transaction that reads it and writes it back. The page
-asks the browser to keep its storage (`navigator.storage.persist`).
+and name, the newest version of the list, and whether it ended (removed,
+or a conflict). Nothing is written before the phone approves, so a failed
+join leaves nothing.
+
+**Tabs share the record.** Each change is one transaction that reads it
+and writes it back: a newer list and the removal or conflict it brings are
+written together, and a list held that already leaves the browser out
+counts as its removal. Leaving and Join again forget only the record of
+the keys the tab holds, never one another tab has since made. A tab that
+changes the record tells the others (`BroadcastChannel`), which follow at
+once: a removal, a new join or leaving shows in every tab; each also reads
+the record again at every login. The page asks the browser to keep its
+storage (`navigator.storage.persist`).
 
 **On the relay** it does what a computer does with the list: takes a newer
 version signed by the account's phone, gives the relay its own when the
@@ -752,6 +761,6 @@ relay's is older, and stops on a version without it or a conflict.
 
 **Tests**: `web/test/hosted-page.test.ts` runs the page in Chromium,
 Firefox and WebKit (Playwright) against the hosted relay and the test
-phone; it is skipped where Playwright's browsers are not installed.
-`web/test/hosted-offer.test.ts` holds the list's handling to cases.
+phone, with one tab and with several; it is skipped where Playwright's
+browsers are not installed. `web/test/hosted-offer.test.ts` holds the list's handling to cases.
 

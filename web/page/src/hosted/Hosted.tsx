@@ -11,7 +11,7 @@ import { Qr } from "../qr.tsx";
 import { button, Screen } from "../screen.tsx";
 import { BrowserAccount, type Status } from "./account.ts";
 import { startJoin, type BrowserJoin } from "./join.ts";
-import { forget, read, type Held } from "./store.ts";
+import { current, forget, onChange, read, type Held } from "./store.ts";
 import { evictable, support } from "./support.ts";
 
 const quiet = "flex h-13 w-full items-center justify-center rounded-full text-base font-semibold text-accent cards:rounded-[14px]";
@@ -23,6 +23,8 @@ type View =
   | { kind: "failed"; message: string }
   | { kind: "join" }
   | { kind: "joined"; held: Held };
+
+const sameKey = (a: Held, b: Held) => a.keys.self.signingKey.join() === b.keys.self.signingKey.join();
 
 /** The relay a new join goes to: the deployment's own, from hosted.json beside the page. */
 async function relayOrigin(): Promise<string> {
@@ -42,13 +44,20 @@ export function Hosted() {
       if (!s.ok) return setView({ kind: "unsupported", missing: s.missing });
       const [e2e, noise] = await Promise.all([loadE2e(), loadNoise()]);
       setLibs({ e2e, noise });
-      const held = await read();
-      setView(held ? { kind: "joined", held } : { kind: "join" });
+      const stored = await read();
+      // Marked removed here if a list stored earlier already left it out.
+      const held = stored && (await current(stored.keys.self.signingKey));
+      // The same browser in the same state keeps its view, and with it its
+      // connection; anything else, another tab's doing, replaces it.
+      const same = (v: View) => (v.kind === "join" && !held) || (v.kind === "joined" && !!held && sameKey(v.held, held) && v.held.ended === held.ended);
+      setView((v) => (same(v) ? v : held ? { kind: "joined", held } : { kind: "join" }));
     } catch (e) {
       setView({ kind: "failed", message: (e as Error).message });
     }
   }, []);
   useEffect(() => void refresh(), [refresh]);
+  // Another tab joined, left or ended: this one follows.
+  useEffect(() => onChange(() => void refresh()), [refresh]);
 
   if (view.kind === "loading") return <div className="h-dvh bg-paper" />;
   if (view.kind === "unsupported") {
@@ -62,7 +71,10 @@ export function Hosted() {
     );
   }
   if (view.kind === "join") return <Join libs={libs!} joined={(held) => setView({ kind: "joined", held })} />;
-  return <Joined key={view.held.keys.self.signingKey.join()} held={view.held} e2e={libs!.e2e} again={() => void forget().then(() => setView({ kind: "join" }))} refresh={() => void refresh()} />;
+  const held = view.held;
+  // Forgets only this browser's own record: one another tab joined since stays.
+  const again = () => void forget(held.keys.self.signingKey).then(refresh);
+  return <Joined key={`${held.keys.self.signingKey.join()} ${held.ended ?? ""}`} held={held} e2e={libs!.e2e} again={again} refresh={refresh} />;
 }
 
 type JoinState = { kind: "starting" } | { kind: "waiting"; join: BrowserJoin } | { kind: "paired"; join: BrowserJoin } | { kind: "failed"; message: string };
@@ -136,7 +148,7 @@ function statusLine(s: Status): string {
   }
 }
 
-function Joined(p: { held: Held; e2e: E2e; again: () => void; refresh: () => void }) {
+function Joined(p: { held: Held; e2e: E2e; again: () => void; refresh: () => Promise<void> }) {
   const [status, setStatus] = useState<Status>(() => (p.held.ended ? { kind: p.held.ended } : { kind: "connecting" }));
   const [leaving, setLeaving] = useState(false);
   useEffect(() => {
@@ -149,9 +161,11 @@ function Joined(p: { held: Held; e2e: E2e; again: () => void; refresh: () => voi
     // Asked, not counted on: a browser may keep the site's storage anyway.
     void navigator.storage?.persist?.().catch(() => false);
   }, []);
+  // Left, or joined again, in another tab: show what the record now holds.
+  const { refresh } = p;
   useEffect(() => {
-    if (status.kind === "left") p.refresh();
-  }, [status, p]);
+    if (status.kind === "left") void refresh();
+  }, [status.kind, refresh]);
 
   if (status.kind === "removed") {
     return (

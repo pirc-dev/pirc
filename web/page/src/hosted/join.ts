@@ -49,10 +49,12 @@ export async function startJoin(o: JoinOptions): Promise<BrowserJoin> {
     const held: Held = {
       keys,
       account: { origin: o.origin, accountId: joined.accountId, phoneKey: joined.phoneKey, phoneName: joined.phoneName, joinedAt: Date.now() },
-      list: newest,
+      list: { counter: newest.counter, bytes: newest.bytes.slice() },
     };
     await writeJoined(held);
     return held;
   });
+  // A join cancelled before anyone waits on it is not an error to report.
+  done.catch(() => {});
   return { text: j.text, done, cancel: () => j.cancel() };
 }
