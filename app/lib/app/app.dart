@@ -218,6 +218,8 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
   var _folded = <String>{};
   // The list's column on a wide screen; kept a moment after it last moves.
   final _side = ValueNotifier(const Side());
+  // A host's or group's page asked for by a chat's header (SessionsScreen).
+  final _reveal = ValueNotifier<(String, String?)?>(null);
   Timer? _sideKept;
   KeyHolder? _holder;
   DeviceKey? _key;
@@ -533,6 +535,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
     _access.dispose();
     _sideKept?.cancel();
     _side.dispose();
+    _reveal.dispose();
     super.dispose();
   }
 
@@ -989,10 +992,18 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
     _pushChat(model, id);
   }
 
+  // A host's list, or a group's of it, from a chat's header: on a phone in
+  // the chat's place, going back to the whole list; wide, in the column
+  // beside the chat, which stays, shown if it was hidden.
+  void _showScope(String host, String? group) {
+    if (_wide && _side.value.hidden) _side.value = _side.value.copyWith(hidden: false);
+    _reveal.value = (host, group);
+  }
+
   void _pushChat(PircModel model, String id) {
     _chat.value = id;
     _inSettings = false;
-    _pushDetail(pageRoute<void>(builder: (_) => ChatScreen(model: model, id: id, drafts: widget.drafts, open: _openChat)));
+    _pushDetail(pageRoute<void>(builder: (_) => ChatScreen(model: model, id: id, drafts: widget.drafts, open: _openChat, show: _showScope)));
   }
 
   // The chat or Settings over the list. Closed on a narrow screen, nothing
@@ -1313,6 +1324,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
         openHere: (id) => _openChat(id, here: true),
         settings: _openSettings,
         selected: wide ? _chat : null,
+        reveal: _reveal,
       );
       home = !wide
           ? list
@@ -1346,7 +1358,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
                         child: _inSettings
                             ? SettingsScreen(key: const ValueKey('settings'), settings: _settings!, model: model, subscription: widget.subscription == null ? null : _access, manage: _manage, follow: _isHosted ? null : _follow, leave: _isHosted ? null : _leave, wide: true, hosted: _hostedDevices, hostedAccount: _hostedAccount)
                             : _chat.value != null
-                                ? ChatScreen(key: ValueKey(_chat.value), model: model, id: _chat.value!, drafts: widget.drafts, open: _openChat, wide: true)
+                                ? ChatScreen(key: ValueKey(_chat.value), model: model, id: _chat.value!, drafts: widget.drafts, open: _openChat, show: _showScope, wide: true)
                                 : CupertinoPageScaffold(
                                     backgroundColor: look.card,
                                     child: SafeArea(

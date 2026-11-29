@@ -40,7 +40,7 @@ import 'launch.dart';
 import 'adaptive.dart';
 
 class ChatScreen extends StatefulWidget {
-  const ChatScreen({super.key, required this.model, required this.id, this.drafts, this.open, this.wide = false});
+  const ChatScreen({super.key, required this.model, required this.id, this.drafts, this.open, this.show, this.wide = false});
 
   final PircModel model;
   final String id;
@@ -50,6 +50,8 @@ class ChatScreen extends StatefulWidget {
   final void Function(String id)? open;
   // Beside the list (a wide screen): no way back, the list being there.
   final bool wide;
+  // Shows a host's list, or a group's of it: the header's path tapped.
+  final void Function(String host, String? group)? show;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -386,7 +388,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
               _folds,
               child: Column(
                 children: [
-                  _Header(session: s, news: model.news, spend: _spend, actions: s == null ? null : _actions, back: !widget.wide),
+                  _Header(session: s, news: model.news, spend: _spend, actions: s == null ? null : _actions, back: !widget.wide, show: widget.show),
                   if (_notice != null) _Notice(_notice!, dismiss: () => setState(() => _notice = null)),
                   Expanded(
                     child: Stack(children: [
@@ -543,7 +545,7 @@ class _ToEnd extends StatelessWidget {
 // Back, the status and the title; under it, where it runs, then the model
 // with the context and cost at the right.
 class _Header extends StatelessWidget {
-  const _Header({required this.session, required this.news, this.spend, this.actions, this.back = true});
+  const _Header({required this.session, required this.news, this.spend, this.actions, this.back = true, this.show});
   final SessionView? session;
   final Set<String> news;
   // How full the context is and the cost so far, when known.
@@ -553,6 +555,8 @@ class _Header extends StatelessWidget {
 
   // The way back to the list, when it is not beside the chat.
   final bool back;
+  // The host and the group, drawn as a path, are links to their lists.
+  final void Function(String host, String? group)? show;
 
   @override
   Widget build(BuildContext context) {
@@ -600,7 +604,7 @@ class _Header extends StatelessWidget {
     }
     final badge = s == null ? null : StatusBadge(statusOf(s, news), compacting: s.compacting);
     final name = Text(s == null ? 'Session ended' : title(s), style: look.text(size: 18, weight: FontWeight.w600, spacing: -0.2), maxLines: 1, overflow: TextOverflow.ellipsis);
-    final placeLine = place.isEmpty ? null : Text(place, style: look.text(size: 12, color: look.ink2, spacing: 0), maxLines: 1, overflow: TextOverflow.ellipsis);
+    final placeLine = place.isEmpty ? null : _Place(session: s!, show: show);
     final modelLine = s == null || (model.isEmpty && spend == null)
         ? null
         : Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
@@ -654,6 +658,50 @@ class _Header extends StatelessWidget {
         if (modelLine != null) Padding(padding: const EdgeInsets.fromLTRB(56, 2, 16, 0), child: modelLine),
       ]),
     ));
+  }
+}
+
+// Where a session runs, under its title: the host and its group as a path
+// ("studio › work"), each a link to its list when there is a way to show
+// it, then the window and the last part of the folder after dots. Cut at
+// its end. Each link's target is the line's height and a little more.
+class _Place extends StatelessWidget {
+  const _Place({required this.session, this.show});
+  final SessionView session;
+  final void Function(String host, String? group)? show;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    final s = session;
+    final style = look.text(size: 12, color: look.ink2, spacing: 0);
+    final host = s.hostLabel.isNotEmpty ? s.hostLabel : s.hostname;
+    final display = s.place?.display ?? '';
+    final group = display.isNotEmpty ? '' : s.place?.group ?? '';
+    final rest = [display.isNotEmpty ? display : s.place?.window ?? '', s.cwd.isEmpty ? '' : folder(s.cwd)].where((x) => x.isNotEmpty).join(' · ');
+    Widget link(String label, String? g) {
+      final text = Text(label, style: style, maxLines: 1, overflow: TextOverflow.ellipsis);
+      final go = show;
+      if (go == null) return text;
+      return Semantics(
+        link: true,
+        label: g == null ? 'Sessions on $label' : 'Sessions in $label',
+        excludeSemantics: true,
+        onTap: () => go(host, g),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => go(host, g),
+          child: Padding(padding: const EdgeInsets.symmetric(vertical: 5), child: text),
+        ),
+      );
+    }
+
+    final parts = <Widget>[
+      if (host.isNotEmpty) Flexible(child: link(host, null)),
+      if (group.isNotEmpty) ...[Text(' › ', style: style), Flexible(child: link(group, group))],
+      if (rest.isNotEmpty) Flexible(flex: 2, child: Text('${host.isNotEmpty || group.isNotEmpty ? ' · ' : ''}$rest', style: style, maxLines: 1, overflow: TextOverflow.ellipsis)),
+    ];
+    return Row(crossAxisAlignment: CrossAxisAlignment.center, children: parts);
   }
 }
 

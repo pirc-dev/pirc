@@ -28,6 +28,7 @@ import { SHORT, useMedia } from "./media.ts";
 import { announce } from "./announce.ts";
 import { besideEnded, LaunchSheet } from "./Launch.tsx";
 import { hostOf } from "./beside.ts";
+import type { Scope } from "./Sessions.tsx";
 import { type Heard, said } from "./said.ts";
 
 type Pending = SentPending<Attachment, PickedFile>;
@@ -51,7 +52,7 @@ interface Notice {
 // [loading]: the sessions are not known yet (listing.ts), so a session
 // missing from them has not ended, only not come. [sessions]: those
 // running, one of which may open a new pi in an ended one's place.
-export function Chat(p: { id: string; session: SessionView | undefined; chat: ChatView | undefined; loading?: boolean; sessions?: SessionView[]; back: () => void; wide?: boolean; open?: (id: string) => void }) {
+export function Chat(p: { id: string; session: SessionView | undefined; chat: ChatView | undefined; loading?: boolean; sessions?: SessionView[]; back: () => void; wide?: boolean; open?: (id: string) => void; show?: (scope: Scope) => void }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const markdown = useMarkdown();
   const menu = useLayer(menuOpen, () => setMenuOpen(false));
@@ -251,7 +252,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
                   {s && <Status on={s.working} compacting={s.compacting} asks={Boolean(s.questions?.length)} className="w-4 text-[17px]" />}
                   <h1 className="min-w-0 flex-1 truncate font-read text-2xl font-medium tracking-[-0.01em] cards:text-xl cards:font-[650] native:text-lg native:font-semibold cockpit:font-mono cockpit:text-base cockpit:font-bold">{s ? title(s) : p.loading ? <Unknown /> : "Session ended"}</h1>
                 </div>
-                {s && <Meta session={s} spend={spend} wide={p.wide} />}
+                {s && <Meta session={s} spend={spend} wide={p.wide} show={p.show} />}
               </div>
               {p.wide && <div className="justify-self-end pr-2">{actions}</div>}
             </div>
@@ -401,10 +402,27 @@ function Spend(p: { text: string; className: string }) {
 // Under the title, where it runs and the last part of its folder, then the
 // model, its provider and the thinking level, with the context and cost at
 // the right. Each line truncates at its end; the context and cost do not.
-// The whole folder is in the session's menu.
-function Meta(p: { session: SessionView; spend: string | undefined; wide?: boolean }) {
+// The whole folder is in the session's menu. The host and the group, drawn
+// as a path ("studio › work"), are links to their lists ([show]); the
+// window and the folder follow after dots.
+function Meta(p: { session: SessionView; spend: string | undefined; wide?: boolean; show?: (scope: Scope) => void }) {
   const s = p.session;
-  const place = [where(s), s.cwd && folder(s.cwd)].filter(Boolean).join(" · ");
+  const host = hostOf(s);
+  const group = s.place?.display ? undefined : s.place?.group;
+  const link = (label: string, scope: Scope) => p.show
+    // A wider target, a margin of its own that moves nothing.
+    ? <button className="relative underline-offset-2 hover:underline before:absolute before:-inset-x-1 before:-inset-y-3 before:content-['']" onClick={() => p.show!(scope)} title={`Sessions ${scope.group ? `in ${scope.group}` : `on ${scope.host}`}`}>{label}</button>
+    : label;
+  // Only links are joined by ›; the window or the display string after.
+  const rest = (s.place?.display ?? s.place?.window) || "";
+  const place = (host || rest || s.cwd) && (
+    <>
+      {host && link(host, { host })}
+      {group && <>{" › "}{link(group, { host, group })}</>}
+      {rest && `${host ? " · " : ""}${rest}`}
+      {s.cwd && `${host || rest ? " · " : ""}${folder(s.cwd)}`}
+    </>
+  );
   const model = [s.model && (s.model.name || s.model.id), s.model?.provider, s.thinking].filter(Boolean).join(" · ");
   // In line with the title, after the status mark (each look's width).
   const line = `${p.wide ? "pl-6 cards:pl-[30px] native:pl-10" : "pr-4 pl-10 native:pl-[54px]"} cards:font-mono cockpit:font-mono`;

@@ -79,7 +79,7 @@ class _Group {
 const scopeRoute = 'pirc.scope';
 
 class SessionsScreen extends StatefulWidget {
-  const SessionsScreen({super.key, required this.model, required this.open, this.folded = const {}, this.onFold, this.settings, this.host, this.group, this.openHere, this.selected});
+  const SessionsScreen({super.key, required this.model, required this.open, this.folded = const {}, this.onFold, this.settings, this.host, this.group, this.openHere, this.selected, this.reveal});
 
   final PircModel model;
   final void Function(String id) open;
@@ -100,6 +100,10 @@ class SessionsScreen extends StatefulWidget {
   final void Function(Set<String>)? onFold;
   // Opens Settings, from the button beside the title.
   final VoidCallback? settings;
+  // A host's page, or a group's over it, asked for from elsewhere (a
+  // chat's header): set, the whole list shows it, over itself, and clears
+  // it.
+  final ValueNotifier<(String, String?)?>? reveal;
 
   @override
   State<SessionsScreen> createState() => _SessionsScreenState();
@@ -152,7 +156,33 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
   bool _isOpen(String key) => _filter != null ? !_shut.contains(key) : !_folded.contains(key);
 
   @override
+  void initState() {
+    super.initState();
+    widget.reveal?.addListener(_revealed);
+  }
+
+  @override
+  void didUpdateWidget(SessionsScreen old) {
+    super.didUpdateWidget(old);
+    if (identical(old.reveal, widget.reveal)) return;
+    old.reveal?.removeListener(_revealed);
+    widget.reveal?.addListener(_revealed);
+  }
+
+  // Whatever is over the list goes (a chat, on a phone), then the host's
+  // page, and the group's over it, so that going back goes up.
+  void _revealed() {
+    final at = widget.reveal?.value;
+    if (at == null || !mounted) return;
+    widget.reveal!.value = null;
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    _go(at.$1);
+    if (at.$2 != null) _go(at.$1, at.$2);
+  }
+
+  @override
   void dispose() {
+    widget.reveal?.removeListener(_revealed);
     _query.dispose();
     _search.dispose();
     super.dispose();

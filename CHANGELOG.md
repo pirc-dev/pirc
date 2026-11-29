@@ -8,6 +8,9 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- The chat header's path works: tap the machine or the tmux session
+  (`studio › work`) for its list, beside the chat on a wide screen; the
+  window and folder after it are set apart with dots. Web and apps.
 - New agent is by the counts on every list, the whole list and each
   host's included, not only on a group's page. Its sheet says where the
   new pi opens, beside which running pi (the most recent that can), with

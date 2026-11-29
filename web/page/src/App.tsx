@@ -2,7 +2,7 @@
 // on a screen as wide as a tablet's, the list and the chat side by side.
 // Routing is the address bar's path: /, /h/<host>, /h/<host>/<group>,
 // /s/<session ID>, /settings and /pair.
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 
 import { Chat } from "./Chat.tsx";
 import { live } from "./live.ts";
@@ -12,7 +12,7 @@ import { Pair, SignIn } from "./SignIn.tsx";
 import { type Scope, scopePath, Sessions } from "./Sessions.tsx";
 import { Settings } from "./Settings.tsx";
 import { SideEdge, SideToggle } from "./SideToggle.tsx";
-import { useSide } from "./side.ts";
+import { setSideHidden, useSide } from "./side.ts";
 import { check } from "./update.ts";
 
 function usePath(): [string, (p: string) => void] {
@@ -74,6 +74,9 @@ export function App() {
   const scope = useMemo(() => scopeOf(scopeKey) ?? {}, [scopeKey]);
   const openChat = useCallback((id: string) => go(`/s/${encodeURIComponent(id)}`), [go]);
   const goScope = useCallback((s: Scope) => go(scopePath(s)), [go]);
+  // A host or group named in a chat's header, tapped: on a phone, its list
+  // in the chat's place; wide, its list beside the chat, which stays.
+  const [, shown] = useReducer((n: number) => n + 1, 0);
   // Opening the page connects as a matter of course: the banner says so
   // only if the first snapshot is slow to come.
   const [slow, setSlow] = useState(false);
@@ -119,7 +122,12 @@ export function App() {
       wide={wide}
       banner={(state.loaded || slow) && <Banner relay={state.relay.state} reason={state.relay.reason} stream={state.stream} />}
       list={<Sessions key={list.current} sessions={state.sessions} listing={listing} pendingHosts={state.pendingHosts} scope={scope} open={openChat} go={goScope} selected={chatId} settings={toggleSettings} inSettings={settings} />}
-      chat={settings ? <Settings back={() => go(before.current)} wide={wide} devices={state.devices} connected={state.relay.state === "ready"} /> : chatId ? <Chat key={chatId} id={chatId} session={session} chat={state.chat} loading={listing === "loading"} sessions={state.sessions} back={() => go(list.current)} wide={wide} open={(id) => go(`/s/${encodeURIComponent(id)}`)} /> : undefined}
+      chat={settings ? <Settings back={() => go(before.current)} wide={wide} devices={state.devices} connected={state.relay.state === "ready"} /> : chatId ? <Chat key={chatId} id={chatId} session={session} chat={state.chat} loading={listing === "loading"} sessions={state.sessions} back={() => go(list.current)} wide={wide} open={(id) => go(`/s/${encodeURIComponent(id)}`)} show={(s) => {
+        if (!wide) return goScope(s);
+        list.current = scopePath(s);
+        setSideHidden(false);
+        shown();
+      }} /> : undefined}
     />
   );
 }

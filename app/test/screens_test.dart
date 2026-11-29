@@ -546,6 +546,40 @@ void main() {
 
   void width(WidgetTester tester, double w) => tester.view.physicalSize = Size(w * 2, 1024 * 2);
 
+  testWidgets("a chat's path, tapped: on a phone the group's list in its place, the host's under it; wide, beside it, the list shown", (tester) async {
+    tester.view.devicePixelRatio = 2;
+    width(tester, 600);
+    addTearDown(tester.view.reset);
+    await joinedApp(tester);
+    tester.widget<SessionsScreen>(find.byType(SessionsScreen)).open('0101010101010101-i1');
+    await tester.pumpAndSettle();
+    tester.widget<ChatScreen>(find.byType(ChatScreen)).show!('laptop', 'work');
+    await tester.pumpAndSettle();
+    expect(find.byType(ChatScreen), findsNothing, reason: 'the list in its place');
+    SessionsScreen top() => tester.widget<SessionsScreen>(find.byType(SessionsScreen).last);
+    expect((top().host, top().group), ('laptop', 'work'));
+    await tester.tap(find.byType(BackLink));
+    await tester.pumpAndSettle();
+    expect((top().host, top().group), ('laptop', null), reason: 'the host under it');
+    await tester.tap(find.byType(BackLink));
+    await tester.pumpAndSettle();
+    expect(find.byType(BackLink), findsNothing, reason: 'then the whole list');
+    // Wide: beside the chat, which stays; the list shown if hidden.
+    width(tester, 1366);
+    await tester.pumpAndSettle();
+    tester.widget<SessionsScreen>(find.byType(SessionsScreen).first).open('0101010101010101-i1');
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('Hide the list'));
+    await tester.pumpAndSettle();
+    tester.widget<ChatScreen>(find.byType(ChatScreen)).show!('laptop', null);
+    await tester.pumpAndSettle();
+    expect(find.byType(ChatScreen), findsOneWidget);
+    expect((top().host, top().group), ('laptop', null), reason: 'beside it');
+    expect(find.bySemanticsLabel('Show the list'), findsNothing, reason: 'shown');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 31));
+  });
+
   testWidgets('crossing the width: a chat opened twice stays open; a sheet over the list stays; back in the column', (tester) async {
     tester.view.devicePixelRatio = 2;
     width(tester, 600);
@@ -789,6 +823,23 @@ void main() {
     expect(SessionMessage.fromBuffer(f.routed.payload).launch.cwd, '/home/me/src/pirc');
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(milliseconds: connectMs));
+  });
+
+  testWidgets("a chat's path: its host and group are links to their lists, its window and folder not", (tester) async {
+    await phone(tester);
+    final model = await fixture(tester);
+    final shown = <(String, String?)>[];
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1', show: (h, g) => shown.add((h, g)))));
+    await tester.pump();
+    await tester.tap(find.bySemanticsLabel('Sessions in work'));
+    await tester.tap(find.bySemanticsLabel('Sessions on laptop'));
+    expect(shown, [('laptop', 'work'), ('laptop', null)]);
+    expect(find.text(' · pirc · pirc'), findsOneWidget, reason: 'after dots, not a path');
+    for (final label in ['Sessions in work', 'Sessions on laptop']) {
+      expect(tester.getSize(find.bySemanticsLabel(label)).height, greaterThanOrEqualTo(24));
+    }
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 31));
   });
 
   testWidgets("a new agent from the chat's actions, connecting before the launch is answered, its chat opened", (tester) async {
@@ -1234,7 +1285,7 @@ void main() {
     final actions = tester.getRect(find.bySemanticsLabel('Session actions'));
     expect((back.center.dy - name.center.dy).abs(), lessThan(2));
     expect((actions.center.dy - name.center.dy).abs(), lessThan(2));
-    expect(find.text('laptop · site'), findsNothing);
+    expect(find.text(' · site'), findsNothing);
     expect(actions.bottom, lessThanOrEqualTo(44));
     expect(back.left, greaterThanOrEqualTo(59));
     expect(actions.right, lessThanOrEqualTo(932 - 59));
@@ -1257,7 +1308,7 @@ void main() {
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
     await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i3')));
     await tester.pump();
-    expect(find.text('laptop · site'), findsOneWidget);
+    expect(find.text(' · site'), findsOneWidget);
   }, variant: both);
 
   // The request the chat sent last, and its answer from pi.
@@ -1281,7 +1332,8 @@ void main() {
       model: Model(provider: 'openrouter', id: 'x/y', name: 'A model with a name far too long to fit on one line beside the cost'), thinkingLevel: ThinkingLevel.THINKING_LEVEL_MEDIUM,
     )))));
     await tester.pump();
-    expect(find.text('laptop · site'), findsOneWidget, reason: 'the last part of the folder only');
+    expect(find.text('laptop'), findsOneWidget);
+    expect(find.text(' · site'), findsOneWidget, reason: 'the last part of the folder only');
     expect(find.textContaining(long), findsNothing);
     final line = find.text('A model with a name far too long to fit on one line beside the cost · openrouter · medium');
     expect(line, findsOneWidget);
@@ -1289,7 +1341,7 @@ void main() {
     expect(cost, findsOneWidget);
     expect(tester.getRect(cost).right, lessThanOrEqualTo(tester.getSize(find.byType(ChatScreen)).width - 16), reason: 'the cost is whole, at the right');
     expect(tester.getRect(line).right, lessThan(tester.getRect(cost).left), reason: 'the model is cut before it');
-    expect(tester.getRect(line).left, tester.getRect(find.text('laptop · site')).left);
+    expect(tester.getRect(line).left, tester.getRect(find.text('laptop')).left);
     expect(tester.getRect(line).left, tester.getRect(find.text('docs')).left, reason: 'in line with the title');
     expect(tester.getRect(cost).top, greaterThan(tester.getRect(find.text('docs')).bottom), reason: 'not on the title row');
 

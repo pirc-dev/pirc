@@ -398,6 +398,14 @@ not in `web/`, since they belong to neither client.
   centred. Not on a laptop's chat, where the header is already two
   lines. Reason: a phone's height is the chat's, and folding only while
   reading back keeps the details where the reader writes.
+- **The chat header's path is a path of links**: under the title, the
+  host and its tmux session or herdr workspace (`studio › work`) open
+  their lists, as Back would on a phone; on a laptop or tablet the list
+  beside the chat changes and the chat stays (the list shown if hidden).
+  The window and the folder follow after dots, so only links are joined
+  by ›. Each link's target reaches above and below its line. Reason: a
+  path with › reads as places to go to, and the list of a session's
+  neighbours is the one a reader wants from a chat.
 - **Keys on a computer** (from the Cockpit mock-up): j and k
   move through the rows of the list and Enter opens one; n opens the next
   session waiting for the reader (those asking a question, then those
