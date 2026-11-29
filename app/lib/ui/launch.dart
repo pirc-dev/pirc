@@ -40,6 +40,38 @@ SessionView? besideEnded(SessionView was, List<SessionView> sessions) {
   return launchable([for (final x in host) if ((x.place?.group ?? '') == (was.place?.group ?? '')) x]) ?? launchable(host);
 }
 
+// Where a new pi can open from a list: in each tmux session or herdr
+// workspace (or on its own, outside one) of each machine, beside the most
+// recent pi there that can open one; the most recent first. A new pi opens
+// only beside a running one, so a machine where none can is in none.
+List<SessionView> launchPlaces(List<SessionView> sessions) {
+  final by = <String, List<SessionView>>{};
+  for (final s in sessions) {
+    (by['${_hostOf(s)}\n${s.place?.group ?? ''}'] ??= []).add(s);
+  }
+  int at(SessionView s) => s.last?.at ?? s.startedAt ?? 0;
+  return [for (final v in by.values) ?launchable(v)]..sort((a, b) => at(b) - at(a));
+}
+
+// The machines of these sessions where no pi can open another: none runs
+// in tmux or herdr, and no extension gives a launcher.
+List<String> unlaunchable(List<SessionView> sessions) {
+  final can = {for (final s in sessions) if (s.launcher != null) _hostOf(s)};
+  return ({for (final s in sessions) _hostOf(s)}..removeAll(can)).toList()..sort();
+}
+
+// The pi a new one opens beside, as the sheet names it: its window, else
+// its folder's last part.
+String _nameOf(SessionView s) {
+  final w = s.place?.window ?? '';
+  if (w.isNotEmpty) return w;
+  final f = folderName(s.cwd);
+  return f.isNotEmpty ? f : s.cwd;
+}
+
+// "a", "a and b", "a, b and c".
+String _list(List<String> xs) => xs.length < 2 ? xs.join() : '${xs.sublist(0, xs.length - 1).join(', ')} and ${xs.last}';
+
 // The window name a folder gives: its last part ("" for ~ or /, which
 // leaves it to the multiplexer).
 String folderName(String cwd) {
@@ -48,9 +80,14 @@ String folderName(String cwd) {
 }
 
 class LaunchSheet extends StatefulWidget {
-  const LaunchSheet({super.key, required this.model, required this.beside, required this.open, this.cwd});
+  const LaunchSheet({super.key, required this.model, required this.beside, required this.open, this.cwd, this.places, this.unable = const []});
   final PircModel model;
   final SessionView beside;
+  // From a list, the pis it may open beside instead (launchPlaces), one to
+  // each tmux session or herdr workspace; the sheet says which, and the
+  // machines where none can (unable).
+  final List<SessionView>? places;
+  final List<String> unable;
   // An ended session's folder, chosen at first, for a new pi in its place.
   final String? cwd;
   // Opens a session's chat: the new pi's, once it has connected.
@@ -66,6 +103,9 @@ class _LaunchSheetState extends State<LaunchSheet> {
   final _name = TextEditingController();
   // The folder chosen from the list; one typed in wins while there is one.
   late var _chosen = widget.cwd ?? widget.beside.cwd;
+  // The pi it opens beside: the one given, or one of the places.
+  late var _beside = widget.beside;
+  var _picking = false;
   // Starting: the request and its folder; or why it failed.
   ({String requestId, String cwd})? _starting;
   String? _failed;
@@ -75,13 +115,19 @@ class _LaunchSheetState extends State<LaunchSheet> {
   @override
   void initState() {
     super.initState();
-    // The folders of the host's saved sessions, newest first; quietly.
-    widget.model.act(widget.beside.id, (r) => SessionMessage(listPastSessions: ListPastSessions(requestId: r, allFolders: true))).then((o) {
-      if (mounted && o.ok && o.result?['kind'] == 'pastSessions') setState(() => _past = [for (final x in o.result!['sessions'] as List) (x as Json)['cwd'] as String]);
-    });
+    _askPast();
     widget.model.addListener(_connected);
     _typed.addListener(() => setState(() {}));
     _name.addListener(() => setState(() {}));
+  }
+
+  // The folders of the host's saved sessions, newest first; quietly.
+  void _askPast() {
+    final from = _beside.id;
+    _past = const [];
+    widget.model.act(from, (r) => SessionMessage(listPastSessions: ListPastSessions(requestId: r, allFolders: true))).then((o) {
+      if (mounted && _beside.id == from && o.ok && o.result?['kind'] == 'pastSessions') setState(() => _past = [for (final x in o.result!['sessions'] as List) (x as Json)['cwd'] as String]);
+    });
   }
 
   @override
@@ -112,7 +158,7 @@ class _LaunchSheetState extends State<LaunchSheet> {
     // Set by the time act returns: act builds the request before its first
     // await.
     late final String requestId;
-    final answer = widget.model.act(widget.beside.id, (id) {
+    final answer = widget.model.act(_beside.id, (id) {
       requestId = id;
       return SessionMessage(launch: Launch(requestId: id, cwd: cwd, name: name.isEmpty ? folderName(cwd) : name));
     });
@@ -147,7 +193,9 @@ class _LaunchSheetState extends State<LaunchSheet> {
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    final s = widget.beside;
+    final s = _beside;
+    final places = widget.places;
+    final choosing = (places?.length ?? 0) > 1;
     final here = [for (final x in widget.model.sessions) if (_hostOf(x) == _hostOf(s) && x.id != s.id) x.cwd];
     final folders = {for (final f in [widget.cwd ?? s.cwd, s.cwd, ...here, ..._past]) if (f.isNotEmpty) f}.toList();
     final starting = _starting != null;
@@ -176,14 +224,44 @@ class _LaunchSheetState extends State<LaunchSheet> {
       if (can) _launch(cwd);
     }
 
-    return Sheet(title: 'New agent', sub: widget.cwd == null ? 'Beside this one, in ${besideWhere(s)}' : 'In ${besideWhere(s)}', done: 'Cancel', children: [
+    final sub = places != null
+        ? (choosing ? 'A pi already running there opens it, beside itself' : 'In ${besideWhere(s)}, beside ${_nameOf(s)}')
+        : widget.cwd == null
+            ? 'Beside this one, in ${besideWhere(s)}'
+            : 'In ${besideWhere(s)}';
+    return Sheet(title: 'New agent', sub: sub, done: 'Cancel', children: [
       if (_starting != null) say('Opening pi in ${_starting!.cwd}…'),
       if (_failed != null) say(_failed!, bad: true),
+      if (choosing)
+        SheetGroup(children: [
+          if (_picking)
+            for (final x in places!)
+              SheetRow(
+                label: besideWhere(x),
+                sub: 'Beside ${_nameOf(x)}',
+                disabled: starting,
+                checked: x.id == s.id,
+                onTap: () => setState(() {
+                  _beside = x;
+                  _chosen = x.cwd;
+                  _picking = false;
+                  _askPast();
+                }),
+              )
+          else
+            SheetRow(
+              label: 'Opens in ${besideWhere(s)}',
+              sub: 'Beside ${_nameOf(s)}',
+              disabled: starting,
+              value: Text('Change', style: look.text(size: 15, color: look.accent, spacing: 0)),
+              onTap: () => setState(() => _picking = true),
+            ),
+        ]),
       SheetGroup(children: [
         for (final (i, f) in folders.indexed)
           SheetRow(
             label: f,
-            sub: i == 0 ? (widget.cwd == null ? "This agent's folder" : "The ended session's folder") : null,
+            sub: i == 0 ? (widget.cwd != null ? "The ended session's folder" : places != null ? "${_nameOf(s)}'s folder" : "This agent's folder") : null,
             disabled: starting,
             checked: _typed.text.trim().isEmpty && f == _chosen,
             onTap: () => setState(() {
@@ -197,6 +275,7 @@ class _LaunchSheetState extends State<LaunchSheet> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 12, children: [
           field(_typed, 'Another folder: ~/src/…', mono: true),
           field(_name, folderName(cwd).isEmpty ? 'Window name' : 'Window name: ${folderName(cwd)}', submitted: (_) => start()),
+          if (widget.unable.isNotEmpty) Text('${_list(widget.unable)} cannot open one: no pi there runs in tmux or herdr.', style: look.text(size: 13, color: look.ink2, spacing: 0)),
           Semantics(
             button: true,
             enabled: can,

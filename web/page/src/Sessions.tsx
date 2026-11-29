@@ -10,6 +10,7 @@ import type { PendingHostView, SessionUsageView, SessionView } from "../../core/
 import { JoinRequests } from "./Hosts.tsx";
 import { useLayer } from "./layer.ts";
 import { launchable, LaunchSheet } from "./Launch.tsx";
+import { launchPlaces, unlaunchable } from "./beside.ts";
 import { Icon } from "./icons.tsx";
 import { Marked } from "./Marked.tsx";
 import { resubscribe } from "./Notify.tsx";
@@ -122,8 +123,8 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lis
   const [, seen] = useReducer((n: number) => n + 1, 0);
   useEffect(() => onSeen(seen), []);
   const now = useNow();
-  // The session a new agent is being opened beside.
-  const [beside, setBeside] = useState<SessionView>();
+  // Where a new agent may open, while its sheet is up.
+  const [beside, setBeside] = useState<{ places: SessionView[]; unable: string[] }>();
   useEffect(() => void resubscribe(), []);
   // Back from Settings, focus returns to its button, if nothing else has it.
   const settingsButton = useRef<HTMLButtonElement>(null);
@@ -133,16 +134,18 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lis
     wasInSettings.current = p.inSettings;
   }, [p.inSettings]);
   const launching = useLayer(beside !== undefined, () => setBeside(undefined));
-  const launchBeside = (s: SessionView) => {
+  // From a group's plus, beside its newest pi that can; from the counts,
+  // beside one of the list's, chosen in the sheet.
+  const launchFrom = (sessions: SessionView[]) => {
     launching.show();
-    setBeside(s);
+    setBeside({ places: launchPlaces(sessions), unable: unlaunchable(sessions) });
   };
   // A button for a new agent beside the newest of these that can open one;
   // className places it in its header.
   const newAgent = (sessions: SessionView[], where: string, className = "") => {
     const s = launchable(sessions);
     return s && (
-      <button className={`flex min-h-11 min-w-11 flex-none items-center justify-center text-ink2 hover:text-ink cards:text-accent cockpit:text-link ${className}`} onClick={() => launchBeside(s)} aria-label={`New agent in ${where}`} title={`New agent in ${where}`}>
+      <button className={`flex min-h-11 min-w-11 flex-none items-center justify-center text-ink2 hover:text-ink cards:text-accent cockpit:text-link ${className}`} onClick={() => launchFrom(sessions)} aria-label={`New agent in ${where}`} title={`New agent in ${where}`}>
         <Icon name="plus" className="size-[18px]" />
       </button>
     );
@@ -310,10 +313,10 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lis
             {fresh > 0 && <button className={`${tone.done} ${pill} ${chip} native:bg-done-wash`} aria-pressed={filter === "done"} title="Show only these" onClick={() => choose("done")}><Sym>✓</Sym><b className="mr-1 font-mono font-semibold cockpit:mr-0">{fresh}</b><Word>done</Word></button>}
             {working > 0 && <button className={`${tone.working} ${pill} ${chip} native:bg-work-wash`} aria-pressed={filter === "working"} title="Show only these" onClick={() => choose("working")}><Sym>◐</Sym><b className="mr-1 font-mono font-semibold cockpit:mr-0">{working}</b><Word>working</Word></button>}
             <button className={`${pill} ${chip} native:bg-wash`} aria-pressed={!filter} title="Show every session" onClick={() => choose(undefined)}><Sym>·</Sym><b className="mr-1 font-mono font-semibold cockpit:mr-0 cockpit:font-medium">{shown.length}</b><Word>in all</Word></button>
-            {host && (group ?? oneGroup(shown)) && launchable(shown) && (
+            {launchable(shown) && (
               // The counts' size, its wider target a margin of its own
               // that moves nothing.
-              <button className={`${pill} relative inline-flex items-center gap-1 text-ink before:absolute before:-inset-x-1.5 before:-inset-y-2.5 before:content-[''] cards:text-accent native:bg-wash cockpit:text-link`} onClick={() => launchBeside(launchable(shown)!)}>
+              <button className={`${pill} relative inline-flex items-center gap-1 text-ink before:absolute before:-inset-x-1.5 before:-inset-y-2.5 before:content-[''] cards:text-accent native:bg-wash cockpit:text-link`} onClick={() => launchFrom(shown)}>
                 <Icon name="plus" className="size-3.5" />New agent
               </button>
             )}
@@ -391,7 +394,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lis
             </section>
           );
         })}
-      {beside && <LaunchSheet beside={beside} close={launching.close} open={p.open} />}
+      {beside && <LaunchSheet beside={beside.places[0]} places={beside.places} unable={beside.unable} close={launching.close} open={p.open} />}
     </div>
   );
 });

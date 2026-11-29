@@ -8,6 +8,12 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- New agent is by the counts on every list, the whole list and each
+  host's included, not only on a group's page. Its sheet says where the
+  new pi opens, beside which running pi (the most recent that can), with
+  Change to pick another tmux session or herdr workspace, and names the
+  machines where none can, since only a pi already running there opens
+  one. Web and apps.
 - Web: pulling down past the top of the list or a chat no longer reloads
   the page (Chrome on Android), which lost your place and what you were
   writing. A host's name stays under the search while its sessions

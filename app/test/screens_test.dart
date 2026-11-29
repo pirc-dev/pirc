@@ -375,7 +375,7 @@ void main() {
     await tester.tap(find.bySemanticsLabel('New agent'));
     await tester.pumpAndSettle();
     expect(find.byType(LaunchSheet), findsOneWidget);
-    expect(find.text('Beside this one, in work on laptop'), findsOneWidget);
+    expect(find.text('In work on laptop, beside pirc'), findsOneWidget);
     Navigator.of(tester.element(find.byType(LaunchSheet))).pop();
     await tester.pumpAndSettle();
     model.client.onFrame(Frame(sessionEnded: SessionEnded(session: SessionRef(hostKey: hostKey, sessionId: 's-i1', instanceId: 'i1'))));
@@ -710,7 +710,7 @@ void main() {
     sent.clear();
     await tester.tap(find.bySemanticsLabel('New agent in work'));
     await tester.pumpAndSettle();
-    expect(find.text('Beside this one, in work on laptop'), findsOneWidget);
+    expect(find.text('In work on laptop, beside pirc'), findsOneWidget);
     // The folders of the host's saved sessions, after its live ones'.
     final past = SessionMessage.fromBuffer(sent.lastWhere((f) => f.hasRouted()).routed.payload).listPastSessions;
     expect(past.allFolders, isTrue);
@@ -720,7 +720,7 @@ void main() {
       PastSession(path: '/p/2.jsonl', cwd: '/home/me/src/blog'),
     ])).writeToBuffer())));
     await tester.pumpAndSettle();
-    expect(find.text("This agent's folder"), findsOneWidget);
+    expect(find.text("pirc's folder"), findsOneWidget);
     expect(find.text('/home/me/src/blog'), findsOneWidget);
     expect(find.text('/home/me/src/site'), findsOneWidget, reason: 'once, though live and saved');
     await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('launch_light.png')));
@@ -744,7 +744,7 @@ void main() {
     expect(opened, isEmpty, reason: 'not until the new pi connects');
     model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i5', 'laptop', SessionAnnouncement(cwd: '/home/me/src/blog', hostname: 'laptop.local', launchId: launch.requestId)))));
     await tester.pumpAndSettle();
-    expect(find.text('New agent'), findsNothing, reason: 'the sheet closed');
+    expect(find.byType(LaunchSheet), findsNothing, reason: 'the sheet closed');
     expect(opened, ['0101010101010101-i5']);
     // Its history, which the client asks for as it connects.
     final h = sent.lastWhere((f) => f.hasRouted() && f.routed.session.instanceId == 'i5');
@@ -752,6 +752,44 @@ void main() {
     model.client.onFrame(Frame(routed: Routed(session: h.routed.session, payload: SessionMessage(history: History(requestId: asked.requestId, seq: Int64(1))).writeToBuffer())));
     await tester.pump();
   }, skip: !drawsGoldens, variant: ios);
+
+  testWidgets("a new agent from the whole list: the place it opens in, changed, and the machines where none can", (tester) async {
+    await phone(tester);
+    final model = await fixture(tester);
+    model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i6', 'box', SessionAnnouncement(name: 'deploy', cwd: '/srv/deploy', hostname: 'box', launcher: 'tmux', startedAt: ts(DateTime.now().millisecondsSinceEpoch), place: Place(kind: 'tmux', group: 'ops', window: 'deploy'))))));
+    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, folded: const {'h:server'})));
+    await tester.pump();
+    sent.clear();
+    await tester.tap(find.bySemanticsLabel('New agent'));
+    await tester.pumpAndSettle();
+    expect(find.text('A pi already running there opens it, beside itself'), findsOneWidget);
+    expect(find.text('Opens in ops on box'), findsOneWidget, reason: 'the most recent');
+    expect(find.text('Beside deploy'), findsOneWidget);
+    expect(find.text("deploy's folder"), findsOneWidget);
+    expect(find.text('server cannot open one: no pi there runs in tmux or herdr.'), findsOneWidget);
+    expect(sent.where((f) => f.hasRouted()).last.routed.session.instanceId, 'i6', reason: 'its folders asked of it');
+    await tester.tap(find.text('Change'));
+    await tester.pumpAndSettle();
+    expect(find.text('ops on box'), findsOneWidget);
+    expect(find.text('work on laptop'), findsOneWidget);
+    expect(find.text('Beside pirc'), findsOneWidget);
+    await tester.tap(find.text('work on laptop'));
+    await tester.pumpAndSettle();
+    expect(find.text('Opens in work on laptop'), findsOneWidget);
+    expect(find.text("pirc's folder"), findsOneWidget);
+    expect(find.text('/srv/deploy'), findsNothing, reason: "the other machine's folders gone");
+    expect(sent.where((f) => f.hasRouted()).last.routed.session.instanceId, 'i1', reason: 'its folders asked of it');
+    sent.clear();
+    await tester.ensureVisible(find.text('Start agent'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Start agent'));
+    await tester.pump();
+    final f = sent.lastWhere((f) => f.hasRouted() && SessionMessage.fromBuffer(f.routed.payload).hasLaunch());
+    expect(f.routed.session.instanceId, 'i1', reason: 'opened by the pi chosen');
+    expect(SessionMessage.fromBuffer(f.routed.payload).launch.cwd, '/home/me/src/pirc');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: connectMs));
+  });
 
   testWidgets("a new agent from the chat's actions, connecting before the launch is answered, its chat opened", (tester) async {
     await phone(tester);

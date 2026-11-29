@@ -602,7 +602,11 @@ HTTPS). On iOS, push works only for an app added to the home screen (iOS
   key.
 - **Starting and stopping agents**: + on a tmux session or herdr
   workspace, or New agent in a session's actions, opens a pi beside it in
-  a folder chosen or typed (a tap only chooses it), its window named
+  a folder chosen or typed. New agent by the counts, on every list, does
+  the same beside one of the list's pis: the most recent that can, in its
+  tmux session or herdr workspace, which Change in the sheet swaps for
+  another; the sheet names the machines where none can, since a new pi is
+  opened only by one already running (a tap only chooses it), its window named
   after the folder unless a name is typed, once Start agent is pressed,
   then its chat; Stop pi in the actions. A session that has ended says
   so in the composer's place, with where it ran and New agent here: a pi

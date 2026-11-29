@@ -3,7 +3,8 @@
 // search, every session that matches. Each shows pi's name for it, its
 // window's above it, when it last had a message, and whether it has news:
 // finished since it was last opened. A group's +, or a host's when its
-// sessions are all in one, opens a new agent there (launch.dart). As the
+// sessions are all in one, opens a new agent there (launch.dart); New
+// agent by the counts, beside one of the list's, chosen in its sheet. As the
 // web page's Native look (web/page/src/Sessions.tsx), on the phone.
 import 'dart:math' as math;
 
@@ -273,8 +274,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                           if (fresh > 0) count(Status.done, fresh, 'done', look.done, look.doneWash),
                           if (working > 0) count(Status.working, working, 'working', look.work, look.workWash),
                           count(null, all.length, 'in all', look.ink2, look.wash),
-                          if (host != null && (group ?? _oneGroup(sessions)) != null && launchable(sessions) != null)
-                            _NewAgentPill(onTap: () => showSheet<void>(context, (_) => LaunchSheet(model: widget.model, beside: launchable(sessions)!, open: widget.open))),
+                          if (launchable(sessions) != null) _NewAgentPill(onTap: () => _launchFrom(sessions)),
                         ]),
                       ),
                     ),
@@ -323,11 +323,17 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
     );
   }
 
+  // A new agent beside one of these: from a group's +, its newest that
+  // can open one; from the counts, one of the list's, chosen in the sheet.
+  void _launchFrom(List<SessionView> sessions) {
+    final places = launchPlaces(sessions);
+    showSheet<void>(context, (_) => LaunchSheet(model: widget.model, beside: places.first, places: places, unable: unlaunchable(sessions), open: widget.open));
+  }
+
   // A + for a new agent beside the newest of these that can open one.
   _NewAgent? _newAgent(List<SessionView> sessions, String where) {
-    final s = launchable(sessions);
-    if (s == null) return null;
-    return (label: 'New agent in $where', onTap: () => showSheet<void>(context, (_) => LaunchSheet(model: widget.model, beside: s, open: widget.open)));
+    if (launchable(sessions) == null) return null;
+    return (label: 'New agent in $where', onTap: () => _launchFrom(sessions));
   }
 
   // A host: its name, its counts, and when open its groups, each folding,
