@@ -51,8 +51,8 @@ class Store(private val context: Context, private val activity: () -> Activity?)
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "status" -> status(result)
-            "product" -> product(result)
-            "buy" -> buy(result)
+            "product" -> product(call.argument<String>("offer").orEmpty(), result)
+            "buy" -> buy(call.argument<String>("offer").orEmpty(), result)
             // Play has no restore of its own: what the account has comes
             // with each status.
             "restore" -> result.success(null)
@@ -104,25 +104,30 @@ class Store(private val context: Context, private val activity: () -> Activity?)
         }
     }
 
-    private fun product(result: MethodChannel.Result) = details { d, r ->
+    // [offer]: a developer-determined offer the relay named (a launch
+    // invite's), said as "offer" when Play lists it for this account.
+    private fun product(offer: String, result: MethodChannel.Result) = details { d, r ->
         if (d == null) return@details if (r.responseCode == BillingResponseCode.OK) result.success(null) else fail(result, r)
         val price = base(d)?.pricingPhases?.pricingPhaseList?.lastOrNull()?.formattedPrice ?: return@details result.success(null)
         val free = trial(d)?.pricingPhases?.pricingPhaseList?.firstOrNull()?.let { length(it.billingPeriod) }
-        result.success(mapOf("price" to price, "trial" to free))
+        val named = named(d, offer)?.pricingPhases?.pricingPhaseList?.firstOrNull()?.let { length(it.billingPeriod) }
+        result.success(mapOf("price" to price, "trial" to free, "offer" to named))
     }
 
-    private fun buy(result: MethodChannel.Result) {
+    // [offer]: the named offer when Play lists it, else the trial or the
+    // base plan as for anyone.
+    private fun buy(offer: String, result: MethodChannel.Result) {
         val a = activity() ?: return result.error("store", "no activity", null)
         if (buying != null) return result.error("store", "a purchase is under way", null)
         buying = result
         details { d, r ->
-            val offer = d?.let { trial(it) ?: base(it) }
-            if (d == null || offer == null) {
+            val chosen = d?.let { named(it, offer) ?: trial(it) ?: base(it) }
+            if (d == null || chosen == null) {
                 buying = null
                 return@details if (r.responseCode != BillingResponseCode.OK) fail(result, r) else result.error("store", "no product", null)
             }
             val params = BillingFlowParams.newBuilder()
-                .setProductDetailsParamsList(listOf(BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(d).setOfferToken(offer.offerToken).build()))
+                .setProductDetailsParamsList(listOf(BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(d).setOfferToken(chosen.offerToken).build()))
                 .build()
             // A launch that fails also comes to onPurchasesUpdated, which
             // then finds nothing being bought: buying is cleared first.
@@ -228,9 +233,18 @@ class Store(private val context: Context, private val activity: () -> Activity?)
 private fun base(d: ProductDetails) = d.subscriptionOfferDetails?.firstOrNull { it.basePlanId == BASE_PLAN && it.offerId == null }
 
 // The free-trial offer, which Play lists only while the account can have it.
+// An offer tagged "launch" is free too but only for launch invites: Play
+// lists a developer-determined offer to everyone, so it is left out here.
 private fun trial(d: ProductDetails) = d.subscriptionOfferDetails?.firstOrNull {
-    it.basePlanId == BASE_PLAN && it.offerId != null && it.pricingPhases.pricingPhaseList.firstOrNull()?.priceAmountMicros == 0L
+    it.basePlanId == BASE_PLAN && it.offerId != null && LAUNCH_TAG !in it.offerTags &&
+        it.pricingPhases.pricingPhaseList.firstOrNull()?.priceAmountMicros == 0L
 }
+
+// The offer with this id on the base plan, when Play lists it; none for "".
+private fun named(d: ProductDetails, id: String) =
+    if (id.isEmpty()) null else d.subscriptionOfferDetails?.firstOrNull { it.basePlanId == BASE_PLAN && it.offerId == id }
+
+private const val LAUNCH_TAG = "launch"
 
 // An ISO 8601 period as Play gives it ("P14D", "P2W", "P1M") as the trial's
 // length.

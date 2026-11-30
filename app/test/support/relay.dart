@@ -87,7 +87,9 @@ class HostedRelay {
 
   static Future<Process> _serve(Directory dir, int port) async {
     final origin = 'ws://127.0.0.1:$port';
-    final proc = await Process.start('${dir.path}/pirc-relay-hosted', ['serve-hosted', '--plaintext', '--listen', '127.0.0.1:$port', '--origin', origin, '--test-attestation', '--data-dir', '${dir.path}/hosted']);
+    final proc = await Process.start('${dir.path}/pirc-relay-hosted', ['serve-hosted', '--plaintext', '--listen', '127.0.0.1:$port', '--origin', origin, '--test-attestation', '--data-dir', '${dir.path}/hosted'],
+        // A launch invite's store offers (hosted_app_test).
+        environment: {'PIRC_RELAY_LAUNCH_APPLE_OFFER_CODE': 'APPLECODE', 'PIRC_RELAY_LAUNCH_PLAY_OFFER_ID': 'launch'});
     proc.stdout.drain<void>();
     final listening = Completer<void>();
     final log = StringBuffer();

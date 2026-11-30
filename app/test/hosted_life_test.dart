@@ -81,9 +81,12 @@ class _Store implements Store {
   @override
   Future<StoreStatus> status() async => const StoreStatus(Access.never);
   @override
-  Future<StoreProduct?> product() async => null;
+  Future<StoreProduct?> product({String offer = ''}) async => null;
   @override
-  Future<Bought> buy() async {
+  Future<void> redeem(String code) async {}
+
+  @override
+  Future<Bought> buy({String offer = ''}) async {
     buys++;
     return bought;
   }

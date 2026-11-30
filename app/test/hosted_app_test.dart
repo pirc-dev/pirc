@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -40,9 +41,46 @@ class _NoSubscription implements Store {
   @override
   Future<StoreStatus> status() async => const StoreStatus(Access.never);
   @override
-  Future<StoreProduct?> product() async => null;
+  Future<StoreProduct?> product({String offer = ''}) async => null;
   @override
-  Future<Bought> buy() async => Bought.cancelled;
+  Future<void> redeem(String code) async {}
+  @override
+  Future<Bought> buy({String offer = ''}) async => Bought.cancelled;
+  @override
+  Future<void> restore() async {}
+  @override
+  Future<void> manage() async {}
+}
+
+// A store with a launch offer: Google Play's listed by id, the App
+// Store's by code; taking either allows the phone.
+class _LaunchStore implements Store {
+  var access = Access.never;
+  final bought = <String>[];
+  final redeemed = <String>[];
+  // Redeeming gives the year; false, as when the person backs out in the
+  // App Store.
+  var redeems = true;
+  @override
+  Stream<void> get changed => const Stream.empty();
+  @override
+  Future<StoreStatus> status() async => StoreStatus(access);
+  @override
+  Future<StoreProduct?> product({String offer = ''}) async =>
+      StoreProduct(price: '£19.99', trial: (count: 2, unit: 'week'), offer: offer == 'launch' ? (count: 1, unit: 'year') : null);
+  @override
+  Future<void> redeem(String code) async {
+    redeemed.add(code);
+    if (redeems) access = Access.allowed;
+  }
+
+  @override
+  Future<Bought> buy({String offer = ''}) async {
+    bought.add(offer);
+    access = Access.allowed;
+    return Bought.bought;
+  }
+
   @override
   Future<void> restore() async {}
   @override
@@ -185,6 +223,58 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 31));
   }, skip: !ready);
+
+  testWidgets('a launch code: the first year free by the store\'s offer', (tester) async {
+    final android = defaultTargetPlatform == TargetPlatform.android;
+    final code = relay.cmd('invite-hosted', ['--launch', '--uses', '1']);
+    final store = _LaunchStore();
+    await tester.pumpWidget(PircApp(store: MemoryKeyStore(), prefs: MemoryPrefs(), protect: false, hosted: relay.origin, attest: testAttest, subscription: store, storefront: () async => 'GBR'));
+    await until(tester, () => find.text('I have a code').evaluate().isNotEmpty);
+    await tester.tap(find.text('I have a code'));
+    await until(tester, () => find.text('Invite code').evaluate().isNotEmpty);
+    await tester.enterText(find.byType(EditableText), code);
+    await tester.tap(find.text('Continue'));
+    await until(tester, () => find.text('Your first year free').evaluate().isNotEmpty);
+    expect(find.text('Then £19.99 a year. Cancel any time in ${android ? 'Google Play' : 'Settings'}.'), findsOneWidget);
+    await tester.tap(find.text('Get my free year'));
+    if (!android) {
+      // The App Store opened on the code; the person comes back.
+      await until(tester, () => store.redeemed.isNotEmpty);
+      for (final s in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused, AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+        tester.binding.handleAppLifecycleStateChanged(s);
+      }
+    }
+    await until(tester, () => find.byType(SessionsScreen).evaluate().isNotEmpty && model(tester).relay.state == 'ready');
+    expect(model(tester).relay.state, 'ready', reason: shown(tester));
+    expect(android ? store.bought : store.redeemed, [android ? 'launch' : 'APPLECODE']);
+    expect(android ? store.redeemed : store.bought, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 31));
+  }, skip: !ready, variant: const TargetPlatformVariant({TargetPlatform.android, TargetPlatform.iOS}));
+
+  testWidgets('a launch code on iOS: back from the App Store without the year, no account', (tester) async {
+    final code = relay.cmd('invite-hosted', ['--launch', '--uses', '1']);
+    final store = _LaunchStore()..redeems = false;
+    final prefs = MemoryPrefs();
+    await tester.pumpWidget(PircApp(store: MemoryKeyStore(), prefs: prefs, protect: false, hosted: relay.origin, attest: testAttest, subscription: store, storefront: () async => 'GBR'));
+    await until(tester, () => find.text('I have a code').evaluate().isNotEmpty);
+    await tester.tap(find.text('I have a code'));
+    await until(tester, () => find.text('Invite code').evaluate().isNotEmpty);
+    await tester.enterText(find.byType(EditableText), code);
+    await tester.tap(find.text('Continue'));
+    await until(tester, () => find.text('Get my free year').evaluate().isNotEmpty);
+    await tester.tap(find.text('Get my free year'));
+    await until(tester, () => store.redeemed.isNotEmpty);
+    for (final s in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused, AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+      tester.binding.handleAppLifecycleStateChanged(s);
+    }
+    await until(tester, () => shown(tester).contains('did not give the free year'));
+    expect(shown(tester), contains('did not give the free year'));
+    expect(store.bought, isEmpty);
+    expect(await prefs.get(accountKey), isNull);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 31));
+  }, skip: !ready, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('open sign-ups: a review code given through "I have a code", nothing bought', (tester) async {
     final code = relay.cmd('invite-hosted', ['--review']);

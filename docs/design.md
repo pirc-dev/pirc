@@ -3009,7 +3009,20 @@ built; steps 14 and 15 are not finished.
       on the subscription, started in the store's sheet, as Blink's;
       an app-counted trial was rejected, since App Review expects a
       subscription's trial set up in the store (3.1.2(a)) and an Android
-      reinstall could reset it. While locked out, iOS notifications show
+      reinstall could reset it. A launch invite code (`e2e.md`, section
+      on invites) gives its account the first year free instead, again
+      by the stores' own offers: when the relay's CheckInvite answer
+      marks the code a launch code, the app asks "Your first year free",
+      with the store's renewal price under it, then on Google Play buys
+      the yearly plan with the developer-determined offer the relay
+      names (a free phase of a year; Play lists such an offer to every
+      account, so the ordinary trial is the free offer not tagged
+      "launch"), and on iOS opens the App Store's redeem page on the
+      offer code the relay names, the code filled in, and asks StoreKit
+      again once the person is back. Apple's own redeem sheet cannot be
+      filled in, and an offer code cannot be bought from inside the app.
+      A store with no such offer for the account (an empty value from
+      the relay, or Play not listing it) gets the ordinary trial. While locked out, iOS notifications show
       only the fixed text and Android's none; Family Sharing is off; the
       Play build links only the privacy policy.
       The paywall offers the subscription and restoring a purchase, with

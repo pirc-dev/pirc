@@ -4030,9 +4030,12 @@ class FakeStore implements Store {
   @override
   Future<StoreStatus> status() async => fails == null ? now : throw fails!;
   @override
-  Future<StoreProduct?> product() async => _product;
+  Future<StoreProduct?> product({String offer = ''}) async => _product;
   @override
-  Future<Bought> buy() async {
+  Future<void> redeem(String code) async {}
+
+  @override
+  Future<Bought> buy({String offer = ''}) async {
     buys++;
     onBuy?.call();
     return answer?.future ?? bought;

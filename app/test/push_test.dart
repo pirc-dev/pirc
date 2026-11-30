@@ -310,9 +310,12 @@ class _Status implements Store {
   @override
   Future<StoreStatus> status() => answer == null ? Completer<StoreStatus>().future : Future.value(answer);
   @override
-  Future<StoreProduct?> product() async => null;
+  Future<StoreProduct?> product({String offer = ''}) async => null;
   @override
-  Future<Bought> buy() async => Bought.cancelled;
+  Future<void> redeem(String code) async {}
+
+  @override
+  Future<Bought> buy({String offer = ''}) async => Bought.cancelled;
   @override
   Future<void> restore() async {}
   @override

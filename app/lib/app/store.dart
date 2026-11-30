@@ -7,6 +7,7 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 // Whether this is a store build, the publisher's for the App Store and
 // Google Play, which alone has the paywall: --dart-define=PIRC_STORE=true
@@ -73,13 +74,13 @@ class StoreStatus {
 typedef TrialLength = ({int count, String unit});
 
 class StoreProduct {
-  const StoreProduct({required this.price, this.trial});
+  const StoreProduct({required this.price, this.trial, this.offer});
 
   factory StoreProduct.fromMap(Map<Object?, Object?> m) {
-    final t = m['trial'];
     return StoreProduct(
       price: m['price'] as String,
-      trial: t is Map ? (count: t['count'] as int, unit: t['unit'] as String) : null,
+      trial: _length(m['trial']),
+      offer: _length(m['offer']),
     );
   }
 
@@ -87,7 +88,18 @@ class StoreProduct {
   final String price;
   // The free trial, when this account can still have it.
   final TrialLength? trial;
+  // The free start of the offer asked for by id, when the store lists it
+  // for this account (Google Play's launch offer); none on iOS.
+  final TrialLength? offer;
+
+  static TrialLength? _length(Object? t) => t is Map ? (count: t['count'] as int, unit: t['unit'] as String) : null;
 }
+
+// Apple's page that redeems an offer code, the code filled in: the App
+// Store app opens on it, and the person confirms there.
+Uri redeemUrl(String code) => Uri.https('apps.apple.com', '/redeem', {'ctx': 'offercodes', 'id': appStoreId, 'code': code});
+
+const appStoreId = '6830395005';
 
 // What buying came to: bought (the trial started, or paid), pending (Ask
 // to Buy, or the bank's own check, told later by changed) or cancelled.
@@ -98,9 +110,14 @@ enum Bought { bought, pending, cancelled }
 // it), 'network', or 'store' with what the store said.
 abstract class Store {
   Future<StoreStatus> status();
-  // Null when the store does not answer.
-  Future<StoreProduct?> product();
-  Future<Bought> buy();
+  // Null when the store does not answer. [offer]: an offer id to look
+  // for as well (Google Play's launch offer).
+  Future<StoreProduct?> product({String offer = ''});
+  // [offer]: that offer when the store lists it, else as for anyone.
+  Future<Bought> buy({String offer = ''});
+  // Opens the App Store on an offer code, filled in; what came of it is
+  // known from the status once the person is back.
+  Future<void> redeem(String code);
   // Asks the store again, which may ask the person to sign in.
   Future<void> restore();
   Future<void> manage();
@@ -129,17 +146,22 @@ class ChannelStore implements Store {
   Future<StoreStatus> status() async => StoreStatus.fromMap((await channel.invokeMethod<Map<Object?, Object?>>('status'))!);
 
   @override
-  Future<StoreProduct?> product() async {
-    final m = await channel.invokeMethod<Map<Object?, Object?>>('product');
+  Future<StoreProduct?> product({String offer = ''}) async {
+    final m = await channel.invokeMethod<Map<Object?, Object?>>('product', {'offer': offer});
     return m == null ? null : StoreProduct.fromMap(m);
   }
 
   @override
-  Future<Bought> buy() async => switch (await channel.invokeMethod<String>('buy')) {
+  Future<Bought> buy({String offer = ''}) async => switch (await channel.invokeMethod<String>('buy', {'offer': offer})) {
     'bought' => Bought.bought,
     'pending' => Bought.pending,
     _ => Bought.cancelled,
   };
+
+  @override
+  Future<void> redeem(String code) async {
+    if (!await launchUrl(redeemUrl(code), mode: LaunchMode.externalApplication)) throw PlatformException(code: 'store', message: 'the App Store did not open');
+  }
 
   @override
   Future<void> restore() => channel.invokeMethod('restore');

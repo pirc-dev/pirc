@@ -541,7 +541,11 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _refresh();
+    if (state == AppLifecycleState.resumed) {
+      final back = _backFromStore;
+      if (back != null && !back.isCompleted) back.complete();
+      _refresh();
+    }
     if (state == AppLifecycleState.paused) {
       _conn?.stop();
       _hosted?.stop();
@@ -846,6 +850,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
     final check = await checkInvite(e2e: e2e, origin: origin);
     var code = '';
     var review = false;
+    InviteCheck? launch;
     if (check.mode == SignUpMode.SIGN_UP_MODE_CLOSED) throw 'Sign-ups are closed for now.';
     if (check.mode == SignUpMode.SIGN_UP_MODE_INVITE || askCode) {
       final typed = await _askInvite();
@@ -856,12 +861,13 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
       if (!c.valid) throw 'That invite code is not valid, used up or expired.';
       code = typed;
       review = c.review;
+      if (c.launch) launch = c;
     }
     // A new account starts the store's trial or purchase before it is
     // made, and the store's proof goes in the sign-up (D1); a review
     // code's needs none.
     final store = widget.subscription;
-    if (!review && store != null && _access.value?.access != Access.allowed) {
+    if (!review && store != null && _access.value?.access != Access.allowed && (launch == null || !await _freeYear(store, launch))) {
       final bought = await store.buy();
       if (bought == Bought.cancelled) throw 'Not subscribed, so no account was made.';
       if (bought == Bought.pending) throw 'The purchase waits for approval. Sign up again once it is approved.';
@@ -882,6 +888,64 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
       debugPrint('hosted: sign-up mode not known: $e');
     });
   }
+
+  // A launch code's first year free, by the store's own offer: Google
+  // Play's offer bought, or the App Store opened on the offer code and the
+  // status asked again once the person is back. False when this store has
+  // no such offer for the account, and the usual trial follows; throws,
+  // as _signUp does, when the year is not taken.
+  Future<bool> _freeYear(Store store, InviteCheck launch) async {
+    final playOffer = _play ? launch.playOfferId : '';
+    final appleCode = _play ? '' : launch.appleOfferCode;
+    if (playOffer.isEmpty && appleCode.isEmpty) return false;
+    StoreProduct? product;
+    try {
+      product = await store.product(offer: playOffer);
+    } on Object catch (e) {
+      debugPrint('store: no product for the launch offer: $e');
+    }
+    // Play lists a developer-determined offer to every account, so this
+    // finds only whether the relay named one that exists; who gets it is
+    // bounded by the invite code's uses.
+    if (_play && product?.offer == null) return false;
+    final context = _nav.currentState?.overlay?.context;
+    if (context == null || !context.mounted) throw 'The free year could not be offered, so no account was made.';
+    final then = product == null ? 'Then the yearly price' : 'Then ${product.price} a year';
+    final go = await showAlert<bool>(
+      context,
+      title: const Text('Your first year free'),
+      content: Text('$then. Cancel any time in ${_play ? 'Google Play' : 'Settings'}.'),
+      actions: [const AlertAction('Cancel', false), const AlertAction('Get my free year', true, primary: true)],
+    );
+    if (go != true) throw 'No free year taken, so no account was made.';
+    if (_play) {
+      final bought = await store.buy(offer: playOffer);
+      if (bought == Bought.cancelled) throw 'Not subscribed, so no account was made.';
+      if (bought == Bought.pending) throw 'The purchase waits for approval. Sign up again once it is approved.';
+      await _refresh();
+      return true;
+    }
+    final back = _backFromStore = Completer<void>();
+    try {
+      await store.redeem(appleCode);
+      // Never back to the front (the App Store beside the app on an iPad):
+      // given up after a while rather than waiting for ever.
+      await back.future.timeout(const Duration(minutes: 10), onTimeout: () {});
+    } finally {
+      _backFromStore = null;
+    }
+    // The App Store's answer can trail the person's return by a moment.
+    for (var i = 0; i < 5 && _access.value?.access != Access.allowed; i++) {
+      if (i > 0) await Future<void>.delayed(const Duration(seconds: 1));
+      await _refresh();
+    }
+    if (_access.value?.access != Access.allowed) throw 'The App Store did not give the free year, so no account was made.';
+    return true;
+  }
+
+  // Completed when the app comes back to the front, after the App Store
+  // was opened on an offer code.
+  Completer<void>? _backFromStore;
 
   // The invite code, typed; null when the person cancels.
   Future<String?> _askInvite() async {

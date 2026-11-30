@@ -55,12 +55,18 @@ class SignUpFailed implements Exception {
 
 /// The relay's sign-up mode, and an invite code's state.
 class InviteCheck {
-  const InviteCheck(this.mode, {this.valid = false, this.review = false});
+  const InviteCheck(this.mode, {this.valid = false, this.review = false, this.launch = false, this.appleOfferCode = '', this.playOfferId = ''});
   final SignUpMode mode;
   // The code may be used now.
   final bool valid;
   // A review code: its account needs no subscription.
   final bool review;
+  // A launch code: its first year is free, by the store's own offer, the
+  // App Store's offer code or Google Play's offer id; one left empty
+  // means the usual trial on that store.
+  final bool launch;
+  final String appleOfferCode;
+  final String playOfferId;
 }
 
 /// Asks the relay, before a purchase, whether it takes sign-ups and
@@ -77,7 +83,8 @@ Future<InviteCheck> checkInvite({required E2e e2e, required String origin, Strin
       // are open.
       if (f.hasError() && f.error.code == ErrorCode.ERROR_CODE_PERMISSION_DENIED) return const InviteCheck(SignUpMode.SIGN_UP_MODE_OPEN);
       if (f.hasError()) throw SignUpFailed('the relay refused: ${f.error.message}');
-      return InviteCheck(f.inviteChecked.mode, valid: f.inviteChecked.valid, review: f.inviteChecked.review);
+      final c = f.inviteChecked;
+      return InviteCheck(c.mode, valid: c.valid, review: c.review, launch: c.launchOffer, appleOfferCode: c.appleOfferCode, playOfferId: c.playOfferId);
     } finally {
       await link.close();
     }
