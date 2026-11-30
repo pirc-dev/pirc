@@ -2948,8 +2948,8 @@ built; steps 14 and 15 are not finished.
          reproducible, so what a site serves can be checked against the
          tag.
 
-    **Open**, before the stage that needs it: the relay's domain (stage 6),
-    and who is invited to the beta (stage 7).
+    **Open**, before the stage that needs it: who is invited to the beta
+    (stage 7). The relay's domain is `relay.pirc.dev` (stage 6, above).
 15. **Open**: licence, public repository, pirc.dev, store listings. For
     self-hosters first: it does not wait for the hosted relay (step 14),
     which comes after as its own release, and until then the store
