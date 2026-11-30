@@ -17,6 +17,7 @@ import '../core/view.dart';
 import 'look.dart';
 import 'selectable.dart';
 import 'adaptive.dart';
+import 'keys.dart';
 
 class QuestionDock extends StatefulWidget {
   const QuestionDock({super.key, required this.q, required this.more, required this.model, required this.session, this.room});
@@ -33,7 +34,7 @@ class QuestionDock extends StatefulWidget {
   State<QuestionDock> createState() => _QuestionDockState();
 }
 
-class _QuestionDockState extends State<QuestionDock> {
+class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
   final _note = TextEditingController();
   final _text = TextEditingController();
   var _sending = false;
@@ -54,6 +55,22 @@ class _QuestionDockState extends State<QuestionDock> {
   }
 
   void _changed() => setState(() {});
+
+  // A hardware keyboard's keys (keys.dart), as in a terminal: a select's
+  // number picks that option; not while typing (the note goes with it,
+  // written first). A confirm has none: n is the next session waiting.
+  @override
+  bool onKey(KeyEvent e) {
+    final q = widget.q;
+    if (_sending || anyModifier || !q.answerable) return false;
+    final ch = e.character;
+    final n = int.tryParse(ch ?? '');
+    if (q.kind == 'select' && n != null && n >= 1 && n <= math.min(9, q.options?.length ?? 0)) {
+      _answer(option: n - 1);
+      return true;
+    }
+    return false;
+  }
 
   Future<void> _answer({int? option, bool? confirmed, String? text, bool dismissed = false}) async {
     HapticFeedback.lightImpact();

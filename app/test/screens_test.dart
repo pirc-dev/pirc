@@ -2374,6 +2374,26 @@ void main() {
       await tester.pump(const Duration(seconds: 46));
     }, skip: !drawsGoldens, variant: ios);
 
+    testWidgets("a select's options by a hardware keyboard's numbers, not while the note has the keys", (tester) async {
+      await asked(tester, Question(id: 'q5', kind: QuestionKind.QUESTION_KIND_SELECT, title: 'What should I do?',
+          options: ['Regenerate it', 'Fix the tests', 'Leave both'], answerable: true, askedAt: ts(now)));
+      await tester.showKeyboard(find.byType(CupertinoTextField));
+      sent.clear();
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
+      await tester.pump();
+      expect(sent.where((f) => f.hasRouted() && SessionMessage.fromBuffer(f.routed.payload).hasAnswer()), isEmpty, reason: 'typed into the note');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit4);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
+      await tester.pump();
+      expect(sent.where((f) => f.hasRouted() && SessionMessage.fromBuffer(f.routed.payload).hasAnswer()), isEmpty, reason: 'no fourth option, and n is not an answer');
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit3);
+      await tester.pump();
+      expect((answered().questionId, answered().option), ('q5', 2));
+      await tester.pump(const Duration(seconds: 46));
+    });
+
     testWidgets("an input: its text the answer, no note", (tester) async {
       await asked(tester, Question(id: 'q7', kind: QuestionKind.QUESTION_KIND_INPUT, title: 'Branch name?', placeholder: 'release/…', answerable: true, askedAt: ts(now)));
       expect(find.byType(CupertinoTextField), findsOneWidget, reason: 'the answer, and no note');

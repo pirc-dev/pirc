@@ -466,7 +466,11 @@ not in `web/`, since they belong to neither client.
   Esc pressed from habit while writing does not stop a turn (the reason
   Stop moved away from Steer, above); nor while pi asks a question,
   which has its own answers and takes the focus when the message box it
-  replaces had it. Reasons: a letter alone can be pressed by
+  replaces had it. A select's numbers, 1 to 9, pick its options, as the
+  numbers printed on them say, unless the note is being written (it goes
+  with the answer); a confirm has no keys, since n is the next session
+  waiting and y alone would be a Yes pressed by mistake. The app takes the
+  same numbers from a hardware keyboard. Reasons: a letter alone can be pressed by
   mistake or by voice control, hence the switch; the mock-up's status
   line was not taken, Settings being where the app's other settings are.
 - **Search stays at the top of the list**, held there while the list

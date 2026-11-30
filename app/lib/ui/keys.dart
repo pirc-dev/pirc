@@ -2,8 +2,9 @@
 // (web/page/src/keys.ts) where they fit the app: in the message box Return
 // sends, Shift+Return makes a new line, Option (Alt)+Return queues and
 // Esc leaves the box; outside a field, n opens the next session waiting,
-// / or ⌘F (Ctrl+F) the list's search, ⌘, (Ctrl+,) or ? Settings, and Esc
-// stops pi. A screen's keys act only while nothing is over it.
+// / or ⌘F (Ctrl+F) the list's search, ⌘, (Ctrl+,) or ? Settings, Esc
+// stops pi, and 1 to 9 pick an option of pi's question. A screen's keys
+// act only while nothing is over it.
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -16,6 +17,7 @@ String keysSaid({required bool apple}) => [
       'n the next waiting',
       '/ search',
       'Esc stops pi',
+      '1–9 answer pi',
       '${apple ? '⌘' : 'Ctrl-'}, Settings',
     ].join(' · ');
 

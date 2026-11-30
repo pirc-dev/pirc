@@ -269,6 +269,7 @@ function Keys() {
           <span>{k("⏎")} open</span>
           <span>{k("n")} next waiting</span>
           <span>{k("esc")} stop pi</span>
+          <span>{k("1")}–{k("9")} answer pi</span>
           <span>{k("?")} settings</span>
         </p>
       )}

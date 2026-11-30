@@ -8,6 +8,9 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web, and the apps with a hardware keyboard: the number keys pick a
+  question's options, 1 to 9, as the numbers on them suggest, unless
+  you are writing its note.
 - Web: the message box shows when it has the focus in every look, its
   border or a ring in the accent, as the answer box to pi's questions does.
 - Web: a message of yours is no longer a button holding its images' and

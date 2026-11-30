@@ -14,6 +14,8 @@ import type { QuestionView, SessionView } from "../../core/view.ts";
 import { parts, type Part } from "./asked.ts";
 import type { Run } from "./chat.ts";
 import { where } from "./names.ts";
+import { typing, useKey, useKeys } from "./keys.ts";
+import { layerOpen } from "./layer.ts";
 
 // An answer is tinted with the accent: a grey fill is what a button that
 // cannot be pressed has (Composer.tsx's Send), and an outline what the note
@@ -44,6 +46,18 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
   useEffect(() => {
     if (!document.activeElement || document.activeElement === document.body) self.current?.focus({ preventScroll: true });
   }, []);
+  // Keys on a computer (keys.ts), as in a terminal: a select's number picks
+  // that option; not while typing (the note goes with it, written first),
+  // with a modifier, or under a sheet. A confirm has none: n is the next
+  // session waiting.
+  useKey(useKeys() && q.answerable && !sending, (e) => {
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.isComposing || e.repeat || layerOpen() || typing(e.target)) return;
+    const n = Number(e.key);
+    if (q.kind === "select" && Number.isInteger(n) && n >= 1 && n <= Math.min(9, q.options?.length ?? 0)) {
+      e.preventDefault();
+      void answer({ option: n - 1 });
+    }
+  });
   const [first = "", ...rest] = q.title.split("\n");
   const body = parts([rest.join("\n"), q.message ?? ""].filter((s) => s.trim()).join("\n\n"));
   const noteField = (
@@ -102,7 +116,7 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
         <>
           <div className="flex max-h-[35vh] flex-col gap-2 overflow-y-auto">
             {(q.options ?? []).map((o, i) => (
-              <button key={i} className={`${choice} flex items-center py-2.5 text-left font-medium [overflow-wrap:anywhere]`} disabled={sending} onClick={() => void answer({ option: i })}>
+              <button key={i} className={`${choice} flex items-center py-2.5 text-left font-medium [overflow-wrap:anywhere]`} disabled={sending} onClick={() => void answer({ option: i })} aria-keyshortcuts={i < 9 ? String(i + 1) : undefined}>
                 <span className="mr-2.5 text-ink3 tabular-nums">{i + 1}</span>{o}
               </button>
             ))}
