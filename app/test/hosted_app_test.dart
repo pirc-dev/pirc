@@ -363,7 +363,7 @@ void main() {
     await tester.binding.defaultBinaryMessenger.handlePlatformMessage(channel.name, channel.codec.encodeMethodCall(MethodCall('opened', link)), (_) {});
     await tester.pumpAndSettle();
     expect(find.byType(JoinScreen), findsOneWidget);
-    expect(tester.widget<CupertinoTextField>(find.byType(CupertinoTextField)).controller!.text, link);
+    expect(find.text('Join this relay?'), findsOneWidget);
   });
 
   testWidgets('locked again after time away: the account opened and connected anew', (tester) async {

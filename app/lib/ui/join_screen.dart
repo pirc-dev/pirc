@@ -6,6 +6,11 @@ import 'package:flutter/cupertino.dart';
 import '../join.dart';
 import 'look.dart';
 import 'adaptive.dart';
+import 'leave.dart' show hostOf;
+
+// A link opened from outside the app, and whether the person has already
+// said to join with it ("Leave and join").
+typedef IncomingLink = ({String link, bool confirmed});
 
 class JoinScreen extends StatefulWidget {
   const JoinScreen({super.key, required this.join, this.scan, this.incoming, this.back});
@@ -14,10 +19,12 @@ class JoinScreen extends StatefulWidget {
   final Future<void> Function(JoinLink link) join;
   // Opens the camera for a QR code; null where there is none.
   final Future<String?> Function()? scan;
-  // A link opened from outside the app (lib/app/links.dart): put in the
-  // field, to be joined with a tap, and taken from here; one that comes
-  // while joining waits for the outcome.
-  final ValueNotifier<String?>? incoming;
+  // A link opened from outside the app (lib/app/links.dart): its relay
+  // named, asking to join it with a tap, as an invite link to a group does
+  // in a messaging app, so that no page or app joins the phone to a relay
+  // of its choosing; one already confirmed is joined. Taken from here; one
+  // that comes while joining waits for the outcome.
+  final ValueNotifier<IncomingLink?>? incoming;
   // Back to the paywall, where it was opened from; none when it is the
   // app's first screen.
   final VoidCallback? back;
@@ -30,16 +37,15 @@ class _JoinScreenState extends State<JoinScreen> {
   final _link = TextEditingController();
   var _busy = false;
   String? _error;
+  // A link opened from outside, asking to be joined with: as it came, and
+  // what it says.
+  (String, JoinLink)? _offered;
 
   @override
   void initState() {
     super.initState();
-    final link = widget.incoming?.value;
-    if (link != null) {
-      widget.incoming!.value = null;
-      _link.text = link;
-    }
     widget.incoming?.addListener(_incoming);
+    _incoming();
   }
 
   @override
@@ -50,13 +56,17 @@ class _JoinScreenState extends State<JoinScreen> {
   }
 
   void _incoming() {
-    final link = widget.incoming?.value;
-    if (link == null || _busy) return;
+    final came = widget.incoming?.value;
+    if (came == null || _busy) return;
     widget.incoming!.value = null;
+    final link = parseJoinLink(came.link);
+    // Not a link that can be joined: in the field, saying why.
+    if (link == null) _link.text = came.link;
     setState(() {
-      _link.text = link;
-      _error = null;
+      _offered = link == null ? null : (came.link, link);
+      _error = link == null ? 'That is not a PiRC join link. It starts with pirc://join.' : null;
     });
+    if (link != null && came.confirmed) _go(came.link);
   }
 
   Future<void> _go(String text) async {
@@ -81,10 +91,65 @@ class _JoinScreenState extends State<JoinScreen> {
     }
   }
 
+  // Asking to join the relay of a link opened from outside.
+  Widget _offer(Look look, String text, JoinLink link) => CupertinoPageScaffold(
+        backgroundColor: look.page,
+        child: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(24, 48, 24, 24),
+            children: [
+              Center(
+                child: Container(
+                  width: 72,
+                  height: 72,
+                  decoration: BoxDecoration(color: look.accentSoft, shape: BoxShape.circle),
+                  child: Icon(CupertinoIcons.link, size: 34, color: look.accent),
+                ),
+              ),
+              const SizedBox(height: 20),
+              Text('Join this relay?', textAlign: TextAlign.center, style: look.text(size: 28, weight: FontWeight.w700)),
+              const SizedBox(height: 10),
+              Text(
+                'The link adds this phone to the relay at ${hostOf(link.relay)}. This phone makes its own key, which never leaves it.',
+                textAlign: TextAlign.center,
+                style: look.text(size: 15, color: look.secondary),
+              ),
+              const SizedBox(height: 28),
+              Press.filled(
+                onPressed: _busy ? null : () => _go(text),
+                child: _busy ? Spinner(color: look.onAccent) : Text('Join', style: look.text(color: look.onAccent, weight: FontWeight.w600)),
+              ),
+              const SizedBox(height: 10),
+              Press(
+                onPressed: _busy ? null : _cancel,
+                child: Text('Cancel', style: look.text(color: look.accent)),
+              ),
+              if (_error != null) Text(_error!, textAlign: TextAlign.center, style: look.text(size: 15, color: look.failed)),
+            ],
+          ),
+        ),
+      );
+
+  void _cancel() => setState(() {
+        _offered = null;
+        _error = null;
+      });
+
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
     final back = widget.back;
+    final offered = _offered;
+    if (offered != null) {
+      // Android's back cancels it.
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (popped, _) {
+          if (!popped && !_busy) _cancel();
+        },
+        child: _offer(look, offered.$1, offered.$2),
+      );
+    }
     final page = CupertinoPageScaffold(
       backgroundColor: look.page,
       child: SafeArea(

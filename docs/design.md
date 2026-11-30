@@ -599,12 +599,16 @@ The questions, as settled:
      Opened from outside the app: both apps register
      the `pirc` scheme (Android's intent filter for `pirc://join`, iOS's
      URL type), so the phone's camera, or a link tapped elsewhere, opens
-     the app with it. It lands on the join screen with the link filled
-     in, as if pasted, and joins only when the person taps "Join with the
-     link", so that no page or app can join the phone to a relay of its
-     choosing; on a phone that has joined already, the app says so and
-     changes nothing, since it joins one relay. A link opened while the
-     app runs replaces the one in the field. Flutter's own deep linking
+     the app with it. It lands on the join screen asking "Join this
+     relay?", naming the relay's host, with Join and Cancel, as an invite
+     link to a group does in a messaging app, and joins only when the
+     person taps Join, so that no page or app can join the phone to a
+     relay of its choosing; Cancel (or Android's back) leaves the join
+     screen as it is. At first the link was put in the field as if
+     pasted, with "Join with the link" under it, which read as a link
+     that had not worked. On a phone that has joined already, the app
+     says so and changes nothing, since it joins one relay. A link opened
+     while the app runs replaces the one asked about. Flutter's own deep linking
      is off, and the app keeps the link nowhere (Android keeps the
      intent that started the app with its task in Recents, readable by
      the system only); its saved state marks the link the app was started
@@ -637,9 +641,10 @@ The questions, as settled:
      entry stays on the relay's list until another client or `pirc-relay
      remove` takes it off; nothing is left half done without that tap. A
      join link to another relay, opened while joined, offers "Leave … and
-     join this one?": the leave, then the join screen with the link
-     filled in, joined on its own tap. A link to the same relay is
-     refused.
+     join this one?": the leave, then the join with the link at once,
+     that tap being the yes to both; a failure (the relay out of reach)
+     is said on the join screen's question, to try again. A link to the
+     same relay is refused.
 
    With the hosted relay, adding and removing become versions of the device
    list that the account's phone signs, and names are sealed by it.
@@ -3192,8 +3197,8 @@ built; steps 14 and 15 are not finished.
       other way past the paywall. A fresh install still opens on the
       paywall, which has "Join with a link" while the phone has not joined
       (the join screen, with Back to the paywall), and a pirc://join link
-      opened from outside while it is up opens the join screen with it,
-      joined only on a tap. Any relay may be joined from there: one other
+      opened from outside while it is up opens the join screen asking to
+      join its relay, joined only on a tap. Any relay may be joined from there: one other
       than the review relay leaves the paywall up, not connected until the
       store allows the phone, which is where a lapsed subscription already
       is. Rejected: refusing other relays before paying, a second rule with

@@ -16,6 +16,7 @@ import 'package:pirc/app/links.dart';
 import 'package:pirc/app/model.dart';
 import 'package:pirc/join.dart';
 import 'package:pirc/keys/key_store.dart';
+import 'package:pirc/ui/adaptive.dart' show Spinner;
 import 'package:pirc/ui/join_screen.dart';
 import 'package:pirc/ui/relay_address.dart';
 import 'package:pirc/ui/sessions_screen.dart';
@@ -191,7 +192,7 @@ void main() {
     await tester.pump(const Duration(minutes: 31));
   }, skip: !hasGo);
 
-  testWidgets("a join link to another relay: leaving this one is offered, then the link waits on the join screen for a tap", (tester) async {
+  testWidgets("a join link to another relay: leaving this one is offered, and \"Leave and join\" joins the other", (tester) async {
     const channel = MethodChannel('dev.pirc.app/links');
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async => null);
     addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
@@ -206,7 +207,9 @@ void main() {
     await until(tester, () => find.byType(JoinScreen).evaluate().isNotEmpty);
     expect(find.byType(JoinScreen), findsOneWidget, reason: shown(tester));
     await tester.pump();
-    expect(tester.widget<CupertinoTextField>(find.byType(CupertinoTextField)).controller!.text, link, reason: 'filled in, not joined');
+    // Joining the other at once, the tap on "Leave and join" its yes.
+    expect(find.text('Join this relay?'), findsOneWidget, reason: shown(tester));
+    expect(find.byType(Spinner), findsOneWidget, reason: 'joining');
     expect(await tester.runAsync(prefs.relay), isNull);
     expect(await tester.runAsync(() => store.load(own, KeyKind.main)), isNull);
     expect(relay.cmd('list', []), isNot(contains('switcher')));

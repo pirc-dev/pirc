@@ -276,7 +276,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
   final _nav = GlobalKey<NavigatorState>();
   // A join link opened from outside, for the join screen; and one that
   // came before the prefs were read.
-  final _incoming = ValueNotifier<String?>(null);
+  final _incoming = ValueNotifier<IncomingLink?>(null);
   String? _early;
   // The join screen in place of the paywall, before subscribing: from its
   // "Join with a link", or for a link opened from outside.
@@ -481,16 +481,17 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
   }
 
   // A pirc://join link from outside the app (links.dart): the join screen
-  // with it filled in, never joined without the person's tap; on a phone
-  // that has joined already, said so, since it joins one relay.
-  void _opened(String link) {
+  // asking to join its relay, never joined without the person's tap
+  // ([confirmed]: tapped already, on "Leave and join"); on a phone that
+  // has joined already, said so, since it joins one relay.
+  void _opened(String link, {bool confirmed = false}) {
     if (!_loaded) {
       _early = link;
       return;
     }
     if (_relay == null) {
       _nav.currentState?.popUntil((r) => r.isFirst);
-      _incoming.value = link;
+      _incoming.value = (link: link, confirmed: confirmed);
       // A link is to a relay of one's own: its join screen, past the
       // hosted build's first screen.
       if (_hostedOffered && !_ownRelay) setState(() => _ownRelay = true);
@@ -523,7 +524,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
         intro: 'This phone has joined ${hostOf(relay)}, and joins one relay at a time. The link is for ${hostOf(other.relay)}.',
         action: 'Leave and join',
       );
-      if (left && mounted) _opened(link!);
+      if (left && mounted) _opened(link!, confirmed: true);
       return;
     }
     if (!context.mounted) return;

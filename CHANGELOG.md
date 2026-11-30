@@ -8,6 +8,10 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- The apps: a join link opened from outside (the camera, a tap) asks "Join
+  this relay?", naming it, with a Join button, rather than filling in the
+  link field and waiting for "Join with the link"; and "Leave and join"
+  joins the other relay at once.
 - Web and the apps: a table wider than the screen fades the column cut at
   its edge, and says under it how many columns are out of sight ("3 more
   columns"), which scrolls to them; the faint shadow was easy to miss.

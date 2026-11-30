@@ -2776,6 +2776,44 @@ void main() {
     await expectLater(find.byType(LockScreen), matchesGoldenFile(golden('lock_light.png')));
   }, skip: !drawsGoldens, variant: both);
 
+  testWidgets("a join link from outside: its relay named, Join with a tap, Cancel or back to the screen as it is; one confirmed already joins", (tester) async {
+    await phone(tester);
+    const link = 'pirc://join?relay=wss%3A%2F%2Frelay.example.com&token=t1';
+    final joined = <JoinLink>[];
+    var fail = false;
+    final incoming = ValueNotifier<IncomingLink?>((link: link, confirmed: false));
+    addTearDown(incoming.dispose);
+    Future<void> join(JoinLink l) async {
+      joined.add(l);
+      if (fail) throw const JoinFailed('The relay could not be reached.');
+    }
+    await tester.pumpWidget(frame(JoinScreen(join: join, incoming: incoming, scan: () async => null)));
+    expect(find.text('Join this relay?'), findsOneWidget);
+    expect(find.textContaining('the relay at relay.example.com.'), findsOneWidget);
+    expect(joined, isEmpty, reason: 'never without a tap');
+    if (drawsGoldens) await expectLater(find.byType(JoinScreen), matchesGoldenFile(golden('join_offer_light.png')));
+    fail = true;
+    await tester.tap(find.text('Join'));
+    await tester.pump();
+    expect(joined.single.token, 't1');
+    expect(find.text('The relay could not be reached.'), findsOneWidget);
+    expect(find.text('Join this relay?'), findsOneWidget, reason: 'tried again from here');
+    // Android's back: the join screen as it is.
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(find.text('Add this phone'), findsOneWidget);
+    // Confirmed already ("Leave and join"): joined at once.
+    fail = false;
+    incoming.value = (link: link, confirmed: true);
+    await tester.pump();
+    expect(joined, hasLength(2));
+    // Not a join link: in the field, saying why.
+    incoming.value = (link: 'pirc://join?relay=wss%3A%2F%2Fx', confirmed: false);
+    await tester.pump();
+    expect(find.text('Add this phone'), findsOneWidget);
+    expect(find.textContaining('not a PiRC join link'), findsOneWidget);
+  });
+
   testWidgets('what the camera is for, before the phone asks for it', (tester) async {
     await phone(tester);
     await tester.pumpWidget(frame(ScanScreen(explained: false, onExplained: () {})));
@@ -2925,18 +2963,24 @@ void main() {
     Future<void> open(WidgetTester tester, String link) =>
         tester.binding.defaultBinaryMessenger.handlePlatformMessage(channel.name, channel.codec.encodeMethodCall(MethodCall('opened', link)), (_) {});
 
-    testWidgets('fills the join screen, at start and while it runs, and joins only on a tap', (tester) async {
+    testWidgets('asks to join its relay, at start and while it runs, and joins only on a tap', (tester) async {
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async => call.method == 'launchedWith' ? first : null);
       addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
       final store = MemoryKeyStore();
       await tester.pumpWidget(PircApp(store: store, prefs: MemoryPrefs(), links: LinkPlatform(), fontFamily: font));
       await tester.pump();
       await tester.pump();
-      String field() => tester.widget<CupertinoTextField>(find.byType(CupertinoTextField)).controller!.text;
-      expect(field(), first);
+      expect(find.text('Join this relay?'), findsOneWidget);
+      expect(find.textContaining('the relay at 127.0.0.1:9.'), findsOneWidget);
+      // Cancelled, the join screen as it is, its field empty.
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
+      expect(find.text('Add this phone'), findsOneWidget);
+      expect(tester.widget<CupertinoTextField>(find.byType(CupertinoTextField)).controller!.text, isEmpty);
+      // Another, while it runs: asked again.
       await open(tester, second);
       await tester.pump();
-      expect(field(), second);
+      expect(find.text('Join this relay?'), findsOneWidget);
       expect(find.byType(Spinner), findsNothing);
       expect(await store.load('ws://127.0.0.1:9', KeyKind.main), isNull);
     });
@@ -3553,7 +3597,7 @@ void main() {
       expect(find.text('Start free trial'), findsOneWidget);
     });
 
-    testWidgets('a join link opened while paywalled: the join screen with it, to be joined with a tap', (tester) async {
+    testWidgets('a join link opened while paywalled: the join screen asking to join, with a tap', (tester) async {
       const channel = MethodChannel('dev.pirc.app/links');
       const link = 'pirc://join?relay=wss%3A%2F%2Freview.pirc.dev&token=t1';
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async => call.method == 'launchedWith' ? link : null);
@@ -3562,7 +3606,7 @@ void main() {
       final store = FakeStore(const StoreStatus(Access.ended), offered);
       await tester.pumpWidget(PircApp(store: keys, prefs: MemoryPrefs(), links: LinkPlatform(), subscription: store, fontFamily: font));
       await settle(tester, find.text('Add this phone'));
-      expect(tester.widget<CupertinoTextField>(find.byType(CupertinoTextField)).controller!.text, link);
+      expect(find.text('Join this relay?'), findsOneWidget);
       expect(await keys.load(reviewRelay, KeyKind.main), isNull, reason: 'not joined without a tap');
     });
 
