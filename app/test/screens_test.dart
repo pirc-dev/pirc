@@ -1506,6 +1506,33 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('felt on the phone: a message sent, a light tap; Stop, a firmer one; a thinking level picked, the selection tick', (tester) async {
+    final felt = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'HapticFeedback.vibrate') felt.add(call.arguments as String);
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    await phone(tester);
+    final model = await fixture(tester);
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1')));
+    await tester.pump();
+    await tester.enterText(find.byType(CupertinoTextField), 'and the docs');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('send')).first);
+    await tester.pump();
+    expect(felt, ['HapticFeedbackType.lightImpact']);
+    await tester.tap(find.text('Stop'));
+    await tester.pump();
+    expect(felt.last, 'HapticFeedbackType.mediumImpact');
+    await tester.tap(find.bySemanticsLabel('Session actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('high'));
+    await tester.pump();
+    expect(felt.last, 'HapticFeedbackType.selectionClick');
+    await tester.pump(const Duration(seconds: 46));
+  }, variant: ios);
+
   Future<void> openActions(WidgetTester tester) async {
     await tester.tap(find.bySemanticsLabel('Session actions'));
     await tester.pumpAndSettle();

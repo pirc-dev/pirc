@@ -349,6 +349,13 @@ class _Choice<T> extends StatelessWidget {
   final String Function(T)? said;
   final int Function(T)? flex;
 
+  // Another chosen, with the selection's tick.
+  void pick(T v) {
+    if (v == chosen) return;
+    HapticFeedback.selectionClick();
+    set(v);
+  }
+
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
@@ -364,9 +371,9 @@ class _Choice<T> extends StatelessWidget {
               selected: v == chosen,
               label: (said ?? name)(v),
               excludeSemantics: true,
-              onTap: () => set(v),
+              onTap: () => pick(v),
               child: GestureDetector(
-                onTap: () => set(v),
+                onTap: () => pick(v),
                 child: Container(
                   height: 36,
                   alignment: Alignment.center,

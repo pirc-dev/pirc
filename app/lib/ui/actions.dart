@@ -7,6 +7,7 @@
 // from it. What an action answers, or why it failed, shows under the
 // chat's header. A new agent beside it, from launch.dart.
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/services.dart';
 
 import '../app/model.dart';
 import '../core/fuzzy.dart';
@@ -184,10 +185,13 @@ class _ActionsState extends State<SessionActions> {
         },
       );
 
-  // A thinking level picked: the one it has closes the menu.
-  void _think(SessionView s, String l, int i) => s.thinking == l
-      ? _close()
-      : _act((r) => SessionMessage(setThinkingLevel: SetThinkingLevel(requestId: r, level: ThinkingLevel.valueOf(ThinkingLevel.THINKING_LEVEL_OFF.value + i))));
+  // A thinking level picked, with the selection's tick: the one it has
+  // closes the menu.
+  void _think(SessionView s, String l, int i) {
+    if (s.thinking == l) return _close();
+    HapticFeedback.selectionClick();
+    _act((r) => SessionMessage(setThinkingLevel: SetThinkingLevel(requestId: r, level: ThinkingLevel.valueOf(ThinkingLevel.THINKING_LEVEL_OFF.value + i))));
+  }
 
   Widget _menu(BuildContext context, SessionView s) {
     final look = Look.of(context);

@@ -1870,12 +1870,20 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
   }
 
   // Sends what is in the box: while pi works, as the switch says, or queued.
+  // Stop, felt more firmly than a message sent: it interrupts pi.
+  void _stop(String id) {
+    HapticFeedback.mediumImpact();
+    widget.model.stop(id);
+  }
+
   void _send({bool queue = false}) {
     final s = widget.session;
     final busy = s.working || s.compacting;
     final images = widget.images.value;
     final files = widget.files.value;
     if (widget.text.text.trim().isEmpty && images.isEmpty && files.isEmpty) return;
+    // Felt as it goes, as a phone's messaging apps do.
+    HapticFeedback.lightImpact();
     final text = widget.text.text;
     widget.text.clear();
     widget.images.value = const [];
@@ -2038,13 +2046,13 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
                         _TurnTime(model: widget.model, id: s.id, compacting: s.compacting),
                       ]),
                       _compact(Reach(
-                          onTap: () => widget.model.stop(s.id),
+                          onTap: () => _stop(s.id),
                           child: Press(
                           padding: const EdgeInsets.symmetric(horizontal: 14),
                           minimumSize: const Size(0, 36),
                           color: look.blockWash,
                           borderRadius: BorderRadius.circular(12),
-                          onPressed: () => widget.model.stop(s.id),
+                          onPressed: () => _stop(s.id),
                           child: Row(mainAxisSize: MainAxisSize.min, children: [
                             Container(width: 9, height: 9, decoration: BoxDecoration(color: look.block, borderRadius: BorderRadius.circular(1.5))),
                             const SizedBox(width: 8),

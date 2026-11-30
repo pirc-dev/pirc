@@ -8,6 +8,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/services.dart';
 
 import '../app/model.dart';
 import '../core/names.dart';
@@ -55,6 +56,7 @@ class _QuestionDockState extends State<QuestionDock> {
   void _changed() => setState(() {});
 
   Future<void> _answer({int? option, bool? confirmed, String? text, bool dismissed = false}) async {
+    HapticFeedback.lightImpact();
     setState(() => _sending = true);
     final note = dismissed || text != null ? '' : _note.text.trim();
     final o = await widget.model.answer(widget.session.id, widget.q.id, option: option, confirmed: confirmed, text: text, dismissed: dismissed, note: note);
