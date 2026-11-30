@@ -117,7 +117,7 @@ $linked"
       const pkg = {
         name: "pirc-extension",
         version,
-        description: "PiRC: remote control for pi from your iPhone, Android phone or browser",
+        description: "PiRC: remote control for pi, the coding agent: every session on every machine, on your phone or in a browser",
         license: "MIT",
         homepage: "https://pirc.dev",
         // npm checks this against the repository a release is published
