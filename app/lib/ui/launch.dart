@@ -123,6 +123,8 @@ class _LaunchSheetState extends State<LaunchSheet> {
   late var _chosen = widget.cwd ?? (widget.beside.startsAgents == true ? '' : widget.beside.cwd);
   // "Other folder…" chosen: the field to type one in.
   var _other = false;
+  // The machine's saved sessions have been asked for and answered (or not).
+  var _listed = false;
   // A typed folder as the machine answered it: waiting (ok null, the last
   // answer's message kept meanwhile), taken, or refused and why.
   ({String path, bool? ok, String? message})? _check;
@@ -156,9 +158,12 @@ class _LaunchSheetState extends State<LaunchSheet> {
   void _askPast() {
     final from = _beside.id;
     _past = const [];
+    _listed = false;
     widget.model.act(from, (r) => SessionMessage(listPastSessions: ListPastSessions(requestId: r, allFolders: true))).then((o) {
-      if (!mounted || _beside.id != from || !o.ok || o.result?['kind'] != 'pastSessions') return;
+      if (!mounted || _beside.id != from) return;
+      if (!o.ok || o.result?['kind'] != 'pastSessions') return setState(() => _listed = true);
       setState(() {
+        _listed = true;
         _past = [for (final x in o.result!['sessions'] as List) (x as Json)['cwd'] as String];
         if (_chosen.isEmpty && _past.isNotEmpty) _chosen = _past.first;
       });
@@ -258,6 +263,9 @@ class _LaunchSheetState extends State<LaunchSheet> {
     final here = [for (final x in widget.model.sessions) if (_hostOf(x) == _hostOf(s) && x.id != s.id) x.cwd];
     final own = s.startsAgents == true ? const <String>[] : [s.cwd];
     final folders = {for (final f in [?(widget.cwd ?? own.firstOrNull), ...own, ...here, ..._past]) if (f.isNotEmpty) f}.toList();
+    // With no folder to choose (a machine with no saved sessions), the field
+    // to type one in is open at once.
+    final typing = _other || (_listed && folders.isEmpty);
     final starting = _starting != null;
     Widget say(String text, {bool bad = false}) => Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
@@ -330,19 +338,19 @@ class _LaunchSheetState extends State<LaunchSheet> {
             label: f,
             sub: i == 0 && s.startsAgents != true ? (widget.cwd != null ? "The ended session's folder" : places != null ? "${_nameOf(s)}'s folder" : "This agent's folder") : null,
             disabled: starting,
-            checked: !_other && f == _chosen,
+            checked: !typing && f == _chosen,
             onTap: () => setState(() {
               _chosen = f;
               _other = false;
               _typed.clear();
             }),
           ),
-        SheetRow(label: 'Other folder…', disabled: starting, checked: _other, onTap: () => setState(() => _other = true)),
+        SheetRow(label: 'Other folder…', disabled: starting, checked: typing, onTap: () => setState(() => _other = true)),
       ]),
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 12, children: [
-          if (_other) ...[
+          if (typing) ...[
             Semantics(label: 'Other folder', child: field(_typed, '~/src/…', mono: true, autofocus: true)),
             // Waiting, the last answer's words or "Checking…"; refused, why.
             Semantics(

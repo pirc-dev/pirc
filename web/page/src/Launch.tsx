@@ -58,6 +58,8 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
   const [typed, setTyped] = useState("");
   // "Other folder…" chosen: the field to type one in.
   const [other, setOther] = useState(false);
+  // The machine's saved sessions have been asked for and answered (or not).
+  const [listed, setListed] = useState(false);
   // The folder chosen from the list; one typed in wins while there is one.
   // Through a launcher, which has no folder of its own, the machine's most
   // recent once they come.
@@ -70,12 +72,14 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
   useEffect(() => {
     let current = true;
     setPast([]);
+    setListed(false);
     live.command(s.id, "past", { allFolders: true }).then((r) => {
+      if (current) setListed(true);
       if (!current || !r.ok || r.result.kind !== "pastSessions") return;
       const cwds = r.result.sessions.map((x) => x.cwd);
       setPast(cwds);
       setChosen((c) => c || cwds[0] || "");
-    }, () => {});
+    }, () => current && setListed(true));
     return () => {
       current = false;
     };
@@ -83,6 +87,9 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
   const here = sessions.filter((x) => hostOf(x) === hostOf(s) && x.id !== s.id).map((x) => x.cwd);
   const own = s.startsAgents ? [] : [s.cwd];
   const folders = [...new Set([p.cwd ?? own[0], ...own, ...here, ...past].filter(Boolean))];
+  // With no folder to choose (a machine with no saved sessions), the field
+  // to type one in is open at once.
+  const typing = other || (listed && folders.length === 0);
 
   // A typed folder, asked of the machine about 300 ms after the last key,
   // as Launch would take it; the last answer kept while the next comes. A
@@ -163,19 +170,19 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
       )}
       <SheetGroup>
         <div role="radiogroup" aria-label="Folder">
-          {folders.map((f, i) => <SheetRow key={f} label={f} sub={i === 0 && !s.startsAgents ? (p.cwd !== undefined ? "The ended session's folder" : p.places ? `${nameOf(s)}'s folder` : "This agent's folder") : undefined} disabled={starting} checked={!other && f === chosen} onClick={() => {
+          {folders.map((f, i) => <SheetRow key={f} label={f} sub={i === 0 && !s.startsAgents ? (p.cwd !== undefined ? "The ended session's folder" : p.places ? `${nameOf(s)}'s folder` : "This agent's folder") : undefined} disabled={starting} checked={!typing && f === chosen} onClick={() => {
             setChosen(f);
             setTyped("");
             setOther(false);
           }} />)}
-          <SheetRow label="Other folder…" disabled={starting} checked={other} onClick={() => setOther(true)} />
+          <SheetRow label="Other folder…" disabled={starting} checked={typing} onClick={() => setOther(true)} />
         </div>
       </SheetGroup>
       <form className="flex flex-col gap-3 px-5 pt-1 cards:px-3.5" onSubmit={(e) => {
         e.preventDefault();
         start();
       }}>
-        {other && (
+        {typing && (
           <>
             <input
               value={typed}
