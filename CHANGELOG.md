@@ -8,6 +8,8 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- The list's top count of sessions finished since last opened says "new",
+  as the hosts' and groups' counts do, rather than "done". Web and apps.
 - Settings › Appearance: light or dark whatever the system is set to, or
   following it (the default), kept on each device. Web and apps.
 - Mute one session's notifications, on every phone and browser, from its

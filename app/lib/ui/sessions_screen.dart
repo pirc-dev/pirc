@@ -335,7 +335,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
                         child: Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
                           if (asking > 0) count(Status.asking, asking, 'asking', look.accent, look.accentSoft),
-                          if (fresh > 0) count(Status.done, fresh, 'done', look.done, look.doneWash),
+                          if (fresh > 0) count(Status.done, fresh, 'new', look.done, look.doneWash),
                           if (working > 0) count(Status.working, working, 'working', look.work, look.workWash),
                           count(null, all.length, 'in all', look.ink2, look.wash),
                           if (launchable(sessions) != null || liveLaunchers.isNotEmpty) _NewAgentPill(onTap: () => _launchFrom(sessions, liveLaunchers)),

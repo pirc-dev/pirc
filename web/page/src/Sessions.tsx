@@ -369,7 +369,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
         {shown.length > 0 && (
           <p className="flex flex-wrap items-center gap-3 text-sm text-ink2 cards:gap-1.5 cockpit:font-mono cockpit:text-[13px]">
             {asking > 0 && <button className={`${tone.asking} ${pill} ${chip} native:bg-accent-soft`} aria-pressed={filter === "asking"} title="Show only these" onClick={() => choose("asking")}><Sym>?</Sym><b className="mr-1 font-mono font-semibold cockpit:mr-0">{asking}</b><Word>asking</Word></button>}
-            {fresh > 0 && <button className={`${tone.done} ${pill} ${chip} native:bg-done-wash`} aria-pressed={filter === "done"} title="Show only these" onClick={() => choose("done")}><Sym>✓</Sym><b className="mr-1 font-mono font-semibold cockpit:mr-0">{fresh}</b><Word>done</Word></button>}
+            {fresh > 0 && <button className={`${tone.done} ${pill} ${chip} native:bg-done-wash`} aria-pressed={filter === "done"} title="Show only these" onClick={() => choose("done")}><Sym>✓</Sym><b className="mr-1 font-mono font-semibold cockpit:mr-0">{fresh}</b><Word>new</Word></button>}
             {working > 0 && <button className={`${tone.working} ${pill} ${chip} native:bg-work-wash`} aria-pressed={filter === "working"} title="Show only these" onClick={() => choose("working")}><Sym>◐</Sym><b className="mr-1 font-mono font-semibold cockpit:mr-0">{working}</b><Word>working</Word></button>}
             <button className={`${pill} ${chip} native:bg-wash`} aria-pressed={!filter} title="Show every session" onClick={() => choose(undefined)}><Sym>·</Sym><b className="mr-1 font-mono font-semibold cockpit:mr-0 cockpit:font-medium">{shown.length}</b><Word>in all</Word></button>
             {(launchable(shown) || liveLaunchers.length > 0) && (
@@ -401,7 +401,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
                 if (e.key === "Enter" && found[0]) p.open(found[0].item.id);
                 if (e.key === "Escape") setQuery("");
               }}
-              placeholder={`Search ${listedHere.length}${filter ? ` ${filter === "done" ? "done" : filter}` : ""} session${listedHere.length === 1 ? "" : "s"}${group ? ` in ${group}` : host ? ` on ${host}` : ""}`}
+              placeholder={`Search ${listedHere.length}${filter ? ` ${filter === "done" ? "new" : filter}` : ""} session${listedHere.length === 1 ? "" : "s"}${group ? ` in ${group}` : host ? ` on ${host}` : ""}`}
               aria-label="Search sessions"
               autoCapitalize="off"
               autoCorrect="off"
@@ -539,7 +539,7 @@ function Chevron(p: { open: boolean }) {
 }
 
 // A count's status symbol, shown in Cockpit in place of its word ("✓3"
-// for "3 done"), and its word, which Cockpit keeps for screen readers only.
+// for "3 new"), and its word, which Cockpit keeps for screen readers only.
 function Sym(p: { children: string }) {
   return <span className="hidden cockpit:inline" aria-hidden="true">{p.children}</span>;
 }

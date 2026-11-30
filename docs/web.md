@@ -540,8 +540,9 @@ not in `web/`, since they belong to neither client.
 - **Hosts and groups start open.** One folded stays folded, kept in the
   browser (on the phone, in the app), so that a list first seen, as after
   adding a computer, shows its sessions rather than a closed heading.
-- **The counts at the top narrow the list**: tapping "asking", "done" or
-  "working" shows only those sessions, under their hosts and groups, all
+- **The counts at the top narrow the list**: tapping "asking", "new"
+  (finished since last opened, as the hosts' and groups' counts say it)
+  or "working" shows only those sessions, under their hosts and groups, all
   unfolded (folding them then lasts until the filter changes), and the
   search looks only among them; tapping it again, or "in all", shows every
   session. The filter lasts while the list is shown, and goes when its
@@ -695,7 +696,7 @@ HTTPS). On iOS, push works only for an app added to the home screen (iOS
   dialog open in the terminal; the tool call
   it holds up says "Waiting for you". `?` in the accent colour marks a
   session that asks, in the list and the chat, and the list's counts
-  count each session once, asking before working before done, so that
+  count each session once, asking before working before new, so that
   they add up.
 - **Tool cards**: a tool's time, counting while it runs and shown from a
   second up; a command's exit status beside it when it failed; an edit's
