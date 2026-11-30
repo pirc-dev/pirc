@@ -14,6 +14,9 @@ import { live } from "./live.ts";
 import { SHORT, useMedia } from "./media.ts";
 import { FILES_BYTES_MAX, FILES_MAX, FILES_REQUEST, IMAGES_MAX } from "../../core/api.ts";
 
+// An Apple keyboard, whose Alt key is Option (⌥).
+const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+
 // How long the turn has run, by the host's clock.
 // What pi is doing and for how long. On a phone's width "Working" goes,
 // the sign before it and the time saying as much.
@@ -200,6 +203,10 @@ export function Composer(p: {
           <div className="flex items-center gap-2.5 text-[13.5px] text-ink2 cockpit:font-mono cockpit:text-xs">
             <span className="w-4 text-center font-mono font-semibold text-work" aria-hidden="true">◐</span>
             <Status since={p.since} compacting={Boolean(p.session.compacting)} />
+            {/* How to queue instead, once there is something to send, in
+                the way the reader has: a hold on a touch screen, a
+                right-click and Option or Alt with Enter on a computer. */}
+            {text.trim() && <span className="min-w-0 truncate text-[12.5px] text-ink3">{keyboard ? `Right-click Send or ${mac ? "⌥↩" : "Alt+Enter"} to queue` : "Hold Send to queue"}</span>}
             <button className="hit relative ml-auto inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-sm font-semibold text-block ring-1 ring-block ring-inset cards:bg-block-wash cards:ring-0 native:rounded-xl cockpit:rounded-[10px] cockpit:bg-block-wash cockpit:font-ui" onClick={() => p.run("abort", {})}>
               <span className="size-[9px] rounded-[1.5px] bg-current" aria-hidden="true" />Stop{keys && <Key>esc</Key>}
             </button>
@@ -266,7 +273,7 @@ export function Composer(p: {
               }
             }}
             enterKeyHint={keyboard ? "send" : "enter"}
-            placeholder={busy ? "Steer, or hold to queue" : "Message"}
+            placeholder={busy ? "Message pi now" : "Message"}
             aria-label="Message"
             className="min-h-11 min-w-0 flex-1 resize-none rounded-[22px] bg-wash px-4 py-[11px] text-base leading-[1.35] outline-none placeholder:text-ink3 focus:ring-[1.5px] focus:ring-accent native:focus:border-accent native:focus:ring-0 cockpit:focus:border-accent cockpit:focus:ring-0 cards:min-h-[46px] cards:rounded-[23px] cards:py-3 cards:text-[15.5px] native:min-h-[38px] native:rounded-[19px] native:border native:border-rule native:bg-card native:py-2 native:text-base cockpit:rounded-[10px] cockpit:border cockpit:border-rule cockpit:bg-card cockpit:px-3 cockpit:text-[15px] touch:text-base!"
           />

@@ -331,7 +331,7 @@ void main() {
       expect(find.text('2 tools read, edit'), findsOneWidget, reason: 'two that finished well fold');
       expect(find.text('Stop'), findsOneWidget);
       expect(find.text('Steer'), findsNothing, reason: 'no switch: Send steers, and held offers to queue');
-      expect(find.text('Steer, or hold to queue'), findsOneWidget);
+      expect(find.text('Message pi now'), findsOneWidget);
       await expectLater(find.byType(ChatScreen), matchesGoldenFile(golden('chat_${b.name}.png')));
     }, skip: !drawsGoldens, variant: both);
   }
@@ -2319,7 +2319,7 @@ void main() {
         expect(find.text('Auto mode permission ask'), findsOneWidget);
         expect(find.textContaining('git push nowhere main'), findsWidgets);
         expect(find.text('Waiting for you'), findsOneWidget, reason: 'the check it is about');
-        expect(find.text('Steer, or hold to queue'), findsNothing, reason: 'no message box while pi asks');
+        expect(find.text('Message pi now'), findsNothing, reason: 'no message box while pi asks');
         expect(find.text('Stop'), findsNothing);
         await expectLater(find.byType(ChatScreen), matchesGoldenFile(golden('question_${b.name}.png')));
         if (b == Brightness.dark) return;
@@ -2358,7 +2358,7 @@ void main() {
       await tester.pump();
       expect(find.text('PI ASKS'), findsNothing);
       expect(find.text('Waiting for you'), findsNothing);
-      expect(find.text('Steer, or hold to queue'), findsOneWidget);
+      expect(find.text('Message pi now'), findsOneWidget);
       await tester.pump(const Duration(seconds: 46));
     });
 
@@ -2746,10 +2746,12 @@ void main() {
     final model = await fixture(tester);
     await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1')));
     await tester.pump();
-    expect(find.text('Steer, or hold to queue'), findsOneWidget);
+    expect(find.text('Message pi now'), findsOneWidget);
+    expect(find.text('Hold Send to queue'), findsNothing, reason: 'nothing to send yet');
     // Tapped, it steers.
     await tester.enterText(find.byType(CupertinoTextField), 'use the staging relay');
     await tester.pump();
+    expect(find.text('Hold Send to queue'), findsOneWidget, reason: 'how to queue it instead');
     await tester.tap(find.byKey(const ValueKey('send')));
     await tester.pump();
     expect(model.pending('0101010101010101-i1').single.delivery, 'steer');

@@ -8,6 +8,11 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web and the apps: while pi works the message box says "Message pi
+  now", and once something is written, the line with Stop says how to
+  queue it instead: "Hold Send to queue" on a touch screen,
+  "Right-click Send or ⌥↩ to queue" (Alt+Enter) with a mouse. It said
+  "Steer, or hold to queue", wrong with a mouse.
 - Web and the apps: a question's code, such as the command an auto-mode
   ask is about, wraps onto as many lines as it needs, so the whole
   command shows above Yes rather than being cut off at the box's edge.

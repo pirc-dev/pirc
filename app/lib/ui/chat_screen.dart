@@ -2045,6 +2045,10 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
                         const SizedBox(width: 10),
                         _TurnTime(model: widget.model, id: s.id, compacting: s.compacting),
                       ]),
+                      // How to queue instead, once there is something to
+                      // send: Send held (Option or Alt with Return, too, on
+                      // a hardware keyboard).
+                      if (widget.text.text.trim().isNotEmpty) Text('Hold Send to queue', style: look.text(size: 12.5, color: look.ink3, spacing: 0)),
                       _compact(Reach(
                           onTap: () => _stop(s.id),
                           child: Press(
@@ -2106,7 +2110,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
                         },
                       ),
                       // The longest that fits on its one line, or none.
-                      placeholder: [if (busy) 'Steer, or hold to queue', 'Message'].where((p) => _fits(context, p, look.text(size: 16, spacing: 0), field.maxWidth - 32)).firstOrNull,
+                      placeholder: [if (busy) 'Message pi now', 'Message'].where((p) => _fits(context, p, look.text(size: 16, spacing: 0), field.maxWidth - 32)).firstOrNull,
                       placeholderStyle: look.text(size: 16, color: look.ink3, spacing: 0),
                       style: look.text(size: 16, height: 1.35, spacing: 0),
                       minLines: 1,

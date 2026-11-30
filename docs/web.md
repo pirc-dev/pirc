@@ -339,7 +339,13 @@ not in `web/`, since they belong to neither client.
   Send, the same button as when pi is idle, which steers. Held on a touch
   screen, right-clicked, or opened with the menu key, Send offers "Send
   now" (pi reads it after the step it is on) or "Queue" (pi reads it when
-  the whole task is done); the box's hint says "Steer, or hold to queue".
+  the whole task is done); the box's hint says "Message pi now", and once
+  something is written, the line with Stop says how to queue it instead,
+  in the reader's way: "Hold Send to queue" on a touch screen and in the
+  apps, "Right-click Send or ⌥↩ (Alt+Enter) to queue" with a mouse. It
+  said "Steer, or hold to queue" before, which was wrong with a mouse
+  (holding it does nothing), read as holding the box on a phone, and
+  used a word of pi's that a newcomer does not know.
   Enter and Cmd/Ctrl+Enter steer, Alt+Enter queues, as in pi. The apps
   are the same, a long press (or a secondary click) opening a sheet with
   the two. Reasons: neither Steer nor Queue cuts into pi's work, only
