@@ -167,7 +167,8 @@ on each computer and makes a new account. Sessions on the computers are not lost
 box key, signed under `pirc-e2e-v2 names`, with the list counter inside. There is no shared
 label key. The names carry an ordering value made as an announcement's is (section 5), from the
 phone's clock or its last value plus one, kept beside its counter; a client keeps the highest it
-has seen and refuses a lower one, so the relay cannot bring back an old name.
+has seen, with its names, and refuses a lower one or the same again, so the relay cannot bring back
+an old name, and the names kept show after a restart.
 
 **A computer's account files**, beside its key file: the account ID, the account's phone's
 signing key, the hosted relay's origin, and the list versions it has received. They exist only

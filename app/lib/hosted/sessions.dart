@@ -20,7 +20,7 @@
 // rename or remove a key, issue tokens, leave) is not sent: the Client
 // then says it could not.
 import 'dart:async';
-import 'dart:convert' show utf8;
+import 'dart:convert' show jsonDecode, jsonEncode, utf8;
 import 'dart:typed_data';
 
 import 'package:fixnum/fixnum.dart';
@@ -88,7 +88,12 @@ class HostedRefusal implements Exception {
   String toString() => message.isEmpty ? 'the relay refused (${code.name})' : 'the relay refused: $message';
 }
 
-/// Where every client keeps the highest names ordering it has seen.
+/// Where every client keeps the highest names ordering it has seen, with
+/// the names that came with it, as JSON: the ordering in decimal under
+/// "ordering", and under "names" each name by its signing key in hex. A
+/// copy of that ordering again, as every login gives it, is refused like
+/// an older one, so the names shown after a restart are these. A plain
+/// decimal, as kept before, is the ordering alone.
 const namesSeenKey = 'hosted.names.seen';
 
 class HostedSessions implements ChannelEvents {
@@ -110,8 +115,9 @@ class HostedSessions implements ChannelEvents {
     _names0 = _loadSeen();
   }
 
-  /// Where the highest names ordering seen is kept, so that the relay
-  /// cannot bring back older names after a restart either.
+  /// Where the highest names ordering seen is kept, with its names, so that
+  /// the relay cannot bring back older names after a restart either, and
+  /// the names show again at once.
   final KeyValues? values;
 
   final E2e e2e;
@@ -611,12 +617,21 @@ class HostedSessions implements ChannelEvents {
     final kept = await values?.get(namesSeenKey);
     if (kept == null) return;
     final Int64 v;
+    var names = <String, String>{};
     try {
-      v = Int64.parseInt(kept);
-    } on FormatException {
+      if (kept.startsWith('{')) {
+        final j = jsonDecode(kept) as Map<String, Object?>;
+        v = Int64.parseInt(j['ordering'] as String);
+        names = (j['names'] as Map<String, Object?>).map((k, n) => MapEntry(k, n as String));
+      } else {
+        v = Int64.parseInt(kept);
+      }
+    } on Object {
       return;
     }
-    if (!v.isNegative && (_namesHighest == null || v > _namesHighest!)) _namesHighest = v;
+    if (v.isNegative || (_namesHighest != null && v <= _namesHighest!)) return;
+    _namesHighest = v;
+    _names = names;
   }
 
   Future<void> _openNames(List<int> sealed) async {
@@ -633,11 +648,12 @@ class HostedSessions implements ChannelEvents {
       if (r.reason != 'ordering') debugPrint('hosted: names ${r.result} ${r.reason ?? ''}');
       return;
     }
+    final names = {for (final n in r.names) hexOf(n.signingKey): n.name};
     _namesHighest = r.ordering;
-    await values?.set(namesSeenKey, '${r.ordering}');
+    await values?.set(namesSeenKey, jsonEncode({'ordering': '${r.ordering}', 'names': names}));
     if (_disposed) return;
     final before = _names;
-    _names = {for (final n in r.names) hexOf(n.signingKey): n.name};
+    _names = names;
     // A computer's sessions show under its name: given again when it changed.
     for (final p in _processes.values) {
       final k = hexOf(p.hostKey);

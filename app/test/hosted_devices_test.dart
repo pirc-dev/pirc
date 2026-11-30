@@ -289,15 +289,22 @@ void main() {
       expect(run.sessions.namesOrdering, kept);
 
       // An older copy of the phone's own, as the relay could give back,
-      // after a restart too: refused, the highest seen being kept.
-      final old = e2e.makeNames(
-        accountId: open.account.accountId,
-        list: open.account.newest.body,
-        phone: open.main.signing,
-        phoneBoxSecretKey: open.main.box.secretKey,
-        ordering: kept - 1,
-        names: [DeviceName(open.account.self.signingKey, 'old')],
-      ).copies.single.sealed;
+      // after a restart too: refused, the highest seen being kept. So is
+      // one of the ordering seen, as every login gives back; after a
+      // restart the names kept with it show.
+      Uint8List sealed(Int64 ordering, String name) => Uint8List.fromList(e2e
+          .makeNames(
+            accountId: open.account.accountId,
+            list: open.account.newest.body,
+            phone: open.main.signing,
+            phoneBoxSecretKey: open.main.box.secretKey,
+            ordering: ordering,
+            names: [DeviceName(open.account.self.signingKey, name)],
+          )
+          .copies
+          .single
+          .sealed);
+      final old = sealed(kept - 1, 'old');
       run.sessions.onFrame(v2.Frame(devices: v2.Devices(names: old)));
       final sentAgain = <v2.Frame>[];
       final again = HostedSessions(e2e: e2e, account: open.account, main: open.main, sendRelay: (f) {
@@ -307,8 +314,10 @@ void main() {
       addTearDown(again.dispose);
       again.onState(HostedReady(v2.Welcome(maxFrameBytes: 1 << 20, listCounter: open.account.newest.counter)));
       again.onFrame(v2.Frame(devices: v2.Devices(names: old)));
+      again.onFrame(v2.Frame(devices: v2.Devices(names: sealed(kept, 'same ordering'))));
       await Future<void>.delayed(const Duration(milliseconds: 100));
-      expect(again.names, isEmpty);
+      expect(again.names.values.single, 'Pixel 9');
+      expect(again.namesOrdering, kept);
       expect(run.sessions.names.values.single, 'Pixel 9');
       // From there, given nothing by the relay, the phone still publishes
       // the names it keeps.

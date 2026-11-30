@@ -66,10 +66,15 @@ export interface HostedList {
   take(bytes: Uint8Array): Promise<"newer" | "old" | "refused" | "ended">;
 }
 
-/** The highest names ordering seen, kept across loads so that the relay cannot bring back older names. */
+/**
+ * The highest names ordering seen and the names that came with it, kept
+ * across loads so that the relay cannot bring back older names. A copy of
+ * that ordering again, as every login gives it, is refused like an older
+ * one, so the names shown after a reload are these.
+ */
 export interface Seen {
-  get(): Promise<bigint | undefined>;
-  set(v: bigint): Promise<void>;
+  get(): Promise<{ ordering: bigint; names: Record<string, string> } | undefined>;
+  set(ordering: bigint, names: Record<string, string>): Promise<void>;
 }
 
 export interface HostedSessionsOptions {
@@ -508,7 +513,9 @@ export class HostedSessions implements ClientChannelEvents {
 
   private async loadSeen(): Promise<void> {
     const kept = await this.o.seen?.get().catch(() => undefined);
-    if (kept !== undefined && kept >= 0n && (this.namesHighest === undefined || kept > this.namesHighest)) this.namesHighest = kept;
+    if (kept === undefined || kept.ordering < 0n || (this.namesHighest !== undefined && kept.ordering <= this.namesHighest)) return;
+    this.namesHighest = kept.ordering;
+    this.names = new Map(Object.entries(kept.names));
   }
 
   private async openNames(sealed: Uint8Array): Promise<void> {
@@ -526,11 +533,12 @@ export class HostedSessions implements ClientChannelEvents {
       if (r.result === "refused" && r.reason !== "ordering") this.o.log?.(`hosted: names refused: ${r.reason}`);
       return;
     }
+    const names = new Map(r.names.map((n) => [hex(n.signingKey), n.name]));
     this.namesHighest = r.ordering;
-    await this.o.seen?.set(r.ordering);
+    await this.o.seen?.set(r.ordering, Object.fromEntries(names));
     if (this.disposed) return;
     const before = this.names;
-    this.names = new Map(r.names.map((n) => [hex(n.signingKey), n.name]));
+    this.names = names;
     // A computer's sessions show under its name: given again when it changed.
     for (const p of this.processes.values()) {
       const k = hex(p.hostKey);

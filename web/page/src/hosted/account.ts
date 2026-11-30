@@ -17,7 +17,7 @@ import { HostedSessions, type HostedList } from "../../../core/hosted/sessions.t
 import type { RelayView } from "../../../core/view.ts";
 import { Engine } from "./engine.ts";
 import { listsSelf } from "./offer.ts";
-import { current, offerList, onChange, secretOf, signWith, type Held } from "./store.ts";
+import { current, keepNames, namesSeen, offerList, onChange, secretOf, signWith, type Held } from "./store.ts";
 
 export type Status =
   | { kind: "connecting" }
@@ -107,6 +107,10 @@ export class BrowserAccount {
       sendRelay: (f) => this.conn.send(f),
       toClient: (f) => this.engine.client.onFrame(f),
       relayState: (r) => this.relay(r),
+      seen: {
+        get: () => namesSeen(this.o.held.keys.self.signingKey),
+        set: (ordering, names) => keepNames(this.o.held.keys.self.signingKey, { ordering, names }),
+      },
       log: this.o.log,
     });
     this.unwatch = onChange(() => this.reread());

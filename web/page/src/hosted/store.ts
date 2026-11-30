@@ -13,6 +13,9 @@
 //   ended      set once the phone removed this browser, or signed two
 //              versions with one counter: the page then says so, and
 //              joins again only when asked
+//   names      the highest names ordering opened and the names with it
+//              (core/hosted/sessions.ts), so that the relay cannot bring
+//              back older names after a reload, and the names show at once
 //
 // Several tabs share it. Each change is one transaction that reads the
 // record and writes it back, and transactions on one record run one at a
@@ -86,6 +89,13 @@ export interface Held {
   account: AccountInfo;
   list: { counter: bigint; bytes: Uint8Array };
   ended?: Ended;
+  names?: NamesSeen;
+}
+
+/** The highest names ordering opened, and its names by signing key in hex. */
+export interface NamesSeen {
+  ordering: bigint;
+  names: Record<string, string>;
 }
 
 const subtle = () => globalThis.crypto.subtle;
@@ -219,6 +229,19 @@ export async function current(expect: Uint8Array): Promise<Held | undefined> {
   });
   if (r.changed) announce();
   return r.held;
+}
+
+/** The names kept with the record of the browser whose signing key is `expect`. */
+export async function namesSeen(expect: Uint8Array): Promise<NamesSeen | undefined> {
+  return transact((held) => ({ result: mine(held, expect) ? held.names : undefined }));
+}
+
+/** Names opened, kept unless another tab kept a higher ordering. */
+export async function keepNames(expect: Uint8Array, seen: NamesSeen): Promise<void> {
+  await transact((held) => {
+    if (!mine(held, expect) || (held.names && held.names.ordering >= seen.ordering)) return { result: undefined };
+    return { write: { ...held, names: seen }, result: undefined };
+  });
 }
 
 export type Offered =
