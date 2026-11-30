@@ -375,6 +375,10 @@
     .prose-chat .table-box { --shade: rgb(255 255 255 / 0.14); }
   }
 
+  /* Words found in the chat (Find.tsx): every match, and the one shown. */
+  ::highlight(find) { background-color: color-mix(in srgb, var(--work) 28%, transparent); }
+  ::highlight(find-current) { background-color: var(--work); color: var(--paper); }
+
   /* While a reply streams, a thin cursor follows its last word; after a
      code block or a table, it waits under it (Chat.tsx). */
   .cursor { display: inline-block; width: 2px; height: 1.1em; background: var(--ink); animation: blink 1s steps(2) infinite; }

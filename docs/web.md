@@ -406,6 +406,17 @@ not in `web/`, since they belong to neither client.
   by ›. Each link's target reaches above and below its line. Reason: a
   path with › reads as places to go to, and the list of a session's
   neighbours is the one a reader wants from a chat.
+- **Find in chat**: from the chat's actions, or ⌘F (Ctrl+F) with a
+  keyboard in place of the browser's, a bar under the header searches the
+  loaded messages and replies as rendered, ignoring case and buttons'
+  words; every match is highlighted (CSS custom highlights, the page's
+  text left as it is) and the one shown more strongly, starting with the
+  newest; Earlier and Later (Enter, Shift+Enter) move and wrap, and
+  Escape or Done closes it. With earlier messages not loaded, it says so
+  and offers to load them (the apps, which cannot load them, say so).
+  Tool calls and thinking are not searched.
+  Reason: the browser's find cannot be reached in an installed app, and
+  does not say where in a long chat a word is.
 - **Wide blocks**: the chat's words keep a column of 40rem (640 in the
   apps); code, a tool call and a table that scroll sideways in it grow
   beside it instead, as far as their widest line needs, up to 72rem

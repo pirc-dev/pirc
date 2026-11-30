@@ -6,7 +6,7 @@ import { live } from "./live.ts";
 import { FILES_MAX, IMAGES_MAX } from "../../core/api.ts";
 import { Icon } from "./icons.tsx";
 import { free, useKey, useKeys } from "./keys.ts";
-import { useLayer } from "./layer.ts";
+import { afterLayers, layerOpen, useLayer } from "./layer.ts";
 import { answered, type Pending as SentPending, quiet, settle, userIds } from "../../core/pending.ts";
 import { markSeen } from "./seen.ts";
 import { folder, title, where } from "./names.ts";
@@ -27,6 +27,7 @@ import { SideToggle } from "./SideToggle.tsx";
 import { SHORT, useMedia } from "./media.ts";
 import { announce } from "./announce.ts";
 import { Room } from "./Wide.tsx";
+import { FindBar } from "./Find.tsx";
 import { besideEnded, LaunchSheet } from "./Launch.tsx";
 import { connected } from "./beside.ts";
 import { hostOf } from "./beside.ts";
@@ -209,6 +210,15 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
     if (notice) announce(notice.text, notice.bad);
   }, [notice]);
   const spend = useSpend(s, items?.findLast((x) => x.kind === "assistant")?.id);
+  // Finding words in the chat (Find.tsx): from the actions, or ⌘F (Ctrl+F)
+  // with a keyboard, in place of the browser's, which misses messages not
+  // loaded and the highlights here.
+  const [finding, setFinding] = useState(0);
+  useKey(keys, (e) => {
+    if (e.key.toLowerCase() !== "f" || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || layerOpen()) return;
+    e.preventDefault();
+    setFinding((n) => n + 1);
+  });
   const actions = s && (
     <button className="grid size-11 flex-none place-items-center text-xl" aria-label="Session actions" onClick={() => {
       menu.show();
@@ -266,8 +276,11 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
             <button className="grid size-11 flex-none place-items-center" onClick={() => setNotice(undefined)} aria-label="Dismiss"><Icon name="close" /></button>
           </div>
         )}
+        {finding > 0 && (
+          <FindBar asked={finding} root={() => document.querySelector<HTMLElement>("[data-chat-scroll]")} version={items} earlier={p.chat?.earlier ? () => void live.older() : undefined} close={() => setFinding(0)} />
+        )}
       </div>
-      {menuOpen && s && <Actions session={s} run={run} close={menu.close} say={(text) => setNotice({ text })} open={p.open} />}
+      {menuOpen && s && <Actions session={s} run={run} close={menu.close} say={(text) => setNotice({ text })} open={p.open} find={() => afterLayers(() => setFinding((n) => n + 1))} />}
       {from && s && (
         <MessageSheet
           session={s}
@@ -620,6 +633,7 @@ function Items(p: {
           if (e.target instanceof Element && e.target.closest("input, textarea, select, [contenteditable]")) return;
           putAway();
         }}
+        data-chat-scroll=""
         className="min-h-0 flex-1 overflow-y-auto px-5 py-4 native:px-3.5 cockpit:px-3.5" style={p.top ? { paddingTop: p.top + 16 } : undefined}>
         <div className="mx-auto flex max-w-[40rem] flex-col gap-4">
           {earlier
@@ -762,7 +776,7 @@ function User(p: { item: UserItem }) {
     <Bubble offer={offer}>
       {it.images.length > 0 && <div className={it.text || it.attachments ? "pb-1.5" : ""}><Thumbs images={it.images} /></div>}
       {it.attachments && <div className={it.text ? "pb-1.5" : ""}><FileChips files={it.attachments} inBubble /></div>}
-      {it.text}
+      <span data-find="">{it.text}</span>
     </Bubble>
   );
 }
@@ -875,7 +889,7 @@ function Assistant(p: { item: AssistantItem }) {
         // While it streams, a thin cursor follows the last word.
         const writing = it.streaming && i === it.blocks.length - 1;
         return (
-          <div key={i} className={`prose-chat ${writing ? "writing" : ""}`}>
+          <div key={i} data-find="" className={`prose-chat ${writing ? "writing" : ""}`}>
             {writing ? blocksOf(b.text).map((t, j) => <Block key={j} text={t} options={markdown} />) : <Markdown {...markdown}>{b.text}</Markdown>}
           </div>
         );

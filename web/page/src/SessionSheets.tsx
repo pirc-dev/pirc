@@ -59,6 +59,8 @@ export function Actions(p: {
   // Straight to one of its sheets, from the list's menu of the session's
   // row: Cancel there closes it, rather than going back to this menu.
   start?: "rename" | "stop" | "launch";
+  // Finding words in the chat, once the sheet has closed.
+  find?: () => void;
 }) {
   const [models, setModels] = useState<ModelChoice[]>();
   const [cost, setCost] = useState<string>();
@@ -164,6 +166,14 @@ export function Actions(p: {
   }
   return (
     <Sheet key="menu" title={title(s)} sub={[where(s), s.cwd].filter(Boolean).join(" · ")} done="Done" close={p.close}>
+      {p.find && (
+        <SheetGroup>
+          <SheetRow label="Find in chat" onClick={() => {
+            p.close();
+            p.find!();
+          }} />
+        </SheetGroup>
+      )}
       <SheetGroup>
         <SheetRow
           label="Model"

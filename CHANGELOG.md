@@ -8,6 +8,9 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Find in chat: from the chat's actions, or ⌘F (Ctrl+F) with a keyboard,
+  search a conversation's messages and replies, every match highlighted,
+  stepping from the newest back. Web and apps.
 - The message box grows with a long message to two fifths of the screen
   above the keyboard, not about eight lines, then scrolls; on a phone on
   its side it stays short. Web and apps.

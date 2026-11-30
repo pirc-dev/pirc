@@ -6,13 +6,14 @@
 // and while pi works how long and Stop, Send steering and, held, offering
 // to queue instead. One of the user's
 // messages, once pi has saved it, offers going back or a fork from there.
+// Words are found in it from its actions or ⌘F (find.dart).
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kTouchSlop;
-import 'package:flutter/rendering.dart' show RenderAbstractViewport;
+import 'package:flutter/rendering.dart' show RenderAbstractViewport, RenderParagraph, RenderViewport;
 import 'package:flutter/services.dart';
 
 import '../app/drafts.dart';
@@ -29,6 +30,7 @@ import '../core/view.dart';
 import 'actions.dart';
 import 'look.dart';
 import 'files.dart';
+import 'find.dart';
 import 'herald.dart';
 import 'images.dart';
 import 'markdown.dart';
@@ -122,11 +124,30 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
   // Loaded: until then, nothing written is kept over the draft.
   var _drafted = false;
 
+  // Finding words in the chat (find.dart): whether the bar is open, its
+  // field, what was searched for and in which items, the matches in the
+  // order they read (each with the item it is in), and the one shown.
+  // Searched again a moment after the last key, and as the chat changes.
+  var _finding = false;
+  final _findText = TextEditingController();
+  late final _findFocus = FocusNode(onKeyEvent: _findKey);
+  var _typed = '';
+  var _needle = '';
+  List<ChatItem>? _searched;
+  var _matches = const <({FoundAt at, String item})>[];
+  var _shown = -1;
+  Timer? _findSoon;
+  final _target = FindTarget();
+  // The row each item is drawn in, by the item's ID.
+  var _itemRows = const <String, String>{};
+
   @override
   void initState() {
     super.initState();
     widget.model.opened(widget.id);
     _scroll.addListener(_scrolled);
+    _findText.addListener(_findTyped);
+    HardwareKeyboard.instance.addHandler(_findKeys);
     _loadDraft();
   }
 
@@ -157,7 +178,193 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
     _images.dispose();
     _files.dispose();
     _scroll.dispose();
+    HardwareKeyboard.instance.removeHandler(_findKeys);
+    _findSoon?.cancel();
+    _findText.dispose();
+    _findFocus.dispose();
     super.dispose();
+  }
+
+  // ⌘F (Ctrl+F), from anywhere in the chat, the message box too, while
+  // nothing is over it.
+  bool _findKeys(KeyEvent e) {
+    if (!isFind(e) || !mounted || !frontmost(context)) return false;
+    _find();
+    return true;
+  }
+
+  // The bar opened, its field focused; open already, its words selected,
+  // to type others.
+  void _find() {
+    if (_finding) {
+      _findText.selection = TextSelection(baseOffset: 0, extentOffset: _findText.text.length);
+      _findFocus.requestFocus();
+      return;
+    }
+    setState(() => _finding = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _finding) _findFocus.requestFocus();
+    });
+  }
+
+  void _findDone() {
+    _findSoon?.cancel();
+    _target.clear();
+    setState(() {
+      _finding = false;
+      _needle = '';
+      _matches = const [];
+      _shown = -1;
+      _searched = null;
+    });
+    _findText.clear();
+    _typed = '';
+  }
+
+  void _findTyped() {
+    if (_findText.text == _typed) return;
+    _typed = _findText.text;
+    _findSoon?.cancel();
+    _findSoon = Timer(const Duration(milliseconds: 120), _search);
+  }
+
+  // In the field: Return shows the match before, Shift+Return the one
+  // after, as the web page's; Esc closes the bar. Not while an input
+  // method is composing.
+  KeyEventResult _findKey(FocusNode node, KeyEvent e) {
+    if (e is! KeyDownEvent) return KeyEventResult.ignored;
+    if (e.logicalKey == LogicalKeyboardKey.escape) {
+      _findDone();
+      return KeyEventResult.handled;
+    }
+    final composing = _findText.value.composing;
+    if (!isReturn(e) || (composing.isValid && !composing.isCollapsed)) return KeyEventResult.ignored;
+    _move(HardwareKeyboard.instance.isShiftPressed ? 1 : -1);
+    return KeyEventResult.handled;
+  }
+
+  // The matches in the chat's messages and replies (not their thoughts, nor
+  // tool calls), as their text is drawn: the newest shown when what is
+  // searched for changes, and the same one as the chat does, while there.
+  void _search() {
+    _findSoon?.cancel();
+    if (!mounted || !_finding) return;
+    final items = (widget.model.chat(widget.id) ?? _kept)?.items ?? const <ChatItem>[];
+    final needle = needleOf(_findText.text);
+    final found = <({FoundAt at, String item})>[];
+    void add(String source, String item, int n) => found.addAll([for (var i = 0; i < n; i++) (at: (source: source, n: i), item: item)]);
+    if (needle.isNotEmpty) {
+      for (final it in items) {
+        switch (it) {
+          case UserItem():
+            add('user ${it.id}', it.id, hitsIn(it.text, needle).length);
+          case AssistantItem():
+            for (final (i, b) in it.blocks.indexed) {
+              if (b.kind != 'thinking' && b.text.trim().isNotEmpty) add('reply ${it.id} $i', it.id, countInMarkdown(b.text, needle));
+            }
+          default:
+        }
+      }
+    }
+    final changed = needle != _needle;
+    _target.clear();
+    setState(() {
+      _needle = needle;
+      _searched = items;
+      _matches = found;
+      _shown = found.isEmpty ? -1 : changed || _shown < 0 || _shown >= found.length ? found.length - 1 : _shown;
+    });
+    if (changed) _reveal();
+  }
+
+  void _move(int by) {
+    if (_matches.isEmpty) return;
+    _target.clear();
+    setState(() => _shown = (_shown + by) % _matches.length);
+    _reveal();
+  }
+
+  // The match shown scrolled to the middle of the chat (and of a code block
+  // or table it is in). Its row may not be laid out: the chat is moved
+  // towards it by the rows between, at the height of those laid out, until
+  // it is; then the match placed, once drawn, until it stays.
+  Future<void> _reveal() async {
+    if (_shown < 0) return;
+    final want = _matches[_shown];
+    var rowShown = false;
+    for (var step = 0; step < 100; step++) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !_finding || _shown < 0 || _shown >= _matches.length || _matches[_shown] != want || !_scroll.hasClients) return;
+      final at = _target.context;
+      if (at != null && at.mounted && _target.at == want.at) {
+        if (!_centre(at, _target.range)) return;
+        continue;
+      }
+      final row = _ids.indexOf(_itemRows[want.item] ?? '');
+      if (row < 0) return;
+      final rowAt = _rowKeys[_ids[row]]?.currentContext;
+      if (rowAt != null && rowAt.mounted) {
+        // Laid out, and its match not drawn: the row is all there is.
+        if (rowShown || !_centre(rowAt, TextRange.empty)) return;
+        rowShown = true;
+        continue;
+      }
+      final built = <int>[];
+      var height = 0.0;
+      for (final (i, id) in _ids.indexed) {
+        final box = _rowKeys[id]?.currentContext?.findRenderObject();
+        if (box is RenderBox && box.hasSize) {
+          built.add(i);
+          height += box.size.height;
+        }
+      }
+      if (built.isEmpty) return;
+      final p = _scroll.position;
+      final by = row < built.first ? row - built.first : row - built.last;
+      final to = (p.pixels + by * math.max(height / built.length, 40)).clamp(p.minScrollExtent, p.maxScrollExtent);
+      if (to == p.pixels) return;
+      p.jumpTo(to);
+    }
+  }
+
+  // [range] of the text drawn at [at] placed in the middle of each
+  // scrolling thing it is in, from the nearest out; whether any moved.
+  bool _centre(BuildContext at, TextRange range) {
+    // The text's paragraph, under what Text puts around it.
+    RenderObject? paragraph(RenderObject o) {
+      if (o is RenderParagraph) return o;
+      RenderObject? found;
+      o.visitChildren((c) => found ??= paragraph(c));
+      return found;
+    }
+
+    final outer = at.findRenderObject();
+    final box = outer == null || range.isCollapsed ? outer : paragraph(outer) ?? outer;
+    if (box is! RenderBox || !box.attached || !box.hasSize) return false;
+    var rect = Offset.zero & box.size;
+    if (box is RenderParagraph && range.isValid && !range.isCollapsed) {
+      final boxes = box.getBoxesForSelection(TextSelection(baseOffset: range.start, extentOffset: range.end));
+      if (boxes.isNotEmpty) rect = boxes.map((b) => b.toRect()).reduce((a, b) => a.expandToInclude(b));
+    }
+    var moved = false;
+    RenderObject? from = box;
+    var scrollable = Scrollable.maybeOf(at);
+    while (scrollable != null && from != null) {
+      final viewport = RenderAbstractViewport.maybeOf(from);
+      if (viewport == null) break;
+      final p = scrollable.position;
+      // The chat's centre is [_anchor] down its height (its list's
+      // anchor), which the offset to reveal leaves out.
+      final anchor = viewport is RenderViewport ? viewport.anchor * p.viewportDimension : 0.0;
+      final to = (viewport.getOffsetToReveal(box, 0.5, rect: rect, axis: p.axis).offset + anchor).clamp(p.minScrollExtent, p.maxScrollExtent);
+      if ((to - p.pixels).abs() > 0.5) {
+        p.jumpTo(to);
+        moved = true;
+      }
+      from = viewport.parent;
+      scrollable = Scrollable.maybeOf(scrollable.context);
+    }
+    return moved;
   }
 
   void _scrolled() {
@@ -198,7 +405,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
     _herald.currentState?.say(notice.text);
   }
 
-  void _actions() => showSheet<void>(context, (_) => SessionActions(model: widget.model, id: widget.id, run: _run, say: _say, open: widget.open));
+  void _actions() => showSheet<void>(context, (_) => SessionActions(model: widget.model, id: widget.id, run: _run, say: _say, open: widget.open, find: _find));
 
   static const _done = {
     FromMessage.back: 'Went back to before the message; it is back in the box below',
@@ -335,6 +542,14 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
         if (sent > _sent && !_atEnd) WidgetsBinding.instance.addPostFrameCallback((_) => _toEnd());
         _sent = sent;
         final chatRuns = runs(items);
+        _itemRows = {
+          for (final run in chatRuns)
+            for (final p in run)
+              if (p is ItemPart) p.item.id: run.first.key,
+        };
+        if (_finding && _needle.isNotEmpty && !identical(items, _searched) && !(_findSoon?.isActive ?? false)) {
+          _findSoon = Timer(const Duration(milliseconds: 120), _search);
+        }
         final rows = <(String, Widget)>[
           if (chat?.truncated ?? false) ('note', const InColumn(child: _Note('Earlier messages are not shown'))),
           if (!ended && (chat == null || (chat.loading && items.isEmpty))) ('loading', const InColumn(child: _Loading())),
@@ -391,10 +606,25 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
             key: _herald,
             child: _Opened(
               _folds,
-              child: Column(
+              child: Finding(
+                needle: _finding ? _needle : '',
+                at: _finding && _shown >= 0 && _shown < _matches.length ? _matches[_shown].at : null,
+                target: _target,
+                child: Column(
                 children: [
                   _Header(session: s, news: model.news, spend: _spend, actions: s == null ? null : _actions, back: !widget.wide, show: widget.show),
                   if (_notice != null) _Notice(_notice!, dismiss: () => setState(() => _notice = null)),
+                  if (_finding)
+                    FindBar(
+                      controller: _findText,
+                      focus: _findFocus,
+                      count: _needle.isEmpty ? '' : _matches.isEmpty ? 'No matches' : '${_shown + 1} of ${_matches.length}',
+                      earlier: _matches.length < 2 ? null : () => _move(-1),
+                      later: _matches.length < 2 ? null : () => _move(1),
+                      done: _findDone,
+                      onSubmitted: (_) => _move(-1),
+                      partial: chat?.truncated ?? false,
+                    ),
                   Expanded(
                     child: Stack(children: [
                       LayoutBuilder(builder: (context, c) {
@@ -459,6 +689,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
                   if (ended) _Ended(model: model, was: _seen, wide: widget.wide, open: widget.open),
                 ],
               ),
+              ),
             ),
           ),
         );
@@ -482,6 +713,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
         ToolsPart(:final tools) => _Folded(tools, now: widget.model.now, image: _image),
         ItemPart(item: UserItem item) => InColumn(child: _Bubble(
             text: item.text,
+            source: 'user ${item.id}',
             images: [for (final i in item.images) i.key == null ? null : widget.model.client.image(i.key!)?.data],
             files: [for (final a in item.attachments) (name: a.name, size: a.size)],
             // Not where pi cannot: a message it has not saved, a session ended.
@@ -844,8 +1076,10 @@ class _Loading extends StatelessWidget {
 // The user's message, on the right, in the accent: faded while unsent,
 // ringed in red when it was not. Tapped, it offers going back or a fork.
 class _Bubble extends StatelessWidget {
-  const _Bubble({required this.text, this.images = const [], this.files = const [], this.faded = false, this.refused = false, this.offer});
+  const _Bubble({required this.text, this.images = const [], this.files = const [], this.faded = false, this.refused = false, this.offer, this.source});
   final String text;
+  // What the chat calls it, for the words found in it (find.dart).
+  final String? source;
   // Each image's data; null for one that came without it.
   final List<Uint8List?> images;
   final List<({String name, int size})> files;
@@ -856,6 +1090,14 @@ class _Bubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
+    final style = look.text(size: 16, height: 1.375, color: refused ? look.ink : look.onAccent, spacing: 0);
+    final source = this.source;
+    final finding = source == null ? null : Finding.of(context);
+    final hits = finding == null ? const <Hit>[] : hitsIn(text, finding.needle);
+    final shown = source == null ? null : finding?.shownIn(source);
+    final shownHit = hits.where((h) => h.n == shown).firstOrNull;
+    Widget words = hits.isEmpty ? Text(text, style: style) : Text.rich(markSpan(look, TextSpan(text: text), hits, shown), style: style);
+    if (shownHit != null) words = FoundMark(at: (source: source!, n: shownHit.n), range: TextRange(start: shownHit.start, end: shownHit.end), child: words);
     final bubble = ConstrainedBox(
       constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.82),
       child: Opacity(
@@ -875,7 +1117,7 @@ class _Bubble extends StatelessWidget {
               // the accent's.
               DefaultSelectionStyle(
                 selectionColor: refused ? null : look.onAccent.withValues(alpha: 0.4),
-                child: Text(text, style: look.text(size: 16, height: 1.375, color: refused ? look.ink : look.onAccent, spacing: 0)),
+                child: words,
               ),
           ]),
         ),
@@ -1020,7 +1262,7 @@ class _Reply extends StatelessWidget {
     final writing = item.streaming && last != null && last.kind == 'text' && last.text.trim().isNotEmpty;
     final parts = <Widget>[
       for (final b in item.blocks)
-        if (b.text.trim().isNotEmpty) b.kind == 'thinking' ? InColumn(child: _Thinking(b.text.trim(), fold: 'thinking ${item.id} ${item.blocks.indexOf(b)}')) : Markdown(b.text, writing: writing && identical(b, last)),
+        if (b.text.trim().isNotEmpty) b.kind == 'thinking' ? InColumn(child: _Thinking(b.text.trim(), fold: 'thinking ${item.id} ${item.blocks.indexOf(b)}')) : Markdown(b.text, writing: writing && identical(b, last), source: 'reply ${item.id} ${item.blocks.indexOf(b)}'),
       if (item.streaming && !writing) const InColumn(loose: true, child: Cursor()),
       if (item.stop == 'error') InColumn(child: Text('⚠ The model failed: ${item.error ?? 'no reason given'}', style: look.text(size: 14, color: look.block))),
       if (item.stop == 'aborted') const InColumn(child: _Note('Stopped')),

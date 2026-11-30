@@ -70,7 +70,7 @@ String? stats(Outcome r) {
 
 // The menu, and the sheets it leads to.
 class SessionActions extends StatefulWidget {
-  const SessionActions({super.key, required this.model, required this.id, required this.run, required this.say, this.open, this.start});
+  const SessionActions({super.key, required this.model, required this.id, required this.run, required this.say, this.open, this.start, this.find});
   final PircModel model;
   final String id;
   final Run run;
@@ -80,6 +80,8 @@ class SessionActions extends StatefulWidget {
   // Straight to one of its sheets, from the list's menu of the session's
   // row: Cancel there closes it, rather than going back to this menu.
   final ActionStart? start;
+  // Finding words in the chat, once the sheet has closed.
+  final VoidCallback? find;
 
   @override
   State<SessionActions> createState() => _ActionsState();
@@ -187,7 +189,18 @@ class _ActionsState extends State<SessionActions> {
     final look = Look.of(context);
     final busy = s.working || s.compacting;
     final model = s.model;
+    final find = widget.find;
     return Sheet(title: title(s), sub: [where(s), s.cwd].where((x) => x.isNotEmpty).join(' · '), done: 'Done', children: [
+      if (find != null)
+        SheetGroup(children: [
+          SheetRow(
+            label: 'Find in chat',
+            onTap: () {
+              _close();
+              find();
+            },
+          ),
+        ]),
       SheetGroup(children: [
         SheetRow(
           label: 'Model',

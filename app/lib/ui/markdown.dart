@@ -6,8 +6,10 @@
 // scroll sideways under their first column, and open full screen; links
 // opened in the phone's browser. While a reply
 // streams, a thin cursor follows its last word, or waits under the code
-// block or table it ends with (index.css's .cursor).
+// block or table it ends with (index.css's .cursor). Words found in the
+// chat (find.dart) are marked where they are drawn.
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart';
@@ -15,6 +17,7 @@ import 'package:flutter/services.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:url_launcher/url_launcher.dart';
 
+import 'find.dart';
 import 'highlight.dart';
 import 'look.dart';
 import 'wide.dart';
@@ -51,15 +54,19 @@ final _path = RegExp(r'''^(?:[^\s"'=]*/[^\s"'=]+|[\w-]*[A-Za-z][\w-]*\.[A-Za-z]\
 }
 
 class Markdown extends StatelessWidget {
-  const Markdown(this.text, {super.key, this.writing = false});
+  const Markdown(this.text, {super.key, this.writing = false, this.source});
   final String text;
   // Still streaming: the cursor at its end.
   final bool writing;
+  // What the chat calls it, for the words found in it (find.dart).
+  final String? source;
 
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    if (!writing) return _Blocks(look, _parse(text));
+    final finding = source != null && (Finding.of(context)?.needle ?? '').isNotEmpty;
+    // While words are found in it, drawn whole, as they were counted.
+    if (!writing || finding) return _Blocks(look, _parse(text), writing: writing, source: source);
     // Being written: the blocks finished kept as drawn, only the last, still
     // growing, parsed and drawn again with each word (blocksOf).
     final parts = blocksOf(text);
@@ -129,15 +136,31 @@ List<String> blocksOf(String text) {
 
 // Blocks one under another, 0.6em apart, as Native's prose.
 class _Blocks extends StatelessWidget {
-  const _Blocks(this.look, this.nodes, {this.color, this.writing = false});
+  const _Blocks(this.look, this.nodes, {this.color, this.writing = false, this.source});
   final Look look;
   final List<md.Node> nodes;
   final Color? color;
   // The cursor after the last block: in its last line, or under it.
   final bool writing;
+  // A reply's whole text, named for finding words in it: the matches of
+  // each paragraph and code block numbered for the text under it (_Marks).
+  final String? source;
 
   @override
   Widget build(BuildContext context) {
+    final source = this.source;
+    final f = source == null ? null : Finding.of(context);
+    if (source == null || f == null || f.needle.isEmpty) return _column(context);
+    final bases = <md.Node, int>{};
+    var n = 0;
+    for (final u in _units(nodes)) {
+      bases[u.key] = n;
+      n += _count(u, f.needle);
+    }
+    return _Marks(needle: f.needle, bases: bases, source: source, shown: f.shownIn(source), child: Builder(builder: _column));
+  }
+
+  Widget _column(BuildContext context) {
     final shown = nodes.where((n) => n is md.Element || (n is md.Text && n.text.trim().isNotEmpty)).toList();
     // Code and tables may grow beside the chat's column; the rest is in it
     // (wide.dart).
@@ -208,12 +231,26 @@ class _Blocks extends StatelessWidget {
   // A code block on the grouped grey, with its language, its file and Copy.
   Widget _code(md.Element pre) {
     final code = pre.children?.whereType<md.Element>().firstOrNull;
-    final text = (code?.textContent ?? pre.textContent).replaceFirst(RegExp(r'\n$'), '');
+    final text = _codeText(pre);
     final lang = RegExp(r'language-(\S+)').firstMatch(code?.attributes['class'] ?? '')?.group(1);
     final f = fence(lang, pre.attributes['data-metadata']);
     final mono = look.mono(size: 13, color: look.ink).copyWith(height: 1.6);
     final spans = highlight(text, f.lang, look, mono);
     Widget lines() => spans == null ? Text(text, style: mono, softWrap: false) : Text.rich(spans, softWrap: false);
+    // In the chat, the words found in it marked.
+    Widget marked(BuildContext context) {
+      final marks = _Marks.of(context);
+      final first = marks?.bases[pre];
+      if (marks == null || first == null) return lines();
+      final hits = hitsIn(text, marks.needle, first: first);
+      if (hits.isEmpty) return lines();
+      final drawn = Text.rich(markSpan(look, spans ?? TextSpan(text: text, style: mono), hits, marks.shown), style: mono, softWrap: false);
+      return switch (hits.where((h) => h.n == marks.shown).firstOrNull) {
+        final h? => FoundMark(at: (source: marks.source, n: h.n), range: TextRange(start: h.start, end: h.end), child: drawn),
+        null => drawn,
+      };
+    }
+
     return WideBlock(builder: (context, wide) => Container(
       decoration: BoxDecoration(color: look.page, borderRadius: BorderRadius.circular(12), border: Border.all(color: look.rule, width: 0.5)),
       clipBehavior: Clip.antiAlias,
@@ -247,7 +284,7 @@ class _Blocks extends StatelessWidget {
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
-          child: lines(),
+          child: marked(context),
         ),
       ]),
     ));
@@ -272,6 +309,14 @@ class _Inline extends StatefulWidget {
 class _InlineState extends State<_Inline> {
   // The links' taps, made anew with each build and let go of after.
   final _taps = <TapGestureRecognizer>[];
+  // While words are found: the chat's marks, each piece of text's matches
+  // (in _leaves' order, which the spans are made in), the next piece, where
+  // it starts in the text drawn, and where the match shown is in it.
+  _Marks? _marks;
+  List<List<Hit>>? _hits;
+  var _leaf = 0;
+  var _offset = 0;
+  TextRange? _found;
 
   @override
   void dispose() {
@@ -289,7 +334,14 @@ class _InlineState extends State<_Inline> {
   @override
   Widget build(BuildContext context) {
     _forget();
-    return Text.rich(
+    final marks = widget.nodes.isEmpty ? null : _Marks.of(context);
+    final first = marks?.bases[widget.nodes.first];
+    _marks = first == null ? null : marks;
+    _hits = first == null ? null : _inlineHits(_leaves(widget.nodes), marks!.needle, first).$1;
+    _leaf = 0;
+    _offset = 0;
+    _found = null;
+    final text = Text.rich(
       TextSpan(children: [
         for (final n in widget.nodes) _span(n, widget.style),
         // Its foot 3 below the line's baseline, as the web's vertical-align.
@@ -302,11 +354,38 @@ class _InlineState extends State<_Inline> {
       ]),
       style: widget.style,
     );
+    final found = _found;
+    final shown = _marks?.shown;
+    return found == null || shown == null ? text : FoundMark(at: (source: _marks!.source, n: shown), range: found, child: text);
+  }
+
+  // A piece of text, its matches marked.
+  InlineSpan _piece(String text, TextStyle? s, {TapGestureRecognizer? tap}) {
+    final span = TextSpan(text: text, style: s, recognizer: tap);
+    final hits = _next();
+    final at = _offset;
+    _offset += text.length;
+    if (hits.isEmpty) return span;
+    _see(hits, at);
+    return markSpan(widget.look, span, hits, _marks!.shown);
+  }
+
+  List<Hit> _next() {
+    final hits = _hits;
+    return hits == null || _leaf >= hits.length ? const [] : hits[_leaf++];
+  }
+
+  // The match shown, if among [hits] (whose places start at [at]).
+  void _see(List<Hit> hits, int at) {
+    for (final h in hits.where((h) => h.n == _marks!.shown)) {
+      final f = _found;
+      _found = TextRange(start: math.min(f?.start ?? at + h.start, at + h.start), end: math.max(f?.end ?? 0, at + h.end));
+    }
   }
 
   InlineSpan _span(md.Node n, TextStyle s, {TapGestureRecognizer? tap}) {
     final look = widget.look;
-    if (n is md.Text) return TextSpan(text: n.text, style: s, recognizer: tap);
+    if (n is md.Text) return _piece(n.text, s, tap: tap);
     if (n is! md.Element) return const TextSpan();
     List<InlineSpan> kids(TextStyle t, {TapGestureRecognizer? tap}) => [for (final c in n.children ?? const <md.Node>[]) _span(c, t, tap: tap)];
     switch (n.tag) {
@@ -322,17 +401,23 @@ class _InlineState extends State<_Inline> {
         if (t != null) _taps.add(t);
         return TextSpan(children: kids(s.copyWith(color: look.accent), tap: t));
       case 'br':
-        return const TextSpan(text: '\n');
+        return _piece('\n', null);
       case 'img':
-        return TextSpan(text: n.attributes['alt'] ?? '', style: s.copyWith(color: look.ink2));
+        return _piece(n.attributes['alt'] ?? '', s.copyWith(color: look.ink2));
       case 'code':
+        // Its own text, in the paragraph's one place.
+        final hits = _next();
+        _offset += 1;
+        final style = look.mono(size: (s.fontSize ?? 16) * 0.8, color: s.color);
+        final shown = hits.where((h) => h.n == _marks?.shown).firstOrNull;
+        final Widget text = hits.isEmpty ? Text(n.textContent, style: style) : Text.rich(markSpan(look, TextSpan(text: n.textContent), hits, _marks!.shown), style: style);
         return WidgetSpan(
           alignment: PlaceholderAlignment.baseline,
           baseline: TextBaseline.alphabetic,
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
             decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(4)),
-            child: Text(n.textContent, style: look.mono(size: (s.fontSize ?? 16) * 0.8, color: s.color)),
+            child: shown == null ? text : FoundMark(at: (source: _marks!.source, n: shown.n), range: TextRange(start: shown.start, end: shown.end), child: text),
           ),
         );
       default:
@@ -446,18 +531,7 @@ class _TableViewState extends State<TableView> {
   @override
   Widget build(BuildContext context) {
     final look = widget.look;
-    final rows = <(bool, List<md.Element>)>[];
-    void walk(md.Element e) {
-      for (final c in (e.children ?? const <md.Node>[]).whereType<md.Element>()) {
-        if (c.tag == 'tr') {
-          rows.add((c.children!.whereType<md.Element>().any((x) => x.tag == 'th'), c.children!.whereType<md.Element>().toList()));
-        } else {
-          walk(c);
-        }
-      }
-    }
-
-    walk(widget.table);
+    final rows = _rows(widget.table);
     final cols = rows.fold(0, (n, r) => r.$2.length > n ? r.$2.length : n);
     WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
     final dark = MediaQuery.platformBrightnessOf(context) == Brightness.dark;
@@ -565,6 +639,178 @@ class _TableViewState extends State<TableView> {
         ),
     ]);
   }
+}
+
+// A table's rows, each whether it is its head and its cells.
+List<(bool, List<md.Element>)> _rows(md.Element table) {
+  final rows = <(bool, List<md.Element>)>[];
+  void walk(md.Element e) {
+    for (final c in (e.children ?? const <md.Node>[]).whereType<md.Element>()) {
+      if (c.tag == 'tr') {
+        rows.add((c.children!.whereType<md.Element>().any((x) => x.tag == 'th'), c.children!.whereType<md.Element>().toList()));
+      } else {
+        walk(c);
+      }
+    }
+  }
+
+  walk(table);
+  return rows;
+}
+
+// A code block's code, as drawn.
+String _codeText(md.Element pre) => (pre.children?.whereType<md.Element>().firstOrNull?.textContent ?? pre.textContent).replaceFirst(RegExp(r'\n$'), '');
+
+// --- Words found (find.dart) ---------------------------------------------
+//
+// What a reader sees of Markdown, in the order it reads, as _Blocks,
+// _Inline and TableView draw it: each paragraph's inline nodes (a
+// heading's, a list item's, a table cell's), known by the first of them,
+// and each code block's code, by its pre. A list's numbers and a code
+// block's language, file and Copy are not what was written.
+typedef _Unit = ({md.Node key, List<md.Node>? inline, String? code});
+
+List<_Unit> _units(List<md.Node> nodes) {
+  final out = <_Unit>[];
+  void inline(List<md.Node> ns) {
+    if (ns.isNotEmpty) out.add((key: ns.first, inline: ns, code: null));
+  }
+
+  void blocks(List<md.Node> ns) {
+    for (final n in ns) {
+      if (n is md.Text) {
+        if (n.text.trim().isNotEmpty) inline([n]);
+        continue;
+      }
+      if (n is! md.Element) continue;
+      switch (n.tag) {
+        case 'p' || 'h1' || 'h2' || 'h3' || 'h4' || 'h5' || 'h6':
+          inline(n.children ?? const []);
+        case 'ul' || 'ol':
+          for (final li in (n.children ?? const []).whereType<md.Element>().where((e) => e.tag == 'li')) {
+            if ((li.children ?? const []).any((c) => c is md.Element && const {'p', 'ul', 'ol', 'pre', 'blockquote', 'table'}.contains(c.tag))) {
+              blocks(li.children!);
+            } else {
+              inline(li.children ?? const []);
+            }
+          }
+        case 'blockquote':
+          blocks(n.children ?? const []);
+        case 'pre':
+          out.add((key: n, inline: null, code: _codeText(n)));
+        case 'table':
+          for (final (_, cells) in _rows(n)) {
+            for (final c in cells) {
+              if (c.textContent.trim().isNotEmpty) inline(c.children ?? const []);
+            }
+          }
+        case 'hr':
+          break;
+        default:
+          inline([n]);
+      }
+    }
+  }
+
+  blocks(nodes);
+  return out;
+}
+
+// The pieces of text inline nodes are drawn as, in the order _Inline makes
+// their spans; inline code is a piece of its own, drawn apart.
+typedef _Leaf = ({String text, bool code});
+
+List<_Leaf> _leaves(List<md.Node> nodes) {
+  final out = <_Leaf>[];
+  void walk(md.Node n) {
+    if (n is md.Text) out.add((text: n.text, code: false));
+    if (n is! md.Element) return;
+    switch (n.tag) {
+      case 'br':
+        out.add((text: '\n', code: false));
+      case 'img':
+        out.add((text: n.attributes['alt'] ?? '', code: false));
+      case 'code':
+        out.add((text: n.textContent, code: true));
+      default:
+        for (final c in n.children ?? const <md.Node>[]) {
+          walk(c);
+        }
+    }
+  }
+
+  for (final n in nodes) {
+    walk(n);
+  }
+  return out;
+}
+
+// Each piece's matches, numbered from [first], and how many there are. The
+// text between two inline codes is searched as one, so a match may run
+// across bold or a link; each inline code alone.
+(List<List<Hit>>, int) _inlineHits(List<_Leaf> leaves, String needle, int first) {
+  final per = [for (final _ in leaves) <Hit>[]];
+  var n = first;
+  var i = 0;
+  while (i < leaves.length) {
+    if (leaves[i].code) {
+      final hits = hitsIn(leaves[i].text, needle, first: n);
+      per[i].addAll(hits);
+      n += hits.length;
+      i++;
+      continue;
+    }
+    final from = i;
+    final text = StringBuffer();
+    final starts = <int>[];
+    while (i < leaves.length && !leaves[i].code) {
+      starts.add(text.length);
+      text.write(leaves[i].text);
+      i++;
+    }
+    for (final h in hitsIn(text.toString(), needle, first: n)) {
+      n = h.n + 1;
+      for (var j = from; j < i; j++) {
+        final o = starts[j - from];
+        final start = math.max(h.start, o), end = math.min(h.end, o + leaves[j].text.length);
+        if (end > start) per[j].add((start: start - o, end: end - o, n: h.n));
+      }
+    }
+  }
+  return (per, n - first);
+}
+
+int _count(_Unit u, String needle) => u.code != null ? hitsIn(u.code!, needle).length : _inlineHits(_leaves(u.inline!), needle, 0).$2;
+
+// Markdown as parsed for finding words, by its text: emptied when it grows
+// large.
+final _unitsOf = <String, List<_Unit>>{};
+
+// How many matches of [needle] (needleOf) Markdown [text] has, as drawn.
+int countInMarkdown(String text, String needle) {
+  if (needle.isEmpty) return 0;
+  var units = _unitsOf[text];
+  if (units == null) {
+    if (_unitsOf.length > 400) _unitsOf.clear();
+    units = _unitsOf[text] = _units(md.Document(extensionSet: md.ExtensionSet.gitHubFlavored, encodeHtml: false).parse(text));
+  }
+  return units.fold(0, (n, u) => n + _count(u, needle));
+}
+
+// The words found in a reply, for the text drawn under its blocks: the
+// first match's number in each paragraph and code block (_units' keys),
+// and the one shown, if it is in this reply's block.
+class _Marks extends InheritedWidget {
+  const _Marks({required this.needle, required this.bases, required this.source, required this.shown, required super.child});
+  final String needle;
+  final Map<md.Node, int> bases;
+  final String source;
+  final int? shown;
+
+  static _Marks? of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_Marks>();
+
+  @override
+  bool updateShouldNotify(_Marks old) => old.needle != needle || old.shown != shown || !identical(old.bases, bases);
 }
 
 // Copy, then Copied for a moment; a control, left out of a selection.

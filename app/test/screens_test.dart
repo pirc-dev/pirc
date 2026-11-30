@@ -43,6 +43,7 @@ import 'package:pirc/ui/selectable.dart';
 import 'package:pirc/ui/devices.dart';
 import 'package:pirc/ui/hosts.dart';
 import 'package:pirc/ui/files.dart';
+import 'package:pirc/ui/find.dart';
 import 'package:pirc/ui/images.dart';
 import 'package:pirc/ui/invite.dart';
 import 'package:pirc/ui/launch.dart';
@@ -1509,6 +1510,172 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  // The words marked as found in the chat: the text each is drawn in, the
+  // word, and whether it is the match shown.
+  List<({String text, String word, bool shown})> marks(WidgetTester tester) {
+    final out = <({String text, String word, bool shown})>[];
+    for (final rt in tester.widgetList<RichText>(find.descendant(of: find.byType(CustomScrollView), matching: find.byType(RichText)))) {
+      final text = rt.text.toPlainText();
+      rt.text.visitChildren((s) {
+        final bg = s.style?.backgroundColor;
+        if (s is TextSpan && s.text != null && bg != null) out.add((text: text, word: s.text!, shown: bg.a == 1));
+        return true;
+      });
+    }
+    return out;
+  }
+
+  Finder findField() => find.descendant(of: find.byType(FindBar), matching: find.byType(EditableText));
+  Future<void> look(WidgetTester tester, String words) async {
+    await tester.enterText(findField(), words);
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> openFind(WidgetTester tester) async {
+    await openActions(tester);
+    await tester.tap(find.text('Find in chat'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets("finding words in the chat, from its actions: the newest match first, Earlier and Later wrapping, and Done", (tester) async {
+    await docs(tester);
+    await openFind(tester);
+    expect(find.byType(FindBar), findsOneWidget);
+    expect(FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<FindBar>(), isNotNull, reason: 'its field focused');
+    await look(tester, '0.2');
+    // Your message, the heading, the inline code, the code block and two
+    // of the table's cells; not 0.1.4.
+    expect(find.text('6 of 6'), findsOneWidget);
+    expect(marks(tester).length, 6);
+    expect(marks(tester).where((m) => m.shown).single.text, '0.2 entry', reason: 'the newest');
+    await tester.tap(find.bySemanticsLabel('Earlier match'));
+    await tester.pumpAndSettle();
+    expect(find.text('5 of 6'), findsOneWidget);
+    expect(marks(tester).where((m) => m.shown).single.text, '0.2.0');
+    await tester.tap(find.bySemanticsLabel('Later match'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('Later match'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 of 6'), findsOneWidget, reason: 'after the newest, the oldest');
+    expect(marks(tester).where((m) => m.shown).single.text, 'update the docs for 0.2');
+    await tester.tap(find.bySemanticsLabel('Earlier match'));
+    await tester.pumpAndSettle();
+    expect(find.text('6 of 6'), findsOneWidget, reason: 'before the oldest, the newest');
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(find.byType(FindBar), findsNothing);
+    expect(marks(tester), isEmpty);
+  }, variant: both);
+
+  testWidgets("words found as drawn: in a code block, across bold, not Markdown's marks, nor thinking or tool calls; none said", (tester) async {
+    await docs(tester);
+    await openFind(tester);
+    await look(tester, 'EXPORT');
+    expect(find.text('2 of 2'), findsOneWidget, reason: 'twice in the code block, whatever the case');
+    expect(marks(tester).map((m) => m.word), ['export', 'export']);
+    await look(tester, 'install page');
+    expect(find.text('1 of 1'), findsOneWidget, reason: '**install page** reads "install page"');
+    expect(find.bySemanticsLabel('Earlier match'), findsOneWidget);
+    await look(tester, '**install');
+    expect(find.text('No matches'), findsOneWidget);
+    expect(marks(tester), isEmpty);
+    await look(tester, 'ts');
+    expect(marks(tester).any((m) => m.text == 'src/version.ts'), isFalse, reason: "the code block's file is not what was written");
+    await look(tester, '   ');
+    expect(find.text('No matches'), findsNothing, reason: 'nothing searched for');
+    // In release (i1): its thoughts and its tools' arguments are not
+    // searched.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(frame(ChatScreen(model: await fixture(tester), id: '0101010101010101-i1')));
+    await tester.pump();
+    await openFind(tester);
+    await look(tester, 'version');
+    expect(find.text('2 of 2'), findsOneWidget, reason: 'your message and the reply, not the thinking');
+    await look(tester, 'package');
+    expect(find.text('No matches'), findsOneWidget, reason: "only in a tool's arguments");
+  }, variant: both);
+
+  testWidgets('⌘F (Ctrl+F) opens the bar, from the message box too; again, its words selected; Return, Shift-Return and Esc in it', (tester) async {
+    await docs(tester);
+    Future<void> commandF() async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+    }
+
+    await tester.showKeyboard(find.byType(CupertinoTextField).last);
+    await commandF();
+    expect(find.byType(FindBar), findsOneWidget);
+    expect(FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<FindBar>(), isNotNull);
+    await look(tester, '0.2');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('5 of 6'), findsOneWidget, reason: 'Return: the one before');
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pumpAndSettle();
+    expect(find.text('6 of 6'), findsOneWidget, reason: 'Shift-Return: the one after');
+    await commandF();
+    final field = tester.widget<EditableText>(findField());
+    expect(field.controller.selection, const TextSelection(baseOffset: 0, extentOffset: 3), reason: 'to type others');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(FindBar), findsNothing);
+    expect(marks(tester), isEmpty);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(find.byType(FindBar), findsOneWidget, reason: 'Ctrl+F too');
+    expect(findField(), findsOneWidget);
+    expect(tester.widget<EditableText>(findField()).controller.text, '', reason: 'closed, its words cleared');
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    await openActions(tester);
+    await commandF();
+    expect(find.byType(FindBar), findsNothing, reason: 'not with a sheet over the chat');
+  }, variant: ios);
+
+  testWidgets('a match far up a long chat scrolled to the middle, and kept there as the reply grows', (tester) async {
+    await phone(tester);
+    final model = await fixture(tester);
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1')));
+    seq = 2;
+    for (var i = 1; i <= 16; i++) {
+      await event(tester, model, SessionEvent(item: reply('r$i', [ContentBlock(text: '${i == 2 ? 'A zebra crossing. ' : ''}$steps')], now)));
+    }
+    await delta(tester, model, 'Writing.');
+    expect(find.textContaining('zebra'), findsNothing, reason: 'far above, not laid out');
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+    await tester.pumpAndSettle();
+    await look(tester, 'zebra');
+    expect(find.text('1 of 1'), findsOneWidget);
+    final chat = tester.getRect(find.byType(CustomScrollView));
+    final word = find.descendant(of: find.byType(CustomScrollView), matching: find.textContaining('zebra'));
+    expect(word, findsOneWidget);
+    final y = tester.getRect(word).top;
+    // Its first line, of two, in the middle.
+    expect(y + 12, moreOrLessEquals(chat.center.dy, epsilon: 4), reason: 'in the middle');
+    expect(find.bySemanticsLabel('Go to the end'), findsOneWidget, reason: 'away from the end');
+    await delta(tester, model, ' More.');
+    await tester.pumpAndSettle();
+    expect(tester.getRect(word).top, y, reason: 'not pulled back to the end');
+  }, variant: ios);
+
+  testWidgets('the find bar, its matches marked and the one shown, light', (tester) async {
+    await docs(tester);
+    await openFind(tester);
+    await look(tester, '0.2');
+    await tester.tap(find.bySemanticsLabel('Earlier match'));
+    await tester.pumpAndSettle();
+    await expectLater(find.byType(ChatScreen), matchesGoldenFile(golden('find_light.png')));
+  }, skip: !drawsGoldens, variant: ios);
+
   testWidgets("under the title, where it runs and the folder's last part, then the model with the context and cost", (tester) async {
     final model = await docs(tester);
     final long = '/home/me/x/worktrees/${'a-very-long-folder-name/' * 6}site';
@@ -1583,6 +1750,8 @@ void main() {
     // Clear conversation (a new session), asked first, and refused: why,
     // under the header.
     await openActions(tester);
+    await tester.ensureVisible(find.text('Clear conversation'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Clear conversation'));
     await tester.pumpAndSettle();
     expect(find.textContaining("the action of pi's /new command"), findsOneWidget);
