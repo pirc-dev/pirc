@@ -8,9 +8,11 @@ import "../fonts.ts";
 import "../index.css";
 import { announcer } from "../announce.ts";
 import { applyLook } from "../look.ts";
+import { fitViewport } from "../viewport.ts";
 import "../update.ts";
 import { Hosted } from "./Hosted.tsx";
 
 applyLook();
 announcer();
+fitViewport();
 createRoot(document.getElementById("root")!).render(<StrictMode><Hosted /></StrictMode>);

@@ -8,6 +8,11 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web on an iPhone: with the keyboard up, the chat keeps its header and
+  the message box sits on the keyboard, rather than the whole page
+  sliding up under the status bar with a gap above the keyboard; and once
+  the keyboard goes, the page fills the screen again, rather than staying
+  short with a black band where the keyboard was.
 - The apps: a join link opened from outside (the camera, a tap) asks "Join
   this relay?", naming it, with a Join button, rather than filling in the
   link field and waiting for "Join with the link"; and "Leave and join"

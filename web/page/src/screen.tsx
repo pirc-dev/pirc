@@ -6,7 +6,7 @@ import { useLook } from "./look.ts";
 // one action low enough for a thumb, with what went wrong just above it.
 export function Screen(p: { title: string; lead?: React.ReactNode; error?: string; children: React.ReactNode }) {
   return (
-    <div className="flex h-dvh flex-col bg-paper px-8 pt-[max(7rem,env(safe-area-inset-top))] pb-[max(4rem,calc(env(safe-area-inset-bottom)+2rem))] native:px-7 native:pt-[max(3rem,env(safe-area-inset-top))]">
+    <div className="flex h-app flex-col bg-paper px-8 pt-[max(7rem,env(safe-area-inset-top))] pb-[max(4rem,calc(env(safe-area-inset-bottom)+2rem))] native:px-7 native:pt-[max(3rem,env(safe-area-inset-top))]">
       <div className="flex flex-1 flex-col gap-5 native:items-center native:justify-center native:gap-3.5 native:text-center">
         <Mark />
         <h1 className="mt-6 font-read text-[40px] leading-[1.1] tracking-[-0.015em] text-balance cards:text-[34px] cards:font-[650] cards:tracking-[-0.035em] native:mt-2 native:text-[30px] native:font-bold native:tracking-[-0.01em] cockpit:mt-4 cockpit:font-mono cockpit:text-[30px] cockpit:font-bold cockpit:tracking-[-0.02em]">{p.title}</h1>

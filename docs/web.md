@@ -362,6 +362,16 @@ not in `web/`, since they belong to neither client.
   chat does, while a phone's return key is the only way to a new line.
   An iPad with a keyboard but no trackpad gets the phone's behaviour, and
   Cmd+Enter still sends there.
+- **The page fits above a phone's keyboard** (`src/viewport.ts`): while a
+  field has the keyboard, the screen takes the height and place of what
+  the phone shows above it, so the header stays at the top and the
+  message box sits on the keyboard; once it goes, the whole screen again,
+  scrolled back to the top, as also on coming back to the app. Reason: an
+  iPhone keeps a web page as tall as the screen under its keyboard and
+  slides all of it up to show the field, the header going under the
+  status bar and a gap opening above the keyboard; and its home screen
+  apps can leave the page short and offset after the keyboard goes, a
+  black band where it was, which only a reset ends.
 - **Tool calls one after another read as one log**, and two or more in a
   row that finished well fold into one line ("✓ 3 tools grep, read,
   edit") that opens to them; one running is open, showing its output so

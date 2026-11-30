@@ -359,7 +359,7 @@ function Ended(p: { was: SessionView | undefined; sessions: SessionView[]; open?
   const [launching, setLaunching] = useState(false);
   const layer = useLayer(launching, () => setLaunching(false));
   return (
-    <div className="flex-none border-t border-rule bg-paper px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] cards:bg-card cards:px-3 native:bg-paper cockpit:px-3">
+    <div className="flex-none border-t border-rule bg-paper px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] keyboard:pb-3 cards:bg-card cards:px-3 native:bg-paper cockpit:px-3">
       <div className="mx-auto flex max-w-[40rem] flex-col gap-2.5" role="group" aria-label="Session ended">
         <div className="flex flex-col gap-0.5">
           <p className="text-[15px] font-semibold text-ink cockpit:font-mono cockpit:text-sm">This session has ended</p>

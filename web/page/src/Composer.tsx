@@ -180,7 +180,7 @@ export function Composer(p: {
     };
   }, []);
   const blind = useBlind(p.session, p.images.length > 0);
-  const shell = "flex-none border-t border-rule bg-paper px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] cards:bg-card cards:px-3 native:bg-paper cockpit:px-3";
+  const shell = "flex-none border-t border-rule bg-paper px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] keyboard:pb-2.5 cards:bg-card cards:px-3 native:bg-paper cockpit:px-3";
   // While pi asks, the question is in the composer's place, "Dismiss and
   // stop" in Stop's; what was being written waits for it to go.
   const asked = p.session.questions?.[0];

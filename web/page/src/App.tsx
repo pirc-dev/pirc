@@ -157,7 +157,7 @@ export function Layout(p: { wide: boolean; banner: React.ReactNode; list: React.
   const side = useSide();
   const shown = p.wide && !side.hidden;
   return (
-    <div className="flex h-dvh flex-col bg-paper pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] text-ink">
+    <div className="fixed inset-x-0 top-app flex h-app flex-col bg-paper pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] text-ink">
       {p.banner}
       <div
         className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]"
@@ -196,7 +196,7 @@ function Choose() {
 // of reach, as it is asked again.
 export function Splash(p: { unreachable?: boolean }) {
   return (
-    <div className="flex h-dvh items-center justify-center bg-paper">
+    <div className="flex h-app items-center justify-center bg-paper">
       <div className="relative">
         <Mark />
         <p className="absolute top-full left-1/2 mt-6 w-72 -translate-x-1/2 text-center text-[15px] text-ink2" role="status">{p.unreachable && "Can't reach PiRC's server. Trying again…"}</p>

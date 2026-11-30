@@ -63,7 +63,7 @@ export function Hosted() {
   // Another tab joined, left or ended: this one follows.
   useEffect(() => onChange(() => void refresh()), [refresh]);
 
-  if (view.kind === "loading") return <div className="h-dvh bg-paper" />;
+  if (view.kind === "loading") return <div className="h-app bg-paper" />;
   if (view.kind === "unsupported") {
     return <Screen title="This browser can't hold PiRC's keys" lead={`It lacks ${view.missing}. Use a recent version of Chrome, Firefox or Safari.`}>{null}</Screen>;
   }
@@ -193,6 +193,6 @@ function Joined(p: { held: Held; libs: { e2e: E2e; noise: Noise }; again: () => 
       </Screen>
     );
   }
-  if (!ready || ended) return <div className="h-dvh bg-paper" />;
+  if (!ready || ended) return <div className="h-app bg-paper" />;
   return <App />;
 }

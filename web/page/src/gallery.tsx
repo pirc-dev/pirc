@@ -21,6 +21,7 @@ import type { Launcher } from "./beside.ts";
 import { type Scope, scopePath, Sessions } from "./Sessions.tsx";
 import { Settings } from "./Settings.tsx";
 import { Pair, SignIn } from "./SignIn.tsx";
+import { fitViewport } from "./viewport.ts";
 
 const now = Date.now();
 const min = 60_000;
@@ -395,6 +396,7 @@ function Gallery() {
   );
 }
 
+fitViewport();
 createRoot(document.getElementById("root")!).render(<StrictMode><Gallery /></StrictMode>);
 
 // A chat whose session was there as it opened, and ended.

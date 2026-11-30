@@ -21,6 +21,21 @@
    under 16px as it takes focus, and leaves it zoomed: on touch screens a
    field is 16px or more, "touch:text-base!" where a look makes it less. */
 @custom-variant touch (@media (pointer: coarse));
+/* A screen's own height and place, held to what shows above a phone's
+   keyboard while it is up (viewport.ts); else the whole screen. An app
+   on the home screen has no browser bars, so its large viewport is the
+   screen: iOS can leave the dynamic one short after the keyboard. */
+@utility h-app {
+  height: var(--app-h, 100dvh);
+  @media (display-mode: standalone) {
+    height: var(--app-h, 100lvh);
+  }
+}
+@utility top-app {
+  top: var(--app-top, 0px);
+}
+/* While the keyboard is up, nothing to keep clear of at the screen's foot. */
+@custom-variant keyboard (&:where([data-keyboard], [data-keyboard] *));
 /* A control drawn smaller than a finger: its target a whole 44 by 44
    pixels, centred on it, as an overlay that moves nothing. The control must
    be positioned ("relative" unless it is already). Not for rows stacked

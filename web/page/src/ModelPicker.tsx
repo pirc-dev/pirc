@@ -70,13 +70,13 @@ export function ModelPicker(p: {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-center bg-scrim sm:items-start sm:pt-[10vh]" onClick={p.close}>
+    <div className="fixed inset-x-0 top-app z-50 flex h-app justify-center bg-scrim sm:items-start sm:pt-[10vh]" onClick={p.close}>
       <div
         ref={dialog}
         role="dialog"
         aria-modal="true"
         aria-label="Choose a model"
-        className="flex h-dvh w-full flex-col bg-paper sm:h-auto sm:max-h-[75vh] sm:max-w-lg sm:rounded-[22px] sm:shadow-xl"
+        className="flex h-full w-full flex-col bg-paper sm:h-auto sm:max-h-[75vh] sm:max-w-lg sm:rounded-[22px] sm:shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="grid grid-cols-[1fr_auto_1fr] items-center border-b border-rule pt-[env(safe-area-inset-top)] pr-5 pl-2">
