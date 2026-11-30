@@ -8,6 +8,10 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web: a message of yours is no longer a button holding its images' and
+  files' buttons; a click on it still offers going back or forking from
+  it, and the keyboard and screen readers have a button of its own after
+  its text.
 - The installed web app's launch screen on Android is light or dark as the
   page was when it was installed (Chrome updates it if that changes), not
   always black.

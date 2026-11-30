@@ -781,28 +781,33 @@ function User(p: { item: UserItem }) {
   );
 }
 
+// A message of the user's. With offer, a click on it, but on its own
+// controls (an image, a file), offers going back or forking from it; it is
+// not itself a button, which may hold no other, so the keyboard and screen
+// readers have one of their own after its text, shown while it has the
+// focus.
 function Bubble(p: { faded?: boolean; refused?: boolean; offer?: () => void; children: React.ReactNode }) {
   // React passes events up from a portal inside the bubble (an image open
   // full screen) as if they happened in it: only the bubble's own count.
-  const own = (e: React.SyntheticEvent) => e.currentTarget.contains(e.target as Node);
+  const own = (e: React.SyntheticEvent) => e.currentTarget.contains(e.target as Node) && !(e.target as Element).closest("button, a");
   return (
     <div
-      role={p.offer ? "button" : undefined}
-      tabIndex={p.offer ? 0 : undefined}
-      aria-haspopup={p.offer ? "dialog" : undefined}
       title={p.offer ? "Go back or fork from here" : undefined}
       onClick={p.offer && ((e) => {
         if (own(e)) p.offer!();
       })}
-      onKeyDown={p.offer && ((e) => {
-        if (!own(e)) return;
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          p.offer!();
-        }
-      })}
       className={`max-w-[82%] self-end ${p.offer ? "cursor-pointer" : ""} rounded-[18px_18px_4px_18px] px-3.5 py-2 text-[15.5px] leading-snug whitespace-pre-wrap cards:rounded-[20px_20px_6px_20px] cards:py-[9px] native:text-base cockpit:rounded-[14px_14px_4px_14px] cockpit:px-3 cockpit:text-[15px] ${p.refused ? "ring-1 ring-block ring-inset cards:bg-block-wash" : "bg-wash cards:bg-accent cards:text-on-accent"} ${p.faded ? "opacity-50" : ""}`}>
       {p.children}
+      {p.offer && (
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          onClick={p.offer}
+          className="sr-only rounded-full text-[13px] font-semibold whitespace-nowrap ring-1 ring-current focus:not-sr-only focus:mt-1.5 focus:inline-block focus:px-2.5 focus:py-1 focus:outline-none"
+        >
+          Go back or fork from here
+        </button>
+      )}
     </div>
   );
 }
