@@ -515,10 +515,13 @@ its own, is not covered.
 
 **Risks, not yet settled:**
 
-- **Noise in TypeScript and Dart is ours**, about 300 lines each over libsodium: there is no
+- **Noise in TypeScript and Dart is ours**, about 600 lines of code each over libsodium: there is no
   audited Noise library for Dart, and Rust's `snow` says it has not had a formal audit. It is held
   to two independent sets of published vectors for `IK` and one for `XXpsk3`, and the two
   implementations to each other.
+- **The store apps cannot be checked against the source**: Apple encrypts App Store binaries per
+  device and Google Play re-signs what it serves, so no one can show that a store app was built
+  from this repository (`SECURITY.md`, "The store apps").
 - **The Dart `sodium` package** is one publisher's, with few users; it is pinned and its libsodium
   source checked. Its raw bindings reach into the package's own files for the HMAC state, which
   an update may move.

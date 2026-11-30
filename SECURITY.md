@@ -63,3 +63,17 @@ echo "sha512-$(openssl dgst -sha512 -binary pirc-extension-X.Y.Z.tar.gz | base64
 
 Every version after 0.3.8 is published by a GitHub Action in this repository (`.github/workflows/npm.yml`)
 and carries npm's provenance, which `npm audit signatures` checks.
+
+### The store apps
+
+No one, the publisher included, can show that an app from the App Store
+or Google Play was built from this repository. Apple encrypts every App
+Store binary for the device it is installed on, so it cannot be compared
+with a build from source; Google Play re-signs and splits the app it
+serves. This is so for every app in those stores, Signal's included. What
+narrows it: the apps' source is here, under the GPL, and anyone can build
+and install their own (`app/README.md`); with the hosted relay, a device
+is trusted only once a device already on the account has signed it onto
+the account's list (`docs/e2e.md`), so a changed app on someone else's
+phone cannot add itself to your account. A changed app on your own phone
+could read and act on everything, as any app you install could.
