@@ -22,14 +22,11 @@
    field is 16px or more, "touch:text-base!" where a look makes it less. */
 @custom-variant touch (@media (pointer: coarse));
 /* A screen's own height and place, held to what shows above a phone's
-   keyboard while it is up (viewport.ts); else the whole screen. An app
-   on the home screen has no browser bars, so its large viewport is the
-   screen: iOS can leave the dynamic one short after the keyboard. */
+   keyboard while it is up (viewport.ts); else the whole screen. Not the
+   large viewport (lvh) in an app on the home screen: there it is taller
+   than the screen, and the message box went under its foot. */
 @utility h-app {
   height: var(--app-h, 100dvh);
-  @media (display-mode: standalone) {
-    height: var(--app-h, 100lvh);
-  }
 }
 @utility top-app {
   top: var(--app-top, 0px);
