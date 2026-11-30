@@ -10,7 +10,7 @@ import type { PendingHostView, SessionUsageView, SessionView } from "../../core/
 import { JoinRequests } from "./Hosts.tsx";
 import { useLayer } from "./layer.ts";
 import { launchable, LaunchSheet } from "./Launch.tsx";
-import { launchPlaces, unlaunchable } from "./beside.ts";
+import { connected, type Launcher, launchPlaces, unlaunchable } from "./beside.ts";
 import { Icon } from "./icons.tsx";
 import { Marked } from "./Marked.tsx";
 import { resubscribe } from "./Notify.tsx";
@@ -119,7 +119,7 @@ const rows = "cards:mx-3 cards:divide-y cards:divide-rule cards:overflow-hidden 
 
 // Drawn again only when what it is given changes: not for each word of a
 // reply in the chat beside it.
-export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; listing?: Listing; pendingHosts?: PendingHostView[]; scope: Scope; open: (id: string) => void; go: (scope: Scope) => void; selected?: string; settings?: () => void; inSettings?: boolean }) {
+export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; launchers?: Launcher[]; listing?: Listing; pendingHosts?: PendingHostView[]; scope: Scope; open: (id: string) => void; go: (scope: Scope) => void; selected?: string; settings?: () => void; inSettings?: boolean }) {
   const { host, group } = p.scope;
   const [query, setQuery] = useState("");
   useHold(query !== "");
@@ -182,16 +182,18 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lis
   };
   // From a group's plus, beside its newest pi that can; from the counts,
   // beside one of the list's, chosen in the sheet.
-  const launchFrom = (sessions: SessionView[]) => {
+  // With [launchers], also through those machines' launchers, after their
+  // groups (beside.ts).
+  const launchFrom = (sessions: SessionView[], launchers: SessionView[] = []) => {
     launching.show();
-    setBeside({ places: launchPlaces(sessions), unable: unlaunchable(sessions) });
+    setBeside({ places: launchPlaces(sessions, launchers), unable: unlaunchable(sessions, launchers) });
   };
   // A button for a new agent beside the newest of these that can open one;
   // className places it in its header.
-  const newAgent = (sessions: SessionView[], where: string, className = "") => {
-    const s = launchable(sessions);
+  const newAgent = (sessions: SessionView[], where: string, className = "", launchers: SessionView[] = []) => {
+    const s = launchable(sessions) ?? launchers[0];
     return s && (
-      <button className={`flex min-h-11 min-w-11 flex-none items-center justify-center text-ink2 hover:text-ink cards:text-accent cockpit:text-link ${className}`} onClick={() => launchFrom(sessions)} aria-label={`New agent in ${where}`} title={`New agent in ${where}`}>
+      <button className={`flex min-h-11 min-w-11 flex-none items-center justify-center text-ink2 hover:text-ink cards:text-accent cockpit:text-link ${className}`} onClick={() => launchFrom(sessions, launchers)} aria-label={`New agent in ${where}`} title={`New agent in ${where}`}>
         <Icon name="plus" className="size-[18px]" />
       </button>
     );
@@ -200,6 +202,13 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lis
   const starts = STARTS.update(p.sessions);
   const order = compare(starts, title);
   const shown = p.sessions.filter((s) => (!host || hostOf(s) === host) && (!group || s.place?.group === group));
+  // The launchers of the machines in view (none on a group's page), each a
+  // way to start agents there; a machine with one and no sessions is
+  // listed as having none.
+  const launchers = group ? [] : (p.launchers ?? []).filter((l) => !host || hostOf(l.session) === host);
+  const liveLaunchers = connected(launchers);
+  const launcherOf = (h: string) => launchers.find((l) => hostOf(l.session) === h);
+  const startOn = (h: string) => connected(launchers.filter((l) => hostOf(l.session) === h));
   // Each session once (counted), so that they add up.
   const working = shown.filter((s) => counted(s, news.has(s.id)) === "working").length;
   const asking = shown.filter((s) => counted(s, news.has(s.id)) === "asking").length;
@@ -227,6 +236,9 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lis
   };
   const hosts = new Map<string, SessionView[]>();
   for (const s of listedHere) hosts.set(hostOf(s), [...(hosts.get(hostOf(s)) ?? []), s]);
+  // The machines with a launcher and no sessions, but for a count shown.
+  const empty = filter ? [] : launchers.filter((l) => !hosts.has(hostOf(l.session)));
+  const why = (h: string, l: Launcher) => setNotice({ text: `Can't start agents on ${h}: it has been offline since ${since(l.offlineSince!, now)}.`, bad: true });
   const found = useMemo(() => (query.trim() ? rank(query, listedHere, searched) : []),
     // listedHere is derived from these.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -359,10 +371,10 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lis
             {fresh > 0 && <button className={`${tone.done} ${pill} ${chip} native:bg-done-wash`} aria-pressed={filter === "done"} title="Show only these" onClick={() => choose("done")}><Sym>✓</Sym><b className="mr-1 font-mono font-semibold cockpit:mr-0">{fresh}</b><Word>done</Word></button>}
             {working > 0 && <button className={`${tone.working} ${pill} ${chip} native:bg-work-wash`} aria-pressed={filter === "working"} title="Show only these" onClick={() => choose("working")}><Sym>◐</Sym><b className="mr-1 font-mono font-semibold cockpit:mr-0">{working}</b><Word>working</Word></button>}
             <button className={`${pill} ${chip} native:bg-wash`} aria-pressed={!filter} title="Show every session" onClick={() => choose(undefined)}><Sym>·</Sym><b className="mr-1 font-mono font-semibold cockpit:mr-0 cockpit:font-medium">{shown.length}</b><Word>in all</Word></button>
-            {launchable(shown) && (
+            {(launchable(shown) || liveLaunchers.length > 0) && (
               // The counts' size, its wider target a margin of its own
               // that moves nothing.
-              <button className={`${pill} relative inline-flex items-center gap-1 text-ink before:absolute before:-inset-x-1.5 before:-inset-y-2.5 before:content-[''] cards:text-accent native:bg-wash cockpit:text-link`} onClick={() => launchFrom(shown)}>
+              <button className={`${pill} relative inline-flex items-center gap-1 text-ink before:absolute before:-inset-x-1.5 before:-inset-y-2.5 before:content-[''] cards:text-accent native:bg-wash cockpit:text-link`} onClick={() => launchFrom(shown, liveLaunchers)}>
                 <Icon name="plus" className="size-3.5" />New agent
               </button>
             )}
@@ -370,6 +382,12 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lis
         )}
       </header>
       <JoinRequests hosts={p.pendingHosts ?? []} />
+      {host && !group && launcherOf(host)?.session.updateAvailable && (
+        <p className="mx-5 mb-1 rounded-xl bg-wash px-3.5 py-2.5 text-[14px] text-ink2 cards:mx-3 cockpit:mx-3.5 cockpit:font-mono cockpit:text-[13px]">
+          PiRC {launcherOf(host)!.session.updateAvailable} is available on {host} · run <code className="font-mono text-ink">pi update</code> there ·{" "}
+          <a className="text-ink underline decoration-ink3 underline-offset-[3px]" href="https://github.com/pirc-dev/pirc/releases" target="_blank" rel="noopener noreferrer">What's new</a>
+        </p>
+      )}
       {shown.length > 0 && (
         <div ref={search} className="sticky top-11 z-10 bg-paper px-5 pt-3 pb-1 cards:px-3 cards:pt-2 cards:pb-1.5 native:px-4 cockpit:px-3.5 cockpit:pt-2.5 cockpit:pb-1.5">
           <label className="flex h-11 items-center gap-2.5 border-b border-rule text-ink3 focus-within:border-ink focus-within:text-ink cards:h-[46px] cards:gap-2 cards:rounded-full cards:border cards:bg-card cards:px-4 cards:focus-within:border-accent cards:focus-within:text-ink3 cards:focus-within:ring-3 cards:focus-within:ring-accent-soft native:h-[38px] native:rounded-[11px] native:border-0 native:bg-wash native:px-2.5 native:focus-within:ring-0 cockpit:h-10 cockpit:gap-2 cockpit:rounded-lg cockpit:border cockpit:bg-card cockpit:px-3 cockpit:focus-within:border-accent">
@@ -397,7 +415,20 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lis
       {/* None yet is not none: grey rows while the list comes, and
           nothing while the relay is out of reach (the banner says why). */}
       {shown.length === 0 && p.listing === "loading" && <Pending />}
-      {shown.length === 0 && (p.listing ?? "listed") === "listed" && (
+      {shown.length === 0 && host && !group && launcherOf(host) && (
+        <div className="flex flex-col items-start gap-2.5 px-8 py-16">
+          <h2 className="font-read text-2xl">No agents running</h2>
+          <p className="font-read leading-relaxed text-ink2">{startsWord(launcherOf(host)!, now)}</p>
+          <button
+            className={`mt-2 h-11 rounded-full px-5 text-[15.5px] font-semibold text-paper bg-ink cards:rounded-[14px] cards:bg-accent cards:text-on-accent cockpit:rounded-[10px] cockpit:bg-accent cockpit:text-on-accent ${launcherOf(host)!.offlineSince ? "opacity-40" : ""}`}
+            aria-label={launcherOf(host)!.offlineSince ? `New agent on ${host}, unavailable: offline since ${since(launcherOf(host)!.offlineSince!, now)}` : `New agent on ${host}`}
+            onClick={() => (launcherOf(host)!.offlineSince ? why(host, launcherOf(host)!) : launchFrom([], startOn(host)))}
+          >
+            New agent
+          </button>
+        </div>
+      )}
+      {shown.length === 0 && (p.listing ?? "listed") === "listed" && !(host && launcherOf(host)) && empty.length === 0 && (
         <div className="flex flex-col gap-2.5 px-8 py-20">
           <h2 className="font-read text-2xl">{host ? `No pi sessions ${group ? `in ${group}` : `on ${host}`} now.` : "No pi sessions are running."}</h2>
           {!host && <p className="max-w-[30ch] font-read leading-relaxed text-ink2">Start pi with the PiRC extension on any of your machines and it appears here.</p>}
@@ -416,8 +447,21 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lis
         ? listed(listedHere, "pt-1.5 cards:pt-0")
         : host
         ? <div className="pt-1">{body(host, listedHere)}</div>
-        : [...hosts.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([h, list]) => {
+        : [...hosts.entries(), ...empty.map((l) => [hostOf(l.session), [] as SessionView[]] as const)].sort(([a], [b]) => a.localeCompare(b)).map(([h, list]) => {
           const hostKey = `h:${h}`;
+          const none = list.length === 0 && launcherOf(h);
+          if (none) {
+            return (
+              <section key={h} className="pb-1">
+                <div className="flex items-baseline pr-5">
+                  <button className="min-w-0 max-w-[60%] pt-4.5 pb-1 pl-5 text-left native:pl-8 cockpit:pl-3.5" onClick={() => p.go({ host: h })} aria-label={`Open ${h}`}>
+                    <h2 className="truncate font-read text-[21px] font-medium italic underline-offset-4 hover:underline cards:text-[17px] cards:font-[650] cards:tracking-[-0.01em] cards:not-italic native:text-[13px] native:font-normal native:tracking-[0.03em] native:text-ink2 native:uppercase cockpit:font-mono cockpit:text-[13px] cockpit:font-bold cockpit:tracking-[0.06em] cockpit:not-italic cockpit:uppercase">{h}</h2>
+                  </button>
+                </div>
+                <NoAgents host={h} launcher={none} now={now} start={() => launchFrom([], startOn(h))} why={() => why(h, none)} />
+              </section>
+            );
+          }
           return (
             <section key={h} className="pb-1">
               <div className="sticky top-(--held) z-[5] flex items-baseline bg-paper pr-5">
@@ -429,7 +473,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lis
                     baseline; the plus, having no text to line up, padded as the
                     fold button is and as tall, its icon centred as the chevron. */}
                 <div className="flex flex-1 items-baseline self-baseline">
-                  {oneGroup(list) && newAgent(list, oneGroup(list)!, "self-stretch pt-4.5 pb-1")}
+                  {oneGroup(list) && newAgent(list, oneGroup(list)!, "self-stretch pt-4.5 pb-1", startOn(h))}
                   <button className="flex min-h-11 flex-1 items-center justify-end gap-2.5 pt-4.5 pb-1 pl-2.5" onClick={() => toggle(hostKey)} aria-expanded={isOpen(hostKey)} aria-label={`${isOpen(hostKey) ? "Fold" : "Unfold"} ${h}`}>
                     <Counts sessions={list} news={news} />
                     <Chevron open={isOpen(hostKey)} />
@@ -557,6 +601,39 @@ function Pending() {
         </div>
       ))}
     </div>
+  );
+}
+
+// When a machine's launcher was last seen: the time today, else the day too.
+function since(at: number, now: number): string {
+  const d = new Date(at);
+  const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  return new Date(now).toDateString() === d.toDateString() ? time : `${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })}, ${time}`;
+}
+
+// What a machine with no agents can do, in words: start one, or not while
+// its launcher is away.
+const startsWord = (l: Launcher, now: number) => (l.offlineSince ? `Can't start agents: offline since ${since(l.offlineSince, now)}` : "Starts new agents");
+
+// A machine with no agents whose launcher starts them: one row the width of
+// the list, its + dimmed but still answering, with why, while the launcher
+// is away (docs/design.md, section 4).
+function NoAgents(p: { host: string; launcher: Launcher; now: number; start: () => void; why: () => void }) {
+  const off = p.launcher.offlineSince;
+  return (
+    <button
+      className="flex min-h-12 w-full items-center gap-3 py-2 pr-5 pl-5 text-left active:bg-wash cards:mx-3 cards:w-[calc(100%-1.5rem)] cards:rounded-[14px] cards:border cards:border-rule cards:bg-card cards:pr-3 cards:pl-3.5 native:mx-4 native:w-[calc(100%-2rem)] native:border-0 cockpit:pl-7"
+      aria-label={off ? `Start an agent on ${p.host}, unavailable: offline since ${since(off, p.now)}` : `Start an agent on ${p.host}`}
+      onClick={off ? p.why : p.start}
+    >
+      <span className="min-w-0 flex-1 text-[15px] cards:text-[14.5px] cockpit:font-mono cockpit:text-[13px]">
+        <span className="text-ink">No agents</span>
+        <span className={off ? "text-ink3" : "text-ink2"}> · {startsWord(p.launcher, p.now)}</span>
+      </span>
+      <span className={`grid size-8 flex-none place-items-center ${off ? "text-ink3 opacity-60" : "text-ink2 cards:text-accent cockpit:text-link"}`} aria-hidden="true">
+        <Icon name="plus" className="size-[18px]" />
+      </span>
+    </button>
   );
 }
 

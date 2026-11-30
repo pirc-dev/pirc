@@ -36,6 +36,10 @@ class SessionView {
     this.place,
     this.launcher,
     this.launchId,
+    this.startsAgents,
+    this.launcherLabel,
+    this.launcherDescription,
+    this.updateAvailable,
     this.last,
     this.questions,
     this.notice,
@@ -68,6 +72,18 @@ class SessionView {
   final PlaceView? place;
   final String? launcher;
   final String? launchId;
+  // This process only starts agents (pi --pirc-launcher): not a session but
+  // its machine's way to start them, with no conversation (docs/design.md,
+  // section 4). Lists leave it out and keep its machine listed. True or
+  // absent.
+  final bool? startsAgents;
+  // How a new agent opens through launcher, in words for the person ("new
+  // tmux window", "a window in tmux session pirc"); absent where unsaid.
+  final String? launcherLabel;
+  final String? launcherDescription;
+  // A newer release of the extension than this process runs, said by a
+  // launcher.
+  final String? updateAvailable;
   // The chat's latest message, for the session list; absent before one.
   final LastView? last;
   // The dialogs pi shows in its terminal, oldest first; absent when none.
@@ -82,7 +98,8 @@ class SessionView {
         id: id, sessionId: sessionId, hostLabel: hostLabel, hostname: hostname, name: name, first: first, cwd: cwd,
         model: model, thinking: thinking, working: working, compacting: compacting, startedAt: startedAt,
         piVersion: piVersion, extensionVersion: extensionVersion, requests: requests, place: place,
-        launcher: launcher, launchId: launchId, last: last, questions: questions, notice: notice, usage: usage,
+        launcher: launcher, launchId: launchId, startsAgents: startsAgents, launcherLabel: launcherLabel,
+        launcherDescription: launcherDescription, updateAvailable: updateAvailable, last: last, questions: questions, notice: notice, usage: usage,
       );
 
   factory SessionView.fromJson(Json j) => SessionView(
@@ -104,6 +121,10 @@ class SessionView {
         place: j['place'] == null ? null : PlaceView.fromJson(j['place'] as Json),
         launcher: j['launcher'] as String?,
         launchId: j['launchId'] as String?,
+        startsAgents: j['startsAgents'] == true ? true : null,
+        launcherLabel: j['launcherLabel'] as String?,
+        launcherDescription: j['launcherDescription'] as String?,
+        updateAvailable: j['updateAvailable'] as String?,
         last: j['last'] == null ? null : LastView.fromJson(j['last'] as Json),
         questions: _list(j['questions'], QuestionView.fromJson),
         notice: j['notice'] == null ? null : NoticeView.fromJson(j['notice'] as Json),
@@ -129,6 +150,10 @@ class SessionView {
         'place': place?.toJson(),
         'launcher': launcher,
         'launchId': launchId,
+        'startsAgents': startsAgents,
+        'launcherLabel': launcherLabel,
+        'launcherDescription': launcherDescription,
+        'updateAvailable': updateAvailable,
         'last': last?.toJson(),
         'questions': questions?.map((q) => q.toJson()).toList(),
         'notice': notice?.toJson(),

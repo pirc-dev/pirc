@@ -4,6 +4,7 @@
 // shown again, since phones drop connections in the background. Commands
 // are requests, each answering with the stream position it took effect at.
 import type { Answer, Body, CommandName, RelayAnswer, TokenAnswer } from "../../core/api.ts";
+import { apart, hostOf, type Launcher } from "./beside.ts";
 import { applyToChat, CHAT_LIMIT, type ChatItem, type ChatView, type DeviceView, type PendingHostView, type RelayView, type SessionView, type ViewEvent } from "../../core/view.ts";
 
 export interface State {
@@ -18,6 +19,9 @@ export interface State {
   // chat are not known, rather than none.
   loaded: boolean;
   sessions: SessionView[];
+  // Each machine's launcher, apart from the sessions (beside.ts): live, or
+  // gone and since when, until it is back or the page loads again.
+  launchers: Launcher[];
   // Hosts asking to join, oldest first.
   pendingHosts: PendingHostView[];
   // The devices registered with the relay, by role, then label; none while
@@ -33,6 +37,7 @@ export interface State {
 }
 
 type Listener = () => void;
+
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) {
@@ -104,7 +109,7 @@ export function kept(was: ChatView, now: ChatView): ChatView {
 }
 
 export class Live {
-  state: State = { signedIn: undefined, unreachable: false, relay: { state: "connecting" }, loaded: false, sessions: [], pendingHosts: [], devices: [], chatId: undefined, chat: undefined, stream: "closed", older: { loading: false } };
+  state: State = { signedIn: undefined, unreachable: false, relay: { state: "connecting" }, loaded: false, sessions: [], launchers: [], pendingHosts: [], devices: [], chatId: undefined, chat: undefined, stream: "closed", older: { loading: false } };
   private listeners = new Set<Listener>();
   private source: EventSource | undefined;
   // The last event applied.
@@ -186,7 +191,7 @@ export class Live {
   signedOut(): void {
     this.close();
     this.replaced++;
-    this.set({ signedIn: false, loaded: false, sessions: [], pendingHosts: [], devices: [], chat: undefined, older: { loading: false } });
+    this.set({ signedIn: false, loaded: false, sessions: [], launchers: [], pendingHosts: [], devices: [], chat: undefined, older: { loading: false } });
   }
 
   // Watches a chat (or none): its snapshot, and a stream with its events.
@@ -210,7 +215,7 @@ export class Live {
       if (mine !== this.loading || chatId !== this.state.chatId) return;
       this.last = snap.id;
       this.replaced++;
-      this.set({ older: { loading: false }, loaded: true, relay: snap.relay, sessions: snap.sessions, pendingHosts: snap.pendingHosts ?? [], devices: snap.devices ?? [], chat: snap.chat ?? undefined });
+      this.set({ older: { loading: false }, loaded: true, relay: snap.relay, ...apart(snap.sessions, this.state.launchers, Date.now()), pendingHosts: snap.pendingHosts ?? [], devices: snap.devices ?? [], chat: snap.chat ?? undefined });
       this.open();
     } catch (e) {
       if (mine === this.loading) this.failed(e);
@@ -288,11 +293,18 @@ export class Live {
       case "relay":
         return this.set({ relay: e.relay });
       case "session": {
+        if (e.session.startsAgents) {
+          const host = hostOf(e.session);
+          return this.set({ launchers: [...s.launchers.filter((l) => hostOf(l.session) !== host), { session: e.session }] });
+        }
         const i = s.sessions.findIndex((x) => x.id === e.session.id);
         const sessions = i < 0 ? [...s.sessions, e.session] : s.sessions.map((x, j) => (j === i ? e.session : x));
         return this.set({ sessions });
       }
       case "sessionGone":
+        if (s.launchers.some((l) => l.session.id === e.id)) {
+          return this.set({ launchers: s.launchers.map((l) => (l.session.id === e.id && !l.offlineSince ? { ...l, offlineSince: Date.now() } : l)) });
+        }
         return this.set({ sessions: s.sessions.filter((x) => x.id !== e.id) });
       case "pendingHosts":
         return this.set({ pendingHosts: e.hosts });

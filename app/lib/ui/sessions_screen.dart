@@ -4,8 +4,10 @@
 // window's above it, when it last had a message, and whether it has news:
 // finished since it was last opened. A group's +, or a host's when its
 // sessions are all in one, opens a new agent there (launch.dart); New
-// agent by the counts, beside one of the list's, chosen in its sheet. As the
-// web page's Native look (web/page/src/Sessions.tsx), on the phone.
+// agent by the counts, beside one of the list's, chosen in its sheet. A
+// machine with no sessions whose launcher starts agents is listed as having
+// none, with a + of its own. As the web page's Native look
+// (web/page/src/Sessions.tsx), on the phone.
 import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
@@ -13,6 +15,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart' show PopupMenuItem, showMenu;
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../app/model.dart';
 import '../core/fuzzy.dart';
@@ -40,6 +43,24 @@ String day(int at, bool weekday) {
 }
 
 String _hostOf(SessionView s) => s.hostLabel.isNotEmpty ? s.hostLabel : s.hostname;
+
+// When a machine's launcher was last seen: the time today, in the phone's
+// 12- or 24-hour clock, else the day too.
+String _since(BuildContext context, int at, int now) {
+  final d = DateTime.fromMillisecondsSinceEpoch(at);
+  final n = DateTime.fromMillisecondsSinceEpoch(now);
+  final mm = d.minute.toString().padLeft(2, '0');
+  final time = MediaQuery.alwaysUse24HourFormatOf(context) ? '${d.hour.toString().padLeft(2, '0')}:$mm' : '${(d.hour + 11) % 12 + 1}:$mm ${d.hour < 12 ? 'AM' : 'PM'}';
+  return d.year == n.year && d.month == n.month && d.day == n.day ? time : '${day(at, false)}, $time';
+}
+
+// What a machine with no agents can do, in words: start one, or not while
+// its launcher is away.
+String _starts(BuildContext context, Launcher l, int now) =>
+    l.offlineSince == null ? 'Starts new agents' : "Can't start agents: offline since ${_since(context, l.offlineSince!, now)}";
+
+// Where a newer release of PiRC is described.
+const _releases = 'https://github.com/pirc-dev/pirc/releases';
 
 // The group every one of the sessions is in, if they are all in one.
 String? _oneGroup(List<SessionView> list) {
@@ -241,6 +262,13 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
           hosts.putIfAbsent(_hostOf(s), () => []).add(s);
         }
         final query = _query.text.trim();
+        // The launchers of the machines in view (none on a group's page),
+        // each a way to start agents there; a machine with one and no
+        // sessions is listed as having none, but for a count shown.
+        final launchers = group != null ? const <Launcher>[] : [for (final l in model.launchers) if (host == null || machineOf(l.session) == host) l];
+        final liveLaunchers = connected(launchers);
+        final mine = host == null ? null : launchers.where((l) => machineOf(l.session) == host).firstOrNull;
+        final empty = _filter != null || query.isNotEmpty ? const <Launcher>[] : [for (final l in launchers) if (!hosts.containsKey(machineOf(l.session))) l];
         final found = query.isEmpty ? const <({SessionView item, FuzzyMatch match})>[] : rank(query, sessions, _searched);
         Widget count(Status? kind, int n, String word, Color color, Color wash) => _Filter(
               selected: _filter == kind,
@@ -309,14 +337,33 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                           if (fresh > 0) count(Status.done, fresh, 'done', look.done, look.doneWash),
                           if (working > 0) count(Status.working, working, 'working', look.work, look.workWash),
                           count(null, all.length, 'in all', look.ink2, look.wash),
-                          if (launchable(sessions) != null) _NewAgentPill(onTap: () => _launchFrom(sessions)),
+                          if (launchable(sessions) != null || liveLaunchers.isNotEmpty) _NewAgentPill(onTap: () => _launchFrom(sessions, liveLaunchers)),
                         ]),
                       ),
                     ),
                   SliverToBoxAdapter(child: JoinRequests(model: model, day: day)),
+                  if (mine?.session.updateAvailable case final v?) SliverToBoxAdapter(child: _UpdateNote(host: host!, version: v)),
                   if (all.isNotEmpty)
                     PinnedHeaderSliver(child: _SearchBar(look, _query, _search, sessions.length, kind: switch (_filter) { Status.asking => ' asking', Status.done => ' done', Status.working => ' working', _ => '' }, where: group != null ? ' in $group' : host != null ? ' on $host' : '')),
-                  if (all.isEmpty && model.relay.state == 'ready')
+                  if (all.isEmpty && mine != null)
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(32, 64, 32, 32),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text('No agents running', style: look.text(size: 24)),
+                          const SizedBox(height: 10),
+                          Text(_starts(context, mine, model.now()), style: look.text(size: 17, color: look.ink2, height: 1.5)),
+                          const SizedBox(height: 18),
+                          _StartButton(
+                            label: mine.offlineSince == null ? 'New agent on $host' : 'New agent on $host, unavailable: offline since ${_since(context, mine.offlineSince!, model.now())}',
+                            off: mine.offlineSince != null,
+                            onTap: () => mine.offlineSince == null ? _launchFrom(const [], connected([mine])) : _why(host!, mine),
+                          ),
+                        ]),
+                      ),
+                    )
+                  else if (all.isEmpty && empty.isEmpty && model.relay.state == 'ready')
                     SliverFillRemaining(
                       hasScrollBody: false,
                       child: Padding(
@@ -347,8 +394,12 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                   ] else if (host != null) ...[
                     if (sessions.isNotEmpty) SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.only(top: 4), child: _body(look, host, sessions, news, row))),
                   ] else
-                    for (final MapEntry(key: host, value: list) in (hosts.entries.toList()..sort((a, b) => a.key.compareTo(b.key))))
-                      SliverToBoxAdapter(child: _host(look, host, list, news, row)),
+                    for (final MapEntry(key: host, value: list) in ([...hosts.entries, for (final l in empty) MapEntry(machineOf(l.session), const <SessionView>[])]..sort((a, b) => a.key.compareTo(b.key))))
+                      SliverToBoxAdapter(
+                        child: list.isEmpty
+                            ? _none(look, host, empty.firstWhere((l) => machineOf(l.session) == host))
+                            : _host(look, host, list, news, row),
+                      ),
                   const SliverToBoxAdapter(child: SizedBox(height: 32)),
                 ],
               ),
@@ -486,15 +537,66 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
 
   // A new agent beside one of these: from a group's +, its newest that
   // can open one; from the counts, one of the list's, chosen in the sheet.
-  void _launchFrom(List<SessionView> sessions) {
-    final places = launchPlaces(sessions);
-    showSheet<void>(context, (_) => LaunchSheet(model: widget.model, beside: places.first, places: places, unable: unlaunchable(sessions), open: widget.open));
+  // With launchers, also through those machines' launchers, after their
+  // groups (launchPlaces).
+  void _launchFrom(List<SessionView> sessions, [List<SessionView> launchers = const []]) {
+    final places = launchPlaces(sessions, launchers);
+    showSheet<void>(context, (_) => LaunchSheet(model: widget.model, beside: places.first, places: places, unable: unlaunchable(sessions, launchers), open: widget.open));
   }
 
-  // A + for a new agent beside the newest of these that can open one.
-  _NewAgent? _newAgent(List<SessionView> sessions, String where) {
-    if (launchable(sessions) == null) return null;
-    return (label: 'New agent in $where', onTap: () => _launchFrom(sessions));
+  // A + for a new agent beside the newest of these that can open one, else
+  // through one of the launchers.
+  _NewAgent? _newAgent(List<SessionView> sessions, String where, [List<SessionView> launchers = const []]) {
+    if (launchable(sessions) == null && launchers.isEmpty) return null;
+    return (label: 'New agent in $where', onTap: () => _launchFrom(sessions, launchers));
+  }
+
+  // The machine's connected launcher, as a place to start agents.
+  List<SessionView> _startOn(String host) => connected(widget.model.launchers.where((l) => machineOf(l.session) == host));
+
+  // Why an away launcher's + does nothing.
+  void _why(String host, Launcher l) => showAlert<void>(context,
+      title: Text("Can't start agents on $host"),
+      content: Text('It has been offline since ${_since(context, l.offlineSince!, widget.model.now())}.'),
+      actions: const [AlertAction('OK', null, primary: true)]);
+
+  // A machine with no sessions whose launcher starts agents: its name,
+  // which opens its page, over one row the list's width.
+  Widget _none(Look look, String host, Launcher l) {
+    final off = l.offlineSince != null;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Semantics(
+            button: true,
+            label: 'Open $host',
+            excludeSemantics: true,
+            onTap: () => _go(host),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _go(host),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(32, 18, 20, 4),
+                  child: Text(host.toUpperCase(), style: look.text(size: 13, color: look.ink2, spacing: 0.4), maxLines: 1, overflow: TextOverflow.ellipsis),
+                ),
+              ),
+            ),
+          ),
+        ),
+        _Card([
+          _NoAgents(
+            label: off ? 'Start an agent on $host, unavailable: offline since ${_since(context, l.offlineSince!, widget.model.now())}' : 'Start an agent on $host',
+            state: _starts(context, l, widget.model.now()),
+            off: off,
+            onTap: () => off ? _why(host, l) : _launchFrom(const [], _startOn(host)),
+          ),
+        ]),
+      ]),
+    );
   }
 
   // A host: its name, its counts, and when open its groups, each folding,
@@ -514,7 +616,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
           padding: const EdgeInsets.fromLTRB(32, 18, 20, 4),
           name: Text(host.toUpperCase(), style: look.text(size: 13, color: look.ink2, spacing: 0.4), maxLines: 1, overflow: TextOverflow.ellipsis),
           counts: _Counts(list, news),
-          add: _oneGroup(list) == null ? null : _newAgent(list, _oneGroup(list)!),
+          add: _oneGroup(list) == null ? null : _newAgent(list, _oneGroup(list)!, _startOn(host)),
         ),
         if (open) _body(look, host, list, news, row),
       ]),
@@ -867,6 +969,134 @@ class _NewAgentPill extends StatelessWidget {
   }
 }
 
+
+// A machine with no agents, as a row of the list: "No agents", what its
+// launcher can do, and a +, dimmed while the launcher is away yet still
+// answering, to say why.
+class _NoAgents extends StatefulWidget {
+  const _NoAgents({required this.label, required this.state, required this.off, required this.onTap});
+  final String label;
+  final String state;
+  final bool off;
+  final VoidCallback onTap;
+
+  @override
+  State<_NoAgents> createState() => _NoAgentsState();
+}
+
+class _NoAgentsState extends State<_NoAgents> {
+  var _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    final w = widget;
+    return Semantics(
+      button: true,
+      label: w.label,
+      excludeSemantics: true,
+      onTap: w.onTap,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => setState(() => _down = true),
+        onTapCancel: () => setState(() => _down = false),
+        onTapUp: (_) => setState(() => _down = false),
+        onTap: w.onTap,
+        child: Container(
+          color: _down ? look.wash : null,
+          constraints: BoxConstraints(minHeight: onAndroid ? 48 : 44),
+          padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+          child: Row(children: [
+            Expanded(
+              child: Text.rich(
+                TextSpan(children: [
+                  TextSpan(text: 'No agents', style: look.text(size: 16, height: 1.35)),
+                  TextSpan(text: ' · ${w.state}', style: look.text(size: 16, color: w.off ? look.ink3 : look.ink2, height: 1.35)),
+                ]),
+              ),
+            ),
+            SizedBox(width: 36, child: Opacity(opacity: w.off ? 0.6 : 1, child: Icon(CupertinoIcons.plus, size: 18, color: w.off ? look.ink3 : look.accent))),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+// New agent on a machine's own page while none runs there: drawn dimmed
+// while its launcher is away, still answering, to say why.
+class _StartButton extends StatelessWidget {
+  const _StartButton({required this.label, required this.off, required this.onTap});
+  final String label;
+  final bool off;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Opacity(
+          opacity: off ? 0.4 : 1,
+          child: Container(
+            constraints: BoxConstraints(minHeight: onAndroid ? 48 : 44),
+            padding: const EdgeInsets.symmetric(horizontal: 22),
+            decoration: BoxDecoration(color: look.accent, borderRadius: BorderRadius.circular(999)),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Text('New agent', style: look.text(size: 16, weight: FontWeight.w600, color: look.onAccent, spacing: 0)),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// A newer release of PiRC on a machine, said by its launcher, on the
+// machine's page: what to run there, and where the release is described.
+class _UpdateNote extends StatelessWidget {
+  const _UpdateNote({required this.host, required this.version});
+  final String host;
+  final String version;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    final style = look.text(size: 14, color: look.ink2, spacing: 0, height: 1.45);
+    void open() => launchUrl(Uri.parse(_releases), mode: LaunchMode.externalApplication);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+      decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(12)),
+      child: Text.rich(TextSpan(style: style, children: [
+        TextSpan(text: 'PiRC $version is available on $host · run '),
+        TextSpan(text: 'pi update', style: look.mono(size: 13.5, color: look.ink)),
+        const TextSpan(text: ' there · '),
+        WidgetSpan(
+          alignment: PlaceholderAlignment.baseline,
+          baseline: TextBaseline.alphabetic,
+          child: Semantics(
+            link: true,
+            label: "What's new",
+            excludeSemantics: true,
+            onTap: open,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: open,
+              child: Text("What's new", style: style.copyWith(color: look.accent, decoration: TextDecoration.underline, decorationColor: look.accent)),
+            ),
+          ),
+        ),
+      ])),
+    );
+  }
+}
 
 // The web page's settings icon (icons.tsx): two sliders, drawn on its 24
 // grid with its 1.6 stroke.

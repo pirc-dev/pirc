@@ -1,9 +1,10 @@
 // Opening a new pi beside a running one, as the web page's Launch.tsx, in
-// its tmux session or herdr workspace (docs/design.md, section 4): in that
-// pi's folder, one this machine's sessions have used, or one typed in; its
-// window named after the folder unless named here. A folder tapped is only
-// chosen (this pi's at first); Start opens the new pi. Once it connects,
-// its chat opens.
+// its tmux session or herdr workspace, or through a machine's launcher
+// (docs/design.md, section 4): in that pi's folder, one this machine's
+// sessions have used, or one typed in behind "Other folder…", which the
+// machine checks; its window named after the folder unless named here. A
+// folder tapped is only chosen (this pi's at first, else the machine's most
+// recent); Start opens the new pi. Once it connects, its chat opens.
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
@@ -18,10 +19,15 @@ import 'adaptive.dart';
 // How long a new pi has to connect before the sheet stops waiting for it.
 const connectMs = 45000;
 
+// How long after the last key a typed folder is checked.
+const checkMs = 300;
+
 String _hostOf(SessionView s) => s.hostLabel.isNotEmpty ? s.hostLabel : s.hostname;
 
-// Where a new pi beside s opens, as the sheet says it.
+// Where a new pi beside s opens, as the sheet says it; through a machine's
+// launcher, the machine and how ("laptop · new tmux window").
 String besideWhere(SessionView s) {
+  if (s.startsAgents == true) return '${_hostOf(s)} · ${s.launcherLabel ?? s.launcher ?? 'a new agent'}';
   final group = s.place?.group ?? '';
   return group.isNotEmpty ? '$group on ${_hostOf(s)}' : _hostOf(s);
 }
@@ -42,21 +48,21 @@ SessionView? besideEnded(SessionView was, List<SessionView> sessions) {
 
 // Where a new pi can open from a list: in each tmux session or herdr
 // workspace (or on its own, outside one) of each machine, beside the most
-// recent pi there that can open one; the most recent first. A new pi opens
-// only beside a running one, so a machine where none can is in none.
-List<SessionView> launchPlaces(List<SessionView> sessions) {
+// recent pi there that can open one; the most recent first; then, last,
+// each machine's launcher, the default only where no pi runs that could.
+List<SessionView> launchPlaces(List<SessionView> sessions, [List<SessionView> launchers = const []]) {
   final by = <String, List<SessionView>>{};
   for (final s in sessions) {
     (by['${_hostOf(s)}\n${s.place?.group ?? ''}'] ??= []).add(s);
   }
   int at(SessionView s) => s.last?.at ?? s.startedAt ?? 0;
-  return [for (final v in by.values) ?launchable(v)]..sort((a, b) => at(b) - at(a));
+  return [...[for (final v in by.values) ?launchable(v)]..sort((a, b) => at(b) - at(a)), ...launchers];
 }
 
 // The machines of these sessions where no pi can open another: none runs
-// in tmux or herdr, and no extension gives a launcher.
-List<String> unlaunchable(List<SessionView> sessions) {
-  final can = {for (final s in sessions) if (s.launcher != null) _hostOf(s)};
+// in tmux or herdr, no extension gives a launcher, and none starts agents.
+List<String> unlaunchable(List<SessionView> sessions, [List<SessionView> launchers = const []]) {
+  final can = {for (final s in [...sessions.where((s) => s.launcher != null), ...launchers]) _hostOf(s)};
   return ({for (final s in sessions) _hostOf(s)}..removeAll(can)).toList()..sort();
 }
 
@@ -68,6 +74,16 @@ String _nameOf(SessionView s) {
   final f = folderName(s.cwd);
   return f.isNotEmpty ? f : s.cwd;
 }
+
+// The machines' launchers that are connected.
+List<SessionView> connected(Iterable<Launcher> launchers) => [for (final l in launchers) if (l.offlineSince == null) l.session];
+
+// The line under a place: the pi it opens beside, or how the launcher
+// opens it ("a window in tmux session pirc").
+String? _placeSub(SessionView s) => s.startsAgents == true ? s.launcherDescription : 'Beside ${_nameOf(s)}';
+
+// "no such folder: /x" as the sheet says it.
+String _sentence(String t) => t.isEmpty ? t : t[0].toUpperCase() + t.substring(1);
 
 // "a", "a and b", "a, b and c".
 String _list(List<String> xs) => xs.length < 2 ? xs.join() : '${xs.sublist(0, xs.length - 1).join(', ')} and ${xs.last}';
@@ -102,7 +118,16 @@ class _LaunchSheetState extends State<LaunchSheet> {
   final _typed = TextEditingController();
   final _name = TextEditingController();
   // The folder chosen from the list; one typed in wins while there is one.
-  late var _chosen = widget.cwd ?? widget.beside.cwd;
+  // Through a launcher, which has no folder of its own, the machine's most
+  // recent once they come.
+  late var _chosen = widget.cwd ?? (widget.beside.startsAgents == true ? '' : widget.beside.cwd);
+  // "Other folder…" chosen: the field to type one in.
+  var _other = false;
+  // A typed folder as the machine answered it: waiting (ok null, the last
+  // answer's message kept meanwhile), taken, or refused and why.
+  ({String path, bool? ok, String? message})? _check;
+  Timer? _checkSoon;
+  var _typedWas = '';
   // The pi it opens beside: the one given, or one of the places.
   late var _beside = widget.beside;
   var _picking = false;
@@ -117,7 +142,13 @@ class _LaunchSheetState extends State<LaunchSheet> {
     super.initState();
     _askPast();
     widget.model.addListener(_connected);
-    _typed.addListener(() => setState(() {}));
+    _typed.addListener(() {
+      if (_typed.text != _typedWas) {
+        _typedWas = _typed.text;
+        _askCheck();
+      }
+      setState(() {});
+    });
     _name.addListener(() => setState(() {}));
   }
 
@@ -126,7 +157,34 @@ class _LaunchSheetState extends State<LaunchSheet> {
     final from = _beside.id;
     _past = const [];
     widget.model.act(from, (r) => SessionMessage(listPastSessions: ListPastSessions(requestId: r, allFolders: true))).then((o) {
-      if (mounted && _beside.id == from && o.ok && o.result?['kind'] == 'pastSessions') setState(() => _past = [for (final x in o.result!['sessions'] as List) (x as Json)['cwd'] as String]);
+      if (!mounted || _beside.id != from || !o.ok || o.result?['kind'] != 'pastSessions') return;
+      setState(() {
+        _past = [for (final x in o.result!['sessions'] as List) (x as Json)['cwd'] as String];
+        if (_chosen.isEmpty && _past.isNotEmpty) _chosen = _past.first;
+      });
+    });
+  }
+
+  // Whether the pi it opens through can check a typed folder; one that
+  // cannot leaves it to Launch.
+  bool get _checks => _beside.requests?.contains('check_folder') ?? false;
+
+  // A typed folder, asked of the machine checkMs after the last key, as
+  // Launch would take it.
+  void _askCheck() {
+    _checkSoon?.cancel();
+    final path = _typed.text.trim().isNotEmpty ? _typed.text : '';
+    if (path.isEmpty || !_checks) {
+      _check = null;
+      return;
+    }
+    _check = (path: path, ok: null, message: _check?.message);
+    final from = _beside.id;
+    _checkSoon = Timer(const Duration(milliseconds: checkMs), () {
+      widget.model.act(from, (r) => SessionMessage(checkFolder: CheckFolder(requestId: r, path: path))).then((o) {
+        if (!mounted || _beside.id != from || _check?.path != path) return;
+        setState(() => _check = (path: path, ok: o.ok, message: o.ok ? null : _sentence(o.message)));
+      });
     });
   }
 
@@ -134,6 +192,7 @@ class _LaunchSheetState extends State<LaunchSheet> {
   void dispose() {
     widget.model.removeListener(_connected);
     _waiting?.cancel();
+    _checkSoon?.cancel();
     _typed.dispose();
     _name.dispose();
     super.dispose();
@@ -197,19 +256,23 @@ class _LaunchSheetState extends State<LaunchSheet> {
     final places = widget.places;
     final choosing = (places?.length ?? 0) > 1;
     final here = [for (final x in widget.model.sessions) if (_hostOf(x) == _hostOf(s) && x.id != s.id) x.cwd];
-    final folders = {for (final f in [widget.cwd ?? s.cwd, s.cwd, ...here, ..._past]) if (f.isNotEmpty) f}.toList();
+    final own = s.startsAgents == true ? const <String>[] : [s.cwd];
+    final folders = {for (final f in [?(widget.cwd ?? own.firstOrNull), ...own, ...here, ..._past]) if (f.isNotEmpty) f}.toList();
     final starting = _starting != null;
     Widget say(String text, {bool bad = false}) => Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
           child: Semantics(liveRegion: true, child: Text(text, style: look.text(size: 14.5, color: bad ? look.block : look.ink2, spacing: 0))),
         );
     // The name is the request's; another folder may be typed meanwhile.
-    Widget field(TextEditingController c, String placeholder, {bool mono = false, ValueChanged<String>? submitted}) => CupertinoTextField(selectionControls: fieldHandles, contextMenuBuilder: fieldMenu, magnifierConfiguration: fieldMagnifier, 
+    Widget field(TextEditingController c, String placeholder, {bool mono = false, bool autofocus = false, ValueChanged<String>? submitted}) => CupertinoTextField(selectionControls: fieldHandles, contextMenuBuilder: fieldMenu, magnifierConfiguration: fieldMagnifier, 
           controller: c,
           enabled: c != _name || !starting,
+          autofocus: autofocus,
           placeholder: placeholder,
           autocorrect: false,
           enableSuggestions: false,
+          smartDashesType: SmartDashesType.disabled,
+          smartQuotesType: SmartQuotesType.disabled,
           textCapitalization: TextCapitalization.none,
           textInputAction: submitted == null ? TextInputAction.done : TextInputAction.go,
           onSubmitted: submitted,
@@ -219,13 +282,16 @@ class _LaunchSheetState extends State<LaunchSheet> {
           decoration: BoxDecoration(color: look.sheetCard, borderRadius: BorderRadius.circular(12), border: Border.all(color: look.rule)),
         );
     final cwd = _typed.text.trim().isNotEmpty ? _typed.text.trim() : _chosen;
-    final can = cwd.isNotEmpty && !starting;
+    // A typed folder waits for the machine's answer, and a no.
+    final held = _typed.text.trim().isNotEmpty && _checks && _check?.ok != true;
+    final can = cwd.isNotEmpty && !held && !starting;
+    final check = _check;
     void start() {
       if (can) _launch(cwd);
     }
 
     final sub = places != null
-        ? (choosing ? 'A pi already running there opens it, beside itself' : 'In ${besideWhere(s)}, beside ${_nameOf(s)}')
+        ? (choosing ? null : s.startsAgents == true ? 'In ${besideWhere(s)}' : 'In ${besideWhere(s)}, beside ${_nameOf(s)}')
         : widget.cwd == null
             ? 'Beside this one, in ${besideWhere(s)}'
             : 'In ${besideWhere(s)}';
@@ -238,20 +304,21 @@ class _LaunchSheetState extends State<LaunchSheet> {
             for (final x in places!)
               SheetRow(
                 label: besideWhere(x),
-                sub: 'Beside ${_nameOf(x)}',
+                sub: _placeSub(x),
                 disabled: starting,
                 checked: x.id == s.id,
                 onTap: () => setState(() {
                   _beside = x;
-                  _chosen = x.cwd;
+                  _chosen = x.startsAgents == true ? '' : x.cwd;
                   _picking = false;
                   _askPast();
+                  _askCheck();
                 }),
               )
           else
             SheetRow(
               label: 'Opens in ${besideWhere(s)}',
-              sub: 'Beside ${_nameOf(s)}',
+              sub: _placeSub(s),
               disabled: starting,
               value: Text('Change', style: look.text(size: 15, color: look.accent, spacing: 0)),
               onTap: () => setState(() => _picking = true),
@@ -261,21 +328,33 @@ class _LaunchSheetState extends State<LaunchSheet> {
         for (final (i, f) in folders.indexed)
           SheetRow(
             label: f,
-            sub: i == 0 ? (widget.cwd != null ? "The ended session's folder" : places != null ? "${_nameOf(s)}'s folder" : "This agent's folder") : null,
+            sub: i == 0 && s.startsAgents != true ? (widget.cwd != null ? "The ended session's folder" : places != null ? "${_nameOf(s)}'s folder" : "This agent's folder") : null,
             disabled: starting,
-            checked: _typed.text.trim().isEmpty && f == _chosen,
+            checked: !_other && f == _chosen,
             onTap: () => setState(() {
               _chosen = f;
+              _other = false;
               _typed.clear();
             }),
           ),
+        SheetRow(label: 'Other folder…', disabled: starting, checked: _other, onTap: () => setState(() => _other = true)),
       ]),
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 12, children: [
-          field(_typed, 'Another folder: ~/src/…', mono: true),
+          if (_other) ...[
+            Semantics(label: 'Other folder', child: field(_typed, '~/src/…', mono: true, autofocus: true)),
+            // Waiting, the last answer's words or "Checking…"; refused, why.
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                check == null || check.ok == true ? '' : check.ok == null ? check.message ?? 'Checking…' : check.message ?? '',
+                style: look.text(size: 13, color: check?.ok == false ? look.block : look.ink2, spacing: 0),
+              ),
+            ),
+          ],
           field(_name, folderName(cwd).isEmpty ? 'Window name' : 'Window name: ${folderName(cwd)}', submitted: (_) => start()),
-          if (widget.unable.isNotEmpty) Text('${_list(widget.unable)} cannot open one: no pi there runs in tmux or herdr.', style: look.text(size: 13, color: look.ink2, spacing: 0)),
+          if (widget.unable.isNotEmpty) Text('${_list(widget.unable)} cannot start one: no pi there runs in tmux or herdr. Running /pirc launcher on there lets it start agents with none running.', style: look.text(size: 13, color: look.ink2, spacing: 0)),
           Semantics(
             button: true,
             enabled: can,

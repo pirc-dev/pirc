@@ -28,6 +28,7 @@ import { SHORT, useMedia } from "./media.ts";
 import { announce } from "./announce.ts";
 import { Room } from "./Wide.tsx";
 import { besideEnded, LaunchSheet } from "./Launch.tsx";
+import { connected } from "./beside.ts";
 import { hostOf } from "./beside.ts";
 import type { Scope } from "./Sessions.tsx";
 import { type Heard, said } from "./said.ts";
@@ -340,7 +341,8 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
 // picks up its conversation. Without one, how to start pi there again.
 function Ended(p: { was: SessionView | undefined; sessions: SessionView[]; open?: (id: string) => void }) {
   const was = p.was;
-  const beside = was && p.open ? besideEnded(was, p.sessions) : undefined;
+  const { launchers } = useSyncExternalStore(live.subscribe, live.getState);
+  const beside = was && p.open ? besideEnded(was, p.sessions, connected(launchers)) : undefined;
   const [launching, setLaunching] = useState(false);
   const layer = useLayer(launching, () => setLaunching(false));
   return (

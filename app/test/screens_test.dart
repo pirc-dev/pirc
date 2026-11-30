@@ -25,6 +25,7 @@ import 'package:pirc/app/model.dart';
 import 'package:pirc/app/outside.dart';
 import 'package:pirc/app/settings.dart';
 import 'package:pirc/app/store.dart';
+import 'package:pirc/core/client.dart' show endGraceMs;
 import 'package:pirc/core/names.dart' show title;
 import 'package:pirc/core/protocol.dart';
 import 'package:pirc/gen/pirc/v1alpha1/session.pb.dart' as pb show Notification;
@@ -797,11 +798,10 @@ void main() {
     sent.clear();
     await tester.tap(find.bySemanticsLabel('New agent'));
     await tester.pumpAndSettle();
-    expect(find.text('A pi already running there opens it, beside itself'), findsOneWidget);
     expect(find.text('Opens in ops on box'), findsOneWidget, reason: 'the most recent');
     expect(find.text('Beside deploy'), findsOneWidget);
     expect(find.text("deploy's folder"), findsOneWidget);
-    expect(find.text('server cannot open one: no pi there runs in tmux or herdr.'), findsOneWidget);
+    expect(find.text('server cannot start one: no pi there runs in tmux or herdr. Running /pirc launcher on there lets it start agents with none running.'), findsOneWidget);
     expect(sent.where((f) => f.hasRouted()).last.routed.session.instanceId, 'i6', reason: 'its folders asked of it');
     await tester.tap(find.text('Change'));
     await tester.pumpAndSettle();
@@ -883,6 +883,8 @@ void main() {
     await tester.pump();
     await tester.tap(find.bySemanticsLabel('New agent in work'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Other folder…'));
+    await tester.pumpAndSettle();
     final fields = find.descendant(of: find.byType(LaunchSheet), matching: find.byType(CupertinoTextField));
     await tester.enterText(fields.first, '~/nowhere');
     await tester.enterText(fields.last, 'notes');
@@ -913,6 +915,135 @@ void main() {
     await tester.pump(const Duration(milliseconds: connectMs));
     expect(find.textContaining('has not connected yet'), findsOneWidget);
   }, skip: !drawsGoldens, variant: ios);
+
+  testWidgets("a machine's launcher: not a session, its machine listed with no agents, a new agent through it, a typed folder checked, and away", (tester) async {
+    await phone(tester);
+    final model = await fixture(tester);
+    sent.clear();
+    final ref = SessionRef(hostKey: hostKey, sessionId: 's-l1', instanceId: 'l1');
+    model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('l1', 'nas', SessionAnnouncement(
+      cwd: '/home/me', hostname: 'nas.local', startsAgents: true, launcher: 'tmux', launcherLabel: 'new tmux window',
+      launcherDescription: 'a window in tmux session pirc', updateAvailable: '0.4.1', requests: ['launch', 'list_past_sessions', 'check_folder'],
+      place: Place(kind: 'tmux', group: 'pirc', window: 'launcher'),
+    )))));
+    expect(sent.where((f) => f.hasRouted() && f.routed.session.instanceId == 'l1'), isEmpty, reason: 'no history asked of it');
+    expect(model.sessions.where((s) => s.startsAgents == true), isEmpty);
+    expect(model.launchers.single.session.hostLabel, 'nas');
+    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, folded: const {'h:server'})));
+    await tester.pump();
+    expect(find.bySemanticsLabel('4 in all: show every session'), findsOneWidget, reason: 'not counted');
+    expect(find.text('NAS'), findsOneWidget);
+    final row = find.bySemanticsLabel('Start an agent on nas');
+    expect(row, findsOneWidget);
+    expect(find.text('No agents · Starts new agents', findRichText: true), findsOneWidget);
+    expect(tester.getSize(row).height, greaterThanOrEqualTo(onAndroid ? 48 : 44));
+    expect(tester.getSize(row).width, 390 - 32, reason: "the list's width");
+    expect(find.text('launcher', findRichText: true), findsNothing);
+    if (drawsGoldens) {
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('launcher_none_light.png')));
+    }
+
+    // From the counts: the machine's groups first, then the launcher.
+    sent.clear();
+    await tester.tap(find.bySemanticsLabel('New agent'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Change'));
+    await tester.pumpAndSettle();
+    expect(find.text('nas · new tmux window'), findsOneWidget);
+    expect(find.text('a window in tmux session pirc'), findsOneWidget);
+    sent.clear();
+    await tester.tap(find.text('nas · new tmux window'));
+    await tester.pumpAndSettle();
+    expect(find.text('Opens in nas · new tmux window'), findsOneWidget);
+    expect(find.text('a window in tmux session pirc'), findsOneWidget, reason: 'its description, not "Beside"');
+    expect(find.textContaining('Beside'), findsNothing);
+    // No folder of its own: the machine's past ones, the most recent chosen.
+    final past = SessionMessage.fromBuffer(sent.lastWhere((f) => f.hasRouted()).routed.payload).listPastSessions;
+    model.client.onFrame(Frame(routed: Routed(session: ref, payload: SessionMessage(pastSessions: PastSessions(requestId: past.requestId, sessions: [
+      PastSession(path: '/p/1.jsonl', cwd: '/srv/media'),
+      PastSession(path: '/p/2.jsonl', cwd: '/srv/backup'),
+    ])).writeToBuffer())));
+    await tester.pumpAndSettle();
+    expect(find.text('/home/me'), findsNothing);
+    expect(tester.widget<SheetRow>(find.ancestor(of: find.text('/srv/media'), matching: find.byType(SheetRow))).checked, isTrue);
+
+    // Other folder…: checked after the last key, Start held until it is taken.
+    await tester.tap(find.text('Other folder…'));
+    await tester.pumpAndSettle();
+    final field = tester.widget<CupertinoTextField>(find.descendant(of: find.byType(LaunchSheet), matching: find.byType(CupertinoTextField)).first);
+    expect(field.autocorrect, isFalse);
+    expect(field.enableSuggestions, isFalse);
+    expect(field.textCapitalization, TextCapitalization.none);
+    expect(field.spellCheckConfiguration, isNull);
+    sent.clear();
+    await tester.enterText(find.descendant(of: find.byType(LaunchSheet), matching: find.byType(CupertinoTextField)).first, '/nope');
+    await tester.pump();
+    expect(find.text('Checking…'), findsOneWidget);
+    expect(sent.where((f) => f.hasRouted()), isEmpty, reason: 'not before 300 ms');
+    await tester.pump(const Duration(milliseconds: checkMs));
+    final check = SessionMessage.fromBuffer(sent.lastWhere((f) => f.hasRouted()).routed.payload).checkFolder;
+    expect(check.path, '/nope');
+    model.client.onFrame(Frame(routed: Routed(session: ref, payload: SessionMessage(error: Error(requestId: check.requestId, code: ErrorCode.ERROR_CODE_INVALID, message: 'no such folder: /nope')).writeToBuffer())));
+    await tester.pump();
+    expect(find.text('No such folder: /nope'), findsOneWidget);
+    sent.clear();
+    await tester.ensureVisible(find.text('Start agent'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Start agent'));
+    await tester.pump();
+    expect(sent.where((f) => f.hasRouted() && SessionMessage.fromBuffer(f.routed.payload).hasLaunch()), isEmpty, reason: 'refused, Start is off');
+    await tester.enterText(find.descendant(of: find.byType(LaunchSheet), matching: find.byType(CupertinoTextField)).first, '/srv/new/');
+    await tester.pump();
+    expect(find.text('No such folder: /nope'), findsOneWidget, reason: 'the last answer kept meanwhile');
+    await tester.pump(const Duration(milliseconds: checkMs));
+    final ok = SessionMessage.fromBuffer(sent.lastWhere((f) => f.hasRouted()).routed.payload).checkFolder;
+    model.client.onFrame(Frame(routed: Routed(session: ref, payload: SessionMessage(accepted: Accepted(requestId: ok.requestId)).writeToBuffer())));
+    await tester.pump();
+    sent.clear();
+    await tester.ensureVisible(find.text('Start agent'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Start agent'));
+    await tester.pump();
+    final f = sent.lastWhere((f) => f.hasRouted() && SessionMessage.fromBuffer(f.routed.payload).hasLaunch());
+    expect(f.routed.session.instanceId, 'l1');
+    expect(SessionMessage.fromBuffer(f.routed.payload).launch.cwd, '/srv/new/', reason: 'its trailing slash kept');
+    Navigator.of(tester.element(find.byType(LaunchSheet))).pop();
+    await tester.pumpAndSettle();
+
+    // Its own page: none running, New agent, and the newer release.
+    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, host: 'nas')));
+    await tester.pump();
+    expect(find.text('No agents running'), findsOneWidget);
+    expect(find.text('Starts new agents'), findsOneWidget);
+    expect(find.bySemanticsLabel('New agent on nas'), findsOneWidget);
+    expect(find.textContaining('PiRC 0.4.1 is available on nas · run pi update there', findRichText: true), findsOneWidget);
+    if (drawsGoldens) await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('launcher_host_light.png')));
+    await tester.tap(find.bySemanticsLabel('New agent on nas'));
+    await tester.pumpAndSettle();
+    expect(find.text('In nas · new tmux window'), findsOneWidget);
+    Navigator.of(tester.element(find.byType(LaunchSheet))).pop();
+    await tester.pumpAndSettle();
+
+    // Away: still listed, its + dimmed but saying why.
+    model.client.onFrame(Frame(sessionEnded: SessionEnded(session: ref)));
+    await tester.pump(const Duration(milliseconds: endGraceMs));
+    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, folded: const {'h:server'})));
+    await tester.pump();
+    expect(find.textContaining("No agents · Can't start agents: offline since ", findRichText: true), findsOneWidget);
+    final away = find.bySemanticsLabel(RegExp(r'^Start an agent on nas, unavailable: offline since '));
+    expect(away, findsOneWidget);
+    await tester.tap(away);
+    await tester.pumpAndSettle();
+    expect(find.text("Can't start agents on nas"), findsOneWidget);
+    expect(find.textContaining('It has been offline since '), findsOneWidget);
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LaunchSheet), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: connectMs));
+   }, variant: both);
 
   testWidgets('a reply in Markdown', (tester) async {
     await phone(tester);

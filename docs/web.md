@@ -645,6 +645,21 @@ HTTPS). On iOS, push works only for an app added to the home screen (iOS
   in its folder, beside one still running in its tmux session or herdr
   workspace, or else on its machine, in which Resume picks up its
   conversation; with none there, how to start pi again.
+- **Machines that start agents with no pi running** (`design.md`,
+  section 4): a machine's launcher (`starts_agents`) is never a session,
+  in the list, its counts, search or notifications; it is a place to
+  start one, after the machine's groups, so the default only where no pi
+  there could open one, named by its label ("nas · new tmux window") and
+  its line ("a window in tmux session pirc") instead of "Beside". The
+  folders are the machine's saved sessions', the most recent chosen;
+  "Other folder…" at the end opens a field the machine checks
+  (`CheckFolder`) 300 ms after the last key, "Checking…" meanwhile, Start
+  off until it answers yes. A machine with a launcher and no sessions
+  stays listed: one row, "No agents · Starts new agents" with +, whose
+  page says "No agents running" over New agent; with the launcher gone
+  (this page remembers when), "Can't start agents: offline since 14:02",
+  the + dimmed but answering why. A machine's page says when a newer PiRC
+  is out ("run pi update there"). The word launcher is not shown.
 - **pi's questions** (`design.md` section 8): a dialog an extension shows
   in pi's terminal shows in the app too, answered there or in the
   terminal. The question takes the composer's place while it waits, under

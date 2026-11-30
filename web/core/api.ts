@@ -34,6 +34,9 @@ export interface Commands {
   // named as given (none: the multiplexer names it); the new session's
   // launchId is the request's ID.
   launch: { body: { cwd: string; name?: string }; result: Of<"accepted"> };
+  // Whether a typed folder could be launched in, as launch would take it:
+  // accepted, or INVALID with why ("no such folder: ...").
+  checkFolder: { body: { path: string }; result: Of<"accepted"> };
   // Answers one of the session's questions (view.ts, QuestionView): an
   // option's index for a select, yes or no for a confirm, text for an
   // input, or dismissed for any, which also stops the turn. note goes to

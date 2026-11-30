@@ -17,6 +17,7 @@ import { Chat } from "./Chat.tsx";
 import "./index.css";
 import { api, live } from "./live.ts";
 import { applyLook, isLook, setLook } from "./look.ts";
+import type { Launcher } from "./beside.ts";
 import { type Scope, scopePath, Sessions } from "./Sessions.tsx";
 import { Settings } from "./Settings.tsx";
 import { Pair, SignIn } from "./SignIn.tsx";
@@ -207,6 +208,9 @@ const answers: { [K in CommandName]?: (body: Body<K>) => Answer<K> } = {
     },
   }),
   // A folder with "missing" in it does not exist on the host.
+  checkFolder: (body) => body.path.includes("missing")
+    ? { ok: false, code: "INVALID", message: `no such folder: ${body.path}` }
+    : { ok: true, result: { kind: "accepted" } },
   launch: (body) => body.cwd.includes("missing")
     ? { ok: false, code: "INVALID", message: `no such folder: ${body.cwd}` }
     : { ok: true, result: { kind: "accepted" } },
@@ -222,6 +226,26 @@ live.command = async <K extends CommandName>(_id: string, name: K, body: Body<K>
   // Every other command is accepted.
   return answer ? answer(body) : ({ ok: true, result: { kind: "accepted" } } as Answer<K>);
 };
+
+// Machines' launchers (beside.ts): one with no agents, one away, and one
+// beside agents, a newer release out.
+const launcherOn = (host: string, o: Partial<SessionView> = {}): SessionView => ({
+  ...session(host, "pirc", "launcher"),
+  id: `launcher-${host}`,
+  name: "",
+  startsAgents: true,
+  launcher: "tmux",
+  launcherLabel: "new tmux window",
+  launcherDescription: "a window in tmux session pirc",
+  requests: ["launch", "list_past_sessions", "check_folder"],
+  cwd: "~",
+  ...o,
+});
+const launchers: Launcher[] = [
+  { session: launcherOn("nas") },
+  { session: launcherOn("old-mac"), offlineSince: now - 47 * min },
+  { session: launcherOn("studio", { updateAvailable: "0.4.1" }) },
+];
 
 // Machines asking to join, on screen=join; one named with "refuse" in it
 // cannot be decided on.
@@ -342,7 +366,7 @@ function Gallery() {
   if (screen === "pair") return <Pair done={() => {}} />;
   if (screen === "splash") return <Splash />;
   if (screen === "unreachable") return <Splash unreachable />;
-  const list = <Sessions key={scopePath(scope)} sessions={screen === "empty" || screen === "cold" ? [] : sessions} listing={screen === "cold" ? "loading" : "listed"} pendingHosts={pendingHosts} scope={scope} open={(id) => { setSettings(false); setOpen(id); }} go={setScope} selected={open} settings={() => setSettings(!settings)} inSettings={settings} />;
+  const list = <Sessions key={scopePath(scope)} sessions={screen === "empty" || screen === "cold" ? [] : sessions} launchers={screen === "cold" ? [] : launchers} listing={screen === "cold" ? "loading" : "listed"} pendingHosts={pendingHosts} scope={scope} open={(id) => { setSettings(false); setOpen(id); }} go={setScope} selected={open} settings={() => setSettings(!settings)} inSettings={settings} />;
   const back = () => setOpen(undefined);
   let chat: React.ReactNode;
   if (settings) chat = <Settings back={() => setSettings(false)} wide={wide} devices={shownDevices} connected />;

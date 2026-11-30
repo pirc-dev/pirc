@@ -42,6 +42,17 @@ export interface SessionView {
   launcher?: string;
   // The launch request that started the process, if one did.
   launchId?: string;
+  // This process only starts agents (pi --pirc-launcher): not a session but
+  // its machine's way to start them, with no conversation (docs/design.md,
+  // section 4). Lists leave it out and keep its machine listed.
+  startsAgents?: true;
+  // How a new agent opens through launcher, in words for the person ("new
+  // tmux window", "a window in tmux session pirc"); absent where unsaid.
+  launcherLabel?: string;
+  launcherDescription?: string;
+  // A newer release of the extension than this process runs, said by a
+  // launcher.
+  updateAvailable?: string;
   // The chat's latest message, for the session list; absent before one.
   last?: LastView;
   // What the session has cost, in US dollars, and how full its context is

@@ -1,0 +1,218 @@
+{
+ "about": "a machine's launcher (starts_agents): its labels and a newer release in its view, no history asked of it, and a typed folder checked",
+ "steps": [
+  {
+   "state": "ready"
+  },
+  {
+   "sent": [
+    {
+     "subscribeSessions": {}
+    },
+    {
+     "watchPendingHosts": {}
+    },
+    {
+     "watchKeys": {}
+    }
+   ]
+  },
+  {
+   "events": [
+    {
+     "type": "relay",
+     "relay": {
+      "state": "ready"
+     }
+    }
+   ]
+  },
+  {
+   "in": {
+    "sessionList": {
+     "sessions": [
+      {
+       "session": {
+        "hostKey": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+        "sessionId": "s1",
+        "instanceId": "i1"
+       },
+       "hostLabel": "nas",
+       "announcement": {
+        "cwd": "/home/me",
+        "hostname": "nas.local",
+        "piVersion": "1.0.0",
+        "extensionVersion": "0.4.0",
+        "requests": [
+         "launch",
+         "list_past_sessions",
+         "check_folder"
+        ],
+        "place": {
+         "kind": "tmux",
+         "group": "pirc",
+         "window": "launcher",
+         "windowNumber": 0
+        },
+        "launcher": "tmux",
+        "startsAgents": true,
+        "launcherLabel": "new tmux window",
+        "launcherDescription": "a window in tmux session pirc",
+        "updateAvailable": "0.4.1"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "sent": [
+    {
+     "attach": {
+      "session": {
+       "hostKey": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+       "sessionId": "s1",
+       "instanceId": "i1"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "events": [
+    {
+     "type": "session",
+     "session": {
+      "id": "0101010101010101-i1",
+      "sessionId": "s1",
+      "hostLabel": "nas",
+      "hostname": "nas.local",
+      "name": "",
+      "cwd": "/home/me",
+      "working": false,
+      "compacting": false,
+      "piVersion": "1.0.0",
+      "extensionVersion": "0.4.0",
+      "requests": [
+       "launch",
+       "list_past_sessions",
+       "check_folder"
+      ],
+      "place": {
+       "kind": "tmux",
+       "group": "pirc",
+       "window": "launcher",
+       "windowNumber": 0
+      },
+      "launcher": "tmux",
+      "startsAgents": true,
+      "launcherLabel": "new tmux window",
+      "launcherDescription": "a window in tmux session pirc",
+      "updateAvailable": "0.4.1"
+     }
+    }
+   ]
+  },
+  {
+   "snapshot": {
+    "relay": {
+     "state": "ready"
+    },
+    "sessions": [
+     {
+      "id": "0101010101010101-i1",
+      "sessionId": "s1",
+      "hostLabel": "nas",
+      "hostname": "nas.local",
+      "name": "",
+      "cwd": "/home/me",
+      "working": false,
+      "compacting": false,
+      "piVersion": "1.0.0",
+      "extensionVersion": "0.4.0",
+      "requests": [
+       "launch",
+       "list_past_sessions",
+       "check_folder"
+      ],
+      "place": {
+       "kind": "tmux",
+       "group": "pirc",
+       "window": "launcher",
+       "windowNumber": 0
+      },
+      "launcher": "tmux",
+      "startsAgents": true,
+      "launcherLabel": "new tmux window",
+      "launcherDescription": "a window in tmux session pirc",
+      "updateAvailable": "0.4.1"
+     }
+    ],
+    "pendingHosts": [],
+    "devices": []
+   }
+  },
+  {
+   "ask": {
+    "id": "0101010101010101-i1",
+    "body": {
+     "checkFolder": {
+      "requestId": "c1",
+      "path": "/nope"
+     }
+    }
+   },
+   "as": "check"
+  },
+  {
+   "sent": [
+    {
+     "routed": {
+      "session": {
+       "hostKey": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+       "sessionId": "s1",
+       "instanceId": "i1"
+      },
+      "message": {
+       "checkFolder": {
+        "requestId": "c1",
+        "path": "/nope"
+       },
+       "requestId": "c1"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "in": {
+    "routed": {
+     "session": {
+      "hostKey": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+      "sessionId": "s1",
+      "instanceId": "i1"
+     },
+     "message": {
+      "error": {
+       "requestId": "c1",
+       "code": "ERROR_CODE_INVALID",
+       "message": "no such folder: /nope"
+      }
+     }
+    }
+   }
+  },
+  {
+   "reply": {
+    "as": "check",
+    "is": {
+     "error": {
+      "code": "ERROR_CODE_INVALID",
+      "message": "no such folder: /nope",
+      "requestId": "c1"
+     }
+    }
+   }
+  }
+ ]
+}

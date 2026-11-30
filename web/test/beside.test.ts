@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { SessionView } from "../core/view.ts";
-import { besideEnded, launchable, launchPlaces, unlaunchable } from "../page/src/beside.ts";
+import { apart, besideEnded, launchable, launchPlaces, unlaunchable } from "../page/src/beside.ts";
 
 const s = (id: string, host: string, group: string | undefined, at: number, launcher = true) =>
   ({ id, hostname: host, hostLabel: "", cwd: "~", place: { kind: "tmux", group }, startedAt: at, ...(launcher ? { launcher: "tmux" } : {}) }) as SessionView;
@@ -30,4 +30,33 @@ test("a list's places: one per machine and group, beside its newest that can, th
 
 test("machines where no pi can open another", () => {
   assert.deepEqual(unlaunchable([s("a", "h", "work", 1), s("e", "other", "work", 9, false), s("g", "b-host", undefined, 2, false), s("f", "h", "x", 1, false)]), ["b-host", "other"]);
+});
+
+// A machine's launcher (startsAgents): not a session, a place after the
+// machine's groups, and the only one where none runs.
+const l = (host: string) => ({ ...s(`l-${host}`, host, "pirc", 0), startsAgents: true }) as SessionView;
+
+test("a launcher is a place after every group, so the default only where no pi could open one", () => {
+  const places = launchPlaces([s("a", "laptop", "work", 5), s("b", "box", "ci", 9)], [l("laptop"), l("nas")]);
+  assert.deepEqual(places.map((x) => x.id), ["b", "a", "l-laptop", "l-nas"]);
+  assert.equal(launchPlaces([], [l("nas")])[0].id, "l-nas");
+});
+
+test("a machine whose launcher is connected can start agents though no pi there can", () => {
+  assert.deepEqual(unlaunchable([s("a", "nas", undefined, 1, false), s("b", "old", undefined, 1, false)], [l("nas")]), ["old"]);
+});
+
+test("a snapshot's launchers are kept apart from its sessions; one gone stays, offline since then", () => {
+  const was = [{ session: l("old") }, { session: l("nas") }];
+  const r = apart([s("a", "laptop", "work", 5), l("nas")], was, 1000);
+  assert.deepEqual(r.sessions.map((x) => x.id), ["a"]);
+  assert.deepEqual(r.launchers.map((x) => [x.session.id, x.offlineSince]), [["l-nas", undefined], ["l-old", 1000]]);
+  // Still gone later: since when it went, not since now.
+  assert.equal(apart([], r.launchers, 5000).launchers.find((x) => x.session.id === "l-old")?.offlineSince, 1000);
+});
+
+test("an ended session's new pi opens through its machine's launcher when no pi there can", () => {
+  const was = s("gone", "nas", "work", 1);
+  assert.equal(besideEnded(was, [s("b", "nas", "x", 2, false)], [l("laptop"), l("nas")])?.id, "l-nas");
+  assert.equal(besideEnded(was, [s("b", "nas", "x", 2)], [l("nas")])?.id, "b", "a running pi first");
 });

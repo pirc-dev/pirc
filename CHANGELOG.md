@@ -8,6 +8,12 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- A machine with no pi running can start agents, once its launcher is on
+  (`/pirc launcher on` in pi there): it stays in the list as "No agents ·
+  Starts new agents", with + and a page whose New agent starts one in a
+  folder of its saved sessions or one typed, which the machine checks as
+  you type. While it is away the list says since when. Its page says when
+  a newer PiRC is out. Web and apps.
 - On a big screen, code, tool output and tables too wide for the chat's
   column now spread beside it, as far as their longest line needs; the
   words stay at a reading width. What is still too wide, on a phone most

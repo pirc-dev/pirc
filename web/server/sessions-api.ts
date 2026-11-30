@@ -221,6 +221,14 @@ const COMMANDS: { [K in CommandName]: ServerCommand & { result: Commands[K]["res
     },
     result: "accepted",
   },
+  checkFolder: {
+    build: (b, requestId) => {
+      const path = str(b.path);
+      if (!path?.trim()) return "a check needs a folder";
+      return { case: "checkFolder", value: { requestId, path } };
+    },
+    result: "accepted",
+  },
   answer: {
     build: (b, requestId) => {
       const questionId = str(b.questionId);

@@ -15,10 +15,19 @@ export { besideEnded, launchable } from "./beside.ts";
 // How long a new pi has to connect before the sheet stops waiting for it.
 const CONNECT_MS = 45_000;
 
-// Where a new pi beside s opens, as the sheet says it.
+// Where a new pi beside s opens, as the sheet says it; through a machine's
+// launcher, the machine and how ("laptop · new tmux window").
 export function besideWhere(s: SessionView): string {
+  if (s.startsAgents) return `${hostOf(s)} · ${s.launcherLabel || s.launcher || "a new agent"}`;
   return s.place?.group ? `${s.place.group} on ${hostOf(s)}` : hostOf(s);
 }
+
+// The line under a place: the pi it opens beside, or how the launcher
+// opens it ("a window in tmux session pirc").
+const placeSub = (s: SessionView) => (s.startsAgents ? s.launcherDescription || undefined : `Beside ${nameOf(s)}`);
+
+// "no such folder: /x" as the sheet says it.
+const sentence = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 // The pi a new one opens beside, as the sheet names it: its window, else
 // its folder's last part.
@@ -47,8 +56,12 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
   const { sessions } = useSyncExternalStore(live.subscribe, live.getState);
   const [past, setPast] = useState<string[]>([]);
   const [typed, setTyped] = useState("");
+  // "Other folder…" chosen: the field to type one in.
+  const [other, setOther] = useState(false);
   // The folder chosen from the list; one typed in wins while there is one.
-  const [chosen, setChosen] = useState(p.cwd ?? p.beside.cwd);
+  // Through a launcher, which has no folder of its own, the machine's most
+  // recent once they come.
+  const [chosen, setChosen] = useState(p.cwd ?? (p.beside.startsAgents ? "" : p.beside.cwd));
   const [name, setName] = useState("");
   const [state, setState] = useState<{ kind: "choosing" } | { kind: "starting"; requestId: string; cwd: string } | { kind: "failed"; message: string }>({ kind: "choosing" });
   const opened = useRef(false);
@@ -58,14 +71,40 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
     let current = true;
     setPast([]);
     live.command(s.id, "past", { allFolders: true }).then((r) => {
-      if (current && r.ok && r.result.kind === "pastSessions") setPast(r.result.sessions.map((x) => x.cwd));
+      if (!current || !r.ok || r.result.kind !== "pastSessions") return;
+      const cwds = r.result.sessions.map((x) => x.cwd);
+      setPast(cwds);
+      setChosen((c) => c || cwds[0] || "");
     }, () => {});
     return () => {
       current = false;
     };
   }, [s.id]);
   const here = sessions.filter((x) => hostOf(x) === hostOf(s) && x.id !== s.id).map((x) => x.cwd);
-  const folders = [...new Set([p.cwd ?? s.cwd, s.cwd, ...here, ...past].filter(Boolean))];
+  const own = s.startsAgents ? [] : [s.cwd];
+  const folders = [...new Set([p.cwd ?? own[0], ...own, ...here, ...past].filter(Boolean))];
+
+  // A typed folder, asked of the machine about 300 ms after the last key,
+  // as Launch would take it; the last answer kept while the next comes. A
+  // pi that cannot be asked leaves it to Launch.
+  const checks = s.requests?.includes("check_folder") ?? false;
+  const [check, setCheck] = useState<{ path: string; ok?: boolean; message?: string }>();
+  useEffect(() => {
+    const path = typed.trim() ? typed : "";
+    if (!path || !checks) return setCheck(undefined);
+    setCheck((c) => ({ path, message: c?.message }));
+    let current = true;
+    const t = setTimeout(() => {
+      live.command(s.id, "checkFolder", { path }).then(
+        (r) => current && setCheck(r.ok ? { path, ok: true } : { path, ok: false, message: sentence(r.message) }),
+        (e: Error) => current && setCheck({ path, ok: false, message: e.message }),
+      );
+    }, 300);
+    return () => {
+      current = false;
+      clearTimeout(t);
+    };
+  }, [typed, s.id, checks]);
 
   // The new pi, once it has connected.
   const started = state.kind === "starting" ? sessions.find((x) => x.launchId === state.requestId) : undefined;
@@ -96,13 +135,15 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
   };
 
   const cwd = typed.trim() || chosen;
+  // A typed folder waits for the machine's answer, and a no.
+  const held = Boolean(typed.trim()) && checks && check?.ok !== true;
   const start = () => {
-    if (cwd && state.kind !== "starting") void launch(cwd);
+    if (cwd && !held && state.kind !== "starting") void launch(cwd);
   };
   const say = (text: string, bad = false) => <p className={`px-5 pb-3 text-[14.5px] cards:px-3.5 ${bad ? "text-block" : "text-ink2"}`} role={bad ? "alert" : undefined}>{text}</p>;
   const starting = state.kind === "starting";
   return (
-    <Sheet title="New agent" sub={p.places ? (choosing ? "A pi already running there opens it, beside itself" : `In ${besideWhere(s)}, beside ${nameOf(s)}`) : p.cwd === undefined ? `Beside this one, in ${besideWhere(s)}` : `In ${besideWhere(s)}`} done="Cancel" close={p.close}>
+    <Sheet title="New agent" sub={p.places ? (choosing ? undefined : s.startsAgents ? `In ${besideWhere(s)}` : `In ${besideWhere(s)}, beside ${nameOf(s)}`) : p.cwd === undefined ? `Beside this one, in ${besideWhere(s)}` : `In ${besideWhere(s)}`} done="Cancel" close={p.close}>
       {starting && say(`Opening pi in ${state.cwd}…`)}
       {state.kind === "failed" && say(state.message, true)}
       {choosing && (
@@ -110,39 +151,52 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
           {picking
             ? (
               <div role="radiogroup" aria-label="Opens in">
-                {p.places!.map((x) => <SheetRow key={x.id} label={besideWhere(x)} sub={`Beside ${nameOf(x)}`} disabled={starting} checked={x.id === s.id} onClick={() => {
+                {p.places!.map((x) => <SheetRow key={x.id} label={besideWhere(x)} sub={placeSub(x)} disabled={starting} checked={x.id === s.id} onClick={() => {
                   setS(x);
-                  setChosen(x.cwd);
+                  setChosen(x.startsAgents ? "" : x.cwd);
                   setPicking(false);
                 }} />)}
               </div>
             )
-            : <SheetRow label={`Opens in ${besideWhere(s)}`} sub={`Beside ${nameOf(s)}`} disabled={starting} value={<span className="text-[15px] text-accent cockpit:text-link">Change</span>} onClick={() => setPicking(true)} />}
+            : <SheetRow label={`Opens in ${besideWhere(s)}`} sub={placeSub(s)} disabled={starting} value={<span className="text-[15px] text-accent cockpit:text-link">Change</span>} onClick={() => setPicking(true)} />}
         </SheetGroup>
       )}
       <SheetGroup>
         <div role="radiogroup" aria-label="Folder">
-          {folders.map((f, i) => <SheetRow key={f} label={f} sub={i === 0 ? (p.cwd !== undefined ? "The ended session's folder" : p.places ? `${nameOf(s)}'s folder` : "This agent's folder") : undefined} disabled={starting} checked={!typed.trim() && f === chosen} onClick={() => {
+          {folders.map((f, i) => <SheetRow key={f} label={f} sub={i === 0 && !s.startsAgents ? (p.cwd !== undefined ? "The ended session's folder" : p.places ? `${nameOf(s)}'s folder` : "This agent's folder") : undefined} disabled={starting} checked={!other && f === chosen} onClick={() => {
             setChosen(f);
             setTyped("");
+            setOther(false);
           }} />)}
+          <SheetRow label="Other folder…" disabled={starting} checked={other} onClick={() => setOther(true)} />
         </div>
       </SheetGroup>
       <form className="flex flex-col gap-3 px-5 pt-1 cards:px-3.5" onSubmit={(e) => {
         e.preventDefault();
         start();
       }}>
-        <input
-          value={typed}
-          onChange={(e) => setTyped(e.target.value)}
-          aria-label="Another folder"
-          placeholder="Another folder: ~/src/…"
-          autoCapitalize="off"
-          autoCorrect="off"
-          spellCheck={false}
-          disabled={starting}
-          className={`${field} font-mono`}
-        />
+        {other && (
+          <>
+            <input
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              aria-label="Other folder"
+              aria-describedby="folder-check"
+              aria-invalid={check?.ok === false || undefined}
+              placeholder="~/src/…"
+              autoFocus
+              autoCapitalize="off"
+              autoCorrect="off"
+              autoComplete="off"
+              spellCheck={false}
+              disabled={starting}
+              className={`${field} font-mono`}
+            />
+            <p id="folder-check" className={`-mt-1.5 min-h-[1.2em] text-[13px] ${check?.ok === false ? "text-block" : "text-ink2"}`} aria-live="polite">
+              {check && check.ok === undefined ? check.message ?? "Checking…" : check?.ok === false ? check.message : ""}
+            </p>
+          </>
+        )}
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -155,8 +209,8 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
           disabled={starting}
           className={field}
         />
-        {(p.unable?.length ?? 0) > 0 && <p className="text-[13px] text-ink2">{`${list(p.unable!)} cannot open one: no pi there runs in tmux or herdr.`}</p>}
-        <button className="mt-1 h-12 rounded-full text-[15.5px] font-semibold text-paper bg-ink disabled:opacity-40 cards:h-13 cards:rounded-[14px] cards:bg-accent cards:text-on-accent cockpit:rounded-[10px] cockpit:bg-accent cockpit:text-on-accent" disabled={!cwd || starting}>Start agent</button>
+        {(p.unable?.length ?? 0) > 0 && <p className="text-[13px] text-ink2">{`${list(p.unable!)} cannot start one: no pi there runs in tmux or herdr. Running /pirc launcher on there lets it start agents with none running.`}</p>}
+        <button className="mt-1 h-12 rounded-full text-[15.5px] font-semibold text-paper bg-ink disabled:opacity-40 cards:h-13 cards:rounded-[14px] cards:bg-accent cards:text-on-accent cockpit:rounded-[10px] cockpit:bg-accent cockpit:text-on-accent" disabled={!cwd || held || starting}>Start agent</button>
       </form>
     </Sheet>
   );

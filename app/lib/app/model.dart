@@ -59,14 +59,20 @@ class PircModel extends ChangeNotifier {
 
   RelayView get relay => client.snapshot().relay;
 
-  // The sessions in the list's order: the most recent first.
+  // The sessions in the list's order: the most recent first. A machine's
+  // launcher is not one (launchers).
   List<SessionView> get sessions {
-    final list = client.snapshot().sessions;
+    final list = [for (final s in client.snapshot().sessions) if (s.startsAgents != true) s];
     final starts = _turnStarts = _starts.update(list);
     return list..sort(compare(starts, title));
   }
 
-  SessionView? session(String id) => client.snapshot().sessions.where((s) => s.id == id).firstOrNull;
+  SessionView? session(String id) => client.snapshot().sessions.where((s) => s.id == id && s.startsAgents != true).firstOrNull;
+
+  // Each machine's launcher, apart from the sessions: connected, or gone and
+  // since when, until it is back or the app starts again.
+  List<Launcher> get launchers => _launchers.values.toList();
+  final _launchers = <String, Launcher>{};
 
   // The hosts asking to join, oldest first, for any client to approve or
   // reject (docs/design.md, 5.3).
@@ -94,6 +100,10 @@ class PircModel extends ChangeNotifier {
 
   void _onEvent(ViewEvent e) {
     switch (e) {
+      case SessionChanged(:final session) when session.startsAgents == true:
+        _launchers[machineOf(session)] = Launcher(session);
+      case SessionGone(:final id) when _launchers.values.any((l) => l.session.id == id):
+        _launchers.updateAll((_, l) => l.session.id == id && l.offlineSince == null ? Launcher(l.session, offlineSince: now()) : l);
       case SessionChanged(:final session):
         final was = _working[session.id];
         _working[session.id] = session.working;
@@ -305,6 +315,19 @@ class PircModel extends ChangeNotifier {
     }
     return outcome(await client.ask(id, SessionMessage(answer: a)));
   }
+}
+
+// A machine's name as the lists show it: its relay label, else its own.
+String machineOf(SessionView s) => s.hostLabel.isNotEmpty ? s.hostLabel : s.hostname;
+
+// A machine's launcher (SessionView.startsAgents): the pi that starts agents
+// there with none running, never listed as a session; gone, since when, as
+// the app last saw it.
+class Launcher {
+  const Launcher(this.session, {this.offlineSince});
+  final SessionView session;
+  // Milliseconds since the epoch; null while connected.
+  final int? offlineSince;
 }
 
 class _Lists extends ChangeNotifier {

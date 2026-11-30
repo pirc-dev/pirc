@@ -175,6 +175,10 @@ SessionView _sessionView(String id, SessionEntry e, SessionAnnouncement a) {
     place: _placeView(a),
     launcher: a.launcher.isEmpty ? null : a.launcher,
     launchId: a.launchId.isEmpty ? null : a.launchId,
+    startsAgents: a.startsAgents ? true : null,
+    launcherLabel: a.launcherLabel.isEmpty ? null : a.launcherLabel,
+    launcherDescription: a.launcherDescription.isEmpty ? null : a.launcherDescription,
+    updateAvailable: a.updateAvailable.isEmpty ? null : a.updateAvailable,
     questions: questions.isEmpty ? null : questions,
     notice: _noticeView(a),
     usage: a.hasCost() ? SessionUsageView(cost: a.cost, contextTokens: a.hasContextTokens() ? a.contextTokens.toInt() : null, contextWindow: a.contextWindow.toInt()) : null,
@@ -483,6 +487,12 @@ class Client {
 
   void _attach(_Live s) {
     _send(Frame(attach: Attach(session: s.ref)));
+    // A launcher has no conversation to fetch.
+    if (s.view.startsAgents == true) {
+      if (s.chat.loading) s.chat = s.chat.copyWith(loading: false);
+      s.buffered = null;
+      return;
+    }
     _fetchHistory(s);
   }
 

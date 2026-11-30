@@ -214,6 +214,10 @@ function sessionView(id: string, e: SessionEntry, a: SessionAnnouncement): Sessi
     ...(place ? { place } : {}),
     ...(a.launcher ? { launcher: a.launcher } : {}),
     ...(a.launchId ? { launchId: a.launchId } : {}),
+    ...(a.startsAgents ? { startsAgents: true as const } : {}),
+    ...(a.launcherLabel ? { launcherLabel: a.launcherLabel } : {}),
+    ...(a.launcherDescription ? { launcherDescription: a.launcherDescription } : {}),
+    ...(a.updateAvailable ? { updateAvailable: a.updateAvailable } : {}),
     ...(questions.length ? { questions } : {}),
     ...(notice ? { notice } : {}),
     ...(a.cost !== undefined ? { usage: { cost: a.cost, ...(a.contextTokens !== undefined ? { contextTokens: Number(a.contextTokens) } : {}), contextWindow: Number(a.contextWindow) } } : {}),
@@ -505,6 +509,11 @@ export class Client {
 
   private attach(s: Live): void {
     this.send({ case: "attach", value: { session: s.ref } });
+    // A launcher has no conversation to fetch.
+    if (s.view.startsAgents) {
+      if (s.chat.loading) s.chat = { ...s.chat, loading: false };
+      return;
+    }
     this.fetchHistory(s);
   }
 

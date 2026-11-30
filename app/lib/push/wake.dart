@@ -44,7 +44,7 @@ Future<List<SessionView>> readSessions(String relay, DeviceKey key, {Duration de
     software: 'pirc-app-wake',
     onFrame: (f) {
       client.onFrame(f);
-      if (f.hasSessionList() && !f.sessionList.more && !done.isCompleted) done.complete(client.snapshot().sessions);
+      if (f.hasSessionList() && !f.sessionList.more && !done.isCompleted) done.complete([for (final s in client.snapshot().sessions) if (s.startsAgents != true) s]);
       if (f.hasError() && f.error.requestId.isEmpty && !done.isCompleted) done.completeError(Unreachable(f.error.message));
     },
     onState: (s) {
