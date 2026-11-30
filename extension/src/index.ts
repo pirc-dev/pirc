@@ -5,11 +5,12 @@ import { randomBytes } from "node:crypto";
 import { relayURL } from "@pirc/relay-client";
 import { hostedOrigin } from "@pirc/relay-client/hosted";
 
-import { saveRelay } from "./config.ts";
-import { claimLoad, packageRoot } from "./copies.ts";
+import { configPath, saveRelay } from "./config.ts";
+import { claimLoad, installOf, packageRoot } from "./copies.ts";
 import { Host } from "./host.ts";
 import { errorText, SESSION_COMMANDS } from "./live.ts";
-import { LAUNCHER_EVENT } from "./launch.ts";
+import { LAUNCHER_EVENT, piCommand } from "./launch.ts";
+import { disable, enable, enabled, installedVersion, LAUNCHER_FLAG, newerInstalled, TMUX_SESSION, UPDATE_CHECK_MS } from "./launcher.ts";
 import { loadPhotos, onConverted, PHOTO_ENTRY, photoRenderer, type PiParts } from "./photos.ts";
 import { piVersion } from "./pi.ts";
 import { PLACE_EVENT } from "./place.ts";
@@ -36,6 +37,8 @@ interface ProcessState {
   photosProblem?: string;
   // That PiRC is installed twice, once said (copies.ts).
   twiceSaid?: boolean;
+  // A launcher's look for a newer extension installed under it.
+  updateWatch?: NodeJS.Timeout;
 }
 // A release is known by its version; a build from source is new at every
 // load, so that /reload always runs the code as it now is.
@@ -43,7 +46,7 @@ const LOAD = typeof PIRC_VERSION === "string" ? PIRC_VERSION : `dev ${randomByte
 const KEY = Symbol.for("pirc.extension");
 const proc = ((globalThis as Record<symbol, unknown>)[KEY] ??= {}) as ProcessState;
 
-const USAGE = "usage: /pirc [status | enrol <relay-url> [token] | join [relay-origin] | leave | reconnect]";
+const USAGE = "usage: /pirc [status | enrol <relay-url> [token] | join [relay-origin] | leave | reconnect | launcher [on | off | status]]";
 // The hosted relay /pirc join joins by default.
 const HOSTED_ORIGIN = "wss://hosted-test.pirc.dev";
 
@@ -60,6 +63,9 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     });
     return;
   }
+  // A pi that only starts agents, kept by the launcher's service
+  // (launcher.ts).
+  pi.registerFlag(LAUNCHER_FLAG, { description: "PiRC: only start agents for clients, with no conversation (the launcher's service runs this)", type: "boolean", default: false });
   // /reload after an update loads new code into a process whose host the
   // old code made (any version, also those from before LOAD was kept): the
   // new code takes its session over, else it would run on the old code
@@ -103,6 +109,17 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     if (ctx.mode !== "tui") return;
     active = true;
     try {
+      proc.host.startsAgents = pi.getFlag(LAUNCHER_FLAG) === true;
+      // A launcher restarts once pi update has put a newer extension under
+      // it: it has no conversation to lose, and its service starts it again.
+      if (proc.host.startsAgents) ctx.ui.notify("pirc: this pi only starts agents for your devices; /pirc launcher off turns that off", "info");
+      if (proc.host.startsAgents && !proc.updateWatch) {
+        const root = packageRoot(import.meta.url);
+        proc.updateWatch = setInterval(() => {
+          if (newerInstalled(EXTENSION_VERSION, installedVersion(root))) ctx.shutdown();
+        }, UPDATE_CHECK_MS);
+        proc.updateWatch.unref();
+      }
       // Said once a process: why clients' photos cannot be shown.
       if (photos.problem && !proc.photosProblem) {
         proc.photosProblem = photos.problem;
@@ -247,6 +264,25 @@ export default async function (pi: ExtensionAPI): Promise<void> {
           proc.host.connect();
           ctx.ui.notify("pirc: reconnecting", "info");
           return;
+        case "launcher": {
+          // Only at the machine: it lets your devices start agents here.
+          const [what = "status"] = rest;
+          if (rest.length > 1 || !["on", "off", "status"].includes(what)) return ctx.ui.notify(USAGE, "error");
+          if (what === "status") {
+            return ctx.ui.notify(enabled(configPath()) ? `pirc: this computer starts agents for your devices (tmux session "${TMUX_SESSION}"); /pirc launcher off stops it` : "pirc: this computer starts agents only beside a running pi; /pirc launcher on lets your devices start one with none running", "info");
+          }
+          if (!ctx.hasUI) return ctx.ui.notify("pirc: /pirc launcher runs only in pi's terminal", "error");
+          try {
+            if (what === "off") return ctx.ui.notify(await disable({ config: configPath() }), "info");
+            const autoUpdate = await ctx.ui.confirm("PiRC launcher", "Keep PiRC up to date automatically? It would run pi update for PiRC only, once a day. No leaves updates to you.");
+            const root = packageRoot(import.meta.url);
+            const settings = { pi: piCommand(), path: process.env.PATH ?? "/usr/bin:/bin", source: installOf(root), autoUpdate };
+            ctx.ui.notify(await enable({ config: configPath(), root, settings }), "info");
+          } catch (err) {
+            ctx.ui.notify(`pirc: ${(err as Error).message}`, "error");
+          }
+          return;
+        }
         default:
           ctx.ui.notify(USAGE, "error");
       }

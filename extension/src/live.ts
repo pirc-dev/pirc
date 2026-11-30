@@ -32,6 +32,7 @@ import {
   ThinkingLevel,
   thinkingName,
   errorReply,
+  messageRequestId,
   requestName,
   type SessionEventSchema,
   type ConversationItem,
@@ -89,6 +90,8 @@ export interface Sink {
   answer(a: Answer, giving?: () => void): string | undefined;
   // The Launch that started this process, if one did.
   readonly launchId: string;
+  // Whether this process only starts agents (pi --pirc-launcher).
+  readonly startsAgents: boolean;
   // The largest payload a frame can carry now.
   maxPayloadBytes(): number;
   // An error of ours, caught so that it never reaches pi.
@@ -250,6 +253,8 @@ export const REQUESTS: Record<Request, "change" | "question"> = {
   listPastSessions: "question",
   listTree: "question",
 };
+// All a pi that only starts agents takes: it has no conversation.
+export const LAUNCHER_REQUESTS: readonly Request[] = ["launch", "listPastSessions"];
 // Why pi cannot fork the session before entry `id` (a user message, as
 // /fork) or at it (as /clone), if so. pi 1.0.0 exits on any error an
 // extension's fork() meets (docs/design.md, section 8), so each of its
@@ -497,7 +502,8 @@ export class Live {
       extensionVersion: this.versions.extension,
       place: this.sink.place(),
       firstPrompt: this.firstPrompt,
-      requests: Object.keys(REQUESTS).map(requestName),
+      requests: (this.sink.startsAgents ? LAUNCHER_REQUESTS : Object.keys(REQUESTS)).map(requestName),
+      startsAgents: this.sink.startsAgents,
       launcher: this.sink.launcher()?.name ?? "",
       launchId: this.sink.launchId,
       questions: this.sink.questions(),
@@ -1020,6 +1026,9 @@ export class Live {
   // Handles one request, answering it through respond, now or later.
   onRequest(m: SessionMessage, respond: Respond, files: Saved[] = []): void {
     const body = m.body;
+    if (this.sink.startsAgents && body.case && !(LAUNCHER_REQUESTS as readonly string[]).includes(body.case)) {
+      return respond(errorReply(messageRequestId(m), ErrorCode.INVALID, "this pi only starts agents"));
+    }
     switch (body.case) {
       case "prompt": {
         const { requestId, images, delivery } = body.value;

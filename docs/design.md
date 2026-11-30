@@ -292,14 +292,18 @@ Within this:
   can never get a new agent from a client. The proposal is an opt-in
   launcher, like `claude remote-control` in server mode, kept in pi's way of
   doing things: no configuration language, and changes made by extensions.
-  - **The launcher** is `pirc launcher`, a pi running the extension in a
-    mode with no conversation and no model calls. It connects under the
+  - **The launcher** is a pi running the extension with `--pirc-launcher`
+    and `--no-session`: no conversation and no model calls; it announces
+    `starts_agents` and takes only `launch` and `list_past_sessions`. It connects under the
     machine's host key, as every pi there does, so that no new enrolment
     is needed, and it is never listed as a session. It is off unless the
     person starts it at the machine: by hand, or through an example launchd
-    agent or systemd user unit that PiRC ships rather than a supervisor of
-    its own, which `pirc launcher enable` installs and
-    `pirc launcher disable` removes. No client can turn it on.
+    agent or systemd user unit, which `/pirc launcher on` in pi (or
+    `node launcher.js enable` from a shell) installs and `off` (`disable`)
+    removes. The unit runs `node launcher.js run`, which looks every 15
+    seconds for the launcher's window and makes it if missing: the
+    platform's service manager keeps that loop, and the loop keeps the pi.
+    No client can turn it on.
   - **The built-in method** opens the new pi in a window of a tmux session
     named `pirc`, made if missing, on the person's default tmux server, so
     that `tmux attach -t pirc` shows it; herdr's, a tab in a workspace of
@@ -354,7 +358,7 @@ Within this:
     on laptop · run `pi update`", with the changelog), with no push; one
     too old for the relay or clients shows "Update PiRC on laptop to start
     agents" rather than failing. Updating by itself is the person's
-    choice, asked once by `pirc launcher enable` with no as the default:
+    choice, asked once by `/pirc launcher on` (`--auto-update` from a shell), no unless chosen:
     yes adds a daily `pi update` of PiRC's package only to the same unit.
   - **What changes**: the extension (the launcher mode, the units, labels,
     the folder check, readable errors, restarting after an update); the

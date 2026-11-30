@@ -102,6 +102,9 @@ export class Host implements Sink {
   }, (message, type) => this.live?.onNotify(message, type));
   // The Launch that started this process, if one did.
   readonly launchId = process.env[LAUNCH_ENV] ?? "";
+  // Whether this process only starts agents (pi --pirc-launcher), set at
+  // each session_start.
+  startsAgents = false;
 
   // The host this one took over from, until it is let go (HANDOVER_MS).
   private predecessor: { host: Predecessor; timer: NodeJS.Timeout; announced: boolean } | undefined;

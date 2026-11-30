@@ -125,6 +125,27 @@ pi.events.emit("pirc:launcher", false); // no launching from this pi
 pi.events.emit("pirc:launcher", null);  // back to PiRC's own
 ```
 
+### With no pi running
+
+Off unless you turn it on. In pi, at the computer:
+
+```
+/pirc launcher on      # asks once whether PiRC may update itself
+/pirc launcher off
+/pirc launcher status
+```
+
+`on` installs a launchd agent (macOS) or a systemd user unit (Linux) that
+keeps one pi in the window `launcher` of the tmux session `pirc`, with no
+conversation, so your devices can start an agent on this computer even
+when no other pi runs. New agents open beside it, so `tmux attach -t pirc`
+shows them. It installs nothing by itself unless you said yes, which runs
+`pi update` for PiRC only, once a day; after any update it restarts on the
+new version. On Linux it runs while you are logged in, unless
+`loginctl enable-linger` is on. From a shell, `node launcher.js enable
+[--auto-update]`, `disable` and `status` do the same, with pi from the
+`PATH`.
+
 ## Licence
 
 MIT; see `LICENSE`. The bundle includes third-party code, listed in

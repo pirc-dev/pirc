@@ -145,6 +145,7 @@ class FakeSink implements Sink {
   launched: Parameters<Launcher["launch"]>[0][] = [];
   launchFails: Error | undefined;
   launchId = "";
+  startsAgents = false;
   canLaunch = true;
   launcher(): Launcher | undefined {
     if (!this.canLaunch) return undefined;
@@ -1191,6 +1192,26 @@ test("launch: in an existing folder, named, with this pi's command and the launc
   assert.equal(live.announcement().launcher, "");
   sink.canLaunch = true;
   assert.equal(live.announcement().launcher, "tmux");
+  live.dispose();
+});
+
+test("a pi that only starts agents says so, offers launching and past sessions only, and refuses the rest", async () => {
+  const { sink, live } = setup();
+  sink.startsAgents = true;
+  const a = live.announcement();
+  assert.equal(a.startsAgents, true);
+  assert.deepEqual(a.requests, ["launch", "list_past_sessions"]);
+  const replies: SessionMessage[] = [];
+  live.onRequest(create(SessionMessageSchema, { body: { case: "prompt", value: { requestId: "p1", text: "hello" } } }), (r) => replies.push(r));
+  assert.equal(errorCode(replies[0]), ErrorCode.INVALID);
+  live.onRequest(create(SessionMessageSchema, { body: { case: "stop", value: { requestId: "s1" } } }), (r) => replies.push(r));
+  assert.equal(errorCode(replies[1]), ErrorCode.INVALID);
+  live.onRequest(create(SessionMessageSchema, { body: { case: "launch", value: { requestId: "l1", cwd: tmpdir(), name: "" } } }), (r) => replies.push(r));
+  await new Promise((res) => setImmediate(res));
+  assert.equal(replies[2]?.body.case, "accepted");
+  sink.startsAgents = false;
+  assert.equal(live.announcement().startsAgents, false);
+  assert.ok(live.announcement().requests.includes("prompt"));
   live.dispose();
 });
 

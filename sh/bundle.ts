@@ -1,7 +1,7 @@
 // Bundles the extension or the web app's server into one ES module for
 // Node 22, for sh/build.sh (docs/design.md, section 12, step 9).
 //
-//   node sh/bundle.ts extension|extension-join|web <version> <outfile>
+//   node sh/bundle.ts extension|extension-join|extension-launcher|web <version> <outfile>
 //
 // For the extension, fails if the bundle takes in a package NOTICE does not
 // list: the third-party code it carries is exactly what third_party/
@@ -18,6 +18,8 @@ const ENTRIES: Record<string, string> = {
   extension: "extension/src/index.ts",
   // node join.js: joining a machine with no one at it.
   "extension-join": "extension/src/join-cli.ts",
+  // node launcher.js: the launcher's service and its switch.
+  "extension-launcher": "extension/src/launcher-cli.ts",
   web: "web/server/main.ts",
 };
 
@@ -28,7 +30,7 @@ const PACKAGES = ["@bufbuild/protobuf@2.16.0", "libsodium-sumo@0.8.4", "libsodiu
 const [what, version, outfile] = process.argv.slice(2);
 const entry = ENTRIES[what ?? ""];
 if (!entry || !version || !outfile) {
-  console.error("usage: node sh/bundle.ts extension|extension-join|web <version> <outfile>");
+  console.error("usage: node sh/bundle.ts extension|extension-join|extension-launcher|web <version> <outfile>");
   process.exit(2);
 }
 
