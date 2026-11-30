@@ -3638,7 +3638,7 @@ void main() {
 | B | Replace the old connection on a duplicate | < 1 s | The old tab loses its stream | 3 h |
 | C | Resume token | < 1 s | Protocol change | 2 d |''';
 
-  testWidgets('a wide table: its first column held, its edges shaded, and full screen', (tester) async {
+  testWidgets('a wide table: its first column held, its edges faded, how many columns are out of sight, and full screen', (tester) async {
     await phone(tester);
     await tester.pumpWidget(frame(CupertinoPageScaffold(child: SafeArea(child: Padding(padding: const EdgeInsets.all(16), child: Markdown(wideTable))))));
     await tester.pump();
@@ -3658,6 +3658,21 @@ void main() {
     await tester.drag(find.text('B').last, const Offset(100, 0));
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(find.text('Ping every 15 s').first).dx, greaterThan(before));
+    // How many columns are out of sight to the right; tapped, it scrolls
+    // to them; at the end, it is gone.
+    await tester.drag(find.text('Ping every 15 s').first, const Offset(1000, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('3 more columns'), findsOneWidget, reason: 'Reconnect, Risk, Effort');
+    final reconnect = tester.getTopLeft(find.text('≤ 15 s').first).dx;
+    await tester.tap(find.text('3 more columns'));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('≤ 15 s').first).dx, lessThan(reconnect));
+    expect(find.textContaining('more column'), findsOneWidget, reason: 'fewer, not none yet');
+    expect(find.text('3 more columns'), findsNothing);
+    final scroll = tester.state<ScrollableState>(find.ancestor(of: find.text('Ping every 15 s').first, matching: find.byType(Scrollable)).first).position;
+    scroll.jumpTo(scroll.maxScrollExtent);
+    await tester.pump();
+    expect(find.textContaining('more column'), findsNothing);
     await tester.tap(find.text('Full screen'));
     await tester.pumpAndSettle();
     expect(find.text('Turn the phone sideways to see more'), findsOneWidget);

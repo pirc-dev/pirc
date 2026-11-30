@@ -8,6 +8,9 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web and the apps: a table wider than the screen fades the column cut at
+  its edge, and says under it how many columns are out of sight ("3 more
+  columns"), which scrolls to them; the faint shadow was easy to miss.
 - Web, and the apps with a hardware keyboard: the number keys pick a
   question's options, 1 to 9, as the numbers on them suggest, unless
   you are writing its note.

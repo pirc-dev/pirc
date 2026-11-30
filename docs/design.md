@@ -1916,8 +1916,9 @@ built; steps 14 and 15 are not finished.
         it goes back to it.
       - **Tables in replies**: one wider than the reply keeps its first
         column in view while the rest scroll under it, the edge that hides
-        more shaded, and Full screen opens it on a page of its own, where a
-        phone turned sideways shows more.
+        more fading what is under it, how many columns are out of sight
+        (tapped, it scrolls to them), and Full screen, which opens it on a
+        page of its own, where a phone turned sideways shows more.
       - **The iPad and other wide screens**: the app is built for iPad
         (both device families, every orientation, Split View and Slide
         Over), and from 700 points wide and 500 high, as the web page's

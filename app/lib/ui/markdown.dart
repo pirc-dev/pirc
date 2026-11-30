@@ -437,9 +437,10 @@ Uri? openable(String? href) {
 // A table on a card, as the web page's Table.tsx: its head on the grey,
 // its first column heavier, each column a readable width, and sideways
 // when wider than the reply. Then its first column stays in view while the
-// rest scroll under it, the edge that hides more is shaded, and Full
-// screen opens it on a page of its own, where a phone turned sideways
-// shows more.
+// rest scroll under it, the edge that hides more fades what is under it,
+// and under it are how many columns are out of sight to the right, which
+// scrolls to them, and Full screen, which opens it on a page of its own,
+// where a phone turned sideways shows more.
 class _Table extends StatelessWidget {
   const _Table(this.look, this.table);
   final Look look;
@@ -467,6 +468,9 @@ class TableView extends StatefulWidget {
 class _TableViewState extends State<TableView> {
   final _scroll = ScrollController();
   final _first = GlobalKey();
+  final _table = GlobalKey();
+  // The head row's cells, to tell which columns are out of sight.
+  final _heads = <GlobalKey>[];
   // A drag begun on the held first column, passed to the rest's scroll.
   Drag? _drag;
   // The first column's width, once laid out, while the table is wide.
@@ -494,10 +498,49 @@ class _TableViewState extends State<TableView> {
     }
   }
 
+  // The columns whose end is out of sight to the right, and where the
+  // first of them starts.
+  (int, double) _hidden() {
+    final table = _table.currentContext?.findRenderObject() as RenderBox?;
+    if (table == null || !_scroll.hasClients) return (0, 0);
+    final edge = _scroll.offset + _scroll.position.viewportDimension;
+    var count = 0;
+    var first = double.infinity;
+    for (final k in _heads) {
+      final box = k.currentContext?.findRenderObject() as RenderBox?;
+      if (box == null || !box.hasSize) continue;
+      final at = box.localToGlobal(Offset.zero, ancestor: table).dx;
+      if (at + box.size.width > edge + 1) {
+        count++;
+        if (at < first) first = at;
+      }
+    }
+    return (count, first);
+  }
+
+  // To the first column out of sight, next to the first column held, a
+  // little of the one before it under the fade.
+  void _more() {
+    final (_, first) = _hidden();
+    if (!first.isFinite) return;
+    final to = math.min(_scroll.position.maxScrollExtent, math.max(0.0, first - (_pinned ?? 0) - 16));
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _scroll.jumpTo(to);
+    } else {
+      _scroll.animateTo(to, duration: const Duration(milliseconds: 300), curve: Curves.easeOutCubic);
+    }
+  }
+
   Widget _grid(List<(bool, List<md.Element>)> rows, int cols, double width, {required bool copy}) {
     final look = widget.look;
     final cell = look.text(size: 14, height: 1.45, spacing: 0);
+    if (!copy) {
+      while (_heads.length < cols) {
+        _heads.add(GlobalKey());
+      }
+    }
     return Table(
+      key: copy ? null : _table,
       defaultColumnWidth: MaxColumnWidth(const IntrinsicColumnWidth(), FixedColumnWidth(width / (cols == 0 ? 1 : cols))),
       defaultVerticalAlignment: TableCellVerticalAlignment.top,
       children: [
@@ -510,7 +553,7 @@ class _TableViewState extends State<TableView> {
             children: [
               for (var c = 0; c < cols; c++)
                 Padding(
-                  key: !copy && i == 0 && c == 0 ? _first : null,
+                  key: copy || i != 0 ? null : c == 0 ? _first : _heads[c],
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                   child: ConstrainedBox(
                     constraints: BoxConstraints(maxWidth: c == 0 ? 160 : 256),
@@ -534,13 +577,18 @@ class _TableViewState extends State<TableView> {
     final rows = _rows(widget.table);
     final cols = rows.fold(0, (n, r) => r.$2.length > n ? r.$2.length : n);
     WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
-    final dark = MediaQuery.platformBrightnessOf(context) == Brightness.dark;
-    final shade = dark ? const Color(0x24ffffff) : const Color(0x29000000);
+    // Fading what is under it into the card, so that the column cut
+    // there reads as going on.
     Widget edge(bool left) => IgnorePointer(
           child: Container(
-            width: 12,
+            width: left ? 16 : 44,
             decoration: BoxDecoration(
-              gradient: LinearGradient(begin: left ? Alignment.centerLeft : Alignment.centerRight, end: left ? Alignment.centerRight : Alignment.centerLeft, colors: [shade, shade.withValues(alpha: 0)]),
+              gradient: LinearGradient(
+                begin: left ? Alignment.centerLeft : Alignment.centerRight,
+                end: left ? Alignment.centerRight : Alignment.centerLeft,
+                colors: [look.card, look.card.withValues(alpha: 0)],
+                stops: [left ? 0 : 0.15, 1],
+              ),
             ),
           ),
         );
@@ -593,7 +641,7 @@ class _TableViewState extends State<TableView> {
                     ),
                   ),
                 ),
-                // The edges that hide more, shaded.
+                // The edges that hide more, faded.
                 ListenableBuilder(
                   listenable: _scroll,
                   builder: (context, _) {
@@ -616,24 +664,35 @@ class _TableViewState extends State<TableView> {
       ),
       if (_wide && widget.onWide != null)
         SelectionContainer.disabled(
-          child: Semantics(
-            button: true,
-            label: 'Full screen',
-            excludeSemantics: true,
-            onTap: () => widget.onWide!(context),
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => widget.onWide!(context),
-              child: Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 32),
-                  child: Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
-                    Icon(CupertinoIcons.arrow_up_left_arrow_down_right, size: 15, color: look.accent),
-                    Text('Full screen', style: look.text(size: 15, color: look.accent, spacing: 0)),
-                  ]),
-                ),
-              ),
+          child: Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: ListenableBuilder(
+              listenable: _scroll,
+              builder: (context, _) {
+                final (hidden, _) = _hidden();
+                Widget link(String label, IconData? lead, IconData? trail, VoidCallback tap, {FontWeight weight = FontWeight.w400}) => Semantics(
+                      button: true,
+                      label: label,
+                      excludeSemantics: true,
+                      onTap: tap,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: tap,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 32, minWidth: 44),
+                          child: Row(mainAxisSize: MainAxisSize.min, spacing: 5, children: [
+                            if (lead != null) Icon(lead, size: 15, color: look.accent),
+                            Text(label, style: look.text(size: 15, weight: weight, color: look.accent, spacing: 0)),
+                            if (trail != null) Icon(trail, size: 13, color: look.accent),
+                          ]),
+                        ),
+                      ),
+                    );
+                return Wrap(spacing: 20, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                  if (hidden > 0) link(hidden == 1 ? '1 more column' : '$hidden more columns', null, CupertinoIcons.chevron_right, _more, weight: FontWeight.w500),
+                  link('Full screen', CupertinoIcons.arrow_up_left_arrow_down_right, null, () => widget.onWide!(context)),
+                ]);
+              },
             ),
           ),
         ),

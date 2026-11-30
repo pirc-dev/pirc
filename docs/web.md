@@ -573,9 +573,13 @@ not in `web/`, since they belong to neither client.
 - **Tables scroll sideways on a narrow screen** rather than squeezing
   their columns until words break. Each column keeps a readable width,
   the first stays in view while the rest scroll under it, and the edge
-  that hides more is shaded. One wider than the screen can open full
-  screen, which shows most tables whole with the phone turned sideways;
-  going back closes it.
+  that hides more fades the column cut there, over its words, so that it
+  reads as going on. Under it, how many columns are out of sight to the
+  right ("3 more columns"), which scrolls to the next of them. Reason: a
+  shadow under the words was too faint to see, and a right-aligned
+  column cut at the edge showed nothing at all. One wider than the
+  screen can open full screen, which shows most tables whole with the
+  phone turned sideways; going back closes it.
 - **Scrolled up, the chat says when there is more.** It follows the end
   only while the reader is there; scrolled up, a button goes back to it,
   and says "New messages" when something came meanwhile.

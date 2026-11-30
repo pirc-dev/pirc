@@ -364,6 +364,18 @@
   .prose-chat .pinned tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--paper); padding-left: 0; box-shadow: inset -1px 0 0 var(--rule); }
   .prose-chat .pinned tr > :first-child .cell { padding-right: 4px; }
   :root[data-scheme="dark"] .prose-chat .table-box { --shade: rgb(255 255 255 / 0.14); }
+  /* An edge that hides more fades the columns under it, so that the one
+     cut there reads as going on (Table.tsx sets data-right and data-left);
+     the left one starts after the column held. Within the table's rules
+     above and below, and its border where it has one (--edge). */
+  .prose-chat .table-wrap { position: relative; }
+  .prose-chat .table-wrap .table-box { background-image: none; }
+  .prose-chat .table-wrap::before, .prose-chat .table-wrap::after {
+    content: ""; position: absolute; z-index: 2; top: var(--edge-y, 1.5px); bottom: var(--edge-y, 1.5px); width: 2.75rem; pointer-events: none; opacity: 0; transition: opacity 0.15s;
+  }
+  .prose-chat .table-wrap::after { right: var(--edge, -1px); background: linear-gradient(to right, transparent, var(--paper) 85%); border-radius: 0 var(--round, 0) var(--round, 0) 0; }
+  .prose-chat .table-wrap::before { left: calc(var(--held) + max(var(--edge, -1px), 0px)); width: 1rem; background: linear-gradient(to left, transparent, var(--paper)); }
+  .prose-chat .table-wrap[data-right]::after, .prose-chat .table-wrap[data-left]::before { opacity: 1; }
 
   /* Words found in the chat (Find.tsx): every match, and the one shown. */
   ::highlight(find) { background-color: color-mix(in srgb, var(--work) 28%, transparent); }
@@ -397,6 +409,8 @@
   [data-shape="cards"] .prose-chat .code { margin-inline: 0; background: var(--card); border: 1px solid var(--rule); border-radius: 12px; overflow: hidden; }
   [data-shape="cards"] .prose-chat .code pre { font-size: 13px; padding: 4px 12px 10px; }
   [data-shape="cards"] .prose-chat .code pre:first-child { padding-top: 10px; }
+  /* Inside its border. */
+  [data-shape="cards"] .prose-chat .table-wrap { --paper: var(--card); --edge: 1px; --edge-y: 1px; --round: 11px; }
   [data-shape="cards"] .prose-chat .table-box { border: 1px solid var(--rule); border-radius: 12px; --paper: var(--card); background-color: var(--card); }
   [data-shape="cards"] .prose-chat table { border-block: 0; min-width: 100%; }
   [data-shape="cards"] .prose-chat :is(th, td) { padding: 7px 10px; }
@@ -426,6 +440,7 @@
   [data-look="cockpit"] .prose-chat .code { margin-inline: 0; background: var(--card); border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; }
   [data-look="cockpit"] .prose-chat .code pre { padding: 4px 12px 10px; }
   [data-look="cockpit"] .prose-chat .code pre:first-child { padding-top: 10px; }
+  [data-look="cockpit"] .prose-chat .table-wrap { --edge: 1px; --edge-y: 1px; --round: 7px; }
   [data-look="cockpit"] .prose-chat .table-box { border: 1px solid var(--rule); border-radius: 8px; font-size: 13.5px; }
   [data-look="cockpit"] .prose-chat table { border-block: 0; min-width: 100%; }
   [data-look="cockpit"] .prose-chat :is(th, td) { padding: 6px 10px; border-right: 1px solid var(--rule); }
