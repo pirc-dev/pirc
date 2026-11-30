@@ -3843,6 +3843,7 @@ void main() {
       await phone(tester);
       final model = await open(tester);
       await tester.ensureVisible(find.text('pixel'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('pixel'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Remove this app'));
@@ -4188,6 +4189,69 @@ void main() {
         await tester.pump();
       }
     }
+
+    // Settings opened from the app's list, and the background it draws.
+    Future<void> openSettings(WidgetTester tester) async {
+      await tester.tap(find.bySemanticsLabel('Settings'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Appearance'));
+      await tester.pumpAndSettle();
+    }
+
+    Color background(WidgetTester tester) => tester.widget<CupertinoPageScaffold>(find.descendant(of: find.byType(SettingsScreen), matching: find.byType(CupertinoPageScaffold)).first).backgroundColor!;
+
+    testWidgets('Dark chosen on a light phone draws the app dark, status bar too, and is kept', (tester) async {
+      final store = await app(tester);
+      await openSettings(tester);
+      expect(background(tester), Look.light.page, reason: "the phone's, to begin with");
+      expect(tester.getSemantics(find.bySemanticsLabel('System')), isSemantics(hasTapAction: true, isButton: true, isSelected: true));
+      await tester.tap(find.text('Dark'));
+      await tester.pumpAndSettle();
+      expect(background(tester), Look.dark.page);
+      expect(MediaQuery.platformBrightnessOf(tester.element(find.byType(SettingsScreen))), Brightness.dark, reason: 'what every screen below reads');
+      expect(tester.getSemantics(find.bySemanticsLabel('Dark')), isSemantics(hasTapAction: true, isButton: true, isSelected: true));
+      expect(tester.getSemantics(find.bySemanticsLabel('System')), isSemantics(hasTapAction: true, isButton: true, isSelected: false));
+      expect(SystemChrome.latestStyle?.statusBarBrightness, Brightness.dark);
+      expect(SystemChrome.latestStyle?.statusBarIconBrightness, Brightness.light);
+      expect(await prefs.scheme(), Scheme.dark);
+      // Opened again: dark from the start.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(PircApp(store: store, prefs: prefs, fontFamily: font));
+      await tester.pump();
+      expect(Look.of(tester.element(find.byType(CupertinoPageScaffold).first)).page, Look.dark.page);
+      for (var i = 0; i < 5 && find.byType(SessionsScreen).evaluate().isEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump();
+      }
+      expect(Look.of(tester.element(find.byType(SessionsScreen))).page, Look.dark.page);
+      // Dark too while the rest is still loading, as the store is asked.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(PircApp(store: store, prefs: prefs, fontFamily: font, hosted: 'ws://127.0.0.1:1', storefront: () => Completer<String?>().future));
+      await tester.pump();
+      expect(find.byType(SessionsScreen), findsNothing, reason: 'still loading');
+      expect(tester.widget<CupertinoPageScaffold>(find.byType(CupertinoPageScaffold)).backgroundColor, Look.dark.page);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(minutes: 31));
+    }, variant: both);
+
+    testWidgets('Light chosen on a dark phone draws light; System follows the phone as it changes', (tester) async {
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      await prefs.setScheme(Scheme.light);
+      await app(tester);
+      await openSettings(tester);
+      expect(background(tester), Look.light.page);
+      expect(SystemChrome.latestStyle?.statusBarIconBrightness, Brightness.dark);
+      await tester.tap(find.text('System'));
+      await tester.pumpAndSettle();
+      expect(background(tester), Look.dark.page, reason: "the phone's dark");
+      expect(await prefs.scheme(), Scheme.system);
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+      await tester.pumpAndSettle();
+      expect(background(tester), Look.light.page, reason: 'the phone turned light');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(minutes: 31));
+    }, variant: both);
 
     testWidgets('the app locks again after its hold, and unlocks as on opening', (tester) async {
       final store = await app(tester);

@@ -70,27 +70,25 @@
   --ui: "Atkinson Hyperlegible Next Variable", -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --paper: #16171a;
-    --ink: #e9e7e2;
-    --ink2: #a3a5ac;
-    --ink3: #87888e;
-    --rule: #2a2c31;
-    --wash: #1f2125;
-    --wash2: #2a2c31;
-    --scrim: rgb(0 0 0 / 0.55);
-    --sheet: #1f2125;
-    --done: #5eead4;
-    --work: #fcd34d;
-    --idle: #86efac;
-    --block: #fca5a5;
-    --work-wash: rgb(252 211 77 / 0.08);
-    --block-wash: rgb(252 165 165 / 0.09);
-    --done-wash: rgb(94 234 212 / 0.08);
-    --idle-wash: rgb(134 239 172 / 0.08);
-    color-scheme: dark;
-  }
+:root[data-scheme="dark"] {
+  --paper: #16171a;
+  --ink: #e9e7e2;
+  --ink2: #a3a5ac;
+  --ink3: #87888e;
+  --rule: #2a2c31;
+  --wash: #1f2125;
+  --wash2: #2a2c31;
+  --scrim: rgb(0 0 0 / 0.55);
+  --sheet: #1f2125;
+  --done: #5eead4;
+  --work: #fcd34d;
+  --idle: #86efac;
+  --block: #fca5a5;
+  --work-wash: rgb(252 211 77 / 0.08);
+  --block-wash: rgb(252 165 165 / 0.09);
+  --done-wash: rgb(94 234 212 / 0.08);
+  --idle-wash: rgb(134 239 172 / 0.08);
+  color-scheme: dark;
 }
 
 /* Triage: ink2 and ink3 are its "sub" and "dim", rule its "line", wash
@@ -121,29 +119,27 @@
   --ui: var(--read);
   --mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
 }
-@media (prefers-color-scheme: dark) {
-  :root[data-look="triage"] {
-    --paper: #111317;
-    --card: #1a1d23;
-    --wash: #23272f;
-    --rule: #272b33;
-    --wash2: #353a44;
-    --ink: #eef0f4;
-    --ink2: #a9afbc;
-    --ink3: #8c92a0;
-    --accent: #8ea8ff;
-    --on-accent: #0d1020;
-    --accent-soft: #1f2744;
-    --block: #ff8a8f;
-    --done: #5eead4;
-    --work: #fbbf24;
-    --idle: #86efac;
-    --block-wash: #3a1c20;
-    --done-wash: #12302d;
-    --work-wash: #33270f;
-    --scrim: rgb(0 0 0 / 0.55);
-    --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
-  }
+:root[data-scheme="dark"][data-look="triage"] {
+  --paper: #111317;
+  --card: #1a1d23;
+  --wash: #23272f;
+  --rule: #272b33;
+  --wash2: #353a44;
+  --ink: #eef0f4;
+  --ink2: #a9afbc;
+  --ink3: #8c92a0;
+  --accent: #8ea8ff;
+  --on-accent: #0d1020;
+  --accent-soft: #1f2744;
+  --block: #ff8a8f;
+  --done: #5eead4;
+  --work: #fbbf24;
+  --idle: #86efac;
+  --block-wash: #3a1c20;
+  --done-wash: #12302d;
+  --work-wash: #33270f;
+  --scrim: rgb(0 0 0 / 0.55);
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
 }
 
 /* Native: the system's grouped background and white cards, its blue, and
@@ -177,31 +173,29 @@
   --ui: var(--read);
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Roboto Mono", monospace;
 }
-@media (prefers-color-scheme: dark) {
-  :root[data-look="native"] {
-    --paper: #000000;
-    --card: #1c1c1e;
-    --sheet-card: #2c2c2e;
-    --wash: rgb(118 118 128 / 0.24);
-    --wash2: rgb(118 118 128 / 0.34);
-    --rule: rgb(84 84 88 / 0.55);
-    --ink: #f5f5f7;
-    --ink2: #c1c1c7;
-    --ink3: #a9a9b0;
-    --accent: #5e9bff;
-    --on-accent: #06122b;
-    --accent-soft: rgb(94 155 255 / 0.18);
-    --sheet: #1c1c1e;
-    --block: #fca5a5;
-    --done: #5eead4;
-    --work: #fcd34d;
-    --idle: #86efac;
-    --block-wash: rgb(252 165 165 / 0.15);
-    --done-wash: rgb(94 234 212 / 0.14);
-    --work-wash: rgb(252 211 77 / 0.14);
-    --idle-wash: rgb(134 239 172 / 0.12);
-    --scrim: rgb(0 0 0 / 0.55);
-  }
+:root[data-scheme="dark"][data-look="native"] {
+  --paper: #000000;
+  --card: #1c1c1e;
+  --sheet-card: #2c2c2e;
+  --wash: rgb(118 118 128 / 0.24);
+  --wash2: rgb(118 118 128 / 0.34);
+  --rule: rgb(84 84 88 / 0.55);
+  --ink: #f5f5f7;
+  --ink2: #c1c1c7;
+  --ink3: #a9a9b0;
+  --accent: #5e9bff;
+  --on-accent: #06122b;
+  --accent-soft: rgb(94 155 255 / 0.18);
+  --sheet: #1c1c1e;
+  --block: #fca5a5;
+  --done: #5eead4;
+  --work: #fcd34d;
+  --idle: #86efac;
+  --block-wash: rgb(252 165 165 / 0.15);
+  --done-wash: rgb(94 234 212 / 0.14);
+  --work-wash: rgb(252 211 77 / 0.14);
+  --idle-wash: rgb(134 239 172 / 0.12);
+  --scrim: rgb(0 0 0 / 0.55);
 }
 
 /* Cockpit: Catppuccin, Latte in light and Mocha in dark, as the terminal
@@ -235,31 +229,29 @@
   --ui: var(--read);
   --mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
 }
-@media (prefers-color-scheme: dark) {
-  :root[data-look="cockpit"] {
-    --paper: #1e1e2e;
-    --card: #181825;
-    --wash: #313244;
-    --wash2: #45475a;
-    --rule: #2f3043;
-    --ink: #cdd6f4;
-    --ink2: #aab2cd;
-    --ink3: #959bb4;
-    --accent: #cba6f7;
-    --on-accent: #11111b;
-    --accent-soft: rgb(203 166 247 / 0.2);
-    --link: #89b4fa;
-    --sheet: #1e1e2e;
-    --block: #f38ba8;
-    --done: #94e2d5;
-    --work: #f9e2af;
-    --idle: #a6e3a1;
-    --block-wash: rgb(243 139 168 / 0.14);
-    --done-wash: rgb(148 226 213 / 0.12);
-    --work-wash: rgb(249 226 175 / 0.14);
-    --idle-wash: rgb(166 227 161 / 0.1);
-    --scrim: rgb(17 17 27 / 0.55);
-  }
+:root[data-scheme="dark"][data-look="cockpit"] {
+  --paper: #1e1e2e;
+  --card: #181825;
+  --wash: #313244;
+  --wash2: #45475a;
+  --rule: #2f3043;
+  --ink: #cdd6f4;
+  --ink2: #aab2cd;
+  --ink3: #959bb4;
+  --accent: #cba6f7;
+  --on-accent: #11111b;
+  --accent-soft: rgb(203 166 247 / 0.2);
+  --link: #89b4fa;
+  --sheet: #1e1e2e;
+  --block: #f38ba8;
+  --done: #94e2d5;
+  --work: #f9e2af;
+  --idle: #a6e3a1;
+  --block-wash: rgb(243 139 168 / 0.14);
+  --done-wash: rgb(148 226 213 / 0.12);
+  --work-wash: rgb(249 226 175 / 0.14);
+  --idle-wash: rgb(166 227 161 / 0.1);
+  --scrim: rgb(17 17 27 / 0.55);
 }
 
 @theme inline {
@@ -371,9 +363,7 @@
   /* A table wider than the screen keeps its first column in view. */
   .prose-chat .pinned tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--paper); padding-left: 0; box-shadow: inset -1px 0 0 var(--rule); }
   .prose-chat .pinned tr > :first-child .cell { padding-right: 4px; }
-  @media (prefers-color-scheme: dark) {
-    .prose-chat .table-box { --shade: rgb(255 255 255 / 0.14); }
-  }
+  :root[data-scheme="dark"] .prose-chat .table-box { --shade: rgb(255 255 255 / 0.14); }
 
   /* Words found in the chat (Find.tsx): every match, and the one shown. */
   ::highlight(find) { background-color: color-mix(in srgb, var(--work) 28%, transparent); }

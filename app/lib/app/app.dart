@@ -115,14 +115,20 @@ abstract class AppPrefs implements KeyValues {
   Future<void> setPushed(PushToken? t) => set('push', t == null ? null : jsonEncode(t.toJson()));
 
   // Settings: the lock, on unless turned off; how long an unlocked key is
-  // held, 30 minutes unless changed; and notifications, on unless turned
-  // off.
+  // held, 30 minutes unless changed; notifications, on unless turned off;
+  // and light or dark, the phone's unless chosen.
   Future<bool> locks() async => await get('lock') != 'off';
   Future<void> setLocks(bool on) => set('lock', on ? null : 'off');
   Future<Duration> hold() async => Duration(minutes: int.tryParse(await get('hold') ?? '') ?? 30);
   Future<void> setHold(Duration d) => set('hold', '${d.inMinutes}');
   Future<bool> notifies() async => await get('notify') != 'off';
   Future<void> setNotifies(bool on) => set('notify', on ? null : 'off');
+  Future<Scheme> scheme() async {
+    final v = await get('scheme');
+    return Scheme.values.firstWhere((s) => s.name == v, orElse: () => Scheme.system);
+  }
+
+  Future<void> setScheme(Scheme s) => set('scheme', s == Scheme.system ? null : s.name);
 
   // A purchase waiting for approval (Ask to Buy, or the bank's own check),
   // which the store does not say, for the paywall to say across restarts.
@@ -227,6 +233,9 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
   // The lock screen's error is that what is kept cannot be read.
   var _lockReset = false;
   PhoneSettings? _settings;
+  // Light or dark as chosen in Settings; read apart from the rest of them
+  // too, so that the first screen already shows in it.
+  var _scheme = Scheme.system;
   // What is open beside the list on a wide screen, or over it on a narrow
   // one: a session's chat, or Settings; kept across the width changing, as
   // a tablet turns or a window is resized.
@@ -307,6 +316,9 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
         _sideKept = Timer(const Duration(milliseconds: 400), () => widget.prefs.setSide(_side.value));
       });
     });
+    widget.prefs.scheme().then((s) {
+      if (mounted && _settings == null) setState(() => _scheme = s);
+    });
     final subscription = widget.subscription;
     Future.wait([
       // Said before anything connects, and so before any notification.
@@ -324,7 +336,8 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
       final r = v[0] as String?;
       setState(() {
         _folded = v[1] as Set<String>;
-        _settings = v[2] as PhoneSettings;
+        _settings = (v[2] as PhoneSettings)..addListener(_schemeChosen);
+        _scheme = _settings!.scheme;
         _relay = r;
         if (subscription != null) _access.value = (v[3] as (StoreStatus, bool)).$1;
         _buyWaiting = v[subscription != null ? 4 : 3] as bool;
@@ -522,9 +535,15 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
     );
   }
 
+  void _schemeChosen() {
+    final s = _settings!.scheme;
+    if (s != _scheme) setState(() => _scheme = s);
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _settings?.removeListener(_schemeChosen);
     _noModel.dispose();
     _conn?.stop();
     _hosted?.dispose();
@@ -1310,7 +1329,13 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final brightness = MediaQuery.platformBrightnessOf(context);
+    // The chosen light or dark, or the phone's; every screen below reads it
+    // as the platform's, from the MediaQuery put over the app.
+    final brightness = switch (_scheme) {
+      Scheme.system => MediaQuery.platformBrightnessOf(context),
+      Scheme.light => Brightness.light,
+      Scheme.dark => Brightness.dark,
+    };
     final look = (brightness == Brightness.dark ? Look.dark : Look.light).withFont(widget.fontFamily, mono: widget.fontFamily);
     final Widget home;
     // The model the main screens show, whose connection the line across
@@ -1441,23 +1466,32 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
               },
             );
     }
-    return LookScope(
-      look: look,
-      child: CupertinoApp(
-        navigatorKey: _nav,
-        navigatorObservers: [_routes],
-        title: 'PiRC',
-        theme: CupertinoThemeData(brightness: brightness, primaryColor: look.accent, scaffoldBackgroundColor: look.page),
-        localizationsDelegates: appLocalizations,
-        scrollBehavior: scrollBehavior,
-        builder: (context, child) {
-          final screens = LookScope(
-            look: look,
-            child: ConnectionBanner(listenable: shown ?? _noModel, relay: () => shown?.relay ?? const RelayView(state: 'ready'), child: child!),
-          );
-          return platformControls(look, brightness, screens);
-        },
-        home: home,
+    final dark = brightness == Brightness.dark;
+    return MediaQuery(
+      data: MediaQuery.of(context).copyWith(platformBrightness: brightness),
+      // The status bar's text and icons, to match: statusBarBrightness is
+      // iOS's (what is behind them), statusBarIconBrightness Android's.
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle(statusBarBrightness: brightness, statusBarIconBrightness: dark ? Brightness.light : Brightness.dark),
+        child: LookScope(
+          look: look,
+          child: CupertinoApp(
+            navigatorKey: _nav,
+            navigatorObservers: [_routes],
+            title: 'PiRC',
+            theme: CupertinoThemeData(brightness: brightness, primaryColor: look.accent, scaffoldBackgroundColor: look.page),
+            localizationsDelegates: appLocalizations,
+            scrollBehavior: scrollBehavior,
+            builder: (context, child) {
+              final screens = LookScope(
+                look: look,
+                child: ConnectionBanner(listenable: shown ?? _noModel, relay: () => shown?.relay ?? const RelayView(state: 'ready'), child: child!),
+              );
+              return platformControls(look, brightness, screens);
+            },
+            home: home,
+          ),
+        ),
       ),
     );
   }

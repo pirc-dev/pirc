@@ -11,7 +11,7 @@ import { hostedMode } from "./mode.ts";
 import { Icon } from "./icons.tsx";
 import { SideToggle } from "./SideToggle.tsx";
 import { free, setKeys, useKey, useKeyboard, useKeys } from "./keys.ts";
-import { LOOKS, setLook, useLook } from "./look.ts";
+import { LOOKS, SCHEMES, setLook, setScheme, useLook, useScheme } from "./look.ts";
 import { live } from "./live.ts";
 import { unblock, unsubscribe, useNotify } from "./Notify.tsx";
 
@@ -48,6 +48,7 @@ export function Settings(p: { back: () => void; wide: boolean; devices: DeviceVi
         {hosted ? (
           <Section title="This browser" sub="Kept here: each browser has its own.">
             <LookChoice />
+            <SchemeChoice />
             <Keys />
             {hosted.note && <Row label="Keep this browser" sub={hosted.note} />}
             <Leave leave={hosted.leave} />
@@ -56,6 +57,7 @@ export function Settings(p: { back: () => void; wide: boolean; devices: DeviceVi
           <Section title="This browser" sub="Kept here: each browser has its own.">
             <Notifications />
             <LookChoice />
+            <SchemeChoice />
             <Keys />
             <SignOut />
           </Section>
@@ -213,6 +215,32 @@ function LookChoice() {
               onClick={() => setLook(l)}
             >
               {l}
+            </button>
+          ))}
+        </div>
+      }
+    />
+  );
+}
+
+// Light or dark: as the system is, or one of them whatever it is.
+function SchemeChoice() {
+  const scheme = useScheme();
+  const label = useId();
+  return (
+    <Row
+      label="Appearance"
+      labelId={label}
+      below={
+        <div className="mt-2.5 grid grid-cols-3 gap-[3px] rounded-full bg-wash p-[3px] cards:rounded-xl cockpit:rounded-[10px]" role="group" aria-labelledby={label}>
+          {SCHEMES.map((x) => (
+            <button
+              key={x}
+              aria-pressed={scheme === x}
+              className="hit relative min-h-9 rounded-full px-1 text-[14px] text-ink2 capitalize aria-pressed:bg-paper aria-pressed:font-semibold aria-pressed:text-ink aria-pressed:shadow-[0_1px_3px_rgb(0_0_0/0.12)] cards:rounded-[10px] cards:aria-pressed:bg-card cockpit:rounded-[7px] cockpit:font-mono cockpit:text-[13px] cockpit:normal-case"
+              onClick={() => setScheme(x)}
+            >
+              {x}
             </button>
           ))}
         </div>

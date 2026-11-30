@@ -8,6 +8,8 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Settings › Appearance: light or dark whatever the system is set to, or
+  following it (the default), kept on each device. Web and apps.
 - Mute one session's notifications, on every phone and browser, from its
   row's menu or the chat's: pi keeps it with the session, so a reload or
   a resume keeps it, and wakes no phone for it; a muted row shows a

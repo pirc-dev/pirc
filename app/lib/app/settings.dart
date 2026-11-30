@@ -1,7 +1,7 @@
 // This phone's settings (docs/design.md, section 12, step 13), kept on it:
-// the lock, how long an unlocked key is held, and notifications. Changing
-// the lock keeps the main key again, protected or not; turning
-// notifications off unregisters this phone's push at the relay.
+// the lock, how long an unlocked key is held, notifications, and light or
+// dark. Changing the lock keeps the main key again, protected or not;
+// turning notifications off unregisters this phone's push at the relay.
 import 'package:flutter/foundation.dart';
 
 import '../keys/key_store.dart';
@@ -13,8 +13,12 @@ import 'outside.dart';
 // How long an unlocked key may be held, as the switch offers them.
 const holds = [Duration.zero, Duration(minutes: 5), Duration(minutes: 30), Duration(hours: 1), Duration(hours: 4)];
 
+// Light or dark: as the phone is (the default), or one of them whatever it
+// is.
+enum Scheme { system, light, dark }
+
 class PhoneSettings extends ChangeNotifier {
-  PhoneSettings._(this.store, this.prefs, this.push, this.resync, this.lock, this.hold, this.notify, this.biometry);
+  PhoneSettings._(this.store, this.prefs, this.push, this.resync, this.lock, this.hold, this.notify, this.scheme, this.biometry);
 
   static Future<PhoneSettings> load({required KeyStore store, required AppPrefs prefs, PushPlatform? push, VoidCallback? resync, bool protect = true}) async {
     String biometry;
@@ -23,7 +27,7 @@ class PhoneSettings extends ChangeNotifier {
     } on Object {
       biometry = 'none';
     }
-    return PhoneSettings._(store, prefs, push, resync ?? () {}, protect && await prefs.locks(), await prefs.hold(), await prefs.notifies(), biometry);
+    return PhoneSettings._(store, prefs, push, resync ?? () {}, protect && await prefs.locks(), await prefs.hold(), await prefs.notifies(), await prefs.scheme(), biometry);
   }
 
   final KeyStore store;
@@ -41,6 +45,7 @@ class PhoneSettings extends ChangeNotifier {
   // Whether notifications are on here; they show only if the phone allows
   // them too (permission).
   bool notify;
+  Scheme scheme;
   Permission? permission;
   var busy = false;
   // Why the last change could not be made.
@@ -111,6 +116,13 @@ class PhoneSettings extends ChangeNotifier {
     hold = d;
     notifyListeners();
     await prefs.setHold(d);
+  }
+
+  Future<void> setScheme(Scheme s) async {
+    if (s == scheme) return;
+    scheme = s;
+    notifyListeners();
+    await prefs.setScheme(s);
   }
 
   // Turns notifications on or off here. On asks the phone first if it does

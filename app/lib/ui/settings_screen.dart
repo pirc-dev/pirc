@@ -1,7 +1,7 @@
 // Settings, over the session list from its button, as the web page's
 // Settings.tsx in the Native look: this phone's settings, kept on it (the
-// lock, how long it holds, notifications), its subscription, the relay's
-// address, then the hosts and the clients registered with the relay, and
+// lock, how long it holds, notifications, light or dark), its
+// subscription, the relay's address, then the hosts and the clients registered with the relay, and
 // last the licences of what the app is built from. The web page's look and keys have nothing to set here.
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
@@ -118,7 +118,14 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                   if (s.lock)
                     _Row(
                       label: 'Ask again after',
-                      below: _Holds(hold: s.hold, set: s.setHold),
+                      below: _Choice(
+                        values: holds,
+                        chosen: s.hold,
+                        set: s.setHold,
+                        name: _holdName,
+                        said: (d) => d == Duration.zero ? 'Every time' : d.inMinutes < 60 ? '${d.inMinutes} minutes' : '${d.inHours} ${d.inHours == 1 ? 'hour' : 'hours'}',
+                        flex: (d) => d == Duration.zero ? 5 : 3,
+                      ),
                     ),
                   if (s.push != null) ...[
                     _Row(
@@ -129,6 +136,10 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     ),
                     if (s.permission == Permission.denied) _Link(label: "Open the phone's Settings", onTap: s.openPhoneSettings),
                   ],
+                  _Row(
+                    label: 'Appearance',
+                    below: _Choice(values: Scheme.values, chosen: s.scheme, set: s.setScheme, name: (x) => '${x.name[0].toUpperCase()}${x.name.substring(1)}'),
+                  ),
                   // Beside the list, a tablet's: what a keyboard's keys do.
                   if (widget.wide) _Row(label: 'Keys', sub: keysSaid(apple: !onAndroid)),
                 ]),
@@ -213,7 +224,7 @@ String _grace(StoreStatus s) => "There's a problem with your payment. Fix it by 
 
 extension on _SettingsScreenState {
   // Flutter's page of every package's licence, from the NOTICES file each
-  // build carries, in the phone's light or dark.
+  // build carries, in the app's light or dark.
   Future<void> _licences() async {
     String? version;
     try {
@@ -324,13 +335,19 @@ class _Switch extends StatelessWidget {
   }
 }
 
-// How long an unlocked key is held, as the web page's looks are chosen.
-class _Holds extends StatelessWidget {
-  const _Holds({required this.hold, required this.set});
-  final Duration hold;
-  final void Function(Duration) set;
+String _holdName(Duration d) => d == Duration.zero ? 'Every time' : d.inMinutes < 60 ? '${d.inMinutes} min' : '${d.inHours} h';
 
-  static String name(Duration d) => d == Duration.zero ? 'Every time' : d.inMinutes < 60 ? '${d.inMinutes} min' : '${d.inHours} h';
+// One of a few, side by side, as the web page's looks are chosen: how long
+// an unlocked key is held, light or dark. [said] is what a screen reader
+// says of each, if not its name; [flex], its share of the width.
+class _Choice<T> extends StatelessWidget {
+  const _Choice({required this.values, required this.chosen, required this.set, required this.name, this.said, this.flex});
+  final List<T> values;
+  final T chosen;
+  final void Function(T) set;
+  final String Function(T) name;
+  final String Function(T)? said;
+  final int Function(T)? flex;
 
   @override
   Widget build(BuildContext context) {
@@ -339,26 +356,26 @@ class _Holds extends StatelessWidget {
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(12)),
       child: Row(spacing: 3, children: [
-        for (final d in holds)
+        for (final v in values)
           Expanded(
-            flex: d == Duration.zero ? 5 : 3,
+            flex: flex?.call(v) ?? 1,
             child: Semantics(
               button: true,
-              selected: d == hold,
-              label: d == Duration.zero ? 'Every time' : d.inMinutes < 60 ? '${d.inMinutes} minutes' : '${d.inHours} ${d.inHours == 1 ? 'hour' : 'hours'}',
+              selected: v == chosen,
+              label: (said ?? name)(v),
               excludeSemantics: true,
-              onTap: () => set(d),
+              onTap: () => set(v),
               child: GestureDetector(
-                onTap: () => set(d),
+                onTap: () => set(v),
                 child: Container(
                   height: 36,
                   alignment: Alignment.center,
-                  decoration: d == hold
+                  decoration: v == chosen
                       ? BoxDecoration(color: look.page, borderRadius: BorderRadius.circular(9), boxShadow: const [BoxShadow(color: Color(0x1f000000), blurRadius: 3, offset: Offset(0, 1))])
                       : null,
-                  child: Text(name(d),
+                  child: Text(name(v),
                       maxLines: 1,
-                      style: look.text(size: 14, weight: d == hold ? FontWeight.w600 : FontWeight.w400, color: d == hold ? look.ink : look.ink2, spacing: 0)),
+                      style: look.text(size: 14, weight: v == chosen ? FontWeight.w600 : FontWeight.w400, color: v == chosen ? look.ink : look.ink2, spacing: 0)),
                 ),
               ),
             ),

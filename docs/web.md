@@ -241,8 +241,10 @@ not in `web/`, since they belong to neither client.
   chat contain. `look.ts` puts `data-look` on the root element before the
   first render, with `data-shape` for the shape it builds on: Native
   dresses Triage's cards ("cards"), Cockpit Quiet's page ("page").
-  `index.css` holds every palette, light and dark by the system's
-  setting, under one set of names given to Tailwind as colours and fonts
+  `index.css` holds every palette, light and dark (dark under
+  `data-scheme="dark"`, which `look.ts` sets from Settings › Appearance:
+  the system's setting, followed as it changes, unless Light or Dark is
+  chosen, kept in this browser), under one set of names given to Tailwind as colours and fonts
   (each look's own names mapped onto Quiet's). Classes prefixed `cards:`,
   a Tailwind variant, apply to both card looks; `triage:`, `native:` and
   `cockpit:` to one look, after `cards:`. A component differs by look
