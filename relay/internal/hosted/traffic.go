@@ -9,7 +9,7 @@ package hosted
 
 import (
 	"context"
-	"errors"
+	"database/sql"
 	"fmt"
 	"io"
 	"net/http"
@@ -31,9 +31,12 @@ const TrafficFlushEvery = time.Minute
 type usage struct {
 	sent, received atomic.Int64
 	// The most computers connected at once since the last flush, and
-	// channels opened since; under Server.mu.
-	maxComputers int
-	opens        int64
+	// channels opened since; and the most stored for the day of the last
+	// flush. Under Server.mu.
+	maxComputers    int
+	opens           int64
+	storedComputers int
+	storedDay       int64
 }
 
 // Traffic is one account's counts for one day.
@@ -49,20 +52,39 @@ type Traffic struct {
 // dayOf is t's day, UTC, as days since 1970.
 func dayOf(t time.Time) int64 { return t.UTC().Unix() / 86400 }
 
-// AddTraffic adds counts to an account's day: the bytes and opens added,
-// the computers the larger.
-func (s *Store) AddTraffic(account []byte, day int64, sent, received int64, maxComputers int, opens int64) error {
-	_, err := s.db.Exec(`INSERT INTO traffic (account, day, sent, received, max_computers, opens) VALUES (?, ?, ?, ?, ?, ?)
-		ON CONFLICT (account, day) DO UPDATE SET sent = sent + excluded.sent, received = received + excluded.received,
-		max_computers = max(max_computers, excluded.max_computers), opens = opens + excluded.opens`,
-		account, day, sent, received, maxComputers, opens)
-	return err
+// TrafficAdd is counts to add to an account's day.
+type TrafficAdd struct {
+	Account        []byte
+	Sent, Received int64
+	MaxComputers   int
+	Opens          int64
 }
 
-// ForgetTrafficBefore deletes the days before day.
-func (s *Store) ForgetTrafficBefore(day int64) error {
-	_, err := s.db.Exec(`DELETE FROM traffic WHERE day < ?`, day)
-	return err
+// trafficUpsert adds to a day's row, of an account that exists: the bytes
+// and opens added, the computers the larger. An account deleted
+// meanwhile gets no row.
+const trafficUpsert = `INSERT INTO traffic (account, day, sent, received, max_computers, opens)
+	SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM accounts WHERE id = ?1)
+	ON CONFLICT (account, day) DO UPDATE SET sent = sent + excluded.sent, received = received + excluded.received,
+	max_computers = max(max_computers, excluded.max_computers), opens = opens + excluded.opens`
+
+// AddTraffic adds counts to an account's day.
+func (s *Store) AddTraffic(account []byte, day int64, sent, received int64, maxComputers int, opens int64) error {
+	return s.StoreTraffic(day, []TrafficAdd{{account, sent, received, maxComputers, opens}}, 0)
+}
+
+// StoreTraffic adds counts to accounts' day and deletes the days before
+// forgetBefore, in one transaction.
+func (s *Store) StoreTraffic(day int64, adds []TrafficAdd, forgetBefore int64) error {
+	return s.tx(func(t *sql.Tx) error {
+		for _, a := range adds {
+			if _, err := t.Exec(trafficUpsert, a.Account, day, a.Sent, a.Received, a.MaxComputers, a.Opens); err != nil {
+				return err
+			}
+		}
+		_, err := t.Exec(`DELETE FROM traffic WHERE day < ?`, forgetBefore)
+		return err
+	})
 }
 
 // TrafficOn is every account's counts for the day, most bytes first.
@@ -114,49 +136,44 @@ func (s *Server) countComputersLocked(a *account) {
 }
 
 // FlushTraffic stores the counts in memory, and forgets the days past
-// TrafficRetention.
+// TrafficRetention, in one transaction under s.mu, as every change to the
+// store is: so an account deleted meanwhile cannot get a row back. An
+// account whose only count is computers still connected, as many as
+// already stored for the day, writes nothing.
 func (s *Server) FlushTraffic() error {
-	type row struct {
-		id                    []byte
-		sent, received, opens int64
-		computers             int
-	}
 	s.mu.Lock()
-	var rows []row
+	defer s.mu.Unlock()
+	now := s.cfg.Now()
+	day := dayOf(now)
+	var adds []TrafficAdd
 	for id, u := range s.usage {
-		r := row{id: []byte(id), sent: u.sent.Swap(0), received: u.received.Swap(0), opens: u.opens, computers: u.maxComputers}
+		r := TrafficAdd{Account: []byte(id), Sent: u.sent.Swap(0), Received: u.received.Swap(0), Opens: u.opens, MaxComputers: u.maxComputers}
 		u.opens = 0
-		// The computers connected now count for the next flush's day too.
+		if u.storedDay != day {
+			u.storedDay, u.storedComputers = day, 0
+		}
+		// The computers connected now count for the next flush too.
 		u.maxComputers = 0
 		if a := s.accounts[id]; a != nil && !a.deleted {
 			u.maxComputers = computersLocked(a)
-			r.computers = max(r.computers, u.maxComputers)
+			r.MaxComputers = max(r.MaxComputers, u.maxComputers)
 		} else {
 			delete(s.usage, id)
 		}
-		if r.sent != 0 || r.received != 0 || r.opens != 0 || r.computers != 0 {
-			rows = append(rows, r)
+		if r.Sent != 0 || r.Received != 0 || r.Opens != 0 || r.MaxComputers > u.storedComputers {
+			adds = append(adds, r)
+			u.storedComputers = max(u.storedComputers, r.MaxComputers)
 		}
 	}
-	s.mu.Unlock()
-	now := s.cfg.Now()
-	day := dayOf(now)
-	var errs []error
-	for _, r := range rows {
-		if has, err := s.store.HasAccount(r.id); err != nil || !has {
-			// Deleted meanwhile: its counts go with it.
-			errs = append(errs, err)
-			continue
-		}
-		errs = append(errs, s.store.AddTraffic(r.id, day, r.sent, r.received, r.computers, r.opens))
-	}
-	errs = append(errs, s.store.ForgetTrafficBefore(dayOf(now.Add(-TrafficRetention))))
-	return errors.Join(errs...)
+	// Today and the 29 days before it.
+	keep := int64(TrafficRetention / (24 * time.Hour))
+	return s.store.StoreTraffic(day, adds, day-keep+1)
 }
 
-// CountTraffic stores the counts every TrafficFlushEvery until ctx ends;
-// the caller flushes once more after.
-func (s *Server) CountTraffic(ctx context.Context) {
+// CountTraffic stores the counts every TrafficFlushEvery until ctx ends,
+// then closes done; the caller flushes once more after.
+func (s *Server) CountTraffic(ctx context.Context, done chan<- struct{}) {
+	defer close(done)
 	t := time.NewTicker(TrafficFlushEvery)
 	defer t.Stop()
 	for {

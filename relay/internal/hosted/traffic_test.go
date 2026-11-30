@@ -68,7 +68,13 @@ func TestTrafficCounts(t *testing.T) {
 	if ts, _ := h.cfg.Store.TrafficOn(now); len(ts) != 1 || ts[0].MaxComputers != 1 || ts[0].Sent != 0 {
 		t.Errorf("the next day: %+v", ts)
 	}
-	now = t0.Add(TrafficRetention + 24*time.Hour)
+	// Kept for 30 days, today's included.
+	now = t0.Add(TrafficRetention - 24*time.Hour)
+	h.srv.FlushTraffic()
+	if ts, _ := h.cfg.Store.TrafficOn(t0); len(ts) != 2 {
+		t.Errorf("forgotten on the 30th day: %+v", ts)
+	}
+	now = t0.Add(TrafficRetention)
 	h.srv.FlushTraffic()
 	if ts, _ := h.cfg.Store.TrafficOn(t0); len(ts) != 0 {
 		t.Errorf("kept past the retention: %+v", ts)
@@ -77,6 +83,21 @@ func TestTrafficCounts(t *testing.T) {
 	sum := Summarise([]Traffic{{Sent: 10, Received: 0}, {Sent: 100, Received: 900}, {Sent: 30}})
 	if sum.Accounts != 3 || sum.Largest != 1000 || sum.Median != 30 || sum.Total != 1040 {
 		t.Errorf("summary %+v", sum)
+	}
+}
+
+// Counts of an account deleted before they are stored make no row.
+func TestTrafficOfDeletedAccount(t *testing.T) {
+	h := newHarness(t, nil)
+	id := h.signUp(newDev(1))
+	if err := h.cfg.Store.DeleteAccount(id); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.cfg.Store.AddTraffic(id, dayOf(t0), 10, 10, 1, 1); err != nil {
+		t.Fatal(err)
+	}
+	if ts, _ := h.cfg.Store.TrafficOn(t0); len(ts) != 0 {
+		t.Errorf("a row for a deleted account: %+v", ts)
 	}
 }
 

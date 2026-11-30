@@ -363,10 +363,13 @@ func serveHosted(args []string) error {
 	}
 	log.Info("launch offer", "apple", os.Getenv("PIRC_RELAY_LAUNCH_APPLE_OFFER_CODE") != "", "play", os.Getenv("PIRC_RELAY_LAUNCH_PLAY_OFFER_ID"))
 	tctx, stopTraffic := context.WithCancel(context.Background())
-	go srv.CountTraffic(tctx)
-	// Before the store closes: the counts since the last flush.
+	trafficDone := make(chan struct{})
+	go srv.CountTraffic(tctx, trafficDone)
+	// Before the store closes, once a flush under way has ended: the
+	// counts since the last flush.
 	defer func() {
 		stopTraffic()
+		<-trafficDone
 		if err := srv.FlushTraffic(); err != nil {
 			log.Error("cannot store traffic counts", "err", err)
 		}
