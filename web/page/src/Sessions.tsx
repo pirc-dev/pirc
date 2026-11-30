@@ -657,12 +657,16 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
   // Beside the chat, the session open in it is marked.
   const selected = p.selected ? "bg-wash cards:bg-accent-soft cards:shadow-[inset_3px_0_0_var(--accent)] cockpit:shadow-[inset_2px_0_0_var(--accent)]" : "";
   const time = <span className={`text-[13px] tabular-nums cards:font-mono cards:text-[12.5px] native:font-ui native:text-[13px] cockpit:font-mono cockpit:text-xs ${p.news ? `font-bold ${tone.done} cards:font-semibold` : "text-ink2 cards:text-ink3 native:text-ink2 cockpit:text-ink3"}`}>{last ? ago(last.at, p.now) : ""}</span>;
-  const right = (
-    <span className="flex items-baseline gap-2">
-      {s.notificationsMuted && <span className="self-center text-ink3" role="img" aria-label="Notifications muted" title="Notifications muted"><Icon name="muted" className="size-[15px]" /></span>}
-      {s.usage && <Usage usage={s.usage} />}{time}
+  // The cost, the context's meter and a mute go on the row's other line,
+  // by the window's name or where it runs, so that only the time shares the
+  // title's line and a phone's width leaves the title its room.
+  const extra = (s.notificationsMuted || s.usage) && (
+    <span className="flex items-center gap-2 text-[13px] leading-[1.4] cards:text-[12.5px] cockpit:text-xs">
+      {s.notificationsMuted && <span className="text-ink3" role="img" aria-label="Notifications muted" title="Notifications muted"><Icon name="muted" className="size-[14px]" /></span>}
+      {s.usage && <Usage usage={s.usage} />}
     </span>
   );
+  const right = time;
   const name = <span className={`truncate text-base leading-[1.35] cards:text-[15px] native:text-base cockpit:font-mono cockpit:text-sm ${p.news ? "font-bold cards:font-[650] native:font-bold" : "font-medium cards:font-[550] native:font-medium"}`}>{p.matched ? <Marked text={title(s)} offset={0} positions={p.matched} /> : title(s)}</span>;
   return (
     <li className="group relative">
@@ -719,16 +723,24 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
         {p.window !== undefined
           ? <>
             {/* The status and the time go with the name, under the window's. */}
-            <span className="col-span-2 col-start-2 row-start-1 truncate text-[13px] leading-[1.4] text-ink2 cards:font-mono cards:text-[12.5px] cards:text-ink3 native:font-ui native:text-[13px] cockpit:font-mono cockpit:text-xs cockpit:text-ink3">{p.window}</span>
+            <span className="col-span-2 col-start-2 row-start-1 flex min-w-0 items-baseline gap-3">
+              <span className="min-w-0 flex-1 truncate text-[13px] leading-[1.4] text-ink2 cards:font-mono cards:text-[12.5px] cards:text-ink3 native:font-ui native:text-[13px] cockpit:font-mono cockpit:text-xs cockpit:text-ink3">{p.window}</span>
+              {extra}
+            </span>
             <Status on={s.working} compacting={s.compacting} asks={Boolean(s.questions?.length)} news={p.news} className="col-start-1 row-start-2 w-[22px] text-[15px] leading-[1.35] native:row-span-2 native:row-start-1" />
             <span className="col-start-2 row-start-2 flex min-w-0">{name}</span>
-            <span className="col-start-3 row-start-2">{right}</span>
+            <span className="col-start-3 row-start-2 justify-self-end">{right}</span>
           </>
           : <>
             <Status on={s.working} compacting={s.compacting} asks={Boolean(s.questions?.length)} news={p.news} className={`w-[22px] text-[15px] leading-[1.35] ${lines ? "row-span-2" : ""}`} />
-            {name}{right}
+            {name}{p.matched ? right : <span className="flex items-baseline gap-2">{extra}{right}</span>}
           </>}
-        {p.matched && <span className="col-span-2 col-start-2 truncate text-[12.5px] text-ink3 cards:font-mono cards:text-xs native:font-ui native:text-[12.5px] cockpit:font-mono cockpit:text-[11.5px]"><Marked text={where(s)} offset={whereAt(s)} positions={p.matched} /></span>}
+        {p.matched && (
+          <span className="col-span-2 col-start-2 flex min-w-0 items-baseline gap-3">
+            <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink3 cards:font-mono cards:text-xs native:font-ui native:text-[12.5px] cockpit:font-mono cockpit:text-[11.5px]"><Marked text={where(s)} offset={whereAt(s)} positions={p.matched} /></span>
+            {extra}
+          </span>
+        )}
       </button>
       {/* With a mouse, over the row or with the focus in it: its menu, so
           that it can be found without knowing to right-click. Out of the tab

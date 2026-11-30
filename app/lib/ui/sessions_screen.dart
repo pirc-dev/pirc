@@ -835,6 +835,15 @@ class _RowState extends State<_Row> {
     final name = marked(look, title(s), 0, widget.matched, look.text(size: 16, weight: widget.news ? FontWeight.w700 : FontWeight.w400, height: 1.35));
     final time = Text(at == null ? '' : ago(at, widget.now, day),
         style: look.text(size: 13, color: widget.news ? look.done : look.ink2, weight: widget.news ? FontWeight.w700 : FontWeight.w400, spacing: 0));
+    final extra = [
+      if (s.notificationsMuted == true)
+        Semantics(
+          label: 'Notifications muted',
+          child: Icon(onAndroid ? Icons.notifications_off_outlined : CupertinoIcons.bell_slash, size: 14, color: look.ink3),
+        ),
+      if (s.notificationsMuted == true && s.usage != null) const SizedBox(width: 8),
+      if (s.usage != null) _Usage(s.usage!),
+    ];
     return Semantics(
       button: true,
       selected: widget.selected,
@@ -855,22 +864,21 @@ class _RowState extends State<_Row> {
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                if (above != null) Text(above, style: look.text(size: 13, color: look.ink2, height: 1.4), maxLines: 1, overflow: TextOverflow.ellipsis),
+                // The cost, the context's meter and a mute go on the row's
+                // other line, by the window's name or where it runs, so that
+                // only the time shares the title's line and a phone's width
+                // leaves the title its room.
+                if (above != null)
+                  _Line(Text(above, style: look.text(size: 13, color: look.ink2, height: 1.4), maxLines: 1, overflow: TextOverflow.ellipsis), extra)
+                else if (widget.matched == null && extra.isNotEmpty)
+                  _Line(const SizedBox.shrink(), extra),
                 Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
                   Expanded(child: name),
                   const SizedBox(width: 12),
-                  if (s.notificationsMuted == true) ...[
-                    Semantics(
-                      label: 'Notifications muted',
-                      child: Icon(onAndroid ? Icons.notifications_off_outlined : CupertinoIcons.bell_slash, size: 15, color: look.ink3),
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                  if (s.usage != null) ...[_Usage(s.usage!), const SizedBox(width: 8)],
                   time,
                 ]),
                 if (widget.matched != null)
-                  marked(look, where(s), _whereAt(s), widget.matched, look.text(size: 12.5, color: look.ink3)),
+                  _Line(marked(look, where(s), _whereAt(s), widget.matched, look.text(size: 12.5, color: look.ink3)), extra),
               ]),
             ),
           ]),
@@ -878,6 +886,18 @@ class _RowState extends State<_Row> {
       ),
     );
   }
+}
+
+// A row's other line: its words, and at its end what else the row says.
+class _Line extends StatelessWidget {
+  const _Line(this.words, this.end);
+  final Widget words;
+  final List<Widget> end;
+
+  @override
+  Widget build(BuildContext context) => end.isEmpty
+      ? words
+      : Row(children: [Expanded(child: words), const SizedBox(width: 12), ...end]);
 }
 
 // What a session has cost, its whole total as pi's footer shows it, and a

@@ -8,6 +8,9 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- In the session list, a session's cost and context meter sit on the line
+  above its title, by its window's name, so that on a phone the title has
+  the row's width but the time. Web and apps.
 - The list's top count of sessions finished since last opened says "new",
   as the hosts' and groups' counts do, rather than "done". Web and apps.
 - Settings › Appearance: light or dark whatever the system is set to, or

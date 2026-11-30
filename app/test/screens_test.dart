@@ -2590,11 +2590,12 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
     }
 
-    // The mark, on the muted row only, before its time.
+    // The mark, on the muted row only, on the line over its title, at the
+    // end, with the cost: the title's line keeps only the time.
     final bell = find.byIcon(onAndroid ? Icons.notifications_off_outlined : CupertinoIcons.bell_slash);
     expect(bell, findsOneWidget);
     final row = tester.getRect(rowOf(muted));
-    expect(tester.getCenter(bell).dy, inInclusiveRange(row.top, row.bottom), reason: 'on its row');
+    expect(tester.getCenter(bell).dy, inInclusiveRange(row.top - 24, row.top), reason: 'on the line over its title');
     expect(tester.getCenter(bell).dx, greaterThan(row.right));
     if (drawsGoldens) await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('row_muted_light.png')));
     final semantics = tester.ensureSemantics();
