@@ -164,7 +164,10 @@ function Body(p: { parts: Part[] }) {
     } else if (x.kind === "label") {
       out.push(<p key={i} className="text-[13px] text-ink3">{x.label}</p>);
     } else if (x.kind === "code") {
-      out.push(<pre key={i} className="overflow-x-auto rounded-[10px] bg-wash px-3 py-2 font-mono text-[12.5px] leading-[1.45] whitespace-pre text-ink [overflow-wrap:normal] cockpit:rounded-md">{x.text}</pre>);
+      // Wrapped, a long word broken where it must: what is asked about
+      // (the command an action runs) is read whole before Yes, never cut
+      // off at the edge of a box that scrolls sideways.
+      out.push(<pre key={i} className="rounded-[10px] bg-wash px-3 py-2 font-mono text-[12.5px] leading-[1.45] whitespace-pre-wrap text-ink [overflow-wrap:anywhere] cockpit:rounded-md">{x.text}</pre>);
     } else {
       out.push(<p key={i} className="text-[14.5px] whitespace-pre-wrap text-ink2">{x.text}</p>);
     }

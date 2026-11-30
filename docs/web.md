@@ -705,7 +705,9 @@ HTTPS). On iOS, push works only for an app added to the home screen (iOS
   in pi's terminal shows in the app too, answered there or in the
   terminal. The question takes the composer's place while it waits, under
   "pi asks", its text kept as written, indented and bracketed blocks as
-  code and "Name: value" lines as a label and value; a yes or no and a
+  code, wrapped so that a command asked about is read whole before Yes
+  (never cut off in a box that scrolls sideways, as the chat's code is),
+  and "Name: value" lines as a label and value; a yes or no and a
   select's options (tinted with the accent: a grey fill is a button that
   cannot be pressed) go with an optional note for pi, "Dismiss and stop"
   closes the question and stops pi's turn, an input's text is the

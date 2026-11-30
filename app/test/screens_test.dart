@@ -2362,6 +2362,19 @@ void main() {
       await tester.pump(const Duration(seconds: 46));
     });
 
+    testWidgets("a long command asked about wraps, all of it in sight before Yes, no sideways scroll", (tester) async {
+      const long = 'ssh web-2 \'grep -r 502 /srv/api/logs/2026-11-30/access.log | sort | uniq -c | sort -rn | head -20\'';
+      await asked(tester, Question(id: 'q4', kind: QuestionKind.QUESTION_KIND_CONFIRM, title: 'Auto mode permission ask',
+          message: 'Rule: bash(ssh *)\n\nAction:\nbash {\n  "command": "$long"\n}\n\nAllow this action to continue to auto-mode classification?', answerable: true, askedAt: ts(now)));
+      final code = find.textContaining('uniq -c');
+      expect(code, findsOneWidget);
+      expect(find.ancestor(of: code, matching: find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.right)), findsNothing);
+      final box = tester.getRect(code);
+      expect(box.right, lessThanOrEqualTo(390), reason: 'within the screen');
+      expect(box.height, greaterThan(40), reason: 'on more lines than its own');
+      await tester.pump(const Duration(seconds: 46));
+    });
+
     testWidgets('a select: its options as buttons, the note with them', (tester) async {
       await asked(tester, Question(id: 'q8', kind: QuestionKind.QUESTION_KIND_SELECT, title: 'tests/fixtures/cart.json is out of date. What should I do?',
           options: ['Regenerate it', 'Fix the tests to match it', 'Leave both for now'], answerable: true, askedAt: ts(now)));

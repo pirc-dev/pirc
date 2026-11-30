@@ -157,7 +157,10 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
                   decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(10)),
-                  child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Text(code, style: look.mono(size: 12.5, color: look.ink).copyWith(height: 1.45), softWrap: false)),
+                  // Wrapped, as the web page's: what is asked about (the
+                  // command an action runs) is read whole before Yes, never
+                  // cut off at the edge of a box that scrolls sideways.
+                  child: Text(code, style: look.mono(size: 12.5, color: look.ink).copyWith(height: 1.45)),
                 ),
               ]),
             QuestionGap() => const SizedBox(height: 2),

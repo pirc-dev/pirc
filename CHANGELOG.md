@@ -8,6 +8,9 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web and the apps: a question's code, such as the command an auto-mode
+  ask is about, wraps onto as many lines as it needs, so the whole
+  command shows above Yes rather than being cut off at the box's edge.
 - Web on an iPhone: with the keyboard up, the chat keeps its header and
   the message box sits on the keyboard, rather than the whole page
   sliding up under the status bar with a gap above the keyboard; and once
