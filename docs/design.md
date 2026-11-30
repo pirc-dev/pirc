@@ -27,7 +27,9 @@ pi's resources, check cost.
   session alive across a closed terminal is the job of tmux or similar. A
   client may stop a pi, and open a new one beside a running pi (section 4),
   but through that pi and its terminal: tmux or herdr owns the new window,
-  and nothing of PiRC's runs without a pi.
+  and nothing of PiRC's runs without a pi. An opt-in launcher, started by
+  the person at the machine, is proposed for a machine with none running
+  (section 4).
 - Agents other than pi.
 
 ## 2. Decisions
@@ -42,6 +44,7 @@ pi's resources, check cost.
 | Distribution | decided | releases are signed tags, each with its notes from `CHANGELOG.md` (section 12, step 15). The extension is a pi package: on npm as `pirc-extension`, published by a GitHub Action from each release's own extension archive, checked byte for byte against its `SHA256SUMS`, through npm's trusted publishing, with provenance and no token kept anywhere, so that pi's package gallery lists it and an install needs no `git`; and in its own public repository, `pirc-dev/pirc-extension`, whose default branch moves only at releases, so that an install without a tag runs released code. The docs lead with npm, git second. pi counts the two installs as different packages and loads both, which would lose the `/pirc` command, so the copy pi loads second does nothing but say which install to `pi remove` (`extension/src/copies.ts`). The relay and the web app are released on GitHub for self-hosters to download, and as container images for amd64 and arm64 on ghcr.io/pirc-dev, built by a GitHub Action from each release's own archives, checked against its `SHA256SUMS`, with provenance, with a Compose file with Caddy (`docker/`), so that self-hosting needs neither certificates by hand nor Node. The Compose file wakes phones through the publisher's push gateway, as the relay's own settings do (`SECURITY.md`), and says how to turn it off. Any part can also be built from any commit (`sh/build.sh`, section 12, step 9) |
 | Session identity | proposed | section 4 |
 | Where a session runs | decided | the extension announces the terminal pi runs in (tmux session and window, herdr workspace and tab), detected built in or given by another pi extension through `pirc:place`; clients title a session by pi's name for it, else its first message, else its folder, and list them below the tmux session or herdr workspace, the most recent first, each under its window's or tab's name; clients stop a pi, and open a new one beside a running pi through its tmux, herdr, or a launcher another extension gives through `pirc:launcher` (section 4) |
+| Starting agents with no pi running | proposed | an opt-in launcher, `pirc launcher`, started at the machine, a pi with no conversation; other methods as pi extensions; no updates of its own unless the person asks (section 4) |
 | Account model | decided | one relay is one account; the relay registers clients and hosts, and every client sees every host (section 5) |
 | Relay visibility | decided | plaintext payloads in the first version; envelope and payload kept apart, the relay never reads or logs payloads; end-to-end encryption arrives with a hosted relay (section 5.1) |
 | Transport security | decided | TLS by default; plaintext only by an explicit relay setting, for networks that already encrypt (section 5.1) |
@@ -116,7 +119,7 @@ Proposed:
   at a configurable path and written once, atomically, at enrolment. Every pi
   process on the host runs its own copy of the extension and opens its own
   connection to the relay under the host key; the relay's unit is the
-  triple (host key, session ID, instance ID). There is no daemon (section 1).
+  triple (host key, session ID, instance ID). There is no daemon (section 1), unless the person starts the proposed launcher (section 4).
 - **A client** is one app install or browser, with its own key.
 - **An account** groups the hosts and clients of one person (see section 5).
 
@@ -284,6 +287,84 @@ Within this:
     turns tmux's automatic renaming off for that window, as naming a
     window by hand does; an empty name leaves it to the terminal. A
     launcher from another extension gets the name to use or ignore.
+- **Starting agents on a machine with no pi running (proposed).** Beside a
+  running pi is the only way above, so a machine whose last pi has exited
+  can never get a new agent from a client. The proposal is an opt-in
+  launcher, like `claude remote-control` in server mode, kept in pi's way of
+  doing things: no configuration language, and changes made by extensions.
+  - **The launcher** is `pirc launcher`, a pi running the extension in a
+    mode with no conversation and no model calls. It connects under the
+    machine's host key, as every pi there does, so that no new enrolment
+    is needed, and it is never listed as a session. It is off unless the
+    person starts it at the machine: by hand, or through an example launchd
+    agent or systemd user unit that PiRC ships rather than a supervisor of
+    its own, which `pirc launcher enable` installs and
+    `pirc launcher disable` removes. No client can turn it on.
+  - **The built-in method** opens the new pi in a window of a tmux session
+    named `pirc`, made if missing, on the person's default tmux server, so
+    that `tmux attach -t pirc` shows it; herdr's, a tab in a workspace of
+    that name, where herdr runs. The new pi is the launcher's own pi with
+    `PIRC_LAUNCH`, as above, so the client that asked opens its chat once
+    it connects, and from then on it is an ordinary session in its group.
+  - **Other methods** are pi extensions using `pirc:launcher`, so that a
+    method (pi in a container, a central command on the machine, another
+    machine over ssh) can be shared as a pi package. A registration gains
+    a label and a one-line description ("new tmux session", "new
+    container"), which is what clients show; the folder and request ID
+    reach it as arguments, never through a shell string. The first version
+    offers one method per machine, the one the machine makes its default;
+    clients choose between named methods only once a second real one
+    exists.
+  - **Where a new agent opens** is where the person asked: + on a group
+    opens beside it, as above; + on a machine's line, or New agent on a
+    list, opens beside the machine's most recent group, and in the
+    launcher's method only when the machine has no group a pi could open
+    one in. The launcher's method is the last entry under Change, after
+    the groups. The sheet names the method's label ("Opens in laptop · new
+    tmux session"), with no "Beside" line.
+  - **A machine with no agents** stays in the list while its launcher is
+    connected: one row the whole width of the list, at least 44 points
+    tall on iOS and 48 dp on Android ("No agents · Starts new agents",
+    with +), whose page says "No agents running" above a New agent button.
+    A machine with neither stays hidden, as now. The word "launcher" is not
+    shown: clients say "Starts new agents", or "Can't start agents:
+    offline since 14:02" while it is away, beside a + drawn dimmed but
+    still tappable, which says why, the reason in its accessibility label
+    too ("Start an agent on laptop, unavailable: offline since 14:02").
+  - **The folder**: the machine's live and saved sessions' folders, as
+    now, from the launcher when no pi runs, the most recent ticked first.
+    A typed path stays, on every client and machine, behind "Other
+    folder…" at the end of the list: the machine checks it about 300 ms
+    after the last keystroke ("Checking…", the last answer kept meanwhile,
+    Start off until it answers), says "No such folder" in the sheet, keeps
+    a trailing slash, and on phones the field has no autocorrection,
+    capitals or spelling check. A method may refuse folders of its own.
+  - **Errors** come back at once and readable (no tmux, no such folder, a
+    method that failed), never only as the 45-second note. No push says an
+    agent started, since its chat opening says it, and the launcher sends
+    no pushes of its own; a launched agent notifies as any session does.
+  - **Updates.** The launcher installs no code by itself, as pi does not:
+    pi says a new version is out and the person runs `pi update`. A daemon
+    that can start processes and updated itself from npm unattended would
+    hand whoever takes the package every machine that runs it. Instead:
+    the launcher restarts itself once a newer extension is installed,
+    which costs nothing, since it has no conversation and the agents it
+    started run on in their terminal; it announces its version, and a
+    machine's page says when a newer one is out ("PiRC 0.4.1 is available
+    on laptop · run `pi update`", with the changelog), with no push; one
+    too old for the relay or clients shows "Update PiRC on laptop to start
+    agents" rather than failing. Updating by itself is the person's
+    choice, asked once by `pirc launcher enable` with no as the default:
+    yes adds a daily `pi update` of PiRC's package only to the same unit.
+  - **What changes**: the extension (the launcher mode, the units, labels,
+    the folder check, readable errors, restarting after an update); the
+    relay (a machine connected through its launcher alone, with no
+    sessions); the clients (machines with no sessions, their page, places
+    from the machine as well as from sessions, the offline state, "Other
+    folder…", the version line); section 1's scope, which becomes "nothing
+    of PiRC's runs outside pi unless the person starts the launcher"; and
+    the store review's demo machine, which runs a launcher, its text saying
+    "start an agent on your computer".
 - How a client shows **one session open in two pi processes**. pi has no lock
   on session files. Run: two processes appending to one file
   leave it valid line by line, but each writes its own branch from the same
