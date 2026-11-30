@@ -26,6 +26,7 @@ import { Actions, type FromMessage, MessageSheet } from "./SessionSheets.tsx";
 import { SideToggle } from "./SideToggle.tsx";
 import { SHORT, useMedia } from "./media.ts";
 import { announce } from "./announce.ts";
+import { Room } from "./Wide.tsx";
 import { besideEnded, LaunchSheet } from "./Launch.tsx";
 import { hostOf } from "./beside.ts";
 import type { Scope } from "./Sessions.tsx";
@@ -594,6 +595,7 @@ function Items(p: {
     );
   }
   return (
+    <Room.Provider value={box}>
     <div className="relative flex min-h-0 flex-1 flex-col native:bg-card">
       <div
         ref={box}
@@ -653,6 +655,7 @@ function Items(p: {
         </button>
       )}
     </div>
+    </Room.Provider>
   );
 }
 

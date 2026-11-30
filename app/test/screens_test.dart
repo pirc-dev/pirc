@@ -942,6 +942,38 @@ void main() {
   Future<void> delta(WidgetTester tester, PircModel model, String text, {String id = 'a9', String turn = 't'}) =>
       event(tester, model, SessionEvent(assistantDelta: AssistantDelta(messageId: id, turnId: turn, text: text)));
 
+  testWidgets("a wide screen: words in a column of 640, code too wide for it grows beside it; on a phone, it offers full screen", (tester) async {
+    await phone(tester);
+    final model = await fixture(tester);
+    // A tablet's width, the chat beside nothing: rows span more than the column.
+    const size = Size(1194, 834);
+    tester.view.physicalSize = size * 3;
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1', wide: true), size: size));
+    await tester.pump();
+    final long = 'log.warn("relay closed the socket", { code, reason: socket.closeReason, after: Date.now() - openedAt, attempt: backoff.attempt, host })';
+    await delta(tester, model, 'The relay logs it:\n\n```ts\n$long\n```\n');
+    await tester.pump();
+    await tester.pump();
+    final words = tester.getRect(find.text('The relay logs it:'));
+    final code = tester.getRect(find.ancestor(of: find.text('ts'), matching: find.byType(Container)).first);
+    expect(words.left, moreOrLessEquals((size.width - 640) / 2, epsilon: 1), reason: 'the words in the centred column');
+    expect(code.width, greaterThan(640), reason: 'the code grows beside it');
+    expect((code.center.dx - size.width / 2).abs(), lessThan(2), reason: 'centred on the column');
+    expect(find.text('Full screen'), findsNothing, reason: 'grown, it fits');
+    if (drawsGoldens) await expectLater(find.byType(ChatScreen), matchesGoldenFile(golden('wide_code_light.png')));
+    // A phone: the column is the screen; the code scrolls, and opens full screen.
+    tester.view.physicalSize = const Size(390, 844) * 3;
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1')));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Full screen'), findsOneWidget);
+    await tester.tap(find.text('Full screen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Turn the phone sideways to see more'), findsOneWidget);
+    expect(find.textContaining('relay closed the socket'), findsOneWidget, reason: 'full screen, the chat under it');
+  }, variant: ios);
+
   testWidgets("a reply as it streams parses nothing else: the chat's finished replies are kept, and the list is not told", (tester) async {
     await phone(tester);
     final model = await fixture(tester);

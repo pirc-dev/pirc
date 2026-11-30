@@ -123,6 +123,7 @@ The laptop's socket stays half-open while it sleeps. The relay holds it for 90 s
 \`\`\`ts src/relay/socket.ts
 socket.on("close", (code) => {
   if (code === 4409) return; // gives up
+  log.warn("relay closed the socket", { code, reason: socket.closeReason, after: Date.now() - openedAt, attempt: backoff.attempt });
   scheduleReconnect(backoff.next());
 });
 \`\`\`
@@ -145,7 +146,7 @@ const finished: ChatItem[] = [
   // Saved by pi (an entry ID): tapping it offers going back or a fork.
   { ...user("Why does my phone stop getting updates after the laptop sleeps?", [picture]), entryId: "e1" } as ChatItem,
   { kind: "assistant", id: `i${i}`, turnId: "", at: at(), blocks: [{ kind: "thinking", text: "The close code 4409 means a duplicate connection. The client treats it as final. Check the relay's half-open handling." }], streaming: false, stop: "tool_use" },
-  tool("grep", { pattern: "4409", path: "src/relay" }, "src/relay/socket.ts:88:  if (code === 4409) return;", false, undefined, { durationMs: 38 }),
+  tool("grep", { pattern: "4409", path: "src/relay" }, "src/relay/socket.ts:88:  if (code === 4409) return;\nsrc/relay/socket.test.ts:41:  it(\"stops after 4409, the duplicate connection close code, without scheduling a reconnect\", async () => {", false, undefined, { durationMs: 38 }),
   // As pi sends them: an empty message of its own before each call.
   reply("", { stop: "tool_use", blocks: [] }),
   tool("read", { path: "src/relay/socket.ts" }, "…120 lines…", false, undefined, { durationMs: 12 }),

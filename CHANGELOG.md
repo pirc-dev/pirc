@@ -8,6 +8,11 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- On a big screen, code, tool output and tables too wide for the chat's
+  column now spread beside it, as far as their longest line needs; the
+  words stay at a reading width. What is still too wide, on a phone most
+  of all, opens full screen: code and tool output now, as tables did.
+  Web and apps.
 - A session's row has a menu, so you need not open its chat: Mark as
   read or unread, Rename, New agent beside it, Stop the turn and Stop pi.
   Hold the row on a phone, right-click it, or on a computer use its ⋯ or

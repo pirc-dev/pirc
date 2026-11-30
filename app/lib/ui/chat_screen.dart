@@ -36,6 +36,7 @@ import 'question.dart';
 import 'selectable.dart';
 import 'sheet.dart';
 import 'side.dart';
+import 'wide.dart';
 import 'keys.dart';
 import 'launch.dart';
 import 'adaptive.dart';
@@ -335,22 +336,22 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
         _sent = sent;
         final chatRuns = runs(items);
         final rows = <(String, Widget)>[
-          if (chat?.truncated ?? false) ('note', const _Note('Earlier messages are not shown')),
-          if (!ended && (chat == null || (chat.loading && items.isEmpty))) ('loading', const _Loading()),
+          if (chat?.truncated ?? false) ('note', const InColumn(child: _Note('Earlier messages are not shown'))),
+          if (!ended && (chat == null || (chat.loading && items.isEmpty))) ('loading', const InColumn(child: _Loading())),
           for (final run in chatRuns)
             if (run.length > 1 || run.first is ToolsPart || (run.first as ItemPart).item is ToolItem)
               (run.first.key, Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 6, children: [for (final p in run) _part(p)]))
             else
               (run.first.key, _part(run.first)),
-          if (working && quiet(items)) ('dots', _Dots(s.compacting ? 'Compacting' : null)),
+          if (working && quiet(items)) ('dots', InColumn(child: _Dots(s.compacting ? 'Compacting' : null))),
           for (final p in model.pending(widget.id))
-            ('unsent ${p.key}', _Unsent(p, asking: (s?.questions ?? const []).isNotEmpty, compacting: s?.compacting ?? false, model: model, id: widget.id, edit: () {
+            ('unsent ${p.key}', InColumn(child: _Unsent(p, asking: (s?.questions ?? const []).isNotEmpty, compacting: s?.compacting ?? false, model: model, id: widget.id, edit: () {
               model.dismiss(widget.id, p);
               if (p.images != null) _images.value = [...p.images!, ..._images.value].take(imagesMax).toList();
               if (p.files != null) _files.value = fitTogether([...p.files!, ..._files.value]);
               _text.text = _text.text.trim().isEmpty ? p.text : '${p.text}\n\n${_text.text}';
-            })),
-          if (ended && items.isEmpty) ('ended', const _Note('This session ended before its conversation came')),
+            }))),
+          if (ended && items.isEmpty) ('ended', const InColumn(child: _Note('This session ended before its conversation came'))),
         ];
         _ids = [for (final r in rows) r.$1];
         // Each row's key and its index, kept for the rows still here: once
@@ -363,8 +364,11 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
         _lastRun = chatRuns.isEmpty ? rows.length : index[keys[chatRuns.last.first.key]]!;
         final split = (_split ?? rows.length).clamp(0, rows.length);
         // A row, 16 below the one before it, and the last 16 above the end;
-        // beside the list, in a column of 640 at most, as the web page's.
+        // beside the list, its words in a column of 640 at most, as the web
+        // page's, and code, tool calls and tables free to grow beside it,
+        // to the row's width (wide.dart).
         var side = 14.0;
+        double? column;
         Widget row(int i) => Padding(
               key: keys[rows[i].$1],
               padding: EdgeInsets.fromLTRB(side, 16, side, i == rows.length - 1 ? 16 : 0),
@@ -373,7 +377,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
                   _unfolding(rows[i].$1);
                   return true;
                 },
-                child: rows[i].$2,
+                child: Measure(column: column, child: rows[i].$2),
               ),
             );
         int? at(Key key, int from, int to) => switch (index[key]) { final i? when i >= from && i < to => i, _ => null };
@@ -397,7 +401,8 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
                         // Read by row as the lists lay their rows out, after this.
                         // Clear of a phone's notch, on its side.
                         final pad = MediaQuery.paddingOf(context);
-                        side = widget.wide ? math.max(14, (c.maxWidth - 640) / 2) : 14 + math.max(pad.left, pad.right);
+                        side = widget.wide ? math.max(14, (c.maxWidth - widest) / 2) : 14 + math.max(pad.left, pad.right);
+                        column = widget.wide ? math.min(640, c.maxWidth - 28) : null;
                         return NotificationListener<ScrollNotification>(
                           // The screen's height changed (the keyboard, turning
                           // the phone), or a scroll ended: placed again.
@@ -475,20 +480,20 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
 
   Widget _part(Part p) => switch (p) {
         ToolsPart(:final tools) => _Folded(tools, now: widget.model.now, image: _image),
-        ItemPart(item: UserItem item) => _Bubble(
+        ItemPart(item: UserItem item) => InColumn(child: _Bubble(
             text: item.text,
             images: [for (final i in item.images) i.key == null ? null : widget.model.client.image(i.key!)?.data],
             files: [for (final a in item.attachments) (name: a.name, size: a.size)],
             // Not where pi cannot: a message it has not saved, a session ended.
             offer: item.entryId == null || widget.model.session(widget.id) == null ? null : () => _from(item),
-          ),
+          )),
         // A reply is the same object until it changes: its widget too, so
         // that it is not built again for each word of another.
         ItemPart(item: AssistantItem item) => _replies[item] ??= _Reply(item),
         ItemPart(item: ToolItem item) => _Tool(item, now: widget.model.now, waiting: _waiting(item), image: _image),
-        ItemPart(item: CompactionItem item) => _Summary('Context compacted', item.summary, fold: item.id),
-        ItemPart(item: BranchSummaryItem item) => _Summary('Went back · what came after, summarised', item.summary, fold: item.id),
-        ItemPart(item: NotificationItem item) => _Notified(item),
+        ItemPart(item: CompactionItem item) => InColumn(child: _Summary('Context compacted', item.summary, fold: item.id)),
+        ItemPart(item: BranchSummaryItem item) => InColumn(child: _Summary('Went back · what came after, summarised', item.summary, fold: item.id)),
+        ItemPart(item: NotificationItem item) => InColumn(child: _Notified(item)),
       };
 }
 
@@ -1015,16 +1020,16 @@ class _Reply extends StatelessWidget {
     final writing = item.streaming && last != null && last.kind == 'text' && last.text.trim().isNotEmpty;
     final parts = <Widget>[
       for (final b in item.blocks)
-        if (b.text.trim().isNotEmpty) b.kind == 'thinking' ? _Thinking(b.text.trim(), fold: 'thinking ${item.id} ${item.blocks.indexOf(b)}') : Markdown(b.text, writing: writing && identical(b, last)),
-      if (item.streaming && !writing) const Cursor(),
-      if (item.stop == 'error') Text('⚠ The model failed: ${item.error ?? 'no reason given'}', style: look.text(size: 14, color: look.block)),
-      if (item.stop == 'aborted') const _Note('Stopped'),
+        if (b.text.trim().isNotEmpty) b.kind == 'thinking' ? InColumn(child: _Thinking(b.text.trim(), fold: 'thinking ${item.id} ${item.blocks.indexOf(b)}')) : Markdown(b.text, writing: writing && identical(b, last)),
+      if (item.streaming && !writing) const InColumn(loose: true, child: Cursor()),
+      if (item.stop == 'error') InColumn(child: Text('⚠ The model failed: ${item.error ?? 'no reason given'}', style: look.text(size: 14, color: look.block))),
+      if (item.stop == 'aborted') const InColumn(child: _Note('Stopped')),
     ];
     if (parts.isEmpty) return const SizedBox.shrink();
     return Selectable(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 12, children: [
         ...parts,
-        if (done) Transform.translate(offset: const Offset(-6, -8), child: CopyButton(text: text, label: 'Copy reply')),
+        if (done) InColumn(loose: true, child: Transform.translate(offset: const Offset(-6, -8), child: CopyButton(text: text, label: 'Copy reply'))),
       ]),
     );
   }
@@ -1356,7 +1361,11 @@ class _ToolState extends State<_Tool> with _Remembered {
           constraints: const BoxConstraints(maxHeight: 384),
           child: SingleChildScrollView(child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Lines(child: child))),
         );
-    return Container(
+    final shown = out.length > 20000 ? '${out.substring(0, 20000)}\n…' : out;
+    final outStyle = r?.isError == true ? pre.copyWith(color: look.block) : pre;
+    // Wider than the column, it grows beside it on a wide screen, then
+    // offers its output full screen (wide.dart).
+    return WideBlock(builder: (context, wide) => Container(
       decoration: BoxDecoration(color: look.page, borderRadius: BorderRadius.circular(12), border: r?.isError == true ? Border.all(color: look.block) : null),
       clipBehavior: Clip.antiAlias,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -1410,15 +1419,29 @@ class _ToolState extends State<_Tool> with _Remembered {
                   heading('ARGUMENTS'),
                   block(Text(argLines(t), style: pre, softWrap: false)),
                   if (out.isNotEmpty) ...[
-                    heading(running ? 'OUTPUT SO FAR' : 'OUTPUT'),
-                    block(Text(out.length > 20000 ? '${out.substring(0, 20000)}\n…' : out, style: r?.isError == true ? pre.copyWith(color: look.block) : pre, softWrap: false)),
+                    Row(children: [
+                      Expanded(child: heading(running ? 'OUTPUT SO FAR' : 'OUTPUT')),
+                      if (wide)
+                        SelectionContainer.disabled(
+                          child: FullScreenButton(
+                            small: true,
+                            open: () => FullScreen.open(
+                              context,
+                              look,
+                              Selectable(child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Text(shown, style: outStyle, softWrap: false))),
+                              title: '${t.name.isEmpty ? 'tool' : t.name} ${toolSummary(t).split('\n').first}',
+                            ),
+                          ),
+                        ),
+                    ]),
+                    block(Text(shown, style: outStyle, softWrap: false)),
                   ],
                 ],
               ]),
             ),
           ),
       ]),
-    );
+    ));
   }
 }
 
@@ -1446,7 +1469,7 @@ class _FoldedState extends State<_Folded> with _Remembered {
     final look = Look.of(context);
     final style = look.text(size: 13, color: look.ink3, spacing: 0);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 6, children: [
-      _Fold(
+      InColumn(child: _Fold(
         open: _open,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -1465,7 +1488,7 @@ class _FoldedState extends State<_Folded> with _Remembered {
             ]),
           ),
         ),
-      ),
+      )),
       if (_open) for (final t in widget.tools) _Tool(t, now: widget.now, image: widget.image),
     ]);
   }

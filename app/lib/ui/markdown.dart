@@ -17,8 +17,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'highlight.dart';
 import 'look.dart';
+import 'wide.dart';
 import 'selectable.dart';
-import 'adaptive.dart';
 
 // Something that reads as a file: with a folder, or a name and an
 // extension ("sync.sh"), not a version or a number ("1.2").
@@ -139,11 +139,16 @@ class _Blocks extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final shown = nodes.where((n) => n is md.Element || (n is md.Text && n.text.trim().isNotEmpty)).toList();
-    final blocks = [for (final n in shown) ?_block(context, n, writing && identical(n, shown.last))];
+    // Code and tables may grow beside the chat's column; the rest is in it
+    // (wide.dart).
+    final blocks = [
+      for (final n in shown)
+        if (_block(context, n, writing && identical(n, shown.last)) case final b?) n is md.Element && (n.tag == 'pre' || n.tag == 'table') ? b : InColumn(child: b),
+    ];
     final under = writing && (shown.isEmpty || !_inline(shown.last));
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 10, children: [
       ...blocks,
-      if (under) const Align(alignment: Alignment.centerLeft, child: Cursor()),
+      if (under) const InColumn(loose: true, child: Cursor()),
     ]);
   }
 
@@ -208,7 +213,8 @@ class _Blocks extends StatelessWidget {
     final f = fence(lang, pre.attributes['data-metadata']);
     final mono = look.mono(size: 13, color: look.ink).copyWith(height: 1.6);
     final spans = highlight(text, f.lang, look, mono);
-    return Container(
+    Widget lines() => spans == null ? Text(text, style: mono, softWrap: false) : Text.rich(spans, softWrap: false);
+    return WideBlock(builder: (context, wide) => Container(
       decoration: BoxDecoration(color: look.page, borderRadius: BorderRadius.circular(12), border: Border.all(color: look.rule, width: 0.5)),
       clipBehavior: Clip.antiAlias,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -223,6 +229,17 @@ class _Blocks extends StatelessWidget {
                 Expanded(child: Text(f.file!, style: look.mono(size: 12, color: look.ink2), maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.left))
               else
                 const Spacer(),
+              if (wide)
+                FullScreenButton(
+                  small: true,
+                  open: () => FullScreen.open(
+                    context,
+                    look,
+                    Selectable(child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: lines())),
+                    title: f.file ?? f.lang,
+                  ),
+                ),
+              if (wide) const SizedBox(width: 8),
               CopyButton(text: text, label: 'Copy code'),
             ]),
           ),
@@ -230,10 +247,10 @@ class _Blocks extends StatelessWidget {
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
-          child: spans == null ? Text(text, style: mono, softWrap: false) : Text.rich(spans, softWrap: false),
+          child: lines(),
         ),
       ]),
-    );
+    ));
   }
 }
 
@@ -344,9 +361,11 @@ class _Table extends StatelessWidget {
   final md.Element table;
 
   @override
-  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        TableView(look, table, onWide: (context) => _FullScreen.open(context, look, table)),
-      ]);
+  Widget build(BuildContext context) => WideBlock(
+        builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          TableView(look, table, onWide: (context) => FullScreen.open(context, look, Selectable(child: TableView(look, table)))),
+        ]),
+      );
 }
 
 class TableView extends StatefulWidget {
@@ -545,68 +564,6 @@ class _TableViewState extends State<TableView> {
           ),
         ),
     ]);
-  }
-}
-
-// A wide table on a page of its own; turned sideways, the phone shows more.
-class _FullScreen extends StatelessWidget {
-  const _FullScreen(this.look, this.table);
-  final Look look;
-  final md.Element table;
-
-  static void open(BuildContext context, Look look, md.Element table) =>
-      Navigator.of(context).push(pageRoute<void>(fullscreenDialog: true, builder: (_) => _FullScreen(look, table)));
-
-  @override
-  Widget build(BuildContext context) {
-    final media = MediaQuery.of(context);
-    final portrait = media.orientation == Orientation.portrait;
-    return CupertinoPageScaffold(
-      backgroundColor: look.page,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Container(
-          padding: EdgeInsets.only(top: media.padding.top, left: media.padding.left + 20, right: media.padding.right + 8),
-          decoration: BoxDecoration(border: Border(bottom: BorderSide(color: look.rule))),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 52),
-            child: Row(children: [
-              if (portrait) ...[
-                Transform.rotate(
-                  angle: -0.52,
-                  child: Container(width: 18, height: 26, decoration: BoxDecoration(borderRadius: BorderRadius.circular(4), border: Border.all(color: look.ink2, width: 1.3))),
-                ),
-                const SizedBox(width: 10),
-                Expanded(child: Text('Turn the phone sideways to see more', style: look.text(size: 13, color: look.ink2, spacing: 0))),
-              ] else
-                const Spacer(),
-              Semantics(
-                button: true,
-                label: 'Close',
-                excludeSemantics: true,
-                onTap: () => Navigator.of(context).maybePop(),
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => Navigator.of(context).maybePop(),
-                  child: Container(
-                    width: 44,
-                    height: 44,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(color: look.wash, shape: BoxShape.circle),
-                    child: Icon(CupertinoIcons.xmark, size: 18, color: look.ink),
-                  ),
-                ),
-              ),
-            ]),
-          ),
-        ),
-        Expanded(
-          child: SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(media.padding.left + 20, 20, media.padding.right + 20, media.padding.bottom + 20),
-            child: Selectable(child: TableView(look, table)),
-          ),
-        ),
-      ]),
-    );
   }
 }
 

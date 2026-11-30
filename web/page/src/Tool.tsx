@@ -4,6 +4,7 @@ import type { ToolItem } from "../../core/view.ts";
 import { Icon } from "./icons.tsx";
 import { Thumbs } from "./Images.tsx";
 import { useNow } from "./time.ts";
+import { FullScreen, useFullScreen, Wide } from "./Wide.tsx";
 import { diffLines, took } from "../../core/chat.ts";
 
 // A tool's time shows once it is a second or more: a quick tool's is noise.
@@ -94,7 +95,13 @@ export function Tool(p: { item: ToolItem }) {
   // Open while it runs and shows output, unless the reader closed it; then
   // as the reader left it.
   const [open, toggled] = useFold(t.id, running && Boolean(t.progress));
+  const screen = useFullScreen();
+  const shown = out.length > 20000 ? `${out.slice(0, 20000)}\n…` : out;
+  // Wider than the column, it grows beside it on a big screen, then offers
+  // its output full screen (Wide.tsx).
   const tool = (
+    <Wide scrollers={(el) => [...el.querySelectorAll<HTMLElement>("details[open] pre")]}>
+      {(wide) => (
     <details open={open} onToggle={toggled} className={`font-mono text-[12.5px] cards:overflow-hidden cards:rounded-xl cards:border cards:bg-card native:bg-paper cockpit:overflow-hidden cockpit:rounded-lg cockpit:border ${t.result?.isError ? "cards:border-block cockpit:border-block" : "cards:border-rule native:border-transparent cockpit:border-rule"}`}>
       <summary className="flex min-h-[30px] cursor-pointer list-none items-baseline gap-2.5 py-1 [&::-webkit-details-marker]:hidden cards:min-h-10 cards:items-center cards:gap-2 cards:px-3 cockpit:min-h-9 cockpit:items-center cockpit:gap-2 cockpit:px-2.5">
         <span className={`w-3 flex-none text-center font-semibold ${t.result?.isError ? "text-block" : waiting ? "text-accent" : running ? "animate-pulse text-work" : "text-done"}`}>{t.result?.isError ? "✕" : running ? "●" : "✓"}</span>
@@ -117,10 +124,22 @@ export function Tool(p: { item: ToolItem }) {
               <pre className={`${pre} text-ink2`}>{argLines(t)}</pre>
             </>
           )}
-        {out && !diff && <span className={label}>{running ? "Output so far" : "Output"}</span>}
-        {out && !diff && <pre className={`${pre} ${t.result?.isError ? "text-block" : "text-ink2"}`}>{out.length > 20000 ? `${out.slice(0, 20000)}\n…` : out}</pre>}
+        {out && !diff && (
+          <span className="flex items-baseline justify-between gap-3">
+            <span className={label}>{running ? "Output so far" : "Output"}</span>
+            {wide && <button className="hit relative font-ui text-[12px] font-medium text-ink3 hover:text-ink" onClick={screen.open}>Full screen</button>}
+          </span>
+        )}
+        {out && !diff && <pre className={`${pre} ${t.result?.isError ? "text-block" : "text-ink2"}`}>{shown}</pre>}
+        {screen.full && (
+          <FullScreen label={`${t.name || "tool"} output`} title={`${t.name || "tool"} ${summary(t)}`} close={screen.close}>
+            <pre className={`font-mono text-[12.5px] leading-[1.55] whitespace-pre ${t.result?.isError ? "text-block" : "text-ink2"}`}>{shown}</pre>
+          </FullScreen>
+        )}
       </div>
     </details>
+      )}
+    </Wide>
   );
   if (!images.length) return tool;
   // Shown open or folded: the result's point, often.

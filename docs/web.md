@@ -406,6 +406,15 @@ not in `web/`, since they belong to neither client.
   by ›. Each link's target reaches above and below its line. Reason: a
   path with › reads as places to go to, and the list of a session's
   neighbours is the one a reader wants from a chat.
+- **Wide blocks**: the chat's words keep a column of 40rem (640 in the
+  apps); code, a tool call and a table that scroll sideways in it grow
+  beside it instead, as far as their widest line needs, up to 72rem
+  (1152), centred on the column while both sides have room (Wide.tsx,
+  wide.dart). Still too wide, a phone's most of all, code and a tool's
+  output offer Full screen beside Copy or the output's heading, as a
+  table offers it under itself; full screen, the bar names the file or
+  the tool. Reason: a reading measure suits words, not a log line or a
+  table, and the room beside the column was empty on a big screen.
 - **A row's menu**: Mark as read or unread, Rename…, New agent beside
   it… (where its machine can open one), Stop the turn (while pi works)
   and Stop pi…, each as in the chat's menu, the read mark aside. With a
