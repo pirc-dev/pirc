@@ -20,7 +20,7 @@ const SHORT: Record<string, string> = { minimal: "min", medium: "med" };
 // Whether the session's extension moves in pi's tree. The announcement
 // lists requests by their field names; one that lists none is asked
 // anyway, and says if it cannot.
-const takes = (s: SessionView, request: string) => !s.requests || s.requests.includes(request);
+export const takes = (s: SessionView, request: string) => !s.requests || s.requests.includes(request);
 const movesInTree = (s: SessionView) => takes(s, "navigate_tree");
 
 // What can be done from one of the user's messages: going back to before
@@ -56,15 +56,21 @@ export function Actions(p: {
   say: (s: string) => void;
   // Opens a session's chat: a new agent's, once it has connected.
   open?: (id: string) => void;
+  // Straight to one of its sheets, from the list's menu of the session's
+  // row: Cancel there closes it, rather than going back to this menu.
+  start?: "rename" | "stop" | "launch";
 }) {
   const [models, setModels] = useState<ModelChoice[]>();
   const [cost, setCost] = useState<string>();
   const [picking, setPicking] = useState(false);
   const picker = useLayer(picking, () => setPicking(false));
-  const [mode, setMode] = useState<"menu" | "new" | "rename" | "resume" | "branches" | "stop" | "launch">("menu");
+  const [mode, setMode] = useState<"menu" | "new" | "rename" | "resume" | "branches" | "stop" | "launch">(p.start ?? "menu");
+  const back = () => (p.start ? p.close() : setMode("menu"));
   const [name, setName] = useState(p.session.name);
   const s = p.session;
   useEffect(() => {
+    // From the list, none of the menu is shown.
+    if (p.start) return;
     void p.run("models", {}).then((r) => {
       if (r?.ok && r.result.kind === "models") setModels(r.result.models);
     });
@@ -93,7 +99,7 @@ export function Actions(p: {
             {/* What PiRC does, and pi's command for it; what pi does then is pi's to say. */}
             PiRC asks this pi for a new session, the action of pi's /new command. The chat here then starts empty.
           </p>
-          <Answers cancel={() => setMode("menu")} label="Clear" danger disabled={busy} go={() => void act("new", {})} />
+          <Answers cancel={back} label="Clear" danger disabled={busy} go={() => void act("new", {})} />
         </div>
       </Sheet>
     );
@@ -106,7 +112,7 @@ export function Actions(p: {
             PiRC asks this pi to quit, the action of pi's /quit command. The session then leaves PiRC's list.
           </p>
           {busy && <p className="text-[14px] text-ink2">pi is working; stop the turn first.</p>}
-          <Answers cancel={() => setMode("menu")} label="Stop pi" danger disabled={busy} go={async () => {
+          <Answers cancel={back} label="Stop pi" danger disabled={busy} go={async () => {
             p.close();
             const r = await live.command(s.id, "stop", {}).catch((e: Error) => ({ ok: false as const, code: "", message: e.message }));
             // An answer lost as pi exits is still a stop.
@@ -151,7 +157,7 @@ export function Actions(p: {
             enterKeyHint="done"
             className="border-b-[1.5px] border-ink bg-transparent py-2 font-read text-xl outline-none placeholder:text-ink3 cockpit:min-h-11 cockpit:rounded-lg cockpit:border cockpit:border-rule cockpit:bg-card cockpit:px-3 cockpit:py-0 cockpit:font-mono cockpit:text-base cockpit:focus:border-accent cards:min-h-12 cards:rounded-xl cards:border cards:border-rule cards:bg-card cards:px-3.5 cards:py-0 cards:text-base cards:focus:border-accent"
           />
-          <Answers cancel={() => setMode("menu")} label="Rename" disabled={!name.trim()} go={() => void act("rename", { name })} />
+          <Answers cancel={back} label="Rename" disabled={!name.trim()} go={() => void act("rename", { name })} />
         </form>
       </Sheet>
     );

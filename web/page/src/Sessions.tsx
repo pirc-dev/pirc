@@ -16,7 +16,12 @@ import { Marked } from "./Marked.tsx";
 import { resubscribe } from "./Notify.tsx";
 import { free, useKey, useKeys } from "./keys.ts";
 import { compare, nextWaiting, Starts } from "../../core/order.ts";
-import { onSeen, withNews } from "./seen.ts";
+import { markSeen, markUnseen, onSeen, withNews } from "./seen.ts";
+import { live } from "./live.ts";
+import type { Run } from "./chat.ts";
+import { announce } from "./announce.ts";
+import { Actions } from "./SessionSheets.tsx";
+import { type RowAct, RowMenu, RowSheet, rowItems } from "./RowMenu.tsx";
 import { useHold } from "./update.ts";
 import { ago, details, title, where, windowOf } from "./names.ts";
 import { useNow } from "./time.ts";
@@ -134,6 +139,47 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lis
     wasInSettings.current = p.inSettings;
   }, [p.inSettings]);
   const launching = useLayer(beside !== undefined, () => setBeside(undefined));
+  // A row's menu: at the pointer (at), or held on a touch screen, a sheet;
+  // then, as a sheet, the action picked from it that asks first.
+  const [rowMenu, setRowMenu] = useState<{ id: string; at?: { x: number; y: number }; mode?: "rename" | "stop" | "launch" }>();
+  const rowLayer = useLayer(rowMenu !== undefined && rowMenu.at === undefined, () => setRowMenu(undefined));
+  const [notice, setNotice] = useState<{ text: string; bad?: boolean }>();
+  useEffect(() => {
+    if (!notice) return;
+    announce(notice.text, notice.bad);
+    const t = setTimeout(() => setNotice(undefined), 6000);
+    return () => clearTimeout(t);
+  }, [notice]);
+  const menuOf = (s: SessionView, at?: { x: number; y: number }) => {
+    if (!at) rowLayer.show();
+    setRowMenu({ id: s.id, at });
+  };
+  const rowSession = rowMenu && p.sessions.find((s) => s.id === rowMenu.id);
+  const run = (id: string): Run => async (name, body) => {
+    try {
+      const r = await live.command(id, name, body);
+      if (!r.ok) setNotice({ text: `${r.code}: ${r.message}`, bad: true });
+      return r;
+    } catch (e) {
+      setNotice({ text: (e as Error).message, bad: true });
+      return undefined;
+    }
+  };
+  const pick = (act: RowAct) => {
+    const s = rowSession;
+    if (!s || !rowMenu) return;
+    const sheet = rowMenu.at === undefined;
+    if (act === "rename" || act === "stop" || act === "launch") {
+      if (!sheet) rowLayer.show();
+      setRowMenu({ id: s.id, mode: act });
+      return;
+    }
+    if (sheet) rowLayer.close();
+    else setRowMenu(undefined);
+    if (act === "read" && s.last) markSeen(s.id, s.last.at);
+    if (act === "unread" && s.last) markUnseen(s.id, s.last.at);
+    if (act === "abort") void run(s.id)("abort", {});
+  };
   // From a group's plus, beside its newest pi that can; from the counts,
   // beside one of the list's, chosen in the sheet.
   const launchFrom = (sessions: SessionView[]) => {
@@ -185,7 +231,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lis
     // listedHere is derived from these.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [query, p.sessions, host, group, filter]);
-  const row = (s: SessionView, window?: string) => <Row key={s.id} session={s} window={window} open={p.open} news={news.has(s.id)} now={now} selected={s.id === p.selected} />;
+  const row = (s: SessionView, window?: string) => <Row key={s.id} session={s} window={window} open={p.open} menu={menuOf} news={news.has(s.id)} now={now} selected={s.id === p.selected} />;
   // Each with its window's name above its own, the most recent first.
   const listed = (sessions: SessionView[], className = "") => (
     <ul className={`${rows} ${className}`}>
@@ -363,7 +409,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lis
             <p className="px-5 pt-3.5 pb-1 text-[11.5px] font-semibold tracking-[0.14em] text-ink2 uppercase">
               {found.length === 0 ? `No session matches “${query.trim()}”` : `${found.length} ${found.length === 1 ? "match" : "matches"}, best first`}
             </p>
-            <ul className={rows}>{found.map(({ item: s, match }) => <Row key={s.id} session={s} open={p.open} matched={new Set(match.positions)} news={news.has(s.id)} now={now} selected={s.id === p.selected} />)}</ul>
+            <ul className={rows}>{found.map(({ item: s, match }) => <Row key={s.id} session={s} open={p.open} menu={menuOf} matched={new Set(match.positions)} news={news.has(s.id)} now={now} selected={s.id === p.selected} />)}</ul>
           </>
         )
         : group
@@ -395,6 +441,19 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lis
           );
         })}
       {beside && <LaunchSheet beside={beside.places[0]} places={beside.places} unable={beside.unable} close={launching.close} open={p.open} />}
+      {rowMenu && rowSession && (rowMenu.mode
+        ? <Actions session={rowSession} run={run(rowSession.id)} close={rowLayer.close} say={(text) => setNotice({ text })} open={p.open} start={rowMenu.mode} />
+        : rowMenu.at
+        ? <RowMenu session={rowSession} items={rowItems(rowSession, news.has(rowSession.id), true)} at={rowMenu.at} pick={pick} close={(refocus) => {
+          setRowMenu(undefined);
+          if (refocus) document.querySelector<HTMLElement>(`[data-row="${CSS.escape(rowSession.id)}"]`)?.focus();
+        }} />
+        : <RowSheet session={rowSession} items={rowItems(rowSession, news.has(rowSession.id), true)} pick={pick} close={rowLayer.close} />)}
+      {notice && (
+        <div role="presentation" className={`fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 mx-auto max-w-md rounded-xl px-4 py-2.5 text-[14px] shadow-[0_8px_30px_rgb(0_0_0/0.18)] ring-1 ring-rule ${notice.bad ? "bg-card text-block" : "bg-card text-ink"}`} onClick={() => setNotice(undefined)}>
+          {notice.text}
+        </div>
+      )}
     </div>
   );
 });
@@ -501,8 +560,20 @@ function Pending() {
   );
 }
 
-function Row(p: { session: SessionView; window?: string; open: (id: string) => void; matched?: Set<number>; news: boolean; now: number; selected?: boolean }) {
+// Held this long on a touch screen, a row opens its menu rather than its chat.
+const HOLD_MS = 450;
+
+function Row(p: { session: SessionView; window?: string; open: (id: string) => void; menu: (s: SessionView, at?: { x: number; y: number }) => void; matched?: Set<number>; news: boolean; now: number; selected?: boolean }) {
   const s = p.session;
+  const hold = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number }>(undefined);
+  // The click that ends a hold does nothing: not open the chat, nor close
+  // the sheet the hold opened, now under the finger.
+  const held = useRef(false);
+  const touch = useRef(false);
+  const stopHold = () => {
+    clearTimeout(hold.current?.timer);
+    hold.current = undefined;
+  };
   const last = s.last;
   const lines = p.window !== undefined || p.matched !== undefined;
   // Beside the chat, the session open in it is marked.
@@ -511,12 +582,56 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
   const right = <span className="flex items-baseline gap-2">{s.usage && <Usage usage={s.usage} />}{time}</span>;
   const name = <span className={`truncate text-base leading-[1.35] cards:text-[15px] native:text-base cockpit:font-mono cockpit:text-sm ${p.news ? "font-bold cards:font-[650] native:font-bold" : "font-medium cards:font-[550] native:font-medium"}`}>{p.matched ? <Marked text={title(s)} offset={0} positions={p.matched} /> : title(s)}</span>;
   return (
-    <li>
+    <li className="group relative">
       <button
-        className={`grid min-h-11 w-full scroll-mt-28 scroll-mb-2 grid-cols-[22px_minmax(0,1fr)_auto] focus-visible:-outline-offset-2 focus-visible:rounded-none cards:focus-visible:rounded-[inherit] items-baseline gap-x-2.5 py-1.5 pr-5 pl-4.5 text-left active:bg-wash cards:min-h-12 cards:items-center cards:gap-y-px cards:px-3 cards:py-[9px] native:min-h-14 native:grid-cols-[32px_minmax(0,1fr)_auto] native:gap-x-3 native:pr-4 native:pl-3.5 cockpit:pr-3.5 cockpit:pl-7 ${selected}`}
+        className={`grid min-h-11 select-none [-webkit-touch-callout:none] w-full scroll-mt-28 scroll-mb-2 grid-cols-[22px_minmax(0,1fr)_auto] focus-visible:-outline-offset-2 focus-visible:rounded-none cards:focus-visible:rounded-[inherit] items-baseline gap-x-2.5 py-1.5 pr-5 pl-4.5 text-left active:bg-wash cards:min-h-12 cards:items-center cards:gap-y-px cards:px-3 cards:py-[9px] native:min-h-14 native:grid-cols-[32px_minmax(0,1fr)_auto] native:gap-x-3 native:pr-4 native:pl-3.5 cockpit:pr-3.5 cockpit:pl-7 ${selected}`}
         onClick={() => p.open(s.id)}
+        // Right-clicked, or the menu key or Shift+F10: its menu, at the
+        // pointer or under the row. Held on a touch screen, the timer opens
+        // it, as a browser that has no such event for a hold needs.
+        onContextMenu={(e) => {
+          e.preventDefault();
+          if (touch.current) return;
+          const r = e.currentTarget.getBoundingClientRect();
+          const keyed = e.clientX === 0 && e.clientY === 0;
+          p.menu(s, keyed ? { x: r.left + 16, y: r.bottom } : { x: e.clientX, y: e.clientY });
+        }}
+        onPointerDown={(e) => {
+          held.current = false;
+          touch.current = e.pointerType !== "mouse";
+          if (!touch.current) return;
+          stopHold();
+          hold.current = {
+            x: e.clientX,
+            y: e.clientY,
+            timer: setTimeout(() => {
+              hold.current = undefined;
+              held.current = true;
+              navigator.vibrate?.(10);
+              p.menu(s);
+            }, HOLD_MS),
+          };
+        }}
+        onPointerMove={(e) => {
+          if (hold.current && Math.hypot(e.clientX - hold.current.x, e.clientY - hold.current.y) > 10) stopHold();
+        }}
+        onPointerUp={() => {
+          stopHold();
+          if (!held.current) return;
+          held.current = false;
+          const swallow = (e: Event) => {
+            e.preventDefault();
+            e.stopPropagation();
+          };
+          document.addEventListener("click", swallow, { capture: true, once: true });
+          // A browser that sends no click after a hold: the next tap is the
+          // reader's own.
+          setTimeout(() => document.removeEventListener("click", swallow, true), 400);
+        }}
+        onPointerCancel={stopHold}
         aria-current={p.selected || undefined}
-        data-row
+        aria-keyshortcuts="Shift+F10"
+        data-row={s.id}
       >
         {p.window !== undefined
           ? <>
@@ -531,6 +646,22 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
             {name}{right}
           </>}
         {p.matched && <span className="col-span-2 col-start-2 truncate text-[12.5px] text-ink3 cards:font-mono cards:text-xs native:font-ui native:text-[12.5px] cockpit:font-mono cockpit:text-[11.5px]"><Marked text={where(s)} offset={whereAt(s)} positions={p.matched} /></span>}
+      </button>
+      {/* With a mouse, over the row or with the focus in it: its menu, so
+          that it can be found without knowing to right-click. Out of the tab
+          order, which the menu key and Shift+F10 on the row stand for. */}
+      <button
+        tabIndex={-1}
+        aria-label={`Actions for ${title(s)}`}
+        aria-haspopup="menu"
+        title="Actions"
+        className="absolute top-1/2 right-3 hidden size-8 -translate-y-1/2 items-center justify-center rounded-full bg-card text-ink2 shadow-[0_1px_4px_rgb(0_0_0/0.12)] ring-1 ring-rule hover:text-ink [@media(hover:hover)]:group-focus-within:flex [@media(hover:hover)]:group-hover:flex"
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          p.menu(s, { x: r.right - 240, y: r.bottom + 4 });
+        }}
+      >
+        <Icon name="more" className="size-5" />
       </button>
     </li>
   );

@@ -135,6 +135,16 @@ class PircModel extends ChangeNotifier {
     if (!identical(next, ps)) _pending[id] = next;
   }
 
+  // Marked read or unread from the list, as a mail app's: unread, it is
+  // news again until its chat is next opened.
+  void markRead(String id) {
+    if (news.remove(id)) notifyListeners();
+  }
+
+  void markUnread(String id) {
+    if (news.add(id)) notifyListeners();
+  }
+
   // The reader opened the chat: it is no longer news, and it is kept; the
   // thumbnails kept with it shown, for the images the relay sends no more.
   void opened(String id) {

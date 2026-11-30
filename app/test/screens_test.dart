@@ -25,6 +25,7 @@ import 'package:pirc/app/model.dart';
 import 'package:pirc/app/outside.dart';
 import 'package:pirc/app/settings.dart';
 import 'package:pirc/app/store.dart';
+import 'package:pirc/core/names.dart' show title;
 import 'package:pirc/core/protocol.dart';
 import 'package:pirc/gen/pirc/v1alpha1/session.pb.dart' as pb show Notification;
 import 'package:pirc/core/view.dart';
@@ -2101,6 +2102,88 @@ void main() {
     expect(inBox(), isFalse, reason: 'a click, as on a computer');
     await tester.pump(const Duration(seconds: 46));
   });
+
+  testWidgets("a row's menu: held, right-clicked or from a screen reader's actions; swiped, its read mark, Stop pi and More", (tester) async {
+    await phone(tester);
+    final model = await fixture(tester);
+    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {})));
+    await tester.pump();
+    final idle = model.sessions.firstWhere((s) => !s.working && !s.compacting && s.last != null && !model.news.contains(s.id) && s.requests == null);
+    final busy = model.sessions.firstWhere((s) => s.working);
+    Finder rowOf(SessionView s) => find.text(title(s)).first;
+    Set<String> spoken(SessionView s) {
+      final ids = tester.getSemantics(rowOf(s)).getSemanticsData().customSemanticsActionIds ?? const [];
+      return {for (final id in ids) CustomSemanticsAction.getAction(id)!.label!};
+    }
+    List<SessionMessage> asked() => [for (final f in sent) if (f.hasRouted()) SessionMessage.fromBuffer(f.routed.payload)];
+    Future<void> settle() async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+
+    // A screen reader has the whole menu on the row.
+    final semantics = tester.ensureSemantics();
+    expect(spoken(idle), containsAll(['Mark as unread', 'Rename', 'Stop pi']));
+    expect(spoken(busy), containsAll(['Rename', 'Stop the turn']));
+    expect(spoken(busy), isNot(contains('Stop pi')), reason: 'not while it works, as in the chat');
+    semantics.dispose();
+
+    // Swiped past half the row, towards the end: unread, then read again.
+    await tester.drag(rowOf(idle), const Offset(260, 0));
+    await settle();
+    expect(model.news, contains(idle.id));
+    await tester.drag(rowOf(idle), const Offset(260, 0));
+    await settle();
+    expect(model.news, isNot(contains(idle.id)));
+    // A short swipe only shows the action.
+    await tester.drag(rowOf(idle), const Offset(70, 0));
+    await settle();
+    expect(find.text('Unread'), findsOneWidget);
+    expect(model.news, isNot(contains(idle.id)));
+    // A tap on the open row closes it, rather than opening the chat.
+    await tester.tap(rowOf(idle), warnIfMissed: false);
+    await settle();
+    expect(find.text('Unread'), findsNothing);
+    // Towards the start: Stop pi and More.
+    await tester.drag(rowOf(idle), const Offset(-120, 0));
+    await settle();
+    expect(find.text('Stop pi'), findsOneWidget);
+    if (drawsGoldens) await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('row_swiped_light.png')));
+    // More: the menu, and Rename from it.
+    await tester.tap(find.text('More'));
+    await settle();
+    await tester.tap(find.text('Rename…'));
+    await settle();
+    await tester.enterText(find.byType(CupertinoTextField).last, 'Renamed from the list');
+    await tester.pump();
+    await tester.tap(find.text('Rename').last);
+    await settle();
+    expect(asked().where((m) => m.hasRename()).single.rename.name, 'Renamed from the list');
+
+    // Held: the menu, at the finger on Android, over the list on iOS.
+    final hold = await tester.startGesture(tester.getCenter(rowOf(busy)));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(seconds: 1));
+    await hold.up();
+    await settle();
+    expect(find.text('Rename…'), findsOneWidget);
+    if (drawsGoldens) await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('row_menu_light.png')));
+    // Working: Stop the turn; Stop pi, as in the chat, waits (on iOS, whose
+    // context menus have no greyed items, left out).
+    if (!onAndroid) expect(find.text('Stop pi…'), findsNothing);
+    await tester.tap(find.text('Stop the turn'));
+    await settle();
+    expect(asked().where((m) => m.hasAbort()), hasLength(1));
+
+    // Right-clicked with a mouse: the menu, the read mark from it.
+    await tester.tapAt(tester.getCenter(rowOf(idle)), buttons: 2, kind: ui.PointerDeviceKind.mouse);
+    await settle();
+    await tester.tap(find.text('Mark as unread'));
+    await settle();
+    expect(model.news, contains(idle.id));
+    // The requests unanswered, until they give up.
+    await tester.pump(const Duration(seconds: 46));
+  }, variant: both);
 
   testWidgets('a hardware keyboard in the list: n opens the next waiting, / searches, ? and ⌘, open Settings; not with a sheet over it', (tester) async {
     await phone(tester);

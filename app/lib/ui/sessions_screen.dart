@@ -10,6 +10,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/material.dart' show PopupMenuItem, showMenu;
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
 import '../app/model.dart';
@@ -23,6 +25,9 @@ import 'launch.dart';
 import 'look.dart';
 import 'sheet.dart';
 import 'adaptive.dart';
+import 'actions.dart' show ActionStart, SessionActions;
+import 'row_menu.dart';
+import '../core/results.dart' show Outcome;
 
 // The date past a day, in the phone's language: a weekday, else day and
 // month. Kept short and plain until the app has its translations.
@@ -244,7 +249,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
               child: Pill(count: n, word: word, color: color, wash: wash, big: true, ring: _filter == kind && kind != null),
             );
         Widget row(SessionView s, {bool window = true, Set<int>? matched}) =>
-            _Row(s, news: news.contains(s.id), now: model.now(), window: window, matched: matched, open: _openChat, selected: widget.selected?.value == s.id);
+            _actionable(s, news.contains(s.id), (actions) => _Row(s, news: news.contains(s.id), now: model.now(), window: window, matched: matched, open: _openChat, selected: widget.selected?.value == s.id, actions: actions));
         return CupertinoPageScaffold(
           backgroundColor: look.page,
           // Clear of a phone's notch, on its side.
@@ -351,6 +356,132 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
         );
       },
     );
+  }
+
+  // A row with its menu (row_menu.dart): held, a context menu over the
+  // list on iOS, a menu at the finger on Android; right-clicked with a
+  // mouse, the same; a screen reader's actions; and swipes: towards the
+  // end, its read mark; towards the start, Stop pi and More.
+  Widget _actionable(SessionView s, bool news, Widget Function(Map<CustomSemanticsAction, VoidCallback> actions) row) {
+    final look = Look.of(context);
+    final items = rowItems(s, news: news, launches: true);
+    final actions = {
+      for (final x in items)
+        if (!x.disabled) CustomSemanticsAction(label: x.label.replaceAll('…', '')): () => _rowAct(s, x.act),
+    };
+    final mark = items.where((x) => x.act == RowAct.read || x.act == RowAct.unread).firstOrNull;
+    final stop = items.where((x) => x.act == RowAct.stop && !x.disabled).firstOrNull;
+    Widget child = GestureDetector(
+      onSecondaryTapUp: (d) => _menuAt(s, items, d.globalPosition),
+      onLongPressStart: onAndroid
+          ? (d) {
+              HapticFeedback.mediumImpact();
+              _menuAt(s, items, d.globalPosition);
+            }
+          : null,
+      child: row(actions),
+    );
+    if (!onAndroid) {
+      final row = child;
+      // Lifted, the row keeps the list's width, on a card of its own.
+      child = LayoutBuilder(builder: (context, box) => CupertinoContextMenu.builder(
+        builder: (context, lift) => SizedBox(
+          width: box.maxWidth,
+          child: lift.value < CupertinoContextMenu.animationOpensAt
+              ? row
+              : ClipRRect(borderRadius: BorderRadius.circular(12), child: ColoredBox(color: look.card, child: row)),
+        ),
+        actions: [
+          for (final x in items)
+            if (!x.disabled)
+              CupertinoContextMenuAction(
+                isDestructiveAction: x.danger,
+                onPressed: () {
+                  Navigator.of(context, rootNavigator: true).pop();
+                  _rowAct(s, x.act);
+                },
+                // The app's own type, as everywhere else in it.
+                child: Text(x.label, style: look.text(size: 17, color: x.danger ? look.block : look.ink, spacing: -0.4)),
+              ),
+        ],
+      ));
+    }
+    return RowSwipe(
+      key: ValueKey('swipe ${s.id}'),
+      leading: mark == null ? null : (label: mark.act == RowAct.read ? 'Read' : 'Unread', color: look.accent, ink: look.onAccent, go: () => _rowAct(s, mark.act)),
+      trailing: [
+        if (stop != null) (label: 'Stop pi', color: look.block, ink: const Color(0xFFFFFFFF), go: () => _rowAct(s, RowAct.stop)),
+        (label: 'More', color: look.ink3, ink: const Color(0xFFFFFFFF), go: () => _menuSheet(s, items)),
+      ],
+      child: child,
+    );
+  }
+
+  // The menu at the pointer on Android; elsewhere, and from More, a sheet.
+  Future<void> _menuAt(SessionView s, List<RowItem> items, Offset at) async {
+    if (!onAndroid) return _menuSheet(s, items);
+    final look = Look.of(context);
+    final over = Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final act = await showMenu<RowAct>(
+      context: context,
+      position: RelativeRect.fromRect(at & Size.zero, Offset.zero & over.size),
+      items: [
+        for (final x in items) PopupMenuItem(value: x.act, enabled: !x.disabled, child: Text(x.label, style: x.danger && !x.disabled ? TextStyle(color: look.block) : null)),
+      ],
+    );
+    if (act != null && mounted) _rowAct(s, act);
+  }
+
+  Future<void> _menuSheet(SessionView s, List<RowItem> items) async {
+    final act = await showSheet<RowAct>(
+      context,
+      (context) => Sheet(title: title(s), done: 'Cancel', children: [
+        SheetGroup(children: [
+          for (final x in items) SheetRow(label: x.label, danger: x.danger, disabled: x.disabled, onTap: () => Navigator.of(context).pop(x.act)),
+        ]),
+      ]),
+    );
+    if (act != null && mounted) _rowAct(s, act);
+  }
+
+  Future<void> _rowAct(SessionView s, RowAct act) async {
+    final model = widget.model;
+    switch (act) {
+      case RowAct.read:
+        model.markRead(s.id);
+      case RowAct.unread:
+        model.markUnread(s.id);
+      case RowAct.abort:
+        _told(await model.stop(s.id));
+      case RowAct.rename || RowAct.stop || RowAct.launch:
+        await showSheet<void>(
+          context,
+          (_) => SessionActions(
+            model: model,
+            id: s.id,
+            run: (request, {compacts = false}) async => _told(await model.act(s.id, request, compacts: compacts)),
+            say: _say,
+            open: _openChat,
+            start: switch (act) { RowAct.rename => ActionStart.rename, RowAct.stop => ActionStart.stop, _ => ActionStart.launch },
+          ),
+        );
+    }
+  }
+
+  // What went wrong, in an alert: the list has no line of its own for it.
+  Outcome _told(Outcome r) {
+    if (!r.ok && mounted) _alert('${r.code.isEmpty ? '' : '${r.code}: '}${r.message}');
+    return r;
+  }
+
+  void _alert(String text) => showAlert<void>(context, title: const Text('Not done'), content: Text(text), actions: const [AlertAction('OK', null, primary: true)]);
+
+  // What was done shows in the list (a name, a row gone); a screen reader
+  // hears it too. Stop pi says only how it went.
+  void _say(String text) {
+    if (!mounted) return;
+    if (text != 'pi has stopped') return _alert(text);
+    SemanticsService.sendAnnouncement(View.of(context), text, Directionality.of(context));
   }
 
   // A new agent beside one of these: from a group's +, its newest that
@@ -569,8 +700,10 @@ class _Card extends StatelessWidget {
 // heavier, its time in teal. A search result says where it runs instead,
 // and marks what matched.
 class _Row extends StatefulWidget {
-  const _Row(this.s, {required this.news, required this.now, required this.open, this.window = true, this.matched, this.selected = false});
+  const _Row(this.s, {required this.news, required this.now, required this.open, this.window = true, this.matched, this.selected = false, this.actions = const {}});
   final SessionView s;
+  // Its menu's actions, for a screen reader (row_menu.dart).
+  final Map<CustomSemanticsAction, VoidCallback> actions;
   // Its chat beside the list: on the accent's wash, with its line at the
   // start, as the web page's.
   final bool selected;
@@ -600,6 +733,7 @@ class _RowState extends State<_Row> {
     return Semantics(
       button: true,
       selected: widget.selected,
+      customSemanticsActions: widget.actions,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTapDown: (_) => setState(() => _down = true),

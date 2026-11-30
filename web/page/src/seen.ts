@@ -41,6 +41,15 @@ export function markSeen(id: string, at: number): void {
   for (const f of listeners) f();
 }
 
+// Marked unread from the list: read up to just before its latest message,
+// so that it has news again, until it is next opened.
+export function markUnseen(id: string, at: number): void {
+  const seen = load();
+  seen[id] = at - 1;
+  save(seen);
+  for (const f of listeners) f();
+}
+
 // The sessions with news. One not seen here before counts as read up to
 // its latest message once it has one (its history may still be loading),
 // so that a first visit, or a session resumed in its terminal, marks

@@ -8,6 +8,14 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- A session's row has a menu, so you need not open its chat: Mark as
+  read or unread, Rename, New agent beside it, Stop the turn and Stop pi.
+  Hold the row on a phone, right-click it, or on a computer use its ⋯ or
+  Shift+F10; in the apps a screen reader lists the same as the row's
+  actions. In the apps, swipe a row right to mark it read or unread and
+  left for Stop pi and More.
+- The screen's keyboard goes away when you drag or tap the chat, as in a
+  messaging app: an iPhone's has no key for it. Web and apps.
 - The chat header's path works: tap the machine or the tmux session
   (`studio › work`) for its list, beside the chat on a wide screen; the
   window and folder after it are set apart with dots. Web and apps.

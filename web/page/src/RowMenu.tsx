@@ -1,0 +1,114 @@
+// What can be done to a session from the list, without opening its chat:
+// a short menu of its row, right-clicked or from its ⋯ with a mouse, held
+// on a touch screen, or with the menu key or Shift+F10. Each is a shortcut:
+// the chat's own menu (SessionSheets.tsx) has all of them but the read mark.
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { SessionView } from "../../core/view.ts";
+import { title } from "./names.ts";
+import { Sheet, SheetGroup, SheetRow } from "./Sheet.tsx";
+import { takes } from "./SessionSheets.tsx";
+
+export type RowAct = "read" | "unread" | "rename" | "launch" | "abort" | "stop";
+export type RowItem = { act: RowAct; label: string; danger?: boolean; disabled?: boolean };
+
+// The menu of a session: its read mark, Rename, a new agent beside it where
+// its machine can open one, and stopping its turn or pi itself.
+export function rowItems(s: SessionView, news: boolean, launches: boolean): RowItem[] {
+  const busy = s.working || s.compacting;
+  const items: RowItem[] = [];
+  if (news) items.push({ act: "read", label: "Mark as read" });
+  // Working, it has nothing to read yet.
+  else if (s.last && !busy) items.push({ act: "unread", label: "Mark as unread" });
+  items.push({ act: "rename", label: "Rename…" });
+  if (s.launcher && launches) items.push({ act: "launch", label: "New agent beside it…" });
+  if (busy) items.push({ act: "abort", label: "Stop the turn" });
+  if (takes(s, "stop")) items.push({ act: "stop", label: "Stop pi…", danger: true, disabled: busy });
+  return items;
+}
+
+// With a mouse or the keyboard: a menu at the pointer, or under the row,
+// kept on the screen. Arrow keys move in it, Escape closes it and gives the
+// focus back to the row.
+export function RowMenu(p: { session: SessionView; items: RowItem[]; at: { x: number; y: number }; pick: (act: RowAct) => void; close: (refocus: boolean) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState<{ left: number; top: number }>();
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    const left = Math.max(8, Math.min(p.at.x, innerWidth - w - 8));
+    const top = p.at.y + h > innerHeight - 8 ? Math.max(8, p.at.y - h) : p.at.y;
+    setPlace({ left, top });
+  }, [p.at.x, p.at.y]);
+  const close = useRef(p.close);
+  close.current = p.close;
+  // Once placed and shown: a hidden one takes no focus.
+  useEffect(() => {
+    if (place) box.current?.querySelector<HTMLButtonElement>("[role=menuitem]:not(:disabled)")?.focus();
+  }, [place]);
+  useEffect(() => {
+    const away = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) close.current(false);
+    };
+    const key = (e: KeyboardEvent) => {
+      const items = [...(box.current?.querySelectorAll<HTMLButtonElement>("[role=menuitem]:not(:disabled)") ?? [])];
+      const at = items.indexOf(document.activeElement as HTMLButtonElement);
+      if (e.key === "Escape" || e.key === "Tab") {
+        e.preventDefault();
+        e.stopPropagation();
+        close.current(true);
+      } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const next = e.key === "ArrowDown" ? (at + 1) % items.length : (at - 1 + items.length) % items.length;
+        items[next]?.focus();
+      } else if (e.key === "Home" || e.key === "End") {
+        e.preventDefault();
+        (e.key === "Home" ? items[0] : items.at(-1))?.focus();
+      }
+    };
+    const gone = () => close.current(false);
+    document.addEventListener("pointerdown", away, true);
+    document.addEventListener("keydown", key, true);
+    window.addEventListener("resize", gone);
+    document.addEventListener("scroll", gone, true);
+    return () => {
+      document.removeEventListener("pointerdown", away, true);
+      document.removeEventListener("keydown", key, true);
+      window.removeEventListener("resize", gone);
+      document.removeEventListener("scroll", gone, true);
+    };
+  }, []);
+  return (
+    <div
+      ref={box}
+      role="menu"
+      aria-label={title(p.session)}
+      className="fixed z-40 w-60 overflow-hidden rounded-xl bg-card py-1 text-left shadow-[0_8px_30px_rgb(0_0_0/0.18)] ring-1 ring-rule cockpit:rounded-[8px]"
+      style={place ?? { left: p.at.x, top: p.at.y, visibility: "hidden" }}
+    >
+      {p.items.map((x) => (
+        <button
+          key={x.act}
+          role="menuitem"
+          disabled={x.disabled}
+          className={`block min-h-9 w-full px-3.5 py-1.5 text-left text-[14.5px] hover:bg-wash focus-visible:bg-wash focus-visible:outline-none disabled:opacity-40 cockpit:font-mono cockpit:text-[13px] ${x.danger ? "text-block" : "text-ink"}`}
+          onClick={() => p.pick(x.act)}
+        >
+          {x.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// On a touch screen, held: the same menu as a sheet from the bottom.
+export function RowSheet(p: { session: SessionView; items: RowItem[]; pick: (act: RowAct) => void; close: () => void }) {
+  return (
+    <Sheet title={title(p.session)} done="Cancel" close={p.close}>
+      <SheetGroup>
+        {p.items.map((x) => <SheetRow key={x.act} label={x.label} danger={x.danger} disabled={x.disabled} onClick={() => p.pick(x.act)} />)}
+      </SheetGroup>
+    </Sheet>
+  );
+}

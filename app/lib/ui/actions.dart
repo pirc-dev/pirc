@@ -70,22 +70,34 @@ String? stats(Outcome r) {
 
 // The menu, and the sheets it leads to.
 class SessionActions extends StatefulWidget {
-  const SessionActions({super.key, required this.model, required this.id, required this.run, required this.say, this.open});
+  const SessionActions({super.key, required this.model, required this.id, required this.run, required this.say, this.open, this.start});
   final PircModel model;
   final String id;
   final Run run;
   final void Function(String text) say;
   // Opens a session's chat: a new agent's, once it has connected.
   final void Function(String id)? open;
+  // Straight to one of its sheets, from the list's menu of the session's
+  // row: Cancel there closes it, rather than going back to this menu.
+  final ActionStart? start;
 
   @override
   State<SessionActions> createState() => _ActionsState();
 }
 
+enum ActionStart { rename, stop, launch }
+
 enum _Mode { menu, rename, resume, branches, fresh, launch, stop }
 
 class _ActionsState extends State<SessionActions> {
-  var _mode = _Mode.menu;
+  late var _mode = switch (widget.start) {
+    null => _Mode.menu,
+    ActionStart.rename => _Mode.rename,
+    ActionStart.stop => _Mode.stop,
+    ActionStart.launch => _Mode.launch,
+  };
+
+  void _back() => widget.start != null ? _close() : setState(() => _mode = _Mode.menu);
   List<Json>? _models;
   String? _cost;
   final _name = TextEditingController();
@@ -94,6 +106,8 @@ class _ActionsState extends State<SessionActions> {
   void initState() {
     super.initState();
     _name.text = widget.model.session(widget.id)?.name ?? '';
+    // From the list, none of the menu is shown.
+    if (widget.start != null) return;
     // Quietly: the sheet works without either.
     widget.model.act(widget.id, (r) => SessionMessage(listModels: ListModels(requestId: r))).then((o) {
       if (mounted && o.ok && o.result?['kind'] == 'models') setState(() => _models = (o.result!['models'] as List).cast<Json>());
@@ -272,7 +286,7 @@ class _ActionsState extends State<SessionActions> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 14, children: [
           SheetText(what),
           if (busy && busyNote != null) Text(busyNote, style: look.text(size: 14, color: look.ink2, spacing: 0)),
-          Answers(cancel: () => setState(() => _mode = _Mode.menu), label: label, danger: true, disabled: busy, go: go),
+          Answers(cancel: _back, label: label, danger: true, disabled: busy, go: go),
         ]),
       ),
     ]);
@@ -302,7 +316,7 @@ class _ActionsState extends State<SessionActions> {
           ),
           ListenableBuilder(
             listenable: _name,
-            builder: (context, _) => Answers(cancel: () => setState(() => _mode = _Mode.menu), label: 'Rename', disabled: _name.text.trim().isEmpty, go: go),
+            builder: (context, _) => Answers(cancel: _back, label: 'Rename', disabled: _name.text.trim().isEmpty, go: go),
           ),
         ]),
       ),

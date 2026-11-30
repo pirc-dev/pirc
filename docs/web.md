@@ -406,6 +406,21 @@ not in `web/`, since they belong to neither client.
   by ›. Each link's target reaches above and below its line. Reason: a
   path with › reads as places to go to, and the list of a session's
   neighbours is the one a reader wants from a chat.
+- **A row's menu**: Mark as read or unread, Rename…, New agent beside
+  it… (where its machine can open one), Stop the turn (while pi works)
+  and Stop pi…, each as in the chat's menu, the read mark aside. With a
+  mouse, right-click the row or its ⋯, shown while the pointer is over it
+  or the focus in it (out of the tab order: the menu key and Shift+F10 on
+  the row open it); arrows move in the menu and Escape gives the focus
+  back. Held on a touch screen, the same as a sheet; the click that ends
+  the hold is swallowed. The apps: held, iOS's context menu (the row
+  lifted on a card) or a menu at the finger on Android; right-clicked
+  with a pointer, the menu; a screen reader's custom actions; and swipes,
+  as a mail app's, right for the read mark (past half the row, done) and
+  left for Stop pi and More, never done by the swipe alone. Reason: every
+  action a session has needed its chat opened first, and these are the
+  ones done to a session rather than said to it; each is a shortcut, so
+  none hides anything.
 - **Keys on a computer** (from the Cockpit mock-up): j and k
   move through the rows of the list and Enter opens one; n opens the next
   session waiting for the reader (those asking a question, then those
