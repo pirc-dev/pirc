@@ -8,6 +8,10 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Mute one session's notifications, on every phone and browser, from its
+  row's menu or the chat's: pi keeps it with the session, so a reload or
+  a resume keeps it, and wakes no phone for it; a muted row shows a
+  crossed-out bell. Needs the pi extension from this release. Web and apps.
 - `/pirc join` joins the hosted relay at `wss://relay.pirc.dev`, no
   longer the test relay; `/pirc join wss://hosted-test.pirc.dev` still
   joins that one.

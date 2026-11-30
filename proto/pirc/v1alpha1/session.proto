@@ -83,6 +83,10 @@ message SessionAnnouncement {
   // known: said by a launcher, which runs for long, so that a client can
   // say "run pi update" on the machine's page. Empty otherwise.
   string update_available = 26;
+  // The person muted the session's notifications, on every client: its
+  // notices still count up, but no client shows them and the host asks no
+  // push for them (SetMuted; docs/design.md, section 12, step 13).
+  bool notifications_muted = 27;
 }
 
 // Something a session did worth telling the person of: a client that shows
@@ -227,6 +231,7 @@ message SessionMessage {
     Answer answer = 30;
     AttachmentChunk attachment_chunk = 31;
     CheckFolder check_folder = 32;
+    SetMuted set_muted = 33;
 
     // Session to client(s).
     SessionEvent event = 10;
@@ -416,6 +421,13 @@ message Stop {
 message CheckFolder {
   string request_id = 1;
   string path = 2;
+}
+
+// Mutes or unmutes the session's notifications, kept in the session's
+// file so that a reload or a resume keeps it. Accepted.
+message SetMuted {
+  string request_id = 1;
+  bool muted = 2;
 }
 
 message Launch {

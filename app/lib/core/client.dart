@@ -179,6 +179,7 @@ SessionView _sessionView(String id, SessionEntry e, SessionAnnouncement a) {
     launcherLabel: a.launcherLabel.isEmpty ? null : a.launcherLabel,
     launcherDescription: a.launcherDescription.isEmpty ? null : a.launcherDescription,
     updateAvailable: a.updateAvailable.isEmpty ? null : a.updateAvailable,
+    notificationsMuted: a.notificationsMuted ? true : null,
     questions: questions.isEmpty ? null : questions,
     notice: _noticeView(a),
     usage: a.hasCost() ? SessionUsageView(cost: a.cost, contextTokens: a.hasContextTokens() ? a.contextTokens.toInt() : null, contextWindow: a.contextWindow.toInt()) : null,

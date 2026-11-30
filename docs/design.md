@@ -1617,6 +1617,13 @@ built; steps 14 and 15 are not finished.
       relay would otherwise notice it gone only when a ping fails, up to 25
       seconds later. The relay learns when turns end and questions are
       asked, which the timing of the traffic already shows.
+    - **A session can be muted**, on every client at once (`SetMuted`,
+      kept in the session's file and announced as `notifications_muted`):
+      its notices still count up, but the extension sets no push flag for
+      them, so the relay wakes no phone, and every client takes them as
+      shown without showing them, so that unmuting shows none of them. A
+      phone's own settings silence every session or none, and iOS cannot
+      drop a push it has been sent, so a mute is kept where pushes start.
     - **A session gone is not notified.** The relay forgets a session's
       announcement when its pi process disconnects, so a notice raised
       just before a laptop sleeps may be missed, or found with nothing

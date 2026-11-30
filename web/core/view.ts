@@ -53,6 +53,9 @@ export interface SessionView {
   // A newer release of the extension than this process runs, said by a
   // launcher.
   updateAvailable?: string;
+  // The person muted the session's notifications, on every client: none
+  // is shown for it (notices.ts).
+  notificationsMuted?: true;
   // The chat's latest message, for the session list; absent before one.
   last?: LastView;
   // What the session has cost, in US dollars, and how full its context is

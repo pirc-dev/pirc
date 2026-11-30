@@ -45,6 +45,9 @@ public struct Session: Codable, Equatable, Sendable {
     public var hostLabel: String
     public var hostname: String
     public var notice: Notice?
+    /// The person muted the session's notifications, on every client:
+    /// none is shown for it. True or absent, as web/core has it.
+    public var notificationsMuted: Bool?
 }
 
 /// Cut to n Unicode code points, "…" included, as the host cuts a notice.
@@ -109,7 +112,8 @@ public func news(_ shown: [String: UInt64], _ sessions: [Session], since: UInt64
     for s in sessions {
         let number = s.notice?.number ?? 0
         let last = shown[s.id] ?? since ?? number
-        if number > last { notify.append(s) }
+        // Muted: counted as shown, so that unmuting shows none of them.
+        if number > last, s.notificationsMuted != true { notify.append(s) }
         next[s.id] = max(number, shown[s.id] ?? 0)
     }
     return (notify, next)

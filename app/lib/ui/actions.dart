@@ -31,6 +31,10 @@ const _short = {'minimal': 'min', 'medium': 'med'};
 // is asked anyway, and says if it cannot.
 bool takes(SessionView s, String request) => s.requests == null || s.requests!.contains(request);
 
+// Whether the session's extension mutes its notifications: only one that
+// lists set_muted, since one that lists none is older than it.
+bool mutes(SessionView s) => s.requests?.contains('set_muted') ?? false;
+
 // Whether the session's extension moves in pi's tree.
 bool movesInTree(SessionView s) => takes(s, 'navigate_tree');
 
@@ -263,6 +267,12 @@ class _ActionsState extends State<SessionActions> {
         ),
         SheetRow(label: 'Compact', sub: 'Asks pi to compact the conversation (/compact)', disabled: busy, onTap: () => _act((r) => SessionMessage(compact: Compact(requestId: r)), compacts: true)),
         SheetRow(label: 'Rename', onTap: () => setState(() => _mode = _Mode.rename)),
+        if (mutes(s))
+          SheetRow(
+            label: s.notificationsMuted == true ? 'Unmute notifications' : 'Mute notifications',
+            sub: s.notificationsMuted == true ? 'None are shown for this session, on any device' : 'On every device, until unmuted',
+            onTap: () => _act((r) => SessionMessage(setMuted: SetMuted(requestId: r, muted: s.notificationsMuted != true))),
+          ),
         SheetRow(
           label: 'Reload',
           sub: "Asks pi to reload (/reload)",

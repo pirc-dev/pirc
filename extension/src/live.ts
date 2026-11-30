@@ -68,6 +68,10 @@ import {
 } from "./convert.ts";
 import { nextNumber, questionNotice, turnNotice } from "./notice.ts";
 import { PHOTO_ENTRY, photosOf, preparePhotos, type PhotoData } from "./photos.ts";
+
+// The session's notifications muted or not (SetMuted), as an entry of its
+// file that pi keeps but does not show or send to the model.
+const MUTED_ENTRY = "pirc:muted";
 import { launchEnv, launcherDescription, launchFolder, launchName, piCommand, type Launcher } from "./launch.ts";
 import { withAttachments, type Saved } from "./attachments.ts";
 import { imageBlocks, shareOf, SHRINK_WAIT_MS, shrinkImages, shrinkingDone, type ImageBlock } from "./toolimages.ts";
@@ -255,6 +259,7 @@ export const REQUESTS: Record<Request, "change" | "question"> = {
   listPastSessions: "question",
   listTree: "question",
   checkFolder: "question",
+  setMuted: "change",
 };
 // All a pi that only starts agents takes: it has no conversation.
 export const LAUNCHER_REQUESTS: readonly Request[] = ["launch", "checkFolder", "listPastSessions"];
@@ -513,11 +518,24 @@ export class Live {
       launcherLabel: launcher ? (launcher.label ?? launcher.name) : "",
       launcherDescription: launcher ? launcherDescription(launcher, place) : "",
       updateAvailable: this.sink.updateAvailable(),
+      notificationsMuted: this.muted(),
       launchId: this.sink.launchId,
       questions: this.sink.questions(),
       notice: this.notice.notice,
       ...this.usage(),
     });
+  }
+
+  // Whether the person muted the session's notifications: the latest
+  // SetMuted kept in its file, so that a reload or a resume keeps it.
+  muted(): boolean {
+    if (this.sink.startsAgents) return false;
+    const entries = this.ctx.sessionManager.getEntries();
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const e = entries[i] as { type: string; customType?: string; data?: { muted?: unknown } };
+      if (e.type === "custom" && e.customType === MUTED_ENTRY) return e.data?.muted === true;
+    }
+    return false;
   }
 
   // What the session has cost and how full its context is, as Stats has
@@ -1194,6 +1212,12 @@ export class Live {
         // After the answer has had a moment to leave.
         setTimeout(this.guard("stop", () => this.ctx.shutdown()), STOP_DELAY_MS);
         return;
+      }
+      case "setMuted": {
+        const { requestId, muted } = body.value;
+        if (muted !== this.muted()) this.pi.appendEntry<{ muted: boolean }>(MUTED_ENTRY, { muted });
+        this.onAnnouncementChanged();
+        return respond(accepted(requestId));
       }
       case "checkFolder": {
         const { requestId } = body.value;

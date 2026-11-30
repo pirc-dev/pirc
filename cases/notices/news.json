@@ -417,6 +417,63 @@
      "a": 1200
     }
    }
+  },
+  {
+   "fn": "news",
+   "about": "a muted session's notice is not shown, but counted as shown, so that unmuting shows none of it",
+   "args": [
+    {
+     "a": 5,
+     "b": 2
+    },
+    [
+     {
+      "sessionId": "s",
+      "hostLabel": "laptop",
+      "hostname": "laptop.local",
+      "name": "release",
+      "cwd": "/src/app",
+      "working": false,
+      "compacting": false,
+      "piVersion": "",
+      "extensionVersion": "",
+      "id": "a",
+      "notice": {
+       "number": 7,
+       "kind": "finished",
+       "text": ""
+      },
+      "notificationsMuted": true
+     },
+     {
+      "sessionId": "s",
+      "hostLabel": "laptop",
+      "hostname": "laptop.local",
+      "name": "release",
+      "cwd": "/src/app",
+      "working": false,
+      "compacting": false,
+      "piVersion": "",
+      "extensionVersion": "",
+      "id": "b",
+      "notice": {
+       "number": 3,
+       "kind": "question",
+       "text": "Deploy?"
+      }
+     }
+    ],
+    null
+   ],
+   "is": {
+    "notify": [
+     "b"
+    ],
+    "shown": {
+     "a": 7,
+     "b": 3
+    }
+   }
   }
  ]
 }

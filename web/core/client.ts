@@ -218,6 +218,7 @@ function sessionView(id: string, e: SessionEntry, a: SessionAnnouncement): Sessi
     ...(a.launcherLabel ? { launcherLabel: a.launcherLabel } : {}),
     ...(a.launcherDescription ? { launcherDescription: a.launcherDescription } : {}),
     ...(a.updateAvailable ? { updateAvailable: a.updateAvailable } : {}),
+    ...(a.notificationsMuted ? { notificationsMuted: true as const } : {}),
     ...(questions.length ? { questions } : {}),
     ...(notice ? { notice } : {}),
     ...(a.cost !== undefined ? { usage: { cost: a.cost, ...(a.contextTokens !== undefined ? { contextTokens: Number(a.contextTokens) } : {}), contextWindow: Number(a.contextWindow) } } : {}),

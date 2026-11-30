@@ -12,7 +12,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
-import 'package:flutter/material.dart' show PopupMenuItem, showMenu;
+import 'package:flutter/material.dart' show Icons, PopupMenuItem, showMenu;
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -21,6 +21,7 @@ import '../app/model.dart';
 import '../core/fuzzy.dart';
 import '../core/names.dart';
 import '../core/order.dart' show nextWaiting;
+import '../core/protocol.dart' show SessionMessage, SetMuted;
 import '../core/view.dart';
 import 'hosts.dart';
 import 'keys.dart';
@@ -504,6 +505,8 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
         model.markUnread(s.id);
       case RowAct.abort:
         _told(await model.stop(s.id));
+      case RowAct.mute || RowAct.unmute:
+        _told(await model.act(s.id, (r) => SessionMessage(setMuted: SetMuted(requestId: r, muted: act == RowAct.mute))));
       case RowAct.rename || RowAct.stop || RowAct.launch:
         await showSheet<void>(
           context,
@@ -856,6 +859,13 @@ class _RowState extends State<_Row> {
                 Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
                   Expanded(child: name),
                   const SizedBox(width: 12),
+                  if (s.notificationsMuted == true) ...[
+                    Semantics(
+                      label: 'Notifications muted',
+                      child: Icon(onAndroid ? Icons.notifications_off_outlined : CupertinoIcons.bell_slash, size: 15, color: look.ink3),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                   if (s.usage != null) ...[_Usage(s.usage!), const SizedBox(width: 8)],
                   time,
                 ]),

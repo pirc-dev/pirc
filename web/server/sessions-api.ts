@@ -221,6 +221,13 @@ const COMMANDS: { [K in CommandName]: ServerCommand & { result: Commands[K]["res
     },
     result: "accepted",
   },
+  mute: {
+    build: (b, requestId) => {
+      if (typeof b.muted !== "boolean") return "mute needs muted, true or false";
+      return { case: "setMuted", value: { requestId, muted: b.muted } };
+    },
+    result: "accepted",
+  },
   checkFolder: {
     build: (b, requestId) => {
       const path = str(b.path);

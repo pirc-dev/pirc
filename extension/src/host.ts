@@ -564,11 +564,15 @@ export class Host implements Sink {
   }
 
   // With push set for a notice not yet announced with it, as one raised
-  // while the relay was out of reach (docs/design.md, section 12, step 13).
+  // while the relay was out of reach (docs/design.md, section 12, step 13);
+  // never for a session whose notifications are muted, whose notices count
+  // as pushed so that unmuting wakes no phone for them.
   announce(live: Live): void {
     if (this.state.kind !== "ready") return;
     const number = live.notice.notice?.number;
-    const push = number !== undefined && number > live.notice.pushed;
+    const fresh = number !== undefined && number > live.notice.pushed;
+    const muted = fresh && live.muted();
+    const push = fresh && !muted;
     let sent: boolean | undefined;
     try {
       if (this.hosted) sent = this.hosted.announce(live, push);
@@ -580,7 +584,7 @@ export class Host implements Sink {
       return;
     }
     if (!sent) return;
-    if (push) live.notice = { ...live.notice, pushed: number };
+    if (push || muted) live.notice = { ...live.notice, pushed: number! };
     this.announced();
   }
 

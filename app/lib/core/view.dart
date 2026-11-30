@@ -40,6 +40,7 @@ class SessionView {
     this.launcherLabel,
     this.launcherDescription,
     this.updateAvailable,
+    this.notificationsMuted,
     this.last,
     this.questions,
     this.notice,
@@ -84,6 +85,9 @@ class SessionView {
   // A newer release of the extension than this process runs, said by a
   // launcher.
   final String? updateAvailable;
+  // The person muted the session's notifications, on every client: none
+  // is shown for it (notices.dart). True or absent.
+  final bool? notificationsMuted;
   // The chat's latest message, for the session list; absent before one.
   final LastView? last;
   // The dialogs pi shows in its terminal, oldest first; absent when none.
@@ -99,7 +103,7 @@ class SessionView {
         model: model, thinking: thinking, working: working, compacting: compacting, startedAt: startedAt,
         piVersion: piVersion, extensionVersion: extensionVersion, requests: requests, place: place,
         launcher: launcher, launchId: launchId, startsAgents: startsAgents, launcherLabel: launcherLabel,
-        launcherDescription: launcherDescription, updateAvailable: updateAvailable, last: last, questions: questions, notice: notice, usage: usage,
+        launcherDescription: launcherDescription, updateAvailable: updateAvailable, notificationsMuted: notificationsMuted, last: last, questions: questions, notice: notice, usage: usage,
       );
 
   factory SessionView.fromJson(Json j) => SessionView(
@@ -125,6 +129,7 @@ class SessionView {
         launcherLabel: j['launcherLabel'] as String?,
         launcherDescription: j['launcherDescription'] as String?,
         updateAvailable: j['updateAvailable'] as String?,
+        notificationsMuted: j['notificationsMuted'] == true ? true : null,
         last: j['last'] == null ? null : LastView.fromJson(j['last'] as Json),
         questions: _list(j['questions'], QuestionView.fromJson),
         notice: j['notice'] == null ? null : NoticeView.fromJson(j['notice'] as Json),
@@ -154,6 +159,7 @@ class SessionView {
         'launcherLabel': launcherLabel,
         'launcherDescription': launcherDescription,
         'updateAvailable': updateAvailable,
+        'notificationsMuted': notificationsMuted,
         'last': last?.toJson(),
         'questions': questions?.map((q) => q.toJson()).toList(),
         'notice': notice?.toJson(),

@@ -215,6 +215,13 @@ export function Actions(p: {
         }} />
         <SheetRow label="Compact" sub="Asks pi to compact the conversation (/compact)" disabled={busy} onClick={() => void act("compact", {})} />
         <SheetRow label="Rename" onClick={() => setMode("rename")} />
+        {s.requests?.includes("set_muted") && (
+          <SheetRow
+            label={s.notificationsMuted ? "Unmute notifications" : "Mute notifications"}
+            sub={s.notificationsMuted ? "None are shown for this session, on any device" : "On every device, until unmuted"}
+            onClick={() => void act("mute", { muted: !s.notificationsMuted })}
+          />
+        )}
         <SheetRow label="Reload" sub="Asks pi to reload (/reload)" disabled={busy} onClick={async () => {
           p.close();
           const r = await p.run("reload", {});

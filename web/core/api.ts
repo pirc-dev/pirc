@@ -37,6 +37,8 @@ export interface Commands {
   // Whether a typed folder could be launched in, as launch would take it:
   // accepted, or INVALID with why ("no such folder: ...").
   checkFolder: { body: { path: string }; result: Of<"accepted"> };
+  // Mutes or unmutes the session's notifications, on every client.
+  mute: { body: { muted: boolean }; result: Of<"accepted"> };
   // Answers one of the session's questions (view.ts, QuestionView): an
   // option's index for a select, yes or no for a confirm, text for an
   // input, or dismissed for any, which also stops the turn. note goes to

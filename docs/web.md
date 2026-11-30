@@ -406,6 +406,15 @@ not in `web/`, since they belong to neither client.
   by ›. Each link's target reaches above and below its line. Reason: a
   path with › reads as places to go to, and the list of a session's
   neighbours is the one a reader wants from a chat.
+- **Muting a session**: Mute notifications in a row's menu and in the
+  chat's actions, where the session's pi takes it (`set_muted` among its
+  requests), sends `SetMuted`; pi keeps it in the session's file and
+  announces `notifications_muted`, and no client shows its notices
+  (`core/notices.ts`, counted as shown, so that unmuting shows none of
+  them), nor does pi ask the relay to wake phones for them. A muted row
+  shows a crossed-out bell. Reason: a phone's own settings and the app's
+  switch silence every session or none, and iOS cannot drop a push once
+  it comes, so a mute has to stop it where it starts.
 - **Find in chat**: from the chat's actions, or ⌘F (Ctrl+F) with a
   keyboard in place of the browser's, a bar under the header searches the
   loaded messages and replies as rendered, ignoring case and buttons'

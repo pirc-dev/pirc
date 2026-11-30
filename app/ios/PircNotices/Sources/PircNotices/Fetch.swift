@@ -143,7 +143,8 @@ extension Session {
             cwd: a.cwd,
             hostLabel: e.hostLabel,
             hostname: a.hostname,
-            notice: Notice(a.notice, present: a.hasNotice)
+            notice: Notice(a.notice, present: a.hasNotice),
+            notificationsMuted: a.notificationsMuted ? true : nil
         )
     }
 

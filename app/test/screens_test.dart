@@ -11,7 +11,7 @@ import 'dart:ui' as ui;
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter/cupertino.dart' hide Image;
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart' show LicensePage;
+import 'package:flutter/material.dart' show Icons, LicensePage;
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1773,6 +1773,35 @@ void main() {
     expect(find.textContaining('so far'), findsNothing);
   }, skip: !drawsGoldens, variant: ios);
 
+  testWidgets("notifications muted and unmuted from the chat's actions, where pi takes it; not offered where it does not", (tester) async {
+    final model = await docs(tester);
+    await openActions(tester);
+    expect(find.text('Mute notifications'), findsNothing, reason: 'its extension lists no set_muted');
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    SessionAnnouncement docsMuted(bool muted) => SessionAnnouncement(
+          name: 'docs', cwd: '/home/me/src/site', hostname: 'laptop.local', requests: ['prompt', 'rename', 'set_muted'], notificationsMuted: muted);
+    model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i3', 'laptop', docsMuted(false)))));
+    await tester.pump();
+    await openActions(tester);
+    expect(find.text('On every device, until unmuted'), findsOneWidget);
+    sent.clear();
+    await tester.tap(find.text('Mute notifications'));
+    await tester.pumpAndSettle();
+    expect(find.text('Mute notifications'), findsNothing, reason: 'the sheet closed');
+    expect(asked().setMuted.muted, isTrue);
+    await answer(tester, model, SessionMessage(accepted: Accepted(requestId: asked().setMuted.requestId)));
+    model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i3', 'laptop', docsMuted(true)))));
+    await tester.pump();
+    await openActions(tester);
+    expect(find.text('None are shown for this session, on any device'), findsOneWidget);
+    sent.clear();
+    await tester.tap(find.text('Unmute notifications'));
+    await tester.pumpAndSettle();
+    expect(asked().setMuted.muted, isFalse);
+    await answer(tester, model, SessionMessage(accepted: Accepted(requestId: asked().setMuted.requestId)));
+  }, variant: both);
+
   testWidgets('from one of your messages, gone back with a summary and forked, the message back in the box each time', (tester) async {
     final model = await docs(tester);
     String box() => tester.widget<CupertinoTextField>(find.byType(CupertinoTextField).last).controller!.text;
@@ -2534,6 +2563,68 @@ void main() {
     await tester.tap(find.text('Mark as unread'));
     await settle();
     expect(model.news, contains(idle.id));
+    // The requests unanswered, until they give up.
+    await tester.pump(const Duration(seconds: 46));
+  }, variant: both);
+
+  testWidgets("a muted session's row: a crossed-out bell, and Unmute in its menu; Mute only where pi takes it", (tester) async {
+    await phone(tester);
+    final model = await fixture(tester);
+    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {})));
+    await tester.pump();
+    const mutes = ['prompt', 'abort', 'rename', 'stop', 'set_muted'];
+    model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i4', 'server', SessionAnnouncement(cwd: '/srv/relay', hostname: 'server', requests: mutes, notificationsMuted: true)))));
+    model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i2', 'laptop', SessionAnnouncement(cwd: '/home/me/src/api', firstPrompt: 'fix the flaky tests', hostname: 'laptop.local', requests: mutes)))));
+    model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i3', 'laptop', SessionAnnouncement(name: 'docs', cwd: '/home/me/src/site', hostname: 'laptop.local', requests: ['prompt', 'rename'])))));
+    await tester.pump();
+    SessionView session(String instance) => model.sessions.firstWhere((s) => s.id.endsWith('-$instance'));
+    final muted = session('i4'), unmuted = session('i2');
+    expect(muted.notificationsMuted, isTrue);
+    Finder rowOf(SessionView s) => find.text(title(s)).first;
+    Set<String> spoken(SessionView s) {
+      final ids = tester.getSemantics(rowOf(s)).getSemanticsData().customSemanticsActionIds ?? const [];
+      return {for (final id in ids) CustomSemanticsAction.getAction(id)!.label!};
+    }
+    Future<void> settle() async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+
+    // The mark, on the muted row only, before its time.
+    final bell = find.byIcon(onAndroid ? Icons.notifications_off_outlined : CupertinoIcons.bell_slash);
+    expect(bell, findsOneWidget);
+    final row = tester.getRect(rowOf(muted));
+    expect(tester.getCenter(bell).dy, inInclusiveRange(row.top, row.bottom), reason: 'on its row');
+    expect(tester.getCenter(bell).dx, greaterThan(row.right));
+    if (drawsGoldens) await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('row_muted_light.png')));
+    final semantics = tester.ensureSemantics();
+    expect(tester.getSemantics(rowOf(muted)).label, contains('Notifications muted'), reason: 'said with the row');
+    expect(tester.getSemantics(rowOf(unmuted)).label, isNot(contains('Notifications muted')));
+    // A screen reader has them in the row's actions.
+    expect(spoken(muted), allOf(contains('Unmute notifications'), isNot(contains('Mute notifications'))));
+    expect(spoken(unmuted), allOf(contains('Mute notifications'), isNot(contains('Unmute notifications'))));
+    for (final s in [session('i3'), session('i1')]) {
+      expect(spoken(s), isNot(anyOf(contains('Mute notifications'), contains('Unmute notifications'))), reason: '${title(s)} lists no set_muted');
+    }
+    semantics.dispose();
+
+    // From the menu: unmuted, and muted.
+    sent.clear();
+    await tester.tapAt(tester.getCenter(rowOf(muted)), buttons: 2, kind: ui.PointerDeviceKind.mouse);
+    await settle();
+    expect(find.text('Mute notifications'), findsNothing);
+    await tester.tap(find.text('Unmute notifications'));
+    await settle();
+    await tester.tapAt(tester.getCenter(rowOf(unmuted)), buttons: 2, kind: ui.PointerDeviceKind.mouse);
+    await settle();
+    expect(find.text('Unmute notifications'), findsNothing);
+    await tester.tap(find.text('Mute notifications'));
+    await settle();
+    final muting = [
+      for (final f in sent)
+        if (f.hasRouted() && SessionMessage.fromBuffer(f.routed.payload).hasSetMuted()) (f.routed.session.instanceId, SessionMessage.fromBuffer(f.routed.payload).setMuted.muted),
+    ];
+    expect(muting, [('i4', false), ('i2', true)]);
     // The requests unanswered, until they give up.
     await tester.pump(const Duration(seconds: 46));
   }, variant: both);

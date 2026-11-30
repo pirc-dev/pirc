@@ -179,6 +179,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     if (act === "read" && s.last) markSeen(s.id, s.last.at);
     if (act === "unread" && s.last) markUnseen(s.id, s.last.at);
     if (act === "abort") void run(s.id)("abort", {});
+    if (act === "mute" || act === "unmute") void run(s.id)("mute", { muted: act === "mute" });
   };
   // From a group's plus, beside its newest pi that can; from the counts,
   // beside one of the list's, chosen in the sheet.
@@ -656,7 +657,12 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
   // Beside the chat, the session open in it is marked.
   const selected = p.selected ? "bg-wash cards:bg-accent-soft cards:shadow-[inset_3px_0_0_var(--accent)] cockpit:shadow-[inset_2px_0_0_var(--accent)]" : "";
   const time = <span className={`text-[13px] tabular-nums cards:font-mono cards:text-[12.5px] native:font-ui native:text-[13px] cockpit:font-mono cockpit:text-xs ${p.news ? `font-bold ${tone.done} cards:font-semibold` : "text-ink2 cards:text-ink3 native:text-ink2 cockpit:text-ink3"}`}>{last ? ago(last.at, p.now) : ""}</span>;
-  const right = <span className="flex items-baseline gap-2">{s.usage && <Usage usage={s.usage} />}{time}</span>;
+  const right = (
+    <span className="flex items-baseline gap-2">
+      {s.notificationsMuted && <span className="self-center text-ink3" role="img" aria-label="Notifications muted" title="Notifications muted"><Icon name="muted" className="size-[15px]" /></span>}
+      {s.usage && <Usage usage={s.usage} />}{time}
+    </span>
+  );
   const name = <span className={`truncate text-base leading-[1.35] cards:text-[15px] native:text-base cockpit:font-mono cockpit:text-sm ${p.news ? "font-bold cards:font-[650] native:font-bold" : "font-medium cards:font-[550] native:font-medium"}`}>{p.matched ? <Marked text={title(s)} offset={0} positions={p.matched} /> : title(s)}</span>;
   return (
     <li className="group relative">

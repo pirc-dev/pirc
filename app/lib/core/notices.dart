@@ -42,7 +42,8 @@ Notification? notification(SessionView s) {
   for (final s in sessions) {
     final number = s.notice?.number ?? 0;
     final last = shown[s.id] ?? since ?? number;
-    if (number > last) notify.add(s);
+    // Muted: counted as shown, so that unmuting shows none of them.
+    if (number > last && s.notificationsMuted != true) notify.add(s);
     final had = shown[s.id] ?? 0;
     next[s.id] = number > had ? number : had;
   }

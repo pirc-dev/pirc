@@ -290,6 +290,32 @@ void main() {
       host.stop();
     }, skip: hasGo ? false : skip);
 
+    test("a muted session's notice is no note, but counted as shown, so that unmuting shows none of it", () async {
+      final hostKey = await DeviceKey.generate();
+      final host = RelayConnection(url: relay.url, key: hostKey, role: Role.ROLE_HOST, token: relay.cmd('add-host', ['--label', 'desk']), onFrame: (_) {});
+      host.start();
+      final ref = SessionRef(hostKey: hostKey.publicKey, sessionId: 's1', instanceId: 'i1');
+      final announcement = SessionAnnouncement(
+        name: 'release',
+        cwd: '/src/app',
+        hostname: 'desk.local',
+        notice: Notice(number: Int64(1793700000250), kind: NoticeKind.NOTICE_KIND_FINISHED, text: 'Tagged 0.2.'),
+        notificationsMuted: true,
+      );
+      for (var i = 0; i < 50 && !host.send(Frame(sessionAnnounce: SessionAnnounce(session: ref, payload: announcement.writeToBuffer()))); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+
+      final store = MemoryKeyStore();
+      await join(JoinLink(relay.url, relay.cmd('add-client', ['--label', 'phone'])), store, protect: false);
+      final prefs = MemoryPrefs(relay.url);
+      await prefs.setNotices(const Shown(since: 1793700000000));
+
+      expect(await wake(prefs: prefs, store: store, now: 1793700001000), isEmpty);
+      expect((await prefs.notices()).toJson(), {'numbers': {viewId(ref): 1793700000250}, 'since': 1793700001000});
+      host.stop();
+    }, skip: hasGo ? false : skip);
+
     test('no relay joined, or a relay that does not answer: unreachable', () async {
       await expectLater(wake(prefs: MemoryPrefs(), store: MemoryKeyStore(), now: 0), throwsA(isA<Unreachable>()));
       final store = MemoryKeyStore();

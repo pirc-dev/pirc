@@ -698,6 +698,47 @@ test("an announcement pushes a notice once: one raised offline on reconnecting, 
   next.unbind(again, "quit");
 });
 
+test("a muted session asks no push for its notices, which still count up; unmuted, none of those is pushed, the next is; a reload keeps it muted", () => {
+  const pi = new FakePi("s1");
+  const { host, papi } = hostWith(pi);
+  const sent: Frame[] = [];
+  const h = host as unknown as { conn: unknown; state: unknown; live: Live };
+  h.conn = { send: (f: Frame) => (sent.push(f), true), stop() {} };
+  const pushes = () => sent.flatMap((f) => (f.body.case === "sessionAnnounce" ? [f.body.value.push] : []));
+  const live = h.live;
+  const turn = (text: string) => {
+    live.onWorking(true);
+    live.onMessageEnd(assistant(text));
+    live.onWorking(false);
+  };
+  const [r] = ask(live, action({ case: "setMuted", value: { requestId: "m1", muted: true } } as never));
+  assert.equal(r.body.case, "accepted");
+  assert.equal(live.announcement().notificationsMuted, true);
+  turn("done");
+  turn("done again");
+  assert.equal(pushes().filter(Boolean).length, 0, "no push while muted");
+  assert.equal(live.announcement().notice?.number !== undefined, true, "its notices still counted");
+  // A reload's successor reads the mute from the session's file.
+  host.unbind(papi, "reload");
+  const next = Host.succeeding(host, "i2", { pi: "t", extension: "t2" });
+  const n = next as unknown as { conn: unknown; key: unknown; state: unknown; live: Live };
+  n.conn = { send: (f: Frame) => (sent.push(f), true), stop() {} };
+  n.key = { publicKey: new Uint8Array(32).fill(9) };
+  n.state = { kind: "ready", maxFrameBytes: 1 << 20 };
+  const again = pi.api();
+  next.bind(again, pi.ctx(), { type: "session_start", reason: "reload" });
+  const live2 = n.live;
+  assert.equal(live2.announcement().notificationsMuted, true);
+  ask(live2, action({ case: "setMuted", value: { requestId: "m2", muted: false } } as never));
+  assert.equal(live2.announcement().notificationsMuted, false);
+  assert.equal(pushes().filter(Boolean).length, 0, "unmuting pushes none of what came while muted");
+  live2.onWorking(true);
+  live2.onMessageEnd(assistant("after"));
+  live2.onWorking(false);
+  assert.equal(pushes().filter(Boolean).length, 1, "the next is pushed");
+  next.unbind(again, "quit");
+});
+
 // --- Actions ------------------------------------------------------------
 
 const action = (body: SessionMessage["body"]) => create(SessionMessageSchema, { body } as never);

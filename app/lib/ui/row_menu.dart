@@ -6,15 +6,16 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 
 import '../core/view.dart';
-import 'actions.dart' show takes;
+import 'actions.dart' show mutes, takes;
 import 'look.dart';
 
-enum RowAct { read, unread, rename, launch, abort, stop }
+enum RowAct { read, unread, mute, unmute, rename, launch, abort, stop }
 
 typedef RowItem = ({RowAct act, String label, bool danger, bool disabled});
 
-// The menu of a session: its read mark, Rename, a new agent beside it where
-// its machine can open one, and stopping its turn or pi itself.
+// The menu of a session: its read mark, its notifications muted or not,
+// Rename, a new agent beside it where its machine can open one, and
+// stopping its turn or pi itself.
 List<RowItem> rowItems(SessionView s, {required bool news, required bool launches}) {
   final busy = s.working || s.compacting;
   return [
@@ -23,6 +24,11 @@ List<RowItem> rowItems(SessionView s, {required bool news, required bool launche
     // Working, it has nothing to read yet.
     else if (s.last != null && !busy)
       (act: RowAct.unread, label: 'Mark as unread', danger: false, disabled: false),
+    // Muted on every device (session.proto, SetMuted), where pi takes it.
+    if (mutes(s))
+      s.notificationsMuted == true
+          ? (act: RowAct.unmute, label: 'Unmute notifications', danger: false, disabled: false)
+          : (act: RowAct.mute, label: 'Mute notifications', danger: false, disabled: false),
     (act: RowAct.rename, label: 'Rename…', danger: false, disabled: false),
     if (s.launcher != null && launches) (act: RowAct.launch, label: 'New agent beside it…', danger: false, disabled: false),
     if (busy) (act: RowAct.abort, label: 'Stop the turn', danger: false, disabled: false),

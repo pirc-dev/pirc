@@ -8,7 +8,7 @@ import { title } from "./names.ts";
 import { Sheet, SheetGroup, SheetRow } from "./Sheet.tsx";
 import { takes } from "./SessionSheets.tsx";
 
-export type RowAct = "read" | "unread" | "rename" | "launch" | "abort" | "stop";
+export type RowAct = "read" | "unread" | "mute" | "unmute" | "rename" | "launch" | "abort" | "stop";
 export type RowItem = { act: RowAct; label: string; danger?: boolean; disabled?: boolean };
 
 // The menu of a session: its read mark, Rename, a new agent beside it where
@@ -19,6 +19,8 @@ export function rowItems(s: SessionView, news: boolean, launches: boolean): RowI
   if (news) items.push({ act: "read", label: "Mark as read" });
   // Working, it has nothing to read yet.
   else if (s.last && !busy) items.push({ act: "unread", label: "Mark as unread" });
+  // Muted on every device (session.proto, SetMuted), where pi takes it.
+  if (s.requests?.includes("set_muted")) items.push(s.notificationsMuted ? { act: "unmute", label: "Unmute notifications" } : { act: "mute", label: "Mute notifications" });
   items.push({ act: "rename", label: "Rename…" });
   if (s.launcher && launches) items.push({ act: "launch", label: "New agent beside it…" });
   if (busy) items.push({ act: "abort", label: "Stop the turn" });

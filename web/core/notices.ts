@@ -39,7 +39,8 @@ export function news(shown: Record<string, number>, sessions: SessionView[], sin
   for (const s of sessions) {
     const number = s.notice?.number ?? 0;
     const last = shown[s.id] ?? (since === undefined ? number : since);
-    if (number > last) notify.push(s);
+    // Muted: counted as shown, so that unmuting shows none of them.
+    if (number > last && !s.notificationsMuted) notify.push(s);
     next[s.id] = Math.max(number, shown[s.id] ?? 0);
   }
   return { notify, shown: next };
