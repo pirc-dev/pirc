@@ -220,8 +220,9 @@ class _InviteSheetState extends State<InviteSheet> {
               child: Container(
                 height: 52,
                 alignment: Alignment.center,
-                decoration: BoxDecoration(color: look.ink, borderRadius: BorderRadius.circular(26)),
-                child: Text('Done', style: look.text(size: 15.5, weight: FontWeight.w600, color: look.page, spacing: 0)),
+                // The accent, as every other sheet's main button.
+                decoration: BoxDecoration(color: look.accent, borderRadius: BorderRadius.circular(26)),
+                child: Text('Done', style: look.text(size: 15.5, weight: FontWeight.w600, color: look.onAccent, spacing: 0)),
               ),
             ),
           ),
