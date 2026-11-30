@@ -70,6 +70,9 @@ test("the service files run the supervisor with the person's PATH, quoted", () =
   assert.match(unit, /^ExecStart="\/usr\/bin\/node" "\/a b\/launcher\.js" "run"$/m);
   assert.match(unit, /^Environment="PATH=\/bin:\/50%%"$/m);
   assert.match(unit, /^Restart=always$/m);
+  // Stopping it leaves the person's tmux server, and the agents, running.
+  assert.match(unit, /^KillMode=process$/m);
+  assert.match(plist, /<key>AbandonProcessGroup<\/key>\n  <true\/>/);
 });
 
 for (const platform of ["darwin", "linux"] as const) {
@@ -84,7 +87,7 @@ for (const platform of ["darwin", "linux"] as const) {
     assert.equal(enabled(config, platform, home), true);
     const cmds = on.calls.map((c) => `${c.cmd} ${c.args.join(" ")}`);
     if (platform === "darwin") assert.ok(cmds.includes(`launchctl bootstrap gui/501 ${serviceFile(platform, home)}`));
-    else assert.ok(cmds.includes("systemctl --user enable --now pirc-launcher.service"));
+    else assert.ok(cmds.includes("systemctl --user enable pirc-launcher.service") && cmds.includes("systemctl --user restart pirc-launcher.service"));
     assert.match(readFileSync(serviceFile(platform, home), "utf8"), /launcher-cli\.ts/);
 
     const off = recorder();

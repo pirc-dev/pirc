@@ -157,7 +157,10 @@ export async function latestOnNpm(source: string, get: typeof fetch = fetch): Pr
   }
 }
 
-// The service files, for macOS and Linux.
+// The service files, for macOS and Linux. Stopping the service stops only
+// the supervisor: a tmux server it started, with the agents in it, is the
+// person's and goes on (systemd's KillMode=process; launchd's
+// AbandonProcessGroup).
 export function launchdPlist(command: string[], env: Record<string, string>, log: string): string {
   const x = (v: string) => v.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
   const args = command.map((a) => `    <string>${x(a)}</string>`).join("\n");
@@ -179,6 +182,8 @@ ${Object.entries(env).map(([k, v]) => `    <key>${x(k)}</key>\n    <string>${x(v
   <true/>
   <key>KeepAlive</key>
   <true/>
+  <key>AbandonProcessGroup</key>
+  <true/>
   <key>StandardOutPath</key>
   <string>${x(log)}</string>
   <key>StandardErrorPath</key>
@@ -198,6 +203,7 @@ ExecStart=${command.map(q).join(" ")}
 ${Object.entries(env).map(([k, v]) => `Environment=${q(`${k}=${v}`)}`).join("\n")}
 Restart=always
 RestartSec=10
+KillMode=process
 
 [Install]
 WantedBy=default.target
@@ -226,7 +232,7 @@ export async function enable(o: { config: string; settings: LauncherSettings; ro
   const command = superviseCommand(o.root);
   const file = serviceFile(platform, home);
   mkdirSync(dirname(file), { recursive: true });
-  const updates = o.settings.autoUpdate ? "PiRC updates itself daily" : "updates are yours to run (pi update)";
+  const updates = o.settings.autoUpdate ? "PiRC updates itself daily" : "you update it with pi update";
   if (platform === "darwin") {
     const domain = `gui/${o.uid ?? process.getuid?.() ?? 0}`;
     // A copy started before is replaced.
@@ -237,7 +243,8 @@ export async function enable(o: { config: string; settings: LauncherSettings; ro
   }
   writeFileSync(file, systemdUnit(command, { PATH: o.settings.path, ...o.settings.env }));
   await run("systemctl", ["--user", "daemon-reload"]);
-  await run("systemctl", ["--user", "enable", "--now", UNIT]);
+  await run("systemctl", ["--user", "enable", UNIT]);
+  // A copy started before is replaced.
   await run("systemctl", ["--user", "restart", UNIT]);
   return `pirc: this computer now starts agents for your devices, in tmux session "${TMUX_SESSION}" (${updates}); it runs while you are logged in, unless loginctl enable-linger is on; /pirc launcher off stops it`;
 }
