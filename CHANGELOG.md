@@ -8,6 +8,8 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web: the message box shows when it has the focus in every look, its
+  border or a ring in the accent, as the answer box to pi's questions does.
 - Web: a message of yours is no longer a button holding its images' and
   files' buttons; a click on it still offers going back or forking from
   it, and the keyboard and screen readers have a button of its own after

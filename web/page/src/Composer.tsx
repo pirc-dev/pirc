@@ -268,7 +268,7 @@ export function Composer(p: {
             enterKeyHint={keyboard ? "send" : "enter"}
             placeholder={busy ? "Steer, or hold to queue" : "Message"}
             aria-label="Message"
-            className="min-h-11 min-w-0 flex-1 resize-none rounded-[22px] bg-wash px-4 py-[11px] text-base leading-[1.35] outline-none placeholder:text-ink3 cards:min-h-[46px] cards:rounded-[23px] cards:py-3 cards:text-[15.5px] native:min-h-[38px] native:rounded-[19px] native:border native:border-rule native:bg-card native:py-2 native:text-base cockpit:rounded-[10px] cockpit:border cockpit:border-rule cockpit:bg-card cockpit:px-3 cockpit:text-[15px] touch:text-base!"
+            className="min-h-11 min-w-0 flex-1 resize-none rounded-[22px] bg-wash px-4 py-[11px] text-base leading-[1.35] outline-none placeholder:text-ink3 focus:ring-[1.5px] focus:ring-accent native:focus:border-accent native:focus:ring-0 cockpit:focus:border-accent cockpit:focus:ring-0 cards:min-h-[46px] cards:rounded-[23px] cards:py-3 cards:text-[15.5px] native:min-h-[38px] native:rounded-[19px] native:border native:border-rule native:bg-card native:py-2 native:text-base cockpit:rounded-[10px] cockpit:border cockpit:border-rule cockpit:bg-card cockpit:px-3 cockpit:text-[15px] touch:text-base!"
           />
           <Send busy={busy} empty={empty} keys={keys} send={sendAs} />
         </div>
