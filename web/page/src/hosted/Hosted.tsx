@@ -133,6 +133,7 @@ function Join(p: { libs: { e2e: E2e; noise: Noise }; joined: (h: Held) => void }
         {text && <CopyButton text={() => text} label="Copy the code's text" />}
       </div>
       <p className={small}>The code works once, for ten minutes. Use it only from your own phone.</p>
+      <p className={small}>Keep this page open until the phone confirms. A browser on the phone itself cannot be added, since the phone closes it while you use the app: on that phone, use the app.</p>
     </Screen>
   );
 }

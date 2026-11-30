@@ -803,7 +803,10 @@ joined.
 - **Add this browser**: the code as a QR code, its text with Copy under it,
   and how to use it: on the account's phone, Settings, Add a device, scan
   or paste. It works once, for ten minutes; a failed or expired join says
-  why and offers a new code. Once the phone has the code: "Confirm on your
+  why and offers a new code. The page has to stay open until the phone
+  confirms, so a browser on the account's phone itself cannot be added: the
+  phone's system closes its connection while the app is in front, and the
+  screen says to use the app there. Once the phone has the code: "Confirm on your
   phone".
 - **The sessions**, as the self-hosted web app shows them: the list, a
   chat, prompts, the actions. Settings lists the computers and the phones

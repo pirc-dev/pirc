@@ -77,3 +77,11 @@ is trusted only once a device already on the account has signed it onto
 the account's list (`docs/e2e.md`), so a changed app on someone else's
 phone cannot add itself to your account. A changed app on your own phone
 could read and act on everything, as any app you install could.
+
+The web app at app.pirc.dev can be checked, unlike them: it is static
+files, built reproducibly from the signed tag `/version.txt` names, and
+it serves `/SHA256SUMS`, the SHA-256 of every file it serves. In that
+tag's build (`sh/build.sh web-hosted <dir>`), `shasum -a 256
+--ignore-missing -c SHA256SUMS` should pass for every file; `hosted.json`,
+the relay a new browser joins, is the site's own and not in the build.
+pirc.dev/check/ goes through it step by step.
