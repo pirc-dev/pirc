@@ -7,9 +7,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { disable, enable, enabled, ensureLauncher, installedVersion, latestOnNpm, launchdPlist, newerInstalled, newerRelease, readSettings, serviceFile, systemdUnit, updateDue, type Exec, type LauncherSettings } from "../src/launcher.ts";
+import { disable, enable, enabled, ensureLauncher, installedVersion, keptEnv, latestOnNpm, launchdPlist, newerInstalled, newerRelease, readSettings, serviceFile, systemdUnit, updateDue, type Exec, type LauncherSettings } from "../src/launcher.ts";
 
-const settings: LauncherSettings = { pi: ["/usr/bin/node", "/opt/pi/cli.js"], path: "/opt/bin:/usr/bin", source: "npm:pirc-extension", autoUpdate: false };
+const settings: LauncherSettings = { pi: ["/usr/bin/node", "/opt/pi/cli.js"], path: "/opt/bin:/usr/bin", env: { PIRC_CONFIG: "/c/host.json" }, source: "npm:pirc-extension", autoUpdate: false };
 
 function recorder(answers: (cmd: string, args: string[]) => string | Error = () => "") {
   const calls: { cmd: string; args: string[]; env?: NodeJS.ProcessEnv }[] = [];
@@ -26,7 +26,7 @@ test("the launcher's window is made in the tmux session pirc, on the default ser
   const none = recorder((_c, args) => (args[0] === "list-windows" ? new Error("can't find session") : ""));
   assert.equal(await ensureLauncher(settings, none.run, { HOME: "/home/a", TMUX: "/tmp/other,1,0", TMUX_PANE: "%3" }), "started");
   const made = none.calls[1]!;
-  assert.deepEqual(made.args, ["new-session", "-d", "-s", "pirc", "-n", "launcher", "-c", "/home/a", "--", "/usr/bin/node", "/opt/pi/cli.js", "--no-session", "--pirc-launcher"]);
+  assert.deepEqual(made.args, ["new-session", "-d", "-s", "pirc", "-n", "launcher", "-c", "/home/a", "-e", "PIRC_CONFIG=/c/host.json", "--", "/usr/bin/node", "/opt/pi/cli.js", "--no-session", "--pirc-launcher"]);
   assert.equal(made.env?.TMUX, undefined);
   assert.equal(made.env?.TMUX_PANE, undefined);
   assert.equal(made.env?.PATH, "/opt/bin:/usr/bin");
@@ -60,11 +60,13 @@ test("a launcher restarts for a newer release installed under it, never for a bu
 });
 
 test("the service files run the supervisor with the person's PATH, quoted", () => {
-  const plist = launchdPlist(["/usr/bin/node", "/a b/launcher.js", "run"], "/x&y:/usr/bin", "/l.log");
+  assert.deepEqual(keptEnv({ PIRC_CONFIG: "/c", PIRC_TOKEN: "t", PIRC_LAUNCH: "l", PI_CODING_AGENT: "1", PI_CODING_AGENT_DIR: "/a", HOME: "/h" }), { PIRC_CONFIG: "/c", PI_CODING_AGENT_DIR: "/a" });
+  const plist = launchdPlist(["/usr/bin/node", "/a b/launcher.js", "run"], { PATH: "/x&y:/usr/bin", PIRC_CONFIG: "/c" }, "/l.log");
+  assert.match(plist, /<key>PIRC_CONFIG<\/key>\n    <string>\/c<\/string>/);
   assert.match(plist, /<string>\/a b\/launcher\.js<\/string>/);
   assert.match(plist, /<string>\/x&amp;y:\/usr\/bin<\/string>/);
   assert.match(plist, /<key>KeepAlive<\/key>\n  <true\/>/);
-  const unit = systemdUnit(["/usr/bin/node", "/a b/launcher.js", "run"], "/bin:/50%");
+  const unit = systemdUnit(["/usr/bin/node", "/a b/launcher.js", "run"], { PATH: "/bin:/50%" });
   assert.match(unit, /^ExecStart="\/usr\/bin\/node" "\/a b\/launcher\.js" "run"$/m);
   assert.match(unit, /^Environment="PATH=\/bin:\/50%%"$/m);
   assert.match(unit, /^Restart=always$/m);

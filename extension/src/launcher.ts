@@ -33,6 +33,10 @@ export interface LauncherSettings {
   pi: string[];
   // The PATH pi gets, as the person's shell had it: a service's is bare.
   path: string;
+  // pi's and PiRC's settings as the pi that turned it on had them (PI_*,
+  // PIRC_*: its agent folder, PiRC's config), for the service and the
+  // launcher's pi; never a one-time token or a launch's ID.
+  env: Record<string, string>;
   // PiRC's install as pi names it (npm:pirc-extension, git:...), for
   // pi update.
   source: string;
@@ -64,6 +68,15 @@ export function writeSettings(config: string, s: LauncherSettings): void {
   writeFileSync(settingsPath(config), `${JSON.stringify(s, null, 2)}\n`, { mode: 0o600 });
 }
 
+// The settings to keep from an environment (LauncherSettings.env).
+export function keptEnv(env: NodeJS.ProcessEnv): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(env)) {
+    if (v !== undefined && /^(PI|PIRC)_/.test(k) && !["PIRC_TOKEN", "PIRC_LAUNCH", "PI_CODING_AGENT"].includes(k)) out[k] = v;
+  }
+  return out;
+}
+
 // The pi the supervisor keeps: no saved session, only starting agents.
 export function launcherArgs(s: Pick<LauncherSettings, "pi">): string[] {
   return [...s.pi, "--no-session", `--${LAUNCHER_FLAG}`];
@@ -74,7 +87,7 @@ export function launcherArgs(s: Pick<LauncherSettings, "pi">): string[] {
 export async function ensureLauncher(s: LauncherSettings, run: Exec = exec, env: NodeJS.ProcessEnv = process.env): Promise<"running" | "started"> {
   // A service has no $TMUX; this one must not reach any server but the
   // person's default one.
-  const e: NodeJS.ProcessEnv = { ...env, PATH: s.path };
+  const e: NodeJS.ProcessEnv = { ...env, ...s.env, PATH: s.path };
   delete e.TMUX;
   delete e.TMUX_PANE;
   const home = env.HOME || homedir();
@@ -86,7 +99,8 @@ export async function ensureLauncher(s: LauncherSettings, run: Exec = exec, env:
     windows = undefined;
   }
   if (windows?.includes(LAUNCHER_WINDOW)) return "running";
-  const command = ["--", ...launcherArgs(s)];
+  // tmux starts a window with its server's environment, not this one's.
+  const command = [...Object.entries(s.env).flatMap(([k, v]) => ["-e", `${k}=${v}`]), "--", ...launcherArgs(s)];
   if (windows === undefined) await run("tmux", ["new-session", "-d", "-s", TMUX_SESSION, "-n", LAUNCHER_WINDOW, "-c", home, ...command], e);
   else await run("tmux", ["new-window", "-d", "-t", `${target}:`, "-n", LAUNCHER_WINDOW, "-c", home, ...command], e);
   return "started";
@@ -144,7 +158,7 @@ export async function latestOnNpm(source: string, get: typeof fetch = fetch): Pr
 }
 
 // The service files, for macOS and Linux.
-export function launchdPlist(command: string[], path: string, log: string): string {
+export function launchdPlist(command: string[], env: Record<string, string>, log: string): string {
   const x = (v: string) => v.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
   const args = command.map((a) => `    <string>${x(a)}</string>`).join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -159,8 +173,7 @@ ${args}
   </array>
   <key>EnvironmentVariables</key>
   <dict>
-    <key>PATH</key>
-    <string>${x(path)}</string>
+${Object.entries(env).map(([k, v]) => `    <key>${x(k)}</key>\n    <string>${x(v)}</string>`).join("\n")}
   </dict>
   <key>RunAtLoad</key>
   <true/>
@@ -175,14 +188,14 @@ ${args}
 `;
 }
 
-export function systemdUnit(command: string[], path: string): string {
+export function systemdUnit(command: string[], env: Record<string, string>): string {
   const q = (v: string) => `"${v.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("%", "%%")}"`;
   return `[Unit]
 Description=PiRC: starts pi agents for clients
 
 [Service]
 ExecStart=${command.map(q).join(" ")}
-Environment=${q(`PATH=${path}`)}
+${Object.entries(env).map(([k, v]) => `Environment=${q(`${k}=${v}`)}`).join("\n")}
 Restart=always
 RestartSec=10
 
@@ -218,11 +231,11 @@ export async function enable(o: { config: string; settings: LauncherSettings; ro
     const domain = `gui/${o.uid ?? process.getuid?.() ?? 0}`;
     // A copy started before is replaced.
     await run("launchctl", ["bootout", `${domain}/${LABEL}`]).catch(() => "");
-    writeFileSync(file, launchdPlist(command, o.settings.path, join(home, "Library", "Logs", "pirc-launcher.log")));
+    writeFileSync(file, launchdPlist(command, { PATH: o.settings.path, ...o.settings.env }, join(home, "Library", "Logs", "pirc-launcher.log")));
     await run("launchctl", ["bootstrap", domain, file]);
     return `pirc: this computer now starts agents for your devices, in tmux session "${TMUX_SESSION}" (${updates}); /pirc launcher off stops it`;
   }
-  writeFileSync(file, systemdUnit(command, o.settings.path));
+  writeFileSync(file, systemdUnit(command, { PATH: o.settings.path, ...o.settings.env }));
   await run("systemctl", ["--user", "daemon-reload"]);
   await run("systemctl", ["--user", "enable", "--now", UNIT]);
   await run("systemctl", ["--user", "restart", UNIT]);

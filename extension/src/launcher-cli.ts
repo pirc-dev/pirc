@@ -10,7 +10,7 @@
 // knows pi's own command; from a shell, pi is taken from the PATH.
 import { configPath } from "./config.ts";
 import { installOf, packageRoot } from "./copies.ts";
-import { disable, enable, enabled, ensureLauncher, exec, readSettings, SUPERVISE_MS, updateDue, writeSettings } from "./launcher.ts";
+import { disable, enable, enabled, ensureLauncher, exec, keptEnv, readSettings, SUPERVISE_MS, updateDue, writeSettings } from "./launcher.ts";
 
 const USAGE = "usage: node launcher.js run | enable [--auto-update] | disable | status";
 
@@ -49,7 +49,7 @@ async function main(args: string[]): Promise<void> {
     case "enable": {
       if (rest.some((a) => a !== "--auto-update")) throw new Error(USAGE);
       const root = packageRoot(import.meta.url);
-      console.log(await enable({ config, root, settings: { pi: ["pi"], path: process.env.PATH ?? "/usr/bin:/bin", source: installOf(root), autoUpdate: rest.includes("--auto-update") } }));
+      console.log(await enable({ config, root, settings: { pi: ["pi"], path: process.env.PATH ?? "/usr/bin:/bin", env: keptEnv(process.env), source: installOf(root), autoUpdate: rest.includes("--auto-update") } }));
       return;
     }
     case "disable":

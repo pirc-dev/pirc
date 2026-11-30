@@ -10,7 +10,7 @@ import { claimLoad, installOf, packageRoot } from "./copies.ts";
 import { Host } from "./host.ts";
 import { errorText, SESSION_COMMANDS } from "./live.ts";
 import { LAUNCHER_EVENT, piCommand } from "./launch.ts";
-import { disable, enable, enabled, installedVersion, LAUNCHER_FLAG, latestOnNpm, newerInstalled, newerRelease, RELEASE_CHECK_MS, TMUX_SESSION, UPDATE_CHECK_MS } from "./launcher.ts";
+import { disable, enable, enabled, installedVersion, keptEnv, LAUNCHER_FLAG, latestOnNpm, newerInstalled, newerRelease, RELEASE_CHECK_MS, TMUX_SESSION, UPDATE_CHECK_MS } from "./launcher.ts";
 import { loadPhotos, onConverted, PHOTO_ENTRY, photoRenderer, type PiParts } from "./photos.ts";
 import { piVersion } from "./pi.ts";
 import { PLACE_EVENT } from "./place.ts";
@@ -289,7 +289,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
             if (what === "off") return ctx.ui.notify(await disable({ config: configPath() }), "info");
             const autoUpdate = await ctx.ui.confirm("PiRC launcher", "Keep PiRC up to date automatically? It would run pi update for PiRC only, once a day. No leaves updates to you.");
             const root = packageRoot(import.meta.url);
-            const settings = { pi: piCommand(), path: process.env.PATH ?? "/usr/bin:/bin", source: installOf(root), autoUpdate };
+            const settings = { pi: piCommand(), path: process.env.PATH ?? "/usr/bin:/bin", env: keptEnv(process.env), source: installOf(root), autoUpdate };
             ctx.ui.notify(await enable({ config: configPath(), root, settings }), "info");
           } catch (err) {
             ctx.ui.notify(`pirc: ${(err as Error).message}`, "error");
