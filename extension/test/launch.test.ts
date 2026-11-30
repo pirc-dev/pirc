@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { herdrLauncher, LauncherChoice, launchEnv, launchFolder, launchName, parseLauncher, piCommand, tmuxLauncher } from "../src/launch.ts";
+import { herdrLauncher, launcherDescription, LauncherChoice, launchEnv, launchFolder, launchName, parseLauncher, piCommand, tmuxLauncher } from "../src/launch.ts";
 import { oneShotHerdr } from "./herdr-stand-in.ts";
 
 test("tmux: a window after pi's, in the background, named, in the folder, with the variables, on pi's server", async () => {
@@ -115,5 +115,13 @@ test("another extension's launcher replaces the built-in one, false turns launch
   assert.equal(c.current, builtIn);
   assert.equal(changes, 3);
   assert.throws(() => parseLauncher({ name: "x" }), /pirc:launcher takes/);
+  const given = parseLauncher({ name: "box", label: " new\ncontainer ", description: "pi in a podman container", launch: async () => {} });
+  assert.equal(given?.label, "new container");
+  assert.equal(given?.description, "pi in a podman container");
+  assert.equal(parseLauncher({ name: "box", label: 3, launch: async () => {} })?.label, undefined);
+  assert.equal(launcherDescription({ name: "tmux", launch: async () => {} }, { kind: "tmux", group: "work" }), "a window in tmux session work");
+  assert.equal(launcherDescription({ name: "herdr", launch: async () => {} }, { kind: "herdr", group: "main" }), "a tab in herdr workspace main");
+  assert.equal(launcherDescription({ name: "kitty", launch: async () => {} }, undefined), "");
+  assert.equal(launcherDescription({ name: "box", description: "own words", launch: async () => {} }, { kind: "tmux", group: "x" }), "own words");
   assert.throws(() => c.give("tmux"), /pirc:launcher takes/);
 });

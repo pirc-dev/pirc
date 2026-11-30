@@ -68,7 +68,7 @@ import {
 } from "./convert.ts";
 import { nextNumber, questionNotice, turnNotice } from "./notice.ts";
 import { PHOTO_ENTRY, photosOf, preparePhotos, type PhotoData } from "./photos.ts";
-import { launchEnv, launchFolder, launchName, piCommand, type Launcher } from "./launch.ts";
+import { launchEnv, launcherDescription, launchFolder, launchName, piCommand, type Launcher } from "./launch.ts";
 import { withAttachments, type Saved } from "./attachments.ts";
 import { imageBlocks, shareOf, SHRINK_WAIT_MS, shrinkImages, shrinkingDone, type ImageBlock } from "./toolimages.ts";
 
@@ -92,6 +92,8 @@ export interface Sink {
   readonly launchId: string;
   // Whether this process only starts agents (pi --pirc-launcher).
   readonly startsAgents: boolean;
+  // A newer release of the extension, when known ("" if not).
+  updateAvailable(): string;
   // The largest payload a frame can carry now.
   maxPayloadBytes(): number;
   // An error of ours, caught so that it never reaches pi.
@@ -252,9 +254,10 @@ export const REQUESTS: Record<Request, "change" | "question"> = {
   listCommands: "question",
   listPastSessions: "question",
   listTree: "question",
+  checkFolder: "question",
 };
 // All a pi that only starts agents takes: it has no conversation.
-export const LAUNCHER_REQUESTS: readonly Request[] = ["launch", "listPastSessions"];
+export const LAUNCHER_REQUESTS: readonly Request[] = ["launch", "checkFolder", "listPastSessions"];
 // Why pi cannot fork the session before entry `id` (a user message, as
 // /fork) or at it (as /clone), if so. pi 1.0.0 exits on any error an
 // extension's fork() meets (docs/design.md, section 8), so each of its
@@ -487,6 +490,8 @@ export class Live {
     const sm = this.ctx.sessionManager;
     const model = this.ctx.model;
     const started = sm.getHeader()?.timestamp;
+    const launcher = this.sink.launcher();
+    const place = this.sink.place();
     return create(SessionAnnouncementSchema, {
       name: this.pi.getSessionName() ?? "",
       cwd: this.ctx.cwd,
@@ -500,11 +505,14 @@ export class Live {
       origin: this.origin,
       piVersion: this.versions.pi,
       extensionVersion: this.versions.extension,
-      place: this.sink.place(),
+      place,
       firstPrompt: this.firstPrompt,
       requests: (this.sink.startsAgents ? LAUNCHER_REQUESTS : Object.keys(REQUESTS)).map(requestName),
       startsAgents: this.sink.startsAgents,
-      launcher: this.sink.launcher()?.name ?? "",
+      launcher: launcher?.name ?? "",
+      launcherLabel: launcher ? (launcher.label ?? launcher.name) : "",
+      launcherDescription: launcher ? launcherDescription(launcher, place) : "",
+      updateAvailable: this.sink.updateAvailable(),
       launchId: this.sink.launchId,
       questions: this.sink.questions(),
       notice: this.notice.notice,
@@ -1186,6 +1194,11 @@ export class Live {
         // After the answer has had a moment to leave.
         setTimeout(this.guard("stop", () => this.ctx.shutdown()), STOP_DELAY_MS);
         return;
+      }
+      case "checkFolder": {
+        const { requestId } = body.value;
+        const folder = launchFolder(body.value.path);
+        return respond("problem" in folder ? errorReply(requestId, ErrorCode.INVALID, folder.problem) : accepted(requestId));
       }
       case "launch": {
         const { requestId } = body.value;

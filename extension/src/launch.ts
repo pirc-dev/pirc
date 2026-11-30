@@ -24,6 +24,11 @@ export const LAUNCHER_EVENT = "pirc:launcher";
 export interface Launcher {
   // Announced: "tmux", "herdr", or what the extension calls it.
   name: string;
+  // In words for the person (SessionAnnouncement.launcher_label and
+  // launcher_description); the name, and a line from the place, if not
+  // given.
+  label?: string;
+  description?: string;
   launch(o: { cwd: string; command: string[]; env: Record<string, string>; name: string }): Promise<void>;
 }
 
@@ -34,10 +39,11 @@ export function parseLauncher(data: unknown): Launcher | undefined | null {
   if (data === false) return undefined;
   const l = data as Partial<Launcher> | undefined;
   if (typeof l?.name !== "string" || !l.name.trim() || typeof l.launch !== "function") {
-    throw new Error("pirc:launcher takes { name, launch({ cwd, command, env, name }) }, false, or null");
+    throw new Error("pirc:launcher takes { name, label?, description?, launch({ cwd, command, env, name }) }, false, or null");
   }
   const launch = l.launch.bind(l);
-  return { name: l.name.trim().slice(0, 64), launch: async (o) => void (await launch(o)) };
+  const text = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.replace(/[\p{Cc}\s]+/gu, " ").trim().slice(0, max) : undefined);
+  return { name: l.name.trim().slice(0, 64), label: text(l.label, 64), description: text(l.description, 120), launch: async (o) => void (await launch(o)) };
 }
 
 // The command that runs this pi again: its runtime and entry point, else
@@ -77,6 +83,15 @@ export function launchFolder(cwd: string, home = homedir()): { path: string } | 
   return { path };
 }
 
+// What a launcher's new agent opens as, in one line, from where this pi
+// runs, when the launcher does not say.
+export function launcherDescription(l: Launcher, place: { kind: string; group: string } | undefined): string {
+  if (l.description) return l.description;
+  if (place?.group && l.name === "tmux") return `a window in tmux session ${place.group}`;
+  if (place?.group && l.name === "herdr") return `a tab in herdr workspace ${place.group}`;
+  return "";
+}
+
 // A window's name as a client gives it: one line, without control
 // characters, and not too long for a status bar.
 export function launchName(name: string): string {
@@ -93,6 +108,7 @@ export function tmuxLauncher(env: NodeJS.ProcessEnv, exec = run): Launcher | und
   if (!env.TMUX || !pane) return undefined;
   return {
     name: "tmux",
+    label: "new tmux window",
     async launch({ cwd, command, env: extra, name }) {
       const window = (await exec("tmux", ["display-message", "-p", "-t", pane, "#{window_id}"], env)).trim();
       if (!window) throw new Error("tmux did not say which window pi is in");
@@ -110,6 +126,7 @@ export function herdrLauncher(env: NodeJS.ProcessEnv, connect = herdrSession): L
   if (!at) return undefined;
   return {
     name: "herdr",
+    label: "new herdr tab",
     async launch({ cwd, command, env: extra, name }) {
       const h = connect(at.socket);
       const timer = setTimeout(() => h.close(), LAUNCH_MS);

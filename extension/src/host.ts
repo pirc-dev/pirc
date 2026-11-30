@@ -105,6 +105,8 @@ export class Host implements Sink {
   // Whether this process only starts agents (pi --pirc-launcher), set at
   // each session_start.
   startsAgents = false;
+  // A newer release of the extension, when a launcher has found one.
+  newerRelease = "";
 
   // The host this one took over from, until it is let go (HANDOVER_MS).
   private predecessor: { host: Predecessor; timer: NodeJS.Timeout; announced: boolean } | undefined;
@@ -584,6 +586,16 @@ export class Host implements Sink {
 
   place(): Place | undefined {
     return this.places.current;
+  }
+
+  // Sends the announcement again, when something in it changed outside
+  // the session.
+  announceAgain(): void {
+    if (this.state.kind === "ready") this.live?.onAnnouncementChanged();
+  }
+
+  updateAvailable(): string {
+    return this.newerRelease;
   }
 
   launcher(): Launcher | undefined {

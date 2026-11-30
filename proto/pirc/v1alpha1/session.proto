@@ -73,6 +73,16 @@ message SessionAnnouncement {
   // and keeps the machine listed while it is connected (docs/design.md,
   // section 4).
   bool starts_agents = 23;
+  // How a new agent opens through launcher, in words for the person:
+  // a short label ("new tmux window") and one line ("a window in tmux
+  // session pirc"), so that clients never build them from launcher and
+  // place. Empty where launcher is.
+  string launcher_label = 24;
+  string launcher_description = 25;
+  // A newer release of the extension than this process runs, when one is
+  // known: said by a launcher, which runs for long, so that a client can
+  // say "run pi update" on the machine's page. Empty otherwise.
+  string update_available = 26;
 }
 
 // Something a session did worth telling the person of: a client that shows
@@ -216,6 +226,7 @@ message SessionMessage {
     Launch launch = 29;
     Answer answer = 30;
     AttachmentChunk attachment_chunk = 31;
+    CheckFolder check_folder = 32;
 
     // Session to client(s).
     SessionEvent event = 10;
@@ -399,6 +410,14 @@ message Stop {
 // exist on the host: INVALID otherwise, and when the process has no
 // launcher. Accepted once the launcher has run; the new pi announces this
 // request's ID as its launch_id when it connects (docs/design.md, section 4).
+// Whether a folder typed in a client could be launched in, as Launch would
+// take it: Accepted, or INVALID with why ("no such folder: ..."). Asked as
+// the person types, so that the sheet says so before Start.
+message CheckFolder {
+  string request_id = 1;
+  string path = 2;
+}
+
 message Launch {
   string request_id = 1;
   string cwd = 2;

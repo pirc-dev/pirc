@@ -10,7 +10,7 @@ import { claimLoad, installOf, packageRoot } from "./copies.ts";
 import { Host } from "./host.ts";
 import { errorText, SESSION_COMMANDS } from "./live.ts";
 import { LAUNCHER_EVENT, piCommand } from "./launch.ts";
-import { disable, enable, enabled, installedVersion, LAUNCHER_FLAG, newerInstalled, TMUX_SESSION, UPDATE_CHECK_MS } from "./launcher.ts";
+import { disable, enable, enabled, installedVersion, LAUNCHER_FLAG, latestOnNpm, newerInstalled, newerRelease, RELEASE_CHECK_MS, TMUX_SESSION, UPDATE_CHECK_MS } from "./launcher.ts";
 import { loadPhotos, onConverted, PHOTO_ENTRY, photoRenderer, type PiParts } from "./photos.ts";
 import { piVersion } from "./pi.ts";
 import { PLACE_EVENT } from "./place.ts";
@@ -37,8 +37,10 @@ interface ProcessState {
   photosProblem?: string;
   // That PiRC is installed twice, once said (copies.ts).
   twiceSaid?: boolean;
-  // A launcher's look for a newer extension installed under it.
+  // A launcher's look for a newer extension installed under it, and for
+  // a newer release to say is available.
   updateWatch?: NodeJS.Timeout;
+  releaseWatch?: NodeJS.Timeout;
 }
 // A release is known by its version; a build from source is new at every
 // load, so that /reload always runs the code as it now is.
@@ -119,6 +121,17 @@ export default async function (pi: ExtensionAPI): Promise<void> {
           if (newerInstalled(EXTENSION_VERSION, installedVersion(root))) ctx.shutdown();
         }, UPDATE_CHECK_MS);
         proc.updateWatch.unref();
+        const look = async () => {
+          const latest = await latestOnNpm(installOf(root));
+          const newer = latest !== undefined && newerRelease(latest, EXTENSION_VERSION) ? latest : "";
+          if (newer !== proc.host.newerRelease) {
+            proc.host.newerRelease = newer;
+            proc.host.announceAgain();
+          }
+        };
+        void look();
+        proc.releaseWatch = setInterval(() => void look(), RELEASE_CHECK_MS);
+        proc.releaseWatch.unref();
       }
       // Said once a process: why clients' photos cannot be shown.
       if (photos.problem && !proc.photosProblem) {

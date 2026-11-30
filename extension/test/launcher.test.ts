@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { disable, enable, enabled, ensureLauncher, installedVersion, launchdPlist, newerInstalled, readSettings, serviceFile, systemdUnit, updateDue, type Exec, type LauncherSettings } from "../src/launcher.ts";
+import { disable, enable, enabled, ensureLauncher, installedVersion, latestOnNpm, launchdPlist, newerInstalled, newerRelease, readSettings, serviceFile, systemdUnit, updateDue, type Exec, type LauncherSettings } from "../src/launcher.ts";
 
 const settings: LauncherSettings = { pi: ["/usr/bin/node", "/opt/pi/cli.js"], path: "/opt/bin:/usr/bin", source: "npm:pirc-extension", autoUpdate: false };
 
@@ -95,3 +95,23 @@ for (const platform of ["darwin", "linux"] as const) {
     assert.equal(kill.env?.TMUX, undefined);
   });
 }
+
+test("a newer release is one past the running version, and npm is asked only for an npm install", async () => {
+  assert.equal(newerRelease("0.4.1", "0.4.0"), true);
+  assert.equal(newerRelease("0.4.0", "0.4.0"), false);
+  assert.equal(newerRelease("0.3.14", "0.4.0-beta.1-dev+ac2f72a"), false);
+  assert.equal(newerRelease("0.4.0", "0.4.0-beta.1"), true);
+  assert.equal(newerRelease("0.5.0-beta.1", "0.4.0"), false);
+  assert.equal(newerRelease("0.4.1", "dev"), false);
+  const asked: string[] = [];
+  const get = (async (url: string) => {
+    asked.push(url);
+    return new Response(JSON.stringify({ version: "0.4.1" }));
+  }) as typeof fetch;
+  assert.equal(await latestOnNpm("npm:pirc-extension", get), "0.4.1");
+  assert.deepEqual(asked, ["https://registry.npmjs.org/pirc-extension/latest"]);
+  assert.equal(await latestOnNpm("git:github.com/pirc-dev/pirc-extension", get), undefined);
+  assert.equal(asked.length, 1);
+  const down = (async () => new Response("", { status: 503 })) as typeof fetch;
+  assert.equal(await latestOnNpm("npm:pirc-extension", down), undefined);
+});

@@ -21,6 +21,8 @@ export const LAUNCHER_WINDOW = "launcher";
 // a launcher looks for a newer extension installed under it.
 export const SUPERVISE_MS = 15_000;
 export const UPDATE_CHECK_MS = 60_000;
+// How often a launcher asks npm for the newest release.
+export const RELEASE_CHECK_MS = 6 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const LABEL = "dev.pirc.launcher";
 const UNIT = "pirc-launcher.service";
@@ -109,6 +111,36 @@ export function installedVersion(root: string): string | undefined {
 // a release that pi update replaced. A build from source never does.
 export function newerInstalled(loaded: string, installed: string | undefined): boolean {
   return loaded !== "dev" && installed !== undefined && installed !== loaded;
+}
+
+// Whether release `latest` is newer than `loaded`, by major, minor and
+// patch, then a release over its own pre-releases. A build from source,
+// or a version not of that shape, is never behind.
+export function newerRelease(latest: string, loaded: string): boolean {
+  const parse = (v: string) => {
+    const m = /^(\d+)\.(\d+)\.(\d+)(-[^+]*)?(\+.*)?$/.exec(v.trim());
+    return m ? { n: [Number(m[1]), Number(m[2]), Number(m[3])], pre: m[4] !== undefined } : undefined;
+  };
+  const a = parse(latest);
+  const b = parse(loaded);
+  if (!a || !b || a.pre) return false;
+  for (let i = 0; i < 3; i++) if (a.n[i] !== b.n[i]) return a.n[i]! > b.n[i]!;
+  return b.pre;
+}
+
+// The newest release on npm, for an install from npm; undefined if it
+// cannot be told. Nothing about the machine is sent.
+export async function latestOnNpm(source: string, get: typeof fetch = fetch): Promise<string | undefined> {
+  const m = /^npm:((?:@[^/]+\/)?[^@/]+)$/.exec(source);
+  if (!m) return undefined;
+  try {
+    const r = await get(`https://registry.npmjs.org/${m[1]}/latest`, { signal: AbortSignal.timeout(15_000) });
+    if (!r.ok) return undefined;
+    const v = ((await r.json()) as { version?: unknown }).version;
+    return typeof v === "string" ? v : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 // The service files, for macOS and Linux.

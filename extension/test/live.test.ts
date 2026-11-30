@@ -139,8 +139,13 @@ class FakeSink implements Sink {
   }
   reply() {}
   announce() {}
+  where: { kind: string; group: string } | undefined;
   place() {
-    return undefined;
+    return this.where as ReturnType<Sink["place"]>;
+  }
+  newer = "";
+  updateAvailable() {
+    return this.newer;
   }
   launched: Parameters<Launcher["launch"]>[0][] = [];
   launchFails: Error | undefined;
@@ -1200,7 +1205,7 @@ test("a pi that only starts agents says so, offers launching and past sessions o
   sink.startsAgents = true;
   const a = live.announcement();
   assert.equal(a.startsAgents, true);
-  assert.deepEqual(a.requests, ["launch", "list_past_sessions"]);
+  assert.deepEqual(a.requests, ["launch", "check_folder", "list_past_sessions"]);
   const replies: SessionMessage[] = [];
   live.onRequest(create(SessionMessageSchema, { body: { case: "prompt", value: { requestId: "p1", text: "hello" } } }), (r) => replies.push(r));
   assert.equal(errorCode(replies[0]), ErrorCode.INVALID);
@@ -1209,6 +1214,24 @@ test("a pi that only starts agents says so, offers launching and past sessions o
   live.onRequest(create(SessionMessageSchema, { body: { case: "launch", value: { requestId: "l1", cwd: tmpdir(), name: "" } } }), (r) => replies.push(r));
   await new Promise((res) => setImmediate(res));
   assert.equal(replies[2]?.body.case, "accepted");
+  sink.where = { kind: "tmux", group: "pirc" };
+  sink.newer = "0.5.0";
+  assert.equal(live.announcement().launcherLabel, "tmux");
+  assert.equal(live.announcement().launcherDescription, "a window in tmux session pirc");
+  assert.equal(live.announcement().updateAvailable, "0.5.0");
+  const check = (requestId: string, path: string) => {
+    const out: SessionMessage[] = [];
+    live.onRequest(create(SessionMessageSchema, { body: { case: "checkFolder", value: { requestId, path } } }), (r) => out.push(r));
+    return out[0];
+  };
+  assert.equal(check("c1", tmpdir())?.body.case, "accepted");
+  const missing = check("c2", "/no/such/folder");
+  assert.equal(errorCode(missing), ErrorCode.INVALID);
+  assert.match(missing?.body.case === "error" ? missing.body.value.message : "", /no such folder/);
+  sink.canLaunch = false;
+  assert.equal(live.announcement().launcherLabel, "");
+  assert.equal(live.announcement().launcherDescription, "");
+  sink.canLaunch = true;
   sink.startsAgents = false;
   assert.equal(live.announcement().startsAgents, false);
   assert.ok(live.announcement().requests.includes("prompt"));

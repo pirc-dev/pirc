@@ -294,7 +294,8 @@ Within this:
   doing things: no configuration language, and changes made by extensions.
   - **The launcher** is a pi running the extension with `--pirc-launcher`
     and `--no-session`: no conversation and no model calls; it announces
-    `starts_agents` and takes only `launch` and `list_past_sessions`. It connects under the
+    `starts_agents` and takes only `launch`, `check_folder` and
+    `list_past_sessions`. It connects under the
     machine's host key, as every pi there does, so that no new enrolment
     is needed, and it is never listed as a session. It is off unless the
     person starts it at the machine: by hand, or through an example launchd
@@ -313,8 +314,10 @@ Within this:
   - **Other methods** are pi extensions using `pirc:launcher`, so that a
     method (pi in a container, a central command on the machine, another
     machine over ssh) can be shared as a pi package. A registration gains
-    a label and a one-line description ("new tmux session", "new
-    container"), which is what clients show; the folder and request ID
+    a label and a one-line description ("new tmux window", "a window in
+    tmux session pirc"), announced as `launcher_label` and
+    `launcher_description` for clients to show as they are; the built-in
+    ones take the line from the place; the folder and request ID
     reach it as arguments, never through a shell string. The first version
     offers one method per machine, the one the machine makes its default;
     clients choose between named methods only once a second real one
@@ -338,7 +341,8 @@ Within this:
   - **The folder**: the machine's live and saved sessions' folders, as
     now, from the launcher when no pi runs, the most recent ticked first.
     A typed path stays, on every client and machine, behind "Other
-    folder…" at the end of the list: the machine checks it about 300 ms
+    folder…" at the end of the list: the machine checks it (`CheckFolder`,
+    answered as `Launch` would take the folder) about 300 ms
     after the last keystroke ("Checking…", the last answer kept meanwhile,
     Start off until it answers), says "No such folder" in the sheet, keeps
     a trailing slash, and on phones the field has no autocorrection,
@@ -353,7 +357,11 @@ Within this:
     hand whoever takes the package every machine that runs it. Instead:
     the launcher restarts itself once a newer extension is installed,
     which costs nothing, since it has no conversation and the agents it
-    started run on in their terminal; it announces its version, and a
+    started run on in their terminal; it asks npm for the newest release
+    every six hours, for an install from npm only, sending nothing about
+    the machine, and announces one newer than its own as
+    `update_available` (a pre-release is never offered over a release),
+    and a
     machine's page says when a newer one is out ("PiRC 0.4.1 is available
     on laptop · run `pi update`", with the changelog), with no push; one
     too old for the relay or clients shows "Update PiRC on laptop to start
