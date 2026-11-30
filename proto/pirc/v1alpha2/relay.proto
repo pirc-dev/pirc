@@ -461,12 +461,26 @@ message InviteChecked {
   // A review code, for the stores' reviewers: its account needs no
   // subscription, and is deleted when its review subscription ends.
   bool review = 4;
+  // A launch code: the app offers the stores' launch offer, with the
+  // subscription bought as usual. The offer's identifiers, as the relay is
+  // set up with them; empty when it has none for that store, and the app
+  // then offers the usual trial.
+  bool launch_offer = 5;
+  // The App Store's custom offer code.
+  string apple_offer_code = 6;
+  // Google Play's offer ID on the yearly base plan.
+  string play_offer_id = 7;
 }
 
 message SignedUp {
   string request_id = 1;
   // SHA-256 of version 1's body.
   bytes account_id = 2;
+  // The account was made with a launch code; the offer as in
+  // InviteChecked.
+  bool launch_offer = 3;
+  string apple_offer_code = 4;
+  string play_offer_id = 5;
 }
 
 // A client or host to relay: a version of the account's list newer than

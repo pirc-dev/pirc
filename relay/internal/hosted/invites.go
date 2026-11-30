@@ -6,7 +6,10 @@ package hosted
 // runs. An invite code is used once per account made, up to its uses,
 // until it expires. A review code, given to the stores' reviewers, also
 // stands in for the subscription: the account it makes has a review
-// subscription for ReviewFor, and is deleted when that ends.
+// subscription for ReviewFor, and is deleted when that ends. A launch code
+// is an ordinary code whose accounts the app offers the stores' launch
+// offer (Config.LaunchAppleOfferCode, LaunchPlayOfferID): the subscription
+// is still bought and checked, at the offer's price.
 
 import (
 	"crypto/rand"
@@ -41,6 +44,7 @@ const reviewKind = "review"
 type Invite struct {
 	CodeHash []byte
 	Review   bool
+	Launch   bool
 	UsesLeft int
 	Expires  time.Time
 	Made     time.Time
@@ -78,18 +82,37 @@ func inviteHash(code string) []byte {
 	return h[:]
 }
 
-// AddInvite keeps a new code for uses sign-ups until expires.
+// The kinds of invite code.
+type InviteKind int
+
+const (
+	InvitePlain InviteKind = iota
+	InviteReview
+	InviteLaunch
+)
+
+// AddInvite keeps a new code for uses sign-ups until expires, a review
+// code when review.
 func (s *Store) AddInvite(code string, review bool, uses int, expires, now time.Time, note string) error {
+	kind := InvitePlain
+	if review {
+		kind = InviteReview
+	}
+	return s.AddInviteOf(kind, code, uses, expires, now, note)
+}
+
+// AddInviteOf keeps a new code of that kind.
+func (s *Store) AddInviteOf(kind InviteKind, code string, uses int, expires, now time.Time, note string) error {
 	if uses < 1 {
 		return errors.New("an invite needs at least one use")
 	}
-	_, err := s.db.Exec(`INSERT INTO invites (code_hash, review, uses_left, expires_ms, made_ms, note) VALUES (?, ?, ?, ?, ?, ?)`, inviteHash(code), review, uses, expires.UnixMilli(), now.UnixMilli(), note)
+	_, err := s.db.Exec(`INSERT INTO invites (code_hash, review, launch, uses_left, expires_ms, made_ms, note) VALUES (?, ?, ?, ?, ?, ?, ?)`, inviteHash(code), kind == InviteReview, kind == InviteLaunch, uses, expires.UnixMilli(), now.UnixMilli(), note)
 	return err
 }
 
 // Invites are every code kept, newest first.
 func (s *Store) Invites() ([]Invite, error) {
-	rows, err := s.db.Query(`SELECT code_hash, review, uses_left, expires_ms, made_ms, note FROM invites ORDER BY made_ms DESC`)
+	rows, err := s.db.Query(`SELECT code_hash, review, launch, uses_left, expires_ms, made_ms, note FROM invites ORDER BY made_ms DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +121,7 @@ func (s *Store) Invites() ([]Invite, error) {
 	for rows.Next() {
 		var i Invite
 		var exp, made int64
-		if err := rows.Scan(&i.CodeHash, &i.Review, &i.UsesLeft, &exp, &made, &i.Note); err != nil {
+		if err := rows.Scan(&i.CodeHash, &i.Review, &i.Launch, &i.UsesLeft, &exp, &made, &i.Note); err != nil {
 			return nil, err
 		}
 		i.Expires, i.Made = time.UnixMilli(exp), time.UnixMilli(made)
@@ -124,26 +147,40 @@ func (s *Store) RevokeInvites(prefix string) (int, error) {
 // errNoInvite is a code that is not kept, used up or expired.
 var errNoInvite = errors.New("the invite code is not valid, used up or expired")
 
-// lookInvite says whether a code may be used now, and whether it is a
-// review code, without using it.
-func (s *Store) lookInvite(code string, now time.Time) (review bool, err error) {
-	err = s.db.QueryRow(`SELECT review FROM invites WHERE code_hash = ? AND uses_left > 0 AND expires_ms > ?`, inviteHash(code), now.UnixMilli()).Scan(&review)
+// lookInvite says whether a code may be used now, and its kind, without
+// using it.
+func (s *Store) lookInvite(code string, now time.Time) (InviteKind, error) {
+	var review, launch bool
+	err := s.db.QueryRow(`SELECT review, launch FROM invites WHERE code_hash = ? AND uses_left > 0 AND expires_ms > ?`, inviteHash(code), now.UnixMilli()).Scan(&review, &launch)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return InvitePlain, errNoInvite
+	case err != nil:
+		return InvitePlain, err
+	case review:
+		return InviteReview, nil
+	case launch:
+		return InviteLaunch, nil
+	}
+	return InvitePlain, nil
+}
+
+// useInviteTx uses one of a code's uses, in the account's transaction,
+// and says whether it is a launch code.
+func useInviteTx(t *sql.Tx, code string, now time.Time) (launch bool, err error) {
+	err = t.QueryRow(`UPDATE invites SET uses_left = uses_left - 1 WHERE code_hash = ? AND uses_left > 0 AND expires_ms > ? RETURNING launch`, inviteHash(code), now.UnixMilli()).Scan(&launch)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, errNoInvite
 	}
-	return review, err
+	return launch, err
 }
 
-// useInviteTx uses one of a code's uses, in the account's transaction.
-func useInviteTx(t *sql.Tx, code string, now time.Time) error {
-	r, err := t.Exec(`UPDATE invites SET uses_left = uses_left - 1 WHERE code_hash = ? AND uses_left > 0 AND expires_ms > ?`, inviteHash(code), now.UnixMilli())
-	if err != nil {
-		return err
+// launchOffer fills an answer's launch offer.
+func (s *Server) launchOffer(launch bool) (bool, string, string) {
+	if !launch {
+		return false, "", ""
 	}
-	if n, err := r.RowsAffected(); err != nil || n != 1 {
-		return errNoInvite
-	}
-	return nil
+	return true, s.cfg.LaunchAppleOfferCode, s.cfg.LaunchPlayOfferID
 }
 
 // SignUps is the sign-up mode set, "" when none is.
@@ -203,10 +240,11 @@ func (s *Server) checkInvite(c *conn, ci *pb.CheckInvite) *frameError {
 		SignUpsClosed: pb.SignUpMode_SIGN_UP_MODE_CLOSED,
 	}[mode]}
 	if code := ci.GetInviteCode(); code != "" {
-		review, err := s.store.lookInvite(code, s.cfg.Now())
+		kind, err := s.store.lookInvite(code, s.cfg.Now())
 		switch {
 		case err == nil:
-			out.Valid, out.Review = true, review
+			out.Valid, out.Review = true, kind == InviteReview
+			out.LaunchOffer, out.AppleOfferCode, out.PlayOfferId = s.launchOffer(kind == InviteLaunch)
 		case errors.Is(err, errNoInvite):
 			s.countInviteFailure(c)
 		default:

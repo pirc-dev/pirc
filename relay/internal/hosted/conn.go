@@ -65,6 +65,8 @@ type conn struct {
 	// under Server.mu.
 	idle *time.Timer
 	send chan outFrame
+	// The account's traffic counts, once logged in to one (traffic.go).
+	usage atomic.Pointer[usage]
 	// Bytes in send, and the most allowed.
 	queued    atomic.Int64
 	maxQueued int64
@@ -118,6 +120,9 @@ func (c *conn) writeLoop(ctx context.Context, pingEvery time.Duration) {
 			if err != nil {
 				c.close(websocket.StatusGoingAway, "write failed")
 				return
+			}
+			if u := c.usage.Load(); u != nil {
+				u.received.Add(int64(len(o.b)))
 			}
 		case <-ping.C:
 			pctx, cancel := context.WithTimeout(ctx, 15*time.Second)

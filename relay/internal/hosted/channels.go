@@ -81,6 +81,7 @@ func (s *Server) openChannel(c *conn, o *pb.OpenChannel) *frameError {
 		return rateLimited("too many channels to this process")
 	}
 	s.lastChannel++
+	s.usageLocked(c.acct.id).opens++
 	ch := &channel{id: s.lastChannel, client: c, proc: proc}
 	c.channels[ch.id] = ch
 	proc.channels[ch.id] = ch

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	pb "pirc.dev/relay/internal/pb/pirc/v1alpha2"
 )
@@ -40,13 +41,35 @@ func TestStoreLayout(t *testing.T) {
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != storeVersion {
 		t.Fatalf("user_version %d %v", v, err)
 	}
-	if got := strings.Join(storeTables(t, s), " "); got != "accounts attestations devices held_lists invites lists names removed settings subscriptions" {
+	if got := strings.Join(storeTables(t, s), " "); got != "accounts attestations devices held_lists invites lists names removed settings subscriptions traffic" {
 		t.Errorf("tables %s", got)
 	}
 	s.Close()
 	// Opened again: the same file.
 	if s, err = OpenStore(dir); err != nil {
 		t.Fatal(err)
+	}
+	s.Close()
+	// A file from before launch codes and traffic counts: given them.
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(dir, "hosted.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`ALTER TABLE invites DROP COLUMN launch; ALTER TABLE accounts DROP COLUMN launch; DROP TABLE traffic`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if s, err = OpenStore(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddInviteOf(InviteLaunch, "x", 1, t0.Add(time.Hour), t0, ""); err != nil {
+		t.Errorf("an older file's invites: %v", err)
+	}
+	if _, err := s.Launch([]byte("none")); err != nil {
+		t.Errorf("an older file's accounts: %v", err)
+	}
+	if err := s.AddTraffic([]byte("a"), 1, 1, 1, 1, 1); err != nil {
+		t.Errorf("an older file's traffic: %v", err)
 	}
 	s.Close()
 

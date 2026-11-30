@@ -350,7 +350,10 @@ logs in, is given the newest version, and is then refused, so that it learns of 
   (`CheckInvite`), and a code can be given while sign-ups are open too. Codes are tried only after
   a sign-up's attestation, and at most 30 an hour from one address. A review code, given only to the stores' reviewers, stands in for the
   subscription: its account has a review subscription for 30 days and is deleted when that ends,
-  unless a subscription bought since carries it on.
+  unless a subscription bought since carries it on. A launch code is an ordinary code whose
+  accounts the app offers the stores' launch offer: the relay gives the App Store's offer code
+  and Google Play's offer ID with its answers, and the subscription is bought and checked as
+  any other, so the code never stands in for it.
 
 **Attestation only stops abuse.** It tells the relay that a real app on a real phone is signing
 up or joining, so that accounts cannot be made in bulk. It never stands in for the list: a
@@ -379,6 +382,10 @@ and removed.
 - which client opens a channel to which pi process, and when;
 - every session's computer and pi's session ID (a UUIDv7, so it holds the session's start time);
 - the size and timing of every message, and so roughly when a session is working, and how much;
+- kept, for each account and day (UTC), for 30 days, and deleted with the account: the bytes its
+  devices sent and received, the most computers it had connected at once, and the channels its
+  clients opened, to spot abuse (`relay/internal/hosted/traffic.go`). Monitoring is given only the
+  day's totals across accounts: the largest, the median and the sum, naming none;
 - the `push` flag, so when a turn ended or a question was asked, as now;
 - the app's attestations and each account's subscription (section 7): an App Attest key ID,
   Apple's original transaction ID, Google's purchase token. These tie an account to a store

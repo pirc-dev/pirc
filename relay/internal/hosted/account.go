@@ -77,12 +77,12 @@ func (s *Server) signUpNew(ctx context.Context, c *conn, su *pb.SignUp) *frameEr
 		s.log.Info("sign-up refused", "key", shortKey(c.key), "kind", attestationKind(su.GetAttestation()), "err", err)
 		return denied("attestation refused: " + err.Error())
 	}
-	review := false
+	kind := InvitePlain
 	if code != "" {
 		if !s.inviteTriesLeft(c) {
 			return rateLimited("too many invite codes tried from this address; try again in an hour")
 		}
-		if review, err = s.store.lookInvite(code, s.cfg.Now()); errors.Is(err, errNoInvite) {
+		if kind, err = s.store.lookInvite(code, s.cfg.Now()); errors.Is(err, errNoInvite) {
 			// Used up by this key's own first attempt, which made the account
 			// while this one was attesting: the account, again.
 			if have, first, err := s.store.AccountOfPhone(c.key); err != nil {
@@ -98,7 +98,7 @@ func (s *Server) signUpNew(ctx context.Context, c *conn, su *pb.SignUp) *frameEr
 		}
 	}
 	var sub Subscription
-	if review {
+	if kind == InviteReview {
 		// The stores' reviewers: no purchase, an account for ReviewFor.
 		sub = Subscription{Kind: reviewKind, Ident: id, Expires: s.cfg.Now().Add(ReviewFor)}
 	} else if sub, err = s.cfg.Verifier.Subscribed(ctx, id, su.GetAttestation()); err != nil {
@@ -124,9 +124,21 @@ func (s *Server) signUpNew(ctx context.Context, c *conn, su *pb.SignUp) *frameEr
 			s.log.Error("cannot store an account", "err", err)
 			return internal()
 		}
-		s.log.Info("account made", "account", shortKey(id), "attestation", att.Kind, "subscription", sub.Kind, "expires", sub.Expires, "trial", sub.Trial, "sandbox", sub.Sandbox, "invited", code != "")
+		s.log.Info("account made", "account", shortKey(id), "attestation", att.Kind, "subscription", sub.Kind, "expires", sub.Expires, "trial", sub.Trial, "sandbox", sub.Sandbox, "invited", code != "", "launch", kind == InviteLaunch)
 	}
-	c.queue(&pb.Frame{Body: &pb.Frame_SignedUp{SignedUp: &pb.SignedUp{RequestId: su.GetRequestId(), AccountId: id}}})
+	return s.signedUp(c, su, id)
+}
+
+// signedUp answers a sign-up with the account, and its launch offer when
+// a launch code made it.
+func (s *Server) signedUp(c *conn, su *pb.SignUp, id []byte) *frameError {
+	launch, err := s.store.Launch(id)
+	if err != nil {
+		return internal()
+	}
+	out := &pb.SignedUp{RequestId: su.GetRequestId(), AccountId: id}
+	out.LaunchOffer, out.AppleOfferCode, out.PlayOfferId = s.launchOffer(launch)
+	c.queue(&pb.Frame{Body: &pb.Frame_SignedUp{SignedUp: out}})
 	return nil
 }
 
@@ -136,8 +148,7 @@ func (s *Server) signedUpAgain(c *conn, su *pb.SignUp, have, first []byte) *fram
 	if !bytes.Equal(first, su.GetList()) {
 		return &frameError{code: pb1.ErrorCode_ERROR_CODE_CONFLICT, msg: "this key made an account with another version 1"}
 	}
-	c.queue(&pb.Frame{Body: &pb.Frame_SignedUp{SignedUp: &pb.SignedUp{RequestId: su.GetRequestId(), AccountId: have}}})
-	return nil
+	return s.signedUp(c, su, have)
 }
 
 // listRefusal is the answer to a version the check did not accept; nil

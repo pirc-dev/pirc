@@ -163,6 +163,11 @@ type Config struct {
 	// more at its end if asked for meanwhile.
 	PushGateway string
 	WakeWindow  time.Duration
+	// The stores' launch offer, given in the answers for launch codes'
+	// accounts (invites.go): the App Store's custom offer code and Google
+	// Play's offer ID. Empty for none.
+	LaunchAppleOfferCode string
+	LaunchPlayOfferID    string
 	// List versions taken per hour, per account.
 	MaxListPublishesPerAccount int
 	// Connections logged in at once, per key and per account; more are
@@ -268,6 +273,8 @@ type Server struct {
 	lastNamesTrim  time.Time
 	// The last login's and the last channel's numbers.
 	lastSeq, lastChannel uint64
+	// Traffic counts not yet stored, by account (traffic.go).
+	usage map[string]*usage
 }
 
 func New(cfg Config) (*Server, error) {
@@ -285,6 +292,7 @@ func New(cfg Config) (*Server, error) {
 		listPublishes:  map[string]*counter{},
 		inviteTries:    map[string]*counter{},
 		namesPublishes: map[string]*counter{},
+		usage:          map[string]*usage{},
 	}
 	if cfg.PushGateway != "" {
 		s.waker = newWaker(s)
@@ -633,6 +641,8 @@ func (s *Server) admitLocked(c *conn, a *account, w *pb.Welcome) {
 	c.acct, c.role = a, w.Role
 	s.conns[c] = struct{}{}
 	a.conns[c] = struct{}{}
+	c.usage.Store(s.usageLocked(a.id))
+	s.countComputersLocked(a)
 	if err := s.store.Seen(a.id, c.seenKey(), s.cfg.Now().UnixMilli()); err != nil {
 		s.log.Error("cannot record a device as seen", "err", err)
 	}
@@ -692,6 +702,9 @@ func (s *Server) readFrame(ctx context.Context, c *conn) (*pb.Frame, error) {
 	typ, b, err := c.ws.Read(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if u := c.usage.Load(); u != nil {
+		u.sent.Add(int64(len(b)))
 	}
 	if typ != websocket.MessageBinary {
 		return nil, c.fail(ctx, pb1.ErrorCode_ERROR_CODE_INVALID, "text frame")

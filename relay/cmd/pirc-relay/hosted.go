@@ -8,8 +8,9 @@
 //	pirc-relay serve-hosted --origin wss://relay.example (--tls-cert F --tls-key F | --plaintext) [--push-gateway URL] [--test-attestation | stores' flags]
 //	pirc-relay backup-hosted [--data-dir DIR] OUT
 //	pirc-relay signups-hosted [--data-dir DIR] [open|invite|closed]
-//	pirc-relay invite-hosted [--data-dir DIR] [--review] [--uses N] [--days D] [--note TEXT]
+//	pirc-relay invite-hosted [--data-dir DIR] [--review | --launch] [--uses N] [--days D] [--note TEXT]
 //	pirc-relay invites-hosted [--data-dir DIR] [--revoke ID]
+//	pirc-relay traffic-hosted [--data-dir DIR] [--day YYYY-MM-DD] [--top N]
 //
 // Its accounts are in hosted.db in the data directory, which a self-hosted
 // relay's registry may share: the two are apart. Besides serve's network
@@ -17,7 +18,12 @@
 // for the stores' real checks (hosted.Stores) PIRC_RELAY_APPLE_APP_ID,
 // PIRC_RELAY_APPLE_IAP_KEY_ID, PIRC_RELAY_APPLE_ISSUER_ID,
 // PIRC_RELAY_APPLE_IAP_KEY, PIRC_RELAY_GOOGLE_CREDENTIALS and
-// PIRC_RELAY_STORE_SANDBOX; the two key flags name files.
+// PIRC_RELAY_STORE_SANDBOX; the two key flags name files. The launch offer
+// given for launch codes' accounts is PIRC_RELAY_LAUNCH_APPLE_OFFER_CODE
+// and PIRC_RELAY_LAUNCH_PLAY_OFFER_ID, read only from the environment, so
+// that --help never shows the code. PIRC_RELAY_METRICS_ADDR (or
+// --metrics-addr) serves the day's traffic summary, naming no account, at
+// /metrics over plain HTTP: give it an address only monitoring reaches.
 
 package main
 
@@ -26,6 +32,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
@@ -42,6 +49,7 @@ func init() {
 	extraCommands["signups-hosted"] = signUpsHosted
 	extraCommands["invite-hosted"] = inviteHosted
 	extraCommands["invites-hosted"] = invitesHosted
+	extraCommands["traffic-hosted"] = trafficHosted
 }
 
 // openHosted opens the data directory's hosted.db for an admin command,
@@ -91,18 +99,26 @@ func signUpsHosted(args []string) error {
 // kept. A review code is for the stores' reviewers: its accounts need no
 // subscription and are deleted after hosted.ReviewFor.
 //
-//	pirc-relay invite-hosted [--data-dir DIR] [--review] [--uses N] [--days D] [--note TEXT]
+//	pirc-relay invite-hosted [--data-dir DIR] [--review | --launch] [--uses N] [--days D] [--note TEXT]
 func inviteHosted(args []string) error {
 	fs, dataDir := flags("invite-hosted")
 	review := fs.Bool("review", false, "a review code, for the stores' reviewers: its accounts need no subscription")
+	launch := fs.Bool("launch", false, "a launch code: the app offers its accounts the stores' launch offer, the subscription still bought")
 	uses := fs.Int("uses", 1, "how many accounts it may make")
 	days := fs.Int("days", 30, "days until it expires")
 	note := fs.String("note", "", "who or what it is for, shown by invites-hosted")
 	if err := parse(fs, dataDir, args); err != nil {
 		return err
 	}
-	if fs.NArg() != 0 || *days < 1 {
-		return errors.New("usage: pirc-relay invite-hosted [--data-dir DIR] [--review] [--uses N] [--days D] [--note TEXT]")
+	if fs.NArg() != 0 || *days < 1 || (*review && *launch) {
+		return errors.New("usage: pirc-relay invite-hosted [--data-dir DIR] [--review | --launch] [--uses N] [--days D] [--note TEXT]")
+	}
+	kind := hosted.InvitePlain
+	switch {
+	case *review:
+		kind = hosted.InviteReview
+	case *launch:
+		kind = hosted.InviteLaunch
 	}
 	s, err := openHosted(*dataDir)
 	if err != nil {
@@ -111,7 +127,7 @@ func inviteHosted(args []string) error {
 	defer s.Close()
 	code := hosted.NewInviteCode()
 	now := time.Now()
-	if err := s.AddInvite(code, *review, *uses, now.Add(time.Duration(*days)*24*time.Hour), now, *note); err != nil {
+	if err := s.AddInviteOf(kind, code, *uses, now.Add(time.Duration(*days)*24*time.Hour), now, *note); err != nil {
 		return err
 	}
 	fmt.Println(code)
@@ -147,13 +163,61 @@ func invitesHosted(args []string) error {
 	}
 	for _, i := range is {
 		kind := "invite"
-		if i.Review {
+		switch {
+		case i.Review:
 			kind = "review"
+		case i.Launch:
+			kind = "launch"
 		}
 		fmt.Printf("%x  %-6s  %d left  expires %s  %s\n", i.CodeHash[:6], kind, i.UsesLeft, i.Expires.UTC().Format("2006-01-02"), i.Note)
 	}
 	return nil
 }
+
+// trafficHosted lists a day's traffic (UTC), the accounts with most bytes
+// first, and the day's summary as monitoring has it.
+//
+//	pirc-relay traffic-hosted [--data-dir DIR] [--day YYYY-MM-DD] [--top N]
+func trafficHosted(args []string) error {
+	fs, dataDir := flags("traffic-hosted")
+	dayFlag := fs.String("day", "", "the day, UTC; today when empty")
+	top := fs.Int("top", 20, "how many accounts to list")
+	if err := parse(fs, dataDir, args); err != nil {
+		return err
+	}
+	day := time.Now().UTC()
+	if *dayFlag != "" {
+		d, err := time.Parse("2006-01-02", *dayFlag)
+		if err != nil {
+			return fmt.Errorf("--day %q: YYYY-MM-DD", *dayFlag)
+		}
+		day = d
+	}
+	if fs.NArg() != 0 || *top < 1 {
+		return errors.New("usage: pirc-relay traffic-hosted [--data-dir DIR] [--day YYYY-MM-DD] [--top N]")
+	}
+	s, err := openHosted(*dataDir)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	ts, err := s.TrafficOn(day)
+	if err != nil {
+		return err
+	}
+	sum := hosted.Summarise(ts)
+	fmt.Printf("%s: %d accounts, %s in all, median %s, largest %s\n", day.Format("2006-01-02"), sum.Accounts, mb(sum.Total), mb(sum.Median), mb(sum.Largest))
+	for i, t := range ts {
+		if i == *top {
+			break
+		}
+		fmt.Printf("%x  sent %10s  received %10s  computers %3d  channels %6d\n", t.Account[:6], mb(t.Sent), mb(t.Received), t.MaxComputers, t.Opens)
+	}
+	return nil
+}
+
+// mb is a byte count in megabytes.
+func mb(n int64) string { return fmt.Sprintf("%.1f MB", float64(n)/1e6) }
 
 // backupHosted writes a consistent, checked copy of the data directory's
 // hosted.db to OUT while the relay runs (hosted.Backup): the hosted
@@ -198,6 +262,7 @@ func serveHosted(args []string) error {
 	recheck := fs.Duration("recheck-every", 10*time.Minute, "how often to look for subscriptions due to be asked about again")
 	shared := fs.String("shared-addresses", envString("PIRC_RELAY_SHARED_ADDRESSES", ""), "comma-separated IPv4 addresses many people's devices share (the app stores' reviewers' demo computers): their per-address caps are 8 times the others' (PIRC_RELAY_SHARED_ADDRESSES)")
 	signUps := fs.String("signups", envString("PIRC_RELAY_SIGNUPS", ""), "sign-ups while the store has none set (signups-hosted): open, invite or closed; open with --test-attestation, else invite, when empty (PIRC_RELAY_SIGNUPS)")
+	metricsAddr := fs.String("metrics-addr", envString("PIRC_RELAY_METRICS_ADDR", ""), "host:port to serve the day's traffic summary at /metrics, plain HTTP, naming no account; none when empty (PIRC_RELAY_METRICS_ADDR)")
 	sandbox := fs.Bool("store-sandbox", sandboxDefault, "take App Attest's development environment and the stores' sandbox and test purchases: for a relay of test builds (PIRC_RELAY_STORE_SANDBOX)")
 	if err := parse(fs, dataDir, args); err != nil {
 		return err
@@ -289,9 +354,34 @@ func serveHosted(args []string) error {
 		PushGateway:    gateway,
 		TrustedProxies: proxies,
 		Logger:         log,
+		// From the environment only: --help shows flags' defaults.
+		LaunchAppleOfferCode: os.Getenv("PIRC_RELAY_LAUNCH_APPLE_OFFER_CODE"),
+		LaunchPlayOfferID:    os.Getenv("PIRC_RELAY_LAUNCH_PLAY_OFFER_ID"),
 	})
 	if err != nil {
 		return err
+	}
+	log.Info("launch offer", "apple", os.Getenv("PIRC_RELAY_LAUNCH_APPLE_OFFER_CODE") != "", "play", os.Getenv("PIRC_RELAY_LAUNCH_PLAY_OFFER_ID"))
+	tctx, stopTraffic := context.WithCancel(context.Background())
+	go srv.CountTraffic(tctx)
+	// Before the store closes: the counts since the last flush.
+	defer func() {
+		stopTraffic()
+		if err := srv.FlushTraffic(); err != nil {
+			log.Error("cannot store traffic counts", "err", err)
+		}
+	}()
+	if *metricsAddr != "" {
+		mux := http.NewServeMux()
+		mux.Handle("GET /metrics", srv.MetricsHandler())
+		ms := &http.Server{Addr: *metricsAddr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+		go func() {
+			if err := ms.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.Error("metrics", "addr", *metricsAddr, "err", err)
+			}
+		}()
+		defer ms.Close()
+		log.Info("metrics", "addr", *metricsAddr)
 	}
 	if r, ok := verifier.(hosted.Rechecker); ok {
 		ctx, stop := context.WithCancel(context.Background())

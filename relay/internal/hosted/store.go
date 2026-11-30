@@ -28,7 +28,9 @@ const schema = `
 -- An account's ID is SHA-256 of its list's version 1 body.
 CREATE TABLE IF NOT EXISTS accounts (
   id BLOB PRIMARY KEY,
-  created_ms INTEGER NOT NULL
+  created_ms INTEGER NOT NULL,
+  -- Made with a launch code (invites.go).
+  launch INTEGER NOT NULL DEFAULT 0
 );
 -- Each account's newest list, as signed: the signature, then the body;
 -- and the account's phone's signing key, version 1's one device.
@@ -50,14 +52,26 @@ CREATE TABLE IF NOT EXISTS held_lists (
   PRIMARY KEY (account, hash)
 );
 -- Invite codes, by SHA-256 of the code as typed after normalising: a sign-up
--- uses one; a review code's accounts need no subscription (invites.go).
+-- uses one; a review code's accounts need no subscription, a launch
+-- code's are offered the stores' launch offer (invites.go).
 CREATE TABLE IF NOT EXISTS invites (
   code_hash BLOB PRIMARY KEY,
   review INTEGER NOT NULL,
   uses_left INTEGER NOT NULL,
   expires_ms INTEGER NOT NULL,
   made_ms INTEGER NOT NULL,
-  note TEXT NOT NULL DEFAULT ''
+  note TEXT NOT NULL DEFAULT '',
+  launch INTEGER NOT NULL DEFAULT 0
+);
+-- Each account's traffic a day (traffic.go): day is days since 1970, UTC.
+CREATE TABLE IF NOT EXISTS traffic (
+  account BLOB NOT NULL,
+  day INTEGER NOT NULL,
+  sent INTEGER NOT NULL,
+  received INTEGER NOT NULL,
+  max_computers INTEGER NOT NULL,
+  opens INTEGER NOT NULL,
+  PRIMARY KEY (account, day)
 );
 -- The relay's own settings, by name: signups (open, invite or closed).
 CREATE TABLE IF NOT EXISTS settings (
@@ -157,6 +171,8 @@ func OpenStore(dir string) (*Store, error) {
 		// Not known until the store is asked: every one is asked at the
 		// next check, so that renews is not reported false meanwhile.
 		{"subscriptions", "renews", "INTEGER NOT NULL DEFAULT 0", "UPDATE subscriptions SET checked_ms = 0"},
+		{"invites", "launch", "INTEGER NOT NULL DEFAULT 0", ""},
+		{"accounts", "launch", "INTEGER NOT NULL DEFAULT 0", ""},
 	} {
 		if err := addColumn(db, c.table, c.column, c.def, c.then); err != nil {
 			db.Close()
@@ -187,7 +203,7 @@ func addColumn(db *sql.DB, table, column, def, then string) error {
 	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info(?) WHERE name = ?`, table, column).Scan(&n); err != nil || n > 0 {
 		return err
 	}
-	if _, err := db.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + column + ` ` + def); err != nil {
+	if _, err := db.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + column + ` ` + def); err != nil || then == "" {
 		return err
 	}
 	_, err := db.Exec(then)
@@ -263,8 +279,10 @@ func (s *Store) CreateAccount(id []byte, l StoredList, att *Attested, nowMs int6
 // same transaction: errNoInvite when the code has no use left.
 func (s *Store) CreateAccountInvited(id []byte, l StoredList, att *Attested, nowMs int64, code string, sub *Subscription) error {
 	return s.tx(func(t *sql.Tx) error {
+		launch := false
 		if code != "" {
-			if err := useInviteTx(t, code, time.UnixMilli(nowMs)); err != nil {
+			var err error
+			if launch, err = useInviteTx(t, code, time.UnixMilli(nowMs)); err != nil {
 				return err
 			}
 		}
@@ -275,7 +293,7 @@ func (s *Store) CreateAccountInvited(id []byte, l StoredList, att *Attested, now
 				return err
 			}
 		}
-		if _, err := t.Exec(`INSERT INTO accounts (id, created_ms) VALUES (?, ?)`, id, nowMs); err != nil {
+		if _, err := t.Exec(`INSERT INTO accounts (id, created_ms, launch) VALUES (?, ?, ?)`, id, nowMs, launch); err != nil {
 			return err
 		}
 		if _, err := t.Exec(`INSERT INTO lists (account, phone_key, counter, hash, signed, taken_ms) VALUES (?, ?, ?, ?, ?, ?)`, id, l.PhoneKey, int64(l.Counter), l.Hash, l.Signed, nowMs); err != nil {
@@ -293,6 +311,16 @@ func (s *Store) CreateAccountInvited(id []byte, l StoredList, att *Attested, now
 		_, err := t.Exec(`INSERT OR REPLACE INTO attestations (account, device, kind, ident) VALUES (?, ?, ?, ?)`, id, l.PhoneKey, att.Kind, att.Ident)
 		return err
 	})
+}
+
+// Launch says whether the account was made with a launch code.
+func (s *Store) Launch(id []byte) (bool, error) {
+	var launch bool
+	err := s.db.QueryRow(`SELECT launch FROM accounts WHERE id = ?`, id).Scan(&launch)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return launch, err
 }
 
 // HasAccount says whether there is an account with that ID.
@@ -602,7 +630,7 @@ func (s *Store) SubscriptionsDue(nowMs int64) ([]KeptSubscription, error) {
 }
 
 // accountTables are every table with an account column.
-var accountTables = []string{"lists", "held_lists", "names", "removed", "devices", "attestations", "subscriptions"}
+var accountTables = []string{"lists", "held_lists", "names", "removed", "devices", "attestations", "subscriptions", "traffic"}
 
 // DeleteAccount removes the account and everything of it.
 func (s *Store) DeleteAccount(account []byte) error {
