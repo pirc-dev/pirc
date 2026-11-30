@@ -14,6 +14,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show Icons, LicensePage;
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' as widgets show Image;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
@@ -2065,7 +2066,10 @@ void main() {
     expect(find.text('and this one, from the phone'), findsOneWidget);
     expect(find.bySemanticsLabel('Open image'), findsOneWidget);
     expect(find.text('Image'), findsOneWidget, reason: 'one left out of the frame: a placeholder');
-    await tester.runAsync(() => precacheImage(MemoryImage(picture), tester.element(find.byType(ChatScreen))));
+    // Decoded at the height shown, in the screen's pixels, not whole.
+    final thumb = tester.widget<widgets.Image>(find.descendant(of: find.bySemanticsLabel('Open image'), matching: find.byType(widgets.Image))).image;
+    expect(thumb, isA<ResizeImage>().having((r) => r.height, 'height', (96 * MediaQuery.devicePixelRatioOf(tester.element(find.byType(ChatScreen)))).ceil()));
+    await tester.runAsync(() => precacheImage(thumb, tester.element(find.byType(ChatScreen))));
     await tester.pump();
     await expectLater(find.byType(ChatScreen), matchesGoldenFile(golden('images_light.png')));
     await tester.tap(find.bySemanticsLabel('Open image'));
@@ -2090,7 +2094,7 @@ void main() {
     expect(picker.asked?.imageOptions.maxWidth, 2000, reason: "made to fit pi's side as picked");
     expect(find.bySemanticsLabel('Remove image'), findsNWidgets(2));
     expect(find.textContaining('a kind pi does not take'), findsOneWidget, reason: 'the third, said why');
-    await tester.runAsync(() => precacheImage(MemoryImage(picture), tester.element(find.byType(ChatScreen))));
+    await tester.runAsync(() => precacheImage(ResizeImage(MemoryImage(picture), height: (96 * MediaQuery.devicePixelRatioOf(tester.element(find.byType(ChatScreen)))).ceil()), tester.element(find.byType(ChatScreen))));
     await tester.pump();
     await expectLater(find.byType(ChatScreen), matchesGoldenFile(golden('attached_light.png')));
     // Its target a whole 44 points: tapped 18 points beside its drawn

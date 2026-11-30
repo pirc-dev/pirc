@@ -240,7 +240,9 @@ class Thumbs extends StatelessWidget {
                   borderRadius: BorderRadius.circular(8),
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 192),
-                    child: Image.memory(data, height: 96, fit: BoxFit.cover, gaplessPlayback: true, errorBuilder: (_, _, _) => _broken(look)),
+                    // Decoded at the height it is shown, in pixels, not a
+                    // camera's full size; the viewer decodes it whole.
+                    child: Image.memory(data, height: 96, cacheHeight: (96 * MediaQuery.devicePixelRatioOf(context)).ceil(), fit: BoxFit.cover, gaplessPlayback: true, errorBuilder: (_, _, _) => _broken(look)),
                   ),
                 ),
               ),
