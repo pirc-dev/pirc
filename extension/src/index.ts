@@ -50,7 +50,7 @@ const proc = ((globalThis as Record<symbol, unknown>)[KEY] ??= {}) as ProcessSta
 
 const USAGE = "usage: /pirc [status | enrol <relay-url> [token] | join [relay-origin] | leave | reconnect | launcher [on | off | status]]";
 // The hosted relay /pirc join joins by default.
-const HOSTED_ORIGIN = "wss://hosted-test.pirc.dev";
+const HOSTED_ORIGIN = "wss://relay.pirc.dev";
 
 export default async function (pi: ExtensionAPI): Promise<void> {
   // Another install of PiRC that pi loaded first runs instead (copies.ts),

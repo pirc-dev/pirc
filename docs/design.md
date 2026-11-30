@@ -2514,7 +2514,8 @@ built; steps 14 and 15 are not finished.
           `JoinOffer` and `JoinAccept` in `account.proto`):
           - **`/pirc join [relay-origin]`**, at pi's terminal only and not
             while `PIRC_RELAY` is set, joins the hosted relay
-            (`wss://hosted-test.pirc.dev` until stage 6 moves it). It makes
+            (`wss://relay.pirc.dev`; the closed beta's
+            `wss://hosted-test.pirc.dev` when named). It makes
             fresh keys, a 32-byte secret and a lookup, waits under the
             lookup, and shows, until the join ends, that whoever uses the
             code gets full control of the machine and that it works once

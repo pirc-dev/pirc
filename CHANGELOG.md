@@ -8,6 +8,9 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- `/pirc join` joins the hosted relay at `wss://relay.pirc.dev`, no
+  longer the test relay; `/pirc join wss://hosted-test.pirc.dev` still
+  joins that one.
 - Find in chat: from the chat's actions, or ⌘F (Ctrl+F) with a keyboard,
   search a conversation's messages and replies, every match highlighted,
   stepping from the newest back. Web and apps.
