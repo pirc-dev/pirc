@@ -2913,10 +2913,10 @@ built; steps 14 and 15 are not finished.
        daily and 4 weekly, and the off-site copy keeps 30 daily snapshots
        of them. The production relay is `wss://relay.pirc.dev`, a VM of
        its own beside the test relay's on the shared server, refusing the
-       stores' sandbox purchases, its sign-ups by invite; the closed beta
-       stays on `wss://hosted-test.pirc.dev`, which takes them, and the
-       app's and the extension's built-in origin moves to relay.pirc.dev
-       with stage 8's release.
+       stores' sandbox purchases, its sign-ups by invite. The app's
+       built-in origin is relay.pirc.dev, for the closed beta too: since
+       the production relay takes no sandbox purchase, a TestFlight
+       tester signs up with a review code, which needs none.
     7. **A closed beta**: sign-ups by invite code only, on TestFlight
        (whose outside testers bring Beta App Review) and Play's internal
        track; the extension on a prerelease channel: a beta is tagged

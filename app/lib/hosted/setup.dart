@@ -32,9 +32,8 @@ const hostedScheme = 'pirc-e2e:';
 /// How many times a sign-up is sent before it is given up.
 const signUpAttempts = 3;
 
-/// PiRC's hosted relay, until it has a domain of its own (docs/design.md,
-/// step 14, stage 6).
-const hostedRelay = String.fromEnvironment('PIRC_HOSTED_ORIGIN', defaultValue: 'wss://hosted-test.pirc.dev');
+/// PiRC's hosted relay (docs/design.md, step 14, stage 6).
+const hostedRelay = String.fromEnvironment('PIRC_HOSTED_ORIGIN', defaultValue: 'wss://relay.pirc.dev');
 
 /// The relay key the app keeps for a hosted account (AppPrefs.relay).
 String hostedRelayKey(String origin) => '$hostedScheme${hostedOrigin(origin)}';

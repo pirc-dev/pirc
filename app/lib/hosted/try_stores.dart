@@ -27,9 +27,8 @@ import '../ui/adaptive.dart';
 
 const hostedBuild = bool.fromEnvironment('PIRC_HOSTED');
 
-// The hosted relay's test address, used until the relay has its own
-// domain (docs/design.md, step 14, stage 6).
-const tryRelay = 'wss://hosted-test.pirc.dev';
+// The hosted relay (docs/design.md, step 14, stage 6).
+const tryRelay = 'wss://relay.pirc.dev';
 
 // What the login signs, and what the attestation binds
 // (relay/internal/hosted: AuthContext, AttestContext).
