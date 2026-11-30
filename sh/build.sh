@@ -159,7 +159,7 @@ $linked"
     cp web/LICENSE "$out/LICENSE"
     cp NOTICE "$out/"
     echo "$version" > "$out/version.txt"
-    for f in index.html _headers third-party-licenses.txt manifest.webmanifest; do
+    for f in index.html _headers third-party-licenses.txt manifest.webmanifest manifest-dark.webmanifest; do
       [ -s "$out/$f" ] || die "the hosted page has no $f"
     done
     [ ! -e "$out/hosted.json" ] && [ ! -e "$out/sw.js" ] || die "the hosted page carries a deployment's file"

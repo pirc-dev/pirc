@@ -8,6 +8,9 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- The installed web app's launch screen on Android is light or dark as the
+  page was when it was installed (Chrome updates it if that changes), not
+  always black.
 - In the session list, a session's cost and context meter sit on the line
   above its title, by its window's name, so that on a phone the title has
   the row's width but the time. Web and apps.

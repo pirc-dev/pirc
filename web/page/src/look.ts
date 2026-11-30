@@ -76,6 +76,12 @@ export function applyLook(): void {
     const dark = scheme === "system" ? meta.media.includes("dark") : scheme === "dark";
     meta.content = dark ? PAPER[look].dark : PAPER[look].light;
   }
+  // The installed app's launch screen, on Android, is its manifest's
+  // background colour, one only, fixed when it is installed (and when
+  // Chrome updates it): the manifest of the colours shown, so that it opens
+  // as it looks rather than always black.
+  const manifest = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+  if (manifest) manifest.href = shown() === "dark" ? "/manifest-dark.webmanifest" : "/manifest.webmanifest";
 }
 
 export function setScheme(next: Scheme): void {

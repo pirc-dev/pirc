@@ -6,9 +6,9 @@
 //   _headers                 the HTTP headers: the page's Content Security
 //                            Policy, with what only a header can say
 //   third-party-licenses.txt the licences of the third-party code in it
-// and the icons and manifest from public/ that installing it needs. The
-// deployment adds hosted.json, naming its relay. Every address the host
-// does not have serves index.html, as a chat's (/s/...) must.
+// and the icons and manifests (light and dark) from public/ that installing
+// it needs. The deployment adds hosted.json, naming its relay. Every address
+// the host does not have serves index.html, as a chat's (/s/...) must.
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import tailwindcss from "@tailwindcss/vite";
