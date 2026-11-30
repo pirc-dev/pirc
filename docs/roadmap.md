@@ -45,6 +45,7 @@ Nothing at present.
 
 ## Later
 
-1. **The hosted relay in releases** (step 14, stage 6): it is built and
-   runs as a test relay; what is left is its own domain, releases that
-   carry it, and the stores' review installs.
+1. **The hosted relay, beta to open** (step 14, stages 7 and 8): the
+   closed beta runs on `wss://hosted-test.pirc.dev`; opening it moves the
+   apps' and the extension's built-in origin to `wss://relay.pirc.dev`,
+   with the apps' production releases and the store listings.
