@@ -8,6 +8,9 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- The message box grows with a long message to two fifths of the screen
+  above the keyboard, not about eight lines, then scrolls; on a phone on
+  its side it stays short. Web and apps.
 - A machine with no pi running can start agents, once its launcher is on
   (`/pirc launcher on` in pi there): it stays in the list as "No agents ·
   Starts new agents", with + and a page whose New agent starts one in a

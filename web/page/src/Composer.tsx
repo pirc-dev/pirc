@@ -91,14 +91,24 @@ export function Composer(p: {
     p.send(delivery);
   };
   const send = () => sendAs(busy ? "steer" : undefined);
+  // The box grows with what is written, up to two fifths of what the
+  // screen shows above the keyboard and never less than eight lines; then
+  // it scrolls. On a phone on its side, four lines, leaving the chat some
+  // room. Fitted again when the keyboard or the window changes size.
+  const [room, setRoom] = useState(() => window.visualViewport?.height ?? window.innerHeight);
+  useEffect(() => {
+    const v = window.visualViewport;
+    const sized = () => setRoom(v?.height ?? window.innerHeight);
+    (v ?? window).addEventListener("resize", sized);
+    return () => (v ?? window).removeEventListener("resize", sized);
+  }, []);
   useEffect(() => {
     const el = area.current;
     if (!el) return;
     el.style.height = "auto";
-    // On a phone on its side, four lines, leaving the chat some room.
-    el.style.height = `${Math.min(el.scrollHeight, short ? 100 : 200)}px`;
+    el.style.height = `${Math.min(el.scrollHeight, short ? 100 : Math.max(200, Math.round(room * 0.4)))}px`;
     // Also when it comes back, after a question.
-  }, [text, Boolean(p.session.questions?.length), short]);
+  }, [text, Boolean(p.session.questions?.length), short, room]);
   const empty = (!text.trim() && p.images.length === 0 && p.files.length === 0) || !p.ready;
   const picker = useRef<HTMLInputElement>(null);
   // Whether the session's extension takes files (session.proto, Prompt).

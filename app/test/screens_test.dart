@@ -1105,6 +1105,27 @@ void main() {
     expect(find.textContaining('relay closed the socket'), findsOneWidget, reason: 'full screen, the chat under it');
   }, variant: ios);
 
+  testWidgets('the message box grows with a long message, to two fifths of the screen above the keyboard, then scrolls', (tester) async {
+    await phone(tester);
+    final model = await fixture(tester);
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i3')));
+    await tester.pump();
+    final box = find.byType(CupertinoTextField);
+    final one = tester.getSize(box).height;
+    await tester.enterText(box, List.filled(30, 'a line of a long prompt').join('\n'));
+    await tester.pump();
+    final grown = tester.getSize(box).height;
+    expect(grown, greaterThan(one + 6 * 21), reason: 'past the six lines it used to stop at');
+    expect(grown, lessThanOrEqualTo(844 * 0.4 + 24), reason: 'two fifths of the screen, then it scrolls');
+    // The keyboard up: two fifths of what is left above it.
+    tester.view.viewInsets = FakeViewPadding(bottom: 300 * tester.view.devicePixelRatio);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i3'), keyboard: 300));
+    await tester.pump();
+    expect(tester.getSize(box).height, lessThan(grown));
+    expect(tester.getSize(box).height, lessThanOrEqualTo((844 - 300) * 0.4 + 24));
+  }, variant: ios);
+
   testWidgets("a reply as it streams parses nothing else: the chat's finished replies are kept, and the list is not told", (tester) async {
     await phone(tester);
     final model = await fixture(tester);

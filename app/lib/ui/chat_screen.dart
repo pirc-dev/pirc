@@ -1860,9 +1860,11 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
                       placeholderStyle: look.text(size: 16, color: look.ink3, spacing: 0),
                       style: look.text(size: 16, height: 1.35, spacing: 0),
                       minLines: 1,
-                      // On a phone on its side, fewer, leaving the chat
-                      // some room.
-                      maxLines: short ? 3 : 6,
+                      // It grows with what is written, up to two fifths
+                      // of the screen above the keyboard and never fewer
+                      // than six lines; then it scrolls. On a phone on its
+                      // side, three, leaving the chat some room.
+                      maxLines: short ? 3 : _lines(context),
                       // As a phone's own message boxes: each sentence starts
                       // with a capital.
                       textCapitalization: TextCapitalization.sentences,
@@ -1939,6 +1941,17 @@ class _KeyboardAwayState extends State<_KeyboardAway> {
 
   @override
   Widget build(BuildContext context) => TextFieldTapRegion(child: Actions(actions: _actions, child: widget.child));
+}
+
+// How many lines of the message box fit in two fifths of the screen above
+// the keyboard, at the text size; six at least.
+int _lines(BuildContext context) {
+  // The screen's own: the page around the box takes the keyboard out of
+  // what it is told.
+  final screen = MediaQueryData.fromView(View.of(context));
+  final room = screen.size.height - screen.viewInsets.bottom;
+  final line = MediaQuery.textScalerOf(context).scale(16) * 1.35;
+  return math.max(6, (room * 0.4 / line).floor());
 }
 
 // Whether text fits on one line of width at the text size: the box is one
