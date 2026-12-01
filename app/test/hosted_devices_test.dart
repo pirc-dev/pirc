@@ -105,9 +105,9 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Settings'));
     await until(tester, () => find.text('Add a device').evaluate().isNotEmpty);
     expect(find.text('Add a device'), findsNWidgets(2));
-    expect(find.text('COMPUTERS'), findsOneWidget, reason: shown(tester));
+    expect(find.text('Computers'), findsOneWidget, reason: shown(tester));
     expect(find.text('No computers yet.'), findsOneWidget);
-    expect(find.text('This phone'), findsOneWidget);
+    expect(find.text('This phone'), findsNWidgets(2), reason: 'the section, as written on Android, and its row');
     // Nothing of a self-hosted relay's.
     expect(find.text('Change address'), findsNothing);
 

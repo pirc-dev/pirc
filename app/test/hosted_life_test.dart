@@ -263,7 +263,9 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       expect(find.byType(LockedAccountScreen), findsOneWidget, reason: _all(tester));
+      // Settings' Account section, in either platform's case.
       expect(find.text('ACCOUNT'), findsNothing);
+      expect(find.text('Account'), findsNothing);
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(minutes: 31));

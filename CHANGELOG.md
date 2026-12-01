@@ -8,6 +8,10 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Android: Settings' choices (Ask again after, Appearance) are
+  Material's segmented buttons, the chosen one filled, and section and
+  host titles are set as Android's own lists set them, in the accent as
+  written, not in iOS's capitals. iOS is unchanged.
 - Web: Settings beside the list has Done at its top, a way out besides
   Esc, choosing a session or the gear again.
 - Web and the apps: an ended session's chat keeps its name, marked

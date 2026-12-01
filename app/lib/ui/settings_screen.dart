@@ -6,7 +6,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 // Only for the licences: Flutter's page of them is Material's.
-import 'package:flutter/material.dart' show LicensePage, Theme, ThemeData;
+import 'package:flutter/material.dart' show ButtonSegment, ButtonStyle, LicensePage, SegmentedButton, Theme, ThemeData, VisualDensity, WidgetStatePropertyAll;
 import 'package:flutter/services.dart';
 
 import '../app/model.dart';
@@ -257,7 +257,12 @@ class _Section extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 32),
-          child: Semantics(header: true, child: Text(title.toUpperCase(), style: look.text(size: 13, color: look.ink2, spacing: 0.4))),
+          // On Android a list section's title, as its own settings set
+          // one: in the accent, as written; on iOS a grouped list's, in
+          // capitals.
+          child: Semantics(header: true, child: onAndroid
+              ? Text(title, style: look.text(size: 14, weight: FontWeight.w600, color: look.accent, spacing: 0.1))
+              : Text(title.toUpperCase(), style: look.text(size: 13, color: look.ink2, spacing: 0.4))),
         ),
         Padding(padding: const EdgeInsets.fromLTRB(32, 4, 32, 10), child: Text(sub, style: look.text(size: 13, color: look.ink3, spacing: 0))),
         Container(
@@ -359,6 +364,22 @@ class _Choice<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
+    // On Android, Material's segmented button: outlined, the chosen one
+    // filled and ticked.
+    if (onAndroid) {
+      return SegmentedButton<T>(
+        segments: [
+          for (final v in values)
+            // Made smaller, not cut, where five share a phone's width.
+            ButtonSegment(value: v, label: Semantics(label: (said ?? name)(v), excludeSemantics: true, child: FittedBox(fit: BoxFit.scaleDown, child: Text(name(v), maxLines: 1, softWrap: false)))),
+        ],
+        style: const ButtonStyle(padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 6)), visualDensity: VisualDensity.compact),
+        selected: {chosen},
+        onSelectionChanged: (s) => pick(s.first),
+        expandedInsets: EdgeInsets.zero,
+        showSelectedIcon: values.length <= 3,
+      );
+    }
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(12)),

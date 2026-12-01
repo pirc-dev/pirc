@@ -383,8 +383,8 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
                         child: Text(
-                          (found.isEmpty ? 'No session matches “$query”' : '${found.length} ${found.length == 1 ? 'match' : 'matches'}, best first').toUpperCase(),
-                          style: look.text(size: 11.5, weight: FontWeight.w600, color: look.ink2, spacing: 1.6),
+                          onAndroid ? (found.isEmpty ? 'No session matches “$query”' : '${found.length} ${found.length == 1 ? 'match' : 'matches'}, best first') : (found.isEmpty ? 'No session matches “$query”' : '${found.length} ${found.length == 1 ? 'match' : 'matches'}, best first').toUpperCase(),
+                          style: onAndroid ? look.text(size: 14, weight: FontWeight.w600, color: look.accent, spacing: 0.1) : look.text(size: 11.5, weight: FontWeight.w600, color: look.ink2, spacing: 1.6),
                         ),
                       ),
                     ),
@@ -584,7 +584,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                 constraints: const BoxConstraints(minHeight: 44),
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(32, 18, 20, 4),
-                  child: Text(host.toUpperCase(), style: look.text(size: 13, color: look.ink2, spacing: 0.4), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  child: _hostName(look, host),
                 ),
               ),
             ),
@@ -617,7 +617,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
           go: () => _go(host),
           goLabel: 'Open $host',
           padding: const EdgeInsets.fromLTRB(32, 18, 20, 4),
-          name: Text(host.toUpperCase(), style: look.text(size: 13, color: look.ink2, spacing: 0.4), maxLines: 1, overflow: TextOverflow.ellipsis),
+          name: _hostName(look, host),
           counts: _Counts(list, news),
           add: _oneGroup(list) == null ? null : _newAgent(list, _oneGroup(list)!, _startOn(host)),
         ),
@@ -756,6 +756,13 @@ class _Header extends StatelessWidget {
     );
   }
 }
+
+// A host's name over its sessions: on Android a list section's title, as
+// written in the accent, as its own settings set one; on iOS a grouped
+// list's, in capitals.
+Widget _hostName(Look look, String host) => onAndroid
+    ? Text(host, style: look.text(size: 14, weight: FontWeight.w600, color: look.accent, spacing: 0.1), maxLines: 1, overflow: TextOverflow.ellipsis)
+    : Text(host.toUpperCase(), style: look.text(size: 13, color: look.ink2, spacing: 0.4), maxLines: 1, overflow: TextOverflow.ellipsis);
 
 // A host's or group's +: what it says, and the sheet it opens.
 typedef _NewAgent = ({String label, VoidCallback onTap});
