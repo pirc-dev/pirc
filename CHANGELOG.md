@@ -8,6 +8,11 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web: in Windows' high contrast mode the controls keep their shape.
+  The Notifications switch, which disappeared, is outlined with its knob
+  showing, and on in the highlight colour; the chosen Look and
+  Appearance are highlighted; buttons, your messages, menus and notices
+  are outlined.
 - Web and the apps: while pi works the message box says "Message pi
   now", and once something is written, the line with Stop says how to
   queue it instead: "Hold Send to queue" on a touch screen,

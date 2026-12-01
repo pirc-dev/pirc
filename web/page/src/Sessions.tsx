@@ -343,7 +343,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
   const up: Scope | undefined = group ? { host } : host ? {} : undefined;
   // A count is a button: its wider target a margin of its own that moves
   // nothing; the one showing, ringed.
-  const chip = "relative before:absolute before:-inset-x-1 before:-inset-y-2.5 before:content-[''] aria-pressed:underline aria-pressed:decoration-2 aria-pressed:underline-offset-4 cards:aria-pressed:no-underline cards:aria-pressed:ring-2 cards:aria-pressed:ring-current cards:aria-pressed:ring-inset";
+  const chip = "relative forced-colors:aria-pressed:underline before:absolute before:-inset-x-1 before:-inset-y-2.5 before:content-[''] aria-pressed:underline aria-pressed:decoration-2 aria-pressed:underline-offset-4 cards:aria-pressed:no-underline cards:aria-pressed:ring-2 cards:aria-pressed:ring-current cards:aria-pressed:ring-inset";
   const pill = "cards:inline-flex cards:h-[26px] cards:items-center cards:rounded-full cards:border cards:border-rule cards:bg-card cards:px-2.5 cards:text-[13px] native:border-0";
   return (
     <div ref={box} className="flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
@@ -495,7 +495,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
         }} />
         : <RowSheet session={rowSession} items={rowItems(rowSession, news.has(rowSession.id), true)} pick={pick} close={rowLayer.close} />)}
       {notice && (
-        <div role="presentation" className={`fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 mx-auto max-w-md rounded-xl px-4 py-2.5 text-[14px] shadow-[0_8px_30px_rgb(0_0_0/0.18)] ring-1 ring-rule ${notice.bad ? "bg-card text-block" : "bg-card text-ink"}`} onClick={() => setNotice(undefined)}>
+        <div role="presentation" className={`edge fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 mx-auto max-w-md rounded-xl px-4 py-2.5 text-[14px] shadow-[0_8px_30px_rgb(0_0_0/0.18)] ring-1 ring-rule ${notice.bad ? "bg-card text-block" : "bg-card text-ink"}`} onClick={() => setNotice(undefined)}>
           {notice.text}
         </div>
       )}
@@ -750,7 +750,7 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
         aria-label={`Actions for ${title(s)}`}
         aria-haspopup="menu"
         title="Actions"
-        className="absolute top-1/2 right-3 hidden size-8 -translate-y-1/2 items-center justify-center rounded-full bg-card text-ink2 shadow-[0_1px_4px_rgb(0_0_0/0.12)] ring-1 ring-rule hover:text-ink [@media(hover:hover)]:group-focus-within:flex [@media(hover:hover)]:group-hover:flex"
+        className="edge absolute top-1/2 right-3 hidden size-8 -translate-y-1/2 items-center justify-center rounded-full bg-card text-ink2 shadow-[0_1px_4px_rgb(0_0_0/0.12)] ring-1 ring-rule hover:text-ink [@media(hover:hover)]:group-focus-within:flex [@media(hover:hover)]:group-hover:flex"
         onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
           p.menu(s, { x: r.right - 240, y: r.bottom + 4 });

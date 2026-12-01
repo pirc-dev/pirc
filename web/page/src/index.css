@@ -465,3 +465,16 @@
   [data-look="cockpit"] .prose-chat.writing > :is(p, h1, h2, h3, h4):last-child::after,
   [data-look="cockpit"] .prose-chat.writing > :is(ul, ol):last-child > li:last-child::after { width: 8px; }
 }
+
+/* Windows' high contrast (forced colours) paints every background over and
+   drops shadows, Tailwind's rings among them. So what a fill or a ring
+   draws (buttons, the switch, segments, bubbles, menus; marked edge) is
+   outlined there instead, and what is chosen or on is in the system's
+   highlight. Unlayered, so as to come after the looks' own colours. */
+@media (forced-colors: active) {
+  .edge:not(:focus-visible) { outline: 1px solid; outline-offset: -1px; }
+  .edge[aria-pressed="true"],
+  [role="switch"][aria-checked="true"] { forced-color-adjust: none; background-color: Highlight; color: HighlightText; }
+  [role="switch"] > span { forced-color-adjust: none; background-color: ButtonText; box-shadow: none; }
+  [role="switch"][aria-checked="true"] > span { background-color: HighlightText; }
+}

@@ -17,7 +17,7 @@ export function FileChips(p: { files: Pick<AttachmentView, "name" | "size">[]; o
   return (
     <div className="flex flex-wrap gap-1.5">
       {p.files.map((f, i) => (
-        <span key={i} className={`inline-flex h-9 max-w-full min-w-0 items-center gap-1.5 rounded-lg pr-1 pl-2.5 text-[13.5px] leading-none whitespace-nowrap cards:rounded-[10px] cockpit:rounded-md cockpit:font-mono cockpit:text-[12.5px] ${p.inBubble ? "ring-1 ring-current/45 ring-inset" : "bg-wash2 text-ink"}`} title={f.name}>
+        <span key={i} className={`inline-flex h-9 max-w-full min-w-0 items-center gap-1.5 rounded-lg pr-1 pl-2.5 text-[13.5px] leading-none whitespace-nowrap cards:rounded-[10px] cockpit:rounded-md cockpit:font-mono cockpit:text-[12.5px] edge ${p.inBubble ? "ring-1 ring-current/45 ring-inset" : "bg-wash2 text-ink"}`} title={f.name}>
           <Icon name="file" className={`size-4 ${quiet}`} />
           <span className="min-w-0 truncate">{f.name}</span>
           <span className={`flex-none pr-1.5 tabular-nums ${quiet}`}>{size(f.size)}</span>

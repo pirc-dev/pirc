@@ -319,6 +319,14 @@ not in `web/`, since they belong to neither client.
   outlined, as grey on the accent's blue could not be read. Reason: the
   Quiet and Native looks' tertiary grey was about 3:1, as iOS's own
   tertiary label is; the step down stays, at a darker shade.
+- **High contrast** (Windows' forced colours): the system paints every
+  background in its own colour and drops shadows, so a shape drawn by a
+  fill or a ring (Tailwind's rings are shadows) would vanish. Those
+  elements carry the `edge` class, which outlines them there and nowhere
+  else: buttons, the switch, the segments, the user's bubbles, menus and
+  notices. A chosen segment and a switch that is on take the system's
+  highlight colour, and the switch's knob its button text colour
+  (`index.css`, at the end).
 - **Screen readers**: what changes in an open chat is said without the
   reader's place moving (page/src/said.ts, the app's core/said.dart):
   pi's reply when a turn ends, that it failed or what it asks (by the

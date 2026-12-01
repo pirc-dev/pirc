@@ -81,7 +81,7 @@ function Leave(p: { leave: () => void }) {
       label="Leave this account"
       sub="This browser forgets its keys and loses access to your computers."
       end={
-        <button className="min-h-11 flex-none rounded-full px-4 text-[15px] font-semibold text-block ring-1 ring-block ring-inset cards:bg-block-wash cards:ring-0 native:rounded-xl cockpit:rounded-[10px] cockpit:bg-block-wash" onClick={p.leave}>
+        <button className="edge min-h-11 flex-none rounded-full px-4 text-[15px] font-semibold text-block ring-1 ring-block ring-inset cards:bg-block-wash cards:ring-0 native:rounded-xl cockpit:rounded-[10px] cockpit:bg-block-wash" onClick={p.leave}>
           Leave
         </button>
       }
@@ -110,7 +110,7 @@ function SignOut() {
       label="Sign out"
       sub={problem ? <span className="text-block" role="alert">{problem}</span> : "Ends this browser's sign-in and its notifications. The passkey stays, to sign in again."}
       end={
-        <button className="min-h-11 flex-none rounded-full px-4 text-[15px] font-semibold text-block ring-1 ring-block ring-inset disabled:opacity-40 cards:bg-block-wash cards:ring-0 native:rounded-xl cockpit:rounded-[10px] cockpit:bg-block-wash" disabled={busy} onClick={() => void out()}>
+        <button className="edge min-h-11 flex-none rounded-full px-4 text-[15px] font-semibold text-block ring-1 ring-block ring-inset disabled:opacity-40 cards:bg-block-wash cards:ring-0 native:rounded-xl cockpit:rounded-[10px] cockpit:bg-block-wash" disabled={busy} onClick={() => void out()}>
           Sign out
         </button>
       }
@@ -159,7 +159,7 @@ function Switch(p: { on: boolean; disabled?: boolean; busy?: boolean; labelledBy
       aria-disabled={p.disabled || undefined}
       aria-busy={p.busy || undefined}
       onClick={() => !p.disabled && p.set(!p.on)}
-      className="relative h-[31px] w-[51px] flex-none rounded-full bg-wash2 transition-colors duration-150 aria-disabled:opacity-40 aria-checked:bg-done cards:aria-checked:bg-accent native:aria-checked:bg-[#34c759] cockpit:rounded-md"
+      className="edge relative h-[31px] w-[51px] flex-none rounded-full bg-wash2 transition-colors duration-150 aria-disabled:opacity-40 aria-checked:bg-done cards:aria-checked:bg-accent native:aria-checked:bg-[#34c759] cockpit:rounded-md"
     >
       <span className={`absolute top-[2px] left-[2px] size-[27px] rounded-full bg-white shadow-[0_1px_3px_rgb(0_0_0/0.25)] transition-transform duration-150 cockpit:rounded-[5px] ${p.on ? "translate-x-5" : ""}`} />
     </button>
@@ -211,7 +211,7 @@ function LookChoice() {
             <button
               key={l}
               aria-pressed={look === l}
-              className="hit relative min-h-9 rounded-full px-1 text-[14px] text-ink2 capitalize aria-pressed:bg-paper aria-pressed:font-semibold aria-pressed:text-ink aria-pressed:shadow-[0_1px_3px_rgb(0_0_0/0.12)] cards:rounded-[10px] cards:aria-pressed:bg-card cockpit:rounded-[7px] cockpit:font-mono cockpit:text-[13px] cockpit:normal-case"
+              className="edge hit relative min-h-9 rounded-full px-1 text-[14px] text-ink2 capitalize aria-pressed:bg-paper aria-pressed:font-semibold aria-pressed:text-ink aria-pressed:shadow-[0_1px_3px_rgb(0_0_0/0.12)] cards:rounded-[10px] cards:aria-pressed:bg-card cockpit:rounded-[7px] cockpit:font-mono cockpit:text-[13px] cockpit:normal-case"
               onClick={() => setLook(l)}
             >
               {l}
@@ -237,7 +237,7 @@ function SchemeChoice() {
             <button
               key={x}
               aria-pressed={scheme === x}
-              className="hit relative min-h-9 rounded-full px-1 text-[14px] text-ink2 capitalize aria-pressed:bg-paper aria-pressed:font-semibold aria-pressed:text-ink aria-pressed:shadow-[0_1px_3px_rgb(0_0_0/0.12)] cards:rounded-[10px] cards:aria-pressed:bg-card cockpit:rounded-[7px] cockpit:font-mono cockpit:text-[13px] cockpit:normal-case"
+              className="edge hit relative min-h-9 rounded-full px-1 text-[14px] text-ink2 capitalize aria-pressed:bg-paper aria-pressed:font-semibold aria-pressed:text-ink aria-pressed:shadow-[0_1px_3px_rgb(0_0_0/0.12)] cards:rounded-[10px] cards:aria-pressed:bg-card cockpit:rounded-[7px] cockpit:font-mono cockpit:text-[13px] cockpit:normal-case"
               onClick={() => setScheme(x)}
             >
               {x}

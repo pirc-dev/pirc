@@ -207,7 +207,7 @@ export function Composer(p: {
                 the way the reader has: a hold on a touch screen, a
                 right-click and Option or Alt with Enter on a computer. */}
             {text.trim() && <span className="min-w-0 truncate text-[12.5px] text-ink3">{keyboard ? `Right-click Send or ${mac ? "⌥↩" : "Alt+Enter"} to queue` : "Hold Send to queue"}</span>}
-            <button className="hit relative ml-auto inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-sm font-semibold text-block ring-1 ring-block ring-inset cards:bg-block-wash cards:ring-0 native:rounded-xl cockpit:rounded-[10px] cockpit:bg-block-wash cockpit:font-ui" onClick={() => p.run("abort", {})}>
+            <button className="edge hit relative ml-auto inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-sm font-semibold text-block ring-1 ring-block ring-inset cards:bg-block-wash cards:ring-0 native:rounded-xl cockpit:rounded-[10px] cockpit:bg-block-wash cockpit:font-ui" onClick={() => p.run("abort", {})}>
               <span className="size-[9px] rounded-[1.5px] bg-current" aria-hidden="true" />Stop{keys && <Key>esc</Key>}
             </button>
           </div>
@@ -328,7 +328,7 @@ function Send(p: { busy: boolean; empty: boolean; keys: boolean; send: (delivery
   return (
     <div ref={box} className="relative flex-none">
       {menu && (
-        <div className="absolute right-0 bottom-full z-20 mb-2 w-64 overflow-hidden rounded-2xl bg-card text-left shadow-[0_8px_30px_rgb(0_0_0/0.18)] ring-1 ring-rule cards:rounded-[14px] cockpit:rounded-[10px]" role="menu" aria-label="Send">
+        <div className="edge absolute right-0 bottom-full z-20 mb-2 w-64 overflow-hidden rounded-2xl bg-card text-left shadow-[0_8px_30px_rgb(0_0_0/0.18)] ring-1 ring-rule cards:rounded-[14px] cockpit:rounded-[10px]" role="menu" aria-label="Send">
           {([["steer", "Send now", "pi reads it after the step it is on"], ["followUp", "Queue", "pi reads it when the whole task is done"]] as const).map(([d, label, sub]) => (
             <button
               key={d}

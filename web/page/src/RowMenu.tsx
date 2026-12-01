@@ -86,7 +86,7 @@ export function RowMenu(p: { session: SessionView; items: RowItem[]; at: { x: nu
       ref={box}
       role="menu"
       aria-label={title(p.session)}
-      className="fixed z-40 w-60 overflow-hidden rounded-xl bg-card py-1 text-left shadow-[0_8px_30px_rgb(0_0_0/0.18)] ring-1 ring-rule cockpit:rounded-[8px]"
+      className="edge fixed z-40 w-60 overflow-hidden rounded-xl bg-card py-1 text-left shadow-[0_8px_30px_rgb(0_0_0/0.18)] ring-1 ring-rule cockpit:rounded-[8px]"
       style={place ?? { left: p.at.x, top: p.at.y, visibility: "hidden" }}
     >
       {p.items.map((x) => (
