@@ -1159,6 +1159,59 @@ restarting, forgets them. Clients show an info quietly and a warning or
 an error in its colour. A client that does not know the item leaves it
 out.
 
+**Other extensions' messages, in the chat.** An extension can put a
+message of its own in the conversation (`pi.sendMessage`), which pi
+shows and keeps in the session: a background agent's result
+(pi-subagents), search results (pi-web-access), a proposed plan (plan
+mode). Each one it marks to show is an `ExtensionMessage` item, with the
+extension's name for its kind (`customType`) and its text, in live
+events and History alike; one marked not to show stays out, as in pi's
+terminal. pi tells extensions of such a message only when it goes
+through a run: one sent while pi is idle, the usual case for a
+background agent's result, is saved with no event an extension sees. So
+the extension wraps the session manager's `appendCustomMessageEntry`,
+which saves every one (`extension/src/extmessages.ts`), as it wraps the
+`ui` object, and sends the item after the messages before it, as it
+does a notification. Where wrapping fails, they reach clients only with
+History, and `/pirc status` says so. *Run* (pi 1.5.2) in the
+extensions' end-to-end test.
+
+**Other extensions' widgets and status texts.** Extensions pin small
+live panels above or below pi's input (`ctx.ui.setWidget`), such as the
+model's todo list (rpiv-todo) or running agents (pi-subagents), and put
+short texts in pi's footer (`setStatus`), such as "plan mode". The
+extension wraps those two methods too (`extension/src/widgets.ts`): pi
+still shows each, and clients get all of them as they stand, as an
+`ExtensionUi` event when they change, at most every half second, and in
+History. They are not part of the conversation. Their text is sent
+without the terminal's colours. A widget its extension draws itself is
+drawn as pi would draw it on a terminal 60 columns wide, and looked at
+again every second while shown, since it redraws without telling. PiRC
+leaves out its own. Where clients place them is up to each client.
+
+**One extension's questionnaire, answered from clients.** The
+`ask_user_question` tool of rpiv-ask-user-question lets the model ask
+the person up to four questions, each with options it wrote and a line
+on each, and waits. It draws its own dialog (`custom()`), which a client
+could only show as waiting, but it announces each questionnaire on pi's
+event bus and takes answers there from other extensions, by a contract
+it publishes as stable (its `events.ts`: `rpiv:ask-user:prompt`,
+`:blocked`, `:answer`, `:answer-result`). So the extension asks the
+questionnaire of clients as a `Question` of kind `QUESTIONNAIRE`, its
+questions in `items`, and its own dialog is not asked as well. A
+client's `Answer` carries a reply for each question (options, the
+person's own words, a note) and a note for the whole; the extension
+checks it, gives it on the bus, and answers with the verdict, which the
+asking extension gives at once. The first answer wins, in the terminal
+or from a client; Dismiss cancels it and stops the turn, as for any
+question. The only extension PiRC handles by name: of the thirty pi
+packages most downloaded, what the rest show is covered by the general
+paths (dialogs, notifications, messages, widgets), and this one is
+where a phone matters most. An older version, or none,
+leaves the question unanswerable from clients, said so on an answer.
+*Run* (pi 1.5.2, rpiv-ask-user-question 2.16.0) in the extensions'
+end-to-end test, which otherwise uses a stand-in for it.
+
 **What a tool's result says beyond its output** (`ToolResult`):
 how long it ran, from pi's `durationMs` on the result where pi records it
 (its agent core from 1.4), else timed by the extension from

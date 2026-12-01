@@ -42,6 +42,7 @@ import {
   type Answer,
   type Question,
   type Notice,
+  type ExtensionUi,
 } from "@pirc/protocol";
 
 import {
@@ -50,6 +51,7 @@ import {
   clip,
   compactionItem,
   count,
+  extensionItem,
   firstLine,
   firstPrompt,
   fitItem,
@@ -66,6 +68,7 @@ import {
   textOf,
   type AgentMessage,
 } from "./convert.ts";
+import type { SavedMessage } from "./extmessages.ts";
 import { nextNumber, questionNotice, turnNotice } from "./notice.ts";
 import { PHOTO_ENTRY, photosOf, preparePhotos, type PhotoData } from "./photos.ts";
 
@@ -92,6 +95,8 @@ export interface Sink {
   // just before the extension gets it.
   questions(): Question[];
   answer(a: Answer, giving?: () => void): string | undefined;
+  // What other extensions show around pi's input (widgets.ts).
+  extensionUi(): ExtensionUi;
   // The Launch that started this process, if one did.
   readonly launchId: string;
   // Whether this process only starts agents (pi --pirc-launcher).
@@ -412,10 +417,11 @@ export class Live {
   // A prompt has come in (pi's input) and its run has not started: a
   // question asked now (in before_agent_start) holds that run up.
   private runComing = false;
-  // Notifications shown in pi's terminal: those sent, for History, and
-  // those waiting for the items before them (resolvePending).
+  // Notifications shown in pi's terminal: those sent, for History; and
+  // they and extensions' messages waiting for the items before them
+  // (resolvePending), a notification to be kept.
   private notes: KeptNote[] = [];
-  private notesWaiting: ConversationItem[] = [];
+  private waiting: { item: ConversationItem; note: boolean }[] = [];
   // Until when the run coming is to be stopped as it starts: a dismissed
   // question held it up (the answer case below).
   private stopComing = 0;
@@ -701,7 +707,7 @@ export class Live {
     // each assistant message, a run's every step.
     if (replied && !this.disposed) this.onAnnouncementChanged();
     // Notifications shown after the messages just sent follow them.
-    if (this.pending.length === 0) for (const n of this.notesWaiting.splice(0)) this.sendNote(n);
+    if (this.pending.length === 0) for (const w of this.waiting.splice(0)) (w.note ? this.sendNote(w.item) : this.emitItem(w.item));
     if (this.pending.length > 0 && !this.disposed) this.waitForPending();
   }
 
@@ -824,14 +830,28 @@ export class Live {
       at: timestampFromDate(new Date()),
       body: { case: "notification", value: { id: randomBytes(8).toString("hex"), level: LEVEL[type] ?? NotificationLevel.INFO, text: clip(text, NOTE_TEXT_MAX) } },
     });
-    if (this.pending.length > 0) this.notesWaiting.push(item);
+    if (this.pending.length > 0 || this.waiting.length > 0) this.waiting.push({ item, note: true });
     else this.sendNote(item);
+  }
+
+  // A message another extension put in the conversation (extmessages.ts),
+  // just saved: after the messages before it, as a notification.
+  onExtensionMessage(m: SavedMessage): void {
+    this.catchUp();
+    const item = extensionItem(m, { entryId: m.id, turnId: this.turnId, at: atIso(m.timestamp) });
+    if (this.pending.length > 0 || this.waiting.length > 0) this.waiting.push({ item, note: false });
+    else this.emitItem(item);
   }
 
   private sendNote(item: ConversationItem): void {
     this.notes.push({ after: this.ctx.sessionManager.getLeafId() ?? "", item });
     if (this.notes.length > NOTES_KEPT) this.notes.splice(0, this.notes.length - NOTES_KEPT);
     this.emitItem(item);
+  }
+
+  // Other extensions' widgets or status texts changed (widgets.ts).
+  onExtensionUi(): void {
+    this.emit({ case: "extensionUi", value: this.sink.extensionUi() });
   }
 
   // pi has taken a prompt in; its run starts after before_agent_start.
@@ -1243,7 +1263,8 @@ export class Live {
         // command run from a prompt as not idle too, where a steer would
         // wait for a model call that never comes.
         const { requestId, value } = body.value;
-        const note = body.value.note.trim();
+        // A questionnaire's note goes with its answers (questions.ts).
+        const note = value.case === "questionnaire" ? "" : body.value.note.trim();
         const turn = this.working;
         const why = this.sink.answer(body.value, () => {
           if (note && turn) this.pi.sendUserMessage(note, { deliverAs: "steer" });
@@ -1326,6 +1347,8 @@ export class Live {
       const blocks = imageBlocks(e.message.content);
       if (blocks.length > 0 && !shrinkingDone(blocks)) void shrinkImages(blocks, shareOf(budget, blocks.length)).catch(() => {});
     }
+    const ui = this.sink.extensionUi();
+    const extensionUi = ui.widgets.length > 0 || ui.statuses.length > 0 ? ui : undefined;
     // Each item fits on its own, so the newest always gets through.
     const all = withNotes(historyItems(this.ctx.sessionManager.getBranch()), this.notes).map((i) => fitItem(i, budget - 256));
     // Those after the client's last entry, when they are few enough and
@@ -1334,12 +1357,12 @@ export class Live {
     if (at >= 0 && (limit === 0 || all.length - at - 1 <= limit)) {
       const after = all.slice(at + 1);
       const m = fitting(after, budget, (kept) =>
-        create(SessionMessageSchema, { body: { case: "history", value: create(HistorySchema, { requestId, items: kept, seq: this.seq, fromEntry: true }) } }));
+        create(SessionMessageSchema, { body: { case: "history", value: create(HistorySchema, { requestId, items: kept, seq: this.seq, fromEntry: true, extensionUi }) } }));
       if (m.body.case === "history" && m.body.value.items.length === after.length) return m;
     }
     const items = limit > 0 ? all.slice(-limit) : all;
     return fitting(items, budget, (kept) =>
-      create(SessionMessageSchema, { body: { case: "history", value: create(HistorySchema, { requestId, items: kept, seq: this.seq, truncated: kept.length < all.length }) } }));
+      create(SessionMessageSchema, { body: { case: "history", value: create(HistorySchema, { requestId, items: kept, seq: this.seq, truncated: kept.length < all.length, extensionUi }) } }));
   }
 }
 

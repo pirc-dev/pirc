@@ -197,3 +197,22 @@ test("notifications go into a history after the last item of the entry they foll
   assert.deepEqual(out.map(name), ["n0", "a", "b", "c", "n1", "n2", "d"]);
   assert.equal(withNotes(items, []), items);
 });
+
+test("an extension's message is an item of its own, in live messages and History; a hidden one is left out", () => {
+  const shown = { role: "custom", customType: "subagent-notify", content: [{ type: "text", text: "reviewer finished" }, { type: "image", mimeType: "image/png", data: Buffer.from([7]).toString("base64") }], display: true, timestamp: 0 } as const;
+  const [item] = messageItems(shown as never, { entryId: "e2", turnId: "e1", at });
+  assert.equal(item.body.case, "extensionMessage");
+  const v = item.body.value as { type: string; text: string; images: { data: Uint8Array }[] };
+  assert.deepEqual([v.type, v.text, [...v.images[0].data]], ["subagent-notify", "reviewer finished", [7]]);
+  assert.deepEqual(messageItems({ ...shown, display: false } as never, { entryId: "e3", turnId: "e1", at }), []);
+
+  const ts = "2026-10-22T00:00:00.000Z";
+  const branch = [
+    { type: "message", id: "u1", parentId: null, timestamp: ts, message: { role: "user", content: "go", timestamp: 0 } },
+    { type: "custom_message", id: "c1", parentId: "u1", timestamp: ts, customType: "proposed-plan", content: "1. read\n2. write", display: true },
+    { type: "custom_message", id: "c2", parentId: "c1", timestamp: ts, customType: "plan-state", content: "hidden", display: false },
+  ] as unknown as SessionEntry[];
+  const items = historyItems(branch);
+  assert.deepEqual(items.map((i) => [i.body.case, i.entryId, i.turnId]), [["userMessage", "u1", "u1"], ["extensionMessage", "c1", "u1"]]);
+  assert.equal((items[1].body.value as { text: string }).text, "1. read\n2. write");
+});

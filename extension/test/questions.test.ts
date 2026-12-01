@@ -4,9 +4,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { create } from "@bufbuild/protobuf";
+import { EventEmitter } from "node:events";
+
 import { AnswerSchema, QuestionKind, type Answer } from "@pirc/protocol";
 
-import { Questions } from "../src/questions.ts";
+import { ASK_ANSWER, ASK_BLOCKED, ASK_PROMPT, ASK_RESULT, Questions } from "../src/questions.ts";
 
 // pi's terminal dialogs as far as PiRC sees them: open until the terminal
 // answers (here) or their signal closes them.
@@ -143,4 +145,113 @@ test("a notification still shows in pi's terminal, and is passed on with its lev
   ui.notify("done");
   assert.deepEqual(shown, ["warning: Auto mode blocked bash: rm -rf /", "info: done"]);
   assert.deepEqual(passed, ["warning: Auto mode blocked bash: rm -rf /", "info: done"]);
+});
+
+// pi's event bus (its event-bus.ts): handlers run as the event is emitted.
+function bus() {
+  const e = new EventEmitter();
+  return {
+    on: (channel: string, handler: (data: unknown) => void) => {
+      e.on(channel, handler);
+      return () => void e.off(channel, handler);
+    },
+    emit: (channel: string, data: unknown) => void e.emit(channel, data),
+  };
+}
+
+// rpiv-ask-user-question's side of it: one questionnaire, answered once.
+function asker(b: ReturnType<typeof bus>, refuse?: string) {
+  const got: Record<string, unknown>[] = [];
+  b.on(ASK_ANSWER, (d) => {
+    const p = d as Record<string, unknown>;
+    got.push(p);
+    const ok = !refuse && got.length === 1;
+    b.emit(ASK_RESULT, { ok, requestId: p.requestId, toolCallId: p.toolCallId, ...(ok ? {} : { code: refuse ?? "not_found", reason: "no" }) });
+  });
+  const questions = [
+    { header: "Caching", question: "Which strategy?", multiSelect: false, options: [{ label: "In memory", description: "fast", hasPreview: false }, { label: "Redis", description: "shared", hasPreview: false }] },
+    { header: "Tests", question: "Which tests?", multiSelect: true, options: [{ label: "Unit", description: "" }, { label: "Integration", description: "" }] },
+  ];
+  return { got, open: (toolCallId = "call-1") => b.emit(ASK_PROMPT, { questions, toolCallId }) };
+}
+
+const replies = (...r: { options?: number[]; text?: string; note?: string }[]) => ({
+  case: "questionnaire" as const,
+  value: { replies: r.map((x) => ({ options: x.options ?? [], text: x.text ?? "", note: x.note ?? "" })) } as never,
+});
+
+test("a questionnaire is asked of clients in place of its custom dialog, and answered through its extension", async () => {
+  const { t, ui } = terminal();
+  const q = new Questions(() => {});
+  q.install(ui, () => q);
+  const b = bus();
+  q.listen(b);
+  const a = asker(b);
+  a.open();
+  // Its own dialog, drawn in the terminal, is not asked of clients as well.
+  const drawn = ui.custom(() => ({}) as never);
+  const [qq] = q.list();
+  assert.equal(q.list().length, 1);
+  assert.deepEqual([qq.kind, qq.title, qq.message, qq.answerable], [QuestionKind.QUESTIONNAIRE, "Which strategy?", "and 1 more question", true]);
+  assert.deepEqual(qq.items.map((i) => [i.header, i.multiSelect, i.options.map((o) => o.label)]), [["Caching", false, ["In memory", "Redis"]], ["Tests", true, ["Unit", "Integration"]]]);
+  // Answers that do not fit never reach the extension.
+  assert.equal(q.answer(answer(qq.id, { case: "option", value: 0 })), "a questionnaire is answered with a reply to each of its questions");
+  assert.equal(q.answer(answer(qq.id, replies({ options: [0] }))), "a questionnaire of 2 questions takes 2 replies");
+  assert.equal(q.answer(answer(qq.id, replies({ options: [0], text: "both" }, { options: [1] }))), "question 1 takes one option or your own answer");
+  assert.equal(q.answer(answer(qq.id, replies({ options: [2] }, { options: [1] }))), "question 1 has no such option");
+  assert.equal(q.answer(answer(qq.id, replies({ options: [1] }, {}))), "question 2 takes options, your own answer, or both");
+  assert.equal(q.answer(answer(qq.id, replies({ options: [1] }, { options: [1, 1] }))), "question 2 has an option twice");
+  assert.equal(a.got.length, 0);
+  const given = create(AnswerSchema, { requestId: "r", questionId: qq.id, note: "keep it small", value: replies({ options: [1], note: "we run redis" }, { options: [0, 1], text: "and e2e" }) });
+  assert.equal(q.answer(given), undefined);
+  assert.deepEqual(a.got.map(({ requestId: _, ...p }) => p), [{
+    toolCallId: "call-1",
+    answers: [{ questionIndex: 0, optionIndexes: [1], notes: "we run redis" }, { questionIndex: 1, optionIndexes: [0, 1], text: "and e2e" }],
+    globalNote: "keep it small",
+  }]);
+  assert.deepEqual(q.list(), []);
+  // The extension closes its own dialog.
+  t.here[0](undefined);
+  await drawn;
+  assert.equal(q.answer(given), "that question is no longer asked");
+});
+
+test("a questionnaire dismissed is cancelled; one closed in the terminal leaves; one the extension does not take is refused", () => {
+  const q = new Questions(() => {});
+  const b = bus();
+  const stop = q.listen(b);
+  const a = asker(b);
+  a.open("c1");
+  assert.equal(q.answer(create(AnswerSchema, { questionId: q.list()[0].id, note: "x", value: { case: "dismissed", value: true } })), "a note goes with the answers");
+  assert.equal(q.answer(answer(q.list()[0].id, { case: "dismissed", value: true })), undefined);
+  assert.deepEqual(a.got.map((p) => [p.toolCallId, p.cancel]), [["c1", true]]);
+
+  a.open("c2");
+  assert.equal(q.list().length, 1);
+  b.emit(ASK_BLOCKED, { active: true, toolCallId: "c2" });
+  assert.equal(q.list().length, 1);
+  b.emit(ASK_BLOCKED, { active: false, toolCallId: "c2" });
+  assert.deepEqual(q.list(), []);
+
+  // Refused: the extension's reason, and the question stays.
+  const r = new Questions(() => {});
+  const rb = bus();
+  r.listen(rb);
+  asker(rb, "invalid_answer").open("c3");
+  assert.equal(r.answer(answer(r.list()[0].id, replies({ options: [0] }, { text: "all" }))), "the extension refused the answer: no");
+  assert.equal(r.list().length, 1);
+
+  // No answer channel at all (an older extension): said so.
+  const o = new Questions(() => {});
+  const ob = bus();
+  o.listen(ob);
+  ob.emit(ASK_PROMPT, { toolCallId: "c4", questions: [{ header: "h", question: "q?", multiSelect: false, options: [{ label: "a", description: "" }] }] });
+  assert.match(o.answer(answer(o.list()[0].id, replies({ options: [0] }))) ?? "", /did not take the answer/);
+  // Without its tool call's ID it is shown only.
+  ob.emit(ASK_PROMPT, { questions: [{ header: "h", question: "old?", multiSelect: false, options: [] }] });
+  assert.equal(o.list()[1].answerable, false);
+
+  stop();
+  a.open("c5");
+  assert.deepEqual(q.list(), []);
 });

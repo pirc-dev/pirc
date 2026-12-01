@@ -17,6 +17,14 @@ release that needs its parts upgraded together says so here.
 - Web and the apps: "Dismiss and stop" on pi's question is red and asks
   first ("Stop pi's turn?"). One tap, easy to make by mistake near the
   header, ended pi's turn.
+- Extension: what other pi extensions show reaches clients. A message
+  one puts in the chat, such as a background agent's result, is in the
+  chat, live and in its history. Their widgets (a todo list, running
+  agents) and status texts ("plan mode") are sent as they change, as
+  text. And the questions of rpiv-ask-user-question's
+  `ask_user_question` can be answered from a client: each question's
+  options, your own words and notes. The web app and the apps show
+  them as they are updated for it; until then they leave them out.
 - Web and the apps: Settings, at the top of the list, is a gear (the
   system's own in the apps), not two sliders, which beside the count
   pills looked like one more filter.

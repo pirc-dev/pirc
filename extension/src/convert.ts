@@ -134,8 +134,9 @@ export interface ItemContext {
 }
 
 // The items one message becomes: none for roles PiRC does not show yet
-// (custom, bash and summary messages), several for an assistant message
-// with tool calls (the message, then each call).
+// (bash and summary messages) and for an extension's message it marks not
+// to show, several for an assistant message with tool calls (the message,
+// then each call).
 export function messageItems(
   m: AgentMessage,
   c: ItemContext,
@@ -196,9 +197,23 @@ export function messageItems(
         body: { case: "toolResult", value: { toolCallId: m.toolCallId, isError: m.isError, text: clip(text), ...resultFacts(m, text), images: toolImages(m.content) } },
       })];
     }
+    case "custom":
+      return m.display ? [extensionItem(m, base)] : [];
     default:
       return [];
   }
+}
+
+// A message another extension put in the conversation (pi's sendMessage),
+// from its message or its entry (custom_message), which have the same
+// fields.
+export function extensionItem(m: { customType: string; content: Content }, base: ItemContext): ConversationItem {
+  return create(ConversationItemSchema, {
+    entryId: base.entryId,
+    turnId: base.turnId,
+    at: base.at,
+    body: { case: "extensionMessage", value: { type: clip(String(m.customType ?? ""), 200), text: clip(textOf(m.content ?? "")), images: imagesOf(m.content) } },
+  });
 }
 
 // What pi knows of a tool's run beyond its output: how long it took, a
@@ -236,6 +251,8 @@ export function historyItems(branch: readonly SessionEntry[]): ConversationItem[
       items.push(...messageItems(e.message, { entryId: e.id, turnId, at: atIso(e.timestamp) }));
     } else if (e.type === "compaction") {
       items.push(compactionItem(e, turnId));
+    } else if (e.type === "custom_message") {
+      if (e.display) items.push(extensionItem(e, { entryId: e.id, turnId, at: atIso(e.timestamp) }));
     } else if (e.type === "branch_summary") {
       items.push(create(ConversationItemSchema, {
         entryId: e.id,
@@ -362,7 +379,7 @@ export function fitItem(item: ConversationItem, budget: number): ConversationIte
   let size = toBinary(ConversationItemSchema, item).length;
   if (size <= budget) return item;
   const b = item.body;
-  if ((b.case === "userMessage" || b.case === "toolResult") && b.value.images.some((i) => i.data.length > 0)) {
+  if ((b.case === "userMessage" || b.case === "toolResult" || b.case === "extensionMessage") && b.value.images.some((i) => i.data.length > 0)) {
     for (const i of b.value.images) i.data = new Uint8Array();
     size = toBinary(ConversationItemSchema, item).length;
   }
@@ -386,6 +403,9 @@ export function fitItem(item: ConversationItem, budget: number): ConversationIte
       case "compaction":
       case "branchSummary":
         b.value.summary = cut(b.value.summary);
+        break;
+      case "extensionMessage":
+        b.value.text = cut(b.value.text);
         break;
     }
     size = toBinary(ConversationItemSchema, item).length;

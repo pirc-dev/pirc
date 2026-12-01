@@ -5,7 +5,7 @@ import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import type { ExtensionAPI, ExtensionContext, SessionEntry, SessionShutdownEvent, SessionStartEvent } from "@earendil-works/pi-coding-agent";
 import { appendFileSync } from "node:fs";
 
-import { errorReply, ErrorCode, FrameSchema, hex, messageRequestId, sameBytes, SessionMessageSchema, type Answer, type Frame, type Place, type Question, type SessionMessage, type SessionRef } from "@pirc/protocol";
+import { errorReply, ErrorCode, FrameSchema, hex, messageRequestId, sameBytes, SessionMessageSchema, type Answer, type ExtensionUi, type Frame, type Place, type Question, type SessionMessage, type SessionRef } from "@pirc/protocol";
 import { loadOrCreateKey, RelayConnection, type ConnectionState, type DeviceKey } from "@pirc/relay-client";
 
 import { load as loadE2e } from "@pirc/e2e";
@@ -23,6 +23,8 @@ import { LAUNCH_ENV, LauncherChoice, type Launcher } from "./launch.ts";
 import { piRangeNote } from "./pi.ts";
 import { PlaceTracker } from "./place.ts";
 import { Questions } from "./questions.ts";
+import { Widgets } from "./widgets.ts";
+import type { SavedMessage } from "./extmessages.ts";
 
 const isChange = (c: string | undefined) => c !== undefined && Object.hasOwn(REQUESTS, c) && REQUESTS[c as keyof typeof REQUESTS] === "change";
 // Replies to changes kept for repeats.
@@ -100,6 +102,10 @@ export class Host implements Sink {
     this.live?.onQuestionsChanged();
     if (this.state.kind === "ready") this.live?.onAnnouncementChanged();
   }, (message, type) => this.live?.onNotify(message, type));
+  // What other extensions show around pi's input, shown to clients too.
+  readonly widgets = new Widgets(() => this.live?.onExtensionUi());
+  // Why extensions' messages reach clients only with History, if they do.
+  messagesProblem = "";
   // The Launch that started this process, if one did.
   readonly launchId = process.env[LAUNCH_ENV] ?? "";
   // Whether this process only starts agents (pi --pirc-launcher), set at
@@ -505,6 +511,8 @@ export class Host implements Sink {
     const range = piRangeNote(this.versions.pi);
     if (range) lines.push(range);
     if (this.dialogs.problem) lines.push(this.dialogs.problem);
+    if (this.widgets.problem) lines.push(this.widgets.problem);
+    if (this.messagesProblem) lines.push(this.messagesProblem);
     if (this.lastError) lines.push(`last error: ${this.lastError}`);
     if (c?.removed) lines.push(`removed from the relay ${c.removed}; to join again: /pirc enrol <relay-url> [token]`);
     if (!c?.relay) lines.push("enrol with: /pirc enrol <relay-url> [token]; without a token, approve this key in the web app or with pirc-relay approve");
@@ -608,6 +616,19 @@ export class Host implements Sink {
 
   questions(): Question[] {
     return this.dialogs.list();
+  }
+
+  extensionUi(): ExtensionUi {
+    return this.widgets.state();
+  }
+
+  // A message another extension just put in the conversation.
+  extensionMessage(m: SavedMessage): void {
+    try {
+      this.live?.onExtensionMessage(m);
+    } catch (e) {
+      this.fail("extension message", e);
+    }
   }
 
   answer(a: Answer, giving?: () => void): string | undefined {

@@ -140,6 +140,27 @@ message Question {
   // custom dialog, and for a select with more options than fit.
   bool answerable = 7;
   google.protobuf.Timestamp asked_at = 8;
+  // A questionnaire's questions, in order; title is then the first one's.
+  repeated QuestionnaireItem items = 9;
+}
+
+// One question of a questionnaire: the model asking the person, with
+// options it wrote, through the ask_user_question tool of the
+// rpiv-ask-user-question extension, which takes answers from other
+// extensions (docs/design.md, section 8). The person may pick options
+// (one, or with multi_select any), and may always answer in their own
+// words instead (single choice) or as well (multi_select).
+message QuestionnaireItem {
+  // A short label for the question, for a tab or a chip.
+  string header = 1;
+  string question = 2;
+  repeated QuestionnaireOption options = 3;
+  bool multi_select = 4;
+}
+
+message QuestionnaireOption {
+  string label = 1;
+  string description = 2;
 }
 
 enum QuestionKind {
@@ -149,6 +170,8 @@ enum QuestionKind {
   QUESTION_KIND_INPUT = 3;
   QUESTION_KIND_EDITOR = 4;
   QUESTION_KIND_CUSTOM = 5;
+  // Several questions at once, each with options (Question.items).
+  QUESTION_KIND_QUESTIONNAIRE = 6;
 }
 
 // The terminal a pi process runs in, as its multiplexer names it. The
@@ -441,8 +464,8 @@ message Launch {
 // Answers one of the session's questions (SessionAnnouncement.questions),
 // as the person would in pi's terminal, which then closes its dialog:
 // option for a select (its index), confirmed for a confirm, text for an
-// input. dismissed, for any of them, closes the question and stops the
-// turn: the extension gets what Escape gives it (false for a confirm,
+// input, questionnaire for a questionnaire. dismissed, for any of them,
+// closes the question and stops the turn: the extension gets what Escape gives it (false for a confirm,
 // nothing for the others), and the turn under way, if one is, is aborted,
 // whether or not the asking extension gave its question pi's stop signal.
 // INVALID when the question is no longer asked, cannot be answered from a
@@ -456,14 +479,33 @@ message Answer {
     bool confirmed = 4;
     string text = 5;
     bool dismissed = 6;
+    QuestionnaireAnswer questionnaire = 8;
   }
   // A message for pi, sent with an option or a confirm's answer (not with
-  // text, which is the answer itself, nor with dismissed: INVALID). While
+  // text, which is the answer itself, nor with dismissed: INVALID). With a
+  // questionnaire, the note for the whole of it, which the model gets with
+  // the answers, as a note given in pi's terminal. While
   // a turn runs, it is queued as a steer before the answer is given, so
   // the model reads it with the result of what it asked about, in the same
   // step; with no turn running (a command's question), it is sent as a
   // prompt after the answer. Empty: none.
   string note = 7;
+}
+
+// A questionnaire's answers: one reply for each of its questions, in
+// order, each with an option, or with text, or for a multi_select
+// question with either or both. INVALID otherwise.
+message QuestionnaireAnswer {
+  repeated QuestionnaireReply replies = 1;
+}
+
+message QuestionnaireReply {
+  // Indexes into the question's options, each once.
+  repeated uint32 options = 1;
+  // The person's own answer; empty for none.
+  string text = 2;
+  // A note on this question; empty for none.
+  string note = 3;
 }
 
 // Moves the session to another point of its tree, as pi's /tree, in the
@@ -648,6 +690,9 @@ message History {
   // keeps what it has up to that entry's items and appends these, dropping
   // what it had after them. Unset, the items replace the conversation.
   bool from_entry = 5;
+  // The extensions' widgets and status texts now, as the last
+  // ExtensionUi event before `seq` had them; unset when there are none.
+  ExtensionUi extension_ui = 6;
 }
 
 // The session took a request; its effect follows as events (a prompt's
@@ -678,7 +723,37 @@ message SessionEvent {
     // pi's /tree): the conversation a client has is no longer the
     // session's, and it asks for History again.
     BranchChanged branch_changed = 8;
+    // The widgets and status texts other pi extensions show around pi's
+    // input changed: the whole of them, which replaces what a client had.
+    ExtensionUi extension_ui = 9;
   }
+}
+
+// What other pi extensions show around pi's input as it stands now: their
+// widgets (pi's setWidget), such as a todo list or the progress of running
+// agents, and their short status texts in pi's footer (setStatus). Only the
+// current state: neither is in the conversation. Text without the
+// terminal's colours; a widget an extension draws itself is drawn as text,
+// WIDGET_COLUMNS wide. A client that does not know it leaves it out.
+message ExtensionUi {
+  repeated Widget widgets = 1;
+  repeated Status statuses = 2;
+}
+
+// One widget, by the key its extension gave it, in the order pi shows
+// them. At most 10 widgets, 40 lines each, 300 characters a line.
+message Widget {
+  string key = 1;
+  repeated string lines = 2;
+  // pi shows it below its input rather than above.
+  bool below_editor = 3;
+}
+
+// One status text, by the key its extension gave it, ordered by key as pi's
+// footer does. At most 10, 200 characters each.
+message Status {
+  string key = 1;
+  string text = 2;
 }
 
 // One entry of the conversation, the same in live events and History.
@@ -697,7 +772,21 @@ message ConversationItem {
     Compaction compaction = 8;
     BranchSummary branch_summary = 9;
     Notification notification = 10;
+    ExtensionMessage extension_message = 11;
   }
+}
+
+// A message another pi extension put in the conversation for the person
+// (pi's sendMessage with display), such as a background agent's result. pi
+// keeps it in the session, so History has it. One the extension marks not
+// to show stays out, as in pi's terminal. A client that does not know it
+// leaves it out.
+message ExtensionMessage {
+  // The extension's own name for the kind of message (pi's customType),
+  // such as "subagent-notify": a client may show it as the message's label.
+  string type = 1;
+  string text = 2;
+  repeated Image images = 3;
 }
 
 // A notification an extension showed in pi's terminal (ctx.ui.notify), in

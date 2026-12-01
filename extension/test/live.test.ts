@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test } from "node:test";
 
-import { Delivery, ErrorCode, FrameSchema, NoticeKind, SessionMessageSchema, type Answer, type Frame, type SessionMessage } from "@pirc/protocol";
+import { Delivery, ErrorCode, ExtensionUiSchema, FrameSchema, NoticeKind, SessionMessageSchema, type Answer, type Frame, type SessionMessage } from "@pirc/protocol";
 
 import { historyItems, type AgentMessage } from "../src/convert.ts";
 import { Host } from "../src/host.ts";
@@ -168,6 +168,10 @@ class FakeSink implements Sink {
   }
   answer(a: Answer) {
     return this.dialogs.answer(a);
+  }
+  ui = create(ExtensionUiSchema, {});
+  extensionUi() {
+    return this.ui;
   }
   maxPayloadBytes() {
     return this.max;
@@ -1450,5 +1454,57 @@ test("a tool's image reaches clients with its result, a placeholder where pi's r
   const [item] = sink.items();
   assert.ok(item?.body.case === "toolResult", JSON.stringify(item?.body.case));
   assert.deepEqual(item.body.value.images.map((i) => [i.mimeType, i.data.length]), [["image/png", 0]]);
+  live.dispose();
+});
+
+test("an extension's message goes out once saved, after the messages before it; widgets go out as they change and with History", async () => {
+  const { pi, sink, live } = setup();
+  // A reply pi has not saved yet: the extension's message waits for it.
+  const reply = { role: "assistant", content: [{ type: "text", text: "started the reviewer" }], api: "x", provider: "p", model: "m", usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, stopReason: "stop", timestamp: 0 } as unknown as AgentMessage;
+  live.onMessageEnd(reply);
+  live.onExtensionMessage({ id: "c1", customType: "subagent-notify", content: "reviewer finished", display: true, timestamp: "2026-10-22T00:00:01.000Z" });
+  assert.deepEqual(sink.items().map((i) => i.body.case), []);
+  pi.persist(reply);
+  live.onExtensionMessage({ id: "c2", customType: "subagent-notify", content: "tester finished", display: true, timestamp: "2026-10-22T00:00:02.000Z" });
+  assert.deepEqual(sink.items().map((i) => [i.body.case, i.entryId]), [["assistantMessage", "e1"], ["extensionMessage", "c1"], ["extensionMessage", "c2"]]);
+
+  sink.ui = create(ExtensionUiSchema, { widgets: [{ key: "todo", lines: ["☐ tests"] }], statuses: [{ key: "mode", text: "plan" }] });
+  live.onExtensionUi();
+  const ev = sink.out.at(-1)!;
+  assert.ok(ev.body.case === "event" && ev.body.value.body.case === "extensionUi");
+  assert.deepEqual(ev.body.value.body.value.widgets.map((w) => w.lines), [["☐ tests"]]);
+  const [h] = ask(live, create(SessionMessageSchema, { body: { case: "historyRequest", value: { requestId: "h" } } }));
+  assert.ok(h.body.case === "history");
+  assert.deepEqual(h.body.value.extensionUi?.statuses.map((x) => x.text), ["plan"]);
+  sink.ui = create(ExtensionUiSchema, {});
+  const [h2] = ask(live, create(SessionMessageSchema, { body: { case: "historyRequest", value: { requestId: "h2" } } }));
+  assert.ok(h2.body.case === "history" && h2.body.value.extensionUi === undefined);
+  live.dispose();
+});
+
+test("a questionnaire's note goes with its answers, not to pi as a message", () => {
+  const { pi, sink, live } = setup();
+  const answers: unknown[] = [];
+  const bus = {
+    on: (c: string, h: (d: unknown) => void) => {
+      handlers.set(c, h);
+      return () => {};
+    },
+    emit: (c: string, d: unknown) => {
+      if (c === "rpiv:ask-user:answer") {
+        answers.push(d);
+        handlers.get("rpiv:ask-user:answer-result")?.({ ok: true, requestId: (d as { requestId: string }).requestId });
+      }
+    },
+  };
+  const handlers = new Map<string, (d: unknown) => void>();
+  sink.dialogs.listen(bus);
+  handlers.get("rpiv:ask-user:prompt")!({ toolCallId: "t1", questions: [{ header: "h", question: "q?", multiSelect: false, options: [{ label: "a", description: "" }] }] });
+  const id = sink.questions()[0].id;
+  live.onWorking(true);
+  const replies = ask(live, create(SessionMessageSchema, { body: { case: "answer", value: { requestId: "a1", questionId: id, note: "thanks", value: { case: "questionnaire", value: { replies: [{ options: [0], text: "", note: "" }] } } } } }));
+  assert.equal(replies[0]?.body.case, "accepted");
+  assert.deepEqual(answers.map((d) => (d as { globalNote?: string }).globalNote), ["thanks"]);
+  assert.deepEqual(pi.sent, []);
   live.dispose();
 });

@@ -89,6 +89,8 @@ if command -v pi >/dev/null && command -v tmux >/dev/null; then
   node --experimental-transform-types --no-warnings web/test/e2e.ts
   # The launcher: a pi that only starts agents, kept in tmux session pirc.
   node --experimental-transform-types --no-warnings extension/test/launcher-e2e.ts
+  # Other extensions' messages, widgets and questionnaire.
+  node --experimental-transform-types --no-warnings extension/test/extensions-e2e.ts
   # What a release before the hosted relay does with host.json's
   # pirc-e2e: value, and answers kept across a /reload from it and back.
   node --experimental-transform-types --no-warnings extension/test/old-code.ts

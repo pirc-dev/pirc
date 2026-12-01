@@ -8,6 +8,7 @@ import { hostedOrigin } from "@pirc/relay-client/hosted";
 import { configPath, saveRelay } from "./config.ts";
 import { claimLoad, installOf, packageRoot } from "./copies.ts";
 import { Host } from "./host.ts";
+import { watchMessages } from "./extmessages.ts";
 import { errorText, SESSION_COMMANDS } from "./live.ts";
 import { LAUNCHER_EVENT, piCommand } from "./launch.ts";
 import { disable, enable, enabled, installedVersion, keptEnv, LAUNCHER_FLAG, latestOnNpm, newerInstalled, newerRelease, RELEASE_CHECK_MS, TMUX_SESSION, UPDATE_CHECK_MS } from "./launcher.ts";
@@ -32,6 +33,7 @@ interface ProcessState {
   // The pirc:place and pirc:launcher listeners, registered once per
   // process, on the newest load's event bus.
   stopPlace?: () => void;
+  stopAsk?: () => void;
   stopLauncher?: () => void;
   // Why clients' photos cannot be shown in pi's chat, once said.
   photosProblem?: string;
@@ -140,6 +142,8 @@ export default async function (pi: ExtensionAPI): Promise<void> {
         ctx.ui.notify(`pirc: clients' photos cannot be shown in this pi's chat: ${photos.problem}`, "warning");
       }
       proc.host.dialogs.install(ctx.ui, () => proc.host.dialogs);
+      proc.host.widgets.install(ctx.ui, () => proc.host.widgets);
+      proc.host.messagesProblem = watchMessages(ctx.sessionManager, (m) => proc.host.extensionMessage(m));
       proc.host.bind(pi, ctx, e);
       proc.host.log(`photos: ${photos.from}`);
       // A chat pi drew before the session was the extension's has its
@@ -173,6 +177,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   pi.on("agent_start", on("agent_start", (live) => {
     // pi may have made a new ui object since.
     proc.host.dialogs.install(live.ctx.ui, () => proc.host.dialogs);
+    proc.host.widgets.install(live.ctx.ui, () => proc.host.widgets);
     live.onWorking(true);
     void proc.host.places.refresh();
   }));
@@ -181,6 +186,9 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     void proc.host.places.refresh();
   }));
 
+  // Questionnaires another extension asks (questions.ts).
+  proc.stopAsk?.();
+  proc.stopAsk = proc.host.dialogs.listen(pi.events);
   // Another extension can say where pi runs (docs/design.md, section 4):
   // an object with names, an empty one for none, or null for detection.
   proc.stopPlace?.();

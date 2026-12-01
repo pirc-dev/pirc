@@ -13,6 +13,8 @@
 //   "wait"   two seconds before the text, as a slow model takes
 //   "table"  a five-column markdown table, for narrow screens
 //   "markdown"  a reply with headings, emphasis, code, a list and a link
+//   "ask me"  an ask_user_question call of two questions (the tool of
+//            rpiv-ask-user-question, or ask-user-stand-in.ts)
 //   "approve <word>"  a bash call of `echo approve-<word>`, which the test
 //            extension ask-questions.ts asks about before it runs
 // and a summary for pi's compaction request, whatever it quotes; after
@@ -125,6 +127,14 @@ export async function startFakeModel(): Promise<{ url: string; server: Server; r
     if (said.includes("run failing")) return call("bash", { command: "echo about to fail; exit 3" });
     const approve = /\bapprove (\w+)/.exec(said);
     if (approve) return call("bash", { command: `echo approve-${approve[1]}` });
+    if (said.includes("ask me")) {
+      return call("ask_user_question", {
+        questions: [
+          { header: "Caching", question: "Which caching strategy for the API client?", options: [{ label: "In memory", description: "fast, lost on restart" }, { label: "Redis", description: "shared, one more service" }] },
+          { header: "Tests", question: "Which tests should cover it?", multiSelect: true, options: [{ label: "Unit", description: "the cache alone" }, { label: "Integration", description: "with the API" }] },
+        ],
+      });
+    }
     if (said.includes("make an edit")) return call("edit", { path: "notes.txt", edits: [{ oldText: "old line", newText: "new line" }] });
     if (said.includes("tool")) {
       send({ role: "assistant", tool_calls: [{ index: 0, id: `call_${++calls}`, type: "function", function: { name: "bash", arguments: "" } }] });
