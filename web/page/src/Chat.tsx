@@ -781,7 +781,7 @@ function User(p: { item: UserItem }) {
   );
 }
 
-// A message of the user's. With offer, a click on it, but on its own
+// A message of the user's, said to a screen reader as the user's. With offer, a click on it, but on its own
 // controls (an image, a file), offers going back or forking from it; it is
 // not itself a button, which may hold no other, so the keyboard and screen
 // readers have one of their own after its text, shown while it has the
@@ -797,6 +797,7 @@ function Bubble(p: { faded?: boolean; refused?: boolean; offer?: () => void; chi
         if (own(e)) p.offer!();
       })}
       className={`edge max-w-[82%] self-end ${p.offer ? "cursor-pointer" : ""} rounded-[18px_18px_4px_18px] px-3.5 py-2 text-[15.5px] leading-snug whitespace-pre-wrap cards:rounded-[20px_20px_6px_20px] cards:py-[9px] native:text-base cockpit:rounded-[14px_14px_4px_14px] cockpit:px-3 cockpit:text-[15px] ${p.refused ? "ring-1 ring-block ring-inset cards:bg-block-wash" : "bg-wash cards:bg-accent cards:text-on-accent"} ${p.faded ? "opacity-50" : ""}`}>
+      <span className="sr-only select-none">You: </span>
       {p.children}
       {p.offer && (
         <button
@@ -870,8 +871,8 @@ function Unsent(p: { pending: Pending; asking: boolean; compacting: boolean; ret
   );
 }
 
-// A reply; one that ends a turn can be copied, as the Markdown it was
-// written in.
+// A reply, said to a screen reader as pi's; one that ends a turn can be
+// copied, as the Markdown it was written in.
 function Assistant(p: { item: AssistantItem }) {
   const it = p.item;
   const markdown = useMarkdown();
@@ -879,6 +880,7 @@ function Assistant(p: { item: AssistantItem }) {
   const done = !it.streaming && (it.stop === "stop" || it.stop === "length") && text.trim() !== "";
   return (
     <div className="flex flex-col gap-3">
+      {it.blocks.some((b) => b.text) && <span className="sr-only select-none">pi: </span>}
       {it.blocks.map((b, i) => {
         if (!b.text) return null;
         if (b.kind === "thinking") {

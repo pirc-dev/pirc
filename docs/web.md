@@ -341,7 +341,10 @@ not in `web/`, since they belong to neither client.
   screen) makes the rest inert while it is open, as a native modal
   dialog does (modal.ts), and gives the focus back after. Folds are
   `<details>`, which say whether they are open; the apps' tool rows,
-  Thinking and runs of tools are buttons that say so too.
+  Thinking and runs of tools are buttons that say so too. Each message
+  is said with who wrote it: "You" before the user's, "pi" before a
+  reply (on the web a visually hidden word, in the apps the bubble's or
+  reply's label), as nothing but its place on the screen says it.
 - **The composer, while pi works** (from Triage): Stop on a line of its
   own, by how long the turn has run, and away from the send button; and
   Send, the same button as when pi is idle, which steers. Held on a touch

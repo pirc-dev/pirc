@@ -8,6 +8,9 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web and the apps: a screen reader says who wrote each message in a
+  chat, "You" before yours and "pi" before its replies. Only their
+  place on the screen told them apart.
 - Web: in Windows' high contrast mode the controls keep their shape.
   The Notifications switch, which disappeared, is outlined with its knob
   showing, and on in the highlight colour; the chosen Look and

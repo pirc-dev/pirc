@@ -1830,6 +1830,17 @@ void main() {
     await answer(tester, model, SessionMessage(accepted: Accepted(requestId: asked().setMuted.requestId)));
   }, variant: both);
 
+  testWidgets('a screen reader hears who said what: You, then pi', (tester) async {
+    await docs(tester);
+    final semantics = tester.ensureSemantics();
+    final yours = tester.getSemantics(find.text('update the docs for 0.2'));
+    expect(yours.label, 'You\nupdate the docs for 0.2');
+    expect(yours.hint, 'Go back or fork from here');
+    final reply = tester.getSemantics(find.text('The README still says 0.1 in one example.', findRichText: true));
+    expect(reply.label, startsWith('pi\nDone: the docs say 0.2'));
+    semantics.dispose();
+  });
+
   testWidgets('from one of your messages, gone back with a summary and forked, the message back in the box each time', (tester) async {
     final model = await docs(tester);
     String box() => tester.widget<CupertinoTextField>(find.byType(CupertinoTextField).last).controller!.text;

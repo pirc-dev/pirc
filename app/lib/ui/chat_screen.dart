@@ -1123,11 +1123,12 @@ class _Bubble extends StatelessWidget {
         ),
       ),
     );
+    // To a screen reader, said as the user's.
     return Align(
       alignment: Alignment.centerRight,
       child: offer == null
-          ? Selectable(child: bubble)
-          : Semantics(button: true, hint: 'Go back or fork from here', child: Selectable(onTap: offer, child: bubble)),
+          ? Semantics(container: true, label: 'You', child: Selectable(child: bubble))
+          : Semantics(container: true, label: 'You', button: true, hint: 'Go back or fork from here', child: Selectable(onTap: offer, child: bubble)),
     );
   }
 }
@@ -1268,11 +1269,16 @@ class _Reply extends StatelessWidget {
       if (item.stop == 'aborted') const InColumn(child: _Note('Stopped')),
     ];
     if (parts.isEmpty) return const SizedBox.shrink();
-    return Selectable(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 12, children: [
-        ...parts,
-        if (done) InColumn(loose: true, child: Transform.translate(offset: const Offset(-6, -8), child: CopyButton(text: text, label: 'Copy reply'))),
-      ]),
+    // To a screen reader, said as pi's.
+    return Semantics(
+      container: true,
+      label: 'pi',
+      child: Selectable(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 12, children: [
+          ...parts,
+          if (done) InColumn(loose: true, child: Transform.translate(offset: const Offset(-6, -8), child: CopyButton(text: text, label: 'Copy reply'))),
+        ]),
+      ),
     );
   }
 }
