@@ -28,10 +28,14 @@ export function Settings(p: { back: () => void; wide: boolean; devices: DeviceVi
   });
   return (
     <div className="min-h-0 flex-1 overflow-y-auto bg-paper pb-[max(2.5rem,env(safe-area-inset-bottom))]">
-      {/* Beside the list, at the start of the pane as in a chat. */}
+      {/* Beside the list, at the start of the pane as in a chat; at its
+          end Done, the way back that the phone's "Sessions" is (Esc too). */}
       {p.wide && (
-        <div className="px-1 pt-1">
+        <div className="flex items-center justify-between px-1 pt-1">
           <SideToggle />
+          <button className="min-h-11 px-4 text-[15px] font-semibold text-ink cards:text-accent native:text-[17px] native:text-accent cockpit:font-mono cockpit:text-[13px] cockpit:text-link" onClick={p.back} aria-keyshortcuts="Escape" title="Done (Esc)">
+            Done
+          </button>
         </div>
       )}
       <div className="mx-auto max-w-[40rem]">

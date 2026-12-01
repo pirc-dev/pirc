@@ -8,6 +8,8 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web: Settings beside the list has Done at its top, a way out besides
+  Esc, choosing a session or the gear again.
 - Web and the apps: an ended session's chat keeps its name, marked
   Ended, instead of "Session ended", and Resume in a new agent opens a
   pi in its folder that picks up the conversation in one step. It was

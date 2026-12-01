@@ -491,7 +491,7 @@ not in `web/`, since they belong to neither client.
   stops pi in the open chat, as in pi's terminal. In every look, since
   they are what the app does; Cockpit alone prints them on its buttons
   (esc on Stop, ⏎ on Send), and every look lists them in Settings, with a
-  switch to turn them off; ? opens Settings, and Esc leaves it. Only where there is a mouse or
+  switch to turn them off; ? opens Settings, and Esc leaves it, as its Done does beside the list. Only where there is a mouse or
   trackpad (as Enter sending is), never while typing in a field, with a
   modifier held, or while a sheet is open, which Esc closes instead. Esc
   in the message box leaves it, and only a second Esc stops pi, so that
