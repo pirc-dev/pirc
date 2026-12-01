@@ -612,7 +612,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
                 target: _target,
                 child: Column(
                 children: [
-                  _Header(session: s, news: model.news, spend: _spend, actions: s == null ? null : _actions, back: !widget.wide, show: widget.show),
+                  _Header(session: s, ended: ended ? _seen : null, news: model.news, spend: _spend, actions: s == null ? null : _actions, back: !widget.wide, show: widget.show),
                   if (_notice != null) _Notice(_notice!, dismiss: () => setState(() => _notice = null)),
                   if (_finding)
                     FindBar(
@@ -787,8 +787,11 @@ class _ToEnd extends StatelessWidget {
 // Back, the status and the title; under it, where it runs, then the model
 // with the context and cost at the right.
 class _Header extends StatelessWidget {
-  const _Header({required this.session, required this.news, this.spend, this.actions, this.back = true, this.show});
+  const _Header({required this.session, this.ended, required this.news, this.spend, this.actions, this.back = true, this.show});
   final SessionView? session;
+  // The session as last seen, once it has ended: its name kept, marked
+  // Ended.
+  final SessionView? ended;
   final Set<String> news;
   // How full the context is and the cost so far, when known.
   final String? spend;
@@ -838,14 +841,21 @@ class _Header extends StatelessWidget {
           _Back(),
           const SizedBox(width: 8),
           if (s != null) ...[StatusBadge(statusOf(s, news), compacting: s.compacting), const SizedBox(width: 8)],
-          Expanded(child: Text(s == null ? 'Session ended' : title(s), style: look.text(size: 17, weight: FontWeight.w600, spacing: -0.2), maxLines: 1, overflow: TextOverflow.ellipsis)),
+          if (s == null && ended != null) ...[
+            Flexible(child: Text(title(ended!), style: look.text(size: 17, weight: FontWeight.w600, spacing: -0.2), maxLines: 1, overflow: TextOverflow.ellipsis)),
+            const SizedBox(width: 8),
+            _EndedMark(),
+            const Spacer(),
+          ] else
+            Expanded(child: Text(s == null ? 'Session ended' : title(s), style: look.text(size: 17, weight: FontWeight.w600, spacing: -0.2), maxLines: 1, overflow: TextOverflow.ellipsis)),
           if (spend != null) ...[const SizedBox(width: 8), Text(spend!, style: small.copyWith(fontFeatures: const [FontFeature.tabularFigures()]))],
           ?more,
         ]),
       ));
     }
     final badge = s == null ? null : StatusBadge(statusOf(s, news), compacting: s.compacting);
-    final name = Text(s == null ? 'Session ended' : title(s), style: look.text(size: 18, weight: FontWeight.w600, spacing: -0.2), maxLines: 1, overflow: TextOverflow.ellipsis);
+    final named = Text(s != null ? title(s) : ended != null ? title(ended!) : 'Session ended', style: look.text(size: 18, weight: FontWeight.w600, spacing: -0.2), maxLines: 1, overflow: TextOverflow.ellipsis);
+    final name = s == null && ended != null ? Row(children: [Flexible(child: named), const SizedBox(width: 8), _EndedMark()]) : named;
     final placeLine = place.isEmpty ? null : _Place(session: s!, show: show);
     final modelLine = s == null || (model.isEmpty && spend == null)
         ? null
@@ -988,9 +998,9 @@ class _Back extends StatelessWidget {
 
 // A line between messages.
 // In the composer's place once the session has ended (Chat.tsx's Ended):
-// where it ran, and a new pi in its folder, beside one still running
-// there, in which Resume picks up its conversation. Without one, how to
-// start pi there again.
+// where it ran, and its conversation resumed in a new pi in its folder,
+// beside one still running there (launch.dart). Without one, how to start
+// pi there again.
 class _Ended extends StatelessWidget {
   const _Ended({required this.model, required this.was, required this.wide, this.open});
   final PircModel model;
@@ -1022,17 +1032,26 @@ class _Ended extends StatelessWidget {
               minimumSize: const Size(44, 44),
               borderRadius: BorderRadius.circular(12),
               color: look.accent,
-              onPressed: () => showSheet<void>(context, (_) => LaunchSheet(model: model, beside: beside, cwd: was!.cwd, open: open!)),
-              child: Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
-                Icon(CupertinoIcons.add, size: 17, color: look.onAccent),
-                Text('New agent here', style: look.text(size: 15, weight: FontWeight.w600, color: look.onAccent, spacing: 0)),
-              ]),
+              onPressed: () => showSheet<void>(context, (_) => LaunchSheet(model: model, beside: beside, cwd: was!.cwd, resume: was, open: open!)),
+              child: Text('Resume in a new agent', style: look.text(size: 15, weight: FontWeight.w600, color: look.onAccent, spacing: 0)),
             ),
-            Text('In the new agent, Resume (in its actions) picks up this conversation.', style: look.text(size: 13, color: look.ink3, spacing: 0)),
           ] else if (was != null)
             Text('To go on, start pi again on $host${was.cwd.isNotEmpty ? ', in ${was.cwd}' : ''}, and use /resume.', style: look.text(size: 13.5, color: look.ink2, spacing: 0)),
         ]),
       ),
+    );
+  }
+}
+
+// Beside an ended session's name.
+class _EndedMark extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(10)),
+      child: Text('Ended', style: look.text(size: 12, weight: FontWeight.w600, color: look.ink2, spacing: 0)),
     );
   }
 }

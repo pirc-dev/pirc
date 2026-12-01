@@ -703,11 +703,14 @@ HTTPS). On iOS, push works only for an app added to the home screen (iOS
   another; the sheet names the machines where none can, since a new pi is
   opened only by one already running (a tap only chooses it), its window named
   after the folder unless a name is typed, once Start agent is pressed,
-  then its chat; Stop pi in the actions. A session that has ended says
-  so in the composer's place, with where it ran and New agent here: a pi
-  in its folder, beside one still running in its tmux session or herdr
-  workspace, or else on its machine, in which Resume picks up its
-  conversation; with none there, how to start pi again.
+  then its chat; Stop pi in the actions. A session that has ended keeps
+  its name in the header, marked Ended, and says so in the composer's
+  place, with where it ran and Resume in a new agent: a pi in its folder,
+  beside one still running in its tmux session or herdr workspace, or
+  else on its machine, which once it connects finds the conversation
+  among its saved sessions by pi's ID for it and resumes it (List past
+  sessions, then Resume) before its chat opens; with none there, how to
+  start pi again.
 - **Machines that start agents with no pi running** (`design.md`,
   section 4): a machine's launcher (`starts_agents`) is never a session,
   in the list, its counts, search or notifications; it is a place to

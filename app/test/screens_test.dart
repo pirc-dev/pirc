@@ -404,29 +404,56 @@ void main() {
     expect(find.textContaining('Start pi with the PiRC extension'), findsNothing);
   });
 
-  testWidgets('an ended session keeps what was loaded, says it ended, and offers a new agent in its folder', (tester) async {
+  testWidgets('an ended session keeps its name and what was loaded, and resumes in a new agent in one step', (tester) async {
     await phone(tester);
     final model = await fixture(tester);
-    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i2', open: (_) {})));
+    final opened = <String>[];
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i2', open: opened.add)));
     await tester.pump();
     expect(find.text('fix the flaky tests'), findsWidgets);
     model.client.onFrame(Frame(sessionEnded: SessionEnded(session: SessionRef(hostKey: hostKey, sessionId: 's-i2', instanceId: 'i2'))));
     await tester.pump(const Duration(seconds: 10));
     await tester.pump();
-    expect(find.text('Session ended'), findsOneWidget);
+    expect(find.text('Session ended'), findsNothing, reason: 'its name kept');
+    expect(find.text('Ended'), findsOneWidget);
     expect(find.text('fix the flaky tests'), findsWidgets);
     expect(find.text('This session has ended'), findsOneWidget);
     expect(find.text('laptop · /home/me/src/api'), findsOneWidget);
+    expect(find.textContaining('Resume (in its actions)'), findsNothing);
     // Beside release, the one on laptop that can open a pi.
-    await tester.tap(find.text('New agent here'));
+    await tester.tap(find.text('Resume in a new agent'));
     await tester.pumpAndSettle();
     expect(find.byType(LaunchSheet), findsOneWidget);
-    expect(find.text("The ended session's folder"), findsOneWidget);
-    expect(find.descendant(of: find.byType(LaunchSheet), matching: find.text('/home/me/src/api')), findsOneWidget);
-    expect(find.descendant(of: find.byType(LaunchSheet), matching: find.text('/home/me/src/pirc')), findsOneWidget);
-    Navigator.of(tester.element(find.byType(LaunchSheet))).pop();
+    expect(find.text('A new pi opens in /home/me/src/api and picks up this conversation.'), findsOneWidget);
+    expect(find.text('Other folder…'), findsNothing, reason: "the ended session's folder is the one");
+    sent.clear();
+    await tester.tap(find.text('Resume'));
+    await tester.pump();
+    final launchFrame = sent.lastWhere((f) => f.hasRouted() && SessionMessage.fromBuffer(f.routed.payload).hasLaunch());
+    final launch = SessionMessage.fromBuffer(launchFrame.routed.payload).launch;
+    expect(launch.cwd, '/home/me/src/api');
+    model.client.onFrame(Frame(routed: Routed(session: launchFrame.routed.session, payload: SessionMessage(accepted: Accepted(requestId: launch.requestId)).writeToBuffer())));
+    await tester.pump();
+    // The new pi connects: the conversation found among its saved sessions
+    // by pi's ID for it, and resumed there before its chat opens.
+    model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i5', 'laptop', SessionAnnouncement(cwd: '/home/me/src/api', hostname: 'laptop.local', launchId: launch.requestId)))));
+    await tester.pump();
+    expect(find.text('Resuming the conversation…'), findsOneWidget);
+    expect(opened, isEmpty, reason: 'not before it has resumed');
+    final pastFrame = sent.lastWhere((f) => f.hasRouted() && f.routed.session.instanceId == 'i5' && SessionMessage.fromBuffer(f.routed.payload).hasListPastSessions());
+    final past = SessionMessage.fromBuffer(pastFrame.routed.payload).listPastSessions;
+    model.client.onFrame(Frame(routed: Routed(session: pastFrame.routed.session, payload: SessionMessage(pastSessions: PastSessions(requestId: past.requestId, sessions: [
+      PastSession(path: '/p/other.jsonl', sessionId: 's-other', cwd: '/home/me/src/api'),
+      PastSession(path: '/p/api.jsonl', sessionId: 's-i2', cwd: '/home/me/src/api'),
+    ])).writeToBuffer())));
+    await tester.pump();
+    final resumeFrame = sent.lastWhere((f) => f.hasRouted() && f.routed.session.instanceId == 'i5' && SessionMessage.fromBuffer(f.routed.payload).hasResume());
+    final resume = SessionMessage.fromBuffer(resumeFrame.routed.payload).resume;
+    expect(resume.path, '/p/api.jsonl');
+    model.client.onFrame(Frame(routed: Routed(session: resumeFrame.routed.session, payload: SessionMessage(accepted: Accepted(requestId: resume.requestId)).writeToBuffer())));
     await tester.pumpAndSettle();
-    // The folders it asked of release, never answered here.
+    expect(find.byType(LaunchSheet), findsNothing, reason: 'the sheet closed');
+    expect(opened, ['0101010101010101-i5']);
     await tester.pump(const Duration(minutes: 1));
   });
 
@@ -438,7 +465,7 @@ void main() {
     model.client.onFrame(Frame(sessionEnded: SessionEnded(session: SessionRef(hostKey: List.filled(32, 2), sessionId: 's-i4', instanceId: 'i4'))));
     await tester.pump(const Duration(seconds: 10));
     await tester.pump();
-    expect(find.text('New agent here'), findsNothing);
+    expect(find.text('Resume in a new agent'), findsNothing);
     expect(find.text('To go on, start pi again on server, in /srv/relay, and use /resume.'), findsOneWidget);
   });
 

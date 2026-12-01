@@ -532,7 +532,7 @@ try {
     await replied("after the restart");
   }
 
-  step("a new agent opens beside pi, in a folder of the host's, in a window named as asked, and announces its launch; stopping it ends it");
+  step("a new agent opens beside pi, in a folder of the host's, in a window named as asked, and announces its launch; it resumes the first pi's conversation; stopping it ends it");
   {
     type Snap = { sessions: SessionView[] };
     const snapshot = async () => (await (await http("/api/snapshot")).json()) as Snap;
@@ -551,6 +551,21 @@ try {
     assert.equal(launched.place?.group, session.place?.group);
     assert.equal(launched.place?.window, "e2e #new");
     assert.notEqual(launched.id, id);
+    // Resume in a new agent, as an ended session's chat does it (Launch.tsx):
+    // the first pi's conversation among the new one's saved sessions, by
+    // pi's ID for it, then resumed there.
+    const first = (await snapshot()).sessions.find((x) => x.id === id)!;
+    const past = await post<Outcome>(`/api/sessions/${encodeURIComponent(launched.id)}/past`, { allFolders: true });
+    const saved = past.ok && past.result.kind === "pastSessions" ? past.result.sessions.find((x) => x.sessionId === first.sessionId) : undefined;
+    assert.ok(saved, `the first pi's session is not among the new one's: ${JSON.stringify(past)}`);
+    const resumed = await post<Outcome>(`/api/sessions/${encodeURIComponent(launched.id)}/resume`, { path: saved.path });
+    assert.ok(resumed.ok, JSON.stringify(resumed));
+    let picked = false;
+    for (let i = 0; i < 100 && !picked; i++) {
+      picked = (await snapshot()).sessions.find((x) => x.id === launched!.id)?.sessionId === first.sessionId;
+      if (!picked) await sleep(100);
+    }
+    assert.ok(picked, "the new agent did not take up the conversation");
     const stop = await post<Outcome>(`/api/sessions/${encodeURIComponent(launched.id)}/stop`);
     assert.ok(stop.ok || stop.code === "SESSION_GONE", JSON.stringify(stop));
     let gone = false;

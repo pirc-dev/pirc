@@ -96,7 +96,7 @@ String folderName(String cwd) {
 }
 
 class LaunchSheet extends StatefulWidget {
-  const LaunchSheet({super.key, required this.model, required this.beside, required this.open, this.cwd, this.places, this.unable = const []});
+  const LaunchSheet({super.key, required this.model, required this.beside, required this.open, this.cwd, this.resume, this.places, this.unable = const []});
   final PircModel model;
   final SessionView beside;
   // From a list, the pis it may open beside instead (launchPlaces), one to
@@ -106,6 +106,11 @@ class LaunchSheet extends StatefulWidget {
   final List<String> unable;
   // An ended session's folder, chosen at first, for a new pi in its place.
   final String? cwd;
+  // The ended session, whose conversation the new pi takes up once it
+  // connects (pi's /resume), before its chat opens; its folder then is the
+  // one. One step for what was New agent, then Resume in its actions, as
+  // the web page's (Launch.tsx).
+  final SessionView? resume;
   // Opens a session's chat: the new pi's, once it has connected.
   final void Function(String id) open;
 
@@ -138,6 +143,8 @@ class _LaunchSheetState extends State<LaunchSheet> {
   String? _failed;
   Timer? _waiting;
   var _opened = false;
+  // The new pi is taking up the ended conversation.
+  var _resuming = false;
 
   @override
   void initState() {
@@ -213,8 +220,42 @@ class _LaunchSheetState extends State<LaunchSheet> {
     if (started == null) return;
     _opened = true;
     _waiting?.cancel();
+    if (widget.resume != null) {
+      _resumeIn(started.id, widget.resume!);
+      return;
+    }
+    _openChat(started.id);
+  }
+
+  void _openChat(String id) {
     Navigator.of(context).pop();
-    WidgetsBinding.instance.addPostFrameCallback((_) => widget.open(started.id));
+    WidgetsBinding.instance.addPostFrameCallback((_) => widget.open(id));
+  }
+
+  // The ended conversation among the new pi's saved sessions, by pi's ID
+  // for it, resumed there; then its chat.
+  Future<void> _resumeIn(String id, SessionView was) async {
+    setState(() {
+      _starting = null;
+      _resuming = true;
+    });
+    void failed(String why) {
+      if (!mounted) return;
+      setState(() {
+        _resuming = false;
+        _failed = 'The new agent is open, but this conversation was not resumed in it: $why. Resume, in its actions, picks it up.';
+      });
+    }
+
+    final past = await widget.model.act(id, (r) => SessionMessage(listPastSessions: ListPastSessions(requestId: r, allFolders: true)));
+    if (!mounted) return;
+    if (!past.ok || past.result?['kind'] != 'pastSessions') return failed(past.message);
+    final saved = [for (final x in past.result!['sessions'] as List) x as Json].where((x) => x['sessionId'] == was.sessionId).firstOrNull;
+    if (saved == null) return failed('pi has no saved session by its ID');
+    final done = await widget.model.act(id, (r) => SessionMessage(resume: Resume(requestId: r, path: saved['path'] as String)));
+    if (!mounted) return;
+    if (!done.ok) return failed(done.message);
+    _openChat(id);
   }
 
   Future<void> _launch(String cwd) async {
@@ -266,7 +307,8 @@ class _LaunchSheetState extends State<LaunchSheet> {
     // With no folder to choose (a machine with no saved sessions), the field
     // to type one in is open at once.
     final typing = _other || (_listed && folders.isEmpty);
-    final starting = _starting != null;
+    final starting = _starting != null || _resuming;
+    final resume = widget.resume;
     Widget say(String text, {bool bad = false}) => Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
           child: Semantics(liveRegion: true, child: Text(text, style: look.text(size: 14.5, color: bad ? look.block : look.ink2, spacing: 0))),
@@ -298,13 +340,17 @@ class _LaunchSheetState extends State<LaunchSheet> {
       if (can) _launch(cwd);
     }
 
-    final sub = places != null
+    final sub = resume != null
+        ? 'In ${besideWhere(s)}'
+        : places != null
         ? (choosing ? null : s.startsAgents == true ? 'In ${besideWhere(s)}' : 'In ${besideWhere(s)}, beside ${_nameOf(s)}')
         : widget.cwd == null
             ? 'Beside this one, in ${besideWhere(s)}'
             : 'In ${besideWhere(s)}';
-    return Sheet(title: 'New agent', sub: sub, done: 'Cancel', children: [
+    return Sheet(title: resume != null ? 'Resume in a new agent' : 'New agent', sub: sub, done: 'Cancel', children: [
+      if (resume != null && !starting && _failed == null) say('A new pi opens in ${resume.cwd} and picks up this conversation.'),
       if (_starting != null) say('Opening pi in ${_starting!.cwd}…'),
+      if (_resuming) say('Resuming the conversation…'),
       if (_failed != null) say(_failed!, bad: true),
       if (choosing)
         SheetGroup(children: [
@@ -332,7 +378,7 @@ class _LaunchSheetState extends State<LaunchSheet> {
               onTap: () => setState(() => _picking = true),
             ),
         ]),
-      SheetGroup(children: [
+      if (resume == null) SheetGroup(children: [
         for (final (i, f) in folders.indexed)
           SheetRow(
             label: f,
@@ -366,7 +412,7 @@ class _LaunchSheetState extends State<LaunchSheet> {
           Semantics(
             button: true,
             enabled: can,
-            label: 'Start agent',
+            label: resume != null ? 'Resume' : 'Start agent',
             excludeSemantics: true,
             onTap: can ? start : null,
             child: GestureDetector(
@@ -377,7 +423,7 @@ class _LaunchSheetState extends State<LaunchSheet> {
                   height: 50,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(color: look.accent, borderRadius: BorderRadius.circular(14)),
-                  child: Text('Start agent', style: look.text(size: 16, weight: FontWeight.w600, color: look.onAccent, spacing: 0)),
+                  child: Text(resume != null ? 'Resume' : 'Start agent', style: look.text(size: 16, weight: FontWeight.w600, color: look.onAccent, spacing: 0)),
                 ),
               ),
             ),

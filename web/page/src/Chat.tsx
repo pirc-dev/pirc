@@ -121,6 +121,8 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
   // The session as last seen, for where it ran once it has ended.
   const seen = useRef(s);
   if (s) seen.current = s;
+  // Ended, the chat keeps its name, marked so.
+  const ended = !s && !p.loading ? seen.current : undefined;
   const items = p.chat?.items;
   // Sending needs the chat as it is, to tell pi's copy of a message from an
   // earlier one with the same text.
@@ -248,7 +250,12 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
                   </div>
                 )
                 : fold
-                ? <h1 className="min-w-0 flex-1 truncate font-read text-[17px] font-medium cards:font-ui cards:font-[650] native:font-semibold cockpit:font-mono cockpit:text-[15px] cockpit:font-bold">{p.loading ? <Unknown /> : "Session ended"}</h1>
+                ? (
+                  <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
+                    <h1 className="min-w-0 truncate font-read text-[17px] font-medium cards:font-ui cards:font-[650] native:font-semibold cockpit:font-mono cockpit:text-[15px] cockpit:font-bold">{p.loading ? <Unknown /> : ended ? title(ended) : "Session ended"}</h1>
+                    {ended && <EndedMark />}
+                  </div>
+                )
                 : <span className="flex-1" />}
               {actions}
             </div>
@@ -262,7 +269,8 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
               <div className={`mx-auto w-full min-w-0 max-w-[40rem] ${p.wide ? "pt-1.5" : ""}`}>
                 <div className={`flex items-baseline gap-2 ${p.wide ? "" : "px-4"}`}>
                   {s && <Status on={s.working} compacting={s.compacting} asks={Boolean(s.questions?.length)} className="w-4 text-[17px]" />}
-                  <h1 className="min-w-0 flex-1 truncate font-read text-2xl font-medium tracking-[-0.01em] cards:text-xl cards:font-[650] native:text-lg native:font-semibold cockpit:font-mono cockpit:text-base cockpit:font-bold">{s ? title(s) : p.loading ? <Unknown /> : "Session ended"}</h1>
+                  <h1 className={`min-w-0 truncate font-read text-2xl font-medium tracking-[-0.01em] cards:text-xl cards:font-[650] native:text-lg native:font-semibold cockpit:font-mono cockpit:text-base cockpit:font-bold ${ended ? "" : "flex-1"}`}>{s ? title(s) : p.loading ? <Unknown /> : ended ? title(ended) : "Session ended"}</h1>
+                  {ended && <EndedMark />}
                 </div>
                 {s && <Meta session={s} spend={spend} wide={p.wide} show={p.show} />}
               </div>
@@ -349,9 +357,14 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
   );
 }
 
-// In the composer's place once the session has ended: where it ran, and a
-// new pi in its folder, beside one still running there, in which Resume
-// picks up its conversation. Without one, how to start pi there again.
+// Beside an ended session's name.
+function EndedMark() {
+  return <span className="flex-none self-center rounded-full bg-wash px-2 py-0.5 text-[12px] font-semibold text-ink2 cockpit:rounded-md cockpit:font-mono cockpit:font-medium">Ended</span>;
+}
+
+// In the composer's place once the session has ended: where it ran, and
+// its conversation resumed in a new pi in its folder, beside one still
+// running there (Launch.tsx). Without one, how to start pi there again.
 function Ended(p: { was: SessionView | undefined; sessions: SessionView[]; open?: (id: string) => void }) {
   const was = p.was;
   const { launchers } = useSyncExternalStore(live.subscribe, live.getState);
@@ -372,14 +385,13 @@ function Ended(p: { was: SessionView | undefined; sessions: SessionView[]; open?
                 layer.show();
                 setLaunching(true);
               }}>
-                <Icon name="plus" className="size-4" />New agent here
+                Resume in a new agent
               </button>
-              <p className="text-[13px] text-ink3">In the new agent, Resume (in its actions) picks up this conversation.</p>
             </>
           )
           : was && <p className="text-[13.5px] text-ink2">To go on, start pi again on {hostOf(was)}{was.cwd ? `, in ${was.cwd}` : ""}, and use /resume.</p>}
       </div>
-      {launching && beside && was && <LaunchSheet beside={beside} cwd={was.cwd} close={layer.close} open={p.open!} />}
+      {launching && beside && was && <LaunchSheet beside={beside} cwd={was.cwd} resume={was} close={layer.close} open={p.open!} />}
     </div>
   );
 }

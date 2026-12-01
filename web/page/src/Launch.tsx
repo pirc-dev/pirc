@@ -3,6 +3,9 @@
 // machine's sessions have used, or one typed in; its window named after
 // the folder unless named here. A folder tapped is only chosen (this pi's
 // at first); Start opens the new pi. Once it connects, its chat opens.
+// For an ended session (resume), the new pi opens in its folder and, once
+// it connects, resumes its conversation (pi's /resume) before its chat
+// opens: one step for what was New agent, then Resume in its actions.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { SessionView } from "../../core/view.ts";
 import { afterLayers } from "./layer.ts";
@@ -46,10 +49,11 @@ export function folderName(cwd: string): string {
 const field = "min-w-0 flex-1 border-b-[1.5px] border-ink bg-transparent py-2 text-[15px] text-ink outline-none placeholder:text-ink3 cards:min-h-11 cards:rounded-xl cards:border cards:border-rule cards:bg-card cards:px-3.5 cards:py-0 cards:focus:border-accent cockpit:min-h-11 cockpit:rounded-lg cockpit:border cockpit:border-rule cockpit:bg-card cockpit:px-3 cockpit:py-0 cockpit:focus:border-accent touch:text-base!";
 
 // [cwd]: an ended session's folder, chosen at first, for a new pi in its
-// place. [places]: from a list, the pis it may open beside instead
+// place. [resume]: the ended session, whose conversation the new pi takes
+// up; its folder then is the one. [places]: from a list, the pis it may open beside instead
 // (launchPlaces), one to each tmux session or herdr workspace; the sheet
 // says which, and the machines where none can ([unable]).
-export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; unable?: string[]; cwd?: string; close: () => void; open: (id: string) => void }) {
+export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; unable?: string[]; cwd?: string; resume?: SessionView; close: () => void; open: (id: string) => void }) {
   const [s, setS] = useState(p.beside);
   const [picking, setPicking] = useState(false);
   const choosing = (p.places?.length ?? 0) > 1;
@@ -65,7 +69,7 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
   // recent once they come.
   const [chosen, setChosen] = useState(p.cwd ?? (p.beside.startsAgents ? "" : p.beside.cwd));
   const [name, setName] = useState("");
-  const [state, setState] = useState<{ kind: "choosing" } | { kind: "starting"; requestId: string; cwd: string } | { kind: "failed"; message: string }>({ kind: "choosing" });
+  const [state, setState] = useState<{ kind: "choosing" } | { kind: "starting"; requestId: string; cwd: string } | { kind: "resuming" } | { kind: "failed"; message: string }>({ kind: "choosing" });
   const opened = useRef(false);
 
   // The folders of the host's sessions, live, then saved, newest first.
@@ -118,9 +122,30 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
   useEffect(() => {
     if (!started || opened.current) return;
     opened.current = true;
-    p.close();
     const id = started.id;
-    afterLayers(() => p.open(id));
+    const open = () => {
+      p.close();
+      afterLayers(() => p.open(id));
+    };
+    const was = p.resume;
+    if (!was) return open();
+    // The ended conversation among the new pi's saved sessions, by pi's
+    // ID for it, then resumed there.
+    setState({ kind: "resuming" });
+    const failed = (why: string) => setState({ kind: "failed", message: `The new agent is open, but this conversation was not resumed in it: ${why}. Resume, in its actions, picks it up.` });
+    void (async () => {
+      try {
+        const r = await live.command(id, "past", { allFolders: true });
+        if (!r.ok) return failed(r.message);
+        const saved = r.result.kind === "pastSessions" ? r.result.sessions.find((x) => x.sessionId === was.sessionId) : undefined;
+        if (!saved) return failed("pi has no saved session by its ID");
+        const done = await live.command(id, "resume", { path: saved.path });
+        if (!done.ok) return failed(done.message);
+        open();
+      } catch (e) {
+        failed((e as Error).message);
+      }
+    })();
     // Once, when it appears.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [started]);
@@ -148,10 +173,12 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
     if (cwd && !held && state.kind !== "starting") void launch(cwd);
   };
   const say = (text: string, bad = false) => <p className={`px-5 pb-3 text-[14.5px] cards:px-3.5 ${bad ? "text-block" : "text-ink2"}`} role={bad ? "alert" : undefined}>{text}</p>;
-  const starting = state.kind === "starting";
+  const starting = state.kind === "starting" || state.kind === "resuming";
   return (
-    <Sheet title="New agent" sub={p.places ? (choosing ? undefined : s.startsAgents ? `In ${besideWhere(s)}` : `In ${besideWhere(s)}, beside ${nameOf(s)}`) : p.cwd === undefined ? `Beside this one, in ${besideWhere(s)}` : `In ${besideWhere(s)}`} done="Cancel" close={p.close}>
-      {starting && say(`Opening pi in ${state.cwd}…`)}
+    <Sheet title={p.resume ? "Resume in a new agent" : "New agent"} sub={p.resume ? `In ${besideWhere(s)}` : p.places ? (choosing ? undefined : s.startsAgents ? `In ${besideWhere(s)}` : `In ${besideWhere(s)}, beside ${nameOf(s)}`) : p.cwd === undefined ? `Beside this one, in ${besideWhere(s)}` : `In ${besideWhere(s)}`} done="Cancel" close={p.close}>
+      {p.resume && !starting && state.kind !== "failed" && say(`A new pi opens in ${p.resume.cwd} and picks up this conversation.`)}
+      {state.kind === "starting" && say(`Opening pi in ${state.cwd}…`)}
+      {state.kind === "resuming" && say("Resuming the conversation…")}
       {state.kind === "failed" && say(state.message, true)}
       {choosing && (
         <SheetGroup>
@@ -168,7 +195,7 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
             : <SheetRow label={`Opens in ${besideWhere(s)}`} sub={placeSub(s)} disabled={starting} value={<span className="text-[15px] text-accent cockpit:text-link">Change</span>} onClick={() => setPicking(true)} />}
         </SheetGroup>
       )}
-      <SheetGroup>
+      {!p.resume && <SheetGroup>
         <div role="radiogroup" aria-label="Folder">
           {folders.map((f, i) => <SheetRow key={f} label={f} sub={i === 0 && !s.startsAgents ? (p.cwd !== undefined ? "The ended session's folder" : p.places ? `${nameOf(s)}'s folder` : "This agent's folder") : undefined} disabled={starting} checked={!typing && f === chosen} onClick={() => {
             setChosen(f);
@@ -177,7 +204,7 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
           }} />)}
           <SheetRow label="Other folder…" disabled={starting} checked={typing} onClick={() => setOther(true)} />
         </div>
-      </SheetGroup>
+      </SheetGroup>}
       <form className="flex flex-col gap-3 px-5 pt-1 cards:px-3.5" onSubmit={(e) => {
         e.preventDefault();
         start();
@@ -217,7 +244,7 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
           className={field}
         />
         {(p.unable?.length ?? 0) > 0 && <p className="text-[13px] text-ink2">{`${list(p.unable!)} cannot start one: no pi there runs in tmux or herdr. Running /pirc launcher on there lets it start agents with none running.`}</p>}
-        <button className="mt-1 h-12 rounded-full text-[15.5px] font-semibold text-paper bg-ink disabled:opacity-40 cards:h-13 cards:rounded-[14px] cards:bg-accent cards:text-on-accent cockpit:rounded-[10px] cockpit:bg-accent cockpit:text-on-accent" disabled={!cwd || held || starting}>Start agent</button>
+        <button className="mt-1 h-12 rounded-full text-[15.5px] font-semibold text-paper bg-ink disabled:opacity-40 cards:h-13 cards:rounded-[14px] cards:bg-accent cards:text-on-accent cockpit:rounded-[10px] cockpit:bg-accent cockpit:text-on-accent" disabled={!cwd || held || starting}>{p.resume ? "Resume" : "Start agent"}</button>
       </form>
     </Sheet>
   );

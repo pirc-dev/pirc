@@ -8,6 +8,10 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web and the apps: an ended session's chat keeps its name, marked
+  Ended, instead of "Session ended", and Resume in a new agent opens a
+  pi in its folder that picks up the conversation in one step. It was
+  New agent here, then Resume in the new agent's actions.
 - Web and the apps: "Dismiss and stop" on pi's question is red and asks
   first ("Stop pi's turn?"). One tap, easy to make by mistake near the
   header, ended pi's turn.
