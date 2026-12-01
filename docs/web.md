@@ -741,14 +741,27 @@ HTTPS). On iOS, push works only for an app added to the home screen (iOS
   cannot be pressed) go with an optional note for pi, "Dismiss and stop"
   (in red, and asked first: "Stop pi's turn?", since a stray tap by the
   header would end the turn) closes the question and stops pi's turn,
-  an input's text is the
-  answer, and one only pi's terminal can answer says so, with where pi
+  an input's text is the answer, a questionnaire (the model's
+  ask_user_question, `design.md`, section 8) shows each of its
+  questions with the options the model wrote and the line on each,
+  picked as one (round marks) or any (square), and a field for the
+  person's own words, then a note for the whole and one Send once each
+  question has a reply; and one only pi's terminal can answer says so, with where pi
   runs and its folder, and Stop, which ends the turn but leaves the
   dialog open in the terminal; the tool call
   it holds up says "Waiting for you". `?` in the accent colour marks a
   session that asks, in the list and the chat, and the list's counts
   count each session once, asking before working before new, so that
   they add up.
+- **Other extensions' messages and widgets** (`design.md`, section 8),
+  as the apps show them (`src/Extensions.tsx`): a message one put in the
+  conversation, such as a background agent's result, in the chat under
+  its kind in small mono ("subagent-notify"), its text as markdown, with
+  its images, found by Find and said to a screen reader as it comes;
+  their widgets (a todo list, running agents) as the terminal's lines in
+  a box over the message box that scrolls past a few lines, and their
+  status texts on one line under it. Those show what is true now, not
+  the conversation, and stay out of the way while pi asks something.
 - **Tool cards**: a tool's time, counting while it runs and shown from a
   second up; a command's exit status beside it when it failed; an edit's
   diff in place of its arguments.

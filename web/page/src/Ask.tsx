@@ -8,9 +8,14 @@
 // still answer it; whichever answers first wins, and the composer comes
 // back once it is gone. An editor or a custom dialog can be answered only
 // in pi's terminal: it says so, with where pi runs, and Stop, which ends
-// the turn but leaves the dialog open there.
+// the turn but leaves the dialog open there. A questionnaire (the model's
+// ask_user_question) shows each of its questions with the options it wrote
+// and their lines, one picked or with multiSelect any, and room for the
+// person's own words; a note for the whole; one Send once each question
+// has a reply, as the apps' (question.dart).
 import { useEffect, useRef, useState } from "react";
-import type { QuestionView, SessionView } from "../../core/view.ts";
+import type { QuestionnaireReplyBody } from "../../core/api.ts";
+import type { QuestionnaireItemView, QuestionView, SessionView } from "../../core/view.ts";
 import { parts, type Part } from "./asked.ts";
 import type { Run } from "./chat.ts";
 import { where } from "./names.ts";
@@ -34,10 +39,31 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
   // Dismiss and stop asked first: it ends pi's turn, which a tap near the
   // header could do by mistake.
   const [stopping, setStopping] = useState(false);
-  const answer = async (body: { option?: number; confirmed?: boolean; text?: string; dismissed?: boolean }) => {
+  // A questionnaire's: the options picked and the own words, by question.
+  const [picked, setPicked] = useState<Record<number, number[]>>({});
+  const [own, setOwn] = useState<Record<number, string>>({});
+  const items = q.kind === "questionnaire" ? q.items ?? [] : [];
+  const pick = (i: number, option: number) => {
+    const multi = items[i]?.multiSelect;
+    setPicked((was) => {
+      const now = was[i] ?? [];
+      return { ...was, [i]: multi ? (now.includes(option) ? now.filter((x) => x !== option) : [...now, option].sort((a, b) => a - b)) : [option] };
+    });
+    // A single choice is an option or the person's words, not both.
+    if (!multi) setOwn((was) => ({ ...was, [i]: "" }));
+  };
+  const write = (i: number, words: string) => {
+    setOwn((was) => ({ ...was, [i]: words }));
+    if (words.trim() && !items[i]?.multiSelect) setPicked((was) => ({ ...was, [i]: [] }));
+  };
+  // One reply for each question, once each has an option or words.
+  const replies: QuestionnaireReplyBody[] | undefined = items.every((_, i) => (picked[i]?.length ?? 0) > 0 || own[i]?.trim())
+    ? items.map((_, i) => ({ options: picked[i] ?? [], text: own[i]?.trim() ?? "" }))
+    : undefined;
+  const answer = async (body: { option?: number; confirmed?: boolean; text?: string; questionnaire?: { replies: QuestionnaireReplyBody[] }; dismissed?: boolean }) => {
     setSending(true);
     try {
-      const noted = note.trim() && (body.option !== undefined || body.confirmed !== undefined) ? { note: note.trim() } : {};
+      const noted = note.trim() && (body.option !== undefined || body.confirmed !== undefined || body.questionnaire) ? { note: note.trim() } : {};
       await p.run("answer", { questionId: q.id, ...body, ...noted });
     } finally {
       setSending(false);
@@ -62,7 +88,8 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
       void answer({ option: n - 1 });
     }
   });
-  const [first = "", ...rest] = q.title.split("\n");
+  // A questionnaire's title is its first question, shown with the others.
+  const [first = "", ...rest] = items.length ? [items.length === 1 ? "pi asks" : `pi asks ${items.length} questions`] : q.title.split("\n");
   const body = parts([rest.join("\n"), q.message ?? ""].filter((s) => s.trim()).join("\n\n"));
   const noteField = (
     <>
@@ -141,6 +168,17 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
           {noteField}
         </>
       )}
+      {q.answerable && items.length > 0 && (
+        <>
+          <div className="flex max-h-[50vh] flex-col gap-5 overflow-y-auto">
+            {items.map((item, i) => (
+              <Questionnaire key={i} n={i} item={item} picked={picked[i] ?? []} own={own[i] ?? ""} disabled={sending} pick={(o) => pick(i, o)} write={(w) => write(i, w)} />
+            ))}
+          </div>
+          {noteField}
+          <button className={primary} disabled={sending || !replies} onClick={() => replies && void answer({ questionnaire: { replies } })}>Send</button>
+        </>
+      )}
       {q.answerable && q.kind === "input" && (
         <form className="flex flex-col gap-2" onSubmit={(e) => {
           e.preventDefault();
@@ -160,6 +198,51 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
         </form>
       )}
     </section>
+  );
+}
+
+// One of a questionnaire's questions: its label, the question, its options
+// with the model's line on each, marked when picked (round for one, square
+// for any), and the person's own words.
+function Questionnaire(p: { n: number; item: QuestionnaireItemView; picked: number[]; own: string; disabled: boolean; pick: (option: number) => void; write: (words: string) => void }) {
+  const it = p.item;
+  const multi = Boolean(it.multiSelect);
+  const id = `questionnaire-${p.n}`;
+  return (
+    <div className="flex flex-col gap-2">
+      {it.header && <p className="text-[12px] font-semibold tracking-[0.04em] text-ink3 uppercase cockpit:font-mono cockpit:tracking-normal">{it.header}</p>}
+      <p id={id} className="text-[15px] font-medium text-ink">{it.question}</p>
+      {multi && <p className="-mt-1 text-[12.5px] text-ink3">Pick any</p>}
+      <div className="flex flex-col gap-2" role={multi ? "group" : "radiogroup"} aria-labelledby={id}>
+        {it.options.map((o, j) => {
+          const on = p.picked.includes(j);
+          return (
+            <button
+              key={j}
+              role={multi ? "checkbox" : "radio"}
+              aria-checked={on}
+              disabled={p.disabled}
+              onClick={() => p.pick(j)}
+              className={`edge flex min-h-12 items-start gap-2.5 rounded-[13px] px-3 py-2.5 text-left disabled:opacity-40 native:rounded-xl cockpit:rounded-[10px] ${on ? "bg-accent-soft" : "bg-wash hover:bg-wash2"}`}
+            >
+              <span className={`mt-0.5 grid size-[18px] flex-none place-items-center border-[1.5px] text-[11px] leading-none text-on-accent ${multi ? "rounded-[4px]" : "rounded-full"} ${on ? "border-accent bg-accent" : "border-ink3"}`} aria-hidden="true">{on ? "✓" : ""}</span>
+              <span className="flex min-w-0 flex-col gap-0.5 [overflow-wrap:anywhere]">
+                <span className="text-[15.5px] font-medium text-ink">{o.label}</span>
+                {o.description && <span className="text-[13px] text-ink2">{o.description}</span>}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <input
+        value={p.own}
+        onChange={(e) => p.write(e.target.value)}
+        aria-label={`${it.header || it.question}: ${multi ? "your own words as well" : "or your own words"}`}
+        placeholder={multi ? "Add your own words" : "Or answer in your own words"}
+        disabled={p.disabled}
+        className={field}
+      />
+    </div>
   );
 }
 

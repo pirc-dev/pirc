@@ -22,7 +22,7 @@ const h = new Harness();
 let failure: unknown;
 try {
   const relay = await startRelay(h);
-  const pi = await startPi(h, relay, relay.cmd("add-host", "--label", "e2e-host"), "pi", [join(repo, "extension/test/give-place.ts"), join(repo, "extension/test/give-launcher.ts"), join(repo, "extension/test/ask-questions.ts")]);
+  const pi = await startPi(h, relay, relay.cmd("add-host", "--label", "e2e-host"), "pi", [join(repo, "extension/test/give-place.ts"), join(repo, "extension/test/give-launcher.ts"), join(repo, "extension/test/ask-questions.ts"), join(repo, "extension/test/show-things.ts"), join(repo, "extension/test/ask-user-stand-in.ts")]);
 
   // A release's bundle (sh/release.sh), with its page, else the source,
   // with the page built here; as deployed, TLS, which browsers then use
@@ -171,6 +171,21 @@ try {
     assert.fail(`${what}: ${JSON.stringify(chat.items).slice(-800)}`);
   };
   const text = (it: ChatItem) => (it.kind === "assistant" ? it.blocks.filter((b) => b.kind === "text").map((b) => b.text).join("") : "");
+
+  step("other extensions: a message of theirs in the chat, and their widgets and status texts by it, then gone");
+  {
+    pi.keys("/show-things", "Enter");
+    await until("the extension's message, its widgets and status", (items) => items.some((x) => x.kind === "extension" && x.type === "subagent-notify" && x.text === "reviewer finished: 3 issues")
+      && Boolean(chat.ui?.widgets.some((w) => w.key === "todo")) && Boolean(chat.ui?.statuses.some((x) => x.text === "plan mode")));
+    assert.ok(!chat.items.some((x) => x.kind === "extension" && x.type === "plan-state"), "one marked not to show is shown");
+    assert.deepEqual(chat.ui!.widgets.find((w) => w.key === "todo")!.lines, ["Todo", "✔ read the schema", "▸ run the migration", "☐ update the API types"], "without the terminal's colours");
+    assert.equal(chat.ui!.widgets.find((w) => w.key === "agents")?.belowEditor, true);
+    // A page opening the chat now gets them in its snapshot.
+    const fresh = await (await http(`/api/snapshot?chat=${encodeURIComponent(id)}`)).json() as { chat: ChatView };
+    assert.ok(fresh.chat.items.some((x) => x.kind === "extension") && fresh.chat.ui?.statuses.length, JSON.stringify(fresh.chat.ui));
+    pi.keys("/hide-things", "Enter");
+    await until("the widgets and status gone", () => chat.ui === undefined);
+  }
 
   step("a prompt runs: the user's message, the reply streamed then finished");
   {
@@ -496,6 +511,24 @@ try {
     assert.equal(answers().at(-1), "command=true");
     await settled(answers().length);
     await prompted;
+  }
+
+  step("another extension's questionnaire, answered from the app");
+  {
+    const answer = (questionId: string, body: object) => post<Outcome>(`/api/sessions/${encodeURIComponent(id)}/answer`, { questionId, ...body });
+    const asked = post<Outcome>(`/api/sessions/${encodeURIComponent(id)}/prompt`, { text: "ask me" });
+    await until("the questionnaire", () => session?.questions?.[0]?.kind === "questionnaire");
+    const q = session!.questions![0];
+    assert.equal(q.answerable, true);
+    assert.deepEqual(q.items!.map((i) => [i.header, Boolean(i.multiSelect), i.options.map((o) => o.label)]), [["Caching", false, ["In memory", "Redis"]], ["Tests", true, ["Unit", "Integration"]]]);
+    const bad = await answer(q.id, { questionnaire: { replies: [{ options: [0, 1] }, { options: [0] }] } });
+    assert.equal(!bad.ok && bad.code, "INVALID", JSON.stringify(bad));
+    const good = await answer(q.id, { note: "keep it small", questionnaire: { replies: [{ options: [1] }, { options: [0, 1], text: "and e2e" }] } });
+    assert.ok(good.ok, JSON.stringify(good));
+    assert.ok((await asked).ok);
+    await until("the answers in the tool's result", (items) => items.some((x) => x.kind === "tool" && ["Redis", "Unit", "Integration", "and e2e", "keep it small"].every((w) => x.result?.text.includes(w))));
+    await until("the question gone and the turn done", (items) => !session?.questions?.length && !session?.working
+      && items.at(-1)?.kind === "assistant" && !(items.at(-1) as { streaming: boolean }).streaming);
   }
 
   // The relay ends a session when its host's connection drops, and makes it

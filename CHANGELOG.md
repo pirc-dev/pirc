@@ -8,6 +8,12 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web: what other pi extensions show reaches the web app, as it does the
+  apps. A message one puts in the chat, such as a background agent's
+  result, shows under its kind; their widgets (a todo list, running
+  agents) and status texts ("plan mode") sit over the message box; and
+  rpiv-ask-user-question's questionnaire is answered in place, each
+  question's options picked or answered in your own words, with a note.
 - Web: Enter sends on an iPad or phone with a hardware keyboard, and
   Shift+Enter makes a new line, as in the apps; it made a new line there,
   leaving Cmd+Enter to send. While the screen's own keyboard is up, its

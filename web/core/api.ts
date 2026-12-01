@@ -41,9 +41,10 @@ export interface Commands {
   mute: { body: { muted: boolean }; result: Of<"accepted"> };
   // Answers one of the session's questions (view.ts, QuestionView): an
   // option's index for a select, yes or no for a confirm, text for an
-  // input, or dismissed for any, which also stops the turn. note goes to
-  // pi with an option or a yes or no, read with what it asked about.
-  answer: { body: { questionId: string; option?: number; confirmed?: boolean; text?: string; dismissed?: boolean; note?: string }; result: Of<"accepted"> };
+  // input, a questionnaire's replies, one for each question in order, or
+  // dismissed for any, which also stops the turn. note goes to pi with an
+  // option, a yes or no or a questionnaire, read with what it asked about.
+  answer: { body: { questionId: string; option?: number; confirmed?: boolean; text?: string; questionnaire?: { replies: QuestionnaireReplyBody[] }; dismissed?: boolean; note?: string }; result: Of<"accepted"> };
   stats: { body: object; result: Of<"stats"> };
   models: { body: object; result: Of<"models"> };
 }
@@ -104,3 +105,11 @@ export type TokenAnswer = { ok: true; token: string; expiresAt: number; relay: s
 
 // A request ID the page made: what the server takes as one.
 export const PAGE_REQUEST_ID = /^[A-Za-z0-9-]{16,64}$/;
+
+// One question's reply in a questionnaire's answer: the options picked, by
+// index, and the person's own words or a note on it.
+export interface QuestionnaireReplyBody {
+  options: number[];
+  text?: string;
+  note?: string;
+}

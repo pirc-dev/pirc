@@ -59,6 +59,7 @@ export function chatOf(e: ViewEvent): string | undefined {
     case "chatItem":
     case "chatDelta":
     case "toolProgress":
+    case "extensionUi":
       return e.id;
     default:
       return undefined;

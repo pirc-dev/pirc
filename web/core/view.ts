@@ -96,7 +96,7 @@ export interface NoticeView {
 // an editor or a custom dialog only in pi's terminal.
 export interface QuestionView {
   id: string;
-  kind: "select" | "confirm" | "input" | "editor" | "custom";
+  kind: "select" | "confirm" | "input" | "editor" | "custom" | "questionnaire";
   title: string;
   // confirm's.
   message?: string;
@@ -104,9 +104,22 @@ export interface QuestionView {
   options?: string[];
   // input's.
   placeholder?: string;
+  // A questionnaire's questions, in order (title is the first one's).
+  items?: QuestionnaireItemView[];
   answerable: boolean;
   // Milliseconds since the epoch, by the host's clock.
   askedAt: number;
+}
+
+// One question of a questionnaire (session.proto, QuestionnaireItem): the
+// model's, with options it wrote, one picked or with multiSelect any, and
+// the person's own words instead (one choice) or as well (any).
+export interface QuestionnaireItemView {
+  // A short label for it; empty when it has none.
+  header: string;
+  question: string;
+  options: { label: string; description?: string }[];
+  multiSelect?: true;
 }
 
 export interface LastView {
@@ -138,7 +151,7 @@ export interface ModelView {
   name: string;
 }
 
-export type ChatItem = UserItem | AssistantItem | ToolItem | CompactionItem | BranchSummaryItem | NotificationItem;
+export type ChatItem = UserItem | AssistantItem | ToolItem | CompactionItem | BranchSummaryItem | NotificationItem | ExtensionItem;
 
 interface ItemBase {
   // Unique within the chat; an item that changes keeps its ID. Opaque: what
@@ -227,6 +240,24 @@ export interface NotificationItem extends ItemBase {
   text: string;
 }
 
+// A message another pi extension put in the conversation (pi's sendMessage),
+// such as a background agent's result: type is the extension's name for
+// its kind ("subagent-notify"), the text markdown.
+export interface ExtensionItem extends ItemBase {
+  kind: "extension";
+  type: string;
+  text: string;
+  images: ImageView[];
+}
+
+// What other pi extensions show around pi's input now (session.proto,
+// ExtensionUi): their widgets, as lines of text, and their status texts.
+// Not part of the conversation; each change replaces the whole.
+export interface ExtensionUiView {
+  widgets: { key: string; lines: string[]; belowEditor?: true }[];
+  statuses: { key: string; text: string }[];
+}
+
 // What was done on a branch the session went back from.
 export interface BranchSummaryItem extends ItemBase {
   kind: "branchSummary";
@@ -255,6 +286,8 @@ export interface ChatView {
   // Then also when the turn under way started, when its user message is
   // among those left out.
   turnAt?: number;
+  // Other extensions' widgets and status texts now; absent when none.
+  ui?: ExtensionUiView;
 }
 
 // The relay connection as the page shows it.
@@ -317,7 +350,10 @@ export type ViewEvent =
   // which is created if it is not there yet.
   | { type: "chatDelta"; id: string; itemId: string; turnId: string; at: number; block: number; kind: "text" | "thinking"; text: string }
   // A running tool's output so far, replacing its earlier progress.
-  | { type: "toolProgress"; id: string; itemId: string; text: string };
+  | { type: "toolProgress"; id: string; itemId: string; text: string }
+  // Other extensions' widgets and status texts changed: all of them now,
+  // absent for none.
+  | { type: "extensionUi"; id: string; ui?: ExtensionUiView };
 
 export interface Snapshot {
   relay: RelayView;
@@ -360,6 +396,10 @@ export function applyToChat(chat: ChatView, e: ViewEvent): ChatView {
     case "toolProgress": {
       const items = chat.items.map((x) => (x.id === e.itemId && x.kind === "tool" ? { ...x, progress: e.text } : x));
       return { ...chat, items };
+    }
+    case "extensionUi": {
+      const { ui: _, ...rest } = chat;
+      return e.ui ? { ...rest, ui: e.ui } : rest;
     }
     default:
       return chat;

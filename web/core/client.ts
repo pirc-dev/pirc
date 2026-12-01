@@ -17,6 +17,7 @@ import {
   QuestionKind,
   NoticeKind,
   type ConversationItem,
+  type ExtensionUi,
   type Frame,
   type History,
   type Model,
@@ -35,7 +36,7 @@ import {
 
 import { FILE_CHUNK, FILES_REQUEST, type RelayAnswer } from "./api.ts";
 import { ImageStore, type StoredImage } from "./images.ts";
-import { applyToChat, lastOf, type ChatItem, type ChatView, type DeviceView, type ModelView, type NoticeView, type PendingHostView, type PlaceView, type QuestionView, type RelayView, type SessionView, type Snapshot, type ViewEvent } from "./view.ts";
+import { applyToChat, lastOf, type ChatItem, type ChatView, type DeviceView, type ExtensionUiView, type ModelView, type NoticeView, type PendingHostView, type PlaceView, type QuestionView, type RelayView, type SessionView, type Snapshot, type ViewEvent } from "./view.ts";
 
 // How long a process may be without a session before it is gone: a
 // session change ends one session and announces the next, and a process
@@ -157,6 +158,7 @@ const QUESTION: Partial<Record<QuestionKind, QuestionView["kind"]>> = {
   [QuestionKind.INPUT]: "input",
   [QuestionKind.EDITOR]: "editor",
   [QuestionKind.CUSTOM]: "custom",
+  [QuestionKind.QUESTIONNAIRE]: "questionnaire",
 };
 
 // The questions a client can make sense of; one of a kind it does not
@@ -171,10 +173,28 @@ function questionViews(a: SessionAnnouncement): QuestionView[] {
       ...(q.message ? { message: q.message } : {}),
       ...(q.options.length ? { options: q.options } : {}),
       ...(q.placeholder ? { placeholder: q.placeholder } : {}),
+      ...(q.items.length ? {
+        items: q.items.map((x) => ({
+          header: x.header,
+          question: x.question,
+          options: x.options.map((o) => ({ label: o.label, ...(o.description ? { description: o.description } : {}) })),
+          ...(x.multiSelect ? { multiSelect: true as const } : {}),
+        })),
+      } : {}),
       answerable: q.answerable && kind !== undefined,
       askedAt: ms(q.askedAt),
     };
   });
+}
+
+// Other extensions' widgets and status texts, as the chat keeps them;
+// undefined for none.
+function extensionUiView(u: ExtensionUi | undefined): ExtensionUiView | undefined {
+  if (!u || (u.widgets.length === 0 && u.statuses.length === 0)) return undefined;
+  return {
+    widgets: u.widgets.map((w) => ({ key: w.key, lines: w.lines, ...(w.belowEditor ? { belowEditor: true as const } : {}) })),
+    statuses: u.statuses.map((x) => ({ key: x.key, text: x.text })),
+  };
 }
 
 const NOTICE: Partial<Record<NoticeKind, NoticeView["kind"]>> = {
@@ -566,6 +586,8 @@ export class Client {
       ? { items: s.chat.items.slice(0, at + 1), truncated: s.chat.truncated, loading: false }
       : { items: [], truncated: h.truncated, loading: false };
     for (const it of h.items) this.applyItem(s, it, false);
+    const ui = extensionUiView(h.extensionUi);
+    if (ui) s.chat = { ...s.chat, ui };
     s.lastSeq = h.seq;
     this.o.onEvent({ type: "chatReset", id: s.view.id, chat: s.chat });
     this.updateLast(s);
@@ -634,6 +656,11 @@ export class Client {
         // from history, with what comes meanwhile kept for after it.
         this.fetchHistory(s);
         return;
+      case "extensionUi": {
+        const ui = extensionUiView(b.value);
+        this.emitChat(s, { type: "extensionUi", id: s.view.id, ...(ui ? { ui } : {}) });
+        return;
+      }
       default:
         // Working and announcement changes come with the session list.
         return;
@@ -703,6 +730,12 @@ export class Client {
         break;
       case "notification":
         item = { kind: "notification", id: `n-${b.value.id}`, ...base, level: LEVEL[b.value.level] ?? "info", text: b.value.text };
+        break;
+      case "extensionMessage":
+        item = {
+          kind: "extension", id: it.entryId ? `e-${it.entryId}` : `x-${s.unsaved++}`, ...base, type: b.value.type, text: b.value.text,
+          images: b.value.images.map((i) => ({ mimeType: i.mimeType, ...(i.data.length > 0 ? { key: this.images.put(i.mimeType, i.data) } : {}) })),
+        };
         break;
     }
     if (!item) return;

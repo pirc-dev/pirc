@@ -11,7 +11,7 @@ import { createRoot } from "react-dom/client";
 
 import type { Answer, Body, CommandName } from "../../core/api.ts";
 import type { ModelChoice } from "../../core/results.ts";
-import type { AttachmentView, ChatItem, ChatView, DeviceView, ImageView, PendingHostView, QuestionView, SessionView } from "../../core/view.ts";
+import type { AttachmentView, ChatItem, ChatView, DeviceView, ExtensionUiView, ImageView, PendingHostView, QuestionView, SessionView } from "../../core/view.ts";
 import { Banner, Layout, Splash, useWide } from "./App.tsx";
 import { Chat } from "./Chat.tsx";
 import "./index.css";
@@ -168,6 +168,7 @@ const working: ChatItem[] = [
     { kind: "notification", id: `i${i}`, turnId: "", at: at(), level: "warning", text: "Auto mode blocked bash: psql -c 'drop table sessions'" },
     { kind: "notification", id: `i${i}`, turnId: "", at: at(), level: "info", text: "Context is 80% full; it compacts at 90%." },
     { kind: "notification", id: `i${i}`, turnId: "", at: at(), level: "error", text: "The classifier failed: overloaded (529)" },
+    { kind: "extension", id: `i${i}`, turnId: "", at: at(), type: "subagent-notify", text: "**reviewer** finished: 3 issues.\n\n- Token not rotated on refresh (`auth.ts:88`)\n- No rate limit on `/login`\n- A stale comment in `session.ts`", images: [] },
     reply("There are **18,204** users; 312 have no email.", { stop: "aborted" }),
     reply("", { stop: "error", error: "overloaded (529)" }),
     tool("bash", { command: "npm test -- relay/reconnect" }, undefined, false, "✓ reconnects after sleep (812 ms)\n… 3 more"),
@@ -332,7 +333,7 @@ const notify = new URLSearchParams(location.search).get("notify") ?? "off";
   }) as typeof api.call;
 }
 
-// The question on screen=asks, by &ask=guard|select|confirm|input|editor;
+// The question on screen=asks, by &ask=guard|select|confirm|input|editor|questionnaire;
 // guard is pi-automode's, asked before a command runs, which the chat
 // shows waiting.
 const QUESTIONS: Record<string, QuestionView> = {
@@ -341,6 +342,18 @@ const QUESTIONS: Record<string, QuestionView> = {
   confirm: { id: "q-confirm", kind: "confirm", title: "Delete 14 files?", message: "build/ and dist/ go; nothing else is touched.", answerable: true, askedAt: 0 },
   input: { id: "q-input", kind: "input", title: "Name for the new branch", placeholder: "e.g. fix/login", answerable: true, askedAt: 0 },
   editor: { id: "q-editor", kind: "editor", title: "Edit the commit message", answerable: false, askedAt: 0 },
+  questionnaire: {
+    id: "q-questionnaire", kind: "questionnaire", title: "Which caching strategy for the API client?", answerable: true, askedAt: 0,
+    items: [
+      { header: "Caching", question: "Which caching strategy for the API client?", options: [{ label: "In memory (Recommended)", description: "Fast, lost on restart" }, { label: "Redis", description: "Shared, one more service" }] },
+      { header: "Expiry", question: "Which responses should expire early?", options: [{ label: "User profiles", description: "Change when a user edits them" }, { label: "Search results" }, { label: "Prices", description: "Change every few minutes" }], multiSelect: true },
+    ],
+  },
+};
+// Other extensions' widgets and status texts, over the box while pi works.
+const strip: ExtensionUiView = {
+  widgets: [{ key: "todo", lines: ["Todo · 2 of 4", "✔ read the schema", "✔ write the migration", "▸ run it on the dev database", "☐ update the API types"] }],
+  statuses: [{ key: "plan", text: "plan mode" }, { key: "agents", text: "2 agents running" }],
 };
 const asked = new URLSearchParams(location.search).get("ask") ?? "guard";
 const asking = QUESTIONS[asked] ?? QUESTIONS.guard;
@@ -363,7 +376,7 @@ function Gallery() {
   setJoining = setPendingHosts;
   const [shownDevices, setShownDevices] = useState(devices);
   setDevices = setShownDevices;
-  const chatOf = (items: ChatItem[], loading = false): ChatView => ({ items, truncated: true, loading });
+  const chatOf = (items: ChatItem[], loading = false): ChatView => ({ items, truncated: true, loading, ...(items === working || items === waiting ? { ui: strip } : {}) });
   if (screen === "signin") return <SignIn />;
   if (screen === "pair") return <Pair done={() => {}} />;
   if (screen === "splash") return <Splash />;

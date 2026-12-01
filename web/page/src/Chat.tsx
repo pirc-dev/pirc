@@ -28,6 +28,7 @@ import { SHORT, useMedia } from "./media.ts";
 import { announce } from "./announce.ts";
 import { Room } from "./Wide.tsx";
 import { FindBar } from "./Find.tsx";
+import { FromExtension } from "./Extensions.tsx";
 import { besideEnded, LaunchSheet } from "./Launch.tsx";
 import { connected } from "./beside.ts";
 import { hostOf } from "./beside.ts";
@@ -343,6 +344,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
           setFiles={setFiles}
           ready={ready}
           since={since}
+          ui={p.chat?.ui}
           send={(delivery) => {
             if ((!text.trim() && images.length === 0 && files.length === 0) || !ready) return;
             void send(text, images, files, delivery);
@@ -746,6 +748,8 @@ const Item = memo(function Item(p: { item: ChatItem }) {
       return <Summary label="Went back · what came after, summarised" text={it.summary} />;
     case "notification":
       return <Notification level={it.level} text={it.text} />;
+    case "extension":
+      return <FromExtension item={it} />;
   }
 });
 

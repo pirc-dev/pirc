@@ -1,7 +1,7 @@
 // What a screen reader is told of an open chat as it changes (announce.ts):
 // pi's reply when a turn ends, that it failed, or what it asks, by the
-// session's latest notice; an extension's warning or error; a message not
-// sent. Only what happens while the chat is open: not what it showed when
+// session's latest notice; an extension's warning or error; another
+// extension's message (a background agent's result); a message not sent. Only what happens while the chat is open: not what it showed when
 // it opened, nor earlier items loaded later.
 import { cut } from "../../core/notices.ts";
 import type { ChatItem, SessionView } from "../../core/view.ts";
@@ -41,6 +41,8 @@ export function said(was: Heard | undefined, s: SessionView | undefined, items: 
   if (items && (from >= 0 || was.last === undefined)) {
     for (const it of items.slice(from + 1)) {
       if (it.kind === "notification" && it.level !== "info") say.push({ text: `${it.level === "error" ? "Error" : "Warning"}: ${cut(it.text, 200)}`, urgent: it.level === "error" });
+      // Another extension's message, such as a background agent's result.
+      if (it.kind === "extension" && it.text.trim()) say.push({ text: `${it.type || "An extension"}: ${cut(it.text, 200)}`, urgent: false });
     }
   }
   for (const x of pending) {

@@ -1,10 +1,11 @@
 // Where a message is written and sent, with Stop and how long the turn
 // has taken.
 import { useEffect, useRef, useState } from "react";
-import type { SessionView } from "../../core/view.ts";
+import type { ExtensionUiView, SessionView } from "../../core/view.ts";
 import { useNow } from "./time.ts";
 import { type Run } from "./chat.ts";
 import { Ask } from "./Ask.tsx";
+import { ExtensionStrip } from "./Extensions.tsx";
 import { Icon } from "./icons.tsx";
 import { type Attachment, type PickedFile, readFile, shrink } from "./attach.ts";
 import { Thumbs } from "./Images.tsx";
@@ -79,6 +80,8 @@ export function Composer(p: {
   setFiles: (f: (was: PickedFile[]) => PickedFile[]) => void;
   ready: boolean;
   since: number | undefined;
+  // Other extensions' widgets and status texts, shown over the box.
+  ui?: ExtensionUiView;
   send: (delivery?: "steer" | "followUp") => void;
 }) {
   const { text, setText } = p;
@@ -200,6 +203,7 @@ export function Composer(p: {
   return (
     <div className={shell}>
       <div className="@container mx-auto flex max-w-[40rem] flex-col gap-2.5">
+        <ExtensionStrip ui={p.ui} />
         {busy && (
           <div className="flex items-center gap-2.5 text-[13.5px] text-ink2 cockpit:font-mono cockpit:text-xs">
             <span className="w-4 text-center font-mono font-semibold text-work" aria-hidden="true">◐</span>

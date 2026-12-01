@@ -244,8 +244,8 @@ const COMMANDS: { [K in CommandName]: ServerCommand & { result: Commands[K]["res
         : typeof b.option === "number" && Number.isInteger(b.option) && b.option >= 0 ? { case: "option" as const, value: b.option }
         : typeof b.confirmed === "boolean" ? { case: "confirmed" as const, value: b.confirmed }
         : typeof b.text === "string" ? { case: "text" as const, value: b.text }
-        : undefined;
-      if (!value) return "an answer is an option, yes or no, text, or dismissed";
+        : questionnaireOf(b.questionnaire);
+      if (!value) return "an answer is an option, yes or no, text, a questionnaire's replies, or dismissed";
       // The extension refuses one with text or dismissed (session.proto).
       const note = str(b.note)?.trim() ?? "";
       return { case: "answer", value: { requestId, questionId, value, note } };
@@ -255,6 +255,21 @@ const COMMANDS: { [K in CommandName]: ServerCommand & { result: Commands[K]["res
   stats: { build: (_b, requestId) => ({ case: "statsRequest", value: { requestId } }), result: "stats" },
   models: { build: (_b, requestId) => ({ case: "listModels", value: { requestId } }), result: "models" },
 };
+
+// A questionnaire's replies as the request carries them; undefined when
+// they are not well formed (whether they fit the questions, the extension
+// says).
+function questionnaireOf(q: unknown) {
+  const replies = (q as { replies?: unknown } | undefined)?.replies;
+  if (!Array.isArray(replies) || replies.length === 0) return undefined;
+  const out = [];
+  for (const r of replies as { options?: unknown; text?: unknown; note?: unknown }[]) {
+    const options = r?.options ?? [];
+    if (!Array.isArray(options) || !options.every((o) => typeof o === "number" && Number.isInteger(o) && o >= 0)) return undefined;
+    out.push({ options: options as number[], text: typeof r.text === "string" ? r.text : "", note: typeof r.note === "string" ? r.note.trim() : "" });
+  }
+  return { case: "questionnaire" as const, value: { replies: out } };
+}
 
 const json = async <T>(c: Context): Promise<T | undefined> => {
   try {
