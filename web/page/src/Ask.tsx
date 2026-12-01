@@ -4,7 +4,7 @@
 // written (asked.ts), then the answer. A confirm's No and Yes and a
 // select's options go with a note for pi, if one is written, which pi
 // reads with what follows from the answer; an input's own text is the
-// answer. "Dismiss and stop" closes the question and stops the turn. The terminal can
+// answer. "Dismiss and stop", in red and asked first, closes the question and stops the turn. The terminal can
 // still answer it; whichever answers first wins, and the composer comes
 // back once it is gone. An editor or a custom dialog can be answered only
 // in pi's terminal: it says so, with where pi runs, and Stop, which ends
@@ -16,6 +16,7 @@ import type { Run } from "./chat.ts";
 import { where } from "./names.ts";
 import { typing, useKey, useKeys } from "./keys.ts";
 import { layerOpen } from "./layer.ts";
+import { Answers, Sheet } from "./Sheet.tsx";
 
 // An answer is tinted with the accent: a grey fill is what a button that
 // cannot be pressed has (Composer.tsx's Send), and an outline what the note
@@ -30,6 +31,9 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
   const [note, setNote] = useState("");
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  // Dismiss and stop asked first: it ends pi's turn, which a tap near the
+  // header could do by mistake.
+  const [stopping, setStopping] = useState(false);
   const answer = async (body: { option?: number; confirmed?: boolean; text?: string; dismissed?: boolean }) => {
     setSending(true);
     try {
@@ -75,6 +79,19 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
   );
   return (
     <section ref={self} tabIndex={-1} data-own-keys className="flex flex-col gap-2.5 outline-none" aria-label="pi asks" role="group">
+      {stopping && (
+        <Sheet title="Stop pi's turn?" close={() => setStopping(false)}>
+          <div className="flex flex-col gap-3.5 px-5">
+            <p className="font-read text-[17px] leading-relaxed text-ink2 cards:text-[15.5px] cockpit:text-[15px]">
+              The question is dismissed, unanswered, and pi stops what it is doing.
+            </p>
+            <Answers cancel={() => setStopping(false)} label="Dismiss and stop" danger go={() => {
+              setStopping(false);
+              void answer({ dismissed: true });
+            }} />
+          </div>
+        </Sheet>
+      )}
       <div className="flex min-h-8 items-center gap-2">
         <span className="flex items-center gap-1.5 text-[12px] font-semibold tracking-[0.04em] text-accent uppercase cockpit:font-mono cockpit:tracking-normal">
           <span className="size-[7px] rounded-full bg-current" aria-hidden="true" />
@@ -82,7 +99,7 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
         </span>
         {p.more > 0 && <span className="text-[12.5px] text-ink3">{p.more} more after this one</span>}
         {q.answerable && (
-          <button className="-my-1.5 ml-auto min-h-11 px-1 text-[14px] font-medium text-ink2 hover:text-ink disabled:opacity-40" disabled={sending} onClick={() => void answer({ dismissed: true })}>
+          <button className="-my-1.5 ml-auto min-h-11 px-1 text-[14px] font-medium text-block hover:underline disabled:opacity-40" disabled={sending} aria-haspopup="dialog" onClick={() => setStopping(true)}>
             Dismiss and stop
           </button>
         )}

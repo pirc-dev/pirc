@@ -72,6 +72,18 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
     return false;
   }
 
+  // Dismiss and stop, asked first: it ends pi's turn, which a tap near the
+  // header could do by mistake.
+  Future<void> _dismiss() async {
+    final sure = await showAlert<bool>(
+      context,
+      title: const Text("Stop pi's turn?"),
+      content: const Padding(padding: EdgeInsets.only(top: 6), child: Text('The question is dismissed, unanswered, and pi stops what it is doing.')),
+      actions: const [AlertAction('Cancel', false, primary: true), AlertAction('Dismiss and stop', true, destructive: true)],
+    );
+    if (sure == true && mounted) await _answer(dismissed: true);
+  }
+
   Future<void> _answer({int? option, bool? confirmed, String? text, bool dismissed = false}) async {
     HapticFeedback.lightImpact();
     setState(() => _sending = true);
@@ -194,8 +206,8 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
                 Press(
                   padding: const EdgeInsets.symmetric(horizontal: 4),
                   minimumSize: const Size(44, 44),
-                  onPressed: _sending ? null : () => _answer(dismissed: true),
-                  child: Text('Dismiss and stop', style: look.text(size: 14, weight: FontWeight.w500, color: look.ink2, spacing: 0)),
+                  onPressed: _sending ? null : _dismiss,
+                  child: Text('Dismiss and stop', style: look.text(size: 14, weight: FontWeight.w500, color: look.block, spacing: 0)),
                 ),
             ]),
           ),

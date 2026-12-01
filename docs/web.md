@@ -732,7 +732,9 @@ HTTPS). On iOS, push works only for an app added to the home screen (iOS
   and "Name: value" lines as a label and value; a yes or no and a
   select's options (tinted with the accent: a grey fill is a button that
   cannot be pressed) go with an optional note for pi, "Dismiss and stop"
-  closes the question and stops pi's turn, an input's text is the
+  (in red, and asked first: "Stop pi's turn?", since a stray tap by the
+  header would end the turn) closes the question and stops pi's turn,
+  an input's text is the
   answer, and one only pi's terminal can answer says so, with where pi
   runs and its folder, and Stop, which ends the turn but leaves the
   dialog open in the terminal; the tool call

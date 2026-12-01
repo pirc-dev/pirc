@@ -2373,14 +2373,26 @@ void main() {
       model.client.onFrame(Frame(routed: Routed(session: sent.last.routed.session, payload: SessionMessage(error: Error(requestId: answered().requestId, code: ErrorCode.ERROR_CODE_INVALID, message: 'that question is no longer asked')).writeToBuffer())));
       await tester.pump();
       expect(find.textContaining('no longer asked'), findsOneWidget);
-      // Dismiss and stop, tapped 17 points above and below the word.
+      // Dismiss and stop asks first; cancelled, nothing is sent.
+      sent.clear();
+      await tester.tap(find.text('Dismiss and stop'));
+      await tester.pumpAndSettle();
+      expect(find.text("Stop pi's turn?"), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(sent.where((f) => f.hasRouted()), isEmpty, reason: 'cancelled');
+      expect(find.text("Stop pi's turn?"), findsNothing);
+      // Tapped 17 points above and below the word, then confirmed.
       for (final dy in [-17.0, 17.0]) {
         sent.clear();
         await tester.tapAt(tester.getCenter(find.text('Dismiss and stop')).translate(0, dy));
-        await tester.pump();
+        await tester.pumpAndSettle();
+        expect(find.text("Stop pi's turn?"), findsOneWidget, reason: '$dy from the word');
+        await tester.tap(find.text('Dismiss and stop').last);
+        await tester.pumpAndSettle();
         expect((answered().questionId, answered().dismissed), ('q9', true), reason: '$dy from the word');
         model.client.onFrame(Frame(routed: Routed(session: sent.last.routed.session, payload: SessionMessage(error: Error(requestId: answered().requestId, code: ErrorCode.ERROR_CODE_INVALID, message: 'again')).writeToBuffer())));
-        await tester.pump();
+        await tester.pumpAndSettle();
       }
       // Answered elsewhere: the question leaves, the message box is back.
       model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i1', 'laptop', SessionAnnouncement(name: 'release', cwd: '/home/me/src/pirc', hostname: 'laptop.local', working: true)))));
