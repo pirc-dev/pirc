@@ -8,6 +8,9 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web and the apps: Settings, at the top of the list, is a gear (the
+  system's own in the apps), not two sliders, which beside the count
+  pills looked like one more filter.
 - Web and the apps: finished sessions are "new" everywhere. The apps'
   search field, showing only those, said "Search 1 done session"
   beside the "1 new" pill, and the web's list title was read aloud as

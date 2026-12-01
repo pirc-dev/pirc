@@ -323,7 +323,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                             child: GestureDetector(
                               behavior: HitTestBehavior.opaque,
                               onTap: widget.settings,
-                              child: SizedBox(width: 44, height: 44, child: Center(child: CustomPaint(size: const Size.square(22), painter: _SettingsIcon(look.accent)))),
+                              child: SizedBox(width: 44, height: 44, child: Center(child: Icon(onAndroid ? Icons.settings_outlined : CupertinoIcons.gear_alt, size: 24, color: look.accent))),
                             ),
                           ),
                       ]),
@@ -1165,29 +1165,4 @@ class _UpdateNote extends StatelessWidget {
       ])),
     );
   }
-}
-
-// The web page's settings icon (icons.tsx): two sliders, drawn on its 24
-// grid with its 1.6 stroke.
-class _SettingsIcon extends CustomPainter {
-  _SettingsIcon(this.color);
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.scale(size.width / 24);
-    final line = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.6
-      ..strokeCap = StrokeCap.round;
-    for (final (a, b) in [(const Offset(4, 7), const Offset(13, 7)), (const Offset(17, 7), const Offset(20, 7)), (const Offset(4, 17), const Offset(7, 17)), (const Offset(11, 17), const Offset(20, 17))]) {
-      canvas.drawLine(a, b, line);
-    }
-    canvas.drawCircle(const Offset(15, 7), 2, line);
-    canvas.drawCircle(const Offset(9, 17), 2, line);
-  }
-
-  @override
-  bool shouldRepaint(_SettingsIcon old) => old.color != color;
 }
