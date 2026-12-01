@@ -10,6 +10,7 @@ import { type Attachment, type PickedFile, readFile, shrink } from "./attach.ts"
 import { Thumbs } from "./Images.tsx";
 import { FileChips, size } from "./Files.tsx";
 import { useKeyboard, useKeys } from "./keys.ts";
+import { screenKeyboard } from "./viewport.ts";
 import { live } from "./live.ts";
 import { SHORT, useMedia } from "./media.ts";
 import { FILES_BYTES_MAX, FILES_MAX, FILES_REQUEST, IMAGES_MAX } from "../../core/api.ts";
@@ -61,12 +62,12 @@ function useBlind(s: SessionView, attached: boolean): boolean {
 // for when the whole task is done (as Alt+Enter in pi). Neither interrupts
 // pi: only Stop does. Images come with the button beside
 // the box, or pasted or dropped anywhere on the page; so do other files,
-// for a session that takes them, up to FILES_BYTES_MAX together. Cmd/Ctrl+Enter sends
-// as the button would; so does Enter where there is a mouse or trackpad, taken as a sign
-// of a hardware keyboard (keys.ts), Shift+Enter there making a new line, and
-// Alt+Enter queues. On a touch
-// screen Enter is the keyboard's return key, a new line. With the keys on,
-// Esc leaves the box, and a second stops pi (Chat.tsx).
+// for a session that takes them, up to FILES_BYTES_MAX together. Enter sends
+// as the button would, Shift+Enter making a new line, and Alt+Enter
+// queues; Cmd/Ctrl+Enter sends always. While the screen's own keyboard is
+// up (viewport.ts), its Enter is its return key, a new line, as in the
+// apps (chat_screen.dart); a hardware keyboard on an iPad or a phone sends.
+// With the keys on, Esc leaves the box, and a second stops pi (Chat.tsx).
 export function Composer(p: {
   session: SessionView;
   run: Run;
@@ -267,7 +268,7 @@ export function Composer(p: {
                 sendAs(busy ? "followUp" : undefined);
                 return;
               }
-              if (e.metaKey || e.ctrlKey || keyboard) {
+              if (e.metaKey || e.ctrlKey || keyboard || !screenKeyboard()) {
                 e.preventDefault();
                 send();
               }

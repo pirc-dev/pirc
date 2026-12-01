@@ -10,6 +10,32 @@
 // back to the app, where iOS can leave the same.
 const KEYBOARD = 80;
 
+// The tallest the visible page has been at each width: the screen with no
+// keyboard over it. An iPhone or iPad shrinks the visual viewport for its
+// keyboard, Android (interactive-widget=resizes-content) the page itself;
+// either way what shows is that much shorter.
+const tallest = new Map<number, number>();
+
+function shown(): { width: number; height: number } {
+  const v = window.visualViewport;
+  return { width: Math.round(v?.width ?? window.innerWidth), height: v?.height ?? window.innerHeight };
+}
+
+function measure(): void {
+  const { width, height } = shown();
+  tallest.set(width, Math.max(tallest.get(width) ?? 0, height));
+}
+
+// Whether the screen's own keyboard is up: what shows is 100 or more
+// shorter than the tallest it has been at this width, as the app's
+// screenKeyboard (keys.dart) says from the keyboard's inset. A hardware
+// keyboard leaves at most a bar of shortcuts (an iPad's), less than that.
+export function screenKeyboard(): boolean {
+  measure();
+  const { width, height } = shown();
+  return (tallest.get(width) ?? height) - height >= 100;
+}
+
 function typing(): boolean {
   const a = document.activeElement;
   if (!(a instanceof HTMLElement)) return false;
@@ -24,6 +50,7 @@ export function fitViewport(): void {
   let frame = 0;
   const fit = () => {
     frame = 0;
+    measure();
     // The layout viewport's height, which the keyboard leaves as it is.
     const full = root.clientHeight;
     if (typing() && v.height < full - KEYBOARD) {

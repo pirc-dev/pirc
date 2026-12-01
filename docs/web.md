@@ -376,14 +376,18 @@ not in `web/`, since they belong to neither client.
   comes: here one can, and Stop would vanish while writing. Stop next to
   Send would be one slip from the wrong one. An empty Send is grey in
   every look, as a disabled button.
-- **Enter sends on a computer** and Shift+Enter makes a new line; on a
-  touch screen Enter is a new line and the button sends. Cmd/Ctrl+Enter
-  sends everywhere. A computer is told by its mouse or trackpad (the
-  primary pointer is fine), as browsers cannot say whether there is a
-  hardware keyboard. Reason: on a computer Enter sending is what every
-  chat does, while a phone's return key is the only way to a new line.
-  An iPad with a keyboard but no trackpad gets the phone's behaviour, and
-  Cmd+Enter still sends there.
+- **Enter sends, Shift+Enter makes a new line**, except while the
+  screen's own keyboard is up, whose return key is the only way to a new
+  line there, and the button sends. Cmd/Ctrl+Enter sends everywhere. As
+  browsers cannot say whether there is a hardware keyboard, the screen's
+  keyboard is told by what it hides (`src/viewport.ts`, screenKeyboard):
+  what shows is 100 or more shorter than the tallest it has been at that
+  width, measured by the visual viewport (iOS shrinks it for its
+  keyboard) or the page (Android, with resizes-content). A hardware
+  keyboard leaves at most an iPad's bar of shortcuts, less than that, so
+  an iPad or phone with one sends with Enter, as the apps do (their own
+  test is the keyboard's inset, keys.dart); with a mouse or trackpad
+  (the primary pointer is fine), Enter always sends.
 - **The page fits above a phone's keyboard** (`src/viewport.ts`): while a
   field has the keyboard, the screen takes the height and place of what
   the phone shows above it, so the header stays at the top and the

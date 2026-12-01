@@ -8,6 +8,10 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web: Enter sends on an iPad or phone with a hardware keyboard, and
+  Shift+Enter makes a new line, as in the apps; it made a new line there,
+  leaving Cmd+Enter to send. While the screen's own keyboard is up, its
+  return key still makes a new line.
 - Android: Settings' choices (Ask again after, Appearance) are
   Material's segmented buttons, the chosen one filled, and section and
   host titles are set as Android's own lists set them, in the accent as
