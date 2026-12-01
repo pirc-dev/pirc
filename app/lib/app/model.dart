@@ -119,7 +119,7 @@ class PircModel extends ChangeNotifier {
         _working.remove(id);
       default:
     }
-    _chatOnly = e is ChatReset || e is ChatItemChanged || e is ChatDelta || e is ToolProgressChanged;
+    _chatOnly = e is ChatReset || e is ChatItemChanged || e is ChatDelta || e is ToolProgressChanged || e is ExtensionUiChanged;
     notifyListeners();
     _chatOnly = false;
   }
@@ -301,10 +301,15 @@ class PircModel extends ChangeNotifier {
   // yes or no for a confirm, text for an input, or dismissed for any, which
   // closes it and stops the turn. A note for pi goes with an option or a
   // yes or no, in the same message, so that pi reads both in one step.
-  Future<Outcome> answer(String id, String questionId, {int? option, bool? confirmed, String? text, bool dismissed = false, String note = ''}) async {
+  // A questionnaire's answer is its replies, one for each question, with
+  // the note for the whole.
+  Future<Outcome> answer(String id, String questionId,
+      {int? option, bool? confirmed, String? text, List<QuestionnaireReply>? replies, bool dismissed = false, String note = ''}) async {
     final a = Answer(requestId: client.id(), questionId: questionId);
-    if (note.isNotEmpty && (option != null || confirmed != null)) a.note = note;
-    if (option != null) {
+    if (note.isNotEmpty && (option != null || confirmed != null || replies != null)) a.note = note;
+    if (replies != null) {
+      a.questionnaire = QuestionnaireAnswer(replies: replies);
+    } else if (option != null) {
       a.option = option;
     } else if (confirmed != null) {
       a.confirmed = confirmed;

@@ -29,6 +29,7 @@ import 'package:pirc/app/store.dart';
 import 'package:pirc/core/client.dart' show endGraceMs;
 import 'package:pirc/core/names.dart' show title;
 import 'package:pirc/core/protocol.dart';
+import 'package:pirc/gen/pirc/v1alpha1/session.pb.dart' as pb show Status, Widget;
 import 'package:pirc/gen/pirc/v1alpha1/session.pb.dart' as pb show Notification;
 import 'package:pirc/core/view.dart';
 import 'package:pirc/join.dart';
@@ -1301,6 +1302,29 @@ void main() {
     }
   });
 
+  testWidgets("other extensions: a message in the chat under its kind; widgets and status texts above the box, as they stand", (tester) async {
+    await phone(tester);
+    final model = await fixture(tester);
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1')));
+    await tester.pump();
+    seq = 2;
+    await event(tester, model, SessionEvent(item: ConversationItem(entryId: 'x1', turnId: 't', at: ts(now),
+        extensionMessage: ExtensionMessage(type: 'subagent-notify', text: 'The **review** agent finished: 2 findings.'))));
+    expect(find.text('subagent-notify'), findsOneWidget);
+    expect(find.textContaining('agent finished: 2 findings.', findRichText: true), findsOneWidget);
+    await event(tester, model, SessionEvent(extensionUi: ExtensionUi(
+      widgets: [pb.Widget(key: 'todo', lines: ['Todo', '[x] bump the version', '[ ] tag it'])],
+      statuses: [pb.Status(key: 'plan', text: 'plan mode'), pb.Status(key: 'web', text: 'web: 3 searches')],
+    )));
+    expect(find.text('Todo\n[x] bump the version\n[ ] tag it'), findsOneWidget);
+    expect(find.text('plan mode  ·  web: 3 searches'), findsOneWidget);
+    // The whole of them each time: none left, none shown.
+    await event(tester, model, SessionEvent(extensionUi: ExtensionUi()));
+    expect(find.textContaining('[ ] tag it'), findsNothing);
+    expect(find.textContaining('plan mode'), findsNothing);
+    expect(find.text('subagent-notify'), findsOneWidget, reason: 'the message is in the chat');
+  });
+
   testWidgets('scrolled up, a button goes back to the end, and says when more has come', (tester) async {
     await phone(tester);
     final model = await fixture(tester);
@@ -2347,6 +2371,45 @@ void main() {
 
     Question confirm({String id = 'q9'}) => Question(id: id, kind: QuestionKind.QUESTION_KIND_CONFIRM, title: 'Auto mode permission ask', message: automode, answerable: true, askedAt: ts(now));
     Answer answered() => SessionMessage.fromBuffer(sent.lastWhere((f) => f.hasRouted()).routed.payload).answer;
+
+    testWidgets("a questionnaire: an option or one's own words for each question, a note for the whole, one Send", (tester) async {
+      await asked(tester, Question(id: 'q7', kind: QuestionKind.QUESTION_KIND_QUESTIONNAIRE, title: 'Which database?', answerable: true, askedAt: ts(now), items: [
+        QuestionnaireItem(header: 'Database', question: 'Which database?', options: [
+          QuestionnaireOption(label: 'Postgres', description: 'What production runs'),
+          QuestionnaireOption(label: 'SQLite', description: 'One file, no server'),
+        ]),
+        QuestionnaireItem(header: 'Checks', question: 'Which checks should run?', multiSelect: true, options: [
+          QuestionnaireOption(label: 'Unit'),
+          QuestionnaireOption(label: 'End to end'),
+        ]),
+      ]));
+      expect(find.text('pi asks 2 questions'), findsOneWidget);
+      expect(find.text('What production runs'), findsOneWidget);
+      expect(find.text('Pick any'), findsOneWidget);
+      Future<void> tap(String text) async {
+        await tester.ensureVisible(find.text(text));
+        await tester.pump();
+        await tester.tap(find.text(text));
+        await tester.pump();
+      }
+
+      sent.clear();
+      await tap('Postgres');
+      await tap('Send');
+      expect(sent.where((f) => f.hasRouted()), isEmpty, reason: 'the second question has no answer yet');
+      // Words for the first: a single choice is one or the other.
+      await tester.enterText(find.widgetWithText(CupertinoTextField, 'Or answer in your own words'), 'Both, behind a flag');
+      await tap('End to end');
+      await tap('Unit');
+      await tester.enterText(find.widgetWithText(CupertinoTextField, 'Add a note for pi'), 'CI has Postgres');
+      await tester.pump();
+      await tap('Send');
+      final a = answered();
+      expect(a.questionId, 'q7');
+      expect([for (final r in a.questionnaire.replies) '${r.options} ${r.text}'], ['[] Both, behind a flag', '[0, 1] ']);
+      expect(a.note, 'CI has Postgres');
+      await tester.pump(const Duration(seconds: 46));
+    });
 
     testWidgets('a small phone with its keyboard up: every option and the note in reach', (tester) async {
       const se = Size(375, 667);

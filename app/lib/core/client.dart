@@ -104,6 +104,7 @@ const _question = {
   QuestionKind.QUESTION_KIND_INPUT: 'input',
   QuestionKind.QUESTION_KIND_EDITOR: 'editor',
   QuestionKind.QUESTION_KIND_CUSTOM: 'custom',
+  QuestionKind.QUESTION_KIND_QUESTIONNAIRE: 'questionnaire',
 };
 
 const _notice = {
@@ -145,8 +146,24 @@ List<QuestionView> _questionViews(SessionAnnouncement a) => [
           placeholder: q.placeholder.isEmpty ? null : q.placeholder,
           answerable: q.answerable && _question.containsKey(q.kind),
           askedAt: q.hasAskedAt() ? _ms(q.askedAt) : 0,
+          items: q.items.isEmpty
+              ? null
+              : [
+                  for (final i in q.items)
+                    QuestionnaireItemView(
+                      header: i.header,
+                      question: i.question,
+                      options: [for (final o in i.options) OptionView(label: o.label, description: o.description.isEmpty ? null : o.description)],
+                      multiSelect: i.multiSelect,
+                    ),
+                ],
         ),
     ];
+
+ExtensionUiView _uiView(ExtensionUi u) => ExtensionUiView(
+      widgets: [for (final w in u.widgets) WidgetView(key: w.key, lines: List.of(w.lines), belowEditor: w.belowEditor)],
+      statuses: [for (final x in u.statuses) StatusView(key: x.key, text: x.text)],
+    );
 
 NoticeView? _noticeView(SessionAnnouncement a) {
   if (!a.hasNotice()) return null;
@@ -542,6 +559,7 @@ class Client {
     s.chat = at >= 0
         ? ChatView(items: s.chat.items.sublist(0, at + 1), truncated: s.chat.truncated, loading: false)
         : ChatView(items: const [], truncated: h.truncated, loading: false);
+    s.chat = s.chat.withUi(h.hasExtensionUi() ? _uiView(h.extensionUi) : null);
     for (final it in h.items) {
       _applyItem(s, it, false);
     }
@@ -617,6 +635,8 @@ class Client {
       case SessionEvent_Body.branchChanged:
         // The session moved in its tree: the conversation is another one.
         _fetchHistory(s);
+      case SessionEvent_Body.extensionUi:
+        _emitChat(s, ExtensionUiChanged(s.view.id, _uiView(ev.extensionUi)));
       default:
         // Working and announcement changes come with the session list.
         return;
@@ -721,6 +741,20 @@ class Client {
             _ => 'info',
           },
           text: v.text,
+        );
+      case ConversationItem_Body.extensionMessage:
+        final v = it.extensionMessage;
+        item = ExtensionItem(
+          id: entryId != null ? 'e-$entryId' : 'x-${s.unsaved++}',
+          entryId: entryId,
+          turnId: it.turnId,
+          at: at,
+          type: v.type,
+          text: v.text,
+          images: [
+            for (final i in v.images)
+              ImageView(mimeType: i.mimeType, key: i.data.isNotEmpty ? _images.put(i.mimeType, Uint8List.fromList(i.data)) : null),
+          ],
         );
       default:
         return;

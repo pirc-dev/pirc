@@ -685,6 +685,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
                       if (!_atEnd) Positioned(right: 16 + MediaQuery.paddingOf(context).right, bottom: 12, child: _ToEnd(more: _more, onTap: _toEnd)),
                     ]),
                   ),
+                  if (s != null && chat?.ui != null) _ExtensionStrip(chat!.ui!),
                   if (s != null) _KeyboardAway(child: _Composer(model: model, session: s, text: _text, images: _images, files: _files, wide: widget.wide, room: room)),
                   if (ended) _Ended(model: model, was: _seen, wide: widget.wide, open: widget.open),
                 ],
@@ -726,6 +727,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
         ItemPart(item: CompactionItem item) => InColumn(child: _Summary('Context compacted', item.summary, fold: item.id)),
         ItemPart(item: BranchSummaryItem item) => InColumn(child: _Summary('Went back · what came after, summarised', item.summary, fold: item.id)),
         ItemPart(item: NotificationItem item) => InColumn(child: _Notified(item)),
+        ItemPart(item: ExtensionItem item) => _FromExtension(item, image: _image),
       };
 }
 
@@ -1393,6 +1395,73 @@ class _ThinkingState extends State<_Thinking> with _Remembered {
 
 // One of pi's notifications, where it was shown: a quiet line for info,
 // in the work colour for a warning, the block colour for an error.
+// A message another pi extension put in the conversation, such as a
+// background agent's result: under the extension's name for its kind, its
+// text as markdown, its images.
+class _FromExtension extends StatelessWidget {
+  const _FromExtension(this.item, {required this.image});
+  final ExtensionItem item;
+  final Uint8List? Function(String? key) image;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return Semantics(
+      container: true,
+      label: item.type.isNotEmpty ? 'From an extension, ${item.type}' : 'From an extension',
+      child: Selectable(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+          InColumn(child: Text(item.type.isNotEmpty ? item.type : 'extension', style: look.mono(size: 12, color: look.ink3))),
+          if (item.text.trim().isNotEmpty) Markdown(item.text, writing: false, source: 'extension ${item.id}'),
+          if (item.images.isNotEmpty) InColumn(child: Align(alignment: Alignment.centerLeft, child: Thumbs(images: [for (final i in item.images) image(i.key)]))),
+        ]),
+      ),
+    );
+  }
+}
+
+// What other pi extensions show around pi's input, above the composer as
+// in pi's terminal: their widgets (a todo list, running agents) as the
+// terminal's lines, scrolled within a few lines' height, and their status
+// texts on one line. Only what is shown now; none of it is in the chat.
+class _ExtensionStrip extends StatelessWidget {
+  const _ExtensionStrip(this.ui);
+  final ExtensionUiView ui;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    final lines = [
+      for (final (i, w) in ui.widgets.indexed) ...[if (i > 0) '', ...w.lines],
+    ];
+    return InColumn(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(0, 6, 0, 2),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 4, children: [
+          if (lines.isNotEmpty)
+            Container(
+              constraints: BoxConstraints(maxHeight: math.min(150, MediaQuery.sizeOf(context).height * 0.2)),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(10)),
+              child: SingleChildScrollView(
+                child: Selectable(
+                  child: Text(lines.join('\n'), style: look.mono(size: 11.5, color: look.ink2).copyWith(height: 1.35)),
+                ),
+              ),
+            ),
+          if (ui.statuses.isNotEmpty)
+            Text(
+              ui.statuses.map((x) => x.text).join('  ·  '),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: look.text(size: 12.5, color: look.ink3, spacing: 0),
+            ),
+        ]),
+      ),
+    );
+  }
+}
+
 class _Notified extends StatelessWidget {
   const _Notified(this.item);
   final NotificationItem item;

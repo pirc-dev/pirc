@@ -9,9 +9,10 @@ export '../gen/pirc/v1alpha1/common.pb.dart';
 export '../gen/pirc/v1alpha1/common.pbenum.dart';
 export '../gen/pirc/v1alpha1/relay.pb.dart';
 export '../gen/pirc/v1alpha1/relay.pbenum.dart';
-// Notification as Flutter's widgets name theirs; the message's is reached
-// through ConversationItem.notification.
-export '../gen/pirc/v1alpha1/session.pb.dart' hide Notification;
+// Notification and Widget as Flutter's widgets name theirs, Status as the
+// app's look does; those messages are reached through ConversationItem and
+// ExtensionUi.
+export '../gen/pirc/v1alpha1/session.pb.dart' hide Notification, Status, Widget;
 export '../gen/pirc/v1alpha1/session.pbenum.dart';
 export 'package:protobuf/well_known_types/google/protobuf/timestamp.pb.dart' show Timestamp;
 

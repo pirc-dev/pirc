@@ -2,7 +2,8 @@
 // read a message until it is answered. A confirm's No and Yes, a select's
 // options, each with a note for pi that goes with the answer; an input's
 // text, which is the answer; "Dismiss and stop", which closes the question
-// and stops the turn. An editor or an extension's own dialog only pi's
+// and stops the turn. A questionnaire's questions, each with the options
+// the model wrote and room for the person's own words, then one Send. An editor or an extension's own dialog only pi's
 // terminal can answer: where pi runs, and Stop, which ends the turn but
 // leaves the dialog open there.
 import 'dart:math' as math;
@@ -12,6 +13,7 @@ import 'package:flutter/services.dart';
 
 import '../app/model.dart';
 import '../core/names.dart';
+import '../core/protocol.dart' show QuestionnaireReply;
 import '../core/question_text.dart';
 import '../core/view.dart';
 import 'look.dart';
@@ -37,6 +39,9 @@ class QuestionDock extends StatefulWidget {
 class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
   final _note = TextEditingController();
   final _text = TextEditingController();
+  // A questionnaire's: the options picked and the own words, by question.
+  final _picked = <int, Set<int>>{};
+  final _own = <int, TextEditingController>{};
   var _sending = false;
   String? _error;
 
@@ -51,6 +56,9 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
   void dispose() {
     _note.dispose();
     _text.dispose();
+    for (final c in _own.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -84,11 +92,50 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
     if (sure == true && mounted) await _answer(dismissed: true);
   }
 
-  Future<void> _answer({int? option, bool? confirmed, String? text, bool dismissed = false}) async {
+  TextEditingController _ownOf(int i) => _own.putIfAbsent(i, () {
+        final c = TextEditingController();
+        c.addListener(() {
+          // A single choice is an option or the person's words, not both.
+          if (c.text.trim().isNotEmpty && widget.q.items?[i].multiSelect == false) _picked.remove(i);
+          _changed();
+        });
+        return c;
+      });
+
+  void _pick(int i, int option) {
+    final multi = widget.q.items?[i].multiSelect ?? false;
+    setState(() {
+      final p = _picked.putIfAbsent(i, () => {});
+      if (multi) {
+        if (!p.remove(option)) p.add(option);
+      } else {
+        p
+          ..clear()
+          ..add(option);
+        _own[i]?.clear();
+      }
+    });
+    HapticFeedback.selectionClick();
+  }
+
+  // One reply for each question, once each has an option or words.
+  List<QuestionnaireReply>? get _replies {
+    final items = widget.q.items ?? const [];
+    final out = <QuestionnaireReply>[];
+    for (final (i, _) in items.indexed) {
+      final picked = (_picked[i] ?? const <int>{}).toList()..sort();
+      final text = _own[i]?.text.trim() ?? '';
+      if (picked.isEmpty && text.isEmpty) return null;
+      out.add(QuestionnaireReply(options: picked, text: text));
+    }
+    return out;
+  }
+
+  Future<void> _answer({int? option, bool? confirmed, String? text, List<QuestionnaireReply>? replies, bool dismissed = false}) async {
     HapticFeedback.lightImpact();
     setState(() => _sending = true);
     final note = dismissed || text != null ? '' : _note.text.trim();
-    final o = await widget.model.answer(widget.session.id, widget.q.id, option: option, confirmed: confirmed, text: text, dismissed: dismissed, note: note);
+    final o = await widget.model.answer(widget.session.id, widget.q.id, option: option, confirmed: confirmed, text: text, replies: replies, dismissed: dismissed, note: note);
     if (mounted) {
       setState(() {
         _sending = false;
@@ -112,16 +159,18 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
   Widget build(BuildContext context) {
     final look = Look.of(context);
     final q = widget.q;
-    final lines = q.title.split('\n');
-    final blocks = questionBlocks([...lines.skip(1), ?q.message].join('\n'));
-    final answerable = q.answerable && const {'confirm', 'select', 'input'}.contains(q.kind);
+    final items = q.kind == 'questionnaire' ? q.items ?? const <QuestionnaireItemView>[] : const <QuestionnaireItemView>[];
+    // A questionnaire's title is its first question, shown with the others.
+    final lines = items.isNotEmpty ? [items.length == 1 ? 'pi asks' : 'pi asks ${items.length} questions'] : q.title.split('\n');
+    final blocks = questionBlocks(items.isNotEmpty ? q.message ?? '' : [...lines.skip(1), ?q.message].join('\n'));
+    final answerable = q.answerable && (const {'confirm', 'select', 'input'}.contains(q.kind) || items.isNotEmpty);
 
-    Widget button(String label, VoidCallback f, {bool primary = false, Widget? lead}) => Press(
+    Widget button(String label, VoidCallback f, {bool primary = false, Widget? lead, bool enabled = true}) => Press(
           padding: const EdgeInsets.symmetric(horizontal: 14),
           minimumSize: const Size(0, 46),
           color: primary ? look.accent : look.wash2,
           borderRadius: BorderRadius.circular(13),
-          onPressed: _sending ? null : f,
+          onPressed: _sending || !enabled ? null : f,
           child: Align(
             alignment: lead != null ? Alignment.centerLeft : Alignment.center,
             widthFactor: lead != null ? null : 1,
@@ -247,6 +296,22 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
             for (final (i, o) in (q.options ?? const <String>[]).indexed)
               button(o, () => _answer(option: i), lead: SizedBox(width: 22, child: Text('${i + 1}', style: look.text(size: 15.5, color: look.ink3, spacing: 0).copyWith(fontFeatures: const [FontFeature.tabularFigures()])))),
           ]),
+        if (answerable)
+          for (final (i, item) in items.indexed)
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 8, children: [
+              if (item.header.isNotEmpty) Text(item.header.toUpperCase(), style: look.text(size: 12, weight: FontWeight.w600, color: look.ink3, spacing: 0.5)),
+              Text(item.question, style: look.text(size: 15, weight: FontWeight.w500, spacing: 0)),
+              if (item.multiSelect) Text('Pick any', style: look.text(size: 12.5, color: look.ink3, spacing: 0)),
+              for (final (j, o) in item.options.indexed)
+                _Option(
+                  label: o.label,
+                  description: o.description,
+                  picked: _picked[i]?.contains(j) ?? false,
+                  multi: item.multiSelect,
+                  onTap: _sending ? null : () => _pick(i, j),
+                ),
+              field(_ownOf(i), item.multiSelect ? 'Add your own words' : 'Or answer in your own words', prose: true),
+            ]),
         if (answerable && q.kind != 'input') ...[
           field(_note, 'Add a note for pi', prose: true),
           if (_note.text.isNotEmpty) Text('pi gets the note with your answer.', style: look.text(size: 12.5, color: look.ink3, spacing: 0)),
@@ -256,6 +321,7 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
             Expanded(child: button('No', () => _answer(confirmed: false))),
             Expanded(child: button('Yes', () => _answer(confirmed: true), primary: true)),
           ]),
+        if (answerable && items.isNotEmpty) button('Send', () => _answer(replies: _replies), primary: true, enabled: _replies != null),
         if (answerable && q.kind == 'input') ...[
           field(_text, q.placeholder ?? 'Your answer', submit: (v) => _answer(text: v)),
           button('Send', () => _answer(text: _text.text), primary: true),
@@ -265,6 +331,54 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
             ),
           ),
       ]),
+    );
+  }
+}
+
+// One of a questionnaire's options, with the model's line on it, marked
+// when picked: a round mark for a single choice, a square one for any.
+class _Option extends StatelessWidget {
+  const _Option({required this.label, this.description, required this.picked, required this.multi, required this.onTap});
+  final String label;
+  final String? description;
+  final bool picked;
+  final bool multi;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return Semantics(
+      button: true,
+      selected: picked,
+      child: Press(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        minimumSize: const Size(0, 46),
+        color: picked ? look.accent.withValues(alpha: 0.12) : look.wash2,
+        borderRadius: BorderRadius.circular(13),
+        onPressed: onTap,
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 10, children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Container(
+              width: 18,
+              height: 18,
+              decoration: BoxDecoration(
+                color: picked ? look.accent : null,
+                border: Border.all(color: picked ? look.accent : look.ink3, width: 1.5),
+                borderRadius: BorderRadius.circular(multi ? 4 : 9),
+              ),
+              child: picked ? Icon(CupertinoIcons.check_mark, size: 12, color: look.onAccent) : null,
+            ),
+          ),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 2, children: [
+              Text(label, style: look.text(size: 15.5, weight: FontWeight.w500, color: look.ink, spacing: 0)),
+              if (description != null) Text(description!, style: look.text(size: 13, color: look.ink2, spacing: 0)),
+            ]),
+          ),
+        ]),
+      ),
     );
   }
 }

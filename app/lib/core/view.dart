@@ -195,10 +195,11 @@ class QuestionView {
     this.placeholder,
     required this.answerable,
     required this.askedAt,
+    this.items,
   });
 
   final String id;
-  // "select", "confirm", "input", "editor" or "custom".
+  // "select", "confirm", "input", "editor", "questionnaire" or "custom".
   final String kind;
   final String title;
   final String? message;
@@ -207,6 +208,8 @@ class QuestionView {
   final bool answerable;
   // Milliseconds since the epoch, by the host's clock.
   final int askedAt;
+  // A questionnaire's questions, in order.
+  final List<QuestionnaireItemView>? items;
 
   factory QuestionView.fromJson(Json j) => QuestionView(
         id: j['id'] as String,
@@ -217,6 +220,7 @@ class QuestionView {
         placeholder: j['placeholder'] as String?,
         answerable: j['answerable'] as bool,
         askedAt: _int(j['askedAt'])!,
+        items: _list(j['items'], QuestionnaireItemView.fromJson),
       );
 
   Json toJson() => _json({
@@ -228,7 +232,79 @@ class QuestionView {
         'placeholder': placeholder,
         'answerable': answerable,
         'askedAt': askedAt,
+        'items': items?.map((x) => x.toJson()).toList(),
       });
+}
+
+// One question of a questionnaire, with the options the model wrote, each
+// with a line on it. Any number of them may be picked when multiSelect.
+class QuestionnaireItemView {
+  const QuestionnaireItemView({required this.header, required this.question, required this.options, required this.multiSelect});
+
+  final String header;
+  final String question;
+  final List<OptionView> options;
+  final bool multiSelect;
+
+  factory QuestionnaireItemView.fromJson(Json j) => QuestionnaireItemView(
+        header: j['header'] as String,
+        question: j['question'] as String,
+        options: _list(j['options'], OptionView.fromJson)!,
+        multiSelect: j['multiSelect'] as bool,
+      );
+
+  Json toJson() => {'header': header, 'question': question, 'options': options.map((o) => o.toJson()).toList(), 'multiSelect': multiSelect};
+}
+
+class OptionView {
+  const OptionView({required this.label, this.description});
+
+  final String label;
+  final String? description;
+
+  factory OptionView.fromJson(Json j) => OptionView(label: j['label'] as String, description: j['description'] as String?);
+
+  Json toJson() => _json({'label': label, 'description': description});
+}
+
+// What other pi extensions show around pi's input, as it stands: widgets
+// (a todo list, running agents) as lines of text, and short status texts.
+class ExtensionUiView {
+  const ExtensionUiView({required this.widgets, required this.statuses});
+
+  final List<WidgetView> widgets;
+  final List<StatusView> statuses;
+
+  bool get isEmpty => widgets.isEmpty && statuses.isEmpty;
+
+  factory ExtensionUiView.fromJson(Json j) =>
+      ExtensionUiView(widgets: _list(j['widgets'], WidgetView.fromJson)!, statuses: _list(j['statuses'], StatusView.fromJson)!);
+
+  Json toJson() => {'widgets': widgets.map((w) => w.toJson()).toList(), 'statuses': statuses.map((x) => x.toJson()).toList()};
+}
+
+class WidgetView {
+  const WidgetView({required this.key, required this.lines, required this.belowEditor});
+
+  final String key;
+  final List<String> lines;
+  final bool belowEditor;
+
+  factory WidgetView.fromJson(Json j) =>
+      WidgetView(key: j['key'] as String, lines: (j['lines'] as List).cast<String>(), belowEditor: j['belowEditor'] as bool);
+
+  Json toJson() => {'key': key, 'lines': lines, 'belowEditor': belowEditor};
+}
+
+class StatusView {
+  const StatusView({required this.key, required this.text});
+
+  final String key;
+  final String text;
+
+  factory StatusView.fromJson(Json j) => StatusView(key: j['key'] as String, text: j['text'] as String);
+
+  Json toJson() => {'key': key, 'text': text};
 }
 
 // session.proto, Notice: the latest thing worth a notification.
@@ -333,6 +409,7 @@ sealed class ChatItem {
         'compaction' => CompactionItem.fromJson(j),
         'branchSummary' => BranchSummaryItem.fromJson(j),
         'notification' => NotificationItem.fromJson(j),
+        'extension' => ExtensionItem.fromJson(j),
         _ => throw FormatException('unknown chat item kind ${j['kind']}'),
       };
 
@@ -582,6 +659,30 @@ class NotificationItem extends ChatItem {
   Json toJson() => {..._base('notification'), 'level': level, 'text': text};
 }
 
+// A message another pi extension put in the conversation, such as a
+// background agent's result: its kind as the extension names it (pi's
+// customType), its text, its images.
+class ExtensionItem extends ChatItem {
+  const ExtensionItem({required super.id, super.entryId, required super.turnId, required super.at, required this.type, required this.text, required this.images});
+
+  final String type;
+  final String text;
+  final List<ImageView> images;
+
+  factory ExtensionItem.fromJson(Json j) => ExtensionItem(
+        id: j['id'] as String,
+        entryId: j['entryId'] as String?,
+        turnId: j['turnId'] as String,
+        at: _int(j['at'])!,
+        type: j['type'] as String,
+        text: j['text'] as String,
+        images: _list(j['images'], ImageView.fromJson)!,
+      );
+
+  @override
+  Json toJson() => {..._base('extension'), 'type': type, 'text': text, 'images': images.map((i) => i.toJson()).toList()};
+}
+
 class UsageView {
   const UsageView({required this.input, required this.output, required this.cacheRead, required this.cacheWrite, required this.cost});
 
@@ -603,21 +704,29 @@ class UsageView {
 }
 
 class ChatView {
-  const ChatView({required this.items, required this.truncated, required this.loading});
+  const ChatView({required this.items, required this.truncated, required this.loading, this.ui});
 
   final List<ChatItem> items;
   // Older items were dropped.
   final bool truncated;
   // Its history is being fetched.
   final bool loading;
+  // Other extensions' widgets and status texts; null for none.
+  final ExtensionUiView? ui;
 
   ChatView copyWith({List<ChatItem>? items, bool? truncated, bool? loading}) =>
-      ChatView(items: items ?? this.items, truncated: truncated ?? this.truncated, loading: loading ?? this.loading);
+      ChatView(items: items ?? this.items, truncated: truncated ?? this.truncated, loading: loading ?? this.loading, ui: ui);
 
-  factory ChatView.fromJson(Json j) =>
-      ChatView(items: _list(j['items'], ChatItem.fromJson)!, truncated: j['truncated'] as bool, loading: j['loading'] as bool);
+  ChatView withUi(ExtensionUiView? ui) => ChatView(items: items, truncated: truncated, loading: loading, ui: ui == null || ui.isEmpty ? null : ui);
 
-  Json toJson() => {'items': items.map((i) => i.toJson()).toList(), 'truncated': truncated, 'loading': loading};
+  factory ChatView.fromJson(Json j) => ChatView(
+        items: _list(j['items'], ChatItem.fromJson)!,
+        truncated: j['truncated'] as bool,
+        loading: j['loading'] as bool,
+        ui: j['ui'] == null ? null : ExtensionUiView.fromJson(j['ui'] as Json),
+      );
+
+  Json toJson() => _json({'items': items.map((i) => i.toJson()).toList(), 'truncated': truncated, 'loading': loading, 'ui': ui?.toJson()});
 }
 
 class RelayView {
@@ -704,6 +813,7 @@ sealed class ViewEvent {
             text: j['text'] as String,
           ),
         'toolProgress' => ToolProgressChanged(id: j['id'] as String, itemId: j['itemId'] as String, text: j['text'] as String),
+        'extensionUi' => ExtensionUiChanged(j['id'] as String, ExtensionUiView.fromJson(j['ui'] as Json)),
         _ => throw FormatException('unknown event type ${j['type']}'),
       };
 
@@ -791,6 +901,15 @@ class ToolProgressChanged extends ViewEvent {
   Json toJson() => {'type': 'toolProgress', 'id': id, 'itemId': itemId, 'text': text};
 }
 
+// Other extensions' widgets and status texts, the whole of them now.
+class ExtensionUiChanged extends ViewEvent {
+  const ExtensionUiChanged(this.id, this.ui);
+  final String id;
+  final ExtensionUiView ui;
+  @override
+  Json toJson() => {'type': 'extensionUi', 'id': id, 'ui': ui.toJson()};
+}
+
 class Snapshot {
   const Snapshot({required this.relay, required this.sessions, required this.pendingHosts, required this.devices});
 
@@ -835,6 +954,8 @@ ChatView applyToChat(ChatView chat, ViewEvent e) {
       blocks[e.block] = Block(kind: e.kind, text: blocks[e.block].text + e.text);
       final item = base.copyWith(blocks: blocks, streaming: true);
       return _capped(chat, i < 0 ? [...chat.items, item] : [for (final (j, x) in chat.items.indexed) j == i ? item : x]);
+    case ExtensionUiChanged(:final ui):
+      return chat.withUi(ui);
     case ToolProgressChanged():
       return chat.copyWith(items: [for (final x in chat.items) x.id == e.itemId && x is ToolItem ? x.withProgress(e.text) : x]);
     default:
