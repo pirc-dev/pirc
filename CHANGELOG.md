@@ -8,6 +8,11 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web and the apps: in the sessions list, a screen reader says a row's
+  title first, then its status and how long ago ("4 minutes ago", not
+  "4m"), then the window, cost and context; it said the title after
+  them. A host's or group's fold says its counts ("ci, 1 working, 2
+  sessions"), which "Fold ci" hid.
 - Web and the apps: a screen reader says who wrote each message in a
   chat, "You" before yours and "pi" before its replies. Only their
   place on the screen told them apart.

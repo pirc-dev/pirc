@@ -344,7 +344,12 @@ not in `web/`, since they belong to neither client.
   Thinking and runs of tools are buttons that say so too. Each message
   is said with who wrote it: "You" before the user's, "pi" before a
   reply (on the web a visually hidden word, in the apps the bubble's or
-  reply's label), as nothing but its place on the screen says it.
+  reply's label), as nothing but its place on the screen says it. In
+  the list, a session's row is said title first, then its status and
+  how long ago in words ("4 minutes ago"), then its window or where it
+  runs, a mute, its cost and context (page/src/listsaid.ts, the same in
+  the apps); a host's or group's fold says its name and counts ("ci, 1
+  working, 2 sessions"), whether it is open its expanded state.
 - **The composer, while pi works** (from Triage): Stop on a line of its
   own, by how long the turn has run, and away from the send button; and
   Send, the same button as when pi is idle, which steers. Held on a touch

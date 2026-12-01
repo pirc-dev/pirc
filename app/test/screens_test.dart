@@ -320,7 +320,21 @@ void main() {
       expect(find.bySemanticsLabel(RegExp(r'Context unknown until the next reply · \$0\.20 so far')), findsOneWidget);
       model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i4', 'server', SessionAnnouncement(cwd: '/srv/relay', hostname: 'server', cost: 0)))));
       await tester.pump();
-      expect(find.bySemanticsLabel(RegExp(r'(^|\n)Context unknown · \$0\.00 so far')), findsOneWidget, reason: 'no model, so no window');
+      expect(find.bySemanticsLabel(RegExp(r'(^|, )Context unknown · \$0\.00 so far')), findsOneWidget, reason: 'no model, so no window');
+    });
+
+    testWidgets('a screen reader hears a row title first, and a fold its counts, ${b.name}', (tester) async {
+      await phone(tester);
+      final model = await fixture(tester);
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, settings: () {}), brightness: b));
+      await tester.pump();
+      expect(find.bySemanticsLabel('release, Working, 9 minutes ago, pirc, Context 61% used · \$1.84 so far'), findsOneWidget);
+      expect(find.bySemanticsLabel('fix the flaky tests, Asks a question, 3 minutes ago, Context 75% used · <\$0.01 so far'), findsOneWidget);
+      expect(find.bySemanticsLabel('laptop, 1 asking, 1 new, 1 working, 3 sessions'), findsOneWidget);
+      expect(find.bySemanticsLabel('server, 1 session'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('^(Fold|Unfold) ')), findsNothing);
+      semantics.dispose();
     });
 
     testWidgets('a chat while pi works, ${b.name}', (tester) async {

@@ -613,7 +613,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
         _Header(
           open: open,
           toggle: () => _toggle(key),
-          label: '${open ? 'Fold' : 'Unfold'} $host',
+          label: _foldSaid(host, list, news),
           go: () => _go(host),
           goLabel: 'Open $host',
           padding: const EdgeInsets.fromLTRB(32, 18, 20, 4),
@@ -635,7 +635,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
         _Header(
           open: _isOpen('g:$host/${g.name}'),
           toggle: () => _toggle('g:$host/${g.name}'),
-          label: '${_isOpen('g:$host/${g.name}') ? 'Fold' : 'Unfold'} ${g.name}',
+          label: _foldSaid(g.name, g.sessions, news),
           go: () => _go(host, g.name),
           goLabel: 'Open ${g.name}',
           padding: const EdgeInsets.fromLTRB(32, 0, 20, 0),
@@ -760,6 +760,19 @@ class _Header extends StatelessWidget {
 // A host's or group's +: what it says, and the sheet it opens.
 typedef _NewAgent = ({String label, VoidCallback onTap});
 
+// A host's or group's fold, to a screen reader: its name, then its counts
+// in words (whether it is open, its expanded state says), as the web
+// page's (listsaid.ts).
+String _foldSaid(String name, List<SessionView> sessions, Set<String> news) {
+  final (:asking, :working, :fresh) = counts(sessions, news);
+  final n = sessions.length;
+  return [name, if (asking > 0) '$asking asking', if (fresh > 0) '$fresh new', if (working > 0) '$working working', '$n ${n == 1 ? 'session' : 'sessions'}'].join(', ');
+}
+
+// How long ago in words, which a screen reader would read "5m" as five
+// metres: "5 minutes ago", "1 hour ago"; "now", a day or a date as shown.
+String _agoSaid(String shown) => shown.replaceFirstMapped(RegExp(r'^(\d+)([mh])$'), (m) => '${m[1]} ${m[2] == 'm' ? 'minute' : 'hour'}${m[1] == '1' ? '' : 's'} ago');
+
 // What a host or group holds, so that a closed one still says it: how many
 // ask a question, how many finished since last opened, how many work, how
 // many in all.
@@ -844,9 +857,23 @@ class _RowState extends State<_Row> {
       if (s.notificationsMuted == true && s.usage != null) const SizedBox(width: 8),
       if (s.usage != null) _Usage(s.usage!),
     ];
+    // To a screen reader, in the order that matters, not the row's: the
+    // title, its status and when, then where it is, a mute, its cost and
+    // context, as the web page's (listsaid.ts).
+    final said = [
+      title(s),
+      statusLook(look, status, compacting: s.compacting).$4,
+      if (at != null) _agoSaid(ago(at, widget.now, day)),
+      ?above,
+      if (widget.matched != null) where(s),
+      if (s.notificationsMuted == true) 'Notifications muted',
+      if (s.usage != null) _Usage.said(s.usage!),
+    ].join(', ');
     return Semantics(
       button: true,
       selected: widget.selected,
+      label: said,
+      excludeSemantics: true,
       customSemanticsActions: widget.actions,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -908,19 +935,31 @@ class _Usage extends StatelessWidget {
   const _Usage(this.u);
   final SessionUsageView u;
 
-  @override
-  Widget build(BuildContext context) {
-    final look = Look.of(context);
+  static double? _pct(SessionUsageView u) {
     final tokens = u.contextTokens;
-    final pct = u.contextWindow > 0 && tokens != null ? tokens / u.contextWindow * 100 : null;
-    final cost = u.cost > 0 && u.cost < 0.005 ? '<\$0.01' : '\$${u.cost.toStringAsFixed(2)}';
+    return u.contextWindow > 0 && tokens != null ? tokens / u.contextWindow * 100 : null;
+  }
+
+  static String _cost(SessionUsageView u) => u.cost > 0 && u.cost < 0.005 ? '<\$0.01' : '\$${u.cost.toStringAsFixed(2)}';
+
+  // The figures in words.
+  static String said(SessionUsageView u) {
+    final pct = _pct(u);
     final used = u.contextWindow == 0
         ? 'Context unknown'
         : pct == null
             ? 'Context unknown until the next reply'
-            : 'Context ${pct < 1 && tokens! > 0 ? '<1' : pct.round()}% used';
+            : 'Context ${pct < 1 && u.contextTokens! > 0 ? '<1' : pct.round()}% used';
+    return '$used · ${_cost(u)} so far';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    final pct = _pct(u);
+    final cost = _cost(u);
     return Semantics(
-      label: '$used · $cost so far',
+      label: said(u),
       excludeSemantics: true,
       child: Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
         Text(cost, style: look.text(size: 12.5, color: look.ink3, spacing: 0).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),

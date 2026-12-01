@@ -25,6 +25,7 @@ import { type RowAct, RowMenu, RowSheet, rowItems } from "./RowMenu.tsx";
 import { useHold } from "./update.ts";
 import { ago, details, title, where, windowOf } from "./names.ts";
 import { useNow } from "./time.ts";
+import { foldSaid, rowSaid } from "./listsaid.ts";
 import { counted, Status, tone } from "./Status.tsx";
 import type { Listing } from "./listing.ts";
 
@@ -267,7 +268,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
                 {/* Beside the name, so that the chevron is at the end whether or
                     not there is a plus. */}
                 {newAgent(g.sessions, g.name)}
-                <button className="flex min-h-11 flex-1 items-center gap-2.5 pl-2.5 text-left" onClick={() => toggle(groupKey)} aria-expanded={isOpen(groupKey)} aria-label={`${isOpen(groupKey) ? "Fold" : "Unfold"} ${g.name}`}>
+                <button className="flex min-h-11 flex-1 items-center gap-2.5 pl-2.5 text-left" onClick={() => toggle(groupKey)} aria-expanded={isOpen(groupKey)} aria-label={foldSaid(g.name, { ...tally(g.sessions, news), sessions: g.sessions.length })}>
                   <Counts sessions={g.sessions} news={news} />
                   <span className="flex-1 border-t border-rule cards:border-transparent cockpit:border-transparent" />
                   <Chevron open={isOpen(groupKey)} />
@@ -475,7 +476,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
                     fold button is and as tall, its icon centred as the chevron. */}
                 <div className="flex flex-1 items-baseline self-baseline">
                   {oneGroup(list) && newAgent(list, oneGroup(list)!, "self-stretch pt-4.5 pb-1", startOn(h))}
-                  <button className="flex min-h-11 flex-1 items-center justify-end gap-2.5 pt-4.5 pb-1 pl-2.5" onClick={() => toggle(hostKey)} aria-expanded={isOpen(hostKey)} aria-label={`${isOpen(hostKey) ? "Fold" : "Unfold"} ${h}`}>
+                  <button className="flex min-h-11 flex-1 items-center justify-end gap-2.5 pt-4.5 pb-1 pl-2.5" onClick={() => toggle(hostKey)} aria-expanded={isOpen(hostKey)} aria-label={foldSaid(h, { ...tally(list, news), sessions: list.length })}>
                     <Counts sessions={list} news={news} />
                     <Chevron open={isOpen(hostKey)} />
                   </button>
@@ -552,10 +553,13 @@ function Word(p: { children: string }) {
 // holds: how many ask a question, how many finished since last opened,
 // how many working, how many.
 // Native sets them on pills, Cockpit as symbols.
+function tally(sessions: SessionView[], news: Set<string>) {
+  const n = (c: string) => sessions.filter((s) => counted(s, news.has(s.id)) === c).length;
+  return { asking: n("asking"), fresh: n("done"), working: n("working") };
+}
+
 function Counts(p: { sessions: SessionView[]; news: Set<string> }) {
-  const working = p.sessions.filter((s) => counted(s, p.news.has(s.id)) === "working").length;
-  const fresh = p.sessions.filter((s) => counted(s, p.news.has(s.id)) === "done").length;
-  const asking = p.sessions.filter((s) => counted(s, p.news.has(s.id)) === "asking").length;
+  const { asking, fresh, working } = tally(p.sessions, p.news);
   const pill = "native:rounded-full native:px-[7px] native:py-0.5 native:text-xs";
   return (
     <span className="flex flex-none gap-2.5 text-[12.5px] font-normal tracking-normal text-ink2 normal-case not-italic tabular-nums native:gap-1.5 cockpit:font-mono cockpit:text-xs">
@@ -570,13 +574,16 @@ function Counts(p: { sessions: SessionView[]; news: Set<string> }) {
 // What a session has cost, its whole total as pi's footer shows it, and a
 // meter of its context: grey, the working colour above 70% and the asking
 // colour above 90%.
-function Usage(p: { usage: SessionUsageView }) {
-  const u = p.usage;
+function usageOf(u: SessionUsageView) {
   const pct = u.contextWindow > 0 && u.contextTokens !== undefined ? (u.contextTokens / u.contextWindow) * 100 : undefined;
   const cost = u.cost > 0 && u.cost < 0.005 ? "<$0.01" : `$${u.cost.toFixed(2)}`;
-  const fill = pct === undefined ? "" : pct > 90 ? "bg-block" : pct > 70 ? "bg-work" : "bg-ink3";
   const context = u.contextWindow === 0 ? "Context unknown" : pct === undefined ? "Context unknown until the next reply" : `Context ${pct < 1 && u.contextTokens! > 0 ? "<1" : Math.round(pct)}% used`;
-  const title = `${context} · ${cost} so far`;
+  return { pct, cost, title: `${context} · ${cost} so far` };
+}
+
+function Usage(p: { usage: SessionUsageView }) {
+  const { pct, cost, title } = usageOf(p.usage);
+  const fill = pct === undefined ? "" : pct > 90 ? "bg-block" : pct > 70 ? "bg-work" : "bg-ink3";
   return (
     <span className="flex items-baseline gap-1.5 text-[12.5px] text-ink3 tabular-nums cards:font-mono cards:text-xs native:font-ui cockpit:font-mono cockpit:text-[11.5px]" title={title} role="img" aria-label={title}>
       {cost}
@@ -667,6 +674,16 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
     </span>
   );
   const right = time;
+  const said = rowSaid({
+    title: title(s),
+    status: { on: s.working, compacting: s.compacting, asks: Boolean(s.questions?.length), news: p.news },
+    at: last?.at,
+    now: p.now,
+    window: p.window,
+    where: p.matched && where(s),
+    muted: s.notificationsMuted,
+    usage: s.usage && usageOf(s.usage).title,
+  });
   const name = <span className={`truncate text-base leading-[1.35] cards:text-[15px] native:text-base cockpit:font-mono cockpit:text-sm ${p.news ? "font-bold cards:font-[650] native:font-bold" : "font-medium cards:font-[550] native:font-medium"}`}>{p.matched ? <Marked text={title(s)} offset={0} positions={p.matched} /> : title(s)}</span>;
   return (
     <li className="group relative">
@@ -716,6 +733,7 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
           setTimeout(() => document.removeEventListener("click", swallow, true), 400);
         }}
         onPointerCancel={stopHold}
+        aria-label={said}
         aria-current={p.selected || undefined}
         aria-keyshortcuts="Shift+F10"
         data-row={s.id}
