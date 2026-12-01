@@ -345,7 +345,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                   SliverToBoxAdapter(child: JoinRequests(model: model, day: day)),
                   if (mine?.session.updateAvailable case final v?) SliverToBoxAdapter(child: _UpdateNote(host: host!, version: v)),
                   if (all.isNotEmpty)
-                    PinnedHeaderSliver(child: _SearchBar(look, _query, _search, sessions.length, kind: switch (_filter) { Status.asking => ' asking', Status.done => ' done', Status.working => ' working', _ => '' }, where: group != null ? ' in $group' : host != null ? ' on $host' : '')),
+                    PinnedHeaderSliver(child: _SearchBar(look, _query, _search, sessions.length, kind: switch (_filter) { Status.asking => ' asking', Status.done => ' new', Status.working => ' working', _ => '' }, where: group != null ? ' in $group' : host != null ? ' on $host' : '')),
                   if (all.isEmpty && mine != null)
                     SliverFillRemaining(
                       hasScrollBody: false,
@@ -989,7 +989,7 @@ class _SearchBar extends StatelessWidget {
   final TextEditingController query;
   final FocusNode focus;
   final int count;
-  // " asking", " done", " working" while a count shows, or nothing.
+  // " asking", " new", " working" while a count shows, or nothing.
   final String kind;
   // " in <group>", " on <host>", or nothing for every session.
   final String where;

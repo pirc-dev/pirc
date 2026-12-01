@@ -517,7 +517,7 @@ function Bar(p: { folded: boolean; title: string; asking: number; fresh: number;
       <button
         className="flex size-full items-center gap-3 border-b border-rule bg-paper px-5 text-left cards:px-4 native:relative native:justify-center native:border-b-[0.5px] native:bg-paper/80 native:backdrop-blur-xl native:backdrop-saturate-[1.8] cockpit:px-3.5"
         onClick={p.top}
-        aria-label={`${p.title}${[p.asking && `, ${p.asking} asking`, p.fresh && `, ${p.fresh} done`, p.working && `, ${p.working} working`].filter(Boolean).join("")}: scroll to the top`}
+        aria-label={`${p.title}${[p.asking && `, ${p.asking} asking`, p.fresh && `, ${p.fresh} new`, p.working && `, ${p.working} working`].filter(Boolean).join("")}: scroll to the top`}
         tabIndex={p.folded ? 0 : -1}
       >
         <span className="min-w-0 truncate font-read text-lg cards:font-ui cards:text-[17px] cards:font-semibold cockpit:font-mono cockpit:text-[15px] cockpit:font-bold" aria-hidden="true">{p.title}</span>

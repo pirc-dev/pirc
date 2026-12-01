@@ -1214,6 +1214,10 @@ void main() {
     expect(find.text('fix the flaky tests'), findsNothing);
     expect(find.text('SERVER'), findsOneWidget);
     expect(find.text('Search 4 sessions'), findsOneWidget);
+    // The finished ones, in the pill's word.
+    await tester.tap(find.bySemanticsLabel('1 new: show only these'));
+    await tester.pump();
+    expect(find.text('Search 1 new session'), findsOneWidget);
   });
 
   testWidgets("larger text: a host's and a group's counts fit their line", (tester) async {

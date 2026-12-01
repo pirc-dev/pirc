@@ -8,6 +8,10 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web and the apps: finished sessions are "new" everywhere. The apps'
+  search field, showing only those, said "Search 1 done session"
+  beside the "1 new" pill, and the web's list title was read aloud as
+  "4 done".
 - Web and the apps: in the sessions list, a screen reader says a row's
   title first, then its status and how long ago ("4 minutes ago", not
   "4m"), then the window, cost and context; it said the title after
