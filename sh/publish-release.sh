@@ -55,4 +55,4 @@ PiRC ${version}: the relay for Linux and macOS, the web app and the pi extension
 Installing them: https://pirc.dev/self-hosting/. Check a download against SHA256SUMS with \`sha256sum -c --ignore-missing SHA256SUMS\` (on macOS, \`shasum -a 256 -c --ignore-missing SHA256SUMS\`)."
 prerelease=()
 $beta && prerelease=(--prerelease --latest=false)
-gh release create "v${version}" --repo "$repository" --verify-tag --title "PiRC ${version}" "${prerelease[@]}" --notes "$notes" "${files[@]}"
+gh release create "v${version}" --repo "$repository" --verify-tag --title "PiRC ${version}" ${prerelease[@]+"${prerelease[@]}"} --notes "$notes" "${files[@]}"
