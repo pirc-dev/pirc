@@ -496,8 +496,8 @@ not in `web/`, since they belong to neither client.
   the tool. Reason: a reading measure suits words, not a log line or a
   table, and the room beside the column was empty on a big screen.
 - **A row's menu**: Mark as read or unread, Rename…, New agent beside
-  it… (where its machine can open one), Stop the turn (while pi works)
-  and Stop pi…, each as in the chat's menu, the read mark aside. With a
+  it… (where its machine can open one), Stop turn (while pi works)
+  and Quit pi… (greyed while pi works, "Quit pi: stop the turn first"), each as in the chat's menu, the read mark aside. With a
   mouse, right-click the row or its ⋯, shown while the pointer is over it
   or the focus in it (out of the tab order: the menu key and Shift+F10 on
   the row open it); arrows move in the menu and Escape gives the focus
@@ -506,21 +506,26 @@ not in `web/`, since they belong to neither client.
   lifted on a card) or a menu at the finger on Android; right-clicked
   with a pointer, the menu; a screen reader's custom actions; and swipes,
   as a mail app's, right for the read mark (past half the row, done) and
-  left for Stop pi and More, never done by the swipe alone. Reason: every
+  left for Quit pi and More, never done by the swipe alone. Reason: every
   action a session has needed its chat opened first, and these are the
   ones done to a session rather than said to it; each is a shortcut, so
   none hides anything.
+- **Stopping, in words**: "Stop turn" wherever pi's turn is stopped (the
+  composer's button, a row's menu, Esc), "Quit pi" where pi itself is
+  ended (/quit), and an item that waits for the turn says so ("Quit pi:
+  stop the turn first") rather than only greyed. Reason: "Stop" meant four
+  things, and a greyed item gave no reason.
 - **Keys on a computer** (from the Cockpit mock-up): j and k
   move through the rows of the list and Enter opens one; n opens the next
   session waiting for the reader (those asking a question, then those
   finished since last open, each in the list's order, round again); Esc
-  stops pi in the open chat, as in pi's terminal. In every look, since
+  stops the turn in the open chat, as in pi's terminal. In every look, since
   they are what the app does; Cockpit alone prints them on its buttons
   (esc on Stop, ⏎ on Send), and every look lists them in Settings, with a
   switch to turn them off; ? opens Settings, and Esc leaves it, as its Done does beside the list. Only where there is a mouse or
   trackpad (as Enter sending is), never while typing in a field, with a
   modifier held, or while a sheet is open, which Esc closes instead. Esc
-  in the message box leaves it, and only a second Esc stops pi, so that
+  in the message box leaves it, and only a second Esc stops the turn, so that
   Esc pressed from habit while writing does not stop a turn (the reason
   Stop moved away from Steer, above); nor while pi asks a question,
   which has its own answers and takes the focus when the message box it
@@ -730,7 +735,7 @@ HTTPS). On iOS, push works only for an app added to the home screen (iOS
   opened only by one already running (a tap only chooses it), its window named
   after the folder unless a name is typed in the field labelled Name (the
   folder's name its placeholder), once Start agent is pressed,
-  then its chat; Stop pi in the actions. A session that has ended keeps
+  then its chat; Quit pi in the actions. A session that has ended keeps
   its name in the header, marked Ended, and says so in the composer's
   place, with where it ran and Resume in a new agent: a pi in its folder,
   beside one still running in its tmux session or herdr workspace, or
@@ -761,8 +766,8 @@ HTTPS). On iOS, push works only for an app added to the home screen (iOS
   (never cut off in a box that scrolls sideways, as the chat's code is),
   and "Name: value" lines as a label and value; a yes or no and a
   select's options (tinted with the accent: a grey fill is a button that
-  cannot be pressed) go with an optional note for pi, "Dismiss and stop"
-  (in red, and asked first: "Stop pi's turn?", since a stray tap by the
+  cannot be pressed) go with an optional note for pi, "Dismiss and stop turn"
+  (in red, and asked first: "Stop the turn?", since a stray tap by the
   header would end the turn) closes the question and stops pi's turn,
   an input's text is the answer, a questionnaire (the model's
   ask_user_question, `design.md`, section 8) shows each of its

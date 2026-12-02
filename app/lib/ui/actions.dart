@@ -156,13 +156,13 @@ class _ActionsState extends State<SessionActions> {
             _Mode.fresh => _confirm(context, s, 'Clear the conversation?', [
                 const TextSpan(text: "PiRC asks this pi for a new session, the action of pi's /new command. The chat here then starts empty."),
               ], 'Clear', () => _act((r) => SessionMessage(newSession: NewSession(requestId: r)))),
-            _Mode.stop => _confirm(context, s, 'Stop pi?', [
+            _Mode.stop => _confirm(context, s, 'Quit pi?', [
                 const TextSpan(text: "PiRC asks this pi to quit, the action of pi's /quit command. The session then leaves PiRC's list."),
-              ], 'Stop pi', () async {
+              ], 'Quit pi', () async {
                 _close();
                 final r = await widget.model.act(widget.id, (r) => SessionMessage(stop: Stop(requestId: r)));
                 // An answer lost as pi exits is still a stop.
-                widget.say(r.ok || r.code == 'SESSION_GONE' ? 'pi has stopped' : '${r.code.isEmpty ? '' : '${r.code}: '}${r.message}');
+                widget.say(r.ok || r.code == 'SESSION_GONE' ? 'pi has quit' : '${r.code.isEmpty ? '' : '${r.code}: '}${r.message}');
               }, busyNote: 'pi is working; stop the turn first.'),
           };
         },
@@ -282,7 +282,7 @@ class _ActionsState extends State<SessionActions> {
         SheetGroup(children: [
           if (s.launcher != null && widget.open != null)
             SheetRow(label: 'New agent', sub: 'Another pi beside this one, in ${besideWhere(s)}', onTap: () => setState(() => _mode = _Mode.launch)),
-          if (takes(s, 'stop')) SheetRow(label: 'Stop pi', sub: 'Asks pi to quit (/quit)', danger: true, disabled: busy, onTap: () => setState(() => _mode = _Mode.stop)),
+          if (takes(s, 'stop')) SheetRow(label: 'Quit pi', sub: busy ? 'Stop the turn first' : 'Ends this pi, as /quit does', danger: true, disabled: busy, onTap: () => setState(() => _mode = _Mode.stop)),
         ]),
     ]);
   }

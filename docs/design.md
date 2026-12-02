@@ -1874,7 +1874,7 @@ built; steps 14 and 15 are not finished.
         say, not PiRC's. New session is Clear conversation ("Asks pi for a
         new session (/new)"; "PiRC asks this pi for a new session, the
         action of pi's /new command. The chat here then starts empty."),
-        since a new session read as a new agent; Stop pi asks pi to quit
+        since a new session read as a new agent; Quit pi asks pi to quit
         (/quit), and the session leaves PiRC's list; Resume lists what pi
         lists for /resume. The rest follow: Compact, Reload, Clone,
         Branches and the choices on a message each say "Asks pi to …" with
@@ -1998,7 +1998,7 @@ built; steps 14 and 15 are not finished.
         keys where they fit: in the message box Return sends, Shift-Return
         makes a new line, Option (Alt)-Return queues and Esc leaves the
         box; outside a field n opens the next session waiting, / or ⌘F the
-        search, ⌘, or ? Settings, and Esc stops pi; Settings lists them
+        search, ⌘, or ? Settings, and Esc stops the turn; Settings lists them
         beside the list. Return sends only while the screen's own keyboard
         is down (over 100 points of it is up: its return key is a new
         line), since some Android keyboards send their return as a key.

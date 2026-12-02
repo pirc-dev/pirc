@@ -348,7 +348,7 @@ void main() {
       await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1'), brightness: b));
       await tester.pump();
       expect(find.text('2 tools read, edit'), findsOneWidget, reason: 'two that finished well fold');
-      expect(find.text('Stop'), findsOneWidget);
+      expect(find.text('Stop turn'), findsOneWidget);
       expect(find.text('Steer'), findsNothing, reason: 'no switch: Send steers, and held offers to queue');
       expect(find.text('Message pi now'), findsOneWidget);
       await expectLater(find.byType(ChatScreen), matchesGoldenFile(golden('chat_${b.name}.png')));
@@ -1220,7 +1220,7 @@ void main() {
     await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1')));
     await tester.pump();
     Size reach(Finder f) => tester.getSize(find.ancestor(of: f, matching: find.byType(Reach)).first);
-    for (final f in [find.text('Stop'), find.byKey(const ValueKey('send')).first]) {
+    for (final f in [find.text('Stop turn'), find.byKey(const ValueKey('send')).first]) {
       final size = f.evaluate().first.widget is Text ? reach(f) : tester.getSize(f);
       expect(size.width >= 44 && size.height >= 44, isTrue, reason: '$f: $size');
     }
@@ -1297,7 +1297,7 @@ void main() {
       await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1'), text: scale));
       await tester.pump();
       expect(tester.takeException(), isNull, reason: 'nothing overflows at $scale');
-      final stop = tester.getRect(find.text('Stop'));
+      final stop = tester.getRect(find.text('Stop turn'));
       final status = tester.getRect(find.textContaining('Working'));
       expect(stop.right, lessThanOrEqualTo(390), reason: 'Stop on the screen at $scale');
       if (scale <= 2) expect((stop.center.dy - status.center.dy).abs(), lessThan(4), reason: 'one line at $scale');
@@ -1596,7 +1596,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('send')).first);
     await tester.pump();
     expect(felt, ['HapticFeedbackType.lightImpact']);
-    await tester.tap(find.text('Stop'));
+    await tester.tap(find.text('Stop turn'));
     await tester.pump();
     expect(felt.last, 'HapticFeedbackType.mediumImpact');
     await tester.tap(find.bySemanticsLabel('Session actions'));
@@ -1824,7 +1824,7 @@ void main() {
     await openActions(tester);
     expect(find.text('Sonnet 5.5'), findsOneWidget);
     expect(find.text('61% context · \$1.84'), findsNWidgets(2), reason: 'in the actions, and the header behind them');
-    expect(find.text('Stop pi'), findsOneWidget);
+    expect(find.text('Quit pi'), findsOneWidget);
     await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('actions_light.png')));
     sent.clear();
     await tester.tap(find.text('high'));
@@ -2459,7 +2459,7 @@ void main() {
         expect(find.textContaining('git push nowhere main'), findsWidgets);
         expect(find.text('Waiting for you'), findsOneWidget, reason: 'the check it is about');
         expect(find.text('Message pi now'), findsNothing, reason: 'no message box while pi asks');
-        expect(find.text('Stop'), findsNothing);
+        expect(find.text('Stop turn'), findsNothing);
         await expectLater(find.byType(ChatScreen), matchesGoldenFile(golden('question_${b.name}.png')));
         if (b == Brightness.dark) return;
         await tester.enterText(find.byType(CupertinoTextField), 'Also search /var/log/nginx');
@@ -2700,7 +2700,7 @@ void main() {
     await tester.pump(const Duration(seconds: 46));
   });
 
-  testWidgets("a row's menu: held, right-clicked or from a screen reader's actions; swiped, its read mark, Stop pi and More", (tester) async {
+  testWidgets("a row's menu: held, right-clicked or from a screen reader's actions; swiped, its read mark, Quit pi and More", (tester) async {
     await phone(tester);
     final model = await fixture(tester);
     await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {})));
@@ -2720,9 +2720,9 @@ void main() {
 
     // A screen reader has the whole menu on the row.
     final semantics = tester.ensureSemantics();
-    expect(spoken(idle), containsAll(['Mark as unread', 'Rename', 'Stop pi']));
-    expect(spoken(busy), containsAll(['Rename', 'Stop the turn']));
-    expect(spoken(busy), isNot(contains('Stop pi')), reason: 'not while it works, as in the chat');
+    expect(spoken(idle), containsAll(['Mark as unread', 'Rename', 'Quit pi']));
+    expect(spoken(busy), containsAll(['Rename', 'Stop turn']));
+    expect(spoken(busy), isNot(contains('Quit pi')), reason: 'not while it works, as in the chat');
     semantics.dispose();
 
     // Swiped past half the row, towards the end: unread, then read again.
@@ -2741,10 +2741,10 @@ void main() {
     await tester.tap(rowOf(idle), warnIfMissed: false);
     await settle();
     expect(find.text('Unread'), findsNothing);
-    // Towards the start: Stop pi and More.
+    // Towards the start: Quit pi and More.
     await tester.drag(rowOf(idle), const Offset(-120, 0));
     await settle();
-    expect(find.text('Stop pi'), findsOneWidget);
+    expect(find.text('Quit pi'), findsOneWidget);
     if (drawsGoldens) await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('row_swiped_light.png')));
     // More: the menu, and Rename from it.
     await tester.tap(find.text('More'));
@@ -2765,10 +2765,10 @@ void main() {
     await settle();
     expect(find.text('Rename…'), findsOneWidget);
     if (drawsGoldens) await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('row_menu_light.png')));
-    // Working: Stop the turn; Stop pi, as in the chat, waits (on iOS, whose
+    // Working: Stop turn; Quit pi, as in the chat, waits (on iOS, whose
     // context menus have no greyed items, left out).
-    if (!onAndroid) expect(find.text('Stop pi…'), findsNothing);
-    await tester.tap(find.text('Stop the turn'));
+    if (!onAndroid) expect(find.text('Quit pi: stop the turn first'), findsNothing);
+    await tester.tap(find.text('Stop turn'));
     await settle();
     expect(asked().where((m) => m.hasAbort()), hasLength(1));
 

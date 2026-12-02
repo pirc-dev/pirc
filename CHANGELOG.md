@@ -8,6 +8,9 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web and apps: "Stop turn" wherever the turn is stopped, "Quit pi"
+  where pi is ended, and a row's Quit pi says "stop the turn first"
+  while pi works rather than greying silently.
 - Web and apps: the model picker marks the current model with a check
   before its name and keeps its context size.
 - Web: signing in, adding a browser and the hosted client's join look

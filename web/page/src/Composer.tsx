@@ -68,7 +68,7 @@ function useBlind(s: SessionView, attached: boolean): boolean {
 // queues; Cmd/Ctrl+Enter sends always. While the screen's own keyboard is
 // up (viewport.ts), its Enter is its return key, a new line, as in the
 // apps (chat_screen.dart); a hardware keyboard on an iPad or a phone sends.
-// With the keys on, Esc leaves the box, and a second stops pi (Chat.tsx).
+// With the keys on, Esc leaves the box, and a second stops the turn (Chat.tsx).
 export function Composer(p: {
   session: SessionView;
   run: Run;
@@ -213,7 +213,7 @@ export function Composer(p: {
                 right-click and Option or Alt with Enter on a computer. */}
             {text.trim() && <span className="min-w-0 truncate text-[12.5px] text-ink3">{keyboard ? `Right-click Send or ${mac ? "⌥↩" : "Alt+Enter"} to queue` : "Hold Send to queue"}</span>}
             <button className="edge hit relative ml-auto inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-sm font-semibold text-block ring-1 ring-block ring-inset cards:bg-block-wash cards:ring-0 native:rounded-xl cockpit:rounded-[10px] cockpit:bg-block-wash cockpit:font-ui" onClick={() => p.run("abort", {})}>
-              <span className="size-[9px] rounded-[1.5px] bg-current" aria-hidden="true" />Stop{keys && <Key>esc</Key>}
+              <span className="size-[9px] rounded-[1.5px] bg-current" aria-hidden="true" />Stop turn{keys && <Key>esc</Key>}
             </button>
           </div>
         )}

@@ -63,7 +63,7 @@ class ChatScreen extends StatefulWidget {
 }
 
 class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
-  // Esc stops pi, as in its terminal; not while it asks a question, which
+  // Esc stops the turn, as in its terminal; not while it asks a question, which
   // has its own answers, nor from the box (Esc leaves it first).
   @override
   bool onKey(KeyEvent e) {
@@ -2152,7 +2152,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
                           child: Row(mainAxisSize: MainAxisSize.min, children: [
                             Container(width: 9, height: 9, decoration: BoxDecoration(color: look.block, borderRadius: BorderRadius.circular(1.5))),
                             const SizedBox(width: 8),
-                            Text('Stop', style: look.text(size: 14, weight: FontWeight.w600, color: look.block, spacing: 0)),
+                            Text('Stop turn', style: look.text(size: 14, weight: FontWeight.w600, color: look.block, spacing: 0)),
                           ]),
                         )),
                       ),

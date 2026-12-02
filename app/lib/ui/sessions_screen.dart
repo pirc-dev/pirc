@@ -414,7 +414,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
   // A row with its menu (row_menu.dart): held, a context menu over the
   // list on iOS, a menu at the finger on Android; right-clicked with a
   // mouse, the same; a screen reader's actions; and swipes: towards the
-  // end, its read mark; towards the start, Stop pi and More.
+  // end, its read mark; towards the start, Quit pi and More.
   Widget _actionable(SessionView s, bool news, Widget Function(Map<CustomSemanticsAction, VoidCallback> actions) row) {
     final look = Look.of(context);
     final items = rowItems(s, news: news, launches: true);
@@ -463,7 +463,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
       key: ValueKey('swipe ${s.id}'),
       leading: mark == null ? null : (label: mark.act == RowAct.read ? 'Read' : 'Unread', color: look.accent, ink: look.onAccent, go: () => _rowAct(s, mark.act)),
       trailing: [
-        if (stop != null) (label: 'Stop pi', color: look.block, ink: const Color(0xFFFFFFFF), go: () => _rowAct(s, RowAct.stop)),
+        if (stop != null) (label: 'Quit pi', color: look.block, ink: const Color(0xFFFFFFFF), go: () => _rowAct(s, RowAct.stop)),
         (label: 'More', color: look.ink3, ink: const Color(0xFFFFFFFF), go: () => _menuSheet(s, items)),
       ],
       child: child,
@@ -532,10 +532,10 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
   void _alert(String text) => showAlert<void>(context, title: const Text('Not done'), content: Text(text), actions: const [AlertAction('OK', null, primary: true)]);
 
   // What was done shows in the list (a name, a row gone); a screen reader
-  // hears it too. Stop pi says only how it went.
+  // hears it too. Quit pi says only how it went.
   void _say(String text) {
     if (!mounted) return;
-    if (text != 'pi has stopped') return _alert(text);
+    if (text != 'pi has quit') return _alert(text);
     SemanticsService.sendAnnouncement(View.of(context), text, Directionality.of(context));
   }
 

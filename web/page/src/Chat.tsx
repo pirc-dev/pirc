@@ -195,7 +195,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
   const last = items?.at(-1);
   // Its user message may be before the items loaded: the server says when.
   const since = last?.turnId ? items?.find((x) => x.kind === "user" && x.turnId === last.turnId)?.at ?? p.chat?.turnAt : undefined;
-  // Esc stops pi, as in its terminal; not while it asks a question, which
+  // Esc stops the turn, as in its terminal; not while it asks a question, which
   // has its own answers, nor from a field (Esc leaves the box first).
   const keys = useKeys();
   useKey(keys && Boolean((s?.working || s?.compacting) && !s?.questions?.length), (e) => {

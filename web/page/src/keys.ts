@@ -1,5 +1,5 @@
 // Keys on a computer, as in a terminal: j and k move through the list, n
-// opens the next session waiting, Esc stops pi. A computer is told by its
+// opens the next session waiting, Esc stops the turn. A computer is told by its
 // mouse or trackpad, taken as a sign of a hardware keyboard (as Enter
 // sending is). On in every look, and turned off in Settings, kept in this
 // browser only; Cockpit also prints them on its buttons.

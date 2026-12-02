@@ -15,7 +15,7 @@ typedef RowItem = ({RowAct act, String label, bool danger, bool disabled});
 
 // The menu of a session: its read mark, its notifications muted or not,
 // Rename, a new agent beside it where its machine can open one, and
-// stopping its turn or pi itself.
+// stopping its turn or quitting pi.
 List<RowItem> rowItems(SessionView s, {required bool news, required bool launches}) {
   final busy = s.working || s.compacting;
   return [
@@ -31,8 +31,8 @@ List<RowItem> rowItems(SessionView s, {required bool news, required bool launche
           : (act: RowAct.mute, label: 'Mute notifications', danger: false, disabled: false),
     (act: RowAct.rename, label: 'Rename…', danger: false, disabled: false),
     if (s.launcher != null && launches) (act: RowAct.launch, label: 'New agent beside it…', danger: false, disabled: false),
-    if (busy) (act: RowAct.abort, label: 'Stop the turn', danger: false, disabled: false),
-    if (takes(s, 'stop')) (act: RowAct.stop, label: 'Stop pi…', danger: true, disabled: busy),
+    if (busy) (act: RowAct.abort, label: 'Stop turn', danger: false, disabled: false),
+    if (takes(s, 'stop')) (act: RowAct.stop, label: busy ? 'Quit pi: stop the turn first' : 'Quit pi…', danger: true, disabled: busy),
   ];
 }
 

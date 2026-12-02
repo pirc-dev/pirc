@@ -108,17 +108,17 @@ export function Actions(p: {
   }
   if (mode === "stop") {
     return (
-      <Sheet key="stop" title="Stop pi?" close={p.close}>
+      <Sheet key="stop" title="Quit pi?" close={p.close}>
         <div className="flex flex-col gap-3.5 px-5">
           <p className="font-read text-[17px] leading-relaxed text-ink2 cards:text-[15.5px] cockpit:text-[15px]">
             PiRC asks this pi to quit, the action of pi's /quit command. The session then leaves PiRC's list.
           </p>
           {busy && <p className="text-[14px] text-ink2">pi is working; stop the turn first.</p>}
-          <Answers cancel={back} label="Stop pi" danger disabled={busy} go={async () => {
+          <Answers cancel={back} label="Quit pi" danger disabled={busy} go={async () => {
             p.close();
             const r = await live.command(s.id, "stop", {}).catch((e: Error) => ({ ok: false as const, code: "", message: e.message }));
             // An answer lost as pi exits is still a stop.
-            if (r.ok || r.code === "SESSION_GONE") p.say("pi has stopped");
+            if (r.ok || r.code === "SESSION_GONE") p.say("pi has quit");
             else p.say(`${r.code ? `${r.code}: ` : ""}${r.message}`);
           }} />
         </div>
@@ -240,7 +240,7 @@ export function Actions(p: {
       </SheetGroup>
       <SheetGroup>
         {s.launcher && p.open && <SheetRow label="New agent" sub={`Another pi beside this one, in ${besideWhere(s)}`} onClick={() => setMode("launch")} />}
-        {takes(s, "stop") && <SheetRow label="Stop pi" sub="Asks pi to quit (/quit)" danger disabled={busy} onClick={() => setMode("stop")} />}
+        {takes(s, "stop") && <SheetRow label="Quit pi" sub={busy ? "Stop the turn first" : "Ends this pi, as /quit does"} danger disabled={busy} onClick={() => setMode("stop")} />}
       </SheetGroup>
       {picking && (
         <ModelPicker
