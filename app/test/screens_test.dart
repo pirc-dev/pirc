@@ -1839,7 +1839,7 @@ void main() {
     await openActions(tester);
     await tester.tap(find.text('Model'));
     await tester.pumpAndSettle();
-    expect(find.text('CURRENT'), findsOneWidget);
+    expect(find.byIcon(CupertinoIcons.checkmark_alt), findsOneWidget, reason: 'a check before the current model');
     await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('models_light.png')));
     await tester.enterText(find.byType(SearchField), 'opus');
     await tester.pump();

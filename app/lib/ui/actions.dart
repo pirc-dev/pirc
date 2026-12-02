@@ -719,12 +719,14 @@ class _ModelPickerState extends State<ModelPicker> {
       onTap: () => _pick(c),
       child: Container(
         constraints: const BoxConstraints(minHeight: 50),
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+        padding: const EdgeInsets.fromLTRB(10, 10, 16, 10),
         decoration: BoxDecoration(border: Border(top: BorderSide(color: look.rule))),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.center, spacing: 10, children: [
+        child: Row(crossAxisAlignment: CrossAxisAlignment.center, spacing: 8, children: [
+          // The current model's check, before its name; every row keeps the place.
+          SizedBox(width: 18, child: mine ? Icon(CupertinoIcons.checkmark_alt, size: 17, color: look.accent, semanticLabel: 'Current') : null),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              marked(look, name, 0, positions, look.text(size: 16, weight: mine ? FontWeight.w600 : FontWeight.w400, color: mine ? look.accent : look.ink, spacing: 0)),
+              marked(look, name, 0, positions, look.text(size: 16, spacing: 0)),
               Text.rich(
                 TextSpan(children: [
                   markedSpan(look, key, name.length + 1, positions, mono),
@@ -735,12 +737,7 @@ class _ModelPickerState extends State<ModelPicker> {
               ),
             ]),
           ),
-          if (mine)
-            Row(mainAxisSize: MainAxisSize.min, spacing: 3, children: [
-              Icon(CupertinoIcons.checkmark_alt, size: 13, color: look.done),
-              Text('CURRENT', style: look.text(size: 12, weight: FontWeight.w600, color: look.done, spacing: 1.2)),
-            ])
-          else if (window > 0)
+          if (window > 0)
             Text(_tokens(window), style: look.text(size: 13, color: look.ink2, spacing: 0).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
         ]),
       ),

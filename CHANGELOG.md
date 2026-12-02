@@ -8,6 +8,8 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web and apps: the model picker marks the current model with a check
+  before its name and keeps its context size.
 - Web: signing in, adding a browser and the hosted client's join look
   the same in every look: Native's, one centred column under the app's
   icon, the action under the title on a computer.

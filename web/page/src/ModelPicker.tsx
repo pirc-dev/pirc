@@ -123,18 +123,18 @@ export function ModelPicker(p: {
                   aria-selected={i === active}
                   onClick={() => p.pick(m)}
                   onMouseMove={() => i !== active && setActive(i)}
-                  className={`flex min-h-[50px] cursor-pointer items-baseline gap-2.5 border-t border-rule px-5 py-2.5 cards:px-4 cockpit:px-4 ${i === active ? "bg-wash" : ""}`}
+                  className={`flex min-h-[50px] cursor-pointer items-baseline gap-2.5 border-t border-rule py-2.5 pr-5 pl-3 cards:pr-4 cards:pl-2.5 cockpit:pr-4 cockpit:pl-2.5 ${i === active ? "bg-wash" : ""}`}
                 >
+                  {/* The current model's check, before its name; every row keeps the place. */}
+                  <span className="w-4 flex-none text-[15px] font-semibold text-accent cockpit:text-link" aria-hidden="true">{key(m) === current ? "✓" : ""}</span>
                   <span className="min-w-0 flex-1">
-                    <span className={`block truncate text-[15.5px] native:text-base ${key(m) === current ? "font-semibold cards:text-accent cockpit:text-accent" : ""}`}><Marked text={name} offset={0} positions={positions} /></span>
+                    <span className="block truncate text-[15.5px] native:text-base"><Marked text={name} offset={0} positions={positions} />{key(m) === current && <span className="sr-only">, current</span>}</span>
                     <span className="block truncate font-mono text-xs text-ink2">
                       <Marked text={key(m)} offset={name.length + 1} positions={positions} />
                       {(c.reasoning || c.images) && <span className="font-ui text-ink3"> · {[c.reasoning && "reasoning", c.images && "images"].filter(Boolean).join(" · ")}</span>}
                     </span>
                   </span>
-                  {key(m) === current
-                    ? <span className="flex-none text-xs font-semibold tracking-[0.1em] text-done uppercase">✓ current</span>
-                    : c.contextWindow > 0 && <span className="flex-none text-[13px] text-ink2 tabular-nums">{tokens(c.contextWindow)}</span>}
+                  {c.contextWindow > 0 && <span className="flex-none text-[13px] text-ink2 tabular-nums">{tokens(c.contextWindow)}</span>}
                 </li>
               </Fragment>
             );
