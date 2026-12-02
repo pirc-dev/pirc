@@ -120,6 +120,13 @@ func TestWakePhones(t *testing.T) {
 	if got := g.woken(2); !equal(got, []string{"browser", "phone"}) {
 		t.Fatalf("woken %v", got)
 	}
+	// Counted once the gateway answers.
+	for i := 0; h.srv.live.wakes.Load() != 2; i++ {
+		if i == 100 {
+			t.Fatalf("wakes counted %d, failures %d", h.srv.live.wakes.Load(), h.srv.live.wakeFailures.Load())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func TestWakeSkipsConnectedPhones(t *testing.T) {
@@ -170,6 +177,9 @@ func TestWakeGoneHandleUnregistered(t *testing.T) {
 		rows, _ := h.srv.store.Devices(ta.id)
 		h.srv.mu.Unlock()
 		if rows[string(browser.pub)].pushHandle == "" {
+			if n := h.srv.live.wakeFailures.Load(); n != 1 || h.srv.live.wakes.Load() != 0 {
+				t.Errorf("a refused wake counted as %d failures, %d wakes", n, h.srv.live.wakes.Load())
+			}
 			return
 		}
 		time.Sleep(10 * time.Millisecond)

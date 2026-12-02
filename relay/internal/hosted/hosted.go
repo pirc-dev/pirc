@@ -275,6 +275,12 @@ type Server struct {
 	lastSeq, lastChannel uint64
 	// Traffic counts not yet stored, by account (traffic.go).
 	usage map[string]*usage
+	// Counted since the relay started, for its metrics (stats.go).
+	live liveStats
+	// AccountStats as last read, and when (stats.go).
+	statsMu sync.Mutex
+	stats   AccountStats
+	statsAt time.Time
 }
 
 func New(cfg Config) (*Server, error) {

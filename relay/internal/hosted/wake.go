@@ -178,8 +178,10 @@ func (w *waker) send(a *account, key []byte) {
 	log := s.log.With("account", shortKey(a.id), "key", shortKey(key))
 	switch {
 	case err != nil:
+		s.live.wakeFailures.Add(1)
 		log.Warn("cannot wake a phone", "err", err)
 	case status == http.StatusNotFound || status == http.StatusGone:
+		s.live.wakeFailures.Add(1)
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		// Only if it still holds the handle the gateway refused.
@@ -194,8 +196,10 @@ func (w *waker) send(a *account, key []byte) {
 		log.Info("push handle no longer valid, unregistered", "status", status)
 		s.pushDevicesLocked(a)
 	case status < 200 || status > 299:
+		s.live.wakeFailures.Add(1)
 		log.Warn("the push gateway refused a wake", "status", status)
 	default:
+		s.live.wakes.Add(1)
 		log.Info("phone woken")
 	}
 }

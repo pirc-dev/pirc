@@ -45,7 +45,8 @@ func TestTrafficCounts(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h.srv.MetricsHandler().ServeHTTP(rec, httptest.NewRequest("GET", "/metrics", nil))
 	body := rec.Body.String()
-	if !strings.Contains(body, "pirc_relay_traffic_accounts 2\n") || !strings.Contains(body, "pirc_relay_traffic_largest_bytes ") {
+	if !strings.Contains(body, "pirc_relay_traffic_accounts 2\n") || !strings.Contains(body, "pirc_relay_traffic_largest_bytes ") ||
+		!strings.Contains(body, "pirc_relay_channel_opens_total 1\n") {
 		t.Errorf("metrics:\n%s", body)
 	}
 	if strings.Contains(body, string(id)) || strings.Contains(body, shortKey(id)) {

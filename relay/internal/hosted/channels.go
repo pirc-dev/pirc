@@ -82,6 +82,7 @@ func (s *Server) openChannel(c *conn, o *pb.OpenChannel) *frameError {
 	}
 	s.lastChannel++
 	s.usageLocked(c.acct.id).opens++
+	s.live.channelOpens.Add(1)
 	ch := &channel{id: s.lastChannel, client: c, proc: proc}
 	c.channels[ch.id] = ch
 	proc.channels[ch.id] = ch

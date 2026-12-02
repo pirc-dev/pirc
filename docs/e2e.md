@@ -384,8 +384,12 @@ and removed.
 - the size and timing of every message, and so roughly when a session is working, and how much;
 - kept, for each account and day (UTC), for 30 days, and deleted with the account: the bytes its
   devices sent and received, the most computers it had connected at once, and the channels its
-  clients opened, to spot abuse (`relay/internal/hosted/traffic.go`). Monitoring is given only the
-  day's totals across accounts: the largest, the median and the sum, naming none;
+  clients opened, to spot abuse (`relay/internal/hosted/traffic.go`). Monitoring is given only
+  counts across accounts, naming none: the day's traffic (the largest, the median and the sum),
+  accounts by plan, accounts made today, accounts active within a day, a week and 30 days,
+  connections by role, accounts connected, sessions opened, and phones woken or not
+  (`relay/internal/hosted/stats.go`). Monitoring keeps these for as long as it keeps anything; on
+  a relay with few accounts they show roughly when someone signed up or was connected;
 - the `push` flag, so when a turn ended or a question was asked, as now;
 - the app's attestations and each account's subscription (section 7): an App Attest key ID,
   Apple's original transaction ID, Google's purchase token. These tie an account to a store

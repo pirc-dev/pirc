@@ -239,7 +239,8 @@ func WriteMetrics(w io.Writer, sum TrafficSummary) {
 	}
 }
 
-// MetricsHandler serves today's summary from the store, as last flushed.
+// MetricsHandler serves today's traffic summary from the store, as last
+// flushed, and the counts of stats.go.
 func (s *Server) MetricsHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ts, err := s.store.TrafficOn(s.cfg.Now())
@@ -247,7 +248,13 @@ func (s *Server) MetricsHandler() http.Handler {
 			http.Error(w, "cannot read the counts", http.StatusInternalServerError)
 			return
 		}
+		st, err := s.accountStats()
+		if err != nil {
+			http.Error(w, "cannot read the counts", http.StatusInternalServerError)
+			return
+		}
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 		WriteMetrics(w, Summarise(ts))
+		s.writeStats(w, st)
 	})
 }

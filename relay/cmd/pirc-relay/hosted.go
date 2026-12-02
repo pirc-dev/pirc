@@ -22,7 +22,7 @@
 // given for launch codes' accounts is PIRC_RELAY_LAUNCH_APPLE_OFFER_CODE
 // and PIRC_RELAY_LAUNCH_PLAY_OFFER_ID, read only from the environment, so
 // that --help never shows the code. PIRC_RELAY_METRICS_ADDR (or
-// --metrics-addr) serves the day's traffic summary, naming no account, at
+// --metrics-addr) serves counts across accounts, naming none, at
 // /metrics over plain HTTP: give it an address only monitoring reaches.
 
 package main
@@ -262,7 +262,7 @@ func serveHosted(args []string) error {
 	recheck := fs.Duration("recheck-every", 10*time.Minute, "how often to look for subscriptions due to be asked about again")
 	shared := fs.String("shared-addresses", envString("PIRC_RELAY_SHARED_ADDRESSES", ""), "comma-separated IPv4 addresses many people's devices share (the app stores' reviewers' demo computers): their per-address caps are 8 times the others' (PIRC_RELAY_SHARED_ADDRESSES)")
 	signUps := fs.String("signups", envString("PIRC_RELAY_SIGNUPS", ""), "sign-ups while the store has none set (signups-hosted): open, invite or closed; open with --test-attestation, else invite, when empty (PIRC_RELAY_SIGNUPS)")
-	metricsAddr := fs.String("metrics-addr", envString("PIRC_RELAY_METRICS_ADDR", ""), "host:port to serve the day's traffic summary at /metrics, plain HTTP, naming no account; none when empty (PIRC_RELAY_METRICS_ADDR)")
+	metricsAddr := fs.String("metrics-addr", envString("PIRC_RELAY_METRICS_ADDR", ""), "host:port to serve counts across accounts at /metrics, plain HTTP, naming no account; none when empty (PIRC_RELAY_METRICS_ADDR)")
 	sandbox := fs.Bool("store-sandbox", sandboxDefault, "take App Attest's development environment and the stores' sandbox and test purchases: for a relay of test builds (PIRC_RELAY_STORE_SANDBOX)")
 	if err := parse(fs, dataDir, args); err != nil {
 		return err
