@@ -8,6 +8,8 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+## 0.4.0 (2026-12-02)
+
 - Web and apps: plan mode's proposed plan shows whole in the chat, as a
   card headed "Proposed plan", above its question of what to do next.
 - Web and apps: a widget whose lines are set in under its first, as
