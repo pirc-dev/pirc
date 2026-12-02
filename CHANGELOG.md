@@ -8,6 +8,8 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web: on a phone the composer says "Working · 27m" rather than a bare
+  timer.
 - Web and apps: "Stop turn" wherever the turn is stopped, "Quit pi"
   where pi is ended, and a row's Quit pi says "stop the turn first"
   while pi works rather than greying silently.

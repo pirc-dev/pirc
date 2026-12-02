@@ -19,17 +19,25 @@ import { FILES_BYTES_MAX, FILES_MAX, FILES_REQUEST, IMAGES_MAX } from "../../cor
 // An Apple keyboard, whose Alt key is Option (⌥).
 const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
-// How long the turn has run, by the host's clock.
-// What pi is doing and for how long. On a phone's width "Working" goes,
-// the sign before it and the time saying as much.
+// What pi is doing and for how long the turn has run, by the host's clock:
+// "Working · 27m 22s", on a phone's width "Working · 27m", the word kept
+// beside Stop turn, the seconds let go.
 function Status(p: { since: number | undefined; compacting: boolean }) {
   const now = useNow(1000);
   const s = p.since === undefined ? -1 : Math.floor((now - p.since) / 1000);
-  const elapsed = s < 0 || s > 24 * 3600 ? undefined : s >= 60 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s` : `${s}s`;
+  const known = s >= 0 && s <= 24 * 3600;
+  const elapsed = !known ? undefined : s >= 60 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s` : `${s}s`;
+  const short = !known ? undefined : s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor(s / 60) % 60}m` : s >= 60 ? `${Math.floor(s / 60)}m` : `${s}s`;
   return (
     <span className="whitespace-nowrap tabular-nums">
-      <span className={elapsed && !p.compacting ? "hidden @[24rem]:inline" : undefined}>{p.compacting ? "Compacting" : "Working"}{elapsed && " · "}</span>
-      {elapsed}
+      {p.compacting ? "Compacting" : "Working"}
+      {elapsed && (
+        <>
+          {" · "}
+          <span className="hidden @[24rem]:inline">{elapsed}</span>
+          <span className="@[24rem]:hidden">{short}</span>
+        </>
+      )}
     </span>
   );
 }

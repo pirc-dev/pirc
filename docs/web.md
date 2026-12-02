@@ -370,8 +370,9 @@ not in `web/`, since they belong to neither client.
   "Settings", then PiRC; before it, in brackets, how many sessions are
   asking or have news, as the list counts them, so that a tab in the
   background shows pi is asking: "(2) docs · PiRC" (page/src/title.ts).
-- **The composer, while pi works** (from Triage): Stop on a line of its
-  own, by how long the turn has run, and away from the send button; and
+- **The composer, while pi works** (from Triage): Stop turn on a line of its
+  own, by "Working · 27m 22s" ("Working · 27m" on a phone's width, the
+  word kept, the seconds let go), and away from the send button; and
   Send, the same button as when pi is idle, which steers. Held on a touch
   screen, right-clicked, or opened with the menu key, Send offers "Send
   now" (pi reads it after the step it is on) or "Queue" (pi reads it when
