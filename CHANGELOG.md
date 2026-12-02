@@ -8,6 +8,8 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web and iPad: with nothing open beside the list, the pane lists the
+  sessions waiting for you, those asking first, each opening its chat.
 - Web: on a computer the list takes one Tab stop, with the arrow keys
   inside it, and the first Tab offers "Skip to the chat"; the list and
   the chat are landmarks for screen readers.

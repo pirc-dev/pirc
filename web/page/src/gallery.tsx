@@ -21,6 +21,8 @@ import type { Launcher } from "./beside.ts";
 import { type Scope, scopePath, Sessions } from "./Sessions.tsx";
 import { Settings } from "./Settings.tsx";
 import { Pair, SignIn } from "./SignIn.tsx";
+import { withNews } from "./seen.ts";
+import { waitingList } from "./title.ts";
 import { fitViewport } from "./viewport.ts";
 
 const now = Date.now();
@@ -406,6 +408,11 @@ function Gallery() {
       list={list}
       chat={chat}
       skip={screen === "settings" ? "Skip to Settings" : "Skip to the chat"}
+      waiting={screen === "empty" || screen === "cold" ? [] : waitingList(sessions, withNews(sessions))}
+      open={(id) => {
+        setSettings(false);
+        setOpen(id);
+      }}
     />
   );
 }

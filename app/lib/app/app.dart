@@ -43,6 +43,7 @@ import '../push/push.dart';
 import '../ui/sessions_screen.dart';
 import '../ui/settings_screen.dart';
 import '../ui/side.dart';
+import '../ui/waiting.dart';
 import 'chat_cache.dart';
 import 'drafts.dart';
 import 'hosted_devices.dart';
@@ -1454,7 +1455,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
                                     child: SafeArea(
                                       child: Stack(children: [
                                         const Positioned(left: 4, top: 4, child: SideToggle()),
-                                        Center(child: Text('Choose a session to see its chat.', style: look.text(size: 16, color: look.ink2, spacing: 0))),
+                                        WaitingPane(model: model, open: _openChat),
                                       ]),
                                     ),
                                   ),

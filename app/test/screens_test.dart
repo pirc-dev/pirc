@@ -37,6 +37,7 @@ import 'package:pirc/keys/key_holder.dart';
 import 'package:pirc/app/links.dart';
 import 'package:pirc/keys/key_store.dart';
 import 'package:pirc/push/push.dart';
+import 'package:pirc/ui/waiting.dart';
 import 'package:pirc/ui/chat_screen.dart';
 import 'package:pirc/ui/join_screen.dart';
 import 'package:pirc/ui/lock_screen.dart';
@@ -541,6 +542,21 @@ void main() {
       await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('wide_${b.name}.png')));
     }, skip: !drawsGoldens, variant: ios);
   }
+
+  testWidgets('beside the list with nothing open: the sessions waiting, asking first, each opening its chat', (tester) async {
+    final model = await fixture(tester);
+    final waiting = waitingList(model.sessions, model.news);
+    expect(waiting, isNotEmpty);
+    expect(waiting.first.questions, isNotEmpty, reason: 'asking first');
+    final opened = <String>[];
+    await tester.pumpWidget(frame(WaitingPane(model: model, open: opened.add), size: const Size(700, 600)));
+    await tester.pump();
+    expect(find.text(waitingSaid(waiting.length)), findsOneWidget);
+    expect(find.text('Asks you something · laptop'), findsWidgets);
+    if (drawsGoldens) await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('waiting_light.png')));
+    await tester.tap(find.text(title(waiting.first)));
+    expect(opened, [waiting.first.id]);
+  });
 
   testWidgets('a wide screen in the app: Settings beside the list, and over it when the screen narrows', (tester) async {
     await tablet(tester);

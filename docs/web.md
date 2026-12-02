@@ -511,6 +511,15 @@ not in `web/`, since they belong to neither client.
   action a session has needed its chat opened first, and these are the
   ones done to a session rather than said to it; each is a shortcut, so
   none hides anything.
+- **Beside the list, with nothing open**: the sessions waiting for the
+  reader, "2 sessions are waiting for you", those asking first, then those
+  finished since last opened, each the most recent first, with its status,
+  title, what it waits for and its host, each opening its chat (six at
+  most, "And 3 more in the list."); with none, "Choose a session to see
+  its chat." (page/src/App.tsx's Choose and title.ts; waiting.dart in the
+  apps). Nothing opens by itself, which would mark it read. Reason: two
+  thirds of a computer's window said only "Choose a session" while one was
+  asking.
 - **The Tab key on a computer**: the list is a navigation landmark and
   the chat or Settings the main one; the first Tab beside the list shows
   "Skip to the chat" (or Settings), which goes to the message box; and

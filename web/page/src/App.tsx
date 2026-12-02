@@ -15,7 +15,10 @@ import { SideEdge, SideToggle } from "./SideToggle.tsx";
 import { setSideHidden, useSide } from "./side.ts";
 import { check } from "./update.ts";
 import { onSeen, withNews } from "./seen.ts";
-import { pageTitle, waiting } from "./title.ts";
+import { pageTitle, waiting, waitingList, waitingSaid } from "./title.ts";
+import { Status } from "./Status.tsx";
+import { hostOf } from "./beside.ts";
+import type { SessionView } from "../../core/view.ts";
 import { title } from "./names.ts";
 
 function usePath(): [string, (p: string) => void] {
@@ -140,6 +143,8 @@ export function App() {
     <Layout
       wide={wide}
       skip={settings ? "Skip to Settings" : chatId ? "Skip to the chat" : undefined}
+      waiting={waitingList(state.sessions, withNews(state.sessions))}
+      open={openChat}
       banner={(state.loaded || slow) && <Banner relay={state.relay.state} reason={state.relay.reason} stream={state.stream} />}
       list={<Sessions key={list.current} sessions={state.sessions} launchers={state.launchers} listing={listing} pendingHosts={state.pendingHosts} scope={scope} open={openChat} go={goScope} selected={chatId} settings={toggleSettings} inSettings={settings} />}
       chat={settings ? <Settings back={() => go(before.current)} wide={wide} devices={state.devices} connected={state.relay.state === "ready"} /> : chatId ? <Chat key={chatId} id={chatId} session={session} chat={state.chat} loading={listing === "loading"} sessions={state.sessions} back={() => go(list.current)} wide={wide} open={(id) => go(`/s/${encodeURIComponent(id)}`)} show={(s) => {
@@ -173,7 +178,7 @@ export function useWide(): boolean {
 // tablet turned, a window resized) or hiding the list keeps the chat's
 // draft and the list's search; on a phone the list is only hidden while a
 // chat is open.
-export function Layout(p: { wide: boolean; banner: React.ReactNode; list: React.ReactNode; chat: React.ReactNode | undefined; skip?: string }) {
+export function Layout(p: { wide: boolean; banner: React.ReactNode; list: React.ReactNode; chat: React.ReactNode | undefined; skip?: string; waiting?: SessionView[]; open?: (id: string) => void }) {
   const side = useSide();
   const shown = p.wide && !side.hidden;
   const main = useRef<HTMLElement>(null);
@@ -207,7 +212,7 @@ export function Layout(p: { wide: boolean; banner: React.ReactNode; list: React.
         </nav>
         {(p.wide || p.chat) && (
           <main ref={main} id="main" tabIndex={-1} className={`flex min-h-0 min-w-0 flex-col outline-none ${p.wide ? "cards:bg-card" : ""}`}>
-            {p.chat ?? <Choose />}
+            {p.chat ?? <Choose waiting={p.waiting ?? []} open={p.open} />}
           </main>
         )}
       </div>
@@ -215,15 +220,38 @@ export function Layout(p: { wide: boolean; banner: React.ReactNode; list: React.
   );
 }
 
-// Beside the list before a session is chosen; with it hidden, the way to
-// show it.
-function Choose() {
+// Beside the list before a session is chosen, with it hidden the way to
+// show it: the sessions waiting for the reader, asking first, each opening
+// its chat (title.ts), or, with none, a word on what to do.
+const SHOWN = 6;
+function Choose(p: { waiting: SessionView[]; open?: (id: string) => void }) {
+  const list = p.open ? p.waiting : [];
   return (
     <>
       <div className="flex-none px-2 pt-2">
         <SideToggle />
       </div>
-      <p className="m-auto font-read text-lg text-ink3 italic cards:text-base cards:text-ink2 cards:not-italic cockpit:font-mono cockpit:text-sm cockpit:not-italic">Choose a session to see its chat.</p>
+      {list.length === 0
+        ? <p className="m-auto font-read text-lg text-ink3 italic cards:text-base cards:text-ink2 cards:not-italic cockpit:font-mono cockpit:text-sm cockpit:not-italic">Choose a session to see its chat.</p>
+        : (
+          <section className="m-auto flex w-full max-w-md flex-col gap-3 px-8" aria-labelledby="waiting">
+            <h2 id="waiting" className="font-read text-xl text-ink cards:font-ui cards:text-[17px] cards:font-semibold cockpit:font-mono cockpit:text-[15px] cockpit:font-bold">{waitingSaid(list.length)}</h2>
+            <ul className="flex flex-col overflow-hidden border-y border-rule cards:rounded-xl cards:border-0 cards:bg-paper cockpit:rounded-lg cockpit:border cockpit:border-rule">
+              {list.slice(0, SHOWN).map((s) => (
+                <li key={s.id} className="border-t border-rule first:border-t-0">
+                  <button className="grid min-h-12 w-full grid-cols-[22px_minmax(0,1fr)] items-baseline gap-x-2.5 px-3 py-2 text-left hover:bg-wash cards:items-center native:grid-cols-[32px_minmax(0,1fr)] native:gap-x-3" onClick={() => p.open!(s.id)}>
+                    <Status on={s.working} compacting={s.compacting} asks={Boolean(s.questions?.length)} news className="w-[22px] text-[15px] leading-[1.35]" />
+                    <span className="min-w-0">
+                      <span className="block truncate text-[15px] font-medium cockpit:font-mono cockpit:text-sm">{title(s)}</span>
+                      <span className="block truncate text-[12.5px] text-ink2 cockpit:font-mono cockpit:text-xs">{s.questions?.length ? "Asks you something" : "Finished"} · {hostOf(s)}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {list.length > SHOWN && <p className="text-[13px] text-ink2">And {list.length - SHOWN} more in the list.</p>}
+          </section>
+        )}
     </>
   );
 }
