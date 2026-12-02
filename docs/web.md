@@ -296,15 +296,20 @@ not in `web/`, since they belong to neither client.
   rather than in the browser's dialogs. Sheets, the model picker and a
   table full screen are each a step in the history, so going back closes
   the top one.
-- **Context and cost in the chat's header** (`42% · $0.31`),
+- **Context and cost in the chat's header** (`42% context · $0.31`),
   at the end of the title's line, which gives way to it. The page asks pi
   for them when the chat opens, after each reply and when the model
-  changes. Reason: how full the context is decides when to
-  compact or start afresh, and would otherwise be three taps away. The sheet's row still
-  gives the details.
+  changes. Tapped, they open a sheet that says what they are: how many of
+  the model's tokens of context the conversation fills, with the meter the
+  list shows, that pi compacts it when nearly full, and that the cost is
+  pi's count at the provider's prices (page/src/Usage.tsx, usage.dart in
+  the apps). Reason: how full the context is decides when to compact or
+  start afresh, and would otherwise be three taps away; a bare "42%" and
+  a hover title explained nothing on a touch screen. The sheet's row
+  still gives the details.
 - **Cost and context in the session list**: each row has what the session has cost (`$1.84`, its whole
   total, as pi's footer) and a small meter of its context, grey, in the
-  working colour above 70% and the asking colour above 90%, as in pi,
+  working colour above 70% and the blocked colour above 90%, as in pi,
   before the time; the figures in its title. They come in the session's
   announcement (session.proto, from extension 0.3.3), which the extension
   sends again after each of pi's messages; a row from an older extension has
@@ -348,7 +353,8 @@ not in `web/`, since they belong to neither client.
   the list, a session's row is said title first, then its status and
   how long ago in words ("4 minutes ago"), then its window or where it
   runs, a mute, its cost and context (page/src/listsaid.ts, the same in
-  the apps); a host's or group's fold says its name and counts ("ci, 1
+  the apps); a host's or group's fold shows its counts with their words
+  and the total as "2 sessions" (Cockpit's symbols "◐1 · 2"), and says its name and counts ("ci, 1
   working, 2 sessions"), whether it is open its expanded state.
 - The page's title, in the browser's tab, window and history, says what
   is open, a chat's title, a host's or group's list, "Sessions" or

@@ -8,6 +8,9 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web and apps: the chat header's figures read "61% context · $1.84",
+  and a tap on them explains both; a host's or group's total reads "2
+  sessions" rather than a bare number.
 - Web: the browser tab says what is open, and how many sessions are
   asking or have news: "(2) docs · PiRC", where every tab read "PiRC".
 - Web: what other pi extensions show reaches the web app, as it does the

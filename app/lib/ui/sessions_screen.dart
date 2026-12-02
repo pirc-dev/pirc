@@ -28,6 +28,7 @@ import 'keys.dart';
 import 'launch.dart';
 import 'look.dart';
 import 'sheet.dart';
+import 'usage.dart';
 import 'adaptive.dart';
 import 'actions.dart' show ActionStart, SessionActions;
 import 'row_menu.dart';
@@ -781,8 +782,8 @@ String _foldSaid(String name, List<SessionView> sessions, Set<String> news) {
 String _agoSaid(String shown) => shown.replaceFirstMapped(RegExp(r'^(\d+)([mh])$'), (m) => '${m[1]} ${m[2] == 'm' ? 'minute' : 'hour'}${m[1] == '1' ? '' : 's'} ago');
 
 // What a host or group holds, so that a closed one still says it: how many
-// ask a question, how many finished since last opened, how many work, how
-// many in all.
+// ask a question, how many finished since last opened, how many work, and
+// how many sessions in all ("2 sessions").
 class _Counts extends StatelessWidget {
   const _Counts(this.sessions, this.news);
   final List<SessionView> sessions;
@@ -796,7 +797,7 @@ class _Counts extends StatelessWidget {
       if (asking > 0) Pill(count: asking, word: 'asking', color: look.accent, wash: look.accentSoft),
       if (fresh > 0) Pill(count: fresh, word: 'new', color: look.done, wash: look.doneWash),
       if (working > 0) Pill(count: working, word: 'working', color: look.work, wash: look.workWash),
-      Text('${sessions.length}', style: look.text(size: 12.5, color: look.ink2, spacing: 0)),
+      Text('${sessions.length} ${sessions.length == 1 ? 'session' : 'sessions'}', style: look.text(size: 12.5, color: look.ink2, spacing: 0)),
     ]);
   }
 }
@@ -942,48 +943,19 @@ class _Usage extends StatelessWidget {
   const _Usage(this.u);
   final SessionUsageView u;
 
-  static double? _pct(SessionUsageView u) {
-    final tokens = u.contextTokens;
-    return u.contextWindow > 0 && tokens != null ? tokens / u.contextWindow * 100 : null;
-  }
-
-  static String _cost(SessionUsageView u) => u.cost > 0 && u.cost < 0.005 ? '<\$0.01' : '\$${u.cost.toStringAsFixed(2)}';
-
   // The figures in words.
-  static String said(SessionUsageView u) {
-    final pct = _pct(u);
-    final used = u.contextWindow == 0
-        ? 'Context unknown'
-        : pct == null
-            ? 'Context unknown until the next reply'
-            : 'Context ${pct < 1 && u.contextTokens! > 0 ? '<1' : pct.round()}% used';
-    return '$used · ${_cost(u)} so far';
-  }
+  static String said(SessionUsageView u) => Spend.of(u).said;
 
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    final pct = _pct(u);
-    final cost = _cost(u);
+    final usage = Spend.of(u);
     return Semantics(
-      label: said(u),
+      label: usage.said,
       excludeSemantics: true,
       child: Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
-        Text(cost, style: look.text(size: 12.5, color: look.ink3, spacing: 0).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
-        Container(
-          width: 16,
-          height: 4,
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(color: look.rule, borderRadius: BorderRadius.circular(2)),
-          alignment: Alignment.centerLeft,
-          child: pct == null
-              ? null
-              : FractionallySizedBox(
-                  widthFactor: math.min(100, math.max(pct, pct > 0 ? 8 : 0)) / 100,
-                  heightFactor: 1,
-                  child: ColoredBox(color: pct > 90 ? look.block : pct > 70 ? look.work : look.ink3),
-                ),
-        ),
+        Text(usage.costText, style: look.text(size: 12.5, color: look.ink3, spacing: 0).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+        ContextMeter(usage),
       ]),
     );
   }

@@ -34,6 +34,8 @@ import { connected } from "./beside.ts";
 import { hostOf } from "./beside.ts";
 import type { Scope } from "./Sessions.tsx";
 import { type Heard, said } from "./said.ts";
+import { Spend } from "./Usage.tsx";
+import type { UsageOf } from "./usage.ts";
 
 type Pending = SentPending<Attachment, PickedFile>;
 
@@ -247,7 +249,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
                   <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
                     <Status on={s.working} compacting={s.compacting} asks={Boolean(s.questions?.length)} className="w-4 text-[15px]" />
                     <h1 className="min-w-0 flex-1 truncate font-read text-[17px] font-medium cards:font-ui cards:font-[650] native:font-semibold cockpit:font-mono cockpit:text-[15px] cockpit:font-bold">{title(s)}</h1>
-                    {spend && <Spend text={spend} className="text-[13px]" />}
+                    {spend && <Spend usage={spend} className="text-[13px]" />}
                   </div>
                 )
                 : fold
@@ -401,8 +403,8 @@ function Ended(p: { was: SessionView | undefined; sessions: SessionView[]; open?
 // How full the context is and what the session has cost, asked of pi when
 // the chat opens, after each reply and when the model changes. Nothing
 // while it is not known. Asked here, once, for wherever the header shows it.
-function useSpend(s: SessionView | undefined, reply: string | undefined): string | undefined {
-  const [text, setText] = useState<string>();
+function useSpend(s: SessionView | undefined, reply: string | undefined): UsageOf | undefined {
+  const [usage, setUsage] = useState<UsageOf>();
   const model = s?.model && `${s.model.provider}/${s.model.id}`;
   const idle = s && !s.working && !s.compacting;
   const id = s?.id;
@@ -413,29 +415,23 @@ function useSpend(s: SessionView | undefined, reply: string | undefined): string
     void live.command(id, "stats", {}).then((r) => {
       if (!current || !r.ok || r.result.kind !== "stats") return;
       const st = r.result;
-      // A little is not none.
-      const pct = st.contextWindow > 0 && st.contextTokens !== undefined ? Math.round((st.contextTokens / st.contextWindow) * 100) : undefined;
-      const used = pct === undefined ? "" : pct === 0 && st.contextTokens! > 0 ? "<1% · " : `${pct}% · `;
-      setText(`${used}${st.cost > 0 && st.cost < 0.005 ? "<$0.01" : `$${st.cost.toFixed(2)}`}`);
+      setUsage({ cost: st.cost, contextWindow: st.contextWindow, ...(st.contextTokens !== undefined ? { contextTokens: st.contextTokens } : {}) });
     }, () => {});
     return () => {
       current = false;
     };
   }, [id, model, idle, reply]);
-  return s ? text : undefined;
-}
-
-function Spend(p: { text: string; className: string }) {
-  return <span className={`flex-none text-ink3 tabular-nums cockpit:font-mono ${p.className}`} title="Context used · cost so far">{p.text}</span>;
+  return s ? usage : undefined;
 }
 
 // Under the title, where it runs and the last part of its folder, then the
 // model, its provider and the thinking level, with the context and cost at
-// the right. Each line truncates at its end; the context and cost do not.
+// the right, which a tap explains (Usage.tsx). Each line truncates at its
+// end; the context and cost do not.
 // The whole folder is in the session's menu. The host and the group, drawn
 // as a path ("studio › work"), are links to their lists ([show]); the
 // window and the folder follow after dots.
-function Meta(p: { session: SessionView; spend: string | undefined; wide?: boolean; show?: (scope: Scope) => void }) {
+function Meta(p: { session: SessionView; spend: UsageOf | undefined; wide?: boolean; show?: (scope: Scope) => void }) {
   const s = p.session;
   const host = hostOf(s);
   const group = s.place?.display ? undefined : s.place?.group;
@@ -462,7 +458,7 @@ function Meta(p: { session: SessionView; spend: string | undefined; wide?: boole
       {(model || p.spend) && (
         <div className={`flex items-baseline gap-2 text-xs text-ink3 cards:text-[11.5px] native:font-ui cockpit:text-[11px] ${line}`}>
           <p className="min-w-0 flex-1 truncate">{model}</p>
-          {p.spend && <Spend text={p.spend} className="text-xs cards:text-[11.5px] cockpit:text-[11px]" />}
+          {p.spend && <Spend usage={p.spend} className="text-xs cards:text-[11.5px] cockpit:text-[11px]" />}
         </div>
       )}
     </>

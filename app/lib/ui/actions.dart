@@ -19,6 +19,7 @@ import 'launch.dart';
 import 'look.dart';
 import 'sessions_screen.dart' show day;
 import 'sheet.dart';
+import 'usage.dart';
 import 'adaptive.dart';
 
 // Runs one of the session's actions; what it answers, or why it failed,
@@ -38,21 +39,6 @@ bool mutes(SessionView s) => s.requests?.contains('set_muted') ?? false;
 
 // Whether the session's extension moves in pi's tree.
 bool movesInTree(SessionView s) => takes(s, 'navigate_tree');
-
-// "$1.84", "<$0.01".
-String dollars(num cost) => cost > 0 && cost < 0.005 ? '<\$0.01' : '\$${cost.toStringAsFixed(2)}';
-
-// The header's figures: how full the context is and the cost so far,
-// "61% · $1.84"; null when not known.
-String? spend(Outcome r) {
-  final st = r.result;
-  if (!r.ok || st?['kind'] != 'stats') return null;
-  final window = st!['contextWindow'] as int;
-  final tokens = st['contextTokens'] as int?;
-  final pct = window > 0 && tokens != null ? (tokens / window * 100).round() : null;
-  final used = pct == null ? '' : pct == 0 && tokens! > 0 ? '<1% · ' : '$pct% · ';
-  return '$used${dollars(st['cost'] as num)}';
-}
 
 // 1,234,567.
 String _thousands(int n) => n.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
@@ -120,11 +106,8 @@ class _ActionsState extends State<SessionActions> {
       if (mounted && o.ok && o.result?['kind'] == 'models') setState(() => _models = (o.result!['models'] as List).cast<Json>());
     });
     widget.model.act(widget.id, (r) => SessionMessage(statsRequest: StatsRequest(requestId: r))).then((o) {
-      final st = o.result;
-      if (!mounted || !o.ok || st?['kind'] != 'stats') return;
-      final window = st!['contextWindow'] as int;
-      final tokens = st['contextTokens'] as int?;
-      setState(() => _cost = '\$${(st['cost'] as num).toStringAsFixed(2)}${window > 0 && tokens != null ? ' · ${(tokens / window * 100).round()}%' : ''}');
+      final u = Spend.fromStats(o);
+      if (mounted && u != null) setState(() => _cost = u.text);
     });
   }
 

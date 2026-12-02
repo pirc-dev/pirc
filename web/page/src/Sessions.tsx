@@ -26,6 +26,8 @@ import { useHold } from "./update.ts";
 import { ago, details, title, where, windowOf } from "./names.ts";
 import { useNow } from "./time.ts";
 import { foldSaid, rowSaid } from "./listsaid.ts";
+import { Meter } from "./Usage.tsx";
+import { costText, usageSaid } from "./usage.ts";
 import { counted, Status, tone } from "./Status.tsx";
 import type { Listing } from "./listing.ts";
 
@@ -551,7 +553,7 @@ function Word(p: { children: string }) {
 
 // A host's or group's counts, so that a closed one still says what it
 // holds: how many ask a question, how many finished since last opened,
-// how many working, how many.
+// how many working, and how many sessions in all ("2 sessions").
 // Native sets them on pills, Cockpit as symbols.
 function tally(sessions: SessionView[], news: Set<string>) {
   const n = (c: string) => sessions.filter((s) => counted(s, news.has(s.id)) === c).length;
@@ -566,30 +568,19 @@ function Counts(p: { sessions: SessionView[]; news: Set<string> }) {
       {asking > 0 && <span className={`font-semibold ${tone.asking} ${pill} native:bg-accent-soft cockpit:font-medium`}><Sym>?</Sym>{asking}<Word> asking</Word></span>}
       {fresh > 0 && <span className={`font-semibold ${tone.done} ${pill} native:bg-done-wash cockpit:font-medium`}><Sym>✓</Sym>{fresh}<Word> new</Word></span>}
       {working > 0 && <span className={`font-semibold ${tone.working} ${pill} native:bg-work-wash cockpit:font-medium`}><Sym>◐</Sym>{working}<Word> working</Word></span>}
-      <span className="native:self-center"><Sym>· </Sym>{p.sessions.length}</span>
+      <span className="native:self-center"><Sym>· </Sym>{p.sessions.length}<Word>{p.sessions.length === 1 ? " session" : " sessions"}</Word></span>
     </span>
   );
 }
 
 // What a session has cost, its whole total as pi's footer shows it, and a
-// meter of its context: grey, the working colour above 70% and the asking
-// colour above 90%.
-function usageOf(u: SessionUsageView) {
-  const pct = u.contextWindow > 0 && u.contextTokens !== undefined ? (u.contextTokens / u.contextWindow) * 100 : undefined;
-  const cost = u.cost > 0 && u.cost < 0.005 ? "<$0.01" : `$${u.cost.toFixed(2)}`;
-  const context = u.contextWindow === 0 ? "Context unknown" : pct === undefined ? "Context unknown until the next reply" : `Context ${pct < 1 && u.contextTokens! > 0 ? "<1" : Math.round(pct)}% used`;
-  return { pct, cost, title: `${context} · ${cost} so far` };
-}
-
+// meter of its context (Usage.tsx), which the chat's header explains.
 function Usage(p: { usage: SessionUsageView }) {
-  const { pct, cost, title } = usageOf(p.usage);
-  const fill = pct === undefined ? "" : pct > 90 ? "bg-block" : pct > 70 ? "bg-work" : "bg-ink3";
+  const said = usageSaid(p.usage);
   return (
-    <span className="flex items-baseline gap-1.5 text-[12.5px] text-ink3 tabular-nums cards:font-mono cards:text-xs native:font-ui cockpit:font-mono cockpit:text-[11.5px]" title={title} role="img" aria-label={title}>
-      {cost}
-      <span className="relative h-1 w-4 self-center overflow-hidden rounded-full bg-rule" aria-hidden>
-        {pct !== undefined && <span className={`absolute inset-y-0 left-0 ${fill}`} style={{ width: `${Math.min(100, Math.max(pct, pct > 0 ? 8 : 0))}%` }} />}
-      </span>
+    <span className="flex items-baseline gap-1.5 text-[12.5px] text-ink3 tabular-nums cards:font-mono cards:text-xs native:font-ui cockpit:font-mono cockpit:text-[11.5px]" title={said} role="img" aria-label={said}>
+      {costText(p.usage.cost)}
+      <Meter usage={p.usage} />
     </span>
   );
 }
@@ -682,7 +673,7 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
     window: p.window,
     where: p.matched && where(s),
     muted: s.notificationsMuted,
-    usage: s.usage && usageOf(s.usage).title,
+    usage: s.usage && usageSaid(s.usage),
   });
   const name = <span className={`truncate text-base leading-[1.35] cards:text-[15px] native:text-base cockpit:font-mono cockpit:text-sm ${p.news ? "font-bold cards:font-[650] native:font-bold" : "font-medium cards:font-[550] native:font-medium"}`}>{p.matched ? <Marked text={title(s)} offset={0} positions={p.matched} /> : title(s)}</span>;
   return (

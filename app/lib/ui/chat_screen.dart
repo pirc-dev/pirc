@@ -37,6 +37,7 @@ import 'markdown.dart';
 import 'question.dart';
 import 'selectable.dart';
 import 'sheet.dart';
+import 'usage.dart';
 import 'side.dart';
 import 'wide.dart';
 import 'keys.dart';
@@ -112,7 +113,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
   ({String text, bool bad})? _notice;
   // The header's cost and context, asked of pi when the chat opens, after
   // each reply, and when the model changes (Chat.tsx's useSpend).
-  String? _spend;
+  Spend? _spend;
   String? _spendFor;
   // A screen reader hears what changes, as it changes (said.dart).
   final _herald = GlobalKey<HeraldState>();
@@ -438,8 +439,8 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
     if (now == _spendFor) return;
     _spendFor = now;
     widget.model.act(widget.id, (r) => SessionMessage(statsRequest: StatsRequest(requestId: r))).then((r) {
-      final text = spend(r);
-      if (mounted && _spendFor == now && text != null) setState(() => _spend = text);
+      final u = Spend.fromStats(r);
+      if (mounted && _spendFor == now && u != null) setState(() => _spend = u);
     });
   }
 
@@ -795,8 +796,9 @@ class _Header extends StatelessWidget {
   // Ended.
   final SessionView? ended;
   final Set<String> news;
-  // How full the context is and the cost so far, when known.
-  final String? spend;
+  // How full the context is and the cost so far, when known; a tap
+  // explains them (usage.dart).
+  final Spend? spend;
   // Opens the session's actions; none once it has ended.
   final VoidCallback? actions;
 
@@ -850,7 +852,7 @@ class _Header extends StatelessWidget {
             const Spacer(),
           ] else
             Expanded(child: Text(s == null ? 'Session ended' : title(s), style: look.text(size: 17, weight: FontWeight.w600, spacing: -0.2), maxLines: 1, overflow: TextOverflow.ellipsis)),
-          if (spend != null) ...[const SizedBox(width: 8), Text(spend!, style: small.copyWith(fontFeatures: const [FontFeature.tabularFigures()]))],
+          if (spend != null) ...[const SizedBox(width: 8), SpendButton(spend!, style: small)],
           ?more,
         ]),
       ));
@@ -865,11 +867,7 @@ class _Header extends StatelessWidget {
             Expanded(child: Text(model, style: small, maxLines: 1, overflow: TextOverflow.ellipsis)),
             if (spend != null) ...[
               const SizedBox(width: 8),
-              Semantics(
-                label: 'Context used · cost so far: $spend',
-                excludeSemantics: true,
-                child: Text(spend!, style: small.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
-              ),
+              SpendButton(spend!, style: small),
             ],
           ]);
     // Beside the list, the title and its lines in the messages' column (640

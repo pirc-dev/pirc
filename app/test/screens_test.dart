@@ -1790,7 +1790,7 @@ void main() {
     expect(find.textContaining(long), findsNothing);
     final line = find.text('A model with a name far too long to fit on one line beside the cost · openrouter · medium');
     expect(line, findsOneWidget);
-    final cost = find.text('61% · \$1.84');
+    final cost = find.text('61% context · \$1.84');
     expect(cost, findsOneWidget);
     expect(tester.getRect(cost).right, lessThanOrEqualTo(tester.getSize(find.byType(ChatScreen)).width - 16), reason: 'the cost is whole, at the right');
     expect(tester.getRect(line).right, lessThan(tester.getRect(cost).left), reason: 'the model is cut before it');
@@ -1802,12 +1802,27 @@ void main() {
     expect(find.text('laptop · $long'), findsOneWidget, reason: 'the whole folder, in the actions');
   });
 
+  testWidgets("the header's context and cost, tapped, say what they are", (tester) async {
+    await docs(tester);
+    expect(find.bySemanticsLabel('Context 61% used · \$1.84 so far: what these mean'), findsOneWidget);
+    await tester.tap(find.text('61% context · \$1.84'));
+    await tester.pumpAndSettle();
+    expect(find.text('Context and cost'), findsOneWidget);
+    expect(find.text('61% used'), findsOneWidget);
+    expect(find.textContaining("fills 122k of the model's 200k tokens"), findsOneWidget);
+    expect(find.textContaining("the bar beside a session's cost is this meter"), findsOneWidget);
+    expect(find.text('\$1.84 so far'), findsOneWidget);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(find.text('Context and cost'), findsNothing);
+  });
+
   testWidgets("the session's actions, and its thinking level changed from them", (tester) async {
     final model = await docs(tester);
-    expect(find.text('61% · \$1.84'), findsOneWidget, reason: "the header's figures");
+    expect(find.text('61% context · \$1.84'), findsOneWidget, reason: "the header's figures");
     await openActions(tester);
     expect(find.text('Sonnet 5.5'), findsOneWidget);
-    expect(find.text('\$1.84 · 61%'), findsOneWidget);
+    expect(find.text('61% context · \$1.84'), findsNWidgets(2), reason: 'in the actions, and the header behind them');
     expect(find.text('Stop pi'), findsOneWidget);
     await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('actions_light.png')));
     sent.clear();
