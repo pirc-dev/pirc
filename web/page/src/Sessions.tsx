@@ -25,6 +25,7 @@ import { type RowAct, RowMenu, RowSheet, rowItems } from "./RowMenu.tsx";
 import { useHold } from "./update.ts";
 import { ago, details, title, where, windowOf } from "./names.ts";
 import { useNow } from "./time.ts";
+import { useRoving } from "./roving.ts";
 import { foldSaid, rowSaid } from "./listsaid.ts";
 import { Meter } from "./Usage.tsx";
 import { costText, usageSaid } from "./usage.ts";
@@ -263,7 +264,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
           const groupKey = `g:${h}/${g.name}`;
           return (
             <div key={g.name}>
-              <div className="flex min-h-11 items-center pr-5">
+              <div data-line className="flex min-h-11 items-center pr-5">
                 <button className="flex min-h-11 max-w-[60%] items-center gap-2.5 pl-5 text-left native:pl-8 cockpit:pl-[30px]" onClick={() => p.go({ host: h, group: g.name })} aria-label={`Open ${g.name}`}>
                   <span className="truncate text-xs font-semibold tracking-[0.12em] text-ink2 uppercase underline-offset-4 hover:underline cards:font-mono cards:text-[13px] cards:font-medium cards:tracking-normal cards:normal-case native:font-ui native:text-[15px] native:font-semibold native:text-ink cockpit:font-mono cockpit:font-medium cockpit:tracking-normal cockpit:normal-case">{g.name}</span>
                 </button>
@@ -289,6 +290,8 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
   // the list.
   const box = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLElement>(null);
+  const lines = useRef<HTMLDivElement>(null);
+  useRoving(lines);
   const [folded, setFolded] = useState(false);
   useEffect(() => {
     const root = box.current;
@@ -438,6 +441,8 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
           {!host && <p className="max-w-[30ch] font-read leading-relaxed text-ink2">Start pi with the PiRC extension on any of your machines and it appears here.</p>}
         </div>
       )}
+      {/* One stop of the Tab key, the arrows inside it (roving.ts). */}
+      <div ref={lines}>
       {query.trim()
         ? (
           <>
@@ -457,7 +462,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
           if (none) {
             return (
               <section key={h} className="pb-1">
-                <div className="flex items-baseline pr-5">
+                <div data-line className="flex items-baseline pr-5">
                   <button className="min-w-0 max-w-[60%] pt-4.5 pb-1 pl-5 text-left native:pl-8 cockpit:pl-3.5" onClick={() => p.go({ host: h })} aria-label={`Open ${h}`}>
                     <h2 className="truncate font-read text-[21px] font-medium italic underline-offset-4 hover:underline cards:text-[17px] cards:font-[650] cards:tracking-[-0.01em] cards:not-italic native:text-[13px] native:font-normal native:tracking-[0.03em] native:text-ink2 native:uppercase cockpit:font-mono cockpit:text-[13px] cockpit:font-bold cockpit:tracking-[0.06em] cockpit:not-italic cockpit:uppercase">{h}</h2>
                   </button>
@@ -468,7 +473,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
           }
           return (
             <section key={h} className="pb-1">
-              <div className="sticky top-(--held) z-[5] flex items-baseline bg-paper pr-5">
+              <div data-line className="sticky top-(--held) z-[5] flex items-baseline bg-paper pr-5">
                 <button className="min-w-0 max-w-[60%] pt-4.5 pb-1 pl-5 text-left native:pl-8 cockpit:pl-3.5" onClick={() => p.go({ host: h })} aria-label={`Open ${h}`}>
                   <h2 className="truncate font-read text-[21px] font-medium italic underline-offset-4 hover:underline cards:text-[17px] cards:font-[650] cards:tracking-[-0.01em] cards:not-italic native:text-[13px] native:font-normal native:tracking-[0.03em] native:text-ink2 native:uppercase cockpit:font-mono cockpit:text-[13px] cockpit:font-bold cockpit:tracking-[0.06em] cockpit:not-italic cockpit:uppercase">{h}</h2>
                 </button>
@@ -488,6 +493,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
             </section>
           );
         })}
+      </div>
       {beside && <LaunchSheet beside={beside.places[0]} places={beside.places} unable={beside.unable} close={launching.close} open={p.open} />}
       {rowMenu && rowSession && (rowMenu.mode
         ? <Actions session={rowSession} run={run(rowSession.id)} close={rowLayer.close} say={(text) => setNotice({ text })} open={p.open} start={rowMenu.mode} />
@@ -624,6 +630,7 @@ function NoAgents(p: { host: string; launcher: Launcher; now: number; start: () 
   const off = p.launcher.offlineSince;
   return (
     <button
+      data-line
       className="flex min-h-12 w-full items-center gap-3 py-2 pr-5 pl-5 text-left active:bg-wash cards:mx-3 cards:w-[calc(100%-1.5rem)] cards:rounded-[14px] cards:border cards:border-rule cards:bg-card cards:pr-3 cards:pl-3.5 native:mx-4 native:w-[calc(100%-2rem)] native:border-0 cockpit:pl-7"
       aria-label={off ? `Start an agent on ${p.host}, unavailable: offline since ${since(off, p.now)}` : `Start an agent on ${p.host}`}
       onClick={off ? p.why : p.start}
@@ -680,7 +687,7 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
   });
   const name = <span className={`truncate text-base leading-[1.35] cards:text-[15px] native:text-base cockpit:font-mono cockpit:text-sm ${p.news ? "font-bold cards:font-[650] native:font-bold" : "font-medium cards:font-[550] native:font-medium"}`}>{p.matched ? <Marked text={title(s)} offset={0} positions={p.matched} /> : title(s)}</span>;
   return (
-    <li className="group relative">
+    <li data-line className="group relative">
       <button
         className={`grid min-h-11 select-none [-webkit-touch-callout:none] w-full scroll-mt-28 scroll-mb-2 grid-cols-[22px_minmax(0,1fr)_auto] focus-visible:-outline-offset-2 focus-visible:rounded-none cards:focus-visible:rounded-[inherit] items-baseline gap-x-2.5 py-1.5 pr-5 pl-4.5 text-left active:bg-wash cards:min-h-12 cards:items-center cards:gap-y-px cards:px-3 cards:py-[9px] native:min-h-14 native:grid-cols-[32px_minmax(0,1fr)_auto] native:gap-x-3 native:pr-4 native:pl-3.5 cockpit:pr-3.5 cockpit:pl-7 ${selected}`}
         onClick={() => p.open(s.id)}
@@ -759,6 +766,7 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
           order, which the menu key and Shift+F10 on the row stand for. */}
       <button
         tabIndex={-1}
+        data-skip
         aria-label={`Actions for ${title(s)}`}
         aria-haspopup="menu"
         title="Actions"

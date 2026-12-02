@@ -511,6 +511,15 @@ not in `web/`, since they belong to neither client.
   action a session has needed its chat opened first, and these are the
   ones done to a session rather than said to it; each is a shortcut, so
   none hides anything.
+- **The Tab key on a computer**: the list is a navigation landmark and
+  the chat or Settings the main one; the first Tab beside the list shows
+  "Skip to the chat" (or Settings), which goes to the message box; and
+  the list is one stop of the Tab key, the last row or header focused,
+  else the session open, with the arrows inside it: Up and Down between
+  sessions and the hosts' and groups' headers, Left and Right between a
+  header's open, + and fold, Home and End (page/src/roving.ts). Reason:
+  each group's three stops and each session's one put fifty stops before
+  the message box, and nothing jumped past them.
 - **Stopping, in words**: "Stop turn" wherever pi's turn is stopped (the
   composer's button, a row's menu, Esc), "Quit pi" where pi itself is
   ended (/quit), and an item that waits for the turn says so ("Quit pi:

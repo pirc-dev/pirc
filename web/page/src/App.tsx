@@ -139,6 +139,7 @@ export function App() {
   return (
     <Layout
       wide={wide}
+      skip={settings ? "Skip to Settings" : chatId ? "Skip to the chat" : undefined}
       banner={(state.loaded || slow) && <Banner relay={state.relay.state} reason={state.relay.reason} stream={state.stream} />}
       list={<Sessions key={list.current} sessions={state.sessions} launchers={state.launchers} listing={listing} pendingHosts={state.pendingHosts} scope={scope} open={openChat} go={goScope} selected={chatId} settings={toggleSettings} inSettings={settings} />}
       chat={settings ? <Settings back={() => go(before.current)} wide={wide} devices={state.devices} connected={state.relay.state === "ready"} /> : chatId ? <Chat key={chatId} id={chatId} session={session} chat={state.chat} loading={listing === "loading"} sessions={state.sessions} back={() => go(list.current)} wide={wide} open={(id) => go(`/s/${encodeURIComponent(id)}`)} show={(s) => {
@@ -172,11 +173,27 @@ export function useWide(): boolean {
 // tablet turned, a window resized) or hiding the list keeps the chat's
 // draft and the list's search; on a phone the list is only hidden while a
 // chat is open.
-export function Layout(p: { wide: boolean; banner: React.ReactNode; list: React.ReactNode; chat: React.ReactNode | undefined }) {
+export function Layout(p: { wide: boolean; banner: React.ReactNode; list: React.ReactNode; chat: React.ReactNode | undefined; skip?: string }) {
   const side = useSide();
   const shown = p.wide && !side.hidden;
+  const main = useRef<HTMLElement>(null);
   return (
     <div className="fixed inset-x-0 top-app flex h-app flex-col bg-paper pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] text-ink">
+      {/* The first stop of the Tab key beside the list, shown only then:
+          straight to the chat's message box, or to the pane. */}
+      {shown && p.chat && p.skip && (
+        <a
+          href="#main"
+          className="sr-only z-50 rounded-lg bg-ink text-[14px] font-semibold text-paper shadow-[0_6px_20px_rgb(0_0_0/0.18)] focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:px-3.5 focus:py-2"
+          onClick={(e) => {
+            e.preventDefault();
+            const box = main.current?.querySelector<HTMLElement>("textarea:not(:disabled)");
+            (box ?? main.current)?.focus();
+          }}
+        >
+          {p.skip}
+        </a>
+      )}
       {p.banner}
       <div
         className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]"
@@ -184,14 +201,14 @@ export function Layout(p: { wide: boolean; banner: React.ReactNode; list: React.
         // (side.ts's sideWidth).
         style={shown ? { gridTemplateColumns: `max(280px, min(${side.width}px, calc(100% - 400px))) minmax(0, 1fr)` } : undefined}
       >
-        <div className={`relative min-h-0 flex-col ${shown ? "flex border-r border-rule" : p.wide || p.chat ? "hidden" : "flex"}`}>
+        <nav aria-label="Sessions" className={`relative min-h-0 flex-col ${shown ? "flex border-r border-rule" : p.wide || p.chat ? "hidden" : "flex"}`}>
           {p.list}
           {shown && <SideEdge />}
-        </div>
+        </nav>
         {(p.wide || p.chat) && (
-          <div className={`flex min-h-0 min-w-0 flex-col ${p.wide ? "cards:bg-card" : ""}`}>
+          <main ref={main} id="main" tabIndex={-1} className={`flex min-h-0 min-w-0 flex-col outline-none ${p.wide ? "cards:bg-card" : ""}`}>
             {p.chat ?? <Choose />}
-          </div>
+          </main>
         )}
       </div>
     </div>

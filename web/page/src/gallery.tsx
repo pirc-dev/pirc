@@ -405,6 +405,7 @@ function Gallery() {
       banner={banner && <Banner relay={banner === "refused" ? "refused" : banner === "connecting" ? "ready" : "offline"} reason={banner === "refused" ? "its key is not on the allowed list" : undefined} stream={banner === "connecting" ? "connecting" : "open"} />}
       list={list}
       chat={chat}
+      skip={screen === "settings" ? "Skip to Settings" : "Skip to the chat"}
     />
   );
 }

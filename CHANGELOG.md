@@ -8,6 +8,9 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web: on a computer the list takes one Tab stop, with the arrow keys
+  inside it, and the first Tab offers "Skip to the chat"; the list and
+  the chat are landmarks for screen readers.
 - Web: on a phone the composer says "Working · 27m" rather than a bare
   timer.
 - Web and apps: "Stop turn" wherever the turn is stopped, "Quit pi"
