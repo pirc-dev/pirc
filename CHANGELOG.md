@@ -8,6 +8,10 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web and apps: other extensions' widgets each show as their own card,
+  their status signs in colour and a tree's first line a heading that
+  folds it; widgets pi shows below its input, and the footer's status
+  texts, as chips, go under the message box.
 - Web and iPad: with nothing open beside the list, the pane lists the
   sessions waiting for you, those asking first, each opening its chat.
 - Web: on a computer the list takes one Tab stop, with the arrow keys

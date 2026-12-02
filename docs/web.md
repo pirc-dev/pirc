@@ -805,10 +805,18 @@ HTTPS). On iOS, push works only for an app added to the home screen (iOS
   conversation, such as a background agent's result, in the chat under
   its kind in small mono ("subagent-notify"), its text as markdown, with
   its images, found by Find and said to a screen reader as it comes;
-  their widgets (a todo list, running agents) as the terminal's lines in
-  a box over the message box that scrolls past a few lines, and their
-  status texts on one line under it. Those show what is true now, not
-  the conversation, and stay out of the way while pi asks something.
+  their widgets (a todo list, running agents) where pi's terminal has
+  them, over the message box or, those pi shows below its input, under
+  it, each its own card in the terminal's lines, unwrapped and scrolling
+  past a few: the status signs in their colours (✓ done, ◐ and a
+  spinner's frame working, ○ waiting, ✗ failed), the tree drawing dim, a
+  tree's first line ("● Todos (2/4)") the card's heading, which folds it
+  for the visit (`src/widgetlines.ts`, `widget_lines.dart`); and their
+  status texts under the box, as pi's footer, each a small chip. Those
+  show what is true now, not the conversation, and stay out of the way
+  while pi asks something. Reason: the lines were drawn for a terminal's
+  colours, which do not come; without them a todo list's done and
+  waiting tasks looked alike, and widgets ran together in one box.
 - **Tool cards**: a tool's time, counting while it runs and shown from a
   second up; a command's exit status beside it when it failed; an edit's
   diff in place of its arguments.

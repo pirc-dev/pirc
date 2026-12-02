@@ -5,7 +5,7 @@ import type { ExtensionUiView, SessionView } from "../../core/view.ts";
 import { useNow } from "./time.ts";
 import { type Run } from "./chat.ts";
 import { Ask } from "./Ask.tsx";
-import { ExtensionStrip } from "./Extensions.tsx";
+import { ExtensionStatuses, ExtensionWidgets } from "./Extensions.tsx";
 import { Icon } from "./icons.tsx";
 import { type Attachment, type PickedFile, readFile, shrink } from "./attach.ts";
 import { Thumbs } from "./Images.tsx";
@@ -211,7 +211,7 @@ export function Composer(p: {
   return (
     <div className={shell}>
       <div className="@container mx-auto flex max-w-[40rem] flex-col gap-2.5">
-        <ExtensionStrip ui={p.ui} />
+        <ExtensionWidgets ui={p.ui} />
         {busy && (
           <div className="flex items-center gap-2.5 text-[13.5px] text-ink2 cockpit:font-mono cockpit:text-xs">
             <span className="w-4 text-center font-mono font-semibold text-work" aria-hidden="true">◐</span>
@@ -292,6 +292,8 @@ export function Composer(p: {
           />
           <Send busy={busy} empty={empty} keys={keys} send={sendAs} />
         </div>
+        <ExtensionWidgets ui={p.ui} below />
+        <ExtensionStatuses ui={p.ui} />
       </div>
     </div>
   );

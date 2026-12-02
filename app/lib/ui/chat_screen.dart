@@ -29,6 +29,7 @@ import '../core/results.dart';
 import '../core/view.dart';
 import 'actions.dart';
 import 'look.dart';
+import 'extension_ui.dart';
 import 'files.dart';
 import 'find.dart';
 import 'herald.dart';
@@ -686,8 +687,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
                       if (!_atEnd) Positioned(right: 16 + MediaQuery.paddingOf(context).right, bottom: 12, child: _ToEnd(more: _more, onTap: _toEnd)),
                     ]),
                   ),
-                  if (s != null && chat?.ui != null) _ExtensionStrip(chat!.ui!),
-                  if (s != null) _KeyboardAway(child: _Composer(model: model, session: s, text: _text, images: _images, files: _files, wide: widget.wide, room: room)),
+                  if (s != null) _KeyboardAway(child: _Composer(model: model, session: s, text: _text, images: _images, files: _files, wide: widget.wide, room: room, ui: chat?.ui)),
                   if (ended) _Ended(model: model, was: _seen, wide: widget.wide, open: widget.open),
                 ],
               ),
@@ -1418,48 +1418,6 @@ class _FromExtension extends StatelessWidget {
   }
 }
 
-// What other pi extensions show around pi's input, above the composer as
-// in pi's terminal: their widgets (a todo list, running agents) as the
-// terminal's lines, scrolled within a few lines' height, and their status
-// texts on one line. Only what is shown now; none of it is in the chat.
-class _ExtensionStrip extends StatelessWidget {
-  const _ExtensionStrip(this.ui);
-  final ExtensionUiView ui;
-
-  @override
-  Widget build(BuildContext context) {
-    final look = Look.of(context);
-    final lines = [
-      for (final (i, w) in ui.widgets.indexed) ...[if (i > 0) '', ...w.lines],
-    ];
-    return InColumn(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(0, 6, 0, 2),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 4, children: [
-          if (lines.isNotEmpty)
-            Container(
-              constraints: BoxConstraints(maxHeight: math.min(150, MediaQuery.sizeOf(context).height * 0.2)),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-              decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(10)),
-              child: SingleChildScrollView(
-                child: Selectable(
-                  child: Text(lines.join('\n'), style: look.mono(size: 11.5, color: look.ink2).copyWith(height: 1.35)),
-                ),
-              ),
-            ),
-          if (ui.statuses.isNotEmpty)
-            Text(
-              ui.statuses.map((x) => x.text).join('  ·  '),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: look.text(size: 12.5, color: look.ink3, spacing: 0),
-            ),
-        ]),
-      ),
-    );
-  }
-}
-
 class _Notified extends StatelessWidget {
   const _Notified(this.item);
   final NotificationItem item;
@@ -1876,7 +1834,10 @@ class _TurnTimeState extends State<_TurnTime> {
 // whole task is done (Queue, as Alt+Enter in pi), and Stop, the only one
 // that interrupts pi; the send button says which.
 class _Composer extends StatefulWidget {
-  const _Composer({required this.model, required this.session, required this.text, required this.images, required this.files, this.wide = false, this.room});
+  const _Composer({required this.model, required this.session, required this.text, required this.images, required this.files, this.wide = false, this.room, this.ui});
+  // Other extensions' widgets, around the box as pi's terminal has them
+  // around its input, and their status texts under it (extension_ui.dart).
+  final ExtensionUiView? ui;
   // Beside the list: in the conversation's column.
   final bool wide;
   // The screen's height above the keyboard, for pi's question.
@@ -2123,6 +2084,9 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
         child: questions.isNotEmpty
             ? QuestionDock(q: questions.first, key: ValueKey(questions.first.id), more: questions.length - 1, model: widget.model, session: s, room: widget.room)
             : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 10, children: [
+                // Other extensions' widgets pi shows above its input, above
+                // the box; not while pi asks, whose question takes the room.
+                if (widget.ui case final ui?) ExtensionWidgets(ui),
                 // The status, then the switch and Stop at the end of the line;
                 // with large text, those on a line of their own, so that Stop
                 // is never pushed off the screen.
@@ -2247,6 +2211,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
                     ),
                   )),
                 ]),
+                if (widget.ui case final ui?) ...[ExtensionWidgets(ui, below: true), ExtensionStatuses(ui)],
               ]),
       ),
     );

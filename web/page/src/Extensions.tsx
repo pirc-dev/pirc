@@ -2,11 +2,13 @@
 // show it (chat_screen.dart): a message one put in the conversation, such
 // as a background agent's result, and the widgets and status texts they
 // keep around pi's input, such as a todo list or "plan mode".
+import { useState } from "react";
 import Markdown from "react-markdown";
 
 import type { ExtensionItem, ExtensionUiView } from "../../core/view.ts";
 import { Thumbs } from "./Images.tsx";
 import { useMarkdown } from "./Markdown.tsx";
+import { readWidget, type Tone, type WidgetLine } from "./widgetlines.ts";
 
 // A message from an extension, in the chat: under the extension's name for
 // its kind, its text as markdown, its images.
@@ -27,22 +29,84 @@ export function FromExtension(p: { item: ExtensionItem }) {
   );
 }
 
-// Their widgets and status texts, above the message box as pi's terminal
-// has them above its input: the widgets as the terminal's lines, in a box
-// that scrolls past a few of them, the status texts on one line. Only what
+// Their widgets, as pi's terminal has them around its input: those it shows
+// above it above the message box, the others under it. Each its own card,
+// in the terminal's lines, unwrapped (they are drawn 60 columns wide), its
+// signs in their status colours (widgetlines.ts); a tree's first line is
+// the card's heading, which folds it, kept folded for the visit. Only what
 // shows now; none of it is in the chat, nor said as it changes. Not while
 // pi asks something, whose question takes the room (Composer.tsx).
-export function ExtensionStrip(p: { ui: ExtensionUiView | undefined }) {
-  const ui = p.ui;
-  if (!ui) return null;
-  const lines = ui.widgets.flatMap((w, i) => (i > 0 ? ["", ...w.lines] : w.lines));
+export function ExtensionWidgets(p: { ui: ExtensionUiView | undefined; below?: boolean }) {
+  const widgets = (p.ui?.widgets ?? []).filter((w) => Boolean(w.belowEditor) === Boolean(p.below) && w.lines.some((l) => l.trim()));
+  if (widgets.length === 0) return null;
   return (
-    <div className="flex flex-col gap-1" role="group" aria-label="From other extensions">
-      {lines.length > 0 && (
-        <pre className="max-h-[min(150px,20vh)] overflow-auto rounded-[10px] bg-wash px-2.5 py-1.5 font-mono text-[11.5px] leading-[1.35] text-ink2 cockpit:rounded-md">{lines.join("\n")}</pre>
+    <div className="flex flex-col gap-1.5" role="group" aria-label="From other extensions">
+      {widgets.map((w) => <WidgetCard key={w.key} id={w.key} lines={w.lines} />)}
+    </div>
+  );
+}
+
+// Their status texts, as pi's footer has them under its input: each its
+// own small chip.
+export function ExtensionStatuses(p: { ui: ExtensionUiView | undefined }) {
+  const statuses = (p.ui?.statuses ?? []).filter((x) => x.text.trim());
+  if (statuses.length === 0) return null;
+  return (
+    <ul className="-mt-1 flex flex-wrap gap-1.5" aria-label="Other extensions' status">
+      {statuses.map((x) => (
+        <li key={x.key} className="max-w-full truncate rounded-full bg-wash px-2.5 py-0.5 text-[12px] leading-[1.5] text-ink2 cockpit:rounded-md cockpit:font-mono cockpit:text-[11.5px]">{x.text}</li>
+      ))}
+    </ul>
+  );
+}
+
+const TONE: Record<Tone, string> = {
+  tree: "text-ink3",
+  done: "text-done",
+  work: "text-work",
+  idle: "text-ink3",
+  accent: "text-accent",
+  block: "text-block",
+  dim: "text-ink3",
+  text: "text-ink",
+};
+
+// A spinner's frame (braille, drawn a second apart) as the working sign,
+// pulsing: the frame alone is a speck at this size.
+const SPINNER = /^[⠀-⣿]$/u;
+
+function Line(p: { line: WidgetLine }) {
+  return <>{p.line.spans.map((s, i) => (SPINNER.test(s.text)
+    ? <span key={i} className={`${TONE.work} animate-pulse`}>◐</span>
+    : <span key={i} className={TONE[s.tone]}>{s.text}</span>))}</>;
+}
+
+// The widgets folded, by key, for as long as the page is open.
+const folded = new Set<string>();
+
+function WidgetCard(p: { id: string; lines: string[] }) {
+  const read = readWidget(p.lines);
+  const [shut, setShut] = useState(() => folded.has(p.id));
+  const toggle = () => {
+    if (shut) folded.delete(p.id);
+    else folded.add(p.id);
+    setShut(!shut);
+  };
+  const mono = "font-mono text-[11.5px] leading-[1.45] whitespace-pre";
+  return (
+    <div className="overflow-hidden rounded-[10px] bg-wash cockpit:rounded-md">
+      {read.heading && (
+        <button className={`flex min-h-9 w-full items-center gap-2 px-2.5 text-left font-semibold ${mono}`} aria-expanded={!shut} onClick={toggle}>
+          <span className="min-w-0 flex-1 truncate"><Line line={read.heading} /></span>
+          <svg viewBox="0 0 24 24" className={`size-3.5 flex-none fill-none stroke-ink3 stroke-[1.8] transition-transform ${shut ? "" : "rotate-90"}`} aria-hidden="true">
+            <path d="M9 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
       )}
-      {ui.statuses.length > 0 && (
-        <p className="line-clamp-2 text-[12.5px] text-ink3 cockpit:font-mono cockpit:text-xs">{ui.statuses.map((x) => x.text).join("  ·  ")}</p>
+      {!shut && read.lines.length > 0 && (
+        <pre className={`max-h-[min(9.5rem,16vh)] overflow-auto px-2.5 ${read.heading ? "-mt-1 pb-2" : "py-1.5"} ${mono}`}>
+          {read.lines.map((l, i) => <span key={i} className="block"><Line line={l} /></span>)}
+        </pre>
       )}
     </div>
   );

@@ -1333,16 +1333,33 @@ void main() {
         extensionMessage: ExtensionMessage(type: 'subagent-notify', text: 'The **review** agent finished: 2 findings.'))));
     expect(find.text('subagent-notify'), findsOneWidget);
     expect(find.textContaining('agent finished: 2 findings.', findRichText: true), findsOneWidget);
+    // As rpiv-todo and pi-subagents draw them, one pi shows under its input.
     await event(tester, model, SessionEvent(extensionUi: ExtensionUi(
-      widgets: [pb.Widget(key: 'todo', lines: ['Todo', '[x] bump the version', '[ ] tag it'])],
-      statuses: [pb.Status(key: 'plan', text: 'plan mode'), pb.Status(key: 'web', text: 'web: 3 searches')],
+      widgets: [
+        pb.Widget(key: 'rpiv-todos', lines: ['● Todos (1/3)', '├─ ✓ bump the version', '├─ ◐ run the checks (Running the checks)', '└─ ○ tag it']),
+        pb.Widget(key: 'subagent-async', belowEditor: true, lines: ['● Async agents · background', '└─ ⠹ reviewer · 3 tools', '     ⎿  reading CHANGELOG.md']),
+      ],
+      statuses: [pb.Status(key: 'plan', text: '⚠️ planning'), pb.Status(key: 'web', text: 'web: 3 searches')],
     )));
-    expect(find.text('Todo\n[x] bump the version\n[ ] tag it'), findsOneWidget);
-    expect(find.text('plan mode  ·  web: 3 searches'), findsOneWidget);
+    expect(find.text('● Todos (1/3)', findRichText: true), findsOneWidget, reason: "a tree's first line, its card's heading");
+    expect(find.textContaining('└─ ○ tag it', findRichText: true), findsOneWidget);
+    expect(find.textContaining('◐ reviewer', findRichText: true), findsOneWidget, reason: "a spinner's frame as the working sign");
+    expect(find.text('⚠️ planning'), findsOneWidget);
+    expect(find.text('web: 3 searches'), findsOneWidget, reason: 'each status its own chip');
+    expect(tester.getTopLeft(find.text('web: 3 searches')).dy, greaterThan(tester.getTopLeft(find.byType(CupertinoTextField).last).dy), reason: "under the box, as pi's footer");
+    expect(tester.getTopLeft(find.textContaining('◐ reviewer', findRichText: true)).dy, greaterThan(tester.getTopLeft(find.byType(CupertinoTextField).last).dy), reason: 'a widget pi shows under its input, under the box');
+    if (drawsGoldens) await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('extensions_light.png')));
+    // Its heading folds a card, and unfolds it.
+    await tester.tap(find.text('● Todos (1/3)', findRichText: true));
+    await tester.pump();
+    expect(find.textContaining('└─ ○ tag it', findRichText: true), findsNothing);
+    await tester.tap(find.text('● Todos (1/3)', findRichText: true));
+    await tester.pump();
+    expect(find.textContaining('└─ ○ tag it', findRichText: true), findsOneWidget);
     // The whole of them each time: none left, none shown.
     await event(tester, model, SessionEvent(extensionUi: ExtensionUi()));
-    expect(find.textContaining('[ ] tag it'), findsNothing);
-    expect(find.textContaining('plan mode'), findsNothing);
+    expect(find.textContaining('└─ ○ tag it', findRichText: true), findsNothing);
+    expect(find.textContaining('planning'), findsNothing);
     expect(find.text('subagent-notify'), findsOneWidget, reason: 'the message is in the chat');
   });
 

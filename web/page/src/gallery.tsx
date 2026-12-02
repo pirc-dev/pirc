@@ -162,6 +162,8 @@ const working: ChatItem[] = [
   ...finished,
   { kind: "compaction", id: `i${i}`, turnId: "", at: at(), summary: "The user asked why updates stop after sleep; the relay refuses duplicates with 4409 and the client gives up. Three options were compared; B chosen.", tokensBefore: 182_000 },
   { kind: "branchSummary", id: `i${i}`, turnId: "", at: at(), summary: "The user explored a different conversation branch before returning here.\nSummary of that exploration:\n\nOption A was tried: a second region. It still left a 15 second gap." },
+  // A background agent's result, as pi-subagents puts it in the chat.
+  { kind: "extension", id: `i${i}`, turnId: "", at: at(), type: "subagent-notify", images: [], text: "Background task completed: **scout**\n\nFound 3 callers of `reconnect()`:\n\n- `src/relay/socket.ts:88`, after a close\n- `src/relay/socket.ts:131`, on a heartbeat timeout\n- `src/app/resume.ts:22`, when the page is shown again\n\nNone of them checks for 4409 before scheduling.\n\nSession: ~/.pi/agent/sessions/scout-7f3a.jsonl\n\nParent action: Read the saved results above and resume the already-authorized parent task, or report completion." },
   // The turn under way, which the composer times from its first message.
   ...([
     user("Go with B and add a test for it", [picture], [{ name: "relay-close-codes.md", mimeType: "text/markdown", size: 4_812 }, { name: "socket-trace.har", mimeType: "application/json", size: 1_480_000 }]),
@@ -353,9 +355,13 @@ const QUESTIONS: Record<string, QuestionView> = {
   },
 };
 // Other extensions' widgets and status texts, over the box while pi works.
+// As rpiv-todo, pi-subagents and pi-plan-mode draw them, 60 columns wide.
 const strip: ExtensionUiView = {
-  widgets: [{ key: "todo", lines: ["Todo · 2 of 4", "✔ read the schema", "✔ write the migration", "▸ run it on the dev database", "☐ update the API types"] }],
-  statuses: [{ key: "plan", text: "plan mode" }, { key: "agents", text: "2 agents running" }],
+  widgets: [
+    { key: "rpiv-todos", lines: ["● Todos (2/4)", "├─ ✓ read the schema", "├─ ✓ write the migration", "├─ ◐ run it on the dev database (Running the migration)", "└─ ○ update the API types"] },
+    { key: "subagent-async", lines: ["● Async agents · background", "├─ ⠹ reviewer · 4 tools · 1m 12s", "│    ⎿  reading src/relay/socket.ts", "└─ ✓ scout · 2 tools · 38s", "     ⎿  found 3 callers of reconnect()"] },
+  ],
+  statuses: [{ key: "plan", text: "⚠️ planning" }, { key: "subagent-slash", text: "2 tools | reviewer live detail" }],
 };
 const asked = new URLSearchParams(location.search).get("ask") ?? "guard";
 const asking = QUESTIONS[asked] ?? QUESTIONS.guard;
