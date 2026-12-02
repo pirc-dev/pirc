@@ -354,8 +354,12 @@ not in `web/`, since they belong to neither client.
   how long ago in words ("4 minutes ago"), then its window or where it
   runs, a mute, its cost and context (page/src/listsaid.ts, the same in
   the apps); a host's or group's fold shows its counts with their words
-  and the total as "2 sessions" (Cockpit's symbols "◐1 · 2"), and says its name and counts ("ci, 1
-  working, 2 sessions"), whether it is open its expanded state.
+  and the total as "2 sessions" (Cockpit's symbols "◐1 · 2", their words
+  on hover), and says its name and counts ("ci, 1 working, 2 sessions"),
+  whether it is open its expanded state. The list's own counts above keep
+  their words in every look ("✓4 new ◐5 working 19 in all" in Cockpit).
+  Reason: symbols alone say nothing to someone new, and the top counts
+  are where a reader learns what the group rows' symbols mean.
 - The page's title, in the browser's tab, window and history, says what
   is open, a chat's title, a host's or group's list, "Sessions" or
   "Settings", then PiRC; before it, in brackets, how many sessions are

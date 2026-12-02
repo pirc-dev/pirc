@@ -8,6 +8,8 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web: Cockpit's counts at the top of the list say their words ("✓4
+  new"), and a group's symbol counts say theirs on hover.
 - Web and apps: plainer words. A machine with no agents reads "No agents
   yet · Start one"; where a new agent opens reads "laptop › work", as the
   chat's path does; the new agent's name field is labelled Name; Keys is

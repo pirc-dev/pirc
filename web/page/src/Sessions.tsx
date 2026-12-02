@@ -371,10 +371,10 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
         </div>
         {shown.length > 0 && (
           <p className="flex flex-wrap items-center gap-3 text-sm text-ink2 cards:gap-1.5 cockpit:font-mono cockpit:text-[13px]">
-            {asking > 0 && <button className={`${tone.asking} ${pill} ${chip} native:bg-accent-soft`} aria-pressed={filter === "asking"} title="Show only these" onClick={() => choose("asking")}><Sym>?</Sym><b className="mr-1 font-mono font-semibold cockpit:mr-0">{asking}</b><Word>asking</Word></button>}
-            {fresh > 0 && <button className={`${tone.done} ${pill} ${chip} native:bg-done-wash`} aria-pressed={filter === "done"} title="Show only these" onClick={() => choose("done")}><Sym>✓</Sym><b className="mr-1 font-mono font-semibold cockpit:mr-0">{fresh}</b><Word>new</Word></button>}
-            {working > 0 && <button className={`${tone.working} ${pill} ${chip} native:bg-work-wash`} aria-pressed={filter === "working"} title="Show only these" onClick={() => choose("working")}><Sym>◐</Sym><b className="mr-1 font-mono font-semibold cockpit:mr-0">{working}</b><Word>working</Word></button>}
-            <button className={`${pill} ${chip} native:bg-wash`} aria-pressed={!filter} title="Show every session" onClick={() => choose(undefined)}><Sym>·</Sym><b className="mr-1 font-mono font-semibold cockpit:mr-0 cockpit:font-medium">{shown.length}</b><Word>in all</Word></button>
+            {asking > 0 && <button className={`${tone.asking} ${pill} ${chip} native:bg-accent-soft`} aria-pressed={filter === "asking"} title="Show only these" onClick={() => choose("asking")}><Sym>?</Sym><b className="font-mono font-semibold">{asking}</b>{"\u00a0"}asking</button>}
+            {fresh > 0 && <button className={`${tone.done} ${pill} ${chip} native:bg-done-wash`} aria-pressed={filter === "done"} title="Show only these" onClick={() => choose("done")}><Sym>✓</Sym><b className="font-mono font-semibold">{fresh}</b>{"\u00a0"}new</button>}
+            {working > 0 && <button className={`${tone.working} ${pill} ${chip} native:bg-work-wash`} aria-pressed={filter === "working"} title="Show only these" onClick={() => choose("working")}><Sym>◐</Sym><b className="font-mono font-semibold">{working}</b>{"\u00a0"}working</button>}
+            <button className={`${pill} ${chip} native:bg-wash`} aria-pressed={!filter} title="Show every session" onClick={() => choose(undefined)}><b className="font-mono font-semibold cockpit:font-medium">{shown.length}</b>{"\u00a0"}in all</button>
             {(launchable(shown) || liveLaunchers.length > 0) && (
               // The counts' size, its wider target a margin of its own
               // that moves nothing.
@@ -554,7 +554,9 @@ function Word(p: { children: string }) {
 // A host's or group's counts, so that a closed one still says what it
 // holds: how many ask a question, how many finished since last opened,
 // how many working, and how many sessions in all ("2 sessions").
-// Native sets them on pills, Cockpit as symbols.
+// Native sets them on pills, Cockpit as symbols, whose words are said and
+// shown on hover; the list's own counts above keep their words in every
+// look, which is where the symbols are learnt.
 function tally(sessions: SessionView[], news: Set<string>) {
   const n = (c: string) => sessions.filter((s) => counted(s, news.has(s.id)) === c).length;
   return { asking: n("asking"), fresh: n("done"), working: n("working") };
@@ -563,8 +565,9 @@ function tally(sessions: SessionView[], news: Set<string>) {
 function Counts(p: { sessions: SessionView[]; news: Set<string> }) {
   const { asking, fresh, working } = tally(p.sessions, p.news);
   const pill = "native:rounded-full native:px-[7px] native:py-0.5 native:text-xs";
+  const said = [asking > 0 && `${asking} asking`, fresh > 0 && `${fresh} new`, working > 0 && `${working} working`, `${p.sessions.length} ${p.sessions.length === 1 ? "session" : "sessions"}`].filter(Boolean).join(" · ");
   return (
-    <span className="flex flex-none gap-2.5 text-[12.5px] font-normal tracking-normal text-ink2 normal-case not-italic tabular-nums native:gap-1.5 cockpit:font-mono cockpit:text-xs">
+    <span title={said} className="flex flex-none gap-2.5 text-[12.5px] font-normal tracking-normal text-ink2 normal-case not-italic tabular-nums native:gap-1.5 cockpit:font-mono cockpit:text-xs">
       {asking > 0 && <span className={`font-semibold ${tone.asking} ${pill} native:bg-accent-soft cockpit:font-medium`}><Sym>?</Sym>{asking}<Word> asking</Word></span>}
       {fresh > 0 && <span className={`font-semibold ${tone.done} ${pill} native:bg-done-wash cockpit:font-medium`}><Sym>✓</Sym>{fresh}<Word> new</Word></span>}
       {working > 0 && <span className={`font-semibold ${tone.working} ${pill} native:bg-work-wash cockpit:font-medium`}><Sym>◐</Sym>{working}<Word> working</Word></span>}
