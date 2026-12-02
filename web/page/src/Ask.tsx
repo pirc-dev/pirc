@@ -158,12 +158,12 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
         <>
           <div className="flex flex-col gap-0.5 text-[14px] text-ink2">
             <p>Only pi's terminal can answer this. Once it does, the box to write in comes back here.</p>
-            <p className="text-[12.5px] text-ink3">{[where(p.session), p.session.cwd].filter(Boolean).join(" · ")}</p>
+            <p className="text-[12.5px] text-ink3 [overflow-wrap:anywhere]">{[where(p.session), p.session.cwd].filter(Boolean).join(" · ")}</p>
           </div>
           <button className="edge inline-flex h-9 items-center gap-2 self-start rounded-full px-3.5 text-sm font-semibold text-block ring-1 ring-block ring-inset cards:bg-block-wash cards:ring-0 native:rounded-xl cockpit:rounded-[10px] cockpit:bg-block-wash cockpit:font-ui" onClick={() => void p.run("abort", {})}>
-            <span className="size-[9px] rounded-[1.5px] bg-current" aria-hidden="true" />Stop
+            <span className="size-[9px] rounded-[1.5px] bg-current" aria-hidden="true" />Stop turn
           </button>
-          <p className="-mt-1 text-[12.5px] text-ink3">Stop ends pi's turn; the dialog stays in the terminal until it is answered there.</p>
+          <p className="-mt-1 text-[12.5px] text-ink3">Stop turn ends pi's turn; the dialog stays in the terminal until it is answered there.</p>
         </>
       )}
       {q.answerable && q.kind === "confirm" && (

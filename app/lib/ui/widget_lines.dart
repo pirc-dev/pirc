@@ -16,7 +16,7 @@ typedef ReadWidget = ({WidgetLine? heading, List<WidgetLine> lines});
 final _tree = RegExp(r'^[\s│├└┌┬┴┼─╭╰╮╯┃┣┗━]+');
 final _sign = RegExp(r'^([✓✔☑]|[◐◑◒◓]|[⠀-⣿]|[○◦☐]|[●◉]|[✗✘✕]|⎿)(\s|$)');
 final _aside = RegExp(r'\s\([^()]*\)$');
-final _hangs = RegExp(r'^\s*[│├└╰┣┗⎿]');
+final _hangs = RegExp(r'^(\s+\S|\s*[│├└╰┣┗⎿])');
 
 // A spinner's frame, drawn a second apart.
 final spinner = RegExp(r'^[⠀-⣿]$');
@@ -56,8 +56,19 @@ WidgetLine readLine(String line) {
   return (spans: spans, done: done);
 }
 
-// The heading is the first line when every other line hangs from a tree.
-ReadWidget readWidget(List<String> lines) {
+// The heading is the first line when every other line hangs from a tree or
+// is set in under it.
+// Blank lines at either end, a spacer drawn for the terminal, go.
+ReadWidget readWidget(List<String> all) {
+  var a = 0;
+  var b = all.length;
+  while (a < b && all[a].trim().isEmpty) {
+    a++;
+  }
+  while (b > a && all[b - 1].trim().isEmpty) {
+    b--;
+  }
+  final lines = all.sublist(a, b);
   final read = [for (final l in lines) readLine(l)];
   final tree = lines.length > 1 && lines.skip(1).every((l) => l.trim().isEmpty || _hangs.hasMatch(l));
   return tree ? (heading: read.first, lines: read.sublist(1)) : (heading: null, lines: read);

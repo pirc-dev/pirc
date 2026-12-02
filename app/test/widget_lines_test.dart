@@ -22,6 +22,18 @@ void main() {
     expect(tones('└─ ✗ tester · failed')[1], 'block:✗');
   });
 
+  test('a spacer line drawn at the end for the terminal goes', () {
+    final w = readWidget(['● Todos (0/1)', '└─ ○ write it', '']);
+    expect(w.heading, isNotNull);
+    expect(w.lines, hasLength(1));
+  });
+
+  test('one running agent: a heading over lines set in under it', () {
+    final w = readWidget(['async subagent · background', '  ⠇ worker · 4 tool uses', '    ⠼ Step 1/1: worker', '      ⎿  active now']);
+    expect(plain(w.heading!), 'async subagent · background');
+    expect(w.lines, hasLength(3));
+  });
+
   test('lines that are not a tree have no heading', () {
     expect(readWidget(['Plan:', '1. read', '2. write']).heading, isNull);
     expect(readWidget(['just one line']).heading, isNull);

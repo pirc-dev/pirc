@@ -37,3 +37,15 @@ test("lines that are not a tree have no heading, and are kept as they are", () =
 test("a detail line indented under the last item still hangs from the tree", () => {
   assert.ok(readWidget(["● Async agents · background", "└─ ✓ scout · 2 tools", "     ⎿  found 3 callers"]).heading);
 });
+
+test("a spacer line drawn at the end for the terminal goes", () => {
+  const w = readWidget(["● Todos (0/1)", "└─ ○ write it", ""]);
+  assert.ok(w.heading);
+  assert.equal(w.lines.length, 1);
+});
+
+test("one running agent: a heading over lines set in under it", () => {
+  const w = readWidget(["async subagent · background", "  ⠇ worker · 4 tool uses · 3.6k window", "    ⠼ Step 1/1: worker: Summarize folder files", "      ⎿  active now"]);
+  assert.equal(plain(w.heading!), "async subagent · background");
+  assert.equal(w.lines.length, 3);
+});

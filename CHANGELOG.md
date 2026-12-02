@@ -8,6 +8,10 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web and apps: a widget whose lines are set in under its first, as
+  pi-subagents draws one agent, folds from that line too; blank lines a
+  widget draws at its ends are left out. A dialog only pi's terminal can
+  answer offers Stop turn, as everywhere else.
 - Web and apps: a questionnaire (ask_user_question) is asked a question
   at a time, with a step for each, Back and Next, a single choice moving
   on by itself, "Recommended" as a badge, and Send saying what is still

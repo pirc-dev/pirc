@@ -322,7 +322,7 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
               ),
             ),
           ),
-          Text("Stop ends pi's turn; the dialog stays in the terminal until it is answered there.", style: look.text(size: 12.5, color: look.ink3, spacing: 0)),
+          Text("Stop turn ends pi's turn; the dialog stays in the terminal until it is answered there.", style: look.text(size: 12.5, color: look.ink3, spacing: 0)),
         ],
         if (answerable && q.kind == 'select')
           Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 8, children: [

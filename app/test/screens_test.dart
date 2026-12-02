@@ -2633,7 +2633,7 @@ void main() {
       await asked(tester, Question(id: 'q6', kind: QuestionKind.QUESTION_KIND_EDITOR, title: 'Commit message', answerable: false, askedAt: ts(now)));
       expect(find.text('PI ASKS IN ITS TERMINAL'), findsOneWidget);
       expect(find.text("Only pi's terminal can answer this. Once it does, the box to write in comes back here."), findsOneWidget);
-      expect(find.text("Stop ends pi's turn; the dialog stays in the terminal until it is answered there."), findsOneWidget);
+      expect(find.text("Stop turn ends pi's turn; the dialog stays in the terminal until it is answered there."), findsOneWidget);
       expect(find.text('Dismiss and stop turn'), findsNothing);
       expect(find.text('Waiting for you'), findsNothing, reason: 'not for the app to answer');
       await expectLater(find.byType(ChatScreen), matchesGoldenFile(golden('question_terminal_light.png')));

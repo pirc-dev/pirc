@@ -52,10 +52,17 @@ export function readLine(line: string): WidgetLine {
   return { spans, done };
 }
 
-// The heading is the first line when every other line hangs from a tree.
-export function readWidget(lines: string[]): ReadWidget {
+// The heading is the first line when every other line hangs from a tree or
+// is set in under it.
+// Blank lines at either end, a spacer drawn for the terminal, go.
+export function readWidget(all: string[]): ReadWidget {
+  let a = 0;
+  let b = all.length;
+  while (a < b && !all[a].trim()) a++;
+  while (b > a && !all[b - 1].trim()) b--;
+  const lines = all.slice(a, b);
   const read = lines.map(readLine);
-  const tree = lines.length > 1 && lines.slice(1).every((l) => !l.trim() || /^\s*[│├└╰┣┗⎿]/.test(l));
+  const tree = lines.length > 1 && lines.slice(1).every((l) => !l.trim() || /^(\s+\S|\s*[│├└╰┣┗⎿])/.test(l));
   return tree ? { heading: read[0], lines: read.slice(1) } : { lines: read };
 }
 
