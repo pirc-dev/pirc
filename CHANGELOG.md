@@ -72,6 +72,9 @@ release that needs its parts upgraded together says so here.
   `ask_user_question` can be answered from a client: each question's
   options, your own words and notes. The web app and the apps show
   them as they are updated for it; until then they leave them out.
+- Extension: pi-plan-mode's questions can be answered from a client,
+  in the same questionnaire card, where before only pi's terminal
+  could ("pi asks in its terminal").
 - Web and the apps: Settings, at the top of the list, is a gear (the
   system's own in the apps), not two sliders, which beside the count
   pills looked like one more filter.

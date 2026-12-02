@@ -15,6 +15,7 @@ import { disable, enable, enabled, installedVersion, keptEnv, LAUNCHER_FLAG, lat
 import { loadPhotos, onConverted, PHOTO_ENTRY, photoRenderer, type PiParts } from "./photos.ts";
 import { piVersion } from "./pi.ts";
 import { PLACE_EVENT } from "./place.ts";
+import { KIT_TESTED, KIT_TOOLS, kitVersion } from "./tuikit.ts";
 
 // Set by sh/release.sh when it bundles the extension; "dev" from source.
 declare const PIRC_VERSION: string | undefined;
@@ -168,6 +169,23 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   pi.on("tool_execution_start", on("tool_execution_start", (live, e) => live.onToolStart(e.toolCallId)));
   pi.on("tool_execution_update", on("tool_execution_update", (live, e) => live.onToolUpdate(e)));
   pi.on("tool_execution_end", on("tool_execution_end", (live, e) => live.onToolEnd(e.toolCallId)));
+  // Questionnaires asked through pi-tui-kit (tuikit.ts): known by the tool.
+  pi.on("tool_execution_start", (e) => {
+    try {
+      if (!Object.hasOwn(KIT_TOOLS, e.toolName)) return;
+      const path = pi.getAllTools().find((t) => t.name === e.toolName)?.sourceInfo?.path ?? "";
+      proc.host.dialogs.toolStarted(e.toolCallId, e.toolName, e.args, path !== "" && KIT_TESTED.test(kitVersion(path)));
+    } catch (err) {
+      proc.host.fail("tool_execution_start", err);
+    }
+  });
+  pi.on("tool_execution_end", (e) => {
+    try {
+      proc.host.dialogs.toolEnded(e.toolCallId);
+    } catch (err) {
+      proc.host.fail("tool_execution_end", err);
+    }
+  });
   // A prompt on its way to a run (pi's input comes after commands, before
   // before_agent_start): what a question asked meanwhile holds up.
   pi.on("input", (e) => {

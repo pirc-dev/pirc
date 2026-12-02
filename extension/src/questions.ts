@@ -17,7 +17,10 @@
 // rpiv-ask-user-question's ask_user_question tool, which it draws itself
 // (custom()) but announces on pi's event bus, and takes answers from other
 // extensions there (its events.ts: rpiv:ask-user:prompt, :blocked, :answer
-// and :answer-result). Its custom() is then not shown as well.
+// and :answer-result). Its custom() is then not shown as well. So are the
+// questionnaires of tools that ask through @narumitw/pi-tui-kit, such as
+// pi-plan-mode's plan_mode_question (tuikit.ts): their questions come from
+// the tool call, and a client's answers are keys to the kit's own dialog.
 import { create } from "@bufbuild/protobuf";
 import type { ExtensionUIContext, ExtensionUIDialogOptions } from "@earendil-works/pi-coding-agent";
 import { randomBytes } from "node:crypto";
@@ -25,6 +28,7 @@ import { randomBytes } from "node:crypto";
 import { QuestionKind, QuestionSchema, type Answer, type Question, type QuestionnaireAnswer } from "@pirc/protocol";
 
 import { atMs } from "./convert.ts";
+import { closeKeys, KIT_TOOLS, keysFor, noteKey, withKeys, type KitReply, type KitTool } from "./tuikit.ts";
 
 // What is sent of a question; a select with more options is shown only.
 const TEXT_MAX = 2000;
@@ -46,6 +50,26 @@ interface Pending {
   // A questionnaire's tool call, and whether its custom() has been seen.
   toolCallId?: string;
   drawn?: boolean;
+  // One a tool asks through pi-tui-kit (tuikit.ts): its dialog once
+  // drawn, the keybindings pi gave it, whether a key has come from the
+  // terminal, whether PiRC is giving keys, and whether it has finished.
+  kit?: Kit;
+}
+
+interface Kit {
+  tool: KitTool;
+  dialog?: { handleInput?(data: string): void };
+  keybindings?: unknown;
+  touched?: boolean;
+  giving?: boolean;
+  finished?: boolean;
+}
+
+interface Item {
+  header: string;
+  question: string;
+  multiSelect: boolean;
+  options: { label: string; description: string }[];
 }
 
 // rpiv-ask-user-question's events (its events.ts).
@@ -67,6 +91,37 @@ export interface Bus {
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
+type Factory = (tui: unknown, theme: unknown, keybindings: unknown, done: (result: unknown) => void) => unknown;
+
+// The dialog as pi gets it: a key or click from the terminal marks it the
+// terminal's.
+function watched(dialog: unknown, kit: Kit): unknown {
+  if (typeof dialog !== "object" || dialog === null) return dialog;
+  const d = dialog as Record<string | symbol, unknown>;
+  return new Proxy(d, {
+    get(target, prop) {
+      const v = Reflect.get(target, prop, target);
+      if (typeof v !== "function") return v;
+      if (prop === "handleInput") {
+        return (data: string) => {
+          if (!kit.giving) kit.touched = true;
+          return (v as (x: string) => unknown).call(target, data);
+        };
+      }
+      if (prop === "handleMouse") {
+        return (event: { type?: string }) => {
+          if (!kit.giving && (event?.type === "press" || event?.type === "click")) kit.touched = true;
+          return (v as (x: unknown) => unknown).call(target, event);
+        };
+      }
+      return (v as (...a: unknown[]) => unknown).bind(target);
+    },
+    set(target, prop, value) {
+      return Reflect.set(target, prop, value, target);
+    },
+  });
+}
+
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 export class Questions {
@@ -74,6 +129,8 @@ export class Questions {
   // Where questionnaires are answered, and the verdict on the answer being
   // given, which the extension sends back at once.
   private bus: Bus | undefined;
+  // pi's ui object, wrapped: whether another extension's editor is in use.
+  private ui: { getEditorComponent?(): unknown } | undefined;
   private verdict: { requestId: string; result?: Record<string, unknown> } | undefined;
   // Why wrapping failed, if it did.
   problem = "";
@@ -118,8 +175,9 @@ export class Questions {
         orig.notify.call(ui, message, type);
         current().notified(String(message ?? ""), type ?? "info");
       };
-      u.custom = ((factory: never, options: never) => current().show({ kind: QuestionKind.CUSTOM, title: "" }, () => orig.custom.call(ui, factory, options))) as ExtensionUIContext["custom"];
+      u.custom = ((factory: Factory, options: never) => current().custom(factory, (f) => orig.custom.call(ui, f as never, options))) as ExtensionUIContext["custom"];
       if (u.select !== select) throw new Error("pi's ui object cannot be changed");
+      this.ui = ui as unknown as Questions["ui"];
       this.problem = "";
     } catch (e) {
       this.problem = `questions cannot be answered from clients: ${(e as Error).message}`;
@@ -186,16 +244,55 @@ export class Questions {
     });
   }
 
-  // Shown to clients until the terminal answers it. A custom() of an open
-  // questionnaire's is the questionnaire, shown already.
+  // Shown to clients until the terminal answers it.
   show<T>(q: Parameters<Questions["add"]>[0], run: () => Promise<T>): Promise<T> {
-    const mine = q.kind === QuestionKind.CUSTOM ? this.pending.find((x) => x.toolCallId && !x.drawn) : undefined;
-    if (mine) {
-      mine.drawn = true;
-      return run();
-    }
     const p = this.add(q, false);
     return run().finally(() => this.remove(p));
+  }
+
+  // A dialog an extension draws itself. One of an open questionnaire's is
+  // the questionnaire, shown already. A pi-tui-kit one's is given PiRC's
+  // keys, kept, and watched for the terminal's.
+  custom<T>(factory: Factory, run: (factory: Factory) => Promise<T>): Promise<T> {
+    const mine = this.pending.find((x) => x.toolCallId && !x.drawn);
+    if (!mine) return this.show({ kind: QuestionKind.CUSTOM, title: "" }, () => run(factory));
+    mine.drawn = true;
+    const kit = mine.kit;
+    if (!kit) return run(factory);
+    const kept: Factory = (tui, theme, keybindings, done) => {
+      kit.keybindings = keybindings;
+      const made = factory(tui, theme, withKeys(keybindings), (r) => {
+        kit.finished = true;
+        done(r);
+      });
+      return Promise.resolve(made).then((d) => {
+        kit.dialog = d as Kit["dialog"];
+        return watched(d, kit);
+      });
+    };
+    return run(kept).finally(() => this.remove(mine));
+  }
+
+  // A tool call starting: a pi-tui-kit questionnaire if it is one of the
+  // tools known to ask through it, answerable from clients if the kit, as
+  // the tool's extension loads it, is a version checked (tuikit.ts).
+  toolStarted(toolCallId: string, toolName: string, args: unknown, tested: boolean): void {
+    const tool = Object.hasOwn(KIT_TOOLS, toolName) ? KIT_TOOLS[toolName]! : undefined;
+    const questions = tool?.questions(args);
+    if (!tool || !questions || questions.length === 0 || !toolCallId) return;
+    if (this.pending.some((p) => p.toolCallId === toolCallId)) return;
+    this.addQuestionnaire(
+      questions.map((q) => ({ ...q, multiSelect: false })),
+      toolCallId,
+      tested,
+      { kit: { tool } },
+    );
+  }
+
+  // A tool call ended: its questionnaire, if still asked, no longer is.
+  toolEnded(toolCallId: string): void {
+    const p = this.pending.find((x) => x.kit && x.toolCallId === toolCallId);
+    if (p) this.remove(p);
   }
 
   // Listens for questionnaires on pi's event bus; returns how to stop.
@@ -223,10 +320,20 @@ export class Questions {
     const toolCallId = str(d.toolCallId);
     if (toolCallId && this.pending.some((p) => p.toolCallId === toolCallId)) return;
     const items = d.questions.filter(isRecord).map((q) => ({
-      header: clip(str(q.header), HEADER_MAX),
-      question: clip(str(q.question), TEXT_MAX),
+      header: str(q.header),
+      question: str(q.question),
       multiSelect: q.multiSelect === true,
-      options: (Array.isArray(q.options) ? q.options : []).filter(isRecord).map((o) => ({ label: clip(str(o.label), OPTION_MAX), description: clip(str(o.description), OPTION_MAX) })),
+      options: (Array.isArray(q.options) ? q.options : []).filter(isRecord).map((o) => ({ label: str(o.label), description: str(o.description) })),
+    }));
+    this.addQuestionnaire(items, toolCallId, toolCallId !== "", {});
+  }
+
+  private addQuestionnaire(given: Item[], toolCallId: string, answerable: boolean, more: Pick<Pending, "kit">): void {
+    const items = given.map((i) => ({
+      header: clip(i.header, HEADER_MAX),
+      question: clip(i.question, TEXT_MAX),
+      multiSelect: i.multiSelect,
+      options: i.options.map((o) => ({ label: clip(o.label, OPTION_MAX), description: clip(o.description, OPTION_MAX) })),
     }));
     const fits = items.length <= ITEMS_MAX && items.every((i) => i.options.length <= ITEM_OPTIONS_MAX);
     const p: Pending = {
@@ -236,13 +343,66 @@ export class Questions {
         title: items[0]?.question ?? "",
         message: items.length > 1 ? `and ${items.length - 1} more question${items.length > 2 ? "s" : ""}` : "",
         items: fits ? items : [],
-        answerable: fits && toolCallId !== "",
+        answerable: fits && answerable,
         askedAt: atMs(Date.now()),
       }),
       ...(toolCallId ? { toolCallId } : {}),
+      ...more,
     };
     this.pending.push(p);
     this.changed();
+  }
+
+  // A client's answer to a pi-tui-kit questionnaire, given as keys to its
+  // dialog: why it was refused, if it was.
+  private answerKit(p: Pending, a: Answer): string | undefined {
+    const kit = p.kit!;
+    const dialog = kit.dialog;
+    if (!dialog?.handleInput) return "pi has not shown that question yet; answer again in a moment";
+    if (kit.touched) return "it is being answered in pi's terminal; answer it there";
+    const v = a.value;
+    let keys: string[];
+    if (v.case === "dismissed") keys = closeKeys();
+    else if (v.case === "questionnaire") {
+      const why = repliesProblem(p.question, v.value);
+      if (why) return why;
+      const last = v.value.replies.length - 1;
+      const replies: KitReply[] = v.value.replies.map((r, i) => {
+        // The questionnaire's note goes with the last question's: the kit
+        // takes notes on each.
+        const note = [r.note.trim(), i === last ? a.note.trim() : ""].filter(Boolean).join("\n\n");
+        if (r.options.length > 0) return { option: r.options[0]!, ...(note ? { note } : {}) };
+        // One question answered in the person's own words ends the dialog
+        // with them: its note goes with the words.
+        if (last === 0) return { text: note ? `${r.text}\n\n${note}` : r.text };
+        return { text: r.text, ...(note ? { note } : {}) };
+      });
+      if (replies.some((r) => (r.text?.length ?? 0) > kit.tool.textMax || (r.note?.length ?? 0) > kit.tool.textMax)) return `an answer or note takes at most ${kit.tool.textMax} characters`;
+      const written = replies.some((r) => r.text !== undefined || r.note);
+      if (written && this.ui?.getEditorComponent?.()) return "with another editor in pi, only options can be chosen from here; write in pi's terminal";
+      if (replies.some((r) => r.note) && !noteKey(kit.keybindings)) return "n is bound to another key in pi, so notes can be added only in pi's terminal";
+      keys = keysFor(p.question.items, replies);
+    } else return "a questionnaire is answered with a reply to each of its questions";
+    kit.giving = true;
+    try {
+      for (const k of keys) {
+        if (kit.finished) break;
+        dialog.handleInput(k);
+      }
+    } catch {
+      // Told below.
+    } finally {
+      kit.giving = false;
+    }
+    if (!kit.finished) {
+      // Left as the keys left it: the terminal's from here.
+      kit.touched = true;
+      p.question.answerable = false;
+      this.changed();
+      return "pi's dialog did not take the answer; answer it in pi's terminal";
+    }
+    this.remove(p);
+    return undefined;
   }
 
   private closeQuestionnaire(toolCallId: string): void {
@@ -298,7 +458,7 @@ export class Questions {
     if (p.question.kind === QuestionKind.QUESTIONNAIRE && p.question.answerable) {
       // The note goes with the answers, to the extension.
       if (noted && v.case === "dismissed") return "a note goes with the answers";
-      return this.answerQuestionnaire(p, a);
+      return p.kit ? this.answerKit(p, a) : this.answerQuestionnaire(p, a);
     }
     if (!p.question.answerable || !p.answer) return "that question can be answered only in pi's terminal";
     if (noted && (v.case === "dismissed" || v.case === "text")) return "a note goes with an option or a yes or no";

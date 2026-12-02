@@ -9,6 +9,10 @@ import { EventEmitter } from "node:events";
 import { AnswerSchema, QuestionKind, type Answer } from "@pirc/protocol";
 
 import { ASK_ANSWER, ASK_BLOCKED, ASK_PROMPT, ASK_RESULT, Questions } from "../src/questions.ts";
+import { keysFor, kitVersion, withKeys } from "../src/tuikit.ts";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 // pi's terminal dialogs as far as PiRC sees them: open until the terminal
 // answers (here) or their signal closes them.
@@ -254,4 +258,179 @@ test("a questionnaire dismissed is cancelled; one closed in the terminal leaves;
   stop();
   a.open("c5");
   assert.deepEqual(q.list(), []);
+});
+
+// A pi-tui-kit dialog as PiRC meets it through pi's custom(): drawn by the
+// kit's factory, which is given pi's keybindings and done. Here it reads
+// keys as the kit's QuestionnaireComponent does, enough to follow them.
+function kitTerminal(questions: { options: unknown[] }[]) {
+  const state = { page: 0, sel: questions.map(() => 0), answers: [] as unknown[], editing: "" as "" | "answer" | "note", text: "", got: [] as string[] };
+  let done: (v: unknown) => void = () => {};
+  const kb = { matches: (_d: string, _a: string) => false, getKeys: () => [] as string[] };
+  const ui = {
+    select: () => new Promise(() => {}),
+    custom: (factory: (tui: unknown, theme: unknown, kb: unknown, done: (v: unknown) => void) => unknown) =>
+      new Promise((resolve) => {
+        done = resolve;
+        void factory({}, {}, kb, resolve);
+      }),
+  };
+  // The kit's factory: a dialog reading keys through the keybindings given.
+  const factory = (_tui: unknown, _theme: unknown, keys: unknown, finish: (v: unknown) => void) => {
+    const k = keys as typeof kb;
+    const review = questions.length > 1;
+    const next = () => {
+      if (!review) return finish({ kind: "completed", value: { kind: "submitted", answers: state.answers } });
+      state.page++;
+    };
+    return Promise.resolve({
+      render: () => [],
+      handleInput(data: string) {
+        state.got.push(data);
+        if (data === "\x03") return finish({ kind: "completed", value: { kind: "closed", reason: "close" } });
+        if (state.editing) {
+          if (k.matches(data, "tui.input.submit")) {
+            const p = state.page;
+            if (state.editing === "answer") {
+              state.answers[p] = { custom: state.text };
+              state.editing = "";
+              next();
+            } else {
+              (state.answers[p] as Record<string, unknown>).note = state.text;
+              state.editing = "";
+            }
+          } else state.text = data.replace("\x1b[200~", "").replace("\x1b[201~", "");
+          return;
+        }
+        const q = questions[state.page];
+        if (k.matches(data, "tui.select.down")) state.sel[state.page] = (state.sel[state.page]! + 1) % (q!.options.length + 1);
+        else if (k.matches(data, "tui.select.confirm")) {
+          if (!q) return finish({ kind: "completed", value: { kind: "submitted", answers: state.answers } });
+          const s = state.sel[state.page]!;
+          if (s === q.options.length) {
+            state.editing = "answer";
+            return;
+          }
+          const prev = state.answers[state.page] as { option?: number; note?: string } | undefined;
+          state.answers[state.page] = { option: s, ...(prev?.option === s && prev.note ? { note: prev.note } : {}) };
+          next();
+        } else if (k.matches(data, "tui.input.tab")) state.page++;
+        else if (data === "\x1b[D") state.page--;
+        else if (data === "n") {
+          const s = state.sel[state.page]!;
+          if (!state.answers[state.page] || (s < q!.options.length && (state.answers[state.page] as { option?: number }).option !== s)) state.answers[state.page] = { option: s };
+          state.editing = "note";
+        } else state.got.push(`unread:${data}`);
+      },
+    });
+  };
+  return { state, ui: ui as unknown as import("@earendil-works/pi-coding-agent").ExtensionUIContext, factory, kb, finish: () => done({ kind: "completed", value: { kind: "submitted", answers: [] } }) };
+}
+
+const planArgs = {
+  questions: [
+    { id: "storage", header: "Storage", question: "Where are todos kept?", options: [{ label: "A file", description: "JSON" }, { label: "SQLite", description: "a db" }] },
+    { id: "ui", header: "UI", question: "Which interface?", options: [{ label: "CLI", description: "" }, { label: "TUI", description: "" }] },
+  ],
+};
+
+test("a pi-tui-kit questionnaire (plan_mode_question) is asked of clients, and their answers are given as keys to its dialog", async () => {
+  const k = kitTerminal(planArgs.questions);
+  const q = new Questions(() => {});
+  q.install(k.ui, () => q);
+  q.toolStarted("t1", "other_tool", planArgs, true);
+  assert.deepEqual(q.list(), []);
+  q.toolStarted("t1", "plan_mode_question", planArgs, true);
+  const [qq] = q.list();
+  assert.deepEqual([qq.kind, qq.title, qq.message, qq.answerable], [QuestionKind.QUESTIONNAIRE, "Where are todos kept?", "and 1 more question", true]);
+  assert.deepEqual(qq.items.map((i) => [i.header, i.multiSelect, i.options.map((o) => o.label)]), [["Storage", false, ["A file", "SQLite"]], ["UI", false, ["CLI", "TUI"]]]);
+  // Before the kit has drawn its dialog there is nothing to give keys to.
+  assert.match(q.answer(answer(qq.id, replies({ options: [1] }, { text: "web" }))) ?? "", /has not shown that question yet/);
+  const result = k.ui.custom(k.factory as never);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(q.list().length, 1, "its dialog is the questionnaire, not asked again");
+  assert.equal(q.answer(answer(qq.id, replies({ options: [0, 1] }, { text: "web" }))), "question 1 takes one option or your own answer");
+  assert.equal(q.answer(answer(qq.id, replies({ text: "x".repeat(4001) }, { options: [0] }))), "an answer or note takes at most 4000 characters");
+  const given = create(AnswerSchema, { requestId: "r", questionId: qq.id, note: "keep it small", value: replies({ options: [1], note: "one user" }, { text: "web" }) });
+  assert.equal(q.answer(given), undefined);
+  assert.deepEqual(await result, { kind: "completed", value: { kind: "submitted", answers: [{ option: 1, note: "one user" }, { custom: "web", note: "keep it small" }] } });
+  assert.ok(!k.state.got.some((g) => g.startsWith("unread:")), `every key read: ${k.state.got}`);
+  assert.deepEqual(q.list(), []);
+  assert.equal(q.answer(given), "that question is no longer asked");
+});
+
+test("a pi-tui-kit questionnaire dismissed closes; one ended leaves; one of an unchecked kit is shown only", async () => {
+  const k = kitTerminal(planArgs.questions);
+  const q = new Questions(() => {});
+  q.install(k.ui, () => q);
+  q.toolStarted("t1", "plan_mode_question", planArgs, true);
+  const first = k.ui.custom(k.factory as never);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(q.answer(answer(q.list()[0].id, { case: "dismissed", value: true })), undefined);
+  assert.deepEqual(await first, { kind: "completed", value: { kind: "closed", reason: "close" } });
+
+  // The tool ended before an answer: no longer asked.
+  q.toolStarted("t2", "plan_mode_question", planArgs, true);
+  q.toolEnded("t2");
+  assert.deepEqual(q.list(), []);
+
+  q.toolStarted("t4", "plan_mode_question", planArgs, false);
+  assert.deepEqual(q.list().map((x) => [x.kind, x.answerable, x.items.length]), [[QuestionKind.QUESTIONNAIRE, false, 2]]);
+  assert.equal(q.answer(answer(q.list()[0].id, replies({ options: [0] }, { options: [0] }))), "that question can be answered only in pi's terminal");
+  // A malformed call asks nothing.
+  q.toolStarted("t6", "plan_mode_question", { questions: "no" }, true);
+  assert.equal(q.list().length, 1);
+});
+
+test("the terminal's own key makes a pi-tui-kit questionnaire the terminal's; a dialog that does not finish is left to it", async () => {
+  // pi hands the drawn dialog to its terminal, which gives it keys.
+  let shown: { handleInput(d: string): void } | undefined;
+  const k = kitTerminal(planArgs.questions);
+  const ui = {
+    ...(k.ui as unknown as Record<string, unknown>),
+    custom: (factory: (tui: unknown, theme: unknown, kb: unknown, done: (v: unknown) => void) => unknown) =>
+      new Promise((resolve) => void Promise.resolve(factory({}, {}, k.kb, resolve)).then((d) => (shown = d as typeof shown))),
+  } as unknown as import("@earendil-works/pi-coding-agent").ExtensionUIContext;
+  const q = new Questions(() => {});
+  q.install(ui, () => q);
+  q.toolStarted("t1", "plan_mode_question", planArgs, true);
+  void ui.custom(k.factory as never);
+  await new Promise((r) => setImmediate(r));
+  shown!.handleInput("j");
+  assert.equal(q.answer(answer(q.list()[0].id, replies({ options: [0] }, { options: [0] }))), "it is being answered in pi's terminal; answer it there");
+
+  // Keys that do not finish it (a dialog that reads none): left to the terminal.
+  const deaf = { ...(k.ui as unknown as Record<string, unknown>), custom: (factory: (...a: unknown[]) => unknown) => new Promise(() => void factory({}, {}, k.kb, () => {})) } as unknown as import("@earendil-works/pi-coding-agent").ExtensionUIContext;
+  const r = new Questions(() => {});
+  r.install(deaf, () => r);
+  r.toolStarted("t2", "plan_mode_question", planArgs, true);
+  void deaf.custom((() => Promise.resolve({ handleInput() {} })) as never);
+  await new Promise((res) => setImmediate(res));
+  assert.equal(r.answer(answer(r.list()[0].id, replies({ options: [0] }, { options: [0] }))), "pi's dialog did not take the answer; answer it in pi's terminal");
+  assert.equal(r.list()[0].answerable, false);
+});
+
+test("PiRC's keys: one action each, read as that action by the keybindings it hands the dialog", () => {
+  const kb = { matches: (d: string, a: string) => d === "\r" && a === "tui.select.confirm", getKeys: () => ["enter"] };
+  const keys = withKeys(kb) as typeof kb;
+  assert.equal(keys.matches("\r", "tui.select.confirm"), true);
+  assert.deepEqual(keys.getKeys(), ["enter"]);
+  const ks = keysFor([{ options: [1, 2] }], [{ option: 1 }]);
+  assert.equal(keys.matches(ks[0]!, "tui.select.down"), true);
+  assert.equal(keys.matches(ks[0]!, "tui.select.confirm"), false);
+  assert.equal(keys.matches(ks[1]!, "tui.select.confirm"), true);
+  assert.equal(ks.length, 2, "one question: no review page");
+});
+
+test("pi-tui-kit's version is the one nearest the extension, as Node finds it", () => {
+  const root = mkdtempSync(join(tmpdir(), "pirc-kit-"));
+  const ext = join(root, "node_modules/@narumitw/pi-plan-mode/dist");
+  mkdirSync(ext, { recursive: true });
+  writeFileSync(join(ext, "index.ts"), "");
+  assert.equal(kitVersion(join(ext, "index.ts")), "");
+  mkdirSync(join(root, "node_modules/@narumitw/pi-tui-kit"), { recursive: true });
+  writeFileSync(join(root, "node_modules/@narumitw/pi-tui-kit/package.json"), JSON.stringify({ name: "@narumitw/pi-tui-kit", version: "0.75.1" }));
+  assert.equal(kitVersion(join(ext, "index.ts")), "0.75.1");
+  assert.equal(kitVersion(join(root, "node_modules/@narumitw/pi-plan-mode")), "0.75.1");
+  assert.equal(kitVersion(join(root, "missing.ts")), "");
 });

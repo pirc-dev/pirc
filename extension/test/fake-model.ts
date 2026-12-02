@@ -15,6 +15,8 @@
 //   "markdown"  a reply with headings, emphasis, code, a list and a link
 //   "ask me"  an ask_user_question call of two questions (the tool of
 //            rpiv-ask-user-question, or ask-user-stand-in.ts)
+//   "plan me" anywhere the person said it (pi-plan-mode wraps the prompt)
+//            a plan_mode_question call of two questions
 //   "approve <word>"  a bash call of `echo approve-<word>`, which the test
 //            extension ask-questions.ts asks about before it runs
 // and a summary for pi's compaction request, whatever it quotes; after
@@ -95,6 +97,18 @@ export async function startFakeModel(): Promise<{ url: string; server: Server; r
         await sleep(20);
       }
       send({}, "stop");
+      return end();
+    }
+    const people = (request.messages ?? []).filter((m) => m.role === "user").map((m) => JSON.stringify(m.content)).join("\n");
+    if (people.includes("plan me")) {
+      send({ role: "assistant", tool_calls: [{ index: 0, id: `call_${++calls}`, type: "function", function: { name: "plan_mode_question", arguments: "" } }] });
+      send({ tool_calls: [{ index: 0, function: { arguments: JSON.stringify({
+        questions: [
+          { id: "storage", header: "Storage", question: "Where are todos kept?", options: [{ label: "A file", description: "one JSON file" }, { label: "SQLite", description: "a small database" }] },
+          { id: "ui", header: "UI", question: "Which interface?", options: [{ label: "CLI", description: "commands" }, { label: "TUI", description: "a full screen" }] },
+        ],
+      }) } }] });
+      send({}, "tool_calls");
       return end();
     }
     if (said.includes("table")) {

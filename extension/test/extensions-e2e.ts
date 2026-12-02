@@ -7,7 +7,8 @@
 //
 // Needs go, tmux and pi on PATH. PIRC_E2E_ASK=<folder> loads that
 // ask_user_question extension (rpiv-ask-user-question, installed) in place
-// of the stand-in.
+// of the stand-in. PIRC_E2E_PLAN=<folder> also loads pi-plan-mode
+// (installed), whose questions are drawn by pi-tui-kit, and answers one.
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -27,7 +28,8 @@ else execFileSync(join(repo, "sh/build.sh"), ["extension", pkg], { cwd: repo, st
 process.env.PIRC_E2E_EXTENSION = pkg;
 const relay = await startRelay(h);
 const ask = process.env.PIRC_E2E_ASK || join(repo, "extension/test/ask-user-stand-in.ts");
-const pi = await startPi(h, relay, relay.cmd("add-host", "--label", "e2e-host"), "pi", [join(repo, "extension/test/show-things.ts"), ask]);
+const plan = process.env.PIRC_E2E_PLAN;
+const pi = await startPi(h, relay, relay.cmd("add-host", "--label", "e2e-host"), "pi", [join(repo, "extension/test/show-things.ts"), ask, ...(plan ? [plan] : [])]);
 
 const frames: Frame[] = [];
 const client = new RelayConnection({
@@ -133,6 +135,20 @@ try {
   send(create(SessionMessageSchema, { body: { case: "answer", value: { requestId: "a2", questionId: q2.id, value: { case: "dismissed", value: true } } } }));
   assert.equal((await reply("a2")).body.case, "accepted");
   await until("the question gone", () => (ann?.questions.length === 0 && !ann.working ? true : undefined));
+  if (plan) {
+    step("pi-plan-mode's question, drawn by pi-tui-kit, is asked of the client and answered from it");
+    send(create(SessionMessageSchema, { body: { case: "prompt", value: { requestId: "p3", text: "/plan plan me a todo app" } } }));
+    const q3 = await until("plan mode's questionnaire", () => ann?.questions.find((x) => x.kind === QuestionKind.QUESTIONNAIRE && x.title === "Where are todos kept?"));
+    assert.equal(q3.answerable, true, "the kit is a version checked");
+    assert.equal(ann!.questions.length, 1, "its own dialog is not asked as well");
+    await sleep(500);
+    send(create(SessionMessageSchema, { body: { case: "answer", value: { requestId: "a3", questionId: q3.id, note: "keep it small", value: { case: "questionnaire", value: { replies: [{ options: [1], note: "one user" }, { text: "a web page" }] } } } } }));
+    assert.equal((await reply("a3")).body.case, "accepted");
+    const r3 = await until("plan mode's result", () => items.find((i) => i.body.case === "toolResult" && i.body.value.text.includes("SQLite")));
+    const t3 = r3.body.case === "toolResult" ? r3.body.value.text : "";
+    for (const said of ["SQLite", "one user", "a web page", "keep it small"]) assert.ok(t3.includes(said), `${said} in ${t3}`);
+    await until("the question gone", () => (ann?.questions.length === 0 ? true : undefined));
+  }
   console.log("ok: other extensions end to end");
 } finally {
   await h.close();

@@ -1204,13 +1204,32 @@ person's own words, a note) and a note for the whole; the extension
 checks it, gives it on the bus, and answers with the verdict, which the
 asking extension gives at once. The first answer wins, in the terminal
 or from a client; Dismiss cancels it and stops the turn, as for any
-question. The only extension PiRC handles by name: of the thirty pi
-packages most downloaded, what the rest show is covered by the general
-paths (dialogs, notifications, messages, widgets), and this one is
-where a phone matters most. An older version, or none,
-leaves the question unanswerable from clients, said so on an answer.
-*Run* (pi 1.5.2, rpiv-ask-user-question 2.16.0) in the extensions'
-end-to-end test, which otherwise uses a stand-in for it.
+question. Of the thirty pi packages most downloaded, what most show is
+covered by the general paths (dialogs, notifications, messages,
+widgets), and this one is where a phone matters most. An older version,
+or none, leaves the question unanswerable from clients, said so on an
+answer. *Run* (pi 1.5.2, rpiv-ask-user-question 2.16.0) in the
+extensions' end-to-end test, which otherwise uses a stand-in for it.
+
+**Questionnaires drawn by pi-tui-kit, answered by key.** pi-plan-mode's
+`plan_mode_question` asks one to three questions through
+@narumitw/pi-tui-kit's questionnaire dialog, and announces nothing. The
+extension knows such tools by name (`tuikit.ts`): when one starts, its
+call's arguments give the questions, asked of clients as a
+`QUESTIONNAIRE` in place of the dialog. A client's answer is given as
+the person would give it in the terminal: as keys to the dialog, which
+pi's `custom()` hands to the extension that wraps it. Closing the
+dialog from outside is no answer, since the kit takes it as abandoned.
+The keys are PiRC's own, which the keybindings it hands the dialog read
+as the actions they stand for (down, choose, submit, a note), whatever
+keys the person has bound. They assume the dialog as it opened, so a
+key from the terminal makes the questionnaire the terminal's, and a
+client's answer is then refused; so is one the dialog does not finish
+with, leaving it to the terminal. The kit's note per question takes the
+questionnaire's note on the last one. This is the kit's internals:
+only the versions checked (0.75) are answered, any other shown only.
+*Run* (pi 1.5.2, pi-plan-mode 0.63.4, pi-tui-kit 0.75.1) in the
+extensions' end-to-end test, when given pi-plan-mode.
 
 **What a tool's result says beyond its output** (`ToolResult`):
 how long it ran, from pi's `durationMs` on the result where pi records it
