@@ -1,7 +1,7 @@
 // One of pi's questions, in the composer's place while it waits: pi cannot
 // read a message until it is answered. A confirm's No and Yes, a select's
 // options, each with a note for pi that goes with the answer; an input's
-// text, which is the answer; "Dismiss and stop", which closes the question
+// text, which is the answer; "Dismiss and stop turn", which closes the question
 // and stops the turn. A questionnaire's questions, each with the options
 // the model wrote and room for the person's own words, then one Send. An editor or an extension's own dialog only pi's
 // terminal can answer: where pi runs, and Stop, which ends the turn but
@@ -80,14 +80,14 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
     return false;
   }
 
-  // Dismiss and stop, asked first: it ends pi's turn, which a tap near the
+  // Dismiss and stop turn, asked first: it ends pi's turn, which a tap near the
   // header could do by mistake.
   Future<void> _dismiss() async {
     final sure = await showAlert<bool>(
       context,
-      title: const Text("Stop pi's turn?"),
+      title: const Text("Stop the turn?"),
       content: const Padding(padding: EdgeInsets.only(top: 6), child: Text('The question is dismissed, unanswered, and pi stops what it is doing.')),
-      actions: const [AlertAction('Cancel', false, primary: true), AlertAction('Dismiss and stop', true, destructive: true)],
+      actions: const [AlertAction('Cancel', false, primary: true), AlertAction('Dismiss and stop turn', true, destructive: true)],
     );
     if (sure == true && mounted) await _answer(dismissed: true);
   }
@@ -256,7 +256,7 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
                   padding: const EdgeInsets.symmetric(horizontal: 4),
                   minimumSize: const Size(44, 44),
                   onPressed: _sending ? null : _dismiss,
-                  child: Text('Dismiss and stop', style: look.text(size: 14, weight: FontWeight.w500, color: look.block, spacing: 0)),
+                  child: Text('Dismiss and stop turn', style: look.text(size: 14, weight: FontWeight.w500, color: look.block, spacing: 0)),
                 ),
             ]),
           ),
@@ -284,7 +284,7 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
                 decoration: BoxDecoration(border: Border.all(color: look.block), borderRadius: BorderRadius.circular(14)),
                 child: Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
                   Container(width: 9, height: 9, decoration: BoxDecoration(color: look.block, borderRadius: BorderRadius.circular(1.5))),
-                  Text('Stop pi', style: look.text(size: 14, weight: FontWeight.w600, color: look.block, spacing: 0)),
+                  Text('Stop turn', style: look.text(size: 14, weight: FontWeight.w600, color: look.block, spacing: 0)),
                 ]),
               ),
             ),

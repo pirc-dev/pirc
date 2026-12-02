@@ -2483,22 +2483,22 @@ void main() {
       model.client.onFrame(Frame(routed: Routed(session: sent.last.routed.session, payload: SessionMessage(error: Error(requestId: answered().requestId, code: ErrorCode.ERROR_CODE_INVALID, message: 'that question is no longer asked')).writeToBuffer())));
       await tester.pump();
       expect(find.textContaining('no longer asked'), findsOneWidget);
-      // Dismiss and stop asks first; cancelled, nothing is sent.
+      // Dismiss and stop turn asks first; cancelled, nothing is sent.
       sent.clear();
-      await tester.tap(find.text('Dismiss and stop'));
+      await tester.tap(find.text('Dismiss and stop turn'));
       await tester.pumpAndSettle();
-      expect(find.text("Stop pi's turn?"), findsOneWidget);
+      expect(find.text("Stop the turn?"), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(sent.where((f) => f.hasRouted()), isEmpty, reason: 'cancelled');
-      expect(find.text("Stop pi's turn?"), findsNothing);
+      expect(find.text("Stop the turn?"), findsNothing);
       // Tapped 17 points above and below the word, then confirmed.
       for (final dy in [-17.0, 17.0]) {
         sent.clear();
-        await tester.tapAt(tester.getCenter(find.text('Dismiss and stop')).translate(0, dy));
+        await tester.tapAt(tester.getCenter(find.text('Dismiss and stop turn')).translate(0, dy));
         await tester.pumpAndSettle();
-        expect(find.text("Stop pi's turn?"), findsOneWidget, reason: '$dy from the word');
-        await tester.tap(find.text('Dismiss and stop').last);
+        expect(find.text("Stop the turn?"), findsOneWidget, reason: '$dy from the word');
+        await tester.tap(find.text('Dismiss and stop turn').last);
         await tester.pumpAndSettle();
         expect((answered().questionId, answered().dismissed), ('q9', true), reason: '$dy from the word');
         model.client.onFrame(Frame(routed: Routed(session: sent.last.routed.session, payload: SessionMessage(error: Error(requestId: answered().requestId, code: ErrorCode.ERROR_CODE_INVALID, message: 'again')).writeToBuffer())));
@@ -2576,11 +2576,11 @@ void main() {
       expect(find.text('PI ASKS IN ITS TERMINAL'), findsOneWidget);
       expect(find.text("Only pi's terminal can answer this. Once it does, the box to write in comes back here."), findsOneWidget);
       expect(find.text("Stop ends pi's turn; the dialog stays in the terminal until it is answered there."), findsOneWidget);
-      expect(find.text('Dismiss and stop'), findsNothing);
+      expect(find.text('Dismiss and stop turn'), findsNothing);
       expect(find.text('Waiting for you'), findsNothing, reason: 'not for the app to answer');
       await expectLater(find.byType(ChatScreen), matchesGoldenFile(golden('question_terminal_light.png')));
       sent.clear();
-      await tester.tap(find.text('Stop pi'));
+      await tester.tap(find.text('Stop turn'));
       await tester.pump();
       expect(SessionMessage.fromBuffer(sent.last.routed.payload).hasAbort(), isTrue);
       await tester.pump(const Duration(seconds: 46));
