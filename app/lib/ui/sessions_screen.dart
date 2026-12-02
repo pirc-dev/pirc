@@ -59,7 +59,7 @@ String _since(BuildContext context, int at, int now) {
 // What a machine with no agents can do, in words: start one, or not while
 // its launcher is away.
 String _starts(BuildContext context, Launcher l, int now) =>
-    l.offlineSince == null ? 'Starts new agents' : "Can't start agents: offline since ${_since(context, l.offlineSince!, now)}";
+    l.offlineSince == null ? 'Start one' : "Can't start one: offline since ${_since(context, l.offlineSince!, now)}";
 
 // Where a newer release of PiRC is described.
 const _releases = 'https://github.com/pirc-dev/pirc/releases';
@@ -355,7 +355,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Text('No agents running', style: look.text(size: 24)),
                           const SizedBox(height: 10),
-                          Text(_starts(context, mine, model.now()), style: look.text(size: 17, color: look.ink2, height: 1.5)),
+                          Text(mine.offlineSince == null ? 'Start one on $host.' : _starts(context, mine, model.now()), style: look.text(size: 17, color: look.ink2, height: 1.5)),
                           const SizedBox(height: 18),
                           _StartButton(
                             label: mine.offlineSince == null ? 'New agent on $host' : 'New agent on $host, unavailable: offline since ${_since(context, mine.offlineSince!, model.now())}',
@@ -1058,7 +1058,7 @@ class _NoAgentsState extends State<_NoAgents> {
             Expanded(
               child: Text.rich(
                 TextSpan(children: [
-                  TextSpan(text: 'No agents', style: look.text(size: 16, height: 1.35)),
+                  TextSpan(text: 'No agents yet', style: look.text(size: 16, height: 1.35)),
                   TextSpan(text: ' · ${w.state}', style: look.text(size: 16, color: w.off ? look.ink3 : look.ink2, height: 1.35)),
                 ]),
               ),

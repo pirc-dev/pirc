@@ -398,7 +398,7 @@ void main() {
     await tester.tap(find.bySemanticsLabel('New agent'));
     await tester.pumpAndSettle();
     expect(find.byType(LaunchSheet), findsOneWidget);
-    expect(find.text('In work on laptop, beside pirc'), findsOneWidget);
+    expect(find.text('In laptop › work, beside pirc'), findsOneWidget);
     Navigator.of(tester.element(find.byType(LaunchSheet))).pop();
     await tester.pumpAndSettle();
     model.client.onFrame(Frame(sessionEnded: SessionEnded(session: SessionRef(hostKey: hostKey, sessionId: 's-i1', instanceId: 'i1'))));
@@ -558,12 +558,12 @@ void main() {
     expect(find.byType(SettingsScreen), findsOneWidget);
     expect(find.byType(SessionsScreen), findsOneWidget, reason: 'beside it');
     expect(find.descendant(of: find.byType(SettingsScreen), matching: find.byType(BackLink)), findsNothing, reason: 'no way back beside the list');
-    expect(find.text('Keys'), findsOneWidget, reason: "a tablet's keyboard's keys");
+    expect(find.text('Keyboard shortcuts'), findsOneWidget, reason: "a tablet's keyboard's keys");
     // Narrowed (Split View, a window): Settings over the list, with a way back.
     tester.view.physicalSize = const Size(600 * 2, 1024 * 2);
     await tester.pumpAndSettle();
     expect(find.descendant(of: find.byType(SettingsScreen), matching: find.byType(BackLink)), findsOneWidget);
-    expect(find.text('Keys'), findsNothing);
+    expect(find.text('Keyboard shortcuts'), findsNothing);
     // Wide again: beside it once more.
     tester.view.physicalSize = const Size(1366 * 2, 1024 * 2);
     await tester.pumpAndSettle();
@@ -794,7 +794,7 @@ void main() {
     sent.clear();
     await tester.tap(find.bySemanticsLabel('New agent in work'));
     await tester.pumpAndSettle();
-    expect(find.text('In work on laptop, beside pirc'), findsOneWidget);
+    expect(find.text('In laptop › work, beside pirc'), findsOneWidget);
     // The folders of the host's saved sessions, after its live ones'.
     final past = SessionMessage.fromBuffer(sent.lastWhere((f) => f.hasRouted()).routed.payload).listPastSessions;
     expect(past.allFolders, isTrue);
@@ -813,7 +813,8 @@ void main() {
     await tester.tap(find.text('/home/me/src/blog'));
     await tester.pump();
     expect(sent.where((f) => f.hasRouted() && SessionMessage.fromBuffer(f.routed.payload).hasLaunch()), isEmpty);
-    expect(find.text('Window name: blog'), findsOneWidget, reason: 'the name it gives');
+    expect(find.text('blog'), findsOneWidget, reason: 'the name it gives');
+    expect(find.text('Name'), findsOneWidget);
     await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('launch_chosen_light.png')));
     await tester.ensureVisible(find.text('Start agent'));
     await tester.pumpAndSettle();
@@ -846,19 +847,19 @@ void main() {
     sent.clear();
     await tester.tap(find.bySemanticsLabel('New agent'));
     await tester.pumpAndSettle();
-    expect(find.text('Opens in ops on box'), findsOneWidget, reason: 'the most recent');
+    expect(find.text('Opens in box › ops'), findsOneWidget, reason: 'the most recent');
     expect(find.text('Beside deploy'), findsOneWidget);
     expect(find.text("deploy's folder"), findsOneWidget);
     expect(find.text('server cannot start one: no pi there runs in tmux or herdr. Running /pirc launcher on there lets it start agents with none running.'), findsOneWidget);
     expect(sent.where((f) => f.hasRouted()).last.routed.session.instanceId, 'i6', reason: 'its folders asked of it');
     await tester.tap(find.text('Change'));
     await tester.pumpAndSettle();
-    expect(find.text('ops on box'), findsOneWidget);
-    expect(find.text('work on laptop'), findsOneWidget);
+    expect(find.text('box › ops'), findsOneWidget);
+    expect(find.text('laptop › work'), findsOneWidget);
     expect(find.text('Beside pirc'), findsOneWidget);
-    await tester.tap(find.text('work on laptop'));
+    await tester.tap(find.text('laptop › work'));
     await tester.pumpAndSettle();
-    expect(find.text('Opens in work on laptop'), findsOneWidget);
+    expect(find.text('Opens in laptop › work'), findsOneWidget);
     expect(find.text("pirc's folder"), findsOneWidget);
     expect(find.text('/srv/deploy'), findsNothing, reason: "the other machine's folders gone");
     expect(sent.where((f) => f.hasRouted()).last.routed.session.instanceId, 'i1', reason: 'its folders asked of it');
@@ -901,7 +902,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('New agent'));
     await tester.pumpAndSettle();
-    expect(find.text('Another pi beside this one, in work on laptop'), findsOneWidget);
+    expect(find.text('Another pi beside this one, in laptop › work'), findsOneWidget);
     await tester.tap(find.text('New agent'));
     await tester.pumpAndSettle();
     // This agent's folder, chosen at first.
@@ -983,7 +984,7 @@ void main() {
     expect(find.text(hostLine('nas')), findsOneWidget);
     final row = find.bySemanticsLabel('Start an agent on nas');
     expect(row, findsOneWidget);
-    expect(find.text('No agents · Starts new agents', findRichText: true), findsOneWidget);
+    expect(find.text('No agents yet · Start one', findRichText: true), findsOneWidget);
     expect(tester.getSize(row).height, greaterThanOrEqualTo(onAndroid ? 48 : 44));
     expect(tester.getSize(row).width, 390 - 32, reason: "the list's width");
     expect(find.text('launcher', findRichText: true), findsNothing);
@@ -1064,7 +1065,7 @@ void main() {
     await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, host: 'nas')));
     await tester.pump();
     expect(find.text('No agents running'), findsOneWidget);
-    expect(find.text('Starts new agents'), findsOneWidget);
+    expect(find.text('Start one on nas.'), findsOneWidget);
     expect(find.bySemanticsLabel('New agent on nas'), findsOneWidget);
     expect(find.textContaining('PiRC 0.4.1 is available on nas · run pi update there', findRichText: true), findsOneWidget);
     if (drawsGoldens) await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('launcher_host_light.png')));
@@ -1079,7 +1080,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: endGraceMs));
     await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, folded: const {'h:server'})));
     await tester.pump();
-    expect(find.textContaining("No agents · Can't start agents: offline since ", findRichText: true), findsOneWidget);
+    expect(find.textContaining("No agents yet · Can't start one: offline since ", findRichText: true), findsOneWidget);
     final away = find.bySemanticsLabel(RegExp(r'^Start an agent on nas, unavailable: offline since '));
     expect(away, findsOneWidget);
     await tester.tap(away);

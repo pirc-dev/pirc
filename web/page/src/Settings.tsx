@@ -207,7 +207,7 @@ function LookChoice() {
   const label = useId();
   return (
     <Row
-      label="Look"
+      label="Style"
       labelId={label}
       below={
         <div className="mt-2.5 grid grid-cols-4 gap-[3px] rounded-full bg-wash p-[3px] cards:rounded-xl cockpit:rounded-[10px]" role="group" aria-labelledby={label}>
@@ -233,7 +233,7 @@ function SchemeChoice() {
   const label = useId();
   return (
     <Row
-      label="Appearance"
+      label="Light or dark"
       labelId={label}
       below={
         <div className="mt-2.5 grid grid-cols-3 gap-[3px] rounded-full bg-wash p-[3px] cards:rounded-xl cockpit:rounded-[10px]" role="group" aria-labelledby={label}>
@@ -263,7 +263,7 @@ function Keys() {
   const k = (name: string) => <kbd className="rounded-[3px] border border-rule px-1 font-mono text-[11.5px] text-ink2">{name}</kbd>;
   return (
     <Row
-      label="Keys"
+      label="Keyboard shortcuts"
       labelId={label}
       sub={on ? undefined : "Off: letters do nothing outside the message box."}
       end={<Switch on={on} labelledBy={label} set={setKeys} />}

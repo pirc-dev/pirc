@@ -29,7 +29,7 @@ String _hostOf(SessionView s) => s.hostLabel.isNotEmpty ? s.hostLabel : s.hostna
 String besideWhere(SessionView s) {
   if (s.startsAgents == true) return '${_hostOf(s)} · ${s.launcherLabel ?? s.launcher ?? 'a new agent'}';
   final group = s.place?.group ?? '';
-  return group.isNotEmpty ? '$group on ${_hostOf(s)}' : _hostOf(s);
+  return group.isNotEmpty ? '${_hostOf(s)} › $group' : _hostOf(s);
 }
 
 // The session a group's new pi opens beside: the most recent one that can.
@@ -407,7 +407,11 @@ class _LaunchSheetState extends State<LaunchSheet> {
               ),
             ),
           ],
-          field(_name, folderName(cwd).isEmpty ? 'Window name' : 'Window name: ${folderName(cwd)}', submitted: (_) => start()),
+          // Its name in the list; the folder's, unless another is typed.
+          Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 4, children: [
+            ExcludeSemantics(child: Text('Name', style: look.text(size: 13, color: look.ink2, spacing: 0))),
+            Semantics(label: 'Name', child: field(_name, folderName(cwd), submitted: (_) => start())),
+          ]),
           if (widget.unable.isNotEmpty) Text('${_list(widget.unable)} cannot start one: no pi there runs in tmux or herdr. Running /pirc launcher on there lets it start agents with none running.', style: look.text(size: 13, color: look.ink2, spacing: 0)),
           Semantics(
             button: true,

@@ -331,11 +331,11 @@ Within this:
     tmux session"), with no "Beside" line.
   - **A machine with no agents** stays in the list while its launcher is
     connected: one row the whole width of the list, at least 44 points
-    tall on iOS and 48 dp on Android ("No agents · Starts new agents",
-    with +), whose page says "No agents running" above a New agent button.
-    A machine with neither stays hidden, as now. The word "launcher" is not
-    shown: clients say "Starts new agents", or "Can't start agents:
-    offline since 14:02" while it is away, beside a + drawn dimmed but
+    tall on iOS and 48 dp on Android ("No agents yet · Start one", with
+    +), whose page says "No agents running" and "Start one on laptop."
+    above a New agent button. A machine with neither stays hidden, as now.
+    The word "launcher" is not shown: clients say "Start one", or "Can't
+    start one: offline since 14:02" while it is away, beside a + drawn dimmed but
     still tappable, which says why, the reason in its accessibility label
     too ("Start an agent on laptop, unavailable: offline since 14:02").
   - **The folder**: the machine's live and saved sessions' folders, as

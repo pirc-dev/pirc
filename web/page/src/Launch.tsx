@@ -22,7 +22,7 @@ const CONNECT_MS = 45_000;
 // launcher, the machine and how ("laptop · new tmux window").
 export function besideWhere(s: SessionView): string {
   if (s.startsAgents) return `${hostOf(s)} · ${s.launcherLabel || s.launcher || "a new agent"}`;
-  return s.place?.group ? `${s.place.group} on ${hostOf(s)}` : hostOf(s);
+  return s.place?.group ? `${hostOf(s)} › ${s.place.group}` : hostOf(s);
 }
 
 // The line under a place: the pi it opens beside, or how the launcher
@@ -231,18 +231,21 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
             </p>
           </>
         )}
-        <input
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          aria-label="Window name"
-          placeholder={folderName(cwd) ? `Window name: ${folderName(cwd)}` : "Window name"}
-          autoCapitalize="off"
-          autoCorrect="off"
-          spellCheck={false}
-          enterKeyHint="go"
-          disabled={starting}
-          className={field}
-        />
+        {/* Its name in the list; the folder's, unless another is typed. */}
+        <label className="flex flex-col gap-0.5">
+          <span className="text-[13px] text-ink2">Name</span>
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={folderName(cwd)}
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint="go"
+            disabled={starting}
+            className={field}
+          />
+        </label>
         {(p.unable?.length ?? 0) > 0 && <p className="text-[13px] text-ink2">{`${list(p.unable!)} cannot start one: no pi there runs in tmux or herdr. Running /pirc launcher on there lets it start agents with none running.`}</p>}
         <button className="mt-1 h-12 rounded-full text-[15.5px] font-semibold text-paper bg-ink disabled:opacity-40 cards:h-13 cards:rounded-[14px] cards:bg-accent cards:text-on-accent cockpit:rounded-[10px] cockpit:bg-accent cockpit:text-on-accent" disabled={!cwd || held || starting}>{p.resume ? "Resume" : "Start agent"}</button>
       </form>

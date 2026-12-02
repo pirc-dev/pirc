@@ -141,7 +141,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     below: _Choice(values: Scheme.values, chosen: s.scheme, set: s.setScheme, name: (x) => '${x.name[0].toUpperCase()}${x.name.substring(1)}'),
                   ),
                   // Beside the list, a tablet's: what a keyboard's keys do.
-                  if (widget.wide) _Row(label: 'Keys', sub: keysSaid(apple: !onAndroid)),
+                  if (widget.wide) _Row(label: 'Keyboard shortcuts', sub: keysSaid(apple: !onAndroid)),
                 ]),
                 if (widget.hostedAccount case final a?)
                   _Section(title: 'Account', sub: 'Its subscription covers every phone and browser on it.', rows: [HostedAccountRows(controls: a)])

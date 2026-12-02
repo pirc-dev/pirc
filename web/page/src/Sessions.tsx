@@ -422,7 +422,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
       {shown.length === 0 && host && !group && launcherOf(host) && (
         <div className="flex flex-col items-start gap-2.5 px-8 py-16">
           <h2 className="font-read text-2xl">No agents running</h2>
-          <p className="font-read leading-relaxed text-ink2">{startsWord(launcherOf(host)!, now)}</p>
+          <p className="font-read leading-relaxed text-ink2">{launcherOf(host)!.offlineSince ? startsWord(launcherOf(host)!, now) : `Start one on ${host}.`}</p>
           <button
             className={`mt-2 h-11 rounded-full px-5 text-[15.5px] font-semibold text-paper bg-ink cards:rounded-[14px] cards:bg-accent cards:text-on-accent cockpit:rounded-[10px] cockpit:bg-accent cockpit:text-on-accent ${launcherOf(host)!.offlineSince ? "opacity-40" : ""}`}
             aria-label={launcherOf(host)!.offlineSince ? `New agent on ${host}, unavailable: offline since ${since(launcherOf(host)!.offlineSince!, now)}` : `New agent on ${host}`}
@@ -612,7 +612,7 @@ function since(at: number, now: number): string {
 
 // What a machine with no agents can do, in words: start one, or not while
 // its launcher is away.
-const startsWord = (l: Launcher, now: number) => (l.offlineSince ? `Can't start agents: offline since ${since(l.offlineSince, now)}` : "Starts new agents");
+const startsWord = (l: Launcher, now: number) => (l.offlineSince ? `Can't start one: offline since ${since(l.offlineSince, now)}` : "Start one");
 
 // A machine with no agents whose launcher starts them: one row the width of
 // the list, its + dimmed but still answering, with why, while the launcher
@@ -626,7 +626,7 @@ function NoAgents(p: { host: string; launcher: Launcher; now: number; start: () 
       onClick={off ? p.why : p.start}
     >
       <span className="min-w-0 flex-1 text-[15px] cards:text-[14.5px] cockpit:font-mono cockpit:text-[13px]">
-        <span className="text-ink">No agents</span>
+        <span className="text-ink">No agents yet</span>
         <span className={off ? "text-ink3" : "text-ink2"}> · {startsWord(p.launcher, p.now)}</span>
       </span>
       <span className={`grid size-8 flex-none place-items-center ${off ? "text-ink3 opacity-60" : "text-ink2 cards:text-accent cockpit:text-link"}`} aria-hidden="true">

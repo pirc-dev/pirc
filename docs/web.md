@@ -242,7 +242,7 @@ not in `web/`, since they belong to neither client.
   first render, with `data-shape` for the shape it builds on: Native
   dresses Triage's cards ("cards"), Cockpit Quiet's page ("page").
   `index.css` holds every palette, light and dark (dark under
-  `data-scheme="dark"`, which `look.ts` sets from Settings › Appearance:
+  `data-scheme="dark"`, which `look.ts` sets from Settings › Light or dark:
   the system's setting, followed as it changes, unless Light or Dark is
   chosen, kept in this browser), under one set of names given to Tailwind as colours and fonts
   (each look's own names mapped onto Quiet's). Classes prefixed `cards:`,
@@ -719,7 +719,8 @@ HTTPS). On iOS, push works only for an app added to the home screen (iOS
   tmux session or herdr workspace, which Change in the sheet swaps for
   another; the sheet names the machines where none can, since a new pi is
   opened only by one already running (a tap only chooses it), its window named
-  after the folder unless a name is typed, once Start agent is pressed,
+  after the folder unless a name is typed in the field labelled Name (the
+  folder's name its placeholder), once Start agent is pressed,
   then its chat; Stop pi in the actions. A session that has ended keeps
   its name in the header, marked Ended, and says so in the composer's
   place, with where it ran and Resume in a new agent: a pi in its folder,
@@ -738,9 +739,9 @@ HTTPS). On iOS, push works only for an app added to the home screen (iOS
   "Other folder…" at the end opens a field the machine checks
   (`CheckFolder`) 300 ms after the last key, "Checking…" meanwhile, Start
   off until it answers yes. A machine with a launcher and no sessions
-  stays listed: one row, "No agents · Starts new agents" with +, whose
+  stays listed: one row, "No agents yet · Start one" with +, whose
   page says "No agents running" over New agent; with the launcher gone
-  (this page remembers when), "Can't start agents: offline since 14:02",
+  (this page remembers when), "Can't start one: offline since 14:02",
   the + dimmed but answering why. A machine's page says when a newer PiRC
   is out ("run pi update there"). The word launcher is not shown.
 - **pi's questions** (`design.md` section 8): a dialog an extension shows

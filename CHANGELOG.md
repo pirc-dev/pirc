@@ -8,6 +8,11 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web and apps: plainer words. A machine with no agents reads "No agents
+  yet · Start one"; where a new agent opens reads "laptop › work", as the
+  chat's path does; the new agent's name field is labelled Name; Keys is
+  Keyboard shortcuts; on the web, Look and Appearance are Style and Light
+  or dark.
 - Web: the chat header's host and group links are 44 by 44 pixel
   targets on a phone.
 - Web and apps: the chat header's figures read "61% context · $1.84",
