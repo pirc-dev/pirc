@@ -802,9 +802,12 @@ HTTPS). On iOS, push works only for an app added to the home screen (iOS
   they add up.
 - **Other extensions' messages and widgets** (`design.md`, section 8),
   as the apps show them (`src/Extensions.tsx`): a message one put in the
-  conversation, such as a background agent's result, in the chat under
-  its kind in small mono ("subagent-notify"), its text as markdown, with
-  its images, found by Find and said to a screen reader as it comes;
+  conversation, such as a background agent's result, in the chat as a
+  framed card apart from pi's replies, under its kind in small mono
+  ("subagent-notify"), its text as markdown, with its images, a long one
+  folded to its first six lines with "Show all · 3 more lines" (never
+  inside a code block: `src/fold.ts`, `fold.dart`), found by Find and
+  said to a screen reader as it comes;
   their widgets (a todo list, running agents) where pi's terminal has
   them, over the message box or, those pi shows below its input, under
   it, each its own card in the terminal's lines, unwrapped and scrolling

@@ -1333,6 +1333,20 @@ void main() {
         extensionMessage: ExtensionMessage(type: 'subagent-notify', text: 'The **review** agent finished: 2 findings.'))));
     expect(find.text('subagent-notify'), findsOneWidget);
     expect(find.textContaining('agent finished: 2 findings.', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Show all'), findsNothing, reason: 'a short one is whole');
+    // A long one, folded to its start, with Show all.
+    await event(tester, model, SessionEvent(item: ConversationItem(entryId: 'x2', turnId: 't', at: ts(now),
+        extensionMessage: ExtensionMessage(type: 'subagent-notify', text: [
+          'Background task completed: **scout**', '', 'Found 3 callers:', '', '- socket.ts:88', '- socket.ts:131', '- resume.ts:22', '',
+          'None checks for 4409.', '', 'Parent action: Read the saved results above.',
+        ].join('\n')))));
+    expect(find.text('Show all · 3 more lines'), findsOneWidget);
+    expect(find.textContaining('Parent action', findRichText: true), findsNothing);
+    if (drawsGoldens) await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('extension_message_light.png')));
+    await tester.tap(find.text('Show all · 3 more lines'));
+    await tester.pump();
+    expect(find.textContaining('Parent action', findRichText: true), findsOneWidget);
+    expect(find.text('Show less'), findsOneWidget);
     // As rpiv-todo and pi-subagents draw them, one pi shows under its input.
     await event(tester, model, SessionEvent(extensionUi: ExtensionUi(
       widgets: [
@@ -1360,7 +1374,7 @@ void main() {
     await event(tester, model, SessionEvent(extensionUi: ExtensionUi()));
     expect(find.textContaining('└─ ○ tag it', findRichText: true), findsNothing);
     expect(find.textContaining('planning'), findsNothing);
-    expect(find.text('subagent-notify'), findsOneWidget, reason: 'the message is in the chat');
+    expect(find.text('subagent-notify'), findsNWidgets(2), reason: 'the messages are in the chat');
   });
 
   testWidgets('scrolled up, a button goes back to the end, and says when more has come', (tester) async {

@@ -30,6 +30,7 @@ import '../core/view.dart';
 import 'actions.dart';
 import 'look.dart';
 import 'extension_ui.dart';
+import 'fold.dart';
 import 'files.dart';
 import 'find.dart';
 import 'herald.dart';
@@ -1396,23 +1397,63 @@ class _ThinkingState extends State<_Thinking> with _Remembered {
 // A message another pi extension put in the conversation, such as a
 // background agent's result: under the extension's name for its kind, its
 // text as markdown, its images.
-class _FromExtension extends StatelessWidget {
+class _FromExtension extends StatefulWidget {
   const _FromExtension(this.item, {required this.image});
   final ExtensionItem item;
   final Uint8List? Function(String? key) image;
 
   @override
+  State<_FromExtension> createState() => _FromExtensionState();
+}
+
+// A card apart from pi's own replies, under the extension's name for its
+// kind, its text as markdown, its images; a long one folded to its start,
+// with Show all (fold.dart), as the web page's.
+class _FromExtensionState extends State<_FromExtension> {
+  var _all = false;
+
+  @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
+    final item = widget.item;
+    final kind = item.type.isNotEmpty ? item.type : 'extension';
+    final folded = foldText(item.text);
+    final text = folded != null && !_all ? folded.head : item.text;
     return Semantics(
       container: true,
-      label: item.type.isNotEmpty ? 'From an extension, ${item.type}' : 'From an extension',
-      child: Selectable(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
-          InColumn(child: Text(item.type.isNotEmpty ? item.type : 'extension', style: look.mono(size: 12, color: look.ink3))),
-          if (item.text.trim().isNotEmpty) Markdown(item.text, writing: false, source: 'extension ${item.id}'),
-          if (item.images.isNotEmpty) InColumn(child: Align(alignment: Alignment.centerLeft, child: Thumbs(images: [for (final i in item.images) image(i.key)]))),
-        ]),
+      label: 'From an extension, $kind',
+      child: InColumn(
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(14, 11, 14, 12),
+          decoration: BoxDecoration(border: Border.all(color: look.rule), borderRadius: BorderRadius.circular(14)),
+          child: Selectable(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+              Row(spacing: 6, children: [
+                Icon(CupertinoIcons.square_stack_3d_up, size: 13, color: look.ink3),
+                Flexible(child: Text(kind, maxLines: 1, overflow: TextOverflow.ellipsis, style: look.mono(size: 12, color: look.ink3))),
+              ]),
+              if (text.trim().isNotEmpty) Markdown(text, writing: false, source: 'extension ${item.id}'),
+              if (folded != null)
+                Semantics(
+                  button: true,
+                  expanded: _all,
+                  label: _all ? 'Show less' : 'Show all, ${folded.more} more ${folded.more == 1 ? 'line' : 'lines'}',
+                  excludeSemantics: true,
+                  onTap: () => setState(() => _all = !_all),
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => setState(() => _all = !_all),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Text(_all ? 'Show less' : 'Show all · ${folded.more} more ${folded.more == 1 ? 'line' : 'lines'}',
+                          style: look.text(size: 14, weight: FontWeight.w500, color: look.accent, spacing: 0)),
+                    ),
+                  ),
+                ),
+              if (item.images.isNotEmpty) Align(alignment: Alignment.centerLeft, child: Thumbs(images: [for (final i in item.images) widget.image(i.key)])),
+            ]),
+          ),
+        ),
       ),
     );
   }

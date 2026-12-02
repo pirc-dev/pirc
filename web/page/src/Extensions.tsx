@@ -9,20 +9,35 @@ import type { ExtensionItem, ExtensionUiView } from "../../core/view.ts";
 import { Thumbs } from "./Images.tsx";
 import { useMarkdown } from "./Markdown.tsx";
 import { readWidget, type Tone, type WidgetLine } from "./widgetlines.ts";
+import { foldText } from "./fold.ts";
 
-// A message from an extension, in the chat: under the extension's name for
-// its kind, its text as markdown, its images.
+// A message from an extension, in the chat: a card apart from pi's own
+// replies, under the extension's name for its kind, its text as markdown,
+// its images; a long one folded to its start, with Show all (fold.ts).
 export function FromExtension(p: { item: ExtensionItem }) {
   const it = p.item;
   const markdown = useMarkdown();
   const kind = it.type || "extension";
+  const folded = foldText(it.text);
+  const [all, setAll] = useState(false);
+  const text = folded && !all ? folded.head : it.text;
   return (
-    <div className="flex flex-col gap-2" role="group" aria-label={`From an extension, ${kind}`}>
-      <span className="font-mono text-[12px] text-ink3">{kind}</span>
-      {it.text.trim() && (
+    <div className="flex flex-col gap-2 rounded-[14px] px-3.5 py-3 ring-1 ring-rule ring-inset cards:bg-card cockpit:rounded-lg" role="group" aria-label={`From an extension, ${kind}`}>
+      <span className="flex items-center gap-1.5 text-[12px] text-ink3">
+        <svg viewBox="0 0 24 24" className="size-3.5 flex-none fill-none stroke-current stroke-[1.8]" aria-hidden="true">
+          <path d="M10 4h4v3a2 2 0 1 0 0 0h3a1 1 0 0 1 1 1v3h-1a2 2 0 1 0 0 4h1v3a1 1 0 0 1-1 1h-3v-1a2 2 0 1 0-4 0v1H7a1 1 0 0 1-1-1v-3h1a2 2 0 1 0 0-4H6V8a1 1 0 0 1 1-1h3V4z" strokeLinejoin="round" />
+        </svg>
+        <span className="font-mono">{kind}</span>
+      </span>
+      {text.trim() && (
         <div data-find="" className="prose-chat">
-          <Markdown {...markdown}>{it.text}</Markdown>
+          <Markdown {...markdown}>{text}</Markdown>
         </div>
+      )}
+      {folded && (
+        <button className="hit relative -mt-0.5 self-start text-[13.5px] font-medium text-accent hover:underline cockpit:text-link" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? "Show less" : `Show all · ${folded.more} more ${folded.more === 1 ? "line" : "lines"}`}
+        </button>
       )}
       {it.images.length > 0 && <Thumbs images={it.images} />}
     </div>

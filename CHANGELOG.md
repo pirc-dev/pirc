@@ -8,6 +8,9 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web and apps: another extension's message in the chat is a card of its
+  own, and a long one, such as a background agent's result, is folded
+  to its start with Show all.
 - Web and apps: other extensions' widgets each show as their own card,
   their status signs in colour and a tree's first line a heading that
   folds it; widgets pi shows below its input, and the footer's status
