@@ -1228,8 +1228,20 @@ client's answer is then refused; so is one the dialog does not finish
 with, leaving it to the terminal. The kit's note per question takes the
 questionnaire's note on the last one. This is the kit's internals:
 only the versions checked (0.75) are answered, any other shown only.
-*Run* (pi 1.5.2, pi-plan-mode 0.63.4, pi-tui-kit 0.75.1) in the
-extensions' end-to-end test, when given pi-plan-mode.
+The kit's menus are dialogs too (its `runMenu`), each screen a
+`custom()`. One PiRC knows by what it draws, pi-plan-mode's "Proposed
+plan ready. What next?" once a plan is complete, is asked as a `SELECT`
+of the choices that act at once (Implement here, Save for later, Stay in
+Plan mode, Discard plan and exit), chosen by the same keys; the two that
+open screens of their own (Start fresh and implement, Export plan…) are
+the terminal's. It is known by its title and every item, in order, in
+its drawn lines, read once as it opens, and only for a screen taking the
+whole view where the tools known to use the kit load a version checked;
+any other dialog is shown as waiting, as before. The plan itself reaches
+clients as `plan_mode_complete`'s result, its Markdown. *Run* (pi 1.5.2,
+pi-plan-mode 0.63.4, pi-tui-kit 0.75.1) in the extensions' end-to-end
+test, when given pi-plan-mode: questions, the plan, and Implement here
+chosen from a client.
 
 **What a tool's result says beyond its output** (`ToolResult`):
 how long it ran, from pi's `durationMs` on the result where pi records it

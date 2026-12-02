@@ -9,7 +9,7 @@ import { EventEmitter } from "node:events";
 import { AnswerSchema, QuestionKind, type Answer } from "@pirc/protocol";
 
 import { ASK_ANSWER, ASK_BLOCKED, ASK_PROMPT, ASK_RESULT, Questions } from "../src/questions.ts";
-import { keysFor, kitVersion, withKeys } from "../src/tuikit.ts";
+import { keysFor, kitMenu, kitVersion, menuKeys, withKeys } from "../src/tuikit.ts";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -433,4 +433,74 @@ test("pi-tui-kit's version is the one nearest the extension, as Node finds it", 
   assert.equal(kitVersion(join(ext, "index.ts")), "0.75.1");
   assert.equal(kitVersion(join(root, "node_modules/@narumitw/pi-plan-mode")), "0.75.1");
   assert.equal(kitVersion(join(root, "missing.ts")), "");
+});
+
+const READY = ["\x1b[1mProposed plan ready. What next?\x1b[0m", "", "→ 1. Implement here", "  2. Start fresh and implement", "  3. Export plan…", "  4. Save for later", "  5. Stay in Plan mode", "  6. Discard plan and exit"];
+
+test("a kit's menu known by what it draws: all its items in order, after its title", () => {
+  assert.equal(kitMenu(READY.map((l) => l.replace(/\x1b\[[0-9;]*m/g, "")))?.choices.length, 4);
+  assert.equal(kitMenu(["Proposed plan ready. What next?", "Implement here", "Save for later"]), undefined);
+  assert.equal(kitMenu(["Implement here", "Proposed plan ready. What next?"]), undefined);
+  const keys = withKeys({ matches: () => false, getKeys: () => [] }) as { matches(d: string, a: string): boolean };
+  const k = menuKeys(3);
+  assert.deepEqual(k.map((x) => keys.matches(x, "tui.select.down")), [true, true, true, false]);
+  assert.equal(keys.matches(k[3]!, "tui.select.confirm"), true);
+});
+
+test("plan mode's plan-ready menu, drawn by the kit, is asked as a select of its choices, given as keys; others stay waiting", async () => {
+  const got: string[] = [];
+  let picked: unknown;
+  const kb = { matches: () => false, getKeys: () => [] as string[] };
+  // A menu screen: a list that takes the whole view, reading keys as the kit's does.
+  const menu = (lines: string[], whole = true) => (_t: unknown, _th: unknown, keys: unknown, done: (v: unknown) => void) => {
+    const k = keys as typeof kb & { matches(d: string, a: string): boolean };
+    let sel = 0;
+    return Promise.resolve({
+      capturesViewportInput: whole,
+      render: () => lines,
+      handleInput(d: string) {
+        got.push(d);
+        if (k.matches(d, "tui.select.down")) sel++;
+        else if (k.matches(d, "tui.select.confirm")) done((picked = sel));
+      },
+    });
+  };
+  let shown: { handleInput(d: string): void } | undefined;
+  const ui = {
+    select: () => new Promise(() => {}),
+    custom: (factory: (...a: unknown[]) => unknown) => new Promise((resolve) => void Promise.resolve(factory({}, {}, kb, resolve)).then((d) => (shown = d as typeof shown))),
+  } as unknown as import("@earendil-works/pi-coding-agent").ExtensionUIContext;
+  const q = new Questions(() => {});
+  q.install(ui, () => q);
+  q.menusTested = true;
+  const ready = ui.custom(menu(READY) as never);
+  await new Promise((r) => setImmediate(r));
+  const [m] = q.list();
+  assert.deepEqual([m.kind, m.title, m.options, m.answerable], [QuestionKind.SELECT, "Proposed plan ready. What next?", ["Implement here", "Save for later", "Stay in Plan mode", "Discard plan and exit"], true]);
+  assert.equal(q.answer(answer(m.id, { case: "option", value: 9 })), "a select is answered with one of its options");
+  assert.equal(q.answer(answer(m.id, { case: "option", value: 2 })), undefined);
+  assert.equal(await ready, 4, "Stay in Plan mode, the fifth item");
+  assert.deepEqual(q.list(), []);
+
+  // Touched in the terminal: answered there.
+  void ui.custom(menu(READY) as never);
+  await new Promise((r) => setImmediate(r));
+  shown!.handleInput("x");
+  assert.equal(q.answer(answer(q.list()[0].id, { case: "option", value: 0 })), "it is being answered in pi's terminal; answer it there");
+
+  // Another dialog, or one not taking the whole view, is shown as waiting.
+  const o = new Questions(() => {});
+  o.install(ui, () => o);
+  o.menusTested = true;
+  void ui.custom(menu(["Something else", "a", "b"]) as never);
+  void ui.custom(menu(READY, false) as never);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(o.list().map((x) => [x.kind, x.answerable]), [[QuestionKind.CUSTOM, false], [QuestionKind.CUSTOM, false]]);
+  // Nor is any read when the kit is not a version checked.
+  const n = new Questions(() => {});
+  n.install(ui, () => n);
+  void ui.custom(menu(READY) as never);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(n.list().map((x) => x.kind), [QuestionKind.CUSTOM]);
+  void picked;
 });

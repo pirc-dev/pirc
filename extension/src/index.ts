@@ -170,15 +170,29 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   pi.on("tool_execution_update", on("tool_execution_update", (live, e) => live.onToolUpdate(e)));
   pi.on("tool_execution_end", on("tool_execution_end", (live, e) => live.onToolEnd(e.toolCallId)));
   // Questionnaires asked through pi-tui-kit (tuikit.ts): known by the tool.
+  const kitTested = (tool: string) => {
+    const path = pi.getAllTools().find((t) => t.name === tool)?.sourceInfo?.path ?? "";
+    return path !== "" && KIT_TESTED.test(kitVersion(path));
+  };
   pi.on("tool_execution_start", (e) => {
     try {
       if (!Object.hasOwn(KIT_TOOLS, e.toolName)) return;
-      const path = pi.getAllTools().find((t) => t.name === e.toolName)?.sourceInfo?.path ?? "";
-      proc.host.dialogs.toolStarted(e.toolCallId, e.toolName, e.args, path !== "" && KIT_TESTED.test(kitVersion(path)));
+      proc.host.dialogs.toolStarted(e.toolCallId, e.toolName, e.args, kitTested(e.toolName));
     } catch (err) {
       proc.host.fail("tool_execution_start", err);
     }
   });
+  // And its menus PiRC knows, where the tools that use it load a kit
+  // checked.
+  const menusTested = () => {
+    try {
+      proc.host.dialogs.menusTested = Object.keys(KIT_TOOLS).some(kitTested);
+    } catch (err) {
+      proc.host.fail("pi-tui-kit", err);
+    }
+  };
+  pi.on("session_start", menusTested);
+  pi.on("agent_start", menusTested);
   pi.on("tool_execution_end", (e) => {
     try {
       proc.host.dialogs.toolEnded(e.toolCallId);

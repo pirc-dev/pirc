@@ -146,3 +146,46 @@ export function keysFor(questions: { options: unknown[] }[], replies: KitReply[]
 }
 
 export const closeKeys = () => [CLOSE];
+
+// Menus the kit draws (its runMenu) that PiRC knows by what they draw,
+// asked of clients as a select of the choices that act at once: the others
+// open screens of their own, answered in the terminal.
+export interface KitMenu {
+  title: string;
+  // Every item, in order, as drawn: all must be there for the menu to be
+  // taken for this one.
+  items: string[];
+  // The choices offered to clients, by their place among items.
+  choices: number[];
+}
+
+export const KIT_MENUS: KitMenu[] = [
+  // pi-plan-mode's, once a plan is complete (its interactive-ui.ts,
+  // showReadyPlanMenu).
+  {
+    title: "Proposed plan ready. What next?",
+    items: ["Implement here", "Start fresh and implement", "Export plan…", "Save for later", "Stay in Plan mode", "Discard plan and exit"],
+    choices: [0, 3, 4, 5],
+  },
+];
+
+// The known menu a dialog's drawn lines (escape sequences out) show, if
+// any: its title, and each of its items in order.
+export function kitMenu(lines: string[]): KitMenu | undefined {
+  const text = lines.join("\n");
+  return KIT_MENUS.find((m) => {
+    let at = text.indexOf(m.title);
+    if (at < 0) return false;
+    for (const item of m.items) {
+      at = text.indexOf(item, at);
+      if (at < 0) return false;
+      at += item.length;
+    }
+    return true;
+  });
+}
+
+// The keys that choose an item of a menu as it opens, on its first item.
+export function menuKeys(index: number): string[] {
+  return [...Array.from({ length: index }, () => key("tui.select.down")), key("tui.select.confirm")];
+}

@@ -21,6 +21,8 @@
 // questionnaires of tools that ask through @narumitw/pi-tui-kit, such as
 // pi-plan-mode's plan_mode_question (tuikit.ts): their questions come from
 // the tool call, and a client's answers are keys to the kit's own dialog.
+// And the kit's menus PiRC knows by what they draw, such as pi-plan-mode's
+// "Proposed plan ready", asked as a select of their choices.
 import { create } from "@bufbuild/protobuf";
 import type { ExtensionUIContext, ExtensionUIDialogOptions } from "@earendil-works/pi-coding-agent";
 import { randomBytes } from "node:crypto";
@@ -28,7 +30,8 @@ import { randomBytes } from "node:crypto";
 import { QuestionKind, QuestionSchema, type Answer, type Question, type QuestionnaireAnswer } from "@pirc/protocol";
 
 import { atMs } from "./convert.ts";
-import { closeKeys, KIT_TOOLS, keysFor, noteKey, withKeys, type KitReply, type KitTool } from "./tuikit.ts";
+import { closeKeys, KIT_TOOLS, keysFor, kitMenu, menuKeys, noteKey, withKeys, type KitReply, type KitTool } from "./tuikit.ts";
+import { plain } from "./widgets.ts";
 
 // What is sent of a question; a select with more options is shown only.
 const TEXT_MAX = 2000;
@@ -54,10 +57,13 @@ interface Pending {
   // drawn, the keybindings pi gave it, whether a key has come from the
   // terminal, whether PiRC is giving keys, and whether it has finished.
   kit?: Kit;
+  // A kit's menu known by what it draws: its dialog, and the items its
+  // options choose.
+  menu?: { dialog: Kit; choices: number[] };
 }
 
 interface Kit {
-  tool: KitTool;
+  tool?: KitTool;
   dialog?: { handleInput?(data: string): void };
   keybindings?: unknown;
   touched?: boolean;
@@ -255,7 +261,7 @@ export class Questions {
   // keys, kept, and watched for the terminal's.
   custom<T>(factory: Factory, run: (factory: Factory) => Promise<T>): Promise<T> {
     const mine = this.pending.find((x) => x.toolCallId && !x.drawn);
-    if (!mine) return this.show({ kind: QuestionKind.CUSTOM, title: "" }, () => run(factory));
+    if (!mine) return this.drawnDialog(factory, run);
     mine.drawn = true;
     const kit = mine.kit;
     if (!kit) return run(factory);
@@ -271,6 +277,90 @@ export class Questions {
       });
     };
     return run(kept).finally(() => this.remove(mine));
+  }
+
+  // A dialog of an extension's own, shown to clients as waiting; asked as
+  // a select if it is a kit's menu PiRC knows (tuikit.ts, KIT_MENUS), when
+  // the kit is a version checked.
+  private drawnDialog<T>(factory: Factory, run: (factory: Factory) => Promise<T>): Promise<T> {
+    const p = this.add({ kind: QuestionKind.CUSTOM, title: "" }, false);
+    const dialog: Kit = {};
+    const kept: Factory = (tui, theme, keybindings, done) => {
+      dialog.keybindings = keybindings;
+      const made = factory(tui, theme, this.menusTested ? withKeys(keybindings) : keybindings, (r) => {
+        dialog.finished = true;
+        done(r);
+      });
+      if (!this.menusTested) return made;
+      return Promise.resolve(made).then((d) => {
+        dialog.dialog = d as Kit["dialog"];
+        this.knownMenu(p, dialog);
+        return watched(d, dialog);
+      });
+    };
+    return run(kept).finally(() => this.remove(p));
+  }
+
+  // Whether the kit's menus are a version checked, as the tools known to
+  // use it load it (index.ts).
+  menusTested = false;
+
+  private knownMenu(p: Pending, dialog: Kit): void {
+    try {
+      // Only a kit's list screens: they take the whole view.
+      const d = dialog.dialog as { render?(width: number): string[]; capturesViewportInput?: boolean } | undefined;
+      if (d?.capturesViewportInput !== true) return;
+      const lines = d.render?.(120);
+      if (!Array.isArray(lines)) return;
+      const menu = kitMenu(lines.map((l) => plain(String(l), 1000)));
+      if (!menu || !this.pending.includes(p)) return;
+      const options = menu.choices.map((i) => menu.items[i]!);
+      p.question = create(QuestionSchema, { ...p.question, kind: QuestionKind.SELECT, title: menu.title, options, answerable: true });
+      p.options = options;
+      p.menu = { dialog, choices: menu.choices };
+      this.changed();
+    } catch {
+      // Shown as waiting.
+    }
+  }
+
+  // A client's choice in a kit's menu, given as keys: why it was refused.
+  private answerMenu(p: Pending, a: Answer): string | undefined {
+    const { dialog, choices } = p.menu!;
+    if (dialog.touched) return "it is being answered in pi's terminal; answer it there";
+    const v = a.value;
+    let keys: string[];
+    if (v.case === "dismissed") keys = closeKeys();
+    else if (v.case === "option" && v.value < choices.length) keys = menuKeys(choices[v.value]!);
+    else return "a select is answered with one of its options";
+    if (a.note.trim()) return "a note cannot go with this menu's choice";
+    return this.give(p, dialog, keys);
+  }
+
+  // Keys given to a kit's dialog: refused, and left to the terminal, if
+  // the dialog did not finish with them.
+  private give(p: Pending, dialog: Kit, keys: string[]): string | undefined {
+    const d = dialog.dialog;
+    if (!d?.handleInput) return "pi has not shown that question yet; answer again in a moment";
+    dialog.giving = true;
+    try {
+      for (const k of keys) {
+        if (dialog.finished) break;
+        d.handleInput(k);
+      }
+    } catch {
+      // Told below.
+    } finally {
+      dialog.giving = false;
+    }
+    if (!dialog.finished) {
+      dialog.touched = true;
+      p.question.answerable = false;
+      this.changed();
+      return "pi's dialog did not take the answer; answer it in pi's terminal";
+    }
+    this.remove(p);
+    return undefined;
   }
 
   // A tool call starting: a pi-tui-kit questionnaire if it is one of the
@@ -377,32 +467,13 @@ export class Questions {
         if (last === 0) return { text: note ? `${r.text}\n\n${note}` : r.text };
         return { text: r.text, ...(note ? { note } : {}) };
       });
-      if (replies.some((r) => (r.text?.length ?? 0) > kit.tool.textMax || (r.note?.length ?? 0) > kit.tool.textMax)) return `an answer or note takes at most ${kit.tool.textMax} characters`;
+      if (replies.some((r) => (r.text?.length ?? 0) > kit.tool!.textMax || (r.note?.length ?? 0) > kit.tool!.textMax)) return `an answer or note takes at most ${kit.tool!.textMax} characters`;
       const written = replies.some((r) => r.text !== undefined || r.note);
       if (written && this.ui?.getEditorComponent?.()) return "with another editor in pi, only options can be chosen from here; write in pi's terminal";
       if (replies.some((r) => r.note) && !noteKey(kit.keybindings)) return "n is bound to another key in pi, so notes can be added only in pi's terminal";
       keys = keysFor(p.question.items, replies);
     } else return "a questionnaire is answered with a reply to each of its questions";
-    kit.giving = true;
-    try {
-      for (const k of keys) {
-        if (kit.finished) break;
-        dialog.handleInput(k);
-      }
-    } catch {
-      // Told below.
-    } finally {
-      kit.giving = false;
-    }
-    if (!kit.finished) {
-      // Left as the keys left it: the terminal's from here.
-      kit.touched = true;
-      p.question.answerable = false;
-      this.changed();
-      return "pi's dialog did not take the answer; answer it in pi's terminal";
-    }
-    this.remove(p);
-    return undefined;
+    return this.give(p, kit, keys);
   }
 
   private closeQuestionnaire(toolCallId: string): void {
@@ -460,6 +531,7 @@ export class Questions {
       if (noted && v.case === "dismissed") return "a note goes with the answers";
       return p.kit ? this.answerKit(p, a) : this.answerQuestionnaire(p, a);
     }
+    if (p.menu && p.question.answerable) return this.answerMenu(p, a);
     if (!p.question.answerable || !p.answer) return "that question can be answered only in pi's terminal";
     if (noted && (v.case === "dismissed" || v.case === "text")) return "a note goes with an option or a yes or no";
     let value: unknown;

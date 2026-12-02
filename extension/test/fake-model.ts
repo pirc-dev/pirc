@@ -68,6 +68,35 @@ export async function startFakeModel(): Promise<{ url: string; server: Server; r
       send({}, "stop");
       return end();
     }
+    const all = request.messages ?? [];
+    const people = all.filter((m) => m.role === "user").map((m) => JSON.stringify(m.content)).join("\n");
+    if (people.includes("plan me")) {
+      // pi-plan-mode's steps: its questions, the plan in its draft, the
+      // plan complete; after that (the plan taken up), a reply.
+      const tools = all.flatMap((m) => ((m as { tool_calls?: { function: { name: string } }[] }).tool_calls ?? []).map((c) => c.function.name));
+      const after = all.at(-1)?.role === "tool" ? tools.at(-1) : undefined;
+      const tool = (name: string, args: object) => {
+        send({ role: "assistant", tool_calls: [{ index: 0, id: `call_${++calls}`, type: "function", function: { name, arguments: "" } }] });
+        send({ tool_calls: [{ index: 0, function: { arguments: JSON.stringify(args) } }] });
+        send({}, "tool_calls");
+        return end();
+      };
+      const draft = /[^\s"'`]*pi-plan-mode\/drafts\/[^\s"'`]+\.md/.exec(JSON.stringify(all))?.[0];
+      if (!tools.includes("plan_mode_question")) {
+        return tool("plan_mode_question", {
+          questions: [
+            { id: "storage", header: "Storage", question: "Where are todos kept?", options: [{ label: "A file", description: "one JSON file" }, { label: "SQLite", description: "a small database" }] },
+            { id: "ui", header: "UI", question: "Which interface?", options: [{ label: "CLI", description: "commands" }, { label: "TUI", description: "a full screen" }] },
+          ],
+        });
+      }
+      const plan = "# Todo app\n\n1. Keep todos in SQLite.\n2. A web page to add and tick them.";
+      if (after === "plan_mode_question") return draft ? tool("write", { path: draft, content: plan }) : tool("plan_mode_complete", { plan });
+      if (after === "write") return tool("plan_mode_complete", {});
+      send({ content: "implementing the plan" });
+      send({}, "stop");
+      return end();
+    }
     if (said === "<tool result>") {
       for (const t of ["done", " with the tool"]) {
         send({ content: t });
@@ -97,18 +126,6 @@ export async function startFakeModel(): Promise<{ url: string; server: Server; r
         await sleep(20);
       }
       send({}, "stop");
-      return end();
-    }
-    const people = (request.messages ?? []).filter((m) => m.role === "user").map((m) => JSON.stringify(m.content)).join("\n");
-    if (people.includes("plan me")) {
-      send({ role: "assistant", tool_calls: [{ index: 0, id: `call_${++calls}`, type: "function", function: { name: "plan_mode_question", arguments: "" } }] });
-      send({ tool_calls: [{ index: 0, function: { arguments: JSON.stringify({
-        questions: [
-          { id: "storage", header: "Storage", question: "Where are todos kept?", options: [{ label: "A file", description: "one JSON file" }, { label: "SQLite", description: "a small database" }] },
-          { id: "ui", header: "UI", question: "Which interface?", options: [{ label: "CLI", description: "commands" }, { label: "TUI", description: "a full screen" }] },
-        ],
-      }) } }] });
-      send({}, "tool_calls");
       return end();
     }
     if (said.includes("table")) {

@@ -147,6 +147,15 @@ try {
     const r3 = await until("plan mode's result", () => items.find((i) => i.body.case === "toolResult" && i.body.value.text.includes("SQLite")));
     const t3 = r3.body.case === "toolResult" ? r3.body.value.text : "";
     for (const said of ["SQLite", "one user", "a web page", "keep it small"]) assert.ok(t3.includes(said), `${said} in ${t3}`);
+
+    step("pi-plan-mode's plan-ready menu is asked as a select, and Implement here chosen from the client");
+    const done = await until("the plan complete", () => items.find((i) => i.body.case === "toolResult" && i.body.value.text.includes("Keep todos in SQLite")));
+    assert.ok(done);
+    const menu = await until("the plan-ready menu", () => ann?.questions.find((x) => x.kind === QuestionKind.SELECT && x.title === "Proposed plan ready. What next?"));
+    assert.deepEqual([menu.options, menu.answerable], [["Implement here", "Save for later", "Stay in Plan mode", "Discard plan and exit"], true]);
+    send(create(SessionMessageSchema, { body: { case: "answer", value: { requestId: "a4", questionId: menu.id, value: { case: "option", value: 0 } } } }));
+    assert.equal((await reply("a4")).body.case, "accepted");
+    await until("the implementation run", () => items.find((i) => i.body.case === "assistantMessage" && i.body.value.content.some((c) => String(c.body.value).includes("implementing the plan"))));
     await until("the question gone", () => (ann?.questions.length === 0 ? true : undefined));
   }
   console.log("ok: other extensions end to end");
