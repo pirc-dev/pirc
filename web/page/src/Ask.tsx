@@ -9,10 +9,13 @@
 // back once it is gone. An editor or a custom dialog can be answered only
 // in pi's terminal: it says so, with where pi runs, and Stop, which ends
 // the turn but leaves the dialog open there. A questionnaire (the model's
-// ask_user_question) shows each of its questions with the options it wrote
-// and their lines, one picked or with multiSelect any, and room for the
-// person's own words; a note for the whole; one Send once each question
-// has a reply, as the apps' (question.dart).
+// ask_user_question) is asked a question at a time, as its own dialog
+// asks it: a step for each, by its label, marked once answered and chosen
+// with a tap; the question, the options the model wrote with their lines,
+// "Recommended" as a badge, one picked (which moves on to the next
+// unanswered) or with multiSelect any, and room for the person's own
+// words; Back and Next; on the last, a note for the whole and Send, which
+// says what is still unanswered. As the apps' (question.dart).
 import { useEffect, useRef, useState } from "react";
 import type { QuestionnaireReplyBody } from "../../core/api.ts";
 import type { QuestionnaireItemView, QuestionView, SessionView } from "../../core/view.ts";
@@ -43,14 +46,23 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
   const [picked, setPicked] = useState<Record<number, number[]>>({});
   const [own, setOwn] = useState<Record<number, string>>({});
   const items = q.kind === "questionnaire" ? q.items ?? [] : [];
+  // The question shown, a step at a time.
+  const [at, setAt] = useState(0);
+  const answered = (i: number) => (picked[i]?.length ?? 0) > 0 || Boolean(own[i]?.trim());
   const pick = (i: number, option: number) => {
     const multi = items[i]?.multiSelect;
     setPicked((was) => {
       const now = was[i] ?? [];
       return { ...was, [i]: multi ? (now.includes(option) ? now.filter((x) => x !== option) : [...now, option].sort((a, b) => a - b)) : [option] };
     });
-    // A single choice is an option or the person's words, not both.
-    if (!multi) setOwn((was) => ({ ...was, [i]: "" }));
+    // A single choice is an option or the person's words, not both; picked,
+    // it moves on to the next question not yet answered, as a form's
+    // single choice does.
+    if (!multi) {
+      setOwn((was) => ({ ...was, [i]: "" }));
+      const next = items.findIndex((_, j) => j > i && !answered(j));
+      if (next >= 0) setTimeout(() => setAt((now) => (now === i ? next : now)), 220);
+    }
   };
   const write = (i: number, words: string) => {
     setOwn((was) => ({ ...was, [i]: words }));
@@ -87,9 +99,13 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
       e.preventDefault();
       void answer({ option: n - 1 });
     }
+    // A questionnaire's number picks an option of the question shown.
+    if (items.length > 0 && Number.isInteger(n) && n >= 1 && n <= Math.min(9, items[at]?.options.length ?? 0)) {
+      e.preventDefault();
+      pick(at, n - 1);
+    }
   });
-  // A questionnaire's title is its first question, shown with the others.
-  const [first = "", ...rest] = items.length ? [items.length === 1 ? "pi asks" : `pi asks ${items.length} questions`] : q.title.split("\n");
+  const [first = "", ...rest] = q.title.split("\n");
   const body = parts([rest.join("\n"), q.message ?? ""].filter((s) => s.trim()).join("\n\n"));
   const noteField = (
     <>
@@ -131,10 +147,13 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
           </button>
         )}
       </div>
-      <div className="flex max-h-[45vh] flex-col gap-1.5 overflow-y-auto [overflow-wrap:anywhere]">
-        <p className="text-[16px] font-semibold text-ink">{first || (q.answerable ? "pi asks" : "A dialog in pi's terminal")}</p>
-        <Body parts={body} />
-      </div>
+      {/* A questionnaire's questions are its title, each in its step. */}
+      {items.length === 0 && (
+        <div className="flex max-h-[45vh] flex-col gap-1.5 overflow-y-auto [overflow-wrap:anywhere]">
+          <p className="text-[16px] font-semibold text-ink">{first || (q.answerable ? "pi asks" : "A dialog in pi's terminal")}</p>
+          <Body parts={body} />
+        </div>
+      )}
       {!q.answerable && (
         <>
           <div className="flex flex-col gap-0.5 text-[14px] text-ink2">
@@ -170,13 +189,36 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
       )}
       {q.answerable && items.length > 0 && (
         <>
-          <div className="flex max-h-[50vh] flex-col gap-5 overflow-y-auto">
-            {items.map((item, i) => (
-              <Questionnaire key={i} n={i} item={item} picked={picked[i] ?? []} own={own[i] ?? ""} disabled={sending} pick={(o) => pick(i, o)} write={(w) => write(i, w)} />
-            ))}
+          {items.length > 1 && (
+            <ol className="-mt-1 flex gap-1.5 overflow-x-auto pb-0.5" aria-label="Questions">
+              {items.map((item, i) => (
+                <li key={i} className="flex-none">
+                  <button
+                    className={`edge inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-[13.5px] font-medium native:rounded-[10px] cockpit:rounded-md cockpit:font-mono cockpit:text-[12.5px] ${i === at ? "bg-ink text-paper cards:bg-accent cards:text-on-accent" : "bg-wash text-ink2 hover:bg-wash2"}`}
+                    aria-current={i === at ? "step" : undefined}
+                    aria-label={`Question ${i + 1} of ${items.length}${item.header ? `, ${item.header}` : ""}${answered(i) ? ", answered" : ""}`}
+                    onClick={() => setAt(i)}
+                  >
+                    {answered(i) ? <span aria-hidden="true">✓</span> : <span className="tabular-nums opacity-70" aria-hidden="true">{i + 1}</span>}
+                    {item.header || `Question ${i + 1}`}
+                  </button>
+                </li>
+              ))}
+            </ol>
+          )}
+          <div className="flex max-h-[50vh] flex-col overflow-y-auto">
+            <Questionnaire key={at} n={at} item={items[at]} picked={picked[at] ?? []} own={own[at] ?? ""} disabled={sending} pick={(o) => pick(at, o)} write={(w) => write(at, w)} />
           </div>
-          {noteField}
-          <button className={primary} disabled={sending || !replies} onClick={() => replies && void answer({ questionnaire: { replies } })}>Send</button>
+          {at === items.length - 1 && noteField}
+          <div className="flex gap-2">
+            {at > 0 && <button className={`${choice.replace("w-full ", "")} flex-none px-5`} onClick={() => setAt(at - 1)}>Back</button>}
+            {at < items.length - 1
+              ? <button className={answered(at) ? primary : choice} onClick={() => setAt(at + 1)}>Next</button>
+              : <button className={primary} disabled={sending || !replies} onClick={() => replies && void answer({ questionnaire: { replies } })}>Send</button>}
+          </div>
+          {at === items.length - 1 && !replies && (
+            <p className="-mt-1 text-[12.5px] text-ink3">{unanswered(items, answered)}</p>
+          )}
         </>
       )}
       {q.answerable && q.kind === "input" && (
@@ -201,6 +243,15 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
   );
 }
 
+// What the Send of a questionnaire waits for, in words.
+function unanswered(items: QuestionnaireItemView[], answered: (i: number) => boolean): string {
+  const left = items.map((it, i) => (answered(i) ? undefined : it.header || `question ${i + 1}`)).filter((x): x is string => Boolean(x));
+  return left.length === 1 ? `Answer ${left[0]} to send.` : `Answer ${left.slice(0, -1).join(", ")} and ${left.at(-1)} to send.`;
+}
+
+// The model marks the option it would choose by its label: a badge here.
+const RECOMMENDED = /\s*\((recommended)\)\s*$/i;
+
 // One of a questionnaire's questions: its label, the question, its options
 // with the model's line on each, marked when picked (round for one, square
 // for any), and the person's own words.
@@ -210,9 +261,8 @@ function Questionnaire(p: { n: number; item: QuestionnaireItemView; picked: numb
   const id = `questionnaire-${p.n}`;
   return (
     <div className="flex flex-col gap-2">
-      {it.header && <p className="text-[12px] font-semibold tracking-[0.04em] text-ink3 uppercase cockpit:font-mono cockpit:tracking-normal">{it.header}</p>}
-      <p id={id} className="text-[15px] font-medium text-ink">{it.question}</p>
-      {multi && <p className="-mt-1 text-[12.5px] text-ink3">Pick any</p>}
+      <p id={id} className="text-[16px] font-semibold text-ink">{it.question}</p>
+      <p className="-mt-1.5 text-[12.5px] text-ink3">{multi ? "Pick any" : "Pick one"}</p>
       <div className="flex flex-col gap-2" role={multi ? "group" : "radiogroup"} aria-labelledby={id}>
         {it.options.map((o, j) => {
           const on = p.picked.includes(j);
@@ -227,7 +277,10 @@ function Questionnaire(p: { n: number; item: QuestionnaireItemView; picked: numb
             >
               <span className={`mt-0.5 grid size-[18px] flex-none place-items-center border-[1.5px] text-[11px] leading-none text-on-accent ${multi ? "rounded-[4px]" : "rounded-full"} ${on ? "border-accent bg-accent" : "border-ink3"}`} aria-hidden="true">{on ? "✓" : ""}</span>
               <span className="flex min-w-0 flex-col gap-0.5 [overflow-wrap:anywhere]">
-                <span className="text-[15.5px] font-medium text-ink">{o.label}</span>
+                <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[15.5px] font-medium text-ink">
+                  {o.label.replace(RECOMMENDED, "")}
+                  {RECOMMENDED.test(o.label) && <span className="rounded-full bg-done-wash px-2 py-px text-[11.5px] font-semibold text-done cockpit:rounded-md">Recommended</span>}
+                </span>
                 {o.description && <span className="text-[13px] text-ink2">{o.description}</span>}
               </span>
             </button>

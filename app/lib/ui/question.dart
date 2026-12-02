@@ -2,8 +2,11 @@
 // read a message until it is answered. A confirm's No and Yes, a select's
 // options, each with a note for pi that goes with the answer; an input's
 // text, which is the answer; "Dismiss and stop turn", which closes the question
-// and stops the turn. A questionnaire's questions, each with the options
-// the model wrote and room for the person's own words, then one Send. An editor or an extension's own dialog only pi's
+// and stops the turn. A questionnaire is asked a question at a time, as
+// the web page's (Ask.tsx): a step for each, Back and Next, Send on the
+// last saying what is unanswered; each question with the options the
+// model wrote and room for the person's own words. An editor or an
+// extension's own dialog only pi's
 // terminal can answer: where pi runs, and Stop, which ends the turn but
 // leaves the dialog open there.
 import 'dart:math' as math;
@@ -42,6 +45,8 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
   // A questionnaire's: the options picked and the own words, by question.
   final _picked = <int, Set<int>>{};
   final _own = <int, TextEditingController>{};
+  // The question shown, a step at a time.
+  var _at = 0;
   var _sending = false;
   String? _error;
 
@@ -77,6 +82,12 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
       _answer(option: n - 1);
       return true;
     }
+    // A questionnaire's number picks an option of the question shown.
+    final items = q.kind == 'questionnaire' ? q.items ?? const <QuestionnaireItemView>[] : const <QuestionnaireItemView>[];
+    if (items.isNotEmpty && _at < items.length && n != null && n >= 1 && n <= math.min(9, items[_at].options.length)) {
+      _pick(_at, n - 1);
+      return true;
+    }
     return false;
   }
 
@@ -102,8 +113,11 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
         return c;
       });
 
+  bool _answered(int i) => (_picked[i]?.isNotEmpty ?? false) || (_own[i]?.text.trim().isNotEmpty ?? false);
+
   void _pick(int i, int option) {
-    final multi = widget.q.items?[i].multiSelect ?? false;
+    final items = widget.q.items ?? const <QuestionnaireItemView>[];
+    final multi = i < items.length && items[i].multiSelect;
     setState(() {
       final p = _picked.putIfAbsent(i, () => {});
       if (multi) {
@@ -116,6 +130,22 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
       }
     });
     HapticFeedback.selectionClick();
+    // A single choice, picked, moves on to the next question not yet
+    // answered, as a form's single choice does.
+    if (!multi) {
+      final next = [for (var j = i + 1; j < items.length; j++) if (!_answered(j)) j].firstOrNull;
+      if (next != null) {
+        Future.delayed(const Duration(milliseconds: 220), () {
+          if (mounted && _at == i) setState(() => _at = next);
+        });
+      }
+    }
+  }
+
+  // What Send waits for, in words.
+  String _unanswered(List<QuestionnaireItemView> items) {
+    final left = [for (final (i, it) in items.indexed) if (!_answered(i)) it.header.isNotEmpty ? it.header : 'question ${i + 1}'];
+    return left.length == 1 ? 'Answer ${left.first} to send.' : 'Answer ${left.take(left.length - 1).join(', ')} and ${left.last} to send.';
   }
 
   // One reply for each question, once each has an option or words.
@@ -160,8 +190,8 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
     final look = Look.of(context);
     final q = widget.q;
     final items = q.kind == 'questionnaire' ? q.items ?? const <QuestionnaireItemView>[] : const <QuestionnaireItemView>[];
-    // A questionnaire's title is its first question, shown with the others.
-    final lines = items.isNotEmpty ? [items.length == 1 ? 'pi asks' : 'pi asks ${items.length} questions'] : q.title.split('\n');
+    // A questionnaire's questions are its title, each in its step.
+    final lines = q.title.split('\n');
     final blocks = questionBlocks(items.isNotEmpty ? q.message ?? '' : [...lines.skip(1), ?q.message].join('\n'));
     final answerable = q.answerable && (const {'confirm', 'select', 'input'}.contains(q.kind) || items.isNotEmpty);
 
@@ -264,10 +294,13 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
             constraints: BoxConstraints(maxHeight: budget),
             child: SingleChildScrollView(
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 10, children: [
-        ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: questionMax),
-          child: SingleChildScrollView(child: question),
-        ),
+        if (items.isEmpty)
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: questionMax),
+            child: SingleChildScrollView(child: question),
+          )
+        else if (widget.more > 0)
+          Text('${widget.more} more after this one', style: look.text(size: 13, color: look.ink3, spacing: 0)),
         if (!answerable) ...[
           Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 4, children: [
             Text("Only pi's terminal can answer this. Once it does, the box to write in comes back here.", style: look.text(size: 14, color: look.ink2, spacing: 0)),
@@ -296,23 +329,53 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
             for (final (i, o) in (q.options ?? const <String>[]).indexed)
               button(o, () => _answer(option: i), lead: SizedBox(width: 22, child: Text('${i + 1}', style: look.text(size: 15.5, color: look.ink3, spacing: 0).copyWith(fontFeatures: const [FontFeature.tabularFigures()])))),
           ]),
-        if (answerable)
-          for (final (i, item) in items.indexed)
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 8, children: [
-              if (item.header.isNotEmpty) Text(item.header.toUpperCase(), style: look.text(size: 12, weight: FontWeight.w600, color: look.ink3, spacing: 0.5)),
-              Text(item.question, style: look.text(size: 15, weight: FontWeight.w500, spacing: 0)),
-              if (item.multiSelect) Text('Pick any', style: look.text(size: 12.5, color: look.ink3, spacing: 0)),
-              for (final (j, o) in item.options.indexed)
-                _Option(
-                  label: o.label,
-                  description: o.description,
-                  picked: _picked[i]?.contains(j) ?? false,
-                  multi: item.multiSelect,
-                  onTap: _sending ? null : () => _pick(i, j),
+        // A questionnaire, a question at a time: a step for each, by its
+        // label, marked once answered and chosen with a tap; the question,
+        // its options, and room for the person's own words.
+        if (answerable && items.length > 1)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(spacing: 6, children: [
+              for (final (i, item) in items.indexed)
+                Semantics(
+                  button: true,
+                  selected: i == _at,
+                  label: 'Question ${i + 1} of ${items.length}${item.header.isNotEmpty ? ', ${item.header}' : ''}${_answered(i) ? ', answered' : ''}',
+                  excludeSemantics: true,
+                  onTap: () => setState(() => _at = i),
+                  child: Press(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    minimumSize: const Size(0, 36),
+                    color: i == _at ? look.accent : look.wash2,
+                    borderRadius: BorderRadius.circular(10),
+                    onPressed: () => setState(() => _at = i),
+                    child: Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
+                      if (_answered(i))
+                        Icon(CupertinoIcons.check_mark, size: 13, color: i == _at ? look.onAccent : look.ink2)
+                      else
+                        Text('${i + 1}', style: look.text(size: 13.5, color: (i == _at ? look.onAccent : look.ink2).withValues(alpha: 0.7), spacing: 0)),
+                      Text(item.header.isNotEmpty ? item.header : 'Question ${i + 1}', style: look.text(size: 13.5, weight: FontWeight.w500, color: i == _at ? look.onAccent : look.ink2, spacing: 0)),
+                    ]),
+                  ),
                 ),
-              field(_ownOf(i), item.multiSelect ? 'Add your own words' : 'Or answer in your own words', prose: true),
             ]),
-        if (answerable && q.kind != 'input') ...[
+          ),
+        if (answerable && items.isNotEmpty && _at < items.length)
+          Column(key: ValueKey('step $_at'), crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 8, children: [
+            Text(items[_at].question, style: look.text(size: 16, weight: FontWeight.w600, spacing: 0)),
+            Transform.translate(offset: const Offset(0, -4), child: Text(items[_at].multiSelect ? 'Pick any' : 'Pick one', style: look.text(size: 12.5, color: look.ink3, spacing: 0))),
+            for (final (j, o) in items[_at].options.indexed)
+              _Option(
+                label: o.label,
+                description: o.description,
+                picked: _picked[_at]?.contains(j) ?? false,
+                multi: items[_at].multiSelect,
+                onTap: _sending ? null : () => _pick(_at, j),
+              ),
+            field(_ownOf(_at), items[_at].multiSelect ? 'Add your own words' : 'Or answer in your own words', prose: true),
+          ]),
+        // A questionnaire's note is for the whole: on its last step.
+        if (answerable && q.kind != 'input' && (items.isEmpty || _at == items.length - 1)) ...[
           field(_note, 'Add a note for pi', prose: true),
           if (_note.text.isNotEmpty) Text('pi gets the note with your answer.', style: look.text(size: 12.5, color: look.ink3, spacing: 0)),
         ],
@@ -321,7 +384,17 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
             Expanded(child: button('No', () => _answer(confirmed: false))),
             Expanded(child: button('Yes', () => _answer(confirmed: true), primary: true)),
           ]),
-        if (answerable && items.isNotEmpty) button('Send', () => _answer(replies: _replies), primary: true, enabled: _replies != null),
+        if (answerable && items.isNotEmpty) ...[
+          Row(spacing: 8, children: [
+            if (_at > 0) button('Back', () => setState(() => _at--)),
+            Expanded(
+              child: _at < items.length - 1
+                  ? button('Next', () => setState(() => _at++), primary: _answered(_at))
+                  : button('Send', () => _answer(replies: _replies), primary: true, enabled: _replies != null),
+            ),
+          ]),
+          if (_at == items.length - 1 && _replies == null) Text(_unanswered(items), style: look.text(size: 12.5, color: look.ink3, spacing: 0)),
+        ],
         if (answerable && q.kind == 'input') ...[
           field(_text, q.placeholder ?? 'Your answer', submit: (v) => _answer(text: v)),
           button('Send', () => _answer(text: _text.text), primary: true),
@@ -334,6 +407,9 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
     );
   }
 }
+
+// The model marks the option it would choose by its label: a badge here.
+final _recommended = RegExp(r'\s*\(recommended\)\s*$', caseSensitive: false);
 
 // One of a questionnaire's options, with the model's line on it, marked
 // when picked: a round mark for a single choice, a square one for any.
@@ -373,7 +449,15 @@ class _Option extends StatelessWidget {
           ),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 2, children: [
-              Text(label, style: look.text(size: 15.5, weight: FontWeight.w500, color: look.ink, spacing: 0)),
+              Wrap(spacing: 8, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                Text(label.replaceFirst(_recommended, ''), style: look.text(size: 15.5, weight: FontWeight.w500, color: look.ink, spacing: 0)),
+                if (_recommended.hasMatch(label))
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+                    decoration: BoxDecoration(color: look.doneWash, borderRadius: BorderRadius.circular(99)),
+                    child: Text('Recommended', style: look.text(size: 11.5, weight: FontWeight.w600, color: look.done, spacing: 0)),
+                  ),
+              ]),
               if (description != null) Text(description!, style: look.text(size: 13, color: look.ink2, spacing: 0)),
             ]),
           ),

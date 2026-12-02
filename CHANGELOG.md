@@ -8,6 +8,10 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web and apps: a questionnaire (ask_user_question) is asked a question
+  at a time, with a step for each, Back and Next, a single choice moving
+  on by itself, "Recommended" as a badge, and Send saying what is still
+  unanswered.
 - Web and apps: another extension's message in the chat is a card of its
   own, and a long one, such as a background agent's result, is folded
   to its start with Show all.

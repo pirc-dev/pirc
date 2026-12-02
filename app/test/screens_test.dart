@@ -2450,22 +2450,33 @@ void main() {
           QuestionnaireOption(label: 'End to end'),
         ]),
       ]));
-      expect(find.text('pi asks 2 questions'), findsOneWidget);
+      // A question at a time: a step for each, the first shown.
+      expect(find.text('Which database?'), findsOneWidget);
+      expect(find.text('Which checks should run?'), findsNothing);
       expect(find.text('What production runs'), findsOneWidget);
-      expect(find.text('Pick any'), findsOneWidget);
+      expect(find.text('Pick one'), findsOneWidget);
+      expect(find.text('Add a note for pi'), findsNothing, reason: 'the note is for the whole, on the last step');
       Future<void> tap(String text) async {
-        await tester.ensureVisible(find.text(text));
+        await tester.ensureVisible(find.text(text).last);
         await tester.pump();
-        await tester.tap(find.text(text));
+        await tester.tap(find.text(text).last);
         await tester.pump();
       }
 
       sent.clear();
+      // A single choice, picked, moves on to the next question.
       await tap('Postgres');
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Which checks should run?'), findsOneWidget);
+      expect(find.text('Pick any'), findsOneWidget);
+      if (drawsGoldens) await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('questionnaire_light.png')));
+      expect(find.text('Answer Checks to send.'), findsOneWidget, reason: 'Send says what it waits for');
       await tap('Send');
       expect(sent.where((f) => f.hasRouted()), isEmpty, reason: 'the second question has no answer yet');
-      // Words for the first: a single choice is one or the other.
+      // Back to the first: words instead, a single choice being one or the other.
+      await tap('Back');
       await tester.enterText(find.widgetWithText(CupertinoTextField, 'Or answer in your own words'), 'Both, behind a flag');
+      await tap('Next');
       await tap('End to end');
       await tap('Unit');
       await tester.enterText(find.widgetWithText(CupertinoTextField, 'Add a note for pi'), 'CI has Postgres');

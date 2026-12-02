@@ -789,11 +789,17 @@ HTTPS). On iOS, push works only for an app added to the home screen (iOS
   (in red, and asked first: "Stop the turn?", since a stray tap by the
   header would end the turn) closes the question and stops pi's turn,
   an input's text is the answer, a questionnaire (the model's
-  ask_user_question, `design.md`, section 8) shows each of its
-  questions with the options the model wrote and the line on each,
-  picked as one (round marks) or any (square), and a field for the
-  person's own words, then a note for the whole and one Send once each
-  question has a reply; and one only pi's terminal can answer says so, with where pi
+  ask_user_question, `design.md`, section 8) is asked a question at a
+  time, as its own dialog asks it: a step for each by its label, marked
+  ✓ once answered and chosen with a tap; the question with "Pick one" or
+  "Pick any", the options the model wrote with the line on each (one it
+  marks "(Recommended)" with a badge), picked as one (round marks, which
+  moves on to the next unanswered question) or any (square), a number key
+  picking on a computer, and a field for the person's own words; Back and
+  Next, and on the last step a note for the whole and Send, which says
+  what is still unanswered ("Answer Checks to send."). Reason: all of the
+  questions at once ran past the dock's height on a phone, with Send
+  greyed for no reason shown; and one only pi's terminal can answer says so, with where pi
   runs and its folder, and Stop, which ends the turn but leaves the
   dialog open in the terminal; the tool call
   it holds up says "Waiting for you". `?` in the accent colour marks a
