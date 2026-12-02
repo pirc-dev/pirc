@@ -337,7 +337,7 @@ const notify = new URLSearchParams(location.search).get("notify") ?? "off";
   }) as typeof api.call;
 }
 
-// The question on screen=asks, by &ask=guard|select|confirm|input|editor|questionnaire;
+// The question on screen=asks, by &ask=guard|select|confirm|input|editor|questionnaire|plan;
 // guard is pi-automode's, asked before a command runs, which the chat
 // shows waiting.
 const QUESTIONS: Record<string, QuestionView> = {
@@ -346,6 +346,8 @@ const QUESTIONS: Record<string, QuestionView> = {
   confirm: { id: "q-confirm", kind: "confirm", title: "Delete 14 files?", message: "build/ and dist/ go; nothing else is touched.", answerable: true, askedAt: 0 },
   input: { id: "q-input", kind: "input", title: "Name for the new branch", placeholder: "e.g. fix/login", answerable: true, askedAt: 0 },
   editor: { id: "q-editor", kind: "editor", title: "Edit the commit message", answerable: false, askedAt: 0 },
+  // pi-plan-mode's, once its plan is drafted, the plan in the chat above.
+  plan: { id: "q-plan", kind: "select", title: "Proposed plan ready. What next?", options: ["Implement here", "Save for later", "Stay in Plan mode", "Discard plan and exit"], answerable: true, askedAt: 0 },
   questionnaire: {
     id: "q-questionnaire", kind: "questionnaire", title: "Which caching strategy for the API client?", answerable: true, askedAt: 0,
     items: [
@@ -367,9 +369,10 @@ const asked = new URLSearchParams(location.search).get("ask") ?? "guard";
 const asking = QUESTIONS[asked] ?? QUESTIONS.guard;
 if (screen === "asks") sessions[3] = { ...sessions[3], working: true, questions: [asking, ...(asked === "guard" ? [] : [QUESTIONS.confirm])] };
 // The chat a question holds up: its command, not yet run.
+const planned = tool("plan_mode_complete", {}, "## Tiny todo app\n\nA single-file Python CLI that keeps todos in `todo.json`.\n\n### Commands\n\n- `add <text>` adds a task\n- `list` shows them, open first\n- `done <id>` marks one done\n- `rm <id>` removes one\n\n### Storage\n\n`todo.json` in the current folder, written whole on each change; a missing file is an empty list.\n\n### Checks\n\nRun each command in a scratch folder and compare the output.");
 const waiting: ChatItem[] = [
   ...finished,
-  ...([user("find the 502s in the api logs"), tool("bash", { command: "ssh web-2 'grep -r 502 /srv/api/logs'" })] as ChatItem[]).map((x) => ({ ...x, turnId: "t3" })),
+  ...((asked === "plan" ? [user("/plan design a tiny todo app"), planned] : [user("find the 502s in the api logs"), tool("bash", { command: "ssh web-2 'grep -r 502 /srv/api/logs'" })]) as ChatItem[]).map((x) => ({ ...x, turnId: "t3" })),
 ];
 
 // As the app lays them out: on a phone the list or a chat, on a laptop

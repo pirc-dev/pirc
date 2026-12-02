@@ -7,6 +7,13 @@ export type Part = { item: ChatItem } | { tools: ToolItem[] };
 
 export const partKey = (x: Part) => ("tools" in x ? x.tools[0].id : x.item.id);
 
+// The plan pi-plan-mode proposes: its plan_mode_complete call's result is
+// the whole plan as Markdown, which the person reads before choosing what
+// to do with it. Shown as a plan in the chat, never folded with the tools.
+export function isPlan(t: ChatItem): boolean {
+  return t.kind === "tool" && t.name === "plan_mode_complete" && Boolean(t.result && !t.result.isError && t.result.text.trim());
+}
+
 // Tool calls one after another read as one log: they are kept together.
 // Within it, two or more in a row that finished well fold into one line;
 // one running or failed stays in sight. pi sends a message of its own
@@ -23,7 +30,7 @@ export function runs(items: ChatItem[]): Part[][] {
   };
   for (const it of items) {
     if (run && blank(it)) continue;
-    if (it.kind !== "tool") {
+    if (it.kind !== "tool" || isPlan(it)) {
       flush();
       run = undefined;
       out.push([{ item: it }]);

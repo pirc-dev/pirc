@@ -13,7 +13,7 @@ import { folder, title, where } from "./names.ts";
 import { Status } from "./Status.tsx";
 import { useHold } from "./update.ts";
 import { type Run } from "./chat.ts";
-import { type Part, partKey, runs, signature } from "../../core/chat.ts";
+import { type Part, partKey, runs, signature, isPlan } from "../../core/chat.ts";
 import { Block, blocksOf, useMarkdown } from "./Markdown.tsx";
 import { Folded, Opened, Tool, Waiting } from "./Tool.tsx";
 import { Composer } from "./Composer.tsx";
@@ -28,7 +28,7 @@ import { SHORT, useMedia } from "./media.ts";
 import { announce } from "./announce.ts";
 import { Room } from "./Wide.tsx";
 import { FindBar } from "./Find.tsx";
-import { FromExtension } from "./Extensions.tsx";
+import { FromExtension, Plan } from "./Extensions.tsx";
 import { besideEnded, LaunchSheet } from "./Launch.tsx";
 import { connected } from "./beside.ts";
 import { hostOf } from "./beside.ts";
@@ -663,7 +663,7 @@ function Items(p: {
           {runs(p.chat.items).map((run) =>
             // A run of tool calls keeps its wrapper as it shrinks, so that a
             // fold opened in it stays open when the last call finishes.
-            run.length > 1 || "tools" in run[0] || run[0].item.kind === "tool"
+            run.length > 1 || "tools" in run[0] || (run[0].item.kind === "tool" && !isPlan(run[0].item))
               ? <div key={partKey(run[0])} className="flex flex-col cards:gap-1.5 cockpit:gap-1.5">{run.map((x) => <PartView key={partKey(x)} part={x} />)}</div>
               : <PartView key={partKey(run[0])} part={run[0]} />
           )}
@@ -737,7 +737,7 @@ const Item = memo(function Item(p: { item: ChatItem }) {
     case "assistant":
       return <Assistant item={it} />;
     case "tool":
-      return <Tool item={it} />;
+      return isPlan(it) ? <Plan item={it} /> : <Tool item={it} />;
     case "compaction":
       return <Summary label={`Context compacted · ${it.tokensBefore.toLocaleString()} tokens before`} text={it.summary} />;
     case "branchSummary":

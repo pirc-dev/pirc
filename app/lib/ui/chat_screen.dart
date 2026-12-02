@@ -557,7 +557,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
           if (chat?.truncated ?? false) ('note', const InColumn(child: _Note('Earlier messages are not shown'))),
           if (!ended && (chat == null || (chat.loading && items.isEmpty))) ('loading', const InColumn(child: _Loading())),
           for (final run in chatRuns)
-            if (run.length > 1 || run.first is ToolsPart || (run.first as ItemPart).item is ToolItem)
+            if (run.length > 1 || run.first is ToolsPart || ((run.first as ItemPart).item is ToolItem && !isPlan((run.first as ItemPart).item)))
               (run.first.key, Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 6, children: [for (final p in run) _part(p)]))
             else
               (run.first.key, _part(run.first)),
@@ -725,6 +725,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
         // A reply is the same object until it changes: its widget too, so
         // that it is not built again for each word of another.
         ItemPart(item: AssistantItem item) => _replies[item] ??= _Reply(item),
+        ItemPart(item: ToolItem item) when isPlan(item) => _Plan(item),
         ItemPart(item: ToolItem item) => _Tool(item, now: widget.model.now, waiting: _waiting(item), image: _image),
         ItemPart(item: CompactionItem item) => InColumn(child: _Summary('Context compacted', item.summary, fold: item.id)),
         ItemPart(item: BranchSummaryItem item) => InColumn(child: _Summary('Went back · what came after, summarised', item.summary, fold: item.id)),
@@ -1452,6 +1453,38 @@ class _FromExtensionState extends State<_FromExtension> {
                 ),
               if (item.images.isNotEmpty) Align(alignment: Alignment.centerLeft, child: Thumbs(images: [for (final i in item.images) widget.image(i.key)])),
             ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// The plan plan mode proposes (chat.dart, isPlan): whole and in Markdown,
+// in a card of its own, as the web page's, so that what is about to be
+// approved is read before its question below.
+class _Plan extends StatelessWidget {
+  const _Plan(this.item);
+  final ToolItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return Semantics(
+      container: true,
+      label: 'Proposed plan',
+      child: InColumn(
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(14),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(14, 11, 14, 12),
+            decoration: BoxDecoration(color: look.wash, border: Border(left: BorderSide(color: look.accent, width: 3))),
+            child: Selectable(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+                Text('PROPOSED PLAN', style: look.text(size: 12, weight: FontWeight.w600, color: look.accent, spacing: 0.5)),
+                Markdown(item.result!.text, writing: false, source: 'plan ${item.id}'),
+              ]),
+            ),
           ),
         ),
       ),

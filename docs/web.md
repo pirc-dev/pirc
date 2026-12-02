@@ -813,7 +813,11 @@ HTTPS). On iOS, push works only for an app added to the home screen (iOS
   ("subagent-notify"), its text as markdown, with its images, a long one
   folded to its first six lines with "Show all · 3 more lines" (never
   inside a code block: `src/fold.ts`, `fold.dart`), found by Find and
-  said to a screen reader as it comes;
+  said to a screen reader as it comes; plan mode's proposed plan (the
+  result of its plan_mode_complete call, the whole plan in Markdown) as a
+  card of its own headed "Proposed plan", whole, never folded among the
+  tools, so that it is read above the question of what to do with it
+  (`core/chat.ts`, `isPlan`; `chat.dart`);
   their widgets (a todo list, running agents) where pi's terminal has
   them, over the message box or, those pi shows below its input, under
   it, each its own card in the terminal's lines, unwrapped and scrolling

@@ -5,7 +5,7 @@
 import { useState } from "react";
 import Markdown from "react-markdown";
 
-import type { ExtensionItem, ExtensionUiView } from "../../core/view.ts";
+import type { ExtensionItem, ExtensionUiView, ToolItem } from "../../core/view.ts";
 import { Thumbs } from "./Images.tsx";
 import { useMarkdown } from "./Markdown.tsx";
 import { readWidget, type Tone, type WidgetLine } from "./widgetlines.ts";
@@ -40,6 +40,21 @@ export function FromExtension(p: { item: ExtensionItem }) {
         </button>
       )}
       {it.images.length > 0 && <Thumbs images={it.images} />}
+    </div>
+  );
+}
+
+// The plan plan mode proposes (core/chat.ts, isPlan): whole and in
+// Markdown, in a card of its own, as what is about to be approved is read
+// before its question below.
+export function Plan(p: { item: ToolItem }) {
+  const markdown = useMarkdown();
+  return (
+    <div className="flex flex-col gap-2 rounded-[14px] border-l-[3px] border-accent bg-wash px-3.5 py-3 cards:bg-card cards:ring-1 cards:ring-rule cards:ring-inset cockpit:rounded-lg" role="group" aria-label="Proposed plan">
+      <span className="text-[12px] font-semibold tracking-[0.04em] text-accent uppercase cockpit:font-mono cockpit:tracking-normal">Proposed plan</span>
+      <div data-find="" className="prose-chat">
+        <Markdown {...markdown}>{p.item.result!.text}</Markdown>
+      </div>
     </div>
   );
 }

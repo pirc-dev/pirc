@@ -1375,6 +1375,16 @@ void main() {
     expect(find.textContaining('└─ ○ tag it', findRichText: true), findsNothing);
     expect(find.textContaining('planning'), findsNothing);
     expect(find.text('subagent-notify'), findsNWidgets(2), reason: 'the messages are in the chat');
+    // Plan mode's proposed plan: its plan_mode_complete result, whole, as a
+    // plan of its own rather than a tool.
+    await event(tester, model, SessionEvent(item: call('plan1', 'plan_mode_complete', '{}', now)));
+    await event(tester, model, SessionEvent(item: result('plan1', now, text: '## Tiny todo app\n\n- `add <text>` adds a task\n- `list` shows them')));
+    await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -2000));
+    await tester.pumpAndSettle();
+    expect(find.text('PROPOSED PLAN'), findsOneWidget);
+    expect(find.text('Tiny todo app', findRichText: true), findsOneWidget);
+    expect(find.text('plan_mode_complete'), findsNothing, reason: 'not a tool card');
+    if (drawsGoldens) await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('plan_light.png')));
   });
 
   testWidgets('scrolled up, a button goes back to the end, and says when more has come', (tester) async {

@@ -22,6 +22,11 @@ class ToolsPart extends Part {
   String get key => tools.first.id;
 }
 
+// The plan pi-plan-mode proposes: its plan_mode_complete call's result is
+// the whole plan as Markdown, which the person reads before choosing what
+// to do with it. Shown as a plan in the chat, never folded with the tools.
+bool isPlan(ChatItem t) => t is ToolItem && t.name == 'plan_mode_complete' && t.result != null && !t.result!.isError && t.result!.text.trim().isNotEmpty;
+
 // Tool calls one after another read as one log: they are kept together.
 // Within it, two or more in a row that finished well fold into one line;
 // one running or failed stays in sight. pi's mostly empty messages between
@@ -43,7 +48,7 @@ List<List<Part>> runs(List<ChatItem> items) {
 
   for (final it in items) {
     if (run != null && _blank(it)) continue;
-    if (it is! ToolItem) {
+    if (it is! ToolItem || isPlan(it)) {
       flush();
       run = null;
       out.add([ItemPart(it)]);

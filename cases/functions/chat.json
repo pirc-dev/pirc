@@ -539,6 +539,110 @@
    ]
   },
   {
+   "fn": "runs",
+   "about": "plan mode's proposed plan, plan_mode_complete's result, stands apart from the tools around it, as a plan; empty or failed, it is a tool",
+   "args": [
+    [
+     {
+      "kind": "tool",
+      "id": "a",
+      "turnId": "",
+      "at": 0,
+      "name": "write",
+      "args": "{}",
+      "result": {
+       "text": "",
+       "isError": false
+      }
+     },
+     {
+      "kind": "tool",
+      "id": "b",
+      "turnId": "",
+      "at": 0,
+      "name": "write",
+      "args": "{}",
+      "result": {
+       "text": "",
+       "isError": false
+      }
+     },
+     {
+      "kind": "tool",
+      "id": "p",
+      "turnId": "",
+      "at": 0,
+      "name": "plan_mode_complete",
+      "args": "{}",
+      "result": {
+       "text": "## Plan\n\n- add\n- list",
+       "isError": false
+      }
+     },
+     {
+      "kind": "tool",
+      "id": "c",
+      "turnId": "",
+      "at": 0,
+      "name": "bash",
+      "args": "{}",
+      "result": {
+       "text": "",
+       "isError": false
+      }
+     },
+     {
+      "kind": "tool",
+      "id": "e",
+      "turnId": "",
+      "at": 0,
+      "name": "plan_mode_complete",
+      "args": "{}",
+      "result": {
+       "text": "",
+       "isError": false
+      }
+     },
+     {
+      "kind": "tool",
+      "id": "f",
+      "turnId": "",
+      "at": 0,
+      "name": "bash",
+      "args": "{}",
+      "result": {
+       "text": "",
+       "isError": false
+      }
+     }
+    ]
+   ],
+   "is": [
+    [
+     {
+      "tools": [
+       "a",
+       "b"
+      ]
+     }
+    ],
+    [
+     {
+      "item": "p"
+     }
+    ],
+    [
+     {
+      "tools": [
+       "c",
+       "e",
+       "f"
+      ]
+     }
+    ]
+   ]
+  },
+  {
    "fn": "signature",
    "about": "nothing",
    "args": [

@@ -8,6 +8,8 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web and apps: plan mode's proposed plan shows whole in the chat, as a
+  card headed "Proposed plan", above its question of what to do next.
 - Web and apps: a widget whose lines are set in under its first, as
   pi-subagents draws one agent, folds from that line too; blank lines a
   widget draws at its ends are left out. A dialog only pi's terminal can
