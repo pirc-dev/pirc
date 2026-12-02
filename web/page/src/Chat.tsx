@@ -436,8 +436,8 @@ function Meta(p: { session: SessionView; spend: UsageOf | undefined; wide?: bool
   const host = hostOf(s);
   const group = s.place?.display ? undefined : s.place?.group;
   const link = (label: string, scope: Scope) => p.show
-    // A wider target, a margin of its own that moves nothing.
-    ? <button className="relative underline-offset-2 hover:underline before:absolute before:-inset-x-1 before:-inset-y-3 before:content-['']" onClick={() => p.show!(scope)} title={`Sessions ${scope.group ? `in ${scope.group}` : `on ${scope.host}`}`}>{label}</button>
+    // A finger's target, 44 by 44, that moves nothing.
+    ? <button className="hit relative underline-offset-2 hover:underline" onClick={() => p.show!(scope)} title={`Sessions ${scope.group ? `in ${scope.group}` : `on ${scope.host}`}`}>{label}</button>
     : label;
   // Only links are joined by ›; the window or the display string after.
   const rest = (s.place?.display ?? s.place?.window) || "";
@@ -454,7 +454,7 @@ function Meta(p: { session: SessionView; spend: UsageOf | undefined; wide?: bool
   const line = `${p.wide ? "pl-6 cards:pl-[30px] native:pl-10" : "pr-4 pl-10 native:pl-[54px]"} cards:font-mono cockpit:font-mono`;
   return (
     <>
-      {place && <p className={`truncate pt-0.5 text-[12.5px] text-ink2 cards:text-xs cards:text-ink3 native:font-ui native:text-xs native:text-ink2 cockpit:text-[11.5px] cockpit:text-ink3 ${line}`} title={s.cwd}>{place}</p>}
+      {place && <p className={`-mt-3 -mb-3.5 truncate pt-3.5 pb-3.5 text-[12.5px] text-ink2 cards:text-xs cards:text-ink3 native:font-ui native:text-xs native:text-ink2 cockpit:text-[11.5px] cockpit:text-ink3 ${line}`} title={s.cwd}>{place}</p>}
       {(model || p.spend) && (
         <div className={`flex items-baseline gap-2 text-xs text-ink3 cards:text-[11.5px] native:font-ui cockpit:text-[11px] ${line}`}>
           <p className="min-w-0 flex-1 truncate">{model}</p>

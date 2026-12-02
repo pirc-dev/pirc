@@ -8,6 +8,8 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web: the chat header's host and group links are 44 by 44 pixel
+  targets on a phone.
 - Web and apps: the chat header's figures read "61% context · $1.84",
   and a tap on them explains both; a host's or group's total reads "2
   sessions" rather than a bare number.

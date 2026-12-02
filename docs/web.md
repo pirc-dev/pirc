@@ -452,7 +452,9 @@ not in `web/`, since they belong to neither client.
   their lists, as Back would on a phone; on a laptop or tablet the list
   beside the chat changes and the chat stays (the list shown if hidden).
   The window and the folder follow after dots, so only links are joined
-  by ›. Each link's target reaches above and below its line. Reason: a
+  by ›. Each link is a finger's target, 44 by 44, over the title's foot and the
+  model's line (the line's own box is that tall, as its cut would
+  clip a larger target). Reason: a
   path with › reads as places to go to, and the list of a session's
   neighbours is the one a reader wants from a chat.
 - **Muting a session**: Mute notifications in a row's menu and in the
