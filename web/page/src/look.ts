@@ -42,7 +42,11 @@ function load(): Look {
 }
 
 let look: Look = load();
+// A look the page shows whatever the one chosen: the first pages', before
+// a look can be chosen (screen.tsx).
+let pinned: Look | undefined;
 const listeners = new Set<() => void>();
+const current = (): Look => pinned ?? look;
 
 // Light or dark: the system's (the default), or one chosen, kept in this
 // browser only. index.css's dark palettes apply under data-scheme="dark",
@@ -67,6 +71,7 @@ systemDark.addEventListener("change", () => {
 // Puts the look on the page; main.tsx calls it before the first render, so
 // that the page never shows in another look first.
 export function applyLook(): void {
+  const look = current();
   document.documentElement.dataset.look = look;
   document.documentElement.dataset.shape = SHAPE[look];
   document.documentElement.dataset.scheme = shown();
@@ -112,6 +117,19 @@ export function setLook(next: Look): void {
   for (const f of listeners) f();
 }
 
+// Shows the page in one look until the returned function is called, the
+// chosen one kept for after.
+export function pinLook(l: Look): () => void {
+  pinned = l;
+  applyLook();
+  for (const f of listeners) f();
+  return () => {
+    pinned = undefined;
+    applyLook();
+    for (const f of listeners) f();
+  };
+}
+
 function subscribe(f: () => void): () => void {
   listeners.add(f);
   return () => listeners.delete(f);
@@ -119,5 +137,10 @@ function subscribe(f: () => void): () => void {
 
 // For the few places whose markup, not only style, differs by look.
 export function useLook(): Look {
+  return useSyncExternalStore(subscribe, current);
+}
+
+// The look chosen, whatever one is pinned: Settings' choice.
+export function useChosenLook(): Look {
   return useSyncExternalStore(subscribe, () => look);
 }

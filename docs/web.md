@@ -248,15 +248,20 @@ not in `web/`, since they belong to neither client.
   (each look's own names mapped onto Quiet's). Classes prefixed `cards:`,
   a Tailwind variant, apply to both card looks; `triage:`, `native:` and
   `cockpit:` to one look, after `cards:`. A component differs by look
-  only where its markup must: the mark on the sign-in screens, and
-  Native's round send arrow.
+  only where its markup must: Native's round send arrow. The first pages
+  (signing in, adding a browser, the hosted client's join) are always in
+  Native, one centred column under the app's icon, PiRC's one mark in
+  every look; on a computer the action sits under the title, on a phone
+  low enough for a thumb (page/src/screen.tsx). Reason: most who see them
+  have chosen no look yet, and PiRC should look the same before signing
+  in whatever a browser kept.
   Reason: separate sets of components would build every feature and fix
   more than once, and each set would miss fixes the others had. The price:
   each change to the page is dressed and looked at in every look.
 - **How far Triage is dressed.** Every screen wears it: the list's rows
   and groups on cards, status tiles, the chat's blue bubbles and tool
-  cards, the sheets' rows on cards, the model picker, sign-in with the
-  four statuses as its mark, the connection line and a table full screen.
+  cards, the sheets' rows on cards, the model picker, the connection line
+  and a table full screen.
   Where the two designs differed in layout rather than dress, one layout
   serves both: the chat's header keeps Quiet's two lines, and the model
   picker stays full screen on a phone rather than a tall sheet. Left out:
@@ -268,10 +273,10 @@ not in `web/`, since they belong to neither client.
   draw (forking from a message, Clone, the window headings). Taken: the
   palettes, fonts and shapes above; Native's badges, pills for a group's
   counts, filled search field, inset cards, white chat with grey tool
-  cards and round arrow to send when idle, and the app's icon as the
-  mark on sign-in; Cockpit's symbol counts, mono names, groups
+  cards and round arrow to send when idle, and the first pages' look;
+  Cockpit's symbol counts, mono names, groups
   set one step in under their host, bordered tool and code boxes, labels in the accent for
-  a reply's headings, and "pirc_" as the mark. Not taken, because each
+  a reply's headings. Not taken, because each
   changes what the app shows or does rather than how: Native's filter
   (All, Needs you, Working) and its back button's count of finished
   sessions; Cockpit's summary of every session in each chat's header,

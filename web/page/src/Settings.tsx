@@ -11,7 +11,7 @@ import { hostedMode } from "./mode.ts";
 import { Icon } from "./icons.tsx";
 import { SideToggle } from "./SideToggle.tsx";
 import { free, setKeys, useKey, useKeyboard, useKeys } from "./keys.ts";
-import { LOOKS, SCHEMES, setLook, setScheme, useLook, useScheme } from "./look.ts";
+import { LOOKS, SCHEMES, setLook, setScheme, useChosenLook, useScheme } from "./look.ts";
 import { live } from "./live.ts";
 import { unblock, unsubscribe, useNotify } from "./Notify.tsx";
 
@@ -203,7 +203,7 @@ function Notifications() {
 }
 
 function LookChoice() {
-  const look = useLook();
+  const look = useChosenLook();
   const label = useId();
   return (
     <Row
