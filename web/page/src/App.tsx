@@ -14,6 +14,9 @@ import { Settings } from "./Settings.tsx";
 import { SideEdge, SideToggle } from "./SideToggle.tsx";
 import { setSideHidden, useSide } from "./side.ts";
 import { check } from "./update.ts";
+import { onSeen, withNews } from "./seen.ts";
+import { pageTitle, waiting } from "./title.ts";
+import { title } from "./names.ts";
 
 function usePath(): [string, (p: string) => void] {
   const [path, setPath] = useState(location.pathname);
@@ -84,6 +87,22 @@ export function App() {
     const t = setTimeout(() => setSlow(true), 1500);
     return () => clearTimeout(t);
   }, []);
+  // The tab's title: what is open, and how many sessions wait (title.ts),
+  // again as a chat is read.
+  const [, read] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => onSeen(read), []);
+  const scoped = scopeOf(path);
+  const shownChat = chatId ? state.sessions.find((s) => s.id === chatId) : undefined;
+  const open = path === "/pair" ? "Pair"
+    : !state.signedIn ? undefined
+    : settings ? "Settings"
+    : chatId ? (shownChat ? title(shownChat) : "Chat")
+    : scoped?.group ? `${scoped.group} · ${scoped.host}`
+    : scoped?.host ?? "Sessions";
+  const pageName = pageTitle(open, state.signedIn ? waiting(state.sessions, withNews(state.sessions)) : 0);
+  useEffect(() => {
+    document.title = pageName;
+  }, [pageName]);
   const toggleSettings = useCallback(() => go(settings ? before.current : "/settings"), [go, settings]);
   const wide = useWide();
 
@@ -115,7 +134,7 @@ export function App() {
   if (path === "/pair") return <Pair done={() => go("/")} />;
   if (state.signedIn === undefined) return <Splash unreachable={state.unreachable} />;
   if (!state.signedIn) return <SignIn />;
-  const session = chatId ? state.sessions.find((s) => s.id === chatId) : undefined;
+  const session = shownChat;
   const listing = whatListed(state);
   return (
     <Layout

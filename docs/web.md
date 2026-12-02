@@ -350,6 +350,11 @@ not in `web/`, since they belong to neither client.
   runs, a mute, its cost and context (page/src/listsaid.ts, the same in
   the apps); a host's or group's fold says its name and counts ("ci, 1
   working, 2 sessions"), whether it is open its expanded state.
+- The page's title, in the browser's tab, window and history, says what
+  is open, a chat's title, a host's or group's list, "Sessions" or
+  "Settings", then PiRC; before it, in brackets, how many sessions are
+  asking or have news, as the list counts them, so that a tab in the
+  background shows pi is asking: "(2) docs · PiRC" (page/src/title.ts).
 - **The composer, while pi works** (from Triage): Stop on a line of its
   own, by how long the turn has run, and away from the send button; and
   Send, the same button as when pi is idle, which steers. Held on a touch

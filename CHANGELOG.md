@@ -8,6 +8,8 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web: the browser tab says what is open, and how many sessions are
+  asking or have news: "(2) docs · PiRC", where every tab read "PiRC".
 - Web: what other pi extensions show reaches the web app, as it does the
   apps. A message one puts in the chat, such as a background agent's
   result, shows under its kind; their widgets (a todo list, running
