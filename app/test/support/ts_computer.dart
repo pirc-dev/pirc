@@ -22,8 +22,11 @@ class TsComputer {
   Completer<void>? _waiting;
 
   /// [script] is hosted-computer.ts's stand-in, or hosted-pi.ts's real pi.
+  /// PIRC_NODE names the node to run it with, for a machine whose own node
+  /// no longer takes --experimental-transform-types (Node 26); a PATH set
+  /// for `flutter test` does not reach this process.
   static Future<TsComputer> start(String origin, {String script = 'hosted-computer.ts'}) async =>
-      TsComputer._(await Process.start('node', ['--experimental-transform-types', '--no-warnings', '../extension/test/$script', origin]));
+      TsComputer._(await Process.start(Platform.environment['PIRC_NODE'] ?? 'node', ['--experimental-transform-types', '--no-warnings', '../extension/test/$script', origin]));
 
   /// Closes its stdin, which ends a script that waits on it.
   Future<void> close() => _proc.stdin.close();
