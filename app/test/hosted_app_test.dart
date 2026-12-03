@@ -175,6 +175,10 @@ void main() {
     await until(tester, () => find.byType(SessionsScreen).evaluate().isNotEmpty && model(tester).relay.state == 'ready');
     expect(find.byType(HostedStartScreen), findsNothing);
     expect(model(tester).relay.state, 'ready', reason: shown(tester));
+    // No computer yet: the list says how to add one, and offers to.
+    await tester.pump();
+    expect(find.text('Add your first computer'), findsOneWidget, reason: shown(tester));
+    expect(find.text('Add a computer'), findsOneWidget);
 
     // A computer added: its session in the list, as its own name says.
     final computer = (await tester.runAsync(() => TsComputer.start(relay.origin)))!;
@@ -183,6 +187,8 @@ void main() {
     await tester.runAsync(() => computer.until((l) => l == 'status ready'));
     await until(tester, () => model(tester).sessions.any((s) => s.name == 'fix the build'));
     expect(model(tester).sessions.map((s) => s.name), contains('fix the build'), reason: shown(tester));
+    await tester.pump();
+    expect(find.text('Add your first computer'), findsNothing);
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 31));
@@ -293,7 +299,7 @@ void main() {
   testWidgets('a relay of one\'s own from the first screen, and back', (tester) async {
     await tester.pumpWidget(PircApp(store: MemoryKeyStore(), prefs: MemoryPrefs(), protect: false, hosted: 'ws://127.0.0.1:1', attest: testAttest));
     await tester.pump();
-    await tester.tap(find.text('I run my own relay'));
+    await tester.tap(find.text('Use my own relay'));
     await tester.pumpAndSettle();
     expect(find.byType(JoinScreen), findsOneWidget);
     expect(find.byType(HostedStartScreen), findsNothing);
@@ -305,7 +311,7 @@ void main() {
   testWidgets('a relay of one\'s own on a phone not subscribed: the paywall, and back to PiRC\'s relay from it', (tester) async {
     await tester.pumpWidget(PircApp(store: MemoryKeyStore(), prefs: MemoryPrefs(), protect: false, hosted: 'ws://127.0.0.1:1', attest: testAttest, subscription: _NoSubscription()));
     await tester.pump();
-    await tester.tap(find.text('I run my own relay'));
+    await tester.tap(find.text('Use my own relay'));
     await tester.pumpAndSettle();
     expect(find.byType(PaywallScreen), findsOneWidget);
     await tester.tap(find.text("Use PiRC's relay instead"));
@@ -371,9 +377,13 @@ void main() {
     final (store, _) = await signedUp(tester, hold: Duration.zero, protect: true);
     final before = model(tester);
     final asked = store.asked;
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    for (final s in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
+      tester.binding.handleAppLifecycleStateChanged(s);
+    }
     await tester.pump();
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    for (final s in [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+      tester.binding.handleAppLifecycleStateChanged(s);
+    }
     await until(tester, () => find.byType(SessionsScreen).evaluate().isNotEmpty && !identical(model(tester), before) && model(tester).relay.state == 'ready');
     expect(identical(model(tester), before), isFalse);
     expect(store.asked, greaterThan(asked));
@@ -385,10 +395,14 @@ void main() {
 
   testWidgets('in the background the connection stops; back in front it connects again', (tester) async {
     await signedUp(tester);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    for (final s in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
+      tester.binding.handleAppLifecycleStateChanged(s);
+    }
     await until(tester, () => model(tester).relay.state == 'stopped');
     expect(model(tester).relay.state, 'stopped');
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    for (final s in [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+      tester.binding.handleAppLifecycleStateChanged(s);
+    }
     await until(tester, () => model(tester).relay.state == 'ready');
     expect(model(tester).relay.state, 'ready');
 
@@ -408,7 +422,7 @@ void main() {
     final prefs = MemoryPrefs();
     await tester.pumpWidget(PircApp(store: store, prefs: prefs, protect: false, hosted: relay.origin, attest: testAttest));
     await tester.pump();
-    await tester.tap(find.text('My account is on another phone'));
+    await tester.tap(find.text('Add this phone to my account'));
     await until(tester, () => find.byType(ShowCodeScreen).evaluate().isNotEmpty);
     final text = tester.widget<ShowCodeScreen>(find.byType(ShowCodeScreen)).text;
 

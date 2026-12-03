@@ -12,7 +12,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
-import 'package:flutter/material.dart' show Icons, PopupMenuItem, showMenu;
+import 'package:flutter/material.dart' show Icons, PopupMenuItem, SelectableText, showMenu;
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -107,7 +107,7 @@ class _Group {
 const scopeRoute = 'pirc.scope';
 
 class SessionsScreen extends StatefulWidget {
-  const SessionsScreen({super.key, required this.model, required this.open, this.folded = const {}, this.onFold, this.settings, this.host, this.group, this.openHere, this.selected, this.reveal});
+  const SessionsScreen({super.key, required this.model, required this.open, this.folded = const {}, this.onFold, this.settings, this.host, this.group, this.openHere, this.selected, this.reveal, this.noComputers, this.addComputer});
 
   final PircModel model;
   final void Function(String id) open;
@@ -128,6 +128,11 @@ class SessionsScreen extends StatefulWidget {
   final void Function(Set<String>)? onFold;
   // Opens Settings, from the button beside the title.
   final VoidCallback? settings;
+
+  // A hosted account: whether it has no computer yet, when the empty list
+  // says how to add one; and, on the account's phone, adding one.
+  final bool Function()? noComputers;
+  final void Function(BuildContext context)? addComputer;
   // A host's page, or a group's over it, asked for from elsewhere (a
   // chat's header): set, the whole list shows it, over itself, and clears
   // it.
@@ -363,6 +368,14 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                             onTap: () => mine.offlineSince == null ? _launchFrom(const [], connected([mine])) : _why(host!, mine),
                           ),
                         ]),
+                      ),
+                    )
+                  else if (all.isEmpty && empty.isEmpty && host == null && model.relay.state == 'ready' && (widget.noComputers?.call() ?? false))
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(32, 64, 32, 32),
+                        child: _AddFirstComputer(add: widget.addComputer == null ? null : () => widget.addComputer!(context)),
                       ),
                     )
                   else if (all.isEmpty && empty.isEmpty && model.relay.state == 'ready')
@@ -1073,11 +1086,47 @@ class _NoAgentsState extends State<_NoAgents> {
 
 // New agent on a machine's own page while none runs there: drawn dimmed
 // while its launcher is away, still answering, to say why.
+// A hosted account with no computer yet: how to add one, and on the
+// account's phone the button that scans its code.
+class _AddFirstComputer extends StatelessWidget {
+  const _AddFirstComputer({required this.add});
+  final VoidCallback? add;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    final body = look.text(size: 17, color: look.ink2, height: 1.5);
+    Widget step(int n, List<InlineSpan> text) => Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SizedBox(width: 26, child: Text('$n.', style: body)),
+            Expanded(child: SelectableText.rich(TextSpan(style: body, children: text))),
+          ]),
+        );
+    TextSpan code(String t) => TextSpan(text: t, style: look.mono(size: 15, color: look.ink));
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Add your first computer', style: look.text(size: 24)),
+      const SizedBox(height: 10),
+      Text('PiRC shows the pi sessions on your computers. On each one, macOS or Linux:', style: body),
+      step(1, [const TextSpan(text: "Install PiRC's extension: "), code('pi install npm:pirc-extension')]),
+      step(2, [const TextSpan(text: 'In pi, run '), code('/pirc join'), const TextSpan(text: '. It shows a code.')]),
+      step(3, [
+        TextSpan(text: add != null ? 'Tap Add a computer, and scan the code.' : "On the account's phone, open Settings, tap Add a device, and scan the code."),
+      ]),
+      if (add case final add?) ...[
+        const SizedBox(height: 22),
+        _StartButton(label: 'Add a computer', text: 'Add a computer', off: false, onTap: add),
+      ],
+    ]);
+  }
+}
+
 class _StartButton extends StatelessWidget {
-  const _StartButton({required this.label, required this.off, required this.onTap});
+  const _StartButton({required this.label, required this.off, required this.onTap, this.text = 'New agent'});
   final String label;
   final bool off;
   final VoidCallback onTap;
+  final String text;
 
   @override
   Widget build(BuildContext context) {
@@ -1097,7 +1146,7 @@ class _StartButton extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 22),
             decoration: BoxDecoration(color: look.accent, borderRadius: BorderRadius.circular(999)),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Text('New agent', style: look.text(size: 16, weight: FontWeight.w600, color: look.onAccent, spacing: 0)),
+              Text(text, style: look.text(size: 16, weight: FontWeight.w600, color: look.onAccent, spacing: 0)),
             ]),
           ),
         ),

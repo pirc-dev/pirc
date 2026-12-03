@@ -88,11 +88,11 @@ class _HostedStartScreenState extends State<HostedStartScreen> {
             const SizedBox(height: 28),
             Press(
               onPressed: _busy ? null : () => _run(widget.joinPhone),
-              child: Text('My account is on another phone', style: look.text(color: look.accent)),
+              child: Text('Add this phone to my account', style: look.text(color: look.accent)),
             ),
             Press(
               onPressed: _busy ? null : widget.ownRelay,
-              child: Text('I run my own relay', style: look.text(color: look.accent)),
+              child: Text('Use my own relay', style: look.text(color: look.accent)),
             ),
           ],
         ),

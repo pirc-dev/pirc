@@ -12,7 +12,7 @@ import 'package:flutter/services.dart';
 
 import '../core/protocol.dart';
 import '../e2e/join.dart' show readJoinText;
-import '../e2e/list.dart' show E2e;
+import '../e2e/list.dart' show E2e, roleComputer;
 import '../hosted/account.dart' show AccountUnreadable, KeyValues, MemoryCounter, PhoneCounter, accountKey;
 import '../gen/pirc/v1alpha2/relay.pb.dart' as v2 show Welcome;
 import '../gen/pirc/v1alpha2/relay.pbenum.dart' show SignUpMode;
@@ -1417,6 +1417,8 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
         settings: _openSettings,
         selected: wide ? _chat : null,
         reveal: _reveal,
+        noComputers: _hosted == null ? null : () => !_hosted!.open.account.newest.body.devices.any((d) => d.role == roleComputer),
+        addComputer: _hostedDevices?.isPhone == true ? (context) => _hostedDevices!.addDevice(context) : null,
       );
       home = !wide
           ? list
