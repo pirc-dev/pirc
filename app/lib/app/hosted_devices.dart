@@ -306,7 +306,7 @@ const deletingKey = 'hosted.deleting';
 /// A hosted account's life as the app runs it, for Settings and the locked
 /// account's screen (ui/hosted_account_screens.dart).
 class AppHostedAccount implements HostedAccountControls {
-  AppHostedAccount({required this.run, required this.store, required this.storeName, required this.subscriptionsOf, required this.proof, required this.deleted, required this.values});
+  AppHostedAccount({required this.run, required this.store, required this.storeName, required this.subscriptionsOf, required this.proof, required this.deleted, required this.values, required this.left});
 
   final HostedRun run;
   final Store? store;
@@ -320,6 +320,15 @@ class AppHostedAccount implements HostedAccountControls {
 
   /// After the relay has deleted the account: this phone's part of it goes.
   final Future<void> Function() deleted;
+
+  /// This phone's part of the account goes, the account staying.
+  final Future<void> Function() left;
+
+  @override
+  Future<String?> leave() async {
+    await left();
+    return null;
+  }
 
   @override
   List<v2.AccountSubscription> get subscriptions => subscriptionsOf();

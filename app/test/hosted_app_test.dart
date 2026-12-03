@@ -393,6 +393,38 @@ void main() {
     await tester.pump(const Duration(minutes: 31));
   }, skip: !ready);
 
+  testWidgets('the account deleted from elsewhere: the phone says so once, and Start again takes it to the first screen', (tester) async {
+    final (store, prefs) = await signedUp(tester);
+    for (final s in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
+      tester.binding.handleAppLifecycleStateChanged(s);
+    }
+    await until(tester, () => model(tester).relay.state == 'stopped');
+    // Deleted with this phone's keys, as by another copy of them: the app
+    // recorded no deletion of its own.
+    await tester.runAsync(() async {
+      final relayKey = (await prefs.relay())!;
+      final open = (await openAccount(e2e: e2e, store: store, values: prefs, relay: relayKey))!;
+      final a = open.account;
+      final link = await HostedLink.connect(origin: a.origin, publicKey: open.main.signing.publicKey, sign: (m) async => open.main.sign(m), accountId: a.accountId);
+      final done = link.frames.firstWhere((f) => f.hasDone() && f.done.requestId == 'gone');
+      link.send(Frame(deleteAccount: DeleteAccount(requestId: 'gone')));
+      await done.timeout(const Duration(seconds: 10));
+      await link.close();
+    });
+    for (final s in [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+      tester.binding.handleAppLifecycleStateChanged(s);
+    }
+    await until(tester, () => find.text('This phone is not on the account').evaluate().isNotEmpty);
+    expect(find.text('This phone is not on the account'), findsOneWidget, reason: shown(tester));
+    await tester.tap(find.text('Start again'));
+    await until(tester, () => find.byType(HostedStartScreen).evaluate().isNotEmpty);
+    expect(find.byType(HostedStartScreen), findsOneWidget);
+    expect(await tester.runAsync(prefs.relay), isNull);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 31));
+  }, skip: !ready);
+
   testWidgets('in the background the connection stops; back in front it connects again', (tester) async {
     await signedUp(tester);
     for (final s in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {

@@ -55,12 +55,19 @@ class _Controls implements HostedAccountControls {
   var renewed = 0;
   var bought = 0;
   var deleted = 0;
+  var left = 0;
   Object? throws;
   @override
   Future<String?> renew({bool buy = false}) async {
     renewed++;
     if (buy) bought++;
     if (throws != null) throw throws!;
+    return null;
+  }
+
+  @override
+  Future<String?> leave() async {
+    left++;
     return null;
   }
 
@@ -316,6 +323,26 @@ void main() {
     expect(find.textContaining('cancel it in'), findsNothing);
   });
 
+  testWidgets('a phone that is not the account\'s may remove the account from itself, once asked, and never delete it', (tester) async {
+    final c = _Controls(isPhone: false);
+    await tester.pumpWidget(_page(ListView(children: [HostedAccountRows(controls: c, now: () => now)])));
+    expect(find.text('Delete this account'), findsNothing);
+    await tester.tap(find.text('Remove this account from this phone'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(c.left, 0);
+    await tester.tap(find.text('Remove this account from this phone'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    expect(c.left, 1);
+    expect(c.deleted, 0);
+    // The account's phone deletes it instead.
+    await tester.pumpWidget(_page(ListView(children: [HostedAccountRows(controls: _Controls(), now: () => now)])));
+    expect(find.text('Remove this account from this phone'), findsNothing);
+  });
+
   testWidgets('Subscribe in Settings always buys', (tester) async {
     final c = _Controls();
     await tester.pumpWidget(_page(ListView(children: [HostedAccountRows(controls: c, now: () => now)])));
@@ -438,7 +465,7 @@ void main() {
       }
       String? had;
       final store = _Store(Bought.bought);
-      final a = AppHostedAccount(run: run, store: store, storeName: 'the App Store', subscriptionsOf: () => const [], proof: () async => had, deleted: () async {}, values: MemoryPrefs());
+      final a = AppHostedAccount(run: run, store: store, storeName: 'the App Store', subscriptionsOf: () => const [], proof: () async => had, deleted: () async {}, values: MemoryPrefs(), left: () async {});
       // None on this phone: bought, then still none to prove.
       expect(await a.renew(), contains('no subscription'));
       expect(store.buys, 1);

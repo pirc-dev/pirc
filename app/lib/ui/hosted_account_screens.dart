@@ -31,6 +31,10 @@ abstract interface class HostedAccountControls {
 
   /// Deletes the account; why not, or null once deleted.
   Future<String?> deleteAccount();
+
+  /// Forgets the account on this phone, which is not its phone: its keys
+  /// and chats go, and the first screen is back. The account stays.
+  Future<String?> leave();
 }
 
 const _week = Duration(days: 7);
@@ -96,6 +100,16 @@ Future<bool> confirmDelete(BuildContext context, List<String> stores) async =>
             'Your sessions stay on your computers. This cannot be undone. The relay\'s backups keep the deleted account for up to ten weeks.'
             '${stores.isEmpty ? '' : ' It does not cancel the subscription: cancel it in ${stores.join(' and in ')}.'}'),
       actions: [AlertAction('Cancel', false), AlertAction('Delete', true, destructive: true)],
+    ) ??
+    false;
+
+Future<bool> confirmLeave(BuildContext context) async =>
+    await showAlert<bool>(
+      context,
+      title: const Text('Remove this account from this phone?'),
+      content: const Text("This phone's keys for the account, and its chats, are deleted here, and it is back at the first screen. "
+          "The account and its other devices stay as they are. The account's phone still lists this phone until it removes it there."),
+      actions: [AlertAction('Cancel', false), AlertAction('Remove', true, destructive: true)],
     ) ??
     false;
 
@@ -215,7 +229,10 @@ class HostedAccountRows extends StatelessWidget {
         if (lines.isEmpty) Text('No subscription yet.', style: look.text(size: 15, color: look.ink2, spacing: 0)),
         for (final l in lines) Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Text(l, style: look.text(size: 15, spacing: 0))),
         if (store != null && offerPurchase(subs, at)) _Step(label: 'Subscribe through $store', run: () => controls.renew(buy: true)),
-        if (controls.isPhone) _Step(label: 'Delete this account', run: controls.deleteAccount, danger: true, confirm: (c) => confirmDelete(c, storesOf(subs, at))),
+        if (controls.isPhone)
+          _Step(label: 'Delete this account', run: controls.deleteAccount, danger: true, confirm: (c) => confirmDelete(c, storesOf(subs, at)))
+        else
+          _Step(label: 'Remove this account from this phone', run: controls.leave, danger: true, confirm: confirmLeave),
       ]),
     );
   }

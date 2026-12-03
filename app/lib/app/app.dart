@@ -798,8 +798,18 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
       // Refused with a deletion asked for: the account is gone, and so is
       // this phone's part of it.
       onRefused: (code) async {
-        if (code != ErrorCode.ERROR_CODE_UNAUTHENTICATED || !(await _hostedAccount?.deleting() ?? false)) return;
-        if (mounted && _relay == relay) await _removed(relay);
+        if (code != ErrorCode.ERROR_CODE_UNAUTHENTICATED) return;
+        if (await _hostedAccount?.deleting() ?? false) {
+          if (mounted && _relay == relay) await _removed(relay);
+          return;
+        }
+        // Refused, and no deletion asked for here: the account deleted from
+        // its phone, or this phone taken off by a version it never got.
+        // Only the relay's word, so the person decides; asked once a run.
+        if (!identical(_notMemberAsked, open)) {
+          _notMemberAsked = open;
+          await _notMember(relay);
+        }
       },
       onReady: (ref) => model.client.catchUp(ref),
     );
@@ -826,6 +836,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
         // Deleted at the relay: this phone's part goes, as on a removal.
         deleted: () => _removed(relay),
         values: widget.prefs,
+        left: () => _removed(relay),
       );
       _model = model;
     });
@@ -844,6 +855,24 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
       );
     }
     if (mounted && _relay == relay) await _removed(relay);
+  }
+
+  // The run the relay's refusal was last asked about.
+  OpenAccount? _notMemberAsked;
+
+  // The relay refuses this phone's key: told, with a way back to the first
+  // screen. Kept trying otherwise, as the relay may be wrong.
+  Future<void> _notMember(String relay) async {
+    final context = _nav.currentState?.overlay?.context;
+    if (context == null) return;
+    final again = await showAlert<bool>(
+      context,
+      title: const Text('This phone is not on the account'),
+      content: const Text("The relay refuses this phone: the account was deleted from its phone, or this phone was taken off it. "
+          "Start again to remove the account from this phone and go back to the first screen, where you can make an account or join one."),
+      actions: [AlertAction('Keep trying', false), AlertAction('Start again', true, destructive: true)],
+    );
+    if (again == true && mounted && _relay == relay) await _removed(relay);
   }
 
   // What is kept cannot be read: asked first, since on the account's phone
