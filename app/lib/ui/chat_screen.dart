@@ -176,6 +176,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
 
   @override
   void dispose() {
+    widget.model.left(widget.id);
     if (_keepDraft?.isActive ?? false) _saveDraft();
     _text.dispose();
     _images.dispose();

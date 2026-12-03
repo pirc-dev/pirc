@@ -17,6 +17,7 @@ import 'package:pirc/e2e/noise.dart';
 import 'package:pirc/gen/pirc/v1alpha1/common.pb.dart' as common;
 import 'package:pirc/gen/pirc/v1alpha1/common.pbenum.dart';
 import 'package:pirc/gen/pirc/v1alpha1/relay.pb.dart' as v1;
+import 'package:pirc/gen/pirc/v1alpha1/session.pb.dart' as sp;
 import 'package:pirc/gen/pirc/v1alpha2/account.pb.dart';
 import 'package:pirc/gen/pirc/v1alpha2/channel.pb.dart';
 import 'package:pirc/gen/pirc/v1alpha2/relay.pb.dart' as v2;
@@ -483,6 +484,58 @@ void main() {
       expect(relay.last.closeChannel.channelId, Int64(10));
       // The channel in use stays.
       expect(relay.where((f) => f.hasCloseChannel() && f.closeChannel.channelId == Int64(9)), isEmpty);
+    });
+
+    test('channels open for what is on screen and what the person asks, never past the cap: the least used idle one makes room', () async {
+      await ready();
+      common.SessionRef ref(int i) => common.SessionRef(hostKey: computer.signingKey, sessionId: 's$i', instanceId: 'i$i');
+      Uint8List history(String id) => sp.SessionMessage(historyRequest: sp.HistoryRequest(requestId: id)).writeToBuffer();
+      Uint8List prompt(String id) => sp.SessionMessage(prompt: sp.Prompt(requestId: id, text: 'hi')).writeToBuffer();
+      List<v2.OpenChannel> opens() => [for (final f in relay) if (f.hasOpenChannel()) f.openChannel];
+      List<Int64> closes() => [for (final f in relay) if (f.hasCloseChannel()) f.closeChannel.channelId];
+      var ids = 10;
+      // The computer answers an open: the handshake, then its counter.
+      void answer(v2.OpenChannel open) {
+        final id = Int64(ids++);
+        final r = e2e.noise.ikResponder(staticKey: computerChannel.secretKey, accountId: accountId);
+        expect(r.readMessage(Uint8List.fromList(open.message)).ok, isTrue);
+        final m2 = r.writeMessage();
+        final t = m2.transport!;
+        s.onFrame(v2.Frame(channelOpened: v2.ChannelOpened(requestId: open.requestId, channelId: id)));
+        s.onFrame(v2.Frame(channelMessage: v2.ChannelMessage(channelId: id, message: m2.message)));
+        t.receive(Uint8List.fromList(relay.where((f) => f.hasChannelMessage() && f.channelMessage.channelId == id).last.channelMessage.message));
+        s.onFrame(v2.Frame(channelMessage: v2.ChannelMessage(channelId: id, message: t.send(pieces(ChannelFrame(listState: ListState(counter: Int64(2))).writeToBuffer()).single).message)));
+      }
+
+      // A history asked, as the Client does of every session it learns of:
+      // no channel for it.
+      for (final i in [maxChannels, maxChannels + 1]) {
+        expect(s.fromClient(v1.Frame(routed: v1.Routed(session: ref(i), payload: history('h$i')))), isTrue);
+      }
+      expect(opens(), isEmpty);
+      // On screen, one at a time: a channel each, up to the cap.
+      for (var i = 0; i < maxChannels; i++) {
+        s.view(ref(i), true);
+        answer(opens().last);
+        s.view(ref(i), false);
+      }
+      expect(opens(), hasLength(maxChannels));
+      expect(closes(), isEmpty);
+      // One more on screen: the channel used longest ago closes for it.
+      s.view(ref(maxChannels), true);
+      expect(opens(), hasLength(maxChannels + 1));
+      expect(opens().last.instanceId, 'i$maxChannels');
+      expect(closes(), [Int64(10)]);
+      // Shown again, nothing more opens.
+      s.view(ref(maxChannels), true);
+      expect(opens(), hasLength(maxChannels + 1));
+      answer(opens().last);
+      // A prompt to a process with no channel opens one, as the person
+      // asked it: the next least used goes.
+      final last = maxChannels + 1;
+      expect(s.fromClient(v1.Frame(routed: v1.Routed(session: ref(last), payload: prompt('p')))), isTrue);
+      expect(opens().last.instanceId, 'i$last');
+      expect(closes(), [Int64(10), Int64(11)]);
     });
 
     test('a channel given up before the relay answered its open is closed when it does', () async {

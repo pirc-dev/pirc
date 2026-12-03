@@ -503,6 +503,18 @@ class Client {
 
   ChatView _seeded(String sessionId) => _seeds.remove(sessionId)?.copyWith(loading: true) ?? _emptyChat(true);
 
+  // A session's reference, by its view ID; null for one not known.
+  SessionRef? refOf(String id) => _sessions[id]?.ref;
+
+  // The session's messages may have stopped for a while (a hosted
+  // channel closed and opened again): what it missed is asked for, unless
+  // a history is on its way already.
+  void catchUp(SessionRef ref) {
+    final s = _sessions[viewId(ref)];
+    if (s == null || s.ref.sessionId != ref.sessionId || s.historyId != null || s.view.startsAgents == true) return;
+    _fetchHistory(s);
+  }
+
   void _attach(_Live s) {
     _send(Frame(attach: Attach(session: s.ref)));
     // A launcher has no conversation to fetch.

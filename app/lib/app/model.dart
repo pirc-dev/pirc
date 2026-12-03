@@ -31,7 +31,9 @@ class PircModel extends ChangeNotifier {
   // publicKey: this phone's, so that the relay's list of keys marks its own.
   // backlog: the bytes the connection holds back on their way to a
   // session, for files sent in pieces.
-  PircModel({required bool Function(Frame) send, String Function()? newId, Clock? clock, this.now = _now, this.cache, List<int>? publicKey, int Function(SessionRef)? backlog}) {
+  // viewing: a chat shown (true) or no longer shown (false), for a
+  // connection that opens a session's channel only while it is on screen.
+  PircModel({required bool Function(Frame) send, String Function()? newId, Clock? clock, this.now = _now, this.cache, List<int>? publicKey, int Function(SessionRef)? backlog, this.viewing}) {
     client = Client(send: send, onEvent: _onEvent, newId: newId, clock: clock, publicKey: publicKey, backlog: backlog);
     cache?.prune(now());
   }
@@ -39,6 +41,10 @@ class PircModel extends ChangeNotifier {
   static int _now() => DateTime.now().millisecondsSinceEpoch;
 
   late final Client client;
+  final void Function(SessionRef ref, bool on)? viewing;
+  // The sessions on screen, by chat ID, each as told to [viewing]: null
+  // for one shown before the session was known, told once it is.
+  final _shown = <String, List<SessionRef?>>{};
   // The chats opened lately, seeded into the client (restore) and kept as
   // they change.
   final ChatCache? cache;
@@ -105,6 +111,7 @@ class PircModel extends ChangeNotifier {
       case SessionGone(:final id) when _launchers.values.any((l) => l.session.id == id):
         _launchers.updateAll((_, l) => l.session.id == id && l.offlineSince == null ? Launcher(l.session, offlineSince: now()) : l);
       case SessionChanged(:final session):
+        _shownKnown(session.id);
         final was = _working[session.id];
         _working[session.id] = session.working;
         if (was == true && !session.working) news.add(session.id);
@@ -158,6 +165,11 @@ class PircModel extends ChangeNotifier {
   // The reader opened the chat: it is no longer news, and it is kept; the
   // thumbnails kept with it shown, for the images the relay sends no more.
   void opened(String id) {
+    if (viewing != null) {
+      final ref = client.refOf(id);
+      (_shown[id] ??= []).add(ref);
+      if (ref != null) viewing!(ref, true);
+    }
     _openedAt[id] = now();
     _keep(id);
     if (news.remove(id)) notifyListeners();
@@ -175,6 +187,29 @@ class PircModel extends ChangeNotifier {
         notifyListeners();
       });
     }
+  }
+
+  // A chat shown before its session was known: told now.
+  void _shownKnown(String id) {
+    final refs = _shown[id];
+    if (refs == null || !refs.contains(null)) return;
+    final ref = client.refOf(id);
+    if (ref == null) return;
+    for (var i = 0; i < refs.length; i++) {
+      if (refs[i] == null) {
+        refs[i] = ref;
+        viewing?.call(ref, true);
+      }
+    }
+  }
+
+  // The reader left the chat.
+  void left(String id) {
+    final refs = _shown[id];
+    if (refs == null || refs.isEmpty) return;
+    final ref = refs.removeLast();
+    if (refs.isEmpty) _shown.remove(id);
+    if (ref != null) viewing?.call(ref, false);
   }
 
   // Keeps an opened chat once its history has come.

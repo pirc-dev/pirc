@@ -36,6 +36,9 @@ const futureMs = 86400000;
 const _keyBytes = 32;
 
 /// Each field's cap in bytes of UTF-8.
+/// The cap on an announcement's details: longer ones are refused.
+const detailsMaxBytes = 1536;
+
 const announcementCaps = {'sessionName': 200, 'folder': 1024, 'model': 200, 'computerName': 200, 'notice': 4096};
 const noticeCaps = {'sessionName': 200, 'computerName': 200, 'notice': 4096};
 
@@ -63,13 +66,19 @@ class Slot {
 
 /// What an opened announcement holds.
 class AnnouncementText {
-  const AnnouncementText({required this.sessionName, required this.folder, required this.model, required this.computerName, required this.notice});
+  const AnnouncementText({required this.sessionName, required this.folder, required this.model, required this.computerName, required this.notice, this.details});
 
   final String sessionName;
   final String folder;
   final String model;
   final String computerName;
   final String notice;
+
+  /// The session's pirc.v1alpha1.SessionAnnouncement without what the text
+  /// holds (name, folder, hostname) and what a list does not show (first
+  /// prompt, requests, questions, notice); null when the computer sealed
+  /// none, as before extension 0.4.2.
+  final Uint8List? details;
 }
 
 /// What an opened notice holds.
@@ -120,9 +129,15 @@ extension SealedOpening on E2e {
     Int64? highest,
     required Int64 now,
   }) =>
-      _open(SealedKind.announcement, sealed, slot, recipientSecretKey, list, highest, now, (t) {
+      _open(SealedKind.announcement, sealed, slot, recipientSecretKey, list, highest, now, (t, f) {
+        final d = f['details']!;
         return AnnouncementText(
-            sessionName: t['sessionName']!, folder: t['folder']!, model: t['model']!, computerName: t['computerName']!, notice: t['notice']!);
+            sessionName: t['sessionName']!,
+            folder: t['folder']!,
+            model: t['model']!,
+            computerName: t['computerName']!,
+            notice: t['notice']!,
+            details: d.isEmpty ? null : Uint8List.fromList(d));
       });
 
   /// Opens a copy of a session's notice sealed to this phone's notification
@@ -136,7 +151,7 @@ extension SealedOpening on E2e {
     Int64? highest,
     required Int64 now,
   }) =>
-      _open(SealedKind.notice, sealed, slot, recipientSecretKey, list, highest, now, (t) {
+      _open(SealedKind.notice, sealed, slot, recipientSecretKey, list, highest, now, (t, _) {
         return NoticeText(sessionName: t['sessionName']!, computerName: t['computerName']!, notice: t['notice']!);
       });
 
@@ -148,7 +163,7 @@ extension SealedOpening on E2e {
     ListBody list,
     Int64? highest,
     Int64 now,
-    T Function(Map<String, String> text) make,
+    T Function(Map<String, String> text, Map<String, List<int>> fields) make,
   ) {
     if (recipientSecretKey.length != _keyBytes) throw SealedCallError('the recipient secret key is 32 bytes');
     if (highest != null && highest.isNegative) throw SealedCallError('highest is 0 to 2^63-1, or null');
@@ -207,11 +222,12 @@ extension SealedOpening on E2e {
       if (t == null) return refused('text');
       text[k] = t;
     }
-    return OpenResult._('accepted', ordering: ordering, body: make(text));
+    if (kind == SealedKind.announcement && fields['details']!.length > detailsMaxBytes) return refused('text');
+    return OpenResult._('accepted', ordering: ordering, body: make(text, fields));
   }
 }
 
 Map<String, List<int>> _announcementFields(Announcement a) =>
-    {'sessionName': a.sessionName, 'folder': a.folder, 'model': a.model, 'computerName': a.computerName, 'notice': a.notice};
+    {'sessionName': a.sessionName, 'folder': a.folder, 'model': a.model, 'computerName': a.computerName, 'notice': a.notice, 'details': a.details};
 
 Map<String, List<int>> _noticeFields(Notice n) => {'sessionName': n.sessionName, 'computerName': n.computerName, 'notice': n.notice};

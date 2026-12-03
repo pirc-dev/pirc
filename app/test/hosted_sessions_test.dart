@@ -140,6 +140,13 @@ void main() {
     final s = await until('the session', () => c.client.snapshot().sessions.where((s) => s.name == 'fix the build').firstOrNull);
     expect(s.hostLabel, 'build box');
     expect(s.cwd, '/work');
+    // The sealed copy's details: the model's provider, and whether pi works.
+    expect(s.model?.provider, 'p');
+    expect(s.working, isTrue);
+    // No channel until the session is on screen.
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(c.client.snapshot().sessions.where((s) => s.hostname == 'build-box'), isEmpty);
+    c.sessions.view(c.client.refOf(s.id)!, true);
     // The whole announcement, over the channel: the sealed one has no hostname.
     final whole = await until('the whole announcement', () => c.client.snapshot().sessions.where((s) => s.hostname == 'build-box').firstOrNull);
     expect(whole.working, isTrue);
@@ -168,7 +175,9 @@ void main() {
       c.sessions.dispose();
       c.conn.stop();
     });
-    await until('the session', () => c.client.snapshot().sessions.where((s) => s.hostname == 'build-box').firstOrNull);
+    final seen = await until('the session', () => c.client.snapshot().sessions.firstOrNull);
+    c.sessions.view(c.client.refOf(seen.id)!, true);
+    await until('its channel', () => c.client.snapshot().sessions.where((s) => s.hostname == 'build-box').firstOrNull);
     // As the app does when it goes to the background, and back.
     c.conn.stop();
     await until('stopped', () => c.client.snapshot().relay.state == 'stopped' ? true : null);
@@ -209,6 +218,8 @@ void main() {
       c.sessions.dispose();
       c.conn.stop();
     });
+    final seen = await until('the session', () => c.client.snapshot().sessions.firstOrNull);
+    c.sessions.view(c.client.refOf(seen.id)!, true);
     await computer.until((l) => l == 'list $want');
     await until('the computer at the newest', () => c.sessions.hostCounters.values.contains(want) ? true : null);
     final l = await HostedLink.connect(origin: relay.origin, publicKey: main.signing.publicKey, sign: (m) async => main.sign(m), accountId: account.accountId);

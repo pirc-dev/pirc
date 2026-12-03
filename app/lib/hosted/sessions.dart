@@ -8,9 +8,12 @@
 //     with this phone's box key and checked (the computer on the newest
 //     list, the slot, the ordering value), and shown from what it holds:
 //     name, folder, model and the computer's name.
-//   - For every pi process with a session, a channel: its first frames are
-//     the sessions' whole announcements, which replace the sealed ones, and
-//     then each session's messages both ways, as Routed.
+//   - A pi process gets a channel when one of its sessions is on screen or
+//     a request needs one, never for an announcement alone: its first
+//     frames are the sessions' whole announcements, which replace the
+//     sealed ones, and then each session's messages both ways, as Routed.
+//     At most maxChannels are open; for another, the one used least lately
+//     that is not on screen and waits for nothing closes.
 //   - The newest list from wherever it comes, checked by HostedAccount; a
 //     newer one from a computer is given to the relay too, and channels to
 //     computers no longer on it are closed.
@@ -27,6 +30,7 @@ import 'package:fixnum/fixnum.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:protobuf/well_known_types/google/protobuf/timestamp.pb.dart';
 
+import '../core/protocol.dart' show bodyOf, requestIdOf;
 import '../core/view.dart' show RelayView;
 import '../e2e/bytes.dart';
 import '../e2e/list.dart';
@@ -65,6 +69,10 @@ class _Session {
   AnnouncementText? sealed;
   Timestamp? announcedAt;
   Uint8List? whole;
+
+  /// The last whole announcement, once its channel closed: shown with what
+  /// the sealed copies say until a channel brings a whole one again.
+  Uint8List? kept;
 }
 
 class _Process {
@@ -77,6 +85,16 @@ class _Process {
   Timer? reopen;
   Timer? idle;
   var backoff = reopenMin;
+
+  /// When the person last used it, by HostedSessions' count: the least
+  /// recently used channel closes first.
+  var used = 0;
+
+  /// The requests sent and not answered yet, by their ID.
+  final asked = <String>{};
+
+  /// Held among [held] is something the person asked, not only a history.
+  var urgent = false;
 }
 
 /// The relay's Error for a request.
@@ -108,6 +126,7 @@ class HostedSessions implements ChannelEvents {
     this.values,
     this.onWelcome,
     this.onRefused,
+    this.onReady,
     Int64 Function()? now,
   }) : _now = now ?? (() => Int64(DateTime.now().millisecondsSinceEpoch)) {
     _boxSecret = main.box.secretKey.extractBytes();
@@ -143,11 +162,19 @@ class HostedSessions implements ChannelEvents {
   /// A login the relay refused, by its code: once deleting the account was
   /// asked for, that is how the phone learns it is done.
   final void Function(ErrorCode code)? onRefused;
+
+  /// A session's channel is ready: what it missed while it had none can
+  /// be asked for (Client.catchUp).
+  final void Function(common.SessionRef ref)? onReady;
   final Int64 Function() _now;
 
   late final Uint8List _boxSecret;
   late final StreamSubscription<HeldList> _listSub;
   final _processes = <String, _Process>{};
+  // The processes on screen, by process ID, with how many screens show
+  // each.
+  final _viewed = <String, int>{};
+  var _uses = 0;
   // The highest ordering value seen per computer, session and kind.
   final _highest = <String, Int64>{};
   Int64? _namesHighest;
@@ -407,6 +434,12 @@ class HostedSessions implements ChannelEvents {
     }
     _highest[key] = r.ordering!;
     final p = _process(ref.hostKey, ref.instanceId);
+    // On screen, as after a new login: its channel again.
+    if (_isViewed(p)) _need(p);
+    // The account's phone shows which computers have its newest list: a
+    // computer not heard from is asked, by a channel that closes once it
+    // answers.
+    if (account.isPhone && p.channel == null && !_confirmed.containsKey(hexOf(ref.hostKey)) && !_probes.any((c) => bytesEqual(c.hostKey, ref.hostKey))) _probe(p);
     final s = p.sessions.putIfAbsent(ref.sessionId, () => _Session(common.SessionRef(hostKey: ref.hostKey, sessionId: ref.sessionId, instanceId: ref.instanceId)));
     s.sealed = r.body;
     final own = r.body!.computerName;
@@ -420,14 +453,36 @@ class HostedSessions implements ChannelEvents {
 
   v1.SessionEntry _entry(_Session s) {
     final sealed = s.sealed;
-    final payload = s.whole ??
-        sp.SessionAnnouncement(
-          name: sealed?.sessionName,
-          cwd: sealed?.folder,
-          hostname: sealed?.computerName,
-          model: sealed == null || sealed.model.isEmpty ? null : sp.Model(name: sealed.model),
-        ).writeToBuffer();
+    final payload = s.whole ?? _fromSealed(sealed, s.kept);
     return v1.SessionEntry(session: s.ref, hostLabel: _hostLabel(s.ref.hostKey, sealed?.computerName), payload: payload, announcedAt: s.announcedAt);
+  }
+
+  // What the sealed copy says: its details (the model's provider, the
+  // place, the launcher), else what the last whole announcement said of
+  // them, under its name, folder and computer. Its model's name is used
+  // when the details have no model.
+  Uint8List _fromSealed(AnnouncementText? sealed, Uint8List? kept) {
+    sp.SessionAnnouncement? details;
+    if (sealed?.details != null) {
+      try {
+        details = sp.SessionAnnouncement.fromBuffer(sealed!.details!);
+      } catch (_) {}
+    }
+    final a = details ?? (kept == null ? sp.SessionAnnouncement() : sp.SessionAnnouncement.fromBuffer(kept));
+    if (sealed != null) {
+      a
+        ..name = sealed.sessionName
+        ..cwd = sealed.folder
+        ..hostname = sealed.computerName;
+      if (details != null) {
+        if (!a.hasModel() && sealed.model.isNotEmpty) a.model = sp.Model(name: sealed.model);
+      } else if (sealed.model.isEmpty) {
+        a.clearModel();
+      } else if (!a.hasModel() || a.model.name != sealed.model) {
+        a.model = sp.Model(name: sealed.model);
+      }
+    }
+    return a.writeToBuffer();
   }
 
   // The name the account's phone gave the computer, or the computer's own.
@@ -454,8 +509,73 @@ class HostedSessions implements ChannelEvents {
     final p = _processes.putIfAbsent(id, () => _Process(Uint8List.fromList(hostKey), instanceId));
     p.idle?.cancel();
     p.idle = null;
-    if (p.channel == null && p.reopen == null) _open(p);
     return p;
+  }
+
+  // The process is needed now: on screen, or a request for it.
+  void _need(_Process p) {
+    p.used = ++_uses;
+    if (p.channel == null && p.reopen == null) _open(p);
+  }
+
+  bool _isViewed(_Process p) => _viewed.containsKey(_processId(p.hostKey, p.instanceId));
+
+  // Wanted while closed: on screen, or with the person's requests held.
+  bool _wanted(_Process p) => _isViewed(p) || p.urgent;
+
+  /// A chat shown ([on]) or no longer shown: a session on screen always has
+  /// a channel, making room for it if need be.
+  void view(common.SessionRef ref, bool on) {
+    final id = _processId(ref.hostKey, ref.instanceId);
+    final n = (_viewed[id] ?? 0) + (on ? 1 : -1);
+    if (n > 0) {
+      _viewed[id] = n;
+    } else {
+      _viewed.remove(id);
+    }
+    if (!on || !_connected || _computer(ref.hostKey) == null) return;
+    final p = _process(ref.hostKey, ref.instanceId);
+    // Waiting to be tried again: tried now.
+    if (p.channel == null && p.reopen != null) {
+      p.reopen!.cancel();
+      p.reopen = null;
+    }
+    _need(p);
+  }
+
+  // Closes the channel used least lately that is not on screen, is open,
+  // and waits for nothing, an idle pi's before a working one's; false when
+  // there is none.
+  bool _makeRoom() {
+    _Process? least;
+    bool working(_Process p) => p.sessions.values.any((s) => s.whole != null && sp.SessionAnnouncement.fromBuffer(s.whole!).working);
+    for (final p in _processes.values) {
+      final ch = p.channel;
+      if (ch == null || !ch.ready || _isViewed(p) || p.held.isNotEmpty || p.asked.isNotEmpty || ch.backlog > 0) continue;
+      if (least == null) {
+        least = p;
+        continue;
+      }
+      final w = working(p), lw = working(least);
+      if (w != lw ? !w : p.used < least.used) least = p;
+    }
+    if (least == null) return false;
+    final ch = least.channel!;
+    least.channel = null;
+    _keep(least);
+    ch.close(ErrorCode.ERROR_CODE_SESSION_GONE, 'making room for another', tell: true);
+    return true;
+  }
+
+  // A channel gone: its sessions' whole announcements are kept, and the
+  // sealed copies shown over them.
+  void _keep(_Process p) {
+    for (final s in p.sessions.values) {
+      if (s.whole == null) continue;
+      s.kept = s.whole;
+      s.whole = null;
+      toClient(v1.Frame(sessionUpdated: v1.SessionUpdated(entry: _entry(s))));
+    }
   }
 
   void _open(_Process p) {
@@ -463,7 +583,7 @@ class HostedSessions implements ChannelEvents {
     if (!_connected) return;
     final computer = _computer(p.hostKey);
     if (computer == null) return;
-    if (_channels.length >= maxChannels) {
+    if (_channels.length >= maxChannels && !_makeRoom()) {
       debugPrint('hosted: $maxChannels channels open; ${p.instanceId} waits');
       return _later(p);
     }
@@ -538,8 +658,12 @@ class HostedSessions implements ChannelEvents {
       ch.sendSession(sessionId, m);
     }
     p.held.clear();
+    p.urgent = false;
     _idleSoon(p);
     _sendKeys();
+    for (final s in [...p.sessions.values]) {
+      onReady?.call(s.ref);
+    }
   }
 
   @override
@@ -561,6 +685,12 @@ class HostedSessions implements ChannelEvents {
         p.idle = null;
         toClient(v1.Frame(sessionUpdated: v1.SessionUpdated(entry: _entry(s))));
       case SessionFrame_Body.message:
+        if (p.asked.isNotEmpty) {
+          try {
+            final id = requestIdOf(bodyOf(sp.SessionMessage.fromBuffer(f.message)));
+            if (id.isNotEmpty) p.asked.remove(id);
+          } catch (_) {}
+        }
         toClient(v1.Frame(routed: v1.Routed(session: ref, payload: f.message)));
       default:
         ch.close(ErrorCode.ERROR_CODE_INVALID, 'an empty session frame');
@@ -576,8 +706,10 @@ class HostedSessions implements ChannelEvents {
     if (p == null) return;
     debugPrint('hosted: channel to ${p.instanceId} closed: $why');
     p.channel = null;
+    p.asked.clear();
+    _keep(p);
     if (!_connected || !identical(_processes[_processId(p.hostKey, p.instanceId)], p)) return;
-    if (p.sessions.isNotEmpty || p.held.isNotEmpty) _later(p);
+    if (_wanted(p)) _later(p);
   }
 
   // Ends a process's channel and its sessions.
@@ -752,7 +884,8 @@ class HostedSessions implements ChannelEvents {
         // No host waits for approval: the list is the account.
         return true;
       case v1.Frame_Body.attach:
-        // The computer sends every channel each session's events.
+        // The computer sends every channel each session's events; the
+        // channel opens when the session is on screen or asked something.
         final ref = f.attach.session;
         if (_computer(ref.hostKey) != null) _process(ref.hostKey, ref.instanceId);
         return true;
@@ -762,11 +895,26 @@ class HostedSessions implements ChannelEvents {
         final ref = f.routed.session;
         if (_computer(ref.hostKey) == null) return false;
         final p = _process(ref.hostKey, ref.instanceId);
-        final ch = p.channel;
         final m = Uint8List.fromList(f.routed.payload);
-        if (ch != null && ch.ready) return ch.sendSession(ref.sessionId, m);
+        // A history asked for on announcement waits until the session is
+        // on screen; anything else is the person's, and opens the channel.
+        sp.SessionMessage? sm;
+        try {
+          sm = sp.SessionMessage.fromBuffer(m);
+        } catch (_) {}
+        final history = sm != null && sm.hasHistoryRequest();
+        final id = sm == null ? '' : requestIdOf(bodyOf(sm));
+        final ch = p.channel;
+        if (ch != null && ch.ready) {
+          if (!history) p.used = ++_uses;
+          if (id.isNotEmpty) p.asked.add(id);
+          return ch.sendSession(ref.sessionId, m);
+        }
         if (p.held.length >= heldMax) return false;
         p.held.add((ref.sessionId, m));
+        if (id.isNotEmpty) p.asked.add(id);
+        if (!history) p.urgent = true;
+        if (!history || _isViewed(p)) _need(p);
         return true;
       case v1.Frame_Body.registerPush:
         _pushIds.add(f.registerPush.requestId);

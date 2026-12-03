@@ -107,7 +107,10 @@ void main() {
       }
     }
 
-    // The whole announcement: pi's version, from the channel.
+    // The whole announcement: pi's version, from the channel, which opens
+    // once the session is on screen.
+    final seen = await until('the session', () => client.snapshot().sessions.firstOrNull);
+    run.sessions.view(client.refOf(seen.id)!, true);
     final s = await until('pi\'s session', () => client.snapshot().sessions.where((s) => s.piVersion.isNotEmpty).firstOrNull);
     final since = DateTime.now().millisecondsSinceEpoch - 1;
 
