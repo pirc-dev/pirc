@@ -5,7 +5,7 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { load as loadE2e, type E2e } from "@pirc/e2e";
 import { load as loadNoise, type Noise, type SodiumStaticKey } from "@pirc/e2e/noise";
-import { ErrorCode, SessionAnnouncementSchema, SessionMessageSchema, type SessionMessage } from "@pirc/protocol";
+import { ErrorCode, SessionAnnouncementSchema, SessionMessageSchema, type SessionAnnouncement, type SessionMessage } from "@pirc/protocol";
 import { FrameSchema, type Frame, type SessionFrame } from "@pirc/protocol/v1alpha2";
 import { HostedConnection, type HostedState } from "@pirc/relay-client/hosted";
 import { wsSocket } from "@pirc/relay-client/hosted-ws";
@@ -310,7 +310,7 @@ export class Hosted implements ChannelHost {
       boxSecretKey: this.keys.boxSecret,
       slot: { ...slot, kind: "announcement" },
       ordering: this.ordering(),
-      body: { sessionName: name, folder: a.cwd, model: a.model ? a.model.name || a.model.id : "", computerName: this.sink.computerName, notice: notice?.text ?? "" },
+      body: { sessionName: name, folder: a.cwd, model: a.model ? a.model.name || a.model.id : "", computerName: this.sink.computerName, notice: notice?.text ?? "", details: details(a) },
     });
     // A notice keeps its number while it is the same notice, so sealing it
     // again for a new list does not raise it again.
@@ -332,4 +332,16 @@ export class Hosted implements ChannelHost {
   end(live: Live): void {
     this.conn.send(create(FrameSchema, { body: { case: "sessionEnd", value: { session: { hostKey: this.keys.signingKey, sessionId: live.sessionId, instanceId: this.sink.instanceId } } } }));
   }
+}
+
+/**
+ * What a list shows of a session beyond its sealed text (the model's
+ * provider, the place, the launcher...): its announcement without the
+ * fields sealed as text or too long for the list.
+ */
+export function details(a: SessionAnnouncement): Uint8Array {
+  return toBinary(
+    SessionAnnouncementSchema,
+    create(SessionAnnouncementSchema, { ...a, name: "", cwd: "", hostname: "", firstPrompt: "", requests: [], questions: [], notice: undefined }),
+  );
 }

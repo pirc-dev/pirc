@@ -22,12 +22,20 @@ export class Engine {
   readonly client: Client;
   private readonly app = new Hono();
   private readonly images = new Map<string, string>();
+  /** The chat the page shows, as it last asked for its snapshot; onViewing hears of each. */
+  viewed: string | undefined;
+  onViewing: (chatId: string | undefined) => void = () => {};
 
   constructor(send: ClientOptions["send"], publicKey: Uint8Array) {
     this.client = new Client({ send, onEvent: (e, replaced) => this.log.push(e, replaced), publicKey });
     this.app.get("/api/auth", (c) => c.json({ signedIn: true }));
     this.app.post("/api/alive", (c) => c.json({ ok: true }));
     this.app.post("/api/logout", (c) => c.json({ ok: true }));
+    this.app.use("/api/snapshot", async (c, next) => {
+      this.viewed = c.req.query("chat") || undefined;
+      this.onViewing(this.viewed);
+      await next();
+    });
     sessionApi(this.app, { client: this.client, log: this.log, guard: () => async (_c, next) => next(), alive: () => () => true });
     for (const path of ["/api/hosts/*", "/api/devices/*", "/api/push", "/api/push/*"]) this.app.all(path, (c) => c.json({ ok: false, code: "UNSUPPORTED", message: NOT_HERE, error: NOT_HERE }, 501));
     this.app.all("/api/*", (c) => c.json({ error: "not found" }, 404));

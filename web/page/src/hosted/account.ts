@@ -112,7 +112,10 @@ export class BrowserAccount {
         set: (ordering, names) => keepNames(this.o.held.keys.self.signingKey, { ordering, names }),
       },
       log: this.o.log,
+      resync: (ref) => this.engine.client.resync(ref),
     });
+    this.sessions.view(this.engine.viewed);
+    this.engine.onViewing = (id) => this.sessions?.view(id);
     this.unwatch = onChange(() => this.reread());
     this.conn.start();
   }

@@ -10,7 +10,7 @@ import sodium from "libsodium-wrappers-sumo";
 import { checkOffer, type OfferResult } from "./join.ts";
 import { checkList, type ListInput, type ListResult } from "./list.ts";
 import { openNames, type NamesInput, type NamesResult } from "./names.ts";
-import { openAnnouncement, seal, type AnnouncementText, type OpenInput, type OpenResult, type SealInput, type Sealed } from "./sealed.ts";
+import { openAnnouncement, seal, type AnnouncementSealed, type OpenInput, type OpenResult, type SealInput, type Sealed } from "./sealed.ts";
 
 export { framed, framedNumber } from "./framed.ts";
 export {
@@ -47,10 +47,12 @@ export { NAME_MAX_BYTES, NAMES_CONTEXT, NAMES_MAX_BYTES, type DeviceName, type N
 export {
   ANNOUNCEMENT_CONTEXT,
   CAPS,
+  DETAILS_MAX_BYTES,
   FUTURE_MS,
   NOTICE_CONTEXT,
   SEALED_MAX_BYTES,
   SESSION_ID_MAX_BYTES,
+  type AnnouncementSealed,
   type AnnouncementText,
   type Kind,
   type ListView,
@@ -70,7 +72,7 @@ export interface E2e {
   /** A computer's copies of a session's announcement or notice, one per recipient, each with a random nonce. */
   seal(input: SealInput): Sealed;
   /** A copy of an announcement, opened with this client's box secret key. */
-  openAnnouncement(input: OpenInput): OpenResult<AnnouncementText>;
+  openAnnouncement(input: OpenInput): OpenResult<AnnouncementSealed>;
   /** The devices' names, sealed by the account's phone, opened with this client's box secret key. */
   openNames(input: NamesInput): NamesResult;
   /** The other side's offer at a join, checked (join.ts). */

@@ -55,6 +55,14 @@ export interface AnnouncementText {
   notice: string;
 }
 
+/** An announcement's text and its details: a pirc.v1alpha1.SessionAnnouncement's bytes, sealed only when at most DETAILS_MAX_BYTES; absent when none. */
+export interface AnnouncementSealed extends AnnouncementText {
+  details?: Uint8Array;
+}
+
+/** The cap on an announcement's details, which seal() leaves out when longer. */
+export const DETAILS_MAX_BYTES = 1536;
+
 export interface NoticeText {
   sessionName: string;
   computerName: string;
@@ -77,8 +85,8 @@ export interface SealInput {
   slot: Slot;
   /** Kept by the caller (docs/e2e.md, section 5); below 2^63. */
   ordering: bigint;
-  /** An AnnouncementText for an announcement, a NoticeText for a notice. */
-  body: AnnouncementText | NoticeText;
+  /** An AnnouncementSealed for an announcement, a NoticeText for a notice. */
+  body: AnnouncementSealed | NoticeText;
 }
 
 export interface SealedCopy {
@@ -167,6 +175,9 @@ export function sealWithNonces(sodium: Sodium, input: SealInput, nonceFor: (i: n
 
   const cut: Record<string, Uint8Array> = {};
   for (const [k, cap] of Object.entries(caps)) cut[k] = utf8Cut(fields[k] as string, cap);
+  const details = slot.kind === "announcement" ? (fields.details as unknown) : undefined;
+  if (details !== undefined && !isBytes(details)) throw new TypeError("seal: details are bytes");
+  if (details && details.length <= DETAILS_MAX_BYTES) cut.details = details;
   const encoded = slot.kind === "announcement" ? toBinary(AnnouncementSchema, create(AnnouncementSchema, cut)) : toBinary(NoticeSchema, create(NoticeSchema, cut));
   const plaintext = concat(prefix(slot.kind, slot), framedNumber(ordering), encoded);
 
@@ -244,17 +255,22 @@ export function openSealed(sodium: Sodium, kind: Kind, input: OpenInput): OpenRe
   } catch {
     return refused("parse");
   }
-  const body: Record<string, string> = {};
+  const body: Record<string, string | Uint8Array> = {};
   for (const [k, cap] of Object.entries(CAPS[kind] as Record<string, number>)) {
     const b = fields[k] as Uint8Array;
     const text = b.length <= cap ? utf8Text(b) : undefined;
     if (text === undefined) return refused("text");
     body[k] = text;
   }
+  if (kind === "announcement") {
+    const d = fields.details as Uint8Array;
+    if (d.length > DETAILS_MAX_BYTES) return refused("text");
+    if (d.length) body.details = d.slice();
+  }
   return { result: "accepted", ordering, body: body as unknown as AnnouncementText | NoticeText };
 }
 
 /** Opens a copy of a session's announcement sealed to this client's box key. */
-export function openAnnouncement(sodium: Sodium, input: OpenInput): OpenResult<AnnouncementText> {
-  return openSealed(sodium, "announcement", input) as OpenResult<AnnouncementText>;
+export function openAnnouncement(sodium: Sodium, input: OpenInput): OpenResult<AnnouncementSealed> {
+  return openSealed(sodium, "announcement", input) as OpenResult<AnnouncementSealed>;
 }

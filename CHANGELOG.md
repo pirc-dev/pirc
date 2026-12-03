@@ -8,6 +8,16 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Hosted web app: with more than eight pis running, every session now
+  opens; those past the eighth showed only their name, and stayed on
+  "Loading the conversation". The session being viewed always gets a
+  channel, taking the slot of the one used longest ago.
+- Extension and hosted web app: the session list shows each session's
+  model with its provider, its terminal, and the button for a new agent
+  without a channel to every pi. The extension seals these with the
+  rest of the session's summary; from older extensions the list shows
+  what it did before.
+
 ## 0.4.1 (2026-12-03)
 
 - Extension: a new agent opens when Node or pi has been upgraded since

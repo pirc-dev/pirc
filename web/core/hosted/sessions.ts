@@ -9,9 +9,12 @@
 //     with this client's box key and checked (the computer on the newest
 //     list, the slot, the ordering value), and shown from what it holds:
 //     name, folder, model and the computer's name.
-//   - For every pi process with a session, a channel: its first frames are
-//     the sessions' whole announcements, which replace the sealed ones, and
-//     then each session's messages both ways, as Routed.
+//   - A channel to a pi process when it is wanted: for the session being
+//     viewed, and for requests to a process. Its first frames are the
+//     sessions' whole announcements, which replace the sealed ones, and then
+//     each session's messages both ways, as Routed. At most
+//     MAX_CLIENT_CHANNELS are open: the session being viewed takes the slot
+//     of the one used longest ago, other requests wait for a free one.
 //   - The newest list from wherever it comes, taken by the account (`list`);
 //     a newer one from a computer is given to the relay too, and channels to
 //     computers no longer on it are closed.
@@ -22,15 +25,18 @@
 // Client then says it could not.
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import { ROLE_COMPUTER, type AnnouncementText, type E2e } from "@pirc/e2e";
+import { ROLE_COMPUTER, type AnnouncementSealed, type E2e } from "@pirc/e2e";
 import type { Noise, StaticKey } from "@pirc/e2e/noise";
 import {
   ErrorCode,
   FrameSchema as V1FrameSchema,
   hex,
+  ModelSchema,
   Role,
   SessionAnnouncementSchema,
   SessionEntrySchema as V1SessionEntrySchema,
+  SessionMessageSchema,
+  type SessionAnnouncement,
   type Frame as V1Frame,
   type SessionEntry as V1SessionEntry,
   type SessionRef,
@@ -54,6 +60,34 @@ const SESSION_ID_MAX_BYTES = 128;
 const utf8 = new TextEncoder();
 const processId = (hostKey: Uint8Array, instanceId: string) => `${hex(hostKey)} ${instanceId}`;
 const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+// Whether a session message asks for a history (or does not parse).
+function asksHistory(payload: Uint8Array): boolean {
+  try {
+    return fromBinary(SessionMessageSchema, payload).body.case === "historyRequest";
+  } catch {
+    return true;
+  }
+}
+
+// A session's announcement from what the computer sealed: its details (the
+// model's provider, the place, the launcher...) when they parse, and its
+// text.
+function fromSealed(sealed: AnnouncementSealed | undefined): SessionAnnouncement {
+  let a = create(SessionAnnouncementSchema);
+  if (sealed?.details?.length) {
+    try {
+      a = fromBinary(SessionAnnouncementSchema, sealed.details);
+    } catch {
+      // Shown from its text alone.
+    }
+  }
+  a.name = sealed?.sessionName ?? "";
+  a.cwd = sealed?.folder ?? "";
+  a.hostname = sealed?.computerName ?? "";
+  if (sealed?.model && !a.model) a.model = create(ModelSchema, { name: sealed.model });
+  return a;
+}
 
 /** The account's list as this client holds it. */
 export interface HostedList {
@@ -96,11 +130,13 @@ export interface HostedSessionsOptions {
   now?(): bigint;
   log?(msg: string): void;
   idleMs?: number;
+  /** A session whose events may have been missed: the Client asks for its history again. */
+  resync?(ref: SessionRef): void;
 }
 
 interface Session {
   ref: SessionRef;
-  sealed?: AnnouncementText;
+  sealed?: AnnouncementSealed;
   announcedAt?: Timestamp;
   whole?: Uint8Array;
 }
@@ -114,6 +150,12 @@ interface Process {
   reopen?: ReturnType<typeof setTimeout>;
   idle?: ReturnType<typeof setTimeout>;
   backoff: number;
+  // When a session of it was last viewed or sent to, for which channel goes first.
+  used: number;
+  // Its channel went, or waited, while it had sessions: they catch up once it is ready.
+  missed: boolean;
+  // A request waits for it that someone asked for (not a history): it takes a slot at once.
+  urgent: boolean;
 }
 
 export class HostedSessions implements ClientChannelEvents {
@@ -133,6 +175,8 @@ export class HostedSessions implements ClientChannelEvents {
   // Opens given up before the relay answered them: closed when it does.
   private readonly abandoned = new Set<string>();
   private publishes = 0;
+  // The session being viewed, by the Client's ID (core/client.ts, viewId).
+  private viewed: string | undefined;
   // Lists taken one at a time, in the order they came.
   private lists: Promise<void> = Promise.resolve();
 
@@ -344,7 +388,7 @@ export class HostedSessions implements ClientChannelEvents {
       return undefined;
     }
     this.highest.set(key, r.ordering);
-    const p = this.process(ref.hostKey, ref.instanceId);
+    const p = this.process(ref.hostKey, ref.instanceId, false);
     let s = p.sessions.get(ref.sessionId);
     if (!s) p.sessions.set(ref.sessionId, (s = { ref: { ...ref } }));
     s.sealed = r.body;
@@ -359,17 +403,7 @@ export class HostedSessions implements ClientChannelEvents {
 
   private entry(s: Session): V1SessionEntry {
     const sealed = s.sealed;
-    const payload =
-      s.whole ??
-      toBinary(
-        SessionAnnouncementSchema,
-        create(SessionAnnouncementSchema, {
-          name: sealed?.sessionName ?? "",
-          cwd: sealed?.folder ?? "",
-          hostname: sealed?.computerName ?? "",
-          model: sealed?.model ? { name: sealed.model } : undefined,
-        }),
-      );
+    const payload = s.whole ?? toBinary(SessionAnnouncementSchema, fromSealed(sealed));
     return create(V1SessionEntrySchema, { session: s.ref, hostLabel: this.hostLabel(s.ref.hostKey, sealed?.computerName), payload, announcedAt: s.announcedAt });
   }
 
@@ -394,14 +428,63 @@ export class HostedSessions implements ClientChannelEvents {
 
   // --- Processes and their channels --------------------------------------
 
-  private process(hostKey: Uint8Array, instanceId: string): Process {
+  // A process, made if new; its channel is opened when wanted, as for a
+  // request, or when it is the one being viewed.
+  private process(hostKey: Uint8Array, instanceId: string, want: boolean): Process {
     const id = processId(hostKey, instanceId);
     let p = this.processes.get(id);
-    if (!p) this.processes.set(id, (p = { hostKey: hostKey.slice(), instanceId, sessions: new Map(), held: [], backoff: REOPEN_MIN_MS }));
+    if (!p) this.processes.set(id, (p = { hostKey: hostKey.slice(), instanceId, sessions: new Map(), held: [], backoff: REOPEN_MIN_MS, used: 0, missed: false, urgent: false }));
     clearTimeout(p.idle);
     p.idle = undefined;
-    if (!p.channel && !p.reopen) this.open(p);
+    if (want) p.used = Date.now();
+    if ((want || this.isViewed(p)) && !p.channel && !p.reopen) this.open(p);
     return p;
+  }
+
+  private isViewed(p: Process): boolean {
+    return this.viewed === `${hex(p.hostKey).slice(0, 16)}-${p.instanceId}`;
+  }
+
+  // Whether a process needs its channel: viewed, or with requests waiting.
+  private wanted(p: Process): boolean {
+    return this.isViewed(p) || p.held.length > 0;
+  }
+
+  /**
+   * The session the page shows, by the Client's ID, or none: its process
+   * gets a channel at once, taking the slot of the one used longest ago
+   * when every slot is taken.
+   */
+  view(id: string | undefined): void {
+    this.viewed = id;
+    if (!id || !this.connected) return;
+    for (const p of this.processes.values()) {
+      if (!this.isViewed(p)) continue;
+      p.used = Date.now();
+      if (p.channel) return;
+      clearTimeout(p.reopen);
+      p.reopen = undefined;
+      p.backoff = REOPEN_MIN_MS;
+      return this.open(p);
+    }
+  }
+
+  // Closes the channel used longest ago, other than the one for `p`, to
+  // make room for it; false when there is none to close.
+  private evictFor(p: Process): boolean {
+    let oldest: Process | undefined;
+    for (const q of this.processes.values()) {
+      if (q === p || !q.channel || this.isViewed(q)) continue;
+      if (!oldest || q.used < oldest.used) oldest = q;
+    }
+    if (!oldest) return false;
+    const ch = oldest.channel!;
+    oldest.channel = undefined;
+    if (oldest.sessions.size) oldest.missed = true;
+    this.o.log?.(`hosted: channel to ${oldest.instanceId} closed for ${p.instanceId}`);
+    ch.close(ErrorCode.SESSION_GONE, "another session is viewed");
+    if (oldest.held.length) this.later(oldest);
+    return true;
   }
 
   private open(p: Process): void {
@@ -409,8 +492,9 @@ export class HostedSessions implements ClientChannelEvents {
     if (!this.connected) return;
     const computer = this.computer(p.hostKey);
     if (!computer) return;
-    if (this.channels().length >= MAX_CLIENT_CHANNELS) {
+    if (this.channels().length >= MAX_CLIENT_CHANNELS && !((this.isViewed(p) || p.urgent) && this.evictFor(p))) {
       this.o.log?.(`hosted: ${MAX_CLIENT_CHANNELS} channels open; ${p.instanceId} waits`);
+      if (p.sessions.size) p.missed = true;
       return this.later(p);
     }
     const ch = (p.channel = new ClientChannel({
@@ -445,6 +529,11 @@ export class HostedSessions implements ClientChannelEvents {
     if (newer) this.lists = this.lists.then(() => this.take(newer, false));
     for (const [sessionId, m] of p.held) ch.sendSession(sessionId, m);
     p.held = [];
+    p.urgent = false;
+    if (p.missed) {
+      p.missed = false;
+      for (const s of p.sessions.values()) this.o.resync?.(s.ref);
+    }
     this.idleSoon(p);
     this.sendKeys();
   }
@@ -481,7 +570,8 @@ export class HostedSessions implements ClientChannelEvents {
     this.o.log?.(`hosted: channel to ${p.instanceId} closed: ${why}`);
     p.channel = undefined;
     if (!this.connected || this.processes.get(processId(p.hostKey, p.instanceId)) !== p) return;
-    if (p.sessions.size || p.held.length) this.later(p);
+    if (p.sessions.size) p.missed = true;
+    if (this.wanted(p)) this.later(p);
   }
 
   // Ends a process's channel and its sessions.
@@ -588,7 +678,7 @@ export class HostedSessions implements ClientChannelEvents {
       case "attach": {
         // The computer sends every channel each session's events.
         const ref = b.value.session;
-        if (ref && this.computer(ref.hostKey)) this.process(ref.hostKey, ref.instanceId);
+        if (ref && this.computer(ref.hostKey)) this.process(ref.hostKey, ref.instanceId, false);
         return true;
       }
       case "detach":
@@ -596,7 +686,15 @@ export class HostedSessions implements ClientChannelEvents {
       case "routed": {
         const ref = b.value.session;
         if (!ref || !this.computer(ref.hostKey)) return false;
-        const p = this.process(ref.hostKey, ref.instanceId);
+        // What someone asked for, as a prompt or a new agent, does not wait
+        // for a slot as the histories every listed session asks for do.
+        const existing = this.processes.get(processId(ref.hostKey, ref.instanceId));
+        if (existing && !existing.channel && !asksHistory(b.value.payload)) {
+          existing.urgent = true;
+          clearTimeout(existing.reopen);
+          existing.reopen = undefined;
+        }
+        const p = this.process(ref.hostKey, ref.instanceId, true);
         const ch = p.channel;
         if (ch?.ready) return ch.sendSession(ref.sessionId, b.value.payload);
         if (p.held.length >= HELD_MAX) return false;

@@ -528,6 +528,18 @@ export class Client {
     return chat ? { ...chat, loading: true } : emptyChat(true);
   }
 
+  /**
+   * A session whose events may have been missed, as when its channel was
+   * closed to make room for another: its history is asked for again, after
+   * the last item this client has.
+   */
+  resync(ref: SessionRef): void {
+    const s = this.sessions.get(viewId(ref));
+    if (!s || s.ref.sessionId !== ref.sessionId) return;
+    s.historyId = undefined;
+    this.attach(s);
+  }
+
   private attach(s: Live): void {
     this.send({ case: "attach", value: { session: s.ref } });
     // A launcher has no conversation to fetch.

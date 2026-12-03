@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 
-import { create } from "@bufbuild/protobuf";
+import { create, fromBinary } from "@bufbuild/protobuf";
 import { load as loadE2e } from "@pirc/e2e";
 import { load as loadNoise } from "@pirc/e2e/noise";
 import { ErrorCode, SessionAnnouncementSchema, SessionMessageSchema, type SessionMessage } from "@pirc/protocol";
@@ -138,7 +138,12 @@ test("a computer in an account: sealed announcements, a channel, a removal", asy
   const slot = { accountId, computerKey: computer.signingKey, sessionId: new TextEncoder().encode(SESSION) };
   const opened = e2e.openAnnouncement({ sealed: entry.sealed, slot, recipientSecretKey: boxSecrets("alice").box, list: { counter: 2n, devices: [phone, computer, alice, bob] }, highest: null, now: BigInt(Date.now()) });
   assert.equal(opened.result, "accepted");
-  assert.deepEqual(opened.result === "accepted" && opened.body, { sessionName: "fix the build", folder: "/work", model: "Model One", computerName: "build box", notice: "May I run the tests?" });
+  assert.ok(opened.result === "accepted");
+  const { details, ...text } = opened.body;
+  assert.deepEqual(text, { sessionName: "fix the build", folder: "/work", model: "Model One", computerName: "build box", notice: "May I run the tests?" });
+  // The rest a list shows, with the model's provider, and not the text again.
+  const d = fromBinary(SessionAnnouncementSchema, details!);
+  assert.deepEqual([d.model?.provider, d.model?.id, d.name, d.cwd, d.notice], ["p", "m1", "", "", undefined]);
 
   // The phone's notice, by its read-only key.
   const notification = notificationSecret("phone");

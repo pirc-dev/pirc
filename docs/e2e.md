@@ -229,7 +229,9 @@ and snow's), and run against each other.
 ## 5. What the relay stores
 
 For each session, the latest **announcement**: its name, folder and model, the computer's name,
-and its latest notice, the agent's question in its own words. The computer seals it with
+its latest notice, the agent's question in its own words, and its details: the rest of what a
+list shows, such as the model's provider, the terminal it runs in and whether it starts agents,
+so that a client shows the list without a channel to every pi. The computer seals it with
 `crypto_box`, from its box key to each client's box key, with a random 24-byte nonce. To each
 phone's notification key it seals a **notice**: the session's name, the computer's name and the
 latest notice, all a notification shows. It stops sealing for a client once that client leaves

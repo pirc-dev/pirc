@@ -66,6 +66,12 @@ message Announcement {
   bytes model = 3;
   bytes computer_name = 4;
   bytes notice = 5;
+  // The session's pirc.v1alpha1.SessionAnnouncement without its name,
+  // folder, hostname, first prompt, requests, questions and notice: the
+  // model with its provider, the place, the launcher and the rest a list
+  // shows. At most 1,536 bytes; empty when the computer sealed none, as
+  // before 0.4.2, or when it would be longer.
+  bytes details = 6;
 }
 
 // A session's notice as a computer seals it to each phone's notification
