@@ -8,6 +8,8 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+## 0.4.1 (2026-12-03)
+
 - Extension: a new agent opens when Node or pi has been upgraded since
   the pi starting it began (as Homebrew does); it used to close at once,
   and the client waited 45 seconds for it. A new agent that cannot start
