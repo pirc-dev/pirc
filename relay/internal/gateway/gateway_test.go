@@ -364,6 +364,7 @@ func (f *fakeSender) Send(_ context.Context, t Target) error {
 type api struct {
 	t           *testing.T
 	srv         *httptest.Server
+	g           *Gateway
 	apns        *fakeSender
 	apnsSandbox *fakeSender
 	fcm         *fakeSender
@@ -380,6 +381,7 @@ func startAPI(t *testing.T, apnsOnly bool) *api {
 	if err != nil {
 		t.Fatal(err)
 	}
+	a.g = g
 	a.srv = httptest.NewServer(g.Handler())
 	t.Cleanup(a.srv.Close)
 	return a
@@ -579,5 +581,55 @@ func TestLimits(t *testing.T) {
 	}
 	if status, _, _ := a.post("/v1/wake", map[string]string{"handle": other}); status != http.StatusTooManyRequests {
 		t.Fatalf("the same token through another handle: %d", status)
+	}
+}
+
+// Today's relays and phones are counted by kind, and start again the
+// next day; the counts name neither.
+func TestUsersCounted(t *testing.T) {
+	a := startAPI(t, false)
+	h := a.register(map[string]string{"platform": "fcm", "token": "abc:DEF-123_x", "app": "dev.pirc.app"})
+	h2 := a.register(map[string]string{"platform": "fcm", "token": "other-token", "app": "dev.pirc.app"})
+	wake := func(handle, agent string) {
+		b, _ := json.Marshal(map[string]string{"handle": handle})
+		req, _ := http.NewRequest("POST", a.srv.URL+"/v1/wake", bytes.NewReader(b))
+		req.Header.Set("User-Agent", agent)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+	}
+	wake(h, HostedAgent)
+	wake(h, "pirc-relay/1.0.0")
+	wake(h2, "pirc-relay/1.0.0")
+	wake(h2, "pirc-relay/1.0.0")
+	wake("nonsense", "pirc-relay/1.0.0")
+	// Past the limit (6 a minute per token), a wake counts no relay.
+	for i := 0; i < 8; i++ {
+		wake(h2, "pirc-relay/1.0.0")
+	}
+	metrics := func() string {
+		rec := httptest.NewRecorder()
+		a.g.MetricsHandler().ServeHTTP(rec, httptest.NewRequest("GET", "/metrics", nil))
+		return rec.Body.String()
+	}
+	body := metrics()
+	for _, want := range []string{
+		`pirc_gateway_relays_today{relay="hosted"} 1` + "\n",
+		`pirc_gateway_relays_today{relay="other"} 1` + "\n",
+		`pirc_gateway_phones_today{relay="hosted"} 1` + "\n",
+		`pirc_gateway_phones_today{relay="other"} 2` + "\n",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("no %q in:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "abc") || strings.Contains(body, "DEF") {
+		t.Error("the counts name a phone")
+	}
+	a.now = a.now.Add(24 * time.Hour)
+	if body := metrics(); !strings.Contains(body, `pirc_gateway_phones_today{relay="other"} 0`) || !strings.Contains(body, `pirc_gateway_relays_today{relay="hosted"} 0`) {
+		t.Errorf("the next day:\n%s", body)
 	}
 }

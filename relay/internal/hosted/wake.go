@@ -174,7 +174,7 @@ func (w *waker) send(a *account, key []byte) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), wakeTimeout)
 	defer cancel()
-	status, err := gateway.Wake(ctx, w.client, s.cfg.PushGateway, handle, "pirc-relay-hosted")
+	status, err := gateway.Wake(ctx, w.client, s.cfg.PushGateway, handle, gateway.HostedAgent)
 	log := s.log.With("account", shortKey(a.id), "key", shortKey(key))
 	switch {
 	case err != nil:

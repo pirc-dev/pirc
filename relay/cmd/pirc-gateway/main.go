@@ -13,6 +13,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -82,6 +83,7 @@ func serve(args []string) error {
 	apnsSandboxKeyID := fs.String("apns-sandbox-key-id", env("PIRC_GATEWAY_APNS_SANDBOX_KEY_ID", ""), "the sandbox .p8 key's ID (PIRC_GATEWAY_APNS_SANDBOX_KEY_ID)")
 	apnsTeam := fs.String("apns-team-id", env("PIRC_GATEWAY_APNS_TEAM_ID", ""), "the Apple developer team's ID (PIRC_GATEWAY_APNS_TEAM_ID)")
 	fcmFile := fs.String("fcm-credentials-file", env("PIRC_GATEWAY_FCM_CREDENTIALS_FILE", ""), "the Firebase service account's JSON key; no FCM when empty (PIRC_GATEWAY_FCM_CREDENTIALS_FILE)")
+	metricsAddr := fs.String("metrics-addr", env("PIRC_GATEWAY_METRICS_ADDR", ""), "host:port to serve today's counts of relays and phones at /metrics, plain HTTP; none when empty (PIRC_GATEWAY_METRICS_ADDR)")
 	proxyList := fs.String("trusted-proxies", env("PIRC_GATEWAY_TRUSTED_PROXIES", ""), "comma-separated addresses or CIDR prefixes of proxies whose X-Forwarded-For is believed (PIRC_GATEWAY_TRUSTED_PROXIES)")
 	fs.Parse(args)
 
@@ -175,6 +177,25 @@ func serve(args []string) error {
 			}
 		}
 	}()
+	if *metricsAddr != "" {
+		mux := http.NewServeMux()
+		mux.Handle("GET /metrics", g.MetricsHandler())
+		ln, err := net.Listen("tcp", *metricsAddr)
+		if err != nil {
+			return fmt.Errorf("metrics: %w", err)
+		}
+		ms := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+		go func() {
+			if err := ms.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+				log.Error("metrics", "addr", *metricsAddr, "err", err)
+			}
+		}()
+		go func() {
+			<-ctx.Done()
+			ms.Close()
+		}()
+		log.Info("metrics", "addr", *metricsAddr)
+	}
 	hs := &http.Server{Addr: *listen, Handler: g.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	go func() {
 		<-ctx.Done()

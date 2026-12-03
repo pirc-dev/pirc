@@ -51,6 +51,8 @@ type Gateway struct {
 	// Counters since the last Counters call: registrations by platform and
 	// app version, and wakes by outcome.
 	counts map[string]int
+	// Today's relays and phones, counted (users.go).
+	seen seen
 }
 
 func New(cfg Config) (*Gateway, error) {
@@ -249,6 +251,8 @@ func (g *Gateway) wake(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusGone, "this gateway no longer serves that handle")
 		return
 	}
+	addr, _ := proxy.ClientAddr(r, g.cfg.TrustedProxies)
+	g.sawWake(relayKind(r), addr, t.Platform, t.Token)
 	send := g.sender(t)
 	if send == nil {
 		g.count("wake not served " + t.Platform)
