@@ -8,6 +8,8 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+## 0.4.2 (2026-12-03)
+
 - Hosted web app: with more than eight pis running, every session now
   opens; those past the eighth showed only their name, and stayed on
   "Loading the conversation". The session being viewed always gets a
