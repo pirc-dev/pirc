@@ -93,3 +93,46 @@ export function qrLines(text: string): string[] {
   }
   return lines;
 }
+
+const visible = (line: string) => line.replace(/\x1b\[[0-9;]*m/g, "").length;
+
+// Words to lines of at most `width`, a word longer than that cut.
+export function wrap(text: string, width: number): string[] {
+  const lines: string[] = [];
+  let line = "";
+  for (let word of text.split(" ").filter(Boolean)) {
+    if (line && line.length + 1 + word.length <= width) {
+      line += ` ${word}`;
+      continue;
+    }
+    if (line) lines.push(line);
+    while (word.length > width) {
+      lines.push(word.slice(0, width));
+      word = word.slice(width);
+    }
+    line = word;
+  }
+  if (line || !lines.length) lines.push(line);
+  return lines;
+}
+
+/**
+ * /pirc join's widget, drawn rather than given as lines: pi cuts a widget
+ * of lines at ten, which leaves the QR code unscannable. The text wraps to
+ * the terminal, a space in from its edge as pi sets text; the QR code is
+ * drawn whole, or left out, saying so, where it does not fit across.
+ */
+export function joinWidget(text: string[], qr: string[]): () => { render(width: number): string[]; invalidate(): void } {
+  const qrWidth = Math.max(0, ...qr.map(visible));
+  return () => ({
+    render(width: number): string[] {
+      const inner = Math.max(1, width - 1);
+      const words = (t: string) => wrap(t, inner).map((l) => ` ${l}`);
+      const out = text.flatMap(words);
+      if (qrWidth <= inner) out.push(...qr.map((l) => ` ${l}`));
+      else out.push(...words(`The QR code needs a terminal ${qrWidth + 1} columns wide: widen this one to see it, or paste the code above.`));
+      return out;
+    },
+    invalidate() {},
+  });
+}

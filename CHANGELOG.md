@@ -13,6 +13,9 @@ release that needs its parts upgraded together says so here.
   and the client waited 45 seconds for it. A new agent that cannot start
   at all, or closes as soon as it starts in tmux, now fails the launch at
   once, saying why.
+- Extension: `/pirc join` shows its QR code whole in pi's terminal; pi cut
+  it after ten lines, so it could not be scanned. Where the terminal is
+  too narrow for it, it says how wide it needs to be.
 
 ## 0.4.0 (2026-12-02)
 

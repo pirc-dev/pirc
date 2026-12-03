@@ -14,7 +14,7 @@ import { FrameSchema } from "@pirc/protocol/v1alpha2";
 
 import { readSecrets, writeAccount } from "../src/account.ts";
 import { Hosted } from "../src/hosted.ts";
-import { qrLines } from "../src/join.ts";
+import { joinWidget, qrLines, wrap } from "../src/join.ts";
 import { accountId, alice, phone, version } from "./account-fixture.ts";
 import { computerJoin, nextCounter, nextRequest, otherFirst, p, phoneJoins, running, until, type PhoneSide } from "./join-phone.ts";
 
@@ -91,4 +91,31 @@ test("a wrong secret spends the code: the right one then finds nothing", async (
   p.conn.send(create(FrameSchema, { body: { case: "joinLookup", value: { requestId: id, lookup: code.lookup } } }));
   const err = await p.next("the lookup refused", (f) => (f.body.case === "error" && f.body.value.requestId === id ? f.body.value : f.body.case === "joinPaired" && f.body.value.requestId === id ? null : undefined));
   assert.ok(err, "not paired again");
+});
+
+test("the join's widget: the text wrapped, the QR code whole where it fits, never a line wider than the terminal", () => {
+  const code = "PIRC13H0WS5X9GH4QBDBN93X4DP1T5DQVK12PWTW3Z8J90Q6W0H1RJEJEJYHA80W0";
+  const qr = qrLines(code);
+  const width = qr[0]!.replace(/\x1b\[[0-9;]*m/g, "").length;
+  const c = joinWidget(["Paste this into PiRC on the phone, or scan the code below.", code], qr)();
+  const seen = (w: number) => c.render(w).map((l) => l.replace(/\x1b\[[0-9;]*m/g, ""));
+  // Wide: every row of the code, more than pi's ten lines.
+  const wide = seen(120);
+  assert.equal(wide.length, 2 + qr.length);
+  assert.ok(wide.length > 10);
+  assert.deepEqual(c.render(120).slice(2), qr.map((l) => ` ${l}`));
+  // Just wide enough, and one column less: no code, a line saying so.
+  assert.deepEqual(c.render(width + 1).slice(-qr.length), qr.map((l) => ` ${l}`));
+  const narrow = seen(width);
+  assert.ok(narrow.some((l) => l.includes("needs a terminal")));
+  assert.ok(!narrow.some((l) => l.includes("█")));
+  for (const w of [20, 40, width, 120]) for (const l of seen(w)) assert.ok(l.length <= w, `${w}: ${l}`);
+  // The code, cut where it must be, stays whole across its lines.
+  assert.equal(seen(30).slice(1).filter((l) => /^ [0-9A-Z]+$/.test(l)).map((l) => l.slice(1)).join(""), code);
+});
+
+test("wrap: words to lines, a word too long cut", () => {
+  assert.deepEqual(wrap("a bb ccc", 4), ["a bb", "ccc"]);
+  assert.deepEqual(wrap("abcdefghij", 4), ["abcd", "efgh", "ij"]);
+  assert.deepEqual(wrap("", 4), [""]);
 });
