@@ -10,6 +10,7 @@
 // knows pi's own command; from a shell, pi is taken from the PATH.
 import { configPath } from "./config.ts";
 import { installOf, packageRoot } from "./copies.ts";
+import { runnable } from "./launch.ts";
 import { disable, enable, enabled, ensureLauncher, exec, keptEnv, readSettings, SUPERVISE_MS, updateDue, writeSettings } from "./launcher.ts";
 
 const USAGE = "usage: node launcher.js run | enable [--auto-update] | disable | status";
@@ -22,7 +23,9 @@ async function supervise(): Promise<never> {
     try {
       if (updateDue(s)) {
         // Only PiRC's own package; the launcher restarts itself on it.
-        await exec(s.pi[0]!, [...s.pi.slice(1), "update", s.source], { ...process.env, PATH: s.path });
+        const env = { ...process.env, PATH: s.path };
+        const pi = await runnable(s.pi, env);
+        await exec(pi[0]!, [...pi.slice(1), "update", s.source], env);
         writeSettings(config, { ...s, updatedAt: Date.now() });
         console.log(`updated ${s.source}`);
       }

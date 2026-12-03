@@ -269,7 +269,21 @@ Within this:
     and `null` hands back. The announcement says the launcher's name
     (`launcher`), and clients offer a new agent only where a pi has one.
   - **The new pi** runs this pi's own runtime and entry point (pi from the
-    `PATH` if that cannot be found), with no arguments: a new session. It
+    `PATH` if that cannot be found), with no arguments: a new session.
+    Whatever it runs may have been upgraded under the running pi: the
+    runtime (Homebrew replaces the libraries an old Node needs, which
+    then dies at once) or pi (which an old runtime may refuse). So the
+    command is the first of these that answers `pi --version`: this pi's
+    runtime and entry point; the runtime of that name on the `PATH` (a
+    link such as `/opt/homebrew/bin/node`, which follows upgrades) with
+    the entry point; the entry point alone, its first line naming the
+    runtime; pi from the `PATH`. Each is given by full path, since the new
+    terminal's `PATH` can differ. When none does, the launch fails at once
+    (`PI_FAILED`) with why this pi's own did not. The standalone
+    launcher's saved command is looked at the same way each time it is
+    used. In tmux, a new pi whose window has closed or died two seconds
+    after opening also fails the launch, with its status when tmux kept
+    the window, rather than the client waiting for it to connect. It
     gets this pi's `PI_*` and `PIRC_*` variables, so that it uses the same
     agent folder and relay, but not `PIRC_TOKEN`, nor `PI_CODING_AGENT`,
     which pi sets for what it runs, and `PIRC_LAUNCH`, the request's ID,

@@ -2,29 +2,50 @@
 // of its multiplexer, the new pi's variables and folder, and launchers
 // another extension gives.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { herdrLauncher, launcherDescription, LauncherChoice, launchEnv, launchFolder, launchName, parseLauncher, piCommand, tmuxLauncher } from "../src/launch.ts";
+import { herdrLauncher, launcherDescription, LauncherChoice, launchEnv, launchFolder, launchName, parseLauncher, onPath, piCommand, runnable, runsPi, STARTED_MS, tmuxLauncher } from "../src/launch.ts";
 import { oneShotHerdr } from "./herdr-stand-in.ts";
 
 test("tmux: a window after pi's, in the background, named, in the folder, with the variables, on pi's server", async () => {
   const calls: { cmd: string; args: string[]; env: NodeJS.ProcessEnv }[] = [];
   const env = { TMUX: "/tmp/tmux-1/x,1,0", TMUX_PANE: "%3" };
-  const l = tmuxLauncher(env, async (cmd, args, e) => (calls.push({ cmd, args, env: e }), args[0] === "display-message" ? "@4\n" : ""));
+  const waits: number[] = [];
+  const answer = (args: string[]) => (args[0] === "new-window" ? "%9\n" : args[3] === "%3" ? "@4\n" : "0 0\n");
+  const l = tmuxLauncher(env, async (cmd, args, e) => (calls.push({ cmd, args, env: e }), answer(args)), async (ms) => void waits.push(ms));
   assert.equal(l?.name, "tmux");
   await l!.launch({ cwd: "/w", command: ["/node", "/pi.js"], env: { PIRC_LAUNCH: "r1", PI_OFFLINE: "1" }, name: "w #2" });
   assert.deepEqual(calls, [{ cmd: "tmux", args: ["display-message", "-p", "-t", "%3", "#{window_id}"], env }, {
     cmd: "tmux",
-    args: ["new-window", "-d", "-a", "-t", "@4", "-n", "w ##2", "-c", "/w", "-e", "PIRC_LAUNCH=r1", "-e", "PI_OFFLINE=1", "--", "/node", "/pi.js"],
+    args: ["new-window", "-d", "-a", "-P", "-F", "#{pane_id}", "-t", "@4", "-n", "w ##2", "-c", "/w", "-e", "PIRC_LAUNCH=r1", "-e", "PI_OFFLINE=1", "--", "/node", "/pi.js"],
     env,
-  }]);
+  }, { cmd: "tmux", args: ["display-message", "-p", "-t", "%9", "#{pane_dead} #{pane_dead_status}"], env }]);
+  // Looked at once pi has had time to start.
+  assert.deepEqual(waits, [STARTED_MS]);
   // No name: tmux's own.
   await l!.launch({ cwd: "/w", command: ["pi"], env: {}, name: "" });
-  assert.deepEqual(calls[3].args, ["new-window", "-d", "-a", "-t", "@4", "-c", "/w", "--", "pi"]);
+  assert.deepEqual(calls[4].args, ["new-window", "-d", "-a", "-P", "-F", "#{pane_id}", "-t", "@4", "-c", "/w", "--", "pi"]);
   assert.equal(tmuxLauncher({ TMUX_PANE: "%3" }), undefined);
+});
+
+test("tmux: a pi that closes at once fails the launch, with its status when tmux kept the window", async () => {
+  const env = { TMUX: "/tmp/tmux-1/x,1,0", TMUX_PANE: "%3" };
+  const launcher = (dead: string | Error) =>
+    tmuxLauncher(env, async (_cmd, args) => {
+      if (args[0] === "new-window") return "%9\n";
+      if (args[3] === "%3") return "@4\n";
+      if (dead instanceof Error) throw dead;
+      return dead;
+    }, async () => {})!;
+  const go = (l: ReturnType<typeof launcher>) => l.launch({ cwd: "/w", command: ["/node", "/pi.js"], env: {}, name: "" });
+  // Closed: tmux no longer has the pane.
+  await assert.rejects(go(launcher(new Error("can't find pane: %9"))), /^Error: pi closed as soon as it started; start pi by hand/);
+  // Kept by remain-on-exit, dead.
+  await assert.rejects(go(launcher("1 134\n")), /^Error: pi closed as soon as it started, with status 134; /);
+  await go(launcher("0 \n"));
 });
 
 test("herdr: a tab in pi's workspace, not focused, labelled, running the command", async () => {
@@ -79,6 +100,47 @@ test("the command is this pi's runtime and entry point, else pi", () => {
   writeFileSync(entry, "");
   assert.deepEqual(piCommand(["/node", entry], "/node"), ["/node", entry]);
   assert.deepEqual(piCommand(["/node", join(dir, "gone.js")], "/node"), ["pi"]);
+});
+
+test("the command to run now: the first that runs pi, by full path, else why none does", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pirc-launch-"));
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  const script = (file: string, body: string) => writeFileSync(file, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  // A node on the PATH that runs what it is given, and a pi there.
+  script(join(bin, "node"), 'exec /bin/sh "$@"');
+  script(join(bin, "pi"), "echo 1.5.2");
+  const entry = join(dir, "cli.js");
+  script(entry, "echo 1.5.2");
+  const env = { PATH: `relative:${join(dir, "none")}:${bin}` };
+  const tried: string[][] = [];
+  const only = (ok: (t: string[]) => boolean) => async (t: string[]) => (tried.push(t), ok(t) ? undefined : `no: ${t.join(" ")}`);
+
+  // This runtime while it runs pi; then the runtime of its name on the
+  // PATH; then the entry point alone; then pi.
+  assert.deepEqual(await runnable(["/old/node", entry], env, only(() => true)), ["/old/node", entry]);
+  tried.length = 0;
+  assert.deepEqual(await runnable(["/old/node", entry], env, only((t) => t.length === 1 && t[0] === join(bin, "pi"))), [join(bin, "pi")]);
+  assert.deepEqual(tried, [["/old/node", entry], [join(bin, "node"), entry], [entry], [join(bin, "pi")]]);
+  // pi from the PATH, by its full path; tried once.
+  tried.length = 0;
+  assert.deepEqual(await runnable(["pi"], env, only(() => true)), ["pi"]);
+  await assert.rejects(runnable(["pi"], env, only(() => false)), /^Error: pi does not start here: no: pi$/);
+  assert.deepEqual(tried, [["pi"], ["pi"], [join(bin, "pi")]]);
+  await assert.rejects(runnable(["pi"], { PATH: "" }, only(() => false)), /^Error: pi does not start here: no: pi$/);
+
+  // The real look, pi --version: a runtime that is gone does not run pi,
+  // the one on the PATH does.
+  assert.equal(await runsPi([join(bin, "node"), entry], env), undefined);
+  assert.match((await runsPi([join(dir, "gone"), entry], env))!, /ENOENT/);
+  // An upgraded node: the old one dies at once, the PATH's runs pi.
+  mkdirSync(join(dir, "old"));
+  const old = join(dir, "old", "node");
+  script(old, "echo 'dyld: Library not loaded' >&2; exit 134");
+  assert.equal(await runsPi([old, entry], env), "dyld: Library not loaded");
+  assert.deepEqual(await runnable([old, entry], env), [join(bin, "node"), entry]);
+  assert.equal(onPath("node", env.PATH), join(bin, "node"));
+  assert.equal(onPath("cli.js", env.PATH), undefined);
 });
 
 test("a folder: ~ is home, and it must be a folder that exists, given in full", () => {

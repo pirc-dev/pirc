@@ -19,7 +19,7 @@ import { ComputerJoin, qrLines } from "./join.ts";
 import { Hosted, HOSTED_PAYLOAD_BYTES, type HostedStatus } from "./hosted.ts";
 import { errorText, Live, REQUESTS, type NoticeMemo, type Sink } from "./live.ts";
 import { Uploads, type Saved } from "./attachments.ts";
-import { LAUNCH_ENV, LauncherChoice, type Launcher } from "./launch.ts";
+import { LAUNCH_ENV, LauncherChoice, piCommand, runnable, type Launcher } from "./launch.ts";
 import { piRangeNote } from "./pi.ts";
 import { PlaceTracker } from "./place.ts";
 import { Questions } from "./questions.ts";
@@ -612,6 +612,10 @@ export class Host implements Sink {
 
   launcher(): Launcher | undefined {
     return this.launchers.current;
+  }
+
+  piCommand(): Promise<string[]> {
+    return runnable(piCommand());
   }
 
   questions(): Question[] {

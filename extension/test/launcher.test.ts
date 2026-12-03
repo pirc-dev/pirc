@@ -24,7 +24,7 @@ function recorder(answers: (cmd: string, args: string[]) => string | Error = () 
 
 test("the launcher's window is made in the tmux session pirc, on the default server, only when missing", async () => {
   const none = recorder((_c, args) => (args[0] === "list-windows" ? new Error("can't find session") : ""));
-  assert.equal(await ensureLauncher(settings, none.run, { HOME: "/home/a", TMUX: "/tmp/other,1,0", TMUX_PANE: "%3" }), "started");
+  assert.equal(await ensureLauncher(settings, none.run, { HOME: "/home/a", TMUX: "/tmp/other,1,0", TMUX_PANE: "%3" }, async () => undefined), "started");
   const made = none.calls[1]!;
   assert.deepEqual(made.args, ["new-session", "-d", "-s", "pirc", "-n", "launcher", "-c", "/home/a", "-e", "PIRC_CONFIG=/c/host.json", "--", "/usr/bin/node", "/opt/pi/cli.js", "--no-session", "--pirc-launcher"]);
   assert.equal(made.env?.TMUX, undefined);
@@ -32,12 +32,25 @@ test("the launcher's window is made in the tmux session pirc, on the default ser
   assert.equal(made.env?.PATH, "/opt/bin:/usr/bin");
 
   const other = recorder((_c, args) => (args[0] === "list-windows" ? "web\nnotes\n" : ""));
-  assert.equal(await ensureLauncher(settings, other.run, { HOME: "/home/a" }), "started");
+  assert.equal(await ensureLauncher(settings, other.run, { HOME: "/home/a" }, async () => undefined), "started");
   assert.deepEqual(other.calls[1]!.args.slice(0, 5), ["new-window", "-d", "-t", "=pirc:", "-n"]);
 
   const there = recorder((_c, args) => (args[0] === "list-windows" ? "web\nlauncher\n" : ""));
-  assert.equal(await ensureLauncher(settings, there.run, { HOME: "/home/a" }), "running");
+  assert.equal(await ensureLauncher(settings, there.run, { HOME: "/home/a" }, async () => undefined), "running");
   assert.equal(there.calls.length, 1);
+
+  // A saved command that no longer runs pi: the next that does, here
+  // the entry point alone, looked at with the saved PATH.
+  const stale = recorder((_c, args) => (args[0] === "list-windows" ? "web\n" : ""));
+  const paths: (string | undefined)[] = [];
+  const entryAlone = async (t: string[], e: NodeJS.ProcessEnv) => (paths.push(e.PATH), t.length === 1 && t[0] === "/opt/pi/cli.js" ? undefined : "dyld: Library not loaded");
+  assert.equal(await ensureLauncher(settings, stale.run, { HOME: "/home/a" }, entryAlone), "started");
+  assert.deepEqual(stale.calls[1]!.args.slice(-4), ["--", "/opt/pi/cli.js", "--no-session", "--pirc-launcher"]);
+  assert.ok(paths.every((p) => p === "/opt/bin:/usr/bin"));
+  // None does: not started, saying why.
+  const none2 = recorder((_c, args) => (args[0] === "list-windows" ? "web\n" : ""));
+  await assert.rejects(ensureLauncher(settings, none2.run, { HOME: "/home/a" }, async () => "dyld: Library not loaded"), /pi does not start here: dyld/);
+  assert.equal(none2.calls.length, 1);
 });
 
 test("updates run only when the person chose them, once a day", () => {

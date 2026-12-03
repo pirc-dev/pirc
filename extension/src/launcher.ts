@@ -13,6 +13,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { runnable, runsPi } from "./launch.ts";
+
 // pi's flag for a pi that only starts agents.
 export const LAUNCHER_FLAG = "pirc-launcher";
 export const TMUX_SESSION = "pirc";
@@ -84,7 +86,7 @@ export function launcherArgs(s: Pick<LauncherSettings, "pi">): string[] {
 
 // One look: the launcher's window is made if missing, in the tmux session
 // "pirc", which is made if missing. Says what it did.
-export async function ensureLauncher(s: LauncherSettings, run: Exec = exec, env: NodeJS.ProcessEnv = process.env): Promise<"running" | "started"> {
+export async function ensureLauncher(s: LauncherSettings, run: Exec = exec, env: NodeJS.ProcessEnv = process.env, check = runsPi): Promise<"running" | "started"> {
   // A service has no $TMUX; this one must not reach any server but the
   // person's default one.
   const e: NodeJS.ProcessEnv = { ...env, ...s.env, PATH: s.path };
@@ -100,7 +102,8 @@ export async function ensureLauncher(s: LauncherSettings, run: Exec = exec, env:
   }
   if (windows?.includes(LAUNCHER_WINDOW)) return "running";
   // tmux starts a window with its server's environment, not this one's.
-  const command = [...Object.entries(s.env).flatMap(([k, v]) => ["-e", `${k}=${v}`]), "--", ...launcherArgs(s)];
+  // What the saved command runs may have been upgraded since (runnable).
+  const command = [...Object.entries(s.env).flatMap(([k, v]) => ["-e", `${k}=${v}`]), "--", ...launcherArgs({ pi: await runnable(s.pi, e, check) })];
   if (windows === undefined) await run("tmux", ["new-session", "-d", "-s", TMUX_SESSION, "-n", LAUNCHER_WINDOW, "-c", home, ...command], e);
   else await run("tmux", ["new-window", "-d", "-t", `${target}:`, "-n", LAUNCHER_WINDOW, "-c", home, ...command], e);
   return "started";

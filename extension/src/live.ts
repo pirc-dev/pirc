@@ -75,7 +75,7 @@ import { PHOTO_ENTRY, photosOf, preparePhotos, type PhotoData } from "./photos.t
 // The session's notifications muted or not (SetMuted), as an entry of its
 // file that pi keeps but does not show or send to the model.
 const MUTED_ENTRY = "pirc:muted";
-import { launchEnv, launcherDescription, launchFolder, launchName, piCommand, type Launcher } from "./launch.ts";
+import { launchEnv, launcherDescription, launchFolder, launchName, type Launcher } from "./launch.ts";
 import { withAttachments, type Saved } from "./attachments.ts";
 import { imageBlocks, shareOf, SHRINK_WAIT_MS, shrinkImages, shrinkingDone, type ImageBlock } from "./toolimages.ts";
 
@@ -90,6 +90,9 @@ export interface Sink {
   place(): Place | undefined;
   // What opens a new pi beside this one, if anything (launch.ts).
   launcher(): Launcher | undefined;
+  // The command a new pi runs: this pi's, or what runs pi now
+  // (launch.ts, runnable).
+  piCommand(): Promise<string[]>;
   // The dialogs pi is showing for extensions (questions.ts), and a
   // client's answer to one: why it cannot be taken, if so; giving runs
   // just before the extension gets it.
@@ -1250,7 +1253,7 @@ export class Live {
         if (!launcher) return respond(errorReply(requestId, ErrorCode.INVALID, "this pi cannot open another: it runs in neither tmux nor herdr, and no extension gives a launcher"));
         const folder = launchFolder(body.value.cwd);
         if ("problem" in folder) return respond(errorReply(requestId, ErrorCode.INVALID, folder.problem));
-        return this.whenSettled(requestId, "launch", launcher.launch({ cwd: folder.path, command: piCommand(), env: launchEnv(process.env, requestId), name: launchName(body.value.name) }), respond, () => respond(accepted(requestId)));
+        return this.whenSettled(requestId, "launch", this.sink.piCommand().then((command) => launcher.launch({ cwd: folder.path, command, env: launchEnv(process.env, requestId), name: launchName(body.value.name) })), respond, () => respond(accepted(requestId)));
       }
       case "answer": {
         // The note, during a turn, is queued as a steer before the answer

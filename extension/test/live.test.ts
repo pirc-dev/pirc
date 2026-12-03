@@ -152,6 +152,9 @@ class FakeSink implements Sink {
   launchId = "";
   startsAgents = false;
   canLaunch = true;
+  async piCommand(): Promise<string[]> {
+    return ["/node", "/pi.js"];
+  }
   launcher(): Launcher | undefined {
     if (!this.canLaunch) return undefined;
     return {
@@ -1229,7 +1232,7 @@ test("launch: in an existing folder, named, with this pi's command and the launc
   assert.equal(sink.launched[0].cwd, tmpdir());
   assert.equal(sink.launched[0].env.PIRC_LAUNCH, "l1");
   assert.equal(sink.launched[0].name, "web app");
-  assert.deepEqual(sink.launched[0].command, [process.execPath, process.argv[1]]);
+  assert.deepEqual(sink.launched[0].command, ["/node", "/pi.js"]);
 
   assert.equal(errorCode(launch("l2", "/no/such/folder")[0]), ErrorCode.INVALID);
   assert.equal(errorCode(launch("l3", "relative")[0]), ErrorCode.INVALID);

@@ -3,14 +3,20 @@
 // extension gives through the pirc:launcher event (docs/design.md, section
 // 4). The new pi is started like this one, and told which request it
 // answers (PIRC_LAUNCH), so that the client can open it.
-import { existsSync, statSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { herdrPane, herdrSession, run } from "./place.ts";
 
 // How long a multiplexer has to open the window.
 const LAUNCH_MS = 5000;
+
+// How long a new pi is watched after its window opens: one that has
+// closed by then did not start, and the launch fails with that rather
+// than the client waiting for it to connect.
+export const STARTED_MS = 2000;
 
 // The variable that tells a launched pi the request it answers.
 export const LAUNCH_ENV = "PIRC_LAUNCH";
@@ -51,6 +57,66 @@ export function parseLauncher(data: unknown): Launcher | undefined | null {
 export function piCommand(argv = process.argv, execPath = process.execPath): string[] {
   const entry = argv[1];
   return entry && existsSync(entry) ? [execPath, entry] : ["pi"];
+}
+
+// Whether a command runs pi: it answers pi --version. Anything that runs
+// under it can have changed since this pi started: a package manager can
+// upgrade the runtime, replacing what the old one needs while it is still
+// on disk (Homebrew, with Node's libraries), or pi, which a runtime too old
+// for it then refuses.
+export function runsPi(command: string[], env: NodeJS.ProcessEnv): Promise<string | undefined> {
+  return new Promise((resolve) =>
+    execFile(command[0]!, [...command.slice(1), "--version"], { env, timeout: LAUNCH_MS, encoding: "utf8" }, (err, _out, stderr) =>
+      resolve(err ? (stderr.trim().split("\n")[0] || err.message).slice(0, 300) : undefined),
+    ),
+  );
+}
+
+// A program on the PATH, as the full path that finds it there: a link
+// such as /opt/homebrew/bin/node, which follows upgrades, where a
+// runtime's own path names one version.
+export function onPath(name: string, path = ""): string | undefined {
+  for (const dir of path.split(":")) {
+    if (!dir.startsWith("/")) continue;
+    const file = join(dir, name);
+    try {
+      accessSync(file, constants.X_OK);
+      if (statSync(file).isFile()) return file;
+    } catch {
+      // Not here.
+    }
+  }
+  return undefined;
+}
+
+// The command to run pi with now, the first of these that runs pi:
+// piCommand's, this runtime and entry point; the entry point under the
+// runtime of that name on the PATH; the entry point alone, whose first
+// line names its runtime; pi from the PATH. Each is a full path, as the
+// new pi's terminal can have another PATH. Fails, saying why the first
+// did not, when none does.
+export async function runnable(command: string[], env: NodeJS.ProcessEnv = process.env, check = runsPi): Promise<string[]> {
+  const [runtime, entry, ...rest] = command;
+  const tries: string[][] = [command];
+  if (runtime && entry && !rest.length) {
+    const named = onPath(basename(runtime), env.PATH);
+    if (named && named !== runtime) tries.push([named, entry]);
+    tries.push([entry]);
+  }
+  const pi = onPath("pi", env.PATH);
+  if (pi) tries.push([pi]);
+  // Why the first failed: this pi's own command, the one that matters.
+  let why: string | undefined;
+  const seen = new Set<string>();
+  for (const t of tries) {
+    const key = t.join("\0");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const problem = await check(t, env);
+    if (problem === undefined) return t;
+    why ??= problem;
+  }
+  throw new Error(`pi does not start here: ${why}`);
 }
 
 // The variables the new pi gets beyond its terminal's own: pi's and
@@ -102,8 +168,10 @@ export function launchName(name: string): string {
 // in the background so that the terminal stays where it is. new-window
 // takes a window, not a pane, so pi's pane's window is asked for first.
 // A name given turns tmux's automatic renaming off for that window; tmux
-// expands formats in it, so a # is doubled to stay one.
-export function tmuxLauncher(env: NodeJS.ProcessEnv, exec = run): Launcher | undefined {
+// expands formats in it, so a # is doubled to stay one. A pi that does not
+// start closes its window (or leaves it dead, with remain-on-exit), which
+// is looked for STARTED_MS later.
+export function tmuxLauncher(env: NodeJS.ProcessEnv, exec = run, wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))): Launcher | undefined {
   const pane = env.TMUX_PANE;
   if (!env.TMUX || !pane) return undefined;
   return {
@@ -114,7 +182,19 @@ export function tmuxLauncher(env: NodeJS.ProcessEnv, exec = run): Launcher | und
       if (!window) throw new Error("tmux did not say which window pi is in");
       const vars = Object.entries(extra).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
       const named = name ? ["-n", name.replaceAll("#", "##")] : [];
-      await exec("tmux", ["new-window", "-d", "-a", "-t", window, ...named, "-c", cwd, ...vars, "--", ...command], env);
+      const opened = (await exec("tmux", ["new-window", "-d", "-a", "-P", "-F", "#{pane_id}", "-t", window, ...named, "-c", cwd, ...vars, "--", ...command], env)).trim();
+      if (!opened) return;
+      await wait(STARTED_MS);
+      let dead: string;
+      try {
+        dead = (await exec("tmux", ["display-message", "-p", "-t", opened, "#{pane_dead} #{pane_dead_status}"], env)).trim();
+      } catch {
+        dead = "1";
+      }
+      if (dead.startsWith("1")) {
+        const status = dead.split(" ")[1];
+        throw new Error(`pi closed as soon as it started${status ? `, with status ${status}` : ""}; start pi by hand in that folder to see why`);
+      }
     },
   };
 }
