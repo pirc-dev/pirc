@@ -46,9 +46,11 @@ type Invite struct {
 	Review   bool
 	Launch   bool
 	UsesLeft int
-	Expires  time.Time
-	Made     time.Time
-	Note     string
+	// Accounts made with it, since the relay counted them.
+	Used    int
+	Expires time.Time
+	Made    time.Time
+	Note    string
 }
 
 const crockford = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
@@ -112,7 +114,7 @@ func (s *Store) AddInviteOf(kind InviteKind, code string, uses int, expires, now
 
 // Invites are every code kept, newest first.
 func (s *Store) Invites() ([]Invite, error) {
-	rows, err := s.db.Query(`SELECT code_hash, review, launch, uses_left, expires_ms, made_ms, note FROM invites ORDER BY made_ms DESC`)
+	rows, err := s.db.Query(`SELECT code_hash, review, launch, uses_left, used, expires_ms, made_ms, note FROM invites ORDER BY made_ms DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +123,7 @@ func (s *Store) Invites() ([]Invite, error) {
 	for rows.Next() {
 		var i Invite
 		var exp, made int64
-		if err := rows.Scan(&i.CodeHash, &i.Review, &i.Launch, &i.UsesLeft, &exp, &made, &i.Note); err != nil {
+		if err := rows.Scan(&i.CodeHash, &i.Review, &i.Launch, &i.UsesLeft, &i.Used, &exp, &made, &i.Note); err != nil {
 			return nil, err
 		}
 		i.Expires, i.Made = time.UnixMilli(exp), time.UnixMilli(made)
@@ -168,7 +170,7 @@ func (s *Store) lookInvite(code string, now time.Time) (InviteKind, error) {
 // useInviteTx uses one of a code's uses, in the account's transaction,
 // and says whether it is a launch code.
 func useInviteTx(t *sql.Tx, code string, now time.Time) (launch bool, err error) {
-	err = t.QueryRow(`UPDATE invites SET uses_left = uses_left - 1 WHERE code_hash = ? AND uses_left > 0 AND expires_ms > ? RETURNING launch`, inviteHash(code), now.UnixMilli()).Scan(&launch)
+	err = t.QueryRow(`UPDATE invites SET uses_left = uses_left - 1, used = used + 1 WHERE code_hash = ? AND uses_left > 0 AND expires_ms > ? RETURNING launch`, inviteHash(code), now.UnixMilli()).Scan(&launch)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, errNoInvite
 	}

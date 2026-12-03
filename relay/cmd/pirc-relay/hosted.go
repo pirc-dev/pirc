@@ -106,7 +106,7 @@ func inviteHosted(args []string) error {
 	launch := fs.Bool("launch", false, "a launch code: the app offers its accounts the stores' launch offer, the subscription still bought")
 	uses := fs.Int("uses", 1, "how many accounts it may make")
 	days := fs.Int("days", 30, "days until it expires")
-	note := fs.String("note", "", "who or what it is for, shown by invites-hosted")
+	note := fs.String("note", "", "who or what it is for, shown by invites-hosted; for a code of several uses also in the relay's metrics, so name no person there")
 	if err := parse(fs, dataDir, args); err != nil {
 		return err
 	}
@@ -169,7 +169,7 @@ func invitesHosted(args []string) error {
 		case i.Launch:
 			kind = "launch"
 		}
-		fmt.Printf("%x  %-6s  %d left  expires %s  %s\n", i.CodeHash[:6], kind, i.UsesLeft, i.Expires.UTC().Format("2006-01-02"), i.Note)
+		fmt.Printf("%x  %-6s  %d used  %d left  expires %s  %s\n", i.CodeHash[:6], kind, i.Used, i.UsesLeft, i.Expires.UTC().Format("2006-01-02"), i.Note)
 	}
 	return nil
 }

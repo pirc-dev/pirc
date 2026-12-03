@@ -3,8 +3,10 @@ package hosted
 import (
 	"fmt"
 	"io"
+	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	pb "pirc.dev/relay/internal/pb/pirc/v1alpha2"
 )
@@ -24,6 +26,13 @@ type AccountStats struct {
 	// Accounts with a device that logged in within a day, a week and 30
 	// days.
 	Active [3]int
+	// By plan and launch code, as Accounts: those a computer of which has
+	// connected, and those made over a day ago none of which has.
+	Joined, NotJoined map[string][2]int
+	// Codes not expired, or expired within TrafficRetention.
+	Invites []Invite
+	// When they were counted.
+	At time.Time
 }
 
 var activeWindows = []struct {
@@ -34,24 +43,25 @@ var activeWindows = []struct {
 // AccountStats counts the accounts as of now. It reads every account,
 // subscription and device: MetricsHandler keeps it for statsFor.
 func (s *Store) AccountStats(now time.Time) (AccountStats, error) {
-	out := AccountStats{Accounts: map[string][2]int{}}
-	rows, err := s.db.Query(`SELECT plan, launch, COUNT(*), SUM(created_ms >= ?1) FROM (
-		SELECT a.launch != 0 AS launch, a.created_ms,
+	out := AccountStats{Accounts: map[string][2]int{}, Joined: map[string][2]int{}, NotJoined: map[string][2]int{}, At: now}
+	rows, err := s.db.Query(`SELECT plan, launch, COUNT(*), SUM(created_ms >= ?1),
+		  SUM(computer != 0), SUM(computer = 0 AND created_ms < ?3) FROM (
+		SELECT a.launch != 0 AS launch, a.created_ms, a.computer_joined AS computer,
 		  CASE WHEN COUNT(s.account) = 0 THEN 'none'
 		       WHEN SUM(s.kind != ?2 AND s.lapsed = 0 AND s.trial = 0) > 0 THEN 'paid'
 		       WHEN SUM(s.kind != ?2 AND s.lapsed = 0) > 0 THEN 'trial'
 		       WHEN SUM(s.kind = ?2 AND s.lapsed = 0) > 0 THEN 'review'
 		       ELSE 'lapsed' END AS plan
 		FROM accounts a LEFT JOIN subscriptions s ON s.account = a.id GROUP BY a.id
-	) GROUP BY plan, launch`, dayOf(now)*86400*1000, reviewKind)
+	) GROUP BY plan, launch`, dayOf(now)*86400*1000, reviewKind, now.Add(-24*time.Hour).UnixMilli())
 	if err != nil {
 		return out, err
 	}
 	for rows.Next() {
 		var plan string
 		var launch bool
-		var n, today int
-		if err := rows.Scan(&plan, &launch, &n, &today); err != nil {
+		var n, today, joined, notJoined int
+		if err := rows.Scan(&plan, &launch, &n, &today, &joined, &notJoined); err != nil {
 			rows.Close()
 			return out, err
 		}
@@ -59,9 +69,9 @@ func (s *Store) AccountStats(now time.Time) (AccountStats, error) {
 		if launch {
 			i = 1
 		}
-		c := out.Accounts[plan]
-		c[i] += n
-		out.Accounts[plan] = c
+		add(out.Accounts, plan, i, n)
+		add(out.Joined, plan, i, joined)
+		add(out.NotJoined, plan, i, notJoined)
 		out.CreatedToday[i] += today
 	}
 	rows.Close()
@@ -72,7 +82,61 @@ func (s *Store) AccountStats(now time.Time) (AccountStats, error) {
 		FROM (SELECT MAX(last_seen_ms) AS m FROM devices GROUP BY account)`,
 		now.Add(-activeWindows[0].d).UnixMilli(), now.Add(-activeWindows[1].d).UnixMilli(), now.Add(-activeWindows[2].d).UnixMilli(),
 	).Scan(&out.Active[0], &out.Active[1], &out.Active[2])
+	if err != nil {
+		return out, err
+	}
+	is, err := s.Invites()
+	for _, inv := range is {
+		if now.Sub(inv.Expires) < TrafficRetention {
+			out.Invites = append(out.Invites, inv)
+		}
+	}
 	return out, err
+}
+
+func add(m map[string][2]int, plan string, i, n int) {
+	c := m[plan]
+	c[i] += n
+	m[plan] = c
+}
+
+// inviteLabels are a code's labels: its ID as invites-hosted lists it,
+// its kind, and for a code made for several accounts its note. A code for
+// one is often for someone named in its note, whose sign-up its count
+// would date.
+func inviteLabels(inv Invite) string {
+	note := ""
+	if inv.Used+inv.UsesLeft > 1 {
+		note = inv.Note
+	}
+	kind := "plain"
+	switch {
+	case inv.Review:
+		kind = "review"
+	case inv.Launch:
+		kind = "launch"
+	}
+	return fmt.Sprintf("id=\"%x\",kind=%q,note=%s", inv.CodeHash[:min(6, len(inv.CodeHash))], kind, labelValue(note))
+}
+
+// labelValue is v as a quoted Prometheus label value: control
+// characters and invalid UTF-8 are dropped.
+func labelValue(v string) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, r := range v {
+		switch {
+		case r == '\\':
+			b.WriteString(`\\`)
+		case r == '"':
+			b.WriteString(`\"`)
+		case r < 0x20 || r == 0x7f || r == utf8.RuneError:
+		default:
+			b.WriteRune(r)
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
 }
 
 // statsFor is how long MetricsHandler keeps AccountStats: the store has
@@ -134,6 +198,34 @@ func (s *Server) writeStats(w io.Writer, st AccountStats) {
 	for _, p := range plans {
 		for i, l := range launch {
 			fmt.Fprintf(w, "pirc_relay_accounts{plan=%q,launch=%q} %d\n", p, l, st.Accounts[p][i])
+		}
+	}
+	for _, m := range []struct {
+		name, help string
+		by         map[string][2]int
+	}{
+		{"pirc_relay_accounts_joined", "Accounts a computer of which has connected, by plan and launch code.", st.Joined},
+		{"pirc_relay_accounts_not_joined", "Accounts made over a day ago none of whose computers has connected, by plan and launch code.", st.NotJoined},
+	} {
+		fmt.Fprintf(w, "# HELP %s %s\n# TYPE %s gauge\n", m.name, m.help, m.name)
+		for _, p := range plans {
+			for i, l := range launch {
+				fmt.Fprintf(w, "%s{plan=%q,launch=%q} %d\n", m.name, p, l, m.by[p][i])
+			}
+		}
+	}
+	if len(st.Invites) > 0 {
+		fmt.Fprint(w, "# HELP pirc_relay_invite_used Accounts made with each code since the relay counts them, by its ID (as invites-hosted lists it), kind and, for a code of several uses, note; codes expired over 30 days ago are left out.\n# TYPE pirc_relay_invite_used gauge\n")
+		for _, inv := range st.Invites {
+			fmt.Fprintf(w, "pirc_relay_invite_used{%s} %d\n", inviteLabels(inv), inv.Used)
+		}
+		fmt.Fprint(w, "# HELP pirc_relay_invite_uses_left Accounts each code may still make, 0 once it has expired.\n# TYPE pirc_relay_invite_uses_left gauge\n")
+		for _, inv := range st.Invites {
+			left := inv.UsesLeft
+			if !inv.Expires.After(st.At) {
+				left = 0
+			}
+			fmt.Fprintf(w, "pirc_relay_invite_uses_left{%s} %d\n", inviteLabels(inv), left)
 		}
 	}
 	fmt.Fprint(w, "# HELP pirc_relay_signups_today Accounts made today (UTC) and not deleted, by whether a launch code made them.\n# TYPE pirc_relay_signups_today gauge\n")

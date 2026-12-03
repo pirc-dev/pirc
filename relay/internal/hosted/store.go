@@ -30,7 +30,9 @@ CREATE TABLE IF NOT EXISTS accounts (
   id BLOB PRIMARY KEY,
   created_ms INTEGER NOT NULL,
   -- Made with a launch code (invites.go).
-  launch INTEGER NOT NULL DEFAULT 0
+  launch INTEGER NOT NULL DEFAULT 0,
+  -- A computer of the account has connected, as traffic.go counts them.
+  computer_joined INTEGER NOT NULL DEFAULT 0
 );
 -- Each account's newest list, as signed: the signature, then the body;
 -- and the account's phone's signing key, version 1's one device.
@@ -61,7 +63,9 @@ CREATE TABLE IF NOT EXISTS invites (
   expires_ms INTEGER NOT NULL,
   made_ms INTEGER NOT NULL,
   note TEXT NOT NULL DEFAULT '',
-  launch INTEGER NOT NULL DEFAULT 0
+  launch INTEGER NOT NULL DEFAULT 0,
+  -- Accounts made with it.
+  used INTEGER NOT NULL DEFAULT 0
 );
 -- Each account's traffic a day (traffic.go): day is days since 1970, UTC.
 CREATE TABLE IF NOT EXISTS traffic (
@@ -173,6 +177,11 @@ func OpenStore(dir string) (*Store, error) {
 		{"subscriptions", "renews", "INTEGER NOT NULL DEFAULT 0", "UPDATE subscriptions SET checked_ms = 0"},
 		{"invites", "launch", "INTEGER NOT NULL DEFAULT 0", ""},
 		{"accounts", "launch", "INTEGER NOT NULL DEFAULT 0", ""},
+		// Uses before it was counted are not known.
+		{"invites", "used", "INTEGER NOT NULL DEFAULT 0", ""},
+		// From the traffic kept, the last TrafficRetention.
+		{"accounts", "computer_joined", "INTEGER NOT NULL DEFAULT 0", `UPDATE accounts SET computer_joined = 1
+			WHERE EXISTS (SELECT 1 FROM traffic WHERE account = accounts.id AND max_computers > 0)`},
 	} {
 		if err := addColumn(db, c.table, c.column, c.def, c.then); err != nil {
 			db.Close()
@@ -203,11 +212,22 @@ func addColumn(db *sql.DB, table, column, def, then string) error {
 	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info(?) WHERE name = ?`, table, column).Scan(&n); err != nil || n > 0 {
 		return err
 	}
-	if _, err := db.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + column + ` ` + def); err != nil || then == "" {
+	// The column and what fills it, both or neither.
+	t, err := db.Begin()
+	if err != nil {
 		return err
 	}
-	_, err := db.Exec(then)
-	return err
+	if _, err := t.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + column + ` ` + def); err != nil {
+		t.Rollback()
+		return err
+	}
+	if then != "" {
+		if _, err := t.Exec(then); err != nil {
+			t.Rollback()
+			return err
+		}
+	}
+	return t.Commit()
 }
 
 func (s *Store) Close() error { return s.db.Close() }

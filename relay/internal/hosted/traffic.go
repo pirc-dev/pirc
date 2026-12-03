@@ -81,6 +81,11 @@ func (s *Store) StoreTraffic(day int64, adds []TrafficAdd, forgetBefore int64) e
 			if _, err := t.Exec(trafficUpsert, a.Account, day, a.Sent, a.Received, a.MaxComputers, a.Opens); err != nil {
 				return err
 			}
+			if a.MaxComputers > 0 {
+				if _, err := t.Exec(`UPDATE accounts SET computer_joined = 1 WHERE id = ? AND computer_joined = 0`, a.Account); err != nil {
+					return err
+				}
+			}
 		}
 		_, err := t.Exec(`DELETE FROM traffic WHERE day < ?`, forgetBefore)
 		return err
@@ -167,7 +172,22 @@ func (s *Server) FlushTraffic() error {
 	}
 	// Today and the 29 days before it.
 	keep := int64(TrafficRetention / (24 * time.Hour))
-	return s.store.StoreTraffic(day, adds, day-keep+1)
+	if err := s.store.StoreTraffic(day, adds, day-keep+1); err != nil {
+		// Not stored: the counts go back, to go again next time, those
+		// of accounts no longer loaded included (one deleted gets no row).
+		for _, r := range adds {
+			u := s.usageLocked(r.Account)
+			u.sent.Add(r.Sent)
+			u.received.Add(r.Received)
+			u.opens += r.Opens
+			u.maxComputers = max(u.maxComputers, r.MaxComputers)
+		}
+		for _, u := range s.usage {
+			u.storedComputers = 0
+		}
+		return err
+	}
+	return nil
 }
 
 // CountTraffic stores the counts every TrafficFlushEvery until ctx ends,

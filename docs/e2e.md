@@ -387,7 +387,11 @@ and removed.
   clients opened, to spot abuse (`relay/internal/hosted/traffic.go`). Monitoring is given only
   counts across accounts, naming none: the day's traffic (the largest, the median and the sum),
   accounts by plan, accounts made today, accounts active within a day, a week and 30 days,
-  connections by role, accounts connected, sessions opened, and phones woken or not
+  connections by role, accounts connected, sessions opened, phones woken or not, accounts a
+  computer of which has connected (each account keeps only whether one has, and an account made
+  before the relay kept it counts as joined only if its 30 days of traffic say so) and those made over
+  a day ago with none, and each invite code's uses, with the note (`--note`) of a code made for
+  several accounts, which names no person; a code for one shows no note
   (`relay/internal/hosted/stats.go`). Monitoring keeps these for as long as it keeps anything; on
   a relay with few accounts they show roughly when someone signed up or was connected;
 - the `push` flag, so when a turn ended or a question was asked, as now;
