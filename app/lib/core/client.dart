@@ -195,6 +195,7 @@ SessionView _sessionView(String id, SessionEntry e, SessionAnnouncement a) {
     startsAgents: a.startsAgents ? true : null,
     launcherLabel: a.launcherLabel.isEmpty ? null : a.launcherLabel,
     launcherDescription: a.launcherDescription.isEmpty ? null : a.launcherDescription,
+    launcherUnavailable: a.launcherUnavailable.isEmpty ? null : a.launcherUnavailable,
     updateAvailable: a.updateAvailable.isEmpty ? null : a.updateAvailable,
     notificationsMuted: a.notificationsMuted ? true : null,
     questions: questions.isEmpty ? null : questions,

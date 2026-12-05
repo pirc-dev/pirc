@@ -76,7 +76,7 @@ String _nameOf(SessionView s) {
 }
 
 // The machines' launchers that are connected.
-List<SessionView> connected(Iterable<Launcher> launchers) => [for (final l in launchers) if (l.offlineSince == null) l.session];
+List<SessionView> connected(Iterable<Launcher> launchers) => [for (final l in launchers) if (l.usable) l.session];
 
 // The line under a place: the pi it opens beside, or how the launcher
 // opens it ("a window in tmux session pirc").

@@ -1091,6 +1091,22 @@ void main() {
     Navigator.of(tester.element(find.byType(LaunchSheet))).pop();
     await tester.pumpAndSettle();
 
+    // Unable to start one (no tmux): dimmed, saying why, as when away.
+    model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('l1', 'nas', SessionAnnouncement(
+      cwd: '/home/me', hostname: 'nas.local', startsAgents: true, requests: ['launch', 'list_past_sessions', 'check_folder'],
+      launcherUnavailable: 'tmux is not installed: install it, or set launch in host.json',
+    )))));
+    await tester.pump();
+    expect(find.text("Can't start one: tmux is not installed: install it, or set launch in host.json"), findsOneWidget);
+    final unable = find.bySemanticsLabel('New agent on nas, unavailable: tmux is not installed: install it, or set launch in host.json');
+    expect(unable, findsOneWidget);
+    await tester.tap(unable);
+    await tester.pumpAndSettle();
+    expect(find.byType(LaunchSheet), findsNothing);
+    expect(find.text('Tmux is not installed: install it, or set launch in host.json'), findsOneWidget);
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+
     // Away: still listed, its + dimmed but saying why.
     model.client.onFrame(Frame(sessionEnded: SessionEnded(session: ref)));
     await tester.pump(const Duration(milliseconds: endGraceMs));

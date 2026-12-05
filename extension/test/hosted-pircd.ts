@@ -7,7 +7,8 @@
 // <case>" for each request a pi gets, which it answers with an error naming
 // it ("echo <case>"), but for a history, answered with the session's seq.
 // From stdin it takes "broadcast <instance> <session> <text>", an
-// assistant delta as the session's next event.
+// assistant delta as the session's next event. Its launcher is on, with a
+// command that starts nothing (/usr/bin/true) as the way to launch.
 //
 //   node --experimental-transform-types --no-warnings extension/test/hosted-pircd.ts <origin>
 import { spawn, type ChildProcess } from "node:child_process";
@@ -49,7 +50,7 @@ try {
 const folder = mkdtempSync(join(tmpdir(), "pirc-pircd-"));
 writeAccount(join(folder, "account"), joined.secrets, joined.info, joined.lists);
 const config = join(folder, "host.json");
-writeFileSync(config, JSON.stringify({ pircd: true, pircdIdleSeconds: 3, pircdSocketDir: join(folder, "run"), pircdStateDir: join(folder, "state"), label: "build box" }));
+writeFileSync(config, JSON.stringify({ pircd: true, pircdIdleSeconds: 3, pircdSocketDir: join(folder, "run"), pircdStateDir: join(folder, "state"), label: "build box", launcher: true, launch: ["/usr/bin/true"] }));
 const paths = pircdPaths(config, pircdSettings(config));
 out("joined");
 

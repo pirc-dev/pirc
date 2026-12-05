@@ -169,6 +169,14 @@ void main() {
     expect(computer.lines.where((l) => l.startsWith('request pi-a') && l.endsWith('listPastSessions')), isEmpty);
     expect(host, isNotEmpty);
 
+    // pircd's own launcher, under its instance: a launch reaches pircd,
+    // which answers it itself (the stand-in pis never said how pi runs).
+    final l = await until('the launcher', () => c.client.snapshot().sessions.where((s) => s.startsAgents == true).firstOrNull);
+    expect(c.client.refOf(l.id)!.instanceId, host);
+    expect(c.client.refOf(l.id)!.sessionId, 'pircd-$host');
+    final launched = await c.client.ask(l.id, v1.SessionMessage(launch: v1.Launch(requestId: 'l1', cwd: '/tmp')));
+    expect(launched.error.message, contains('no pi has run here since pircd started'));
+
     // The connection goes and comes again: the chats still on screen are
     // watched on the new channel, and stream.
     c.conn.stop();

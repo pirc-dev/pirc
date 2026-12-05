@@ -58,8 +58,13 @@ String _since(BuildContext context, int at, int now) {
 
 // What a machine with no agents can do, in words: start one, or not while
 // its launcher is away.
-String _starts(BuildContext context, Launcher l, int now) =>
-    l.offlineSince == null ? 'Start one' : "Can't start one: offline since ${_since(context, l.offlineSince!, now)}";
+String _starts(BuildContext context, Launcher l, int now) => switch (_unusable(context, l, now)) { final why? => "Can't start one: $why", null => 'Start one' };
+
+String _capital(String t) => t.isEmpty ? t : t[0].toUpperCase() + t.substring(1);
+
+// Why a launcher cannot start an agent now: offline, or what it says.
+String? _unusable(BuildContext context, Launcher l, int now) =>
+    l.offlineSince != null ? 'offline since ${_since(context, l.offlineSince!, now)}' : l.session.launcherUnavailable;
 
 // Where a newer release of PiRC is described.
 const _releases = 'https://github.com/pirc-dev/pirc/releases';
@@ -360,12 +365,12 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Text('No agents running', style: look.text(size: 24)),
                           const SizedBox(height: 10),
-                          Text(mine.offlineSince == null ? 'Start one on $host.' : _starts(context, mine, model.now()), style: look.text(size: 17, color: look.ink2, height: 1.5)),
+                          Text(mine.usable ? 'Start one on $host.' : _starts(context, mine, model.now()), style: look.text(size: 17, color: look.ink2, height: 1.5)),
                           const SizedBox(height: 18),
                           _StartButton(
-                            label: mine.offlineSince == null ? 'New agent on $host' : 'New agent on $host, unavailable: offline since ${_since(context, mine.offlineSince!, model.now())}',
-                            off: mine.offlineSince != null,
-                            onTap: () => mine.offlineSince == null ? _launchFrom(const [], connected([mine])) : _why(host!, mine),
+                            label: mine.usable ? 'New agent on $host' : 'New agent on $host, unavailable: ${_unusable(context, mine, model.now())}',
+                            off: !mine.usable,
+                            onTap: () => mine.usable ? _launchFrom(const [], connected([mine])) : _why(host!, mine),
                           ),
                         ]),
                       ),
@@ -574,13 +579,13 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
   // Why an away launcher's + does nothing.
   void _why(String host, Launcher l) => showAlert<void>(context,
       title: Text("Can't start agents on $host"),
-      content: Text('It has been offline since ${_since(context, l.offlineSince!, widget.model.now())}.'),
+      content: Text(l.offlineSince != null ? 'It has been offline since ${_since(context, l.offlineSince!, widget.model.now())}.' : _capital(l.session.launcherUnavailable ?? '')),
       actions: const [AlertAction('OK', null, primary: true)]);
 
   // A machine with no sessions whose launcher starts agents: its name,
   // which opens its page, over one row the list's width.
   Widget _none(Look look, String host, Launcher l) {
-    final off = l.offlineSince != null;
+    final off = !l.usable;
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -606,7 +611,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
         ),
         _Card([
           _NoAgents(
-            label: off ? 'Start an agent on $host, unavailable: offline since ${_since(context, l.offlineSince!, widget.model.now())}' : 'Start an agent on $host',
+            label: off ? 'Start an agent on $host, unavailable: ${_unusable(context, l, widget.model.now())}' : 'Start an agent on $host',
             state: _starts(context, l, widget.model.now()),
             off: off,
             onTap: () => off ? _why(host, l) : _launchFrom(const [], _startOn(host)),

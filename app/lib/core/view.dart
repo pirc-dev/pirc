@@ -39,6 +39,7 @@ class SessionView {
     this.startsAgents,
     this.launcherLabel,
     this.launcherDescription,
+    this.launcherUnavailable,
     this.updateAvailable,
     this.notificationsMuted,
     this.last,
@@ -82,6 +83,9 @@ class SessionView {
   // tmux window", "a window in tmux session pirc"); absent where unsaid.
   final String? launcherLabel;
   final String? launcherDescription;
+  // Why this machine's launcher cannot start an agent, for the person
+  // ("tmux is not installed"); absent when it can.
+  final String? launcherUnavailable;
   // A newer release of the extension than this process runs, said by a
   // launcher.
   final String? updateAvailable;
@@ -103,7 +107,7 @@ class SessionView {
         model: model, thinking: thinking, working: working, compacting: compacting, startedAt: startedAt,
         piVersion: piVersion, extensionVersion: extensionVersion, requests: requests, place: place,
         launcher: launcher, launchId: launchId, startsAgents: startsAgents, launcherLabel: launcherLabel,
-        launcherDescription: launcherDescription, updateAvailable: updateAvailable, notificationsMuted: notificationsMuted, last: last, questions: questions, notice: notice, usage: usage,
+        launcherDescription: launcherDescription, launcherUnavailable: launcherUnavailable, updateAvailable: updateAvailable, notificationsMuted: notificationsMuted, last: last, questions: questions, notice: notice, usage: usage,
       );
 
   factory SessionView.fromJson(Json j) => SessionView(
@@ -128,6 +132,7 @@ class SessionView {
         startsAgents: j['startsAgents'] == true ? true : null,
         launcherLabel: j['launcherLabel'] as String?,
         launcherDescription: j['launcherDescription'] as String?,
+        launcherUnavailable: j['launcherUnavailable'] as String?,
         updateAvailable: j['updateAvailable'] as String?,
         notificationsMuted: j['notificationsMuted'] == true ? true : null,
         last: j['last'] == null ? null : LastView.fromJson(j['last'] as Json),
@@ -158,6 +163,7 @@ class SessionView {
         'startsAgents': startsAgents,
         'launcherLabel': launcherLabel,
         'launcherDescription': launcherDescription,
+        'launcherUnavailable': launcherUnavailable,
         'updateAvailable': updateAvailable,
         'notificationsMuted': notificationsMuted,
         'last': last?.toJson(),

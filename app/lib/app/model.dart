@@ -368,6 +368,9 @@ class Launcher {
   final SessionView session;
   // Milliseconds since the epoch; null while connected.
   final int? offlineSince;
+
+  // Whether it can start an agent now: connected, and not saying why not.
+  bool get usable => offlineSince == null && session.launcherUnavailable == null;
 }
 
 class _Lists extends ChangeNotifier {
