@@ -8,6 +8,8 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+## 0.5.1 (2026-12-05)
+
 - Extension: a pi using pircd no longer shows "pirc: connecting" while
   it is online through pircd.
 
