@@ -25,7 +25,12 @@ what=$1
 
 commit=$(git rev-parse --short=12 HEAD)
 dirty=$([ -z "$(git status --porcelain)" ] || echo .dirty)
-if [ -z "$dirty" ] && tag=$(git describe --exact-match --tags --match 'v[0-9]*.[0-9]*.[0-9]*' HEAD 2>/dev/null); then
+# A release tag (vX.Y.Z) at HEAD wins over any other tag there, such as a
+# test or deployment tag on the same commit.
+release=$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)
+if [ -z "$dirty" ] && [ -n "$release" ]; then
+  version=${release#v}
+elif [ -z "$dirty" ] && tag=$(git describe --exact-match --tags --match 'v[0-9]*.[0-9]*.[0-9]*' HEAD 2>/dev/null); then
   version=${tag#v}
 else
   last=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || echo v0.0.0)
