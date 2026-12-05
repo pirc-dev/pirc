@@ -1,4 +1,5 @@
-// A channel between a client and a pi process (docs/e2e.md, section 4;
+// A channel between a client and a computer, a pi process connected
+// directly or the computer's host endpoint (docs/e2e.md, section 4;
 // channel.proto): frames cut into Noise-sized pieces and joined again, the
 // flow both ends keep, and the client's end: Noise IK as the initiator,
 // knowing the computer's channel key from the list; the client's newest
@@ -251,6 +252,11 @@ export class ClientChannel {
       this.close(ErrorCode.INVALID, "a frame did not parse");
       return true;
     }
+    return this.receiveFrame(f);
+  }
+
+  /** Acts on a parsed frame; false for a count of the computer's. */
+  protected receiveFrame(f: ChannelFrame): boolean {
     if (f.body.case === "received") {
       this.ack(f.body.value);
       return false;
@@ -290,10 +296,29 @@ export class ClientChannel {
     this.pump();
   }
 
-  /** Sends a session's message; false if the channel is not ready, or gave up on a computer not reading. */
-  sendSession(sessionId: string, message: Uint8Array): boolean {
+  /**
+   * Sends a session's message, naming its pi on a host endpoint's own
+   * channel and "" on a pi's; false if the channel is not ready, or gave up
+   * on a computer not reading.
+   */
+  sendSession(instanceId: string, sessionId: string, message: Uint8Array): boolean {
+    return this.sendFrame(create(ChannelFrameSchema, { body: { case: "session", value: { sessionId, instanceId, body: { case: "message", value: message } } } }));
+  }
+
+  /** Asks a host endpoint for a session's messages (channel.proto, Watch); only on its own channel. */
+  watch(instanceId: string, sessionId: string): boolean {
+    return this.sendFrame(create(ChannelFrameSchema, { body: { case: "watch", value: { instanceId, sessionId } } }));
+  }
+
+  /** Stops a session's messages from a host endpoint. */
+  unwatch(instanceId: string, sessionId: string): boolean {
+    return this.sendFrame(create(ChannelFrameSchema, { body: { case: "unwatch", value: { instanceId, sessionId } } }));
+  }
+
+  /** Sends a frame once ready; false if not ready, or gave up on a computer not reading. */
+  protected sendFrame(f: ChannelFrame): boolean {
     if (!this.ready) return false;
-    this.queuePieces(create(ChannelFrameSchema, { body: { case: "session", value: { sessionId, body: { case: "message", value: message } } } }));
+    this.queuePieces(f);
     if (this.queued > QUEUE_BYTES) {
       this.close(ErrorCode.RATE_LIMITED, "the computer is not reading");
       return false;

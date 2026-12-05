@@ -20,6 +20,12 @@ release that needs its parts upgraded together says so here.
   sessions, each frame naming its pi; clients watch the sessions whose
   broadcasts they want (at most eight), and ask a session's history
   again when told to resync. Shared cases are in `cases/channel/`.
+- Hosted web app: a computer running pircd is reached by one channel
+  for all its pis, so the cap of eight channels no longer limits how
+  many pis show. The session being viewed and the last ones viewed
+  before it, up to eight per computer, stream live; another catches up
+  on its conversation when opened. Pis connecting directly are reached
+  as before.
 
 ## 0.4.2 (2026-12-03)
 

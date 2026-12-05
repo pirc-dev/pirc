@@ -9,12 +9,20 @@
 //     with this client's box key and checked (the computer on the newest
 //     list, the slot, the ordering value), and shown from what it holds:
 //     name, folder, model and the computer's name.
-//   - A channel to a pi process when it is wanted: for the session being
-//     viewed, and for requests to a process. Its first frames are the
-//     sessions' whole announcements, which replace the sealed ones, and then
-//     each session's messages both ways, as Routed. At most
+//   - A channel to a computer when it is wanted: for the session being
+//     viewed, and for requests to its sessions. It goes to the computer's
+//     host endpoint when the relay names one for the session
+//     (SessionEntry.host_instance_id), carrying every pi of the computer,
+//     and else to the pi process itself. Its first frames are the
+//     sessions' whole announcements, which replace the sealed ones, and
+//     then each session's messages both ways, as Routed. At most
 //     MAX_CLIENT_CHANNELS are open: the session being viewed takes the slot
 //     of the one used longest ago, other requests wait for a free one.
+//   - On a host endpoint's channel a session's events come only while it is
+//     watched (channel.proto, Watch): the session being viewed and the ones
+//     viewed before it, at most WATCH_MAX per channel. A session not
+//     watched may miss events, so one newly watched asks for its history
+//     again (`resync`), as does one the computer says it dropped events of.
 //   - The newest list from wherever it comes, taken by the account (`list`);
 //     a newer one from a computer is given to the relay too, and channels to
 //     computers no longer on it are closed.
@@ -43,7 +51,7 @@ import {
 } from "@pirc/protocol";
 import type { Device, DeviceStatus, Devices, Frame, ListBody, SessionEntry, SessionFrame } from "@pirc/protocol/v1alpha2";
 import { FrameSchema } from "@pirc/protocol/v1alpha2";
-import { ClientChannel, MAX_CLIENT_CHANNELS, type ClientChannelEvents } from "@pirc/relay-client/channel";
+import { ClientChannel, MAX_CLIENT_CHANNELS, type ClientChannelEvents, type ClientChannelOptions } from "@pirc/relay-client/channel";
 import type { HostedState } from "@pirc/relay-client/hosted";
 
 import type { RelayView } from "../view.ts";
@@ -55,10 +63,15 @@ export const REOPEN_MIN_MS = 1000;
 export const REOPEN_MAX_MS = 60_000;
 /** Requests held for a channel not ready yet, per process. */
 export const HELD_MAX = 64;
+/** Sessions watched at once on a host endpoint's channel (channel.proto, Watch). */
+export const WATCH_MAX = 8;
 const SESSION_ID_MAX_BYTES = 128;
 
 const utf8 = new TextEncoder();
 const processId = (hostKey: Uint8Array, instanceId: string) => `${hex(hostKey)} ${instanceId}`;
+const sessionKey = (instanceId: string, sessionId: string) => `${instanceId} ${sessionId}`;
+// The Client's ID for a pi process (core/client.ts, viewId).
+const viewOf = (hostKey: Uint8Array, instanceId: string) => `${hex(hostKey).slice(0, 16)}-${instanceId}`;
 const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 // Whether a session message asks for a history (or does not parse).
@@ -132,6 +145,8 @@ export interface HostedSessionsOptions {
   idleMs?: number;
   /** A session whose events may have been missed: the Client asks for its history again. */
   resync?(ref: SessionRef): void;
+  /** Makes a channel, for tests; a ClientChannel by default. */
+  channel?(o: ClientChannelOptions): ClientChannel;
 }
 
 interface Session {
@@ -141,12 +156,18 @@ interface Session {
   whole?: Uint8Array;
 }
 
+// What a channel goes to: a pi process connected directly, or a
+// computer's host endpoint, which carries the sessions of every pi there.
 interface Process {
   hostKey: Uint8Array;
   instanceId: string;
+  host: boolean;
+  // By sessionKey: a host endpoint's are of several pis.
   sessions: Map<string, Session>;
+  // A host endpoint's sessions watched, by sessionKey, the one viewed last first.
+  watched: string[];
   channel?: ClientChannel;
-  held: [string, Uint8Array][];
+  held: [SessionRef, Uint8Array][];
   reopen?: ReturnType<typeof setTimeout>;
   idle?: ReturnType<typeof setTimeout>;
   backoff: number;
@@ -160,6 +181,9 @@ interface Process {
 
 export class HostedSessions implements ClientChannelEvents {
   private readonly processes = new Map<string, Process>();
+  // The host endpoint each pi's sessions are reached through, by the pi's
+  // processId; a pi not here is reached directly.
+  private readonly via = new Map<string, string>();
   // The highest ordering value seen per computer and session.
   private readonly highest = new Map<string, bigint>();
   private namesHighest: bigint | undefined;
@@ -366,7 +390,8 @@ export class HostedSessions implements ClientChannelEvents {
     const sessionId = utf8.encode(ref.sessionId);
     if (sessionId.length < 1 || sessionId.length > SESSION_ID_MAX_BYTES) return undefined;
     const key = `${hex(ref.hostKey)}/${ref.sessionId}`;
-    const known = this.processes.get(processId(ref.hostKey, ref.instanceId))?.sessions.get(ref.sessionId);
+    const before = this.processOf(ref);
+    const known = before?.sessions.get(sessionKey(ref.instanceId, ref.sessionId));
     // A session not held now, as after the connection went, takes the copy
     // it last took again: an idle computer announces nothing newer, and its
     // session would stay out. An older copy is still refused.
@@ -388,9 +413,12 @@ export class HostedSessions implements ClientChannelEvents {
       return undefined;
     }
     this.highest.set(key, r.ordering);
-    const p = this.process(ref.hostKey, ref.instanceId, false);
-    let s = p.sessions.get(ref.sessionId);
-    if (!s) p.sessions.set(ref.sessionId, (s = { ref: { ...ref } }));
+    const p = this.reach(ref, e.hostInstanceId);
+    if (before && before !== p) this.forget(before, ref);
+    const k = sessionKey(ref.instanceId, ref.sessionId);
+    let s = p.sessions.get(k);
+    if (!s) p.sessions.set(k, (s = known ?? { ref: { ...ref } }));
+    this.viewing(p);
     s.sealed = r.body;
     const own = r.body.computerName;
     if (own && this.computerNames.get(hex(ref.hostKey)) !== own) {
@@ -413,10 +441,24 @@ export class HostedSessions implements ClientChannelEvents {
   }
 
   private sessionEnded(ref: SessionRef): void {
-    const p = this.processes.get(processId(ref.hostKey, ref.instanceId));
-    p?.sessions.delete(ref.sessionId);
+    const p = this.processOf(ref);
     this.o.toClient(create(V1FrameSchema, { body: { case: "sessionEnded", value: { session: ref } } }));
-    if (p) this.idleSoon(p);
+    if (p) this.forget(p, ref);
+  }
+
+  // A session that ended, or moved to another process: unwatched, and its
+  // process closes once it has none left.
+  private forget(p: Process, ref: SessionRef): void {
+    const k = sessionKey(ref.instanceId, ref.sessionId);
+    p.sessions.delete(k);
+    const at = p.watched.indexOf(k);
+    if (at >= 0) {
+      p.watched.splice(at, 1);
+      if (p.channel?.ready) p.channel.unwatch(ref.instanceId, ref.sessionId);
+    }
+    const pid = processId(ref.hostKey, ref.instanceId);
+    if (this.via.get(pid) === p.instanceId && ![...p.sessions.values()].some((s) => s.ref.instanceId === ref.instanceId)) this.via.delete(pid);
+    this.idleSoon(p);
   }
 
   // A process with no session left closes its channel after a while.
@@ -428,12 +470,36 @@ export class HostedSessions implements ClientChannelEvents {
 
   // --- Processes and their channels --------------------------------------
 
+  // The process a session's messages go through: its host endpoint's, or
+  // its pi's.
+  private processOf(ref: SessionRef): Process | undefined {
+    const [instanceId] = this.target(ref);
+    return this.processes.get(processId(ref.hostKey, instanceId));
+  }
+
+  // The instance a session's channel goes to, and whether it is a host
+  // endpoint's.
+  private target(ref: SessionRef): [string, boolean] {
+    const via = this.via.get(processId(ref.hostKey, ref.instanceId));
+    if (via !== undefined) return [via, true];
+    return [ref.instanceId, this.processes.get(processId(ref.hostKey, ref.instanceId))?.host ?? false];
+  }
+
+  // A session's process from what the relay says of it: its host
+  // endpoint's instance, or "" for a pi connected directly.
+  private reach(ref: SessionRef, hostInstanceId: string): Process {
+    const pid = processId(ref.hostKey, ref.instanceId);
+    if (hostInstanceId && hostInstanceId !== ref.instanceId) this.via.set(pid, hostInstanceId);
+    else this.via.delete(pid);
+    return this.process(ref.hostKey, hostInstanceId || ref.instanceId, hostInstanceId !== "", false);
+  }
+
   // A process, made if new; its channel is opened when wanted, as for a
   // request, or when it is the one being viewed.
-  private process(hostKey: Uint8Array, instanceId: string, want: boolean): Process {
+  private process(hostKey: Uint8Array, instanceId: string, host: boolean, want: boolean): Process {
     const id = processId(hostKey, instanceId);
     let p = this.processes.get(id);
-    if (!p) this.processes.set(id, (p = { hostKey: hostKey.slice(), instanceId, sessions: new Map(), held: [], backoff: REOPEN_MIN_MS, used: 0, missed: false, urgent: false }));
+    if (!p) this.processes.set(id, (p = { hostKey: hostKey.slice(), instanceId, host, sessions: new Map(), watched: [], held: [], backoff: REOPEN_MIN_MS, used: 0, missed: false, urgent: false }));
     clearTimeout(p.idle);
     p.idle = undefined;
     if (want) p.used = Date.now();
@@ -442,7 +508,46 @@ export class HostedSessions implements ClientChannelEvents {
   }
 
   private isViewed(p: Process): boolean {
-    return this.viewed === `${hex(p.hostKey).slice(0, 16)}-${p.instanceId}`;
+    return this.viewed === viewOf(p.hostKey, p.instanceId) || this.viewedKey(p) !== undefined;
+  }
+
+  // The viewed session's key, when the process carries it.
+  private viewedKey(p: Process): string | undefined {
+    if (!this.viewed) return undefined;
+    for (const [k, s] of p.sessions) if (viewOf(s.ref.hostKey, s.ref.instanceId) === this.viewed) return k;
+    return undefined;
+  }
+
+  // The viewed session, on a host endpoint, is watched first: one not
+  // watched before takes the place of the one viewed longest ago, and asks
+  // for its history again, since it may have missed events.
+  private watchViewed(p: Process): void {
+    if (!p.host) return;
+    const k = this.viewedKey(p);
+    if (k === undefined) return;
+    const at = p.watched.indexOf(k);
+    if (at === 0) return;
+    if (at > 0) {
+      p.watched.splice(at, 1);
+      p.watched.unshift(k);
+      return;
+    }
+    const ch = p.channel?.ready ? p.channel : undefined;
+    if (p.watched.length >= WATCH_MAX) {
+      const out = p.sessions.get(p.watched.pop()!);
+      if (ch && out) ch.unwatch(out.ref.instanceId, out.ref.sessionId);
+    }
+    p.watched.unshift(k);
+    const s = p.sessions.get(k)!;
+    if (ch && ch.watch(s.ref.instanceId, s.ref.sessionId)) this.o.resync?.(s.ref);
+  }
+
+  // A session came to a process: if it is the one viewed, it is watched,
+  // and the process's channel opened.
+  private viewing(p: Process): void {
+    if (!this.connected || this.viewedKey(p) === undefined) return;
+    this.watchViewed(p);
+    if (!p.channel && !p.reopen) this.open(p);
   }
 
   // Whether a process needs its channel: viewed, or with requests waiting.
@@ -461,6 +566,7 @@ export class HostedSessions implements ClientChannelEvents {
     for (const p of this.processes.values()) {
       if (!this.isViewed(p)) continue;
       p.used = Date.now();
+      this.watchViewed(p);
       if (p.channel) return;
       clearTimeout(p.reopen);
       p.reopen = undefined;
@@ -497,7 +603,7 @@ export class HostedSessions implements ClientChannelEvents {
       if (p.sessions.size) p.missed = true;
       return this.later(p);
     }
-    const ch = (p.channel = new ClientChannel({
+    const options: ClientChannelOptions = {
       noise: this.o.noise,
       staticKey: this.o.channelKey,
       hostKey: p.hostKey,
@@ -507,7 +613,8 @@ export class HostedSessions implements ClientChannelEvents {
       list: this.o.list.newest().bytes,
       send: (f) => this.o.sendRelay(f),
       events: this,
-    }));
+    };
+    const ch = (p.channel = this.o.channel?.(options) ?? new ClientChannel(options));
     void ch.open();
   }
 
@@ -527,12 +634,19 @@ export class HostedSessions implements ClientChannelEvents {
     if (!p) return;
     p.backoff = REOPEN_MIN_MS;
     if (newer) this.lists = this.lists.then(() => this.take(newer, false));
-    for (const [sessionId, m] of p.held) ch.sendSession(sessionId, m);
+    // Watches first, so that the histories asked after them are followed
+    // by every event.
+    for (const k of p.watched) {
+      const s = p.sessions.get(k);
+      if (s) ch.watch(s.ref.instanceId, s.ref.sessionId);
+    }
+    for (const [ref, m] of p.held) ch.sendSession(p.host ? ref.instanceId : "", ref.sessionId, m);
     p.held = [];
     p.urgent = false;
     if (p.missed) {
       p.missed = false;
-      for (const s of p.sessions.values()) this.o.resync?.(s.ref);
+      // A host endpoint's sessions not watched catch up once watched.
+      for (const s of p.sessions.values()) if (!p.host || p.watched.includes(sessionKey(s.ref.instanceId, s.ref.sessionId))) this.o.resync?.(s.ref);
     }
     this.idleSoon(p);
     this.sendKeys();
@@ -541,7 +655,11 @@ export class HostedSessions implements ClientChannelEvents {
   session(ch: ClientChannel, f: SessionFrame): void {
     const p = this.of(ch);
     if (!p) return;
-    const ref: SessionRef = { $typeName: "pirc.v1alpha1.SessionRef", hostKey: p.hostKey, sessionId: f.sessionId, instanceId: p.instanceId };
+    // A host endpoint names each session's pi; a pi's channel carries its own.
+    if (p.host && !f.instanceId) return ch.close(ErrorCode.INVALID, "a session frame names no pi");
+    const instanceId = p.host ? f.instanceId : p.instanceId;
+    const ref: SessionRef = { $typeName: "pirc.v1alpha1.SessionRef", hostKey: p.hostKey, sessionId: f.sessionId, instanceId };
+    const k = sessionKey(instanceId, f.sessionId);
     const b = f.body;
     if (b.case === "announcement") {
       try {
@@ -549,14 +667,21 @@ export class HostedSessions implements ClientChannelEvents {
       } catch {
         return ch.close(ErrorCode.INVALID, "an announcement did not parse");
       }
-      let s = p.sessions.get(f.sessionId);
-      if (!s) p.sessions.set(f.sessionId, (s = { ref }));
+      let s = p.sessions.get(k);
+      if (!s) {
+        p.sessions.set(k, (s = { ref }));
+        if (p.host && instanceId !== p.instanceId) this.via.set(processId(p.hostKey, instanceId), p.instanceId);
+      }
       s.whole = b.value.slice();
       clearTimeout(p.idle);
       p.idle = undefined;
       this.o.toClient(create(V1FrameSchema, { body: { case: "sessionUpdated", value: { entry: this.entry(s) } } }));
+      this.watchViewed(p);
     } else if (b.case === "message") {
       this.o.toClient(create(V1FrameSchema, { body: { case: "routed", value: { session: ref, payload: b.value } } }));
+    } else if (b.case === "resync" && p.host) {
+      // Events of it the computer dropped: its history is asked again.
+      this.o.resync?.(ref);
     } else {
       ch.close(ErrorCode.INVALID, "an empty session frame");
     }
@@ -579,6 +704,7 @@ export class HostedSessions implements ClientChannelEvents {
     clearTimeout(p.idle);
     clearTimeout(p.reopen);
     this.processes.delete(processId(p.hostKey, p.instanceId));
+    for (const [pid, at] of [...this.via]) if (at === p.instanceId && pid.startsWith(`${hex(p.hostKey)} `)) this.via.delete(pid);
     const ch = p.channel;
     p.channel = undefined;
     ch?.close(ErrorCode.PERMISSION_DENIED, why);
@@ -597,6 +723,7 @@ export class HostedSessions implements ClientChannelEvents {
       ch?.close(ErrorCode.SESSION_GONE, why, tell);
     }
     this.processes.clear();
+    this.via.clear();
   }
 
   // --- Devices and names ---------------------------------------------------
@@ -657,7 +784,7 @@ export class HostedSessions implements ClientChannelEvents {
 
   /** The bytes held back on their way to a session's computer. */
   backlog(ref: SessionRef): number {
-    const p = this.processes.get(processId(ref.hostKey, ref.instanceId));
+    const p = this.processOf(ref);
     if (!p) return 0;
     return (p.channel?.backlog ?? 0) + p.held.reduce((n, [, m]) => n + m.length, 0);
   }
@@ -678,7 +805,7 @@ export class HostedSessions implements ClientChannelEvents {
       case "attach": {
         // The computer sends every channel each session's events.
         const ref = b.value.session;
-        if (ref && this.computer(ref.hostKey)) this.process(ref.hostKey, ref.instanceId, false);
+        if (ref && this.computer(ref.hostKey)) this.process(ref.hostKey, ...this.target(ref), false);
         return true;
       }
       case "detach":
@@ -688,17 +815,17 @@ export class HostedSessions implements ClientChannelEvents {
         if (!ref || !this.computer(ref.hostKey)) return false;
         // What someone asked for, as a prompt or a new agent, does not wait
         // for a slot as the histories every listed session asks for do.
-        const existing = this.processes.get(processId(ref.hostKey, ref.instanceId));
+        const existing = this.processOf(ref);
         if (existing && !existing.channel && !asksHistory(b.value.payload)) {
           existing.urgent = true;
           clearTimeout(existing.reopen);
           existing.reopen = undefined;
         }
-        const p = this.process(ref.hostKey, ref.instanceId, true);
+        const p = this.process(ref.hostKey, ...this.target(ref), true);
         const ch = p.channel;
-        if (ch?.ready) return ch.sendSession(ref.sessionId, b.value.payload);
+        if (ch?.ready) return ch.sendSession(p.host ? ref.instanceId : "", ref.sessionId, b.value.payload);
         if (p.held.length >= HELD_MAX) return false;
-        p.held.push([ref.sessionId, b.value.payload.slice()]);
+        p.held.push([{ ...ref }, b.value.payload.slice()]);
         return true;
       }
       default:
