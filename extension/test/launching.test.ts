@@ -1,0 +1,330 @@
+// Launching with pircd on (launching.ts, pircd/machine.ts, service.ts):
+// the "launch" setting, the command's fixed interface, the background
+// tmux session, pircd's answers to clients, the launcher's service files,
+// the move from the launcher before pircd, and host.json under its lock.
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir, userInfo } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+
+import { create } from "@bufbuild/protobuf";
+import { SessionMessageSchema, type SessionMessage } from "@pirc/protocol";
+import { pircdSettings, updateConfig } from "../src/config.ts";
+import { serviceFile as oldServiceFile, type Exec } from "../src/launcher.ts";
+import { Launching, parseLaunch, type Report } from "../src/launching.ts";
+import { Machine, type Reporter } from "../src/pircd/machine.ts";
+import { install, installed, launchdPlist, migrate, remove, serviceFile, start, systemdUnit } from "../src/service.ts";
+
+const scratch = () => mkdtempSync(join(tmpdir(), "pirc-launching-"));
+const report = (o: Partial<Report> = {}): Report => ({ command: ["/opt/pi/bin/pi"], path: "/usr/bin:/bin", shell: "/bin/zsh", env: { PIRC_CONFIG: "/c/host.json", PIRC_TOKEN: "secret", PI_CODING_AGENT: "1" }, ...o });
+
+function recorder(answers: (cmd: string, args: string[]) => string | Error = () => "") {
+  const calls: { cmd: string; args: string[] }[] = [];
+  const run: Exec = async (cmd, args) => {
+    calls.push({ cmd, args });
+    const a = answers(cmd, args);
+    if (a instanceof Error) throw a;
+    return a;
+  };
+  return { calls, run };
+}
+
+function script(dir: string, name: string, body: string): string {
+  const p = join(dir, name);
+  writeFileSync(p, `#!/bin/sh\n${body}\n`);
+  chmodSync(p, 0o755);
+  return p;
+}
+
+test("the launch setting: auto by default, the built-in names, a command as a list or with its label", () => {
+  assert.deepEqual(parseLaunch(undefined), { kind: "auto" });
+  assert.deepEqual(parseLaunch("tmux"), { kind: "tmux" });
+  assert.deepEqual(parseLaunch(["/bin/x", "-a"]), { kind: "command", command: ["/bin/x", "-a"], label: "command", description: "", timeoutMs: 5000, requests: ["launch"] });
+  const c = parseLaunch({ command: ["/bin/x"], label: "in a box", description: "a container\nfor it", timeout: 2, requests: ["launch", "describe"] });
+  assert.deepEqual(c, { kind: "command", command: ["/bin/x"], label: "in a box", description: "a container for it", timeoutMs: 2000, requests: ["launch", "describe"] });
+  assert.ok("problem" in parseLaunch("screen"));
+  assert.ok("problem" in parseLaunch({ command: [] }));
+});
+
+test("auto: beside herdr, else beside tmux, else a background session, else unavailable saying why", () => {
+  const l = new Launching({ find: (n) => (n === "tmux" ? "/usr/bin/tmux" : undefined) });
+  const none = new Launching({ find: () => undefined });
+  const auto = { kind: "auto" } as const;
+  assert.deepEqual(l.describe(auto, report({ herdr: { socket: "/h", pane: "p1", workspace: "w1" }, tmux: { socket: "/t", pane: "%1", session: "s", window: "w" } }), "work"), { name: "herdr", label: "new herdr tab", description: "a tab in herdr workspace work" });
+  assert.deepEqual(l.describe(auto, report({ tmux: { socket: "/t", pane: "%1", session: "s", window: "w" } })), { name: "tmux", label: "new tmux window", description: "a window in tmux session s" });
+  assert.deepEqual(l.describe(auto, report()), { name: "tmux", label: "new tmux session", description: "a window in tmux session pirc" });
+  const no = none.describe(auto, report());
+  assert.equal(no.name, "");
+  assert.match(no.unavailable!, /tmux is not installed: install it, or set "launch" in host\.json/);
+  assert.match(l.describe({ kind: "herdr" }, report()).unavailable!, /herdr/);
+  assert.deepEqual(l.describe(parseLaunch({ command: ["/x"], label: "box", description: "in a box" }), report()), { name: "command", label: "box", description: "in a box" });
+  assert.match(l.describe(parseLaunch({ command: ["/x"], requests: [] }), report()).unavailable!, /takes no launch request/);
+});
+
+test("a command gets the request's name first, then its own arguments, and v1 JSON on standard input", async () => {
+  const dir = scratch();
+  const out = join(dir, "seen");
+  const cmd = script(dir, "launch", `printf '%s\\n' "$@" > "${out}.args"; cat > "${out}.json"; pwd > "${out}.pwd"; env > "${out}.env"`);
+  const l = new Launching({ home: dir, lang: "C.UTF-8" });
+  const folder = mkdtempSync(join(dir, "work-"));
+  await l.launch(parseLaunch([cmd, "--box", "dev"]), report({ tmux: { socket: "/tmp/tmux-1/default", pane: "%4", session: "web", window: "api" } }), { cwd: folder, name: "api", launchId: "req-1" });
+  assert.deepEqual(readFileSync(`${out}.args`, "utf8").trim().split("\n"), ["launch", "--box", "dev"]);
+  const j = JSON.parse(readFileSync(`${out}.json`, "utf8"));
+  assert.equal(j.v, 1);
+  assert.equal(j.cwd, folder);
+  assert.deepEqual(j.command, ["/opt/pi/bin/pi"]);
+  assert.equal(j.name, "api");
+  assert.deepEqual(j.group, { kind: "tmux", socket: "/tmp/tmux-1/default", session: "web", window: "api" });
+  assert.deepEqual(j.env, { PATH: "/usr/bin:/bin", SHELL: "/bin/zsh", HOME: dir, LANG: "C.UTF-8", PIRC_CONFIG: "/c/host.json", PIRC_LAUNCH: "req-1" });
+  // It runs in the home folder, with the pi's PATH, and no TERM.
+  assert.equal(realpathSync(readFileSync(`${out}.pwd`, "utf8").trim()), realpathSync(dir));
+  const env = readFileSync(`${out}.env`, "utf8");
+  assert.match(env, /^PATH=\/usr\/bin:\/bin$/m);
+  assert.doesNotMatch(env, /^TERM=/m);
+
+  await l.launch(parseLaunch([cmd]), report(), { cwd: folder, name: "", launchId: "req-2" });
+  assert.equal(JSON.parse(readFileSync(`${out}.json`, "utf8")).group, null);
+});
+
+test("a command's refusal, a command that cannot run, and one that does not finish", async () => {
+  const dir = scratch();
+  const l = new Launching({ home: dir });
+  const folder = mkdtempSync(join(dir, "f-"));
+  const refuse = script(dir, "refuse", 'echo "not in this folder: it is private" >&2\necho more >&2\nexit 3');
+  await assert.rejects(l.launch(parseLaunch([refuse]), report(), { cwd: folder, name: "", launchId: "a" }), /^Error: not in this folder: it is private$/);
+  await assert.rejects(l.launch(parseLaunch([join(dir, "missing")]), report(), { cwd: folder, name: "", launchId: "b" }), /the launch command could not be run/);
+  const e126 = script(dir, "e126", "exit 126");
+  await assert.rejects(l.launch(parseLaunch([e126]), report(), { cwd: folder, name: "", launchId: "c" }), /could not be run \(status 126\)/);
+  await assert.rejects(l.launch(parseLaunch([refuse]), report(), { cwd: join(dir, "nowhere"), name: "", launchId: "d" }), /no such folder/);
+  // The process group goes: what it started too.
+  const pidFile = join(dir, "child.pid");
+  const hang = script(dir, "hang", `sleep 30 & echo $! > "${pidFile}"; wait`);
+  const began = Date.now();
+  await assert.rejects(l.launch(parseLaunch({ command: [hang], timeout: 0.5 }), report(), { cwd: folder, name: "", launchId: "e" }), /the launch command did not finish/);
+  assert.ok(Date.now() - began < 3000);
+  await new Promise((r) => setTimeout(r, 1500));
+  const child = Number(readFileSync(pidFile, "utf8"));
+  assert.throws(() => process.kill(child, 0), /ESRCH/);
+});
+
+test("a command is judged by its exit, not by its output closing: a pi left running holds nothing", async () => {
+  const dir = scratch();
+  const l = new Launching({ home: dir });
+  const pidFile = join(dir, "pi.pid");
+  // What it leaves running keeps standard error open.
+  const leave = script(dir, "leave", `sleep 30 & echo $! > "${pidFile}"; exit 0`);
+  const began = Date.now();
+  await l.launch(parseLaunch([leave]), report(), { cwd: dir, name: "", launchId: "a" });
+  assert.ok(Date.now() - began < 2000);
+  process.kill(Number(readFileSync(pidFile, "utf8")), "SIGKILL");
+});
+
+test("launches run one at a time", async () => {
+  const dir = scratch();
+  const l = new Launching({ home: dir });
+  const log = join(dir, "log");
+  const slow = script(dir, "slow", `echo start >> "${log}"; sleep 0.3; echo end >> "${log}"`);
+  await Promise.all([1, 2, 3].map((n) => l.launch(parseLaunch([slow]), report(), { cwd: dir, name: "", launchId: `r${n}` })));
+  assert.deepEqual(readFileSync(log, "utf8").trim().split("\n"), ["start", "end", "start", "end", "start", "end"]);
+});
+
+test("with no group, auto opens a window in the background session pirc of the default tmux server, made if missing", { skip: !existsSync("/opt/homebrew/bin/tmux") && !existsSync("/usr/bin/tmux") && "no tmux" }, async () => {
+  // A tmux server of the test's own: TMUX_TMPDIR, never the person's.
+  const dir = mkdtempSync("/tmp/pirc-tm-");
+  const socket = join(dir, `tmux-${userInfo().uid}`, "default");
+  const path = `${process.env.PATH ?? ""}:/opt/homebrew/bin:/usr/bin:/bin`;
+  const l = new Launching({ home: dir });
+  const r = report({ command: ["/bin/sh", "-c", "sleep 60"], path, tmuxTmpdir: dir });
+  try {
+    await l.launch({ kind: "auto" }, r, { cwd: dir, name: "one", launchId: "a" });
+    await l.launch({ kind: "auto" }, r, { cwd: dir, name: "two#", launchId: "b" });
+    const windows = execFileSync("tmux", ["-S", socket, "list-windows", "-t", "=pirc", "-F", "#{window_name}"], { encoding: "utf8", env: { PATH: path } });
+    assert.deepEqual(windows.trim().split("\n"), ["one", "two#"]);
+    const env = execFileSync("tmux", ["-S", socket, "show-environment", "-t", "=pirc"], { encoding: "utf8", env: { PATH: path } });
+    assert.ok(env.length > 0);
+    // A pi that does not start fails the launch.
+    await assert.rejects(l.launch({ kind: "auto" }, { ...r, command: ["/bin/sh", "-c", "exit 4"] }, { cwd: dir, name: "dies", launchId: "c" }), /pi closed as soon as it started/);
+  } finally {
+    execFileSync("tmux", ["-S", socket, "kill-server"], { env: { PATH: path } });
+  }
+});
+
+// --- pircd's answers -----------------------------------------------------
+
+function machine(o: { launcher?: boolean; setting?: unknown; listWithoutPi?: () => Promise<never[]>; runnable?: () => Promise<string[]> } = {}) {
+  const dir = scratch();
+  const seen = join(dir, "seen");
+  const cmd = script(dir, "launch", `cat >> "${seen}"`);
+  const m = new Machine({
+    instanceId: "00ff00ff00ff00ff",
+    version: "dev",
+    launcher: () => o.launcher ?? true,
+    setting: () => parseLaunch(o.setting ?? [cmd]),
+    service: () => ({ pi: ["/saved/pi"], path: "/usr/bin:/bin", env: { PIRC_CONFIG: "/c/host.json" }, source: "", autoUpdate: false }),
+    updateAvailable: () => "",
+    launching: new Launching({ home: dir }),
+    maxPayloadBytes: 1 << 20,
+    log: () => {},
+    runnable: o.runnable ?? (async (c) => c),
+    listWithoutPi: o.listWithoutPi,
+  });
+  return { m, dir, seen: () => (existsSync(seen) ? readFileSync(seen, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []) };
+}
+
+const msg = (body: unknown) => create(SessionMessageSchema, { body: body as never });
+function ask(m: Machine, o: { own: boolean; named?: Reporter; pis?: Reporter[]; body: unknown; toPi?: (p: Reporter, m: SessionMessage) => void; key?: number }) {
+  return new Promise<{ taken: boolean; reply?: SessionMessage }>((resolve) => {
+    let taken = false;
+    taken = m.take({ own: o.own, named: o.named, pis: o.pis ?? [], clientKey: new Uint8Array([o.key ?? 1]), m: msg(o.body), deliver: (reply) => resolve({ taken, reply }), toPi: (p, mm) => (o.toPi?.(p, mm), resolve({ taken: true })) });
+    if (!taken) resolve({ taken });
+  });
+}
+
+test("pircd's own session: launches with no pi from the launcher's saved pi, once per request, and checks folders", async () => {
+  const { m, dir, seen } = machine();
+  const r1 = await ask(m, { own: true, body: { case: "launch", value: { requestId: "L1", cwd: dir, name: "x" } } });
+  assert.equal(r1.reply?.body.case, "accepted");
+  // A repeat of the request is answered, not run again.
+  const r2 = await ask(m, { own: true, body: { case: "launch", value: { requestId: "L1", cwd: dir, name: "x" } } });
+  assert.equal(r2.reply?.body.case, "accepted");
+  assert.equal(seen().length, 1);
+  assert.deepEqual(seen()[0].command, ["/saved/pi"]);
+  assert.equal(seen()[0].group, null);
+  const bad = await ask(m, { own: true, body: { case: "checkFolder", value: { requestId: "c", path: join(dir, "nope") } } });
+  assert.equal(bad.reply?.body.case, "error");
+  const ok = await ask(m, { own: true, body: { case: "checkFolder", value: { requestId: "c", path: dir } } });
+  assert.equal(ok.reply?.body.case, "accepted");
+  const other = await ask(m, { own: true, body: { case: "prompt", value: { requestId: "p", text: "hi" } as never } });
+  assert.equal(other.reply?.body.case, "error");
+  const a = m.announcement(undefined);
+  assert.equal(a.startsAgents, true);
+  assert.deepEqual(a.requests, ["launch", "check_folder", "list_past_sessions"]);
+  assert.equal(a.launcher, "command");
+});
+
+test("a pi's launch beside its group goes through pircd with the newest report of that group; a pi that never reported is left to answer itself", async () => {
+  const { m, dir, seen } = machine();
+  const old: Reporter = { instanceId: "a" };
+  assert.equal((await ask(m, { own: false, named: old, body: { case: "launch", value: { requestId: "x", cwd: dir, name: "" } } })).taken, false);
+  const tmux = { socket: "/t/default", pane: "%1", session: "web", window: "api" };
+  const p1: Reporter = { instanceId: "p1" };
+  const p2: Reporter = { instanceId: "p2" };
+  m.reported(p1, report({ tmux, command: ["/old/pi"] }));
+  m.reported(p2, report({ tmux: { ...tmux, pane: "%2" }, command: ["/new/pi"] }));
+  const r = await ask(m, { own: false, named: p1, pis: [p1, p2], body: { case: "launch", value: { requestId: "y", cwd: dir, name: "n" } } });
+  assert.equal(r.reply?.body.case, "accepted");
+  assert.deepEqual(seen()[0].command, ["/new/pi"]);
+  assert.deepEqual(seen()[0].group, { kind: "tmux", socket: "/t/default", session: "web", window: "api" });
+  // A pi's own requests stay with it.
+  assert.equal((await ask(m, { own: false, named: p1, pis: [p1], body: { case: "listPastSessions", value: { requestId: "z", allFolders: true } } })).taken, false);
+});
+
+test("past sessions for pircd's own session: from the newest pi, else from pi's package, else a readable error", async () => {
+  const p: Reporter = { instanceId: "p" };
+  const { m } = machine({ listWithoutPi: async () => [] });
+  m.reported(p, report());
+  let to: Reporter | undefined;
+  await ask(m, { own: true, pis: [p], body: { case: "listPastSessions", value: { requestId: "a", allFolders: true } }, toPi: (r) => (to = r) });
+  assert.equal(to, p);
+  const none = await ask(m, { own: true, pis: [], body: { case: "listPastSessions", value: { requestId: "b", allFolders: true } } });
+  assert.equal(none.reply?.body.case, "pastSessions");
+  const { m: failing } = machine({ listWithoutPi: async () => Promise.reject(new Error("no pi")) });
+  const err = await ask(failing, { own: true, pis: [], body: { case: "listPastSessions", value: { requestId: "c", allFolders: false } } });
+  assert.equal(err.reply?.body.case, "error");
+  assert.equal(err.reply?.body.case === "error" && err.reply.body.value.message, "past sessions need a pi running here");
+});
+
+// --- The launcher's service ------------------------------------------------
+
+test("the service files: restarted only after a failure, never given up on, killing only pircd", () => {
+  const plist = launchdPlist("abc123", ["/usr/bin/env", "node", "/x/pircd.js"], { PATH: "/opt/bin", PIRC_CONFIG: "/c/host.json", PIRC_PIRCD_SERVICE: "1" }, "/s/pircd.log");
+  assert.match(plist, /<string>dev\.pirc\.pircd\.abc123<\/string>/);
+  assert.match(plist, /<key>KeepAlive<\/key>\s*<dict>\s*<key>SuccessfulExit<\/key>\s*<false\/>/);
+  assert.match(plist, /<key>ThrottleInterval<\/key>\s*<integer>1<\/integer>/);
+  assert.match(plist, /<key>AbandonProcessGroup<\/key>\s*<true\/>/);
+  assert.match(plist, /<string>\/usr\/bin\/env<\/string>\s*<string>node<\/string>/);
+  const unit = systemdUnit(["/usr/bin/env", "node", "/x/pircd.js"], { PATH: "/opt/bin", PIRC_CONFIG: "/c/host.json" }, true);
+  assert.match(unit, /\[Unit\][^[]*StartLimitIntervalSec=0/);
+  for (const l of ["Restart=on-failure", "RestartSec=1", "KillMode=process", "RestartSteps=10", "RestartMaxDelaySec=60", 'Environment="PIRC_CONFIG=/c/host.json"', 'ExecStart="/usr/bin/env" "node" "/x/pircd.js"']) assert.ok(unit.includes(l), l);
+  assert.doesNotMatch(systemdUnit(["/x"], {}, false), /RestartSteps/);
+});
+
+test("installing, starting and removing the item: one per account folder, by launchctl and systemctl", async () => {
+  const home = scratch();
+  const svc = { path: "/opt/bin", env: { PIRC_PIRCD: "1", PI_X: "y" }, source: "", autoUpdate: false };
+  const mac = recorder();
+  await install({ id: "abc", config: "/c/host.json", root: "/r", service: svc, log: "/s/log", run: mac.run, platform: "darwin", home, uid: 501 });
+  assert.ok(installed("abc", "darwin", home));
+  assert.deepEqual(mac.calls.map((c) => c.args.join(" ")), ["bootout gui/501/dev.pirc.pircd.abc", `bootstrap gui/501 ${serviceFile("abc", "darwin", home)}`]);
+  const plist = readFileSync(serviceFile("abc", "darwin", home), "utf8");
+  assert.match(plist, /<key>PIRC_PIRCD<\/key>\s*<string>1<\/string>/);
+  assert.doesNotMatch(plist, /PI_X/);
+  const kick = recorder();
+  await start({ id: "abc", run: kick.run, platform: "darwin", uid: 501 });
+  assert.deepEqual(kick.calls[0]!.args, ["kickstart", "gui/501/dev.pirc.pircd.abc"]);
+  const linux = recorder((_c, a) => (a[0] === "--version" ? "systemd 255 (255.4-1)\n" : ""));
+  await install({ id: "abc", config: "/c/host.json", root: "/r", service: svc, log: "/s/log", run: linux.run, platform: "linux", home });
+  assert.deepEqual(linux.calls.map((c) => c.args.join(" ")), ["--version", "--user daemon-reload", "--user enable pirc-pircd-abc.service", "--user reset-failed pirc-pircd-abc.service", "--user start pirc-pircd-abc.service"]);
+  assert.match(readFileSync(serviceFile("abc", "linux", home), "utf8"), /RestartSteps=10/);
+  const off = recorder();
+  await remove({ id: "abc", run: off.run, platform: "linux", home });
+  assert.ok(!installed("abc", "linux", home));
+  assert.deepEqual(off.calls[0]!.args, ["--user", "disable", "--now", "pirc-pircd-abc.service"]);
+});
+
+test("the move from the launcher before pircd: settings carried into host.json, pircd's item in, the old item and window out, only beside its own host.json", async () => {
+  const home = scratch();
+  const config = join(home, "pirc", "host.json");
+  mkdirSync(join(home, "pirc"));
+  writeFileSync(config, JSON.stringify({ relay: "pirc-e2e:anchor", pircd: true, label: "box" }));
+  const old = oldServiceFile("linux", home);
+  mkdirSync(join(old, ".."), { recursive: true });
+  writeFileSync(old, "[Service]\n");
+  // launcher.json beside another host.json: not this one's to move.
+  const elsewhere = recorder();
+  assert.equal(await migrate({ id: "abc", config, root: "/r", log: "/s/log", run: elsewhere.run, platform: "linux", home }), undefined);
+  assert.equal(elsewhere.calls.length, 0);
+  writeFileSync(join(home, "pirc", "launcher.json"), JSON.stringify({ pi: ["/n", "/pi"], path: "/opt/bin", env: { PIRC_CONFIG: config }, source: "npm:pirc-extension", autoUpdate: true, updatedAt: 5 }));
+  const r = recorder();
+  assert.match((await migrate({ id: "abc", config, root: "/r", log: "/s/log", run: r.run, platform: "linux", home }))!, /runs inside pircd/);
+  const f = JSON.parse(readFileSync(config, "utf8"));
+  assert.equal(f.launcher, true);
+  assert.equal(f.label, "box");
+  assert.deepEqual(f.launcherService, { pi: ["/n", "/pi"], path: "/opt/bin", env: { PIRC_CONFIG: config }, source: "npm:pirc-extension", autoUpdate: true, updatedAt: 5 });
+  assert.ok(installed("abc", "linux", home));
+  assert.ok(!existsSync(old));
+  assert.ok(!existsSync(join(home, "pirc", "launcher.json")));
+  const seq = r.calls.map((c) => `${c.cmd} ${c.args.join(" ")}`);
+  const startNew = seq.indexOf("systemctl --user start pirc-pircd-abc.service");
+  const stopOld = seq.indexOf("systemctl --user disable --now pirc-launcher.service");
+  assert.ok(startNew >= 0 && stopOld > startNew, seq.join("\n"));
+  assert.ok(seq.includes("tmux kill-window -t =pirc:=launcher"));
+  assert.equal(pircdSettings(config, {}).launcher, true);
+  // Nothing left to move.
+  assert.equal(await migrate({ id: "abc", config, root: "/r", log: "/s/log", run: recorder().run, platform: "linux", home }), undefined);
+});
+
+test("host.json written by several processes at once keeps every one's keys", async () => {
+  const dir = scratch();
+  const config = join(dir, "host.json");
+  writeFileSync(config, "{}");
+  const writer = join(dir, "writer.ts");
+  const src = new URL("../src/config.ts", import.meta.url).pathname;
+  writeFileSync(writer, `import { updateConfig } from ${JSON.stringify(src)};\nconst k = process.argv[2];\nconst nap = new Int32Array(new SharedArrayBuffer(4));\n// A few milliseconds between reading and writing, as a slow disk would take.\nfor (let i = 1; i <= 25; i++) updateConfig((f) => (Atomics.wait(nap, 0, 0, 3), { ...f, [k]: i }), ${JSON.stringify(config)});\n`);
+  const n = 6;
+  await Promise.all(
+    Array.from({ length: n }, (_, i) =>
+      new Promise<void>((resolve, reject) => {
+        const c = spawn(process.execPath, ["--experimental-transform-types", "--no-warnings", writer, `k${i}`], { stdio: "inherit" });
+        c.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`writer ${i}: ${code}`))));
+      }),
+    ),
+  );
+  const f = JSON.parse(readFileSync(config, "utf8"));
+  for (let i = 0; i < n; i++) assert.equal(f[`k${i}`], 25, JSON.stringify(f));
+  assert.ok(!existsSync(`${config}.lock`));
+  updateConfig((x) => ({ ...x, done: true }), config);
+  assert.equal(JSON.parse(readFileSync(config, "utf8")).done, true);
+});

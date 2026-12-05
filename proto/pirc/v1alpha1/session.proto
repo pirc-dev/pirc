@@ -87,6 +87,11 @@ message SessionAnnouncement {
   // notices still count up, but no client shows them and the host asks no
   // push for them (SetMuted; docs/design.md, section 12, step 13).
   bool notifications_muted = 27;
+  // Why a new agent cannot be started here, when launcher is empty for a
+  // reason the person can fix ("tmux is not installed: install it, or set
+  // launch in host.json"), so that a client shows New agent unavailable
+  // with it rather than not at all. Empty otherwise.
+  string launcher_unavailable = 28;
 }
 
 // Something a session did worth telling the person of: a client that shows

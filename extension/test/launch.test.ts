@@ -14,7 +14,7 @@ test("tmux: a window after pi's, in the background, named, in the folder, with t
   const calls: { cmd: string; args: string[]; env: NodeJS.ProcessEnv }[] = [];
   const env = { TMUX: "/tmp/tmux-1/x,1,0", TMUX_PANE: "%3" };
   const waits: number[] = [];
-  const answer = (args: string[]) => (args[0] === "new-window" ? "%9\n" : args[3] === "%3" ? "@4\n" : "0 0\n");
+  const answer = (args: string[]) => (args[0] === "new-window" ? "%9\n" : args[3] === "%3" ? "@4\n" : "%9 0 0\n");
   const l = tmuxLauncher(env, async (cmd, args, e) => (calls.push({ cmd, args, env: e }), answer(args)), async (ms) => void waits.push(ms));
   assert.equal(l?.name, "tmux");
   await l!.launch({ cwd: "/w", command: ["/node", "/pi.js"], env: { PIRC_LAUNCH: "r1", PI_OFFLINE: "1" }, name: "w #2" });
@@ -22,7 +22,7 @@ test("tmux: a window after pi's, in the background, named, in the folder, with t
     cmd: "tmux",
     args: ["new-window", "-d", "-a", "-P", "-F", "#{pane_id}", "-t", "@4", "-n", "w ##2", "-c", "/w", "-e", "PIRC_LAUNCH=r1", "-e", "PI_OFFLINE=1", "--", "/node", "/pi.js"],
     env,
-  }, { cmd: "tmux", args: ["display-message", "-p", "-t", "%9", "#{pane_dead} #{pane_dead_status}"], env }]);
+  }, { cmd: "tmux", args: ["display-message", "-p", "-t", "%9", "#{pane_id} #{pane_dead} #{pane_dead_status}"], env }]);
   // Looked at once pi has had time to start.
   assert.deepEqual(waits, [STARTED_MS]);
   // No name: tmux's own.
@@ -44,8 +44,10 @@ test("tmux: a pi that closes at once fails the launch, with its status when tmux
   // Closed: tmux no longer has the pane.
   await assert.rejects(go(launcher(new Error("can't find pane: %9"))), /^Error: pi closed as soon as it started; start pi by hand/);
   // Kept by remain-on-exit, dead.
-  await assert.rejects(go(launcher("1 134\n")), /^Error: pi closed as soon as it started, with status 134; /);
-  await go(launcher("0 \n"));
+  await assert.rejects(go(launcher("%9 1 134\n")), /^Error: pi closed as soon as it started, with status 134; /);
+  // Gone, which tmux answers for no pane rather than refusing.
+  await assert.rejects(go(launcher("  \n")), /^Error: pi closed as soon as it started; /);
+  await go(launcher("%9 0 \n"));
 });
 
 test("herdr: a tab in pi's workspace, not focused, labelled, running the command", async () => {

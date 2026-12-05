@@ -23,6 +23,7 @@ import { Hosted, HOSTED_PAYLOAD_BYTES, type HostedStatus } from "./hosted.ts";
 import { errorText, Live, REQUESTS, type NoticeMemo, type Sink } from "./live.ts";
 import { Uploads, type Saved } from "./attachments.ts";
 import { LAUNCH_ENV, LauncherChoice, piCommand, runnable, type Launcher } from "./launch.ts";
+import { envReport, Launching, parseLaunch } from "./launching.ts";
 import { piRangeNote } from "./pi.ts";
 import { PlaceTracker } from "./place.ts";
 import { Questions } from "./questions.ts";
@@ -115,6 +116,8 @@ export class Host implements Sink {
     (e) => this.fail("place", e),
   );
 
+  // Launching with pircd on (launching.ts).
+  private readonly launching = new Launching({ log: (line) => this.log(line) });
   // What opens a new pi beside this one; another extension can change it.
   readonly launchers = new LauncherChoice(() => {
     if (this.state.kind === "ready") this.live?.onAnnouncementChanged();
@@ -750,8 +753,27 @@ export class Host implements Sink {
     return this.newerRelease;
   }
 
+  // With pircd on, the "launch" setting rather than the pirc:launcher
+  // event: pircd launches for a pi it carries, and this one launches for
+  // itself, with the same code, when connected directly.
   launcher(): Launcher | undefined {
-    return this.launchers.current;
+    let s;
+    try {
+      s = pircdSettings(configPath());
+    } catch {
+      return this.launchers.current;
+    }
+    if (!s.enabled) return this.launchers.current;
+    const setting = parseLaunch(s.launch);
+    const report = envReport(process.env);
+    const d = this.launching.describe(setting, report, this.places.current?.group ?? "");
+    return {
+      name: d.name,
+      label: d.label,
+      description: d.description,
+      unavailable: d.unavailable,
+      launch: ({ cwd, command, env, name }) => this.launching.launch(setting, { ...report, command, env }, { cwd, name, launchId: env[LAUNCH_ENV] ?? "" }),
+    };
   }
 
   piCommand(): Promise<string[]> {

@@ -26,13 +26,14 @@ pi's resources, check cost.
   desktop IDE). PiRC attaches to pi sessions; it does not own them. Keeping a
   session alive across a closed terminal is the job of tmux or similar. A
   client may stop a pi, and open a new one beside a running pi (section 4),
-  but through that pi and its terminal: tmux or herdr owns the new window,
-  and nothing of PiRC's runs without a pi. An opt-in launcher, started by
-  the person at the machine, is proposed for a machine with none running
-  (section 4). On a hosted relay, pircd, a background process a pi starts
-  and that exits when the last pi has gone, is being built as the
-  computer's one endpoint (section 4, "pircd"): a daemon, and so an
-  exception to this, off unless turned on.
+  but tmux, herdr or the person's own command owns the new window. Nothing
+  of PiRC's runs without a pi unless the person turns it on: pircd, the
+  computer's one endpoint on a hosted relay, a background process a pi
+  starts and that exits when the last pi has gone (section 4, "pircd"),
+  and the launcher, which the person turns on at the machine to start
+  agents with no pi running (section 4): with pircd on, a login item that
+  keeps pircd running; with pircd off, a pi kept in a tmux window. Both are
+  daemons, and so exceptions to this, off unless turned on.
 - Agents other than pi.
 
 ## 2. Decisions
@@ -46,8 +47,8 @@ pi's resources, check cost.
 | Licence | decided | open source by part, the copyright Justino Ltd's: MIT for the extension, the code it shares with clients, the push gateway and the rest of the tree, since they run on other people's machines or are meant to be reused; AGPL-3.0 for the relay and the web app, which run as services; GPL-3.0 for the mobile app, so that only the copyright holder can safely publish it in Apple's store; the names under a trademark policy (section 12, step 15). Adapted MIT code keeps its notice and is listed in `NOTICE` |
 | Distribution | decided | releases are signed tags, each with its notes from `CHANGELOG.md` (section 12, step 15). The extension is a pi package: on npm as `pirc-extension`, published by a GitHub Action from each release's own extension archive, checked byte for byte against its `SHA256SUMS`, through npm's trusted publishing, with provenance and no token kept anywhere, so that pi's package gallery lists it and an install needs no `git`; and in its own public repository, `pirc-dev/pirc-extension`, whose default branch moves only at releases, so that an install without a tag runs released code. The docs lead with npm, git second. pi counts the two installs as different packages and loads both, which would lose the `/pirc` command, so the copy pi loads second does nothing but say which install to `pi remove` (`extension/src/copies.ts`). The relay and the web app are released on GitHub for self-hosters to download, and as container images for amd64 and arm64 on ghcr.io/pirc-dev, built by a GitHub Action from each release's own archives, checked against its `SHA256SUMS`, with provenance, with a Compose file with Caddy (`docker/`), so that self-hosting needs neither certificates by hand nor Node. The Compose file wakes phones through the publisher's push gateway, as the relay's own settings do (`SECURITY.md`), and says how to turn it off. Any part can also be built from any commit (`sh/build.sh`, section 12, step 9) |
 | Session identity | proposed | section 4 |
-| Where a session runs | decided | the extension announces the terminal pi runs in (tmux session and window, herdr workspace and tab), detected built in or given by another pi extension through `pirc:place`; clients title a session by pi's name for it, else its first message, else its folder, and list them below the tmux session or herdr workspace, the most recent first, each under its window's or tab's name; clients stop a pi, and open a new one beside a running pi through its tmux, herdr, or a launcher another extension gives through `pirc:launcher` (section 4) |
-| Starting agents with no pi running | proposed | an opt-in launcher, `pirc launcher`, started at the machine, a pi with no conversation; other methods as pi extensions; no updates of its own unless the person asks (section 4) |
+| Where a session runs | decided | the extension announces the terminal pi runs in (tmux session and window, herdr workspace and tab), detected built in or given by another pi extension through `pirc:place`; clients title a session by pi's name for it, else its first message, else its folder, and list them below the tmux session or herdr workspace, the most recent first, each under its window's or tab's name; clients stop a pi, and open a new one beside a running pi through its tmux or herdr; with pircd on, pircd launches by the `launch` setting (tmux or herdr beside the group, a background tmux session `pirc`, or a command of the person's own), and the `pirc:launcher` event, through which another extension gave code to launch with, is retired; with pircd off it still works as before (section 4) |
+| Starting agents with no pi running | decided | an opt-in launcher, turned on at the machine: with pircd on, `"launcher": true` in host.json, a login item per account folder that runs pircd from login, which never idles out and announces the computer's `starts_agents` session; with pircd off, a pi with no conversation kept in a tmux window; other methods are the person's own command (`launch`); no updates of its own unless the person asks (section 4) |
 | The endpoint on a hosted relay | decided | the computer, not each pi: its pis share the keys already, so a channel per pi isolates nothing and costs a handshake, a channel slot and a relay connection per pi. pircd, one process per account folder and computer, started by a pi, holds the computer's relay connection and one channel per client; pis talk to it over a Unix socket only the person's user can open, with no token or encryption of its own, since anything that can open it can read the keys. Being built, off unless turned on (section 4, "pircd") |
 | Account model | decided | one relay is one account; the relay registers clients and hosts, and every client sees every host (section 5) |
 | Relay visibility | decided | plaintext payloads in the first version; envelope and payload kept apart, the relay never reads or logs payloads; end-to-end encryption arrives with a hosted relay (section 5.1) |
@@ -257,9 +258,13 @@ Within this:
   - **Launch, beside a running pi** (`Launch`): the client asks a pi to
     open another in its own tmux session or herdr workspace, which it can
     reach (its tmux server through `$TMUX`, herdr through its socket), so
-    machines that mix terminals need no setting, and a machine with no
-    connected pi offers nothing. Rejected for the first version: choosing
-    any terminal on a machine, or a new tmux session.
+    machines that mix terminals need no setting. With pircd off, a machine
+    with no connected pi offers nothing, and a pi outside a multiplexer
+    has no launcher. With pircd on, pircd launches instead ("pircd",
+    "Launching" below), also with no group: in a background tmux session.
+    Rejected: choosing any terminal on a machine; opening a Terminal or
+    iTerm window on macOS, which needs the automation permission and has
+    no Linux counterpart.
   - **The launchers**, built in: tmux, a new window after pi's, in the
     background (`new-window -d -a`, on the window of `$TMUX_PANE`); herdr, a
     new tab in pi's workspace, not focused (its `layout.apply`, checked
@@ -267,11 +272,15 @@ Within this:
     herdr closes a connection after one answer. herdr's is tried first, as
     for the place. Nothing is built in for a plain
     terminal emulator, which has no general way to open a window.
-  - **Given by another extension**, the way `pirc:place` gives the place:
-    `pirc:launcher` with `{ name, launch({ cwd, command, env, name }) }` replaces
-    the built-in launcher for that process, `false` turns launching off,
-    and `null` hands back. The announcement says the launcher's name
-    (`launcher`), and clients offer a new agent only where a pi has one.
+  - **Given by another extension**, with pircd off only, the way
+    `pirc:place` gives the place: `pirc:launcher` with `{ name, launch({
+    cwd, command, env, name }) }` replaces the built-in launcher for that
+    process, `false` turns launching off, and `null` hands back. The
+    announcement says the launcher's name (`launcher`), and clients offer
+    a new agent only where a pi has one. With pircd on the event is
+    retired and ignored: launching is pircd's, and a method of one's own
+    is a command (`launch`), which also reaches a container or another
+    machine.
   - **The new pi** runs this pi's own runtime and entry point (pi from the
     `PATH` if that cannot be found), with no arguments: a new session.
     Whatever it runs may have been upgraded under the running pi: the
@@ -305,34 +314,40 @@ Within this:
     turns tmux's automatic renaming off for that window, as naming a
     window by hand does; an empty name leaves it to the terminal. A
     launcher from another extension gets the name to use or ignore.
-- **Starting agents on a machine with no pi running (proposed).** Beside a
-  running pi is the only way above, so a machine whose last pi has exited
-  can never get a new agent from a client. The proposal is an opt-in
-  launcher, like `claude remote-control` in server mode, kept in pi's way of
-  doing things: no configuration language, and changes made by extensions.
-  - **The launcher** is a pi running the extension with `--pirc-launcher`
-    and `--no-session`: no conversation and no model calls; it announces
-    `starts_agents` and takes only `launch`, `check_folder` and
-    `list_past_sessions`. It connects under the
+- **Starting agents on a machine with no pi running.** Beside a running
+  pi is the only way above, so a machine whose last pi has exited could
+  never get a new agent from a client. The launcher, opt-in, does it, like
+  `claude remote-control` in server mode, kept in pi's way of doing
+  things: no configuration language beyond a few settings. No client can
+  turn it on.
+  - **With pircd on**, the launcher is a setting, `"launcher": true` in
+    host.json, which `/pirc launcher on` writes and `off` removes; pis
+    install or remove a login item to match ("pircd", "The launcher"
+    below). pircd then runs from login, never idles out, and announces the
+    computer's `starts_agents` session.
+  - **With pircd off**, the launcher is a pi running the extension with
+    `--pirc-launcher` and `--no-session`: no conversation and no model
+    calls; it announces `starts_agents` and takes only `launch`,
+    `check_folder` and `list_past_sessions`. It connects under the
     machine's host key, as every pi there does, so that no new enrolment
     is needed, and it is never listed as a session. It is off unless the
-    person starts it at the machine: by hand, or through an example launchd
-    agent or systemd user unit, which `/pirc launcher on` in pi (or
-    `node launcher.js enable` from a shell) installs and `off` (`disable`)
+    person starts it at the machine: by hand, or through a launchd agent
+    or systemd user unit, which `/pirc launcher on` in pi (or `node
+    launcher.js enable` from a shell) installs and `off` (`disable`)
     removes. The unit runs `node launcher.js run`, which looks every 15
     seconds for the launcher's window and makes it if missing: the
     platform's service manager keeps that loop, and the loop keeps the pi.
-    No client can turn it on.
   - **The built-in method** opens the new pi in a window of a tmux session
     named `pirc`, made if missing, on the person's default tmux server, so
     that `tmux attach -t pirc` shows it; herdr's, a tab in a workspace of
     that name, where herdr runs. The new pi is the launcher's own pi with
     `PIRC_LAUNCH`, as above, so the client that asked opens its chat once
     it connects, and from then on it is an ordinary session in its group.
-  - **Other methods** are pi extensions using `pirc:launcher`, so that a
-    method (pi in a container, a central command on the machine, another
-    machine over ssh) can be shared as a pi package. A registration gains
-    a label and a one-line description ("new tmux window", "a window in
+  - **Other methods** are, with pircd on, a command of the person's own
+    (`launch`, "pircd", "Launching" below), and with pircd off, pi
+    extensions using `pirc:launcher`, so that a method (pi in a container,
+    a central command on the machine, another machine over ssh) can be
+    shared. A method has a label and a one-line description ("new tmux window", "a window in
     tmux session pirc"), announced as `launcher_label` and
     `launcher_description` for clients to show as they are; the built-in
     ones take the line from the place; the folder and request ID
@@ -385,20 +400,13 @@ Within this:
     too old for the relay or clients shows "Update PiRC on laptop to start
     agents" rather than failing. Updating by itself is the person's
     choice, asked once by `/pirc launcher on` (`--auto-update` from a shell), no unless chosen:
-    yes adds a daily `pi update` of PiRC's package only to the same unit.
-  - **What changes**: the extension (the launcher mode, the units, labels,
-    the folder check, readable errors, restarting after an update); the
-    relay (a machine connected through its launcher alone, with no
-    sessions); the clients (machines with no sessions, their page, places
-    from the machine as well as from sessions, the offline state, "Other
-    folder…", the version line); section 1's scope, which becomes "nothing
-    of PiRC's runs outside pi unless the person starts the launcher"; and
-    the store review's demo machine, which runs a launcher, its text saying
-    "start an agent on your computer".
+    yes adds a daily `pi update` of PiRC's package only: run by the unit
+    with pircd off, and by the launcher's pircd with it on, which then
+    restarts into the newer install as any pircd does.
 - **pircd**, the computer's one endpoint on a hosted relay (section 2, "The
-  endpoint on a hosted relay"). Being built: it holds the computer's relay
-  connection and channels; launching, a computer's past sessions and the
-  check of a folder move into it next. Off unless `"pircd": true` is in host.json
+  endpoint on a hosted relay"). It holds the computer's relay connection
+  and channels, and does all launching, with the launcher on or off. Off
+  unless `"pircd": true` is in host.json
   (or `PIRC_PIRCD=1`); `"pircd": false` (or `PIRC_PIRCD=0`) keeps every pi
   connecting directly, which stays supported for good.
   - **One per account folder and computer**: its files are named by a short
@@ -479,8 +487,102 @@ Within this:
     client opened by a pi's instance (`OpenChannel.requested_instance_id`)
     is scoped to that pi, streams without watches, and closes, as before,
     past 4 MiB queued. `cases/channel/` holds cases clients check against.
+  - **Launching** (local version 3). Each pi reports to pircd, when it
+    connects, what launching beside it needs (`LaunchReport`): its tmux
+    server socket and pane, or herdr's socket and pane, the command that
+    runs pi now (the first of the commands above that answers), its `PATH`
+    and `SHELL`, its `PI_*` and `PIRC_*` settings, and `TMUX_TMPDIR`.
+    pircd answers `launch` and `check_folder` itself (a folder check reads
+    only the file system) and passes `list_past_sessions` to the pi that
+    runs the session named, since pi lists past sessions only through a
+    running pi; with the launcher on and no pi running, it imports pi's own
+    package from the pi command it would launch with and lists through its
+    `SessionManager`, or answers that past sessions need a pi running. A
+    launch beside a group uses the most recent report of that group; one
+    with no group (the `starts_agents` session) the most recent report, or
+    the launcher's saved settings, with pircd's clean environment, which
+    has no `TMUX`, so the background session never opens in a tmux server
+    pircd happened to start from. A pi at version 2 or below reports
+    nothing and launches beside itself, as without pircd. The same launch
+    code runs in pis connected directly while pircd is on.
+    - **The `launch` setting** in host.json: `"auto"` (the default),
+      `"tmux"`, `"herdr"`, or a command. `auto` opens beside the group in
+      its herdr workspace or tmux session; otherwise, if tmux is
+      installed, in a window of a background tmux session `pirc` on the
+      person's default tmux server (`TMUX_TMPDIR` honoured), made if
+      missing, which `tmux attach -t pirc` shows, as pircd's log says;
+      otherwise it does not launch, and the announcement's
+      `launcher_unavailable` says why (install tmux, or set `launch`), for
+      clients to show "new agent" unavailable with it.
+    - **A command of the person's own**, its interface fixed: fields may
+      be added, never removed or changed; a break is `"v":2`, with v1
+      kept. `"launch": {"command": [...], "label": "...", "description":
+      "...", "timeout": 5, "requests": ["launch"]}`, or the argv alone. It
+      is sent only the requests its setting lists, `launch` alone by
+      default, so one written today is never sent a request added later.
+      pircd runs it with the request as its first argument and one JSON
+      object on standard input, then closes it (a broken pipe is
+      ignored): `{"v":1, "cwd", "command", "env", "name", "group"}`, with
+      `group` `null` when the client named none, else `{"kind":"tmux",
+      "socket", "session", "window"}` or `{"kind":"herdr", "socket",
+      "workspace"}`. `env` is what the new pi needs on a bare environment:
+      `PATH` and `SHELL` as the reporting pi has them, `HOME`, `LANG`, the
+      `PI_*`/`PIRC_*` settings and `PIRC_LAUNCH`; no `TERM`. The command
+      starts `command` in `cwd` with `env` added and exits 0, or not 0
+      with one line on standard error, which the clients show; it may
+      refuse a folder that way. It runs with pircd's clean environment and
+      the reporting pi's `PATH`, in the home folder, in a process group of
+      its own, judged by its exit, not its output closing. Exit 126 or 127
+      shows as "the launch command could not be run". After `timeout`
+      seconds (5 by default) the group gets SIGTERM, SIGKILL a second
+      later, and the launch fails. Launches run one at a time. The built-in
+      methods go through the same code.
+    - **A launch counts** when a session carrying its `launch_id` is
+      announced in the account within 30 seconds, wherever that pi
+      connects, so a command may start pi in a container or over ssh.
+  - **The launcher** (`"launcher": true`). A pi installs the login item
+    when the setting is on and removes it when off: one per account folder,
+    named with the same hash as pircd's folders (`dev.pirc.pircd.<id>`, a
+    launchd agent; `pirc-pircd-<id>.service`, a systemd user unit),
+    passing `PIRC_CONFIG`. It runs `/usr/bin/env node` with the `PATH`
+    saved in host.json when the launcher was turned on, so an upgraded
+    Node does not stop it. The service manager restarts pircd only after
+    a failed exit (`KeepAlive` with `SuccessfulExit` false and
+    `ThrottleInterval` 1; `Restart=on-failure`, `RestartSec=1`,
+    `StartLimitIntervalSec=0`, and on systemd 254 and later
+    `RestartSteps` and `RestartMaxDelaySec`): pircd exits 75 to be started
+    again (a newer install, another account) and 0 to stay down (the
+    launcher turned off). Stopping it stops only pircd (`KillMode=process`,
+    `AbandonProcessGroup`): a tmux server it started, with the agents in
+    it, goes on. With the setting on, a pi that finds no pircd starts the
+    service rather than pircd itself; the service's pircd asks a
+    pi-started one to stand down, waits up to 10 seconds for it, and
+    otherwise exits 75 to be tried again. `PIRC_SERVICE_MANAGER=none`
+    keeps pis away from the service manager (a container with none), and
+    pircd is then started by pis as with the launcher off. The launcher's
+    pircd never idles out, runs the daily `pi update` when chosen, asks
+    npm for a newer release as the launcher pi does, and announces its own
+    `starts_agents` session (`pircd-<instance>`, under pircd's instance)
+    for clients that list a machine by it.
+  - **Moving from the launcher before pircd.** Its supervisor never
+    reloads its own code, so the new code that does run does the move: a
+    pi with pircd on (the `--pirc-launcher` pi included) that finds the
+    old item (`dev.pirc.launcher`, `pirc-launcher.service`) installed and
+    `launcher.json` beside its own host.json takes host.json's lock,
+    carries the saved settings into host.json with `"launcher": true`,
+    installs pircd's item, and removes the old item last, closing the old
+    launcher pi's window (`=pirc:=launcher`), so older apps never see two
+    launchers.
+  - **host.json written by several processes**: each write rereads the
+    file, changes its own keys and replaces it by rename, under a lock
+    (`host.json.lock`) made and cleared as `start.lock` is.
+  - **On a self-hosted relay** pircd runs only with the launcher on, and
+    only to offer the `starts_agents` session; the pis keep their own
+    connections and launch beside themselves with the same launch code
+    and setting.
   - `/pirc status` shows it; `/pirc pircd restart` replaces it with one
-    from this pi's own install.
+    from this pi's own install (with the launcher on, by reinstalling and
+    restarting its item).
 - How a client shows **one session open in two pi processes**. pi has no lock
   on session files. Run: two processes appending to one file
   leave it valid line by line, but each writes its own branch from the same

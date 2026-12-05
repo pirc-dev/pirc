@@ -6,9 +6,9 @@ import type { Socket } from "node:net";
 import { PiFrameSchema, PircdFrameSchema, type PiFrame, type PircdFrame } from "@pirc/protocol/local";
 
 // The local link's versions this code speaks: 1, pircd's life only; 2, the
-// sessions carried (local.proto).
+// sessions carried; 3, launching (local.proto).
 export const LOCAL_MIN_VERSION = 1;
-export const LOCAL_MAX_VERSION = 2;
+export const LOCAL_MAX_VERSION = 3;
 // Above the largest session message (about 1 MiB) with room to spare.
 export const FRAME_LIMIT = 16 * 1024 * 1024;
 

@@ -8,16 +8,18 @@ import { relayURL } from "@pirc/relay-client";
 import { hostedOrigin } from "@pirc/relay-client/hosted";
 
 import { accountDir, hasAccount, readInfo, readSecrets, signingKeyOf } from "./account.ts";
-import { configPath, pircdSettings, saveRelay } from "./config.ts";
+import { configPath, pircdSettings, saveRelay, updateConfig } from "./config.ts";
 import { claimLoad, installOf, packageRoot } from "./copies.ts";
 import { Host } from "./host.ts";
 import { watchMessages } from "./extmessages.ts";
 import { errorText, SESSION_COMMANDS } from "./live.ts";
-import { LAUNCHER_EVENT, onPath, piCommand } from "./launch.ts";
+import { LAUNCHER_EVENT, onPath, piCommand, runnable } from "./launch.ts";
 import { disable, enable, enabled, installedVersion, keptEnv, LAUNCHER_FLAG, latestOnNpm, newerInstalled, newerRelease, RELEASE_CHECK_MS, TMUX_SESSION, UPDATE_CHECK_MS } from "./launcher.ts";
 import { loadPhotos, onConverted, PHOTO_ENTRY, photoRenderer, type PiParts } from "./photos.ts";
 import { piVersion } from "./pi.ts";
+import { herdrAt, ownReport, tmuxAt } from "./launching.ts";
 import { pircdPaths } from "./pircd/files.ts";
+import * as service from "./service.ts";
 import { cleanEnv, pircdCommand, PircdLink } from "./pircd/link.ts";
 import type { PiFrameKind } from "./pircd/wire.ts";
 import { RelayMode, type PircdWelcome } from "@pirc/protocol/local";
@@ -55,6 +57,8 @@ interface ProcessState {
   // that made it.
   pircd?: PircdLink;
   pircdLoad?: string;
+  // The launcher's service looked at, once a process (service.ts).
+  serviceChecked?: boolean;
 }
 // A release is known by its version; a build from source is new at every
 // load, so that /reload always runs the code as it now is.
@@ -65,6 +69,51 @@ const proc = ((globalThis as Record<symbol, unknown>)[KEY] ??= {}) as ProcessSta
 const USAGE = "usage: /pirc [status | enrol <relay-url> [token] | join [relay-origin] | leave | reconnect | launcher [on | off | status] | pircd restart]";
 // The hosted relay /pirc join joins by default.
 const HOSTED_ORIGIN = "wss://relay.pirc.dev";
+
+// What launching beside this pi needs, for pircd (local version 3).
+async function reportTo(link: PircdLink): Promise<void> {
+  try {
+    const command = await runnable(piCommand()).catch(() => piCommand());
+    const r = await ownReport(process.env, command, () => tmuxAt(process.env), () => herdrAt(process.env));
+    const sent = link.sendFrame({ case: "report", value: { tmux: r.tmux, herdr: r.herdr, command: r.command, path: r.path, shell: r.shell, env: r.env, tmuxTmpdir: r.tmuxTmpdir ?? "" } });
+    proc.host.log(`pircd: ${sent ? "reported" : "could not report"} what launching beside this pi needs`);
+  } catch (err) {
+    proc.host.fail("launch report", err);
+  }
+}
+
+// The launcher's item made to match the setting, with pircd on: a launcher
+// from before pircd moved into it, the item installed while "launcher" is
+// true, removed while it is not. Says what it did at pi's terminal.
+async function checkService(root: string, say: (text: string, level: "info" | "warning" | "error") => void): Promise<void> {
+  if (!service.managed()) return;
+  const config = configPath();
+  const settings = pircdSettings(config);
+  const paths = pircdPaths(config, settings);
+  const log = `${paths.stateDir}/pircd.log`;
+  if (settings.enabled) {
+    const moved = await service.migrate({ id: paths.id, config, root, log });
+    if (moved) say(moved, "info");
+  }
+  const now = pircdSettings(config);
+  const there = service.installed(paths.id);
+  if (now.launcher && !there) {
+    if (!now.service) return say('pirc: "launcher" is on in host.json but its settings are missing: /pirc launcher on', "warning");
+    await service.install({ id: paths.id, config, root, service: now.service, log });
+    proc.host.log("pircd: installed the launcher's service");
+  } else if (!now.launcher && there) {
+    await service.remove({ id: paths.id });
+    proc.host.log("pircd: removed the launcher's service");
+  }
+}
+
+// The launcher's saved settings, from this pi: what a service's bare
+// environment lacks.
+function serviceSettings(root: string, autoUpdate: boolean) {
+  const env = keptEnv(process.env);
+  for (const k of ["SHELL", "TMUX_TMPDIR"]) if (process.env[k]) env[k] = process.env[k]!;
+  return { pi: piCommand(), path: process.env.PATH ?? "/usr/bin:/bin", env, source: installOf(root), autoUpdate };
+}
 
 // Links this pi to the computer's pircd (docs/design.md, section 4) when
 // it is turned on and the computer is in a hosted account; a newer load
@@ -102,6 +151,12 @@ function linkPircd(root: string, again = false): void {
     env: cleanEnv(process.env),
     cwd: userInfo().homedir,
     systemd: process.platform === "linux" && existsSync(`/run/user/${uid}/systemd/private`),
+    startService: async () => {
+      const id = pircdPaths(config, pircdSettings(config)).id;
+      if (!service.managed() || !pircdSettings(config).launcher || !service.installed(id)) return false;
+      await service.start({ id });
+      return true;
+    },
     log: (line) => proc.host.log(line),
     say: (text, level) => proc.host.notify(text, level),
     onState: (st) => {
@@ -110,6 +165,7 @@ function linkPircd(root: string, again = false): void {
         case "connected":
           version = st.welcome.version;
           mode = RelayMode.UNSPECIFIED;
+          if (version >= 3) void reportTo(link);
           // Version 1 carries nothing: this pi keeps its own connection.
           return proc.host.usePircd(version >= 2 ? carried(st.welcome) : { kind: "direct" });
         case "connecting":
@@ -258,6 +314,10 @@ export default async function (pi: ExtensionAPI): Promise<void> {
       };
       proc.host.bind(pi, ctx, e);
       proc.host.log(`photos: ${photos.from}`);
+      if (!proc.serviceChecked) {
+        proc.serviceChecked = true;
+        void checkService(root, (text, level) => ctx.ui.notify(text, level)).catch((err) => proc.host.fail("launcher service", err));
+      }
       try {
         linkPircd(root);
       } catch (err) {
@@ -350,6 +410,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   });
   // Another extension can open new pis for this one (docs/design.md,
   // section 4): a launcher, false for none, or null for the built-in ones.
+  // With pircd on the event is retired: the "launch" setting says how.
   proc.stopLauncher?.();
   proc.stopLauncher = pi.events.on(LAUNCHER_EVENT, (data) => {
     try {
@@ -399,6 +460,14 @@ export default async function (pi: ExtensionAPI): Promise<void> {
           if (rest.length !== 1 || rest[0] !== "restart") return ctx.ui.notify(USAGE, "error");
           if (!proc.pircd) return ctx.ui.notify("pirc: pircd is off here; \"pircd\": true in host.json turns it on", "error");
           try {
+            const config = configPath();
+            const s = pircdSettings(config);
+            if (s.launcher && s.service && service.managed()) {
+              // The service's item now points at this pi's install, and restarts it.
+              const paths = pircdPaths(config, s);
+              await service.install({ id: paths.id, config, root: packageRoot(import.meta.url), service: s.service, log: `${paths.stateDir}/pircd.log`, restart: true });
+              return ctx.ui.notify("pirc: pircd restarted from this pi's PiRC, by the launcher's service", "info");
+            }
             await proc.pircd.restart();
             ctx.ui.notify("pirc: pircd restarted from this pi's PiRC", "info");
           } catch (err) {
@@ -451,6 +520,26 @@ export default async function (pi: ExtensionAPI): Promise<void> {
           // Only at the machine: it lets your devices start agents here.
           const [what = "status"] = rest;
           if (rest.length > 1 || !["on", "off", "status"].includes(what)) return ctx.ui.notify(USAGE, "error");
+          const ps = pircdSettings(configPath());
+          if (ps.enabled) {
+            // With pircd on, the launcher is a setting, and pircd its service.
+            if (what === "status") return ctx.ui.notify(ps.launcher ? "pirc: this computer starts agents for your devices with no pi running (pircd runs from login); /pirc launcher off stops it" : "pirc: this computer starts agents only while a pi runs; /pirc launcher on lets your devices start one with none running", "info");
+            if (!ctx.hasUI) return ctx.ui.notify("pirc: /pirc launcher runs only in pi's terminal", "error");
+            try {
+              const root = packageRoot(import.meta.url);
+              if (what === "off") {
+                updateConfig((f) => ({ ...f, launcher: false }));
+                await checkService(root, (text, level) => ctx.ui.notify(text, level));
+                return ctx.ui.notify("pirc: this computer no longer starts agents with no pi running; the agents it started go on", "info");
+              }
+              const autoUpdate = await ctx.ui.confirm("PiRC launcher", "Keep PiRC up to date automatically? It would run pi update for PiRC only, once a day. No leaves updates to you.");
+              updateConfig((f) => ({ ...f, launcher: true, launcherService: serviceSettings(root, autoUpdate) }));
+              await checkService(root, (text, level) => ctx.ui.notify(text, level));
+              return ctx.ui.notify(`pirc: this computer now starts agents for your devices with no pi running: pircd runs from login (${autoUpdate ? "PiRC updates itself daily" : "you update it with pi update"}); /pirc launcher off stops it`, "info");
+            } catch (err) {
+              return ctx.ui.notify(`pirc: ${(err as Error).message}`, "error");
+            }
+          }
           if (what === "status") {
             return ctx.ui.notify(enabled(configPath()) ? `pirc: this computer starts agents for your devices (tmux session "${TMUX_SESSION}"); /pirc launcher off stops it` : "pirc: this computer starts agents only beside a running pi; /pirc launcher on lets your devices start one with none running", "info");
           }

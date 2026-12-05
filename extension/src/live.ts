@@ -523,9 +523,10 @@ export class Live {
       firstPrompt: this.firstPrompt,
       requests: (this.sink.startsAgents ? LAUNCHER_REQUESTS : Object.keys(REQUESTS)).map(requestName),
       startsAgents: this.sink.startsAgents,
-      launcher: launcher?.name ?? "",
-      launcherLabel: launcher ? (launcher.label ?? launcher.name) : "",
-      launcherDescription: launcher ? launcherDescription(launcher, place) : "",
+      launcher: launcher && !launcher.unavailable ? launcher.name : "",
+      launcherLabel: launcher && !launcher.unavailable ? (launcher.label ?? launcher.name) : "",
+      launcherDescription: launcher && !launcher.unavailable ? launcherDescription(launcher, place) : "",
+      launcherUnavailable: launcher?.unavailable ?? "",
       updateAvailable: this.sink.updateAvailable(),
       notificationsMuted: this.muted(),
       launchId: this.sink.launchId,
@@ -1251,6 +1252,7 @@ export class Live {
         const { requestId } = body.value;
         const launcher = this.sink.launcher();
         if (!launcher) return respond(errorReply(requestId, ErrorCode.INVALID, "this pi cannot open another: it runs in neither tmux nor herdr, and no extension gives a launcher"));
+        if (launcher.unavailable) return respond(errorReply(requestId, ErrorCode.INVALID, launcher.unavailable));
         const folder = launchFolder(body.value.cwd);
         if ("problem" in folder) return respond(errorReply(requestId, ErrorCode.INVALID, folder.problem));
         return this.whenSettled(requestId, "launch", this.sink.piCommand().then((command) => launcher.launch({ cwd: folder.path, command, env: launchEnv(process.env, requestId), name: launchName(body.value.name) })), respond, () => respond(accepted(requestId)));
@@ -1320,22 +1322,7 @@ export class Live {
 
   // The saved sessions but this one, newest first, within one frame.
   private pastSessions(requestId: string, all: SessionInfo[]): SessionMessage {
-    const budget = this.sink.maxPayloadBytes() - 1024;
-    const current = this.ctx.sessionManager.getSessionFile();
-    const shown = all.filter((s) => s.path !== current).map((s) => ({
-      path: s.path,
-      sessionId: s.id,
-      cwd: s.cwd,
-      name: s.name ?? "",
-      firstPrompt: firstLine(promptText(s.firstMessage)),
-      createdAt: timestampFromDate(s.created),
-      modifiedAt: timestampFromDate(s.modified),
-      messageCount: s.messageCount,
-    }));
-    // Newest first: the oldest are at the end.
-    return fitting(shown.slice().reverse(), budget, (kept) => create(SessionMessageSchema, {
-      body: { case: "pastSessions", value: { requestId, sessions: kept.slice().reverse(), truncated: kept.length < shown.length } },
-    }));
+    return pastSessionsReply(requestId, all, this.ctx.sessionManager.getSessionFile(), this.sink.maxPayloadBytes() - 1024);
   }
 
   // The conversation on the current branch, newest last, within one frame.
@@ -1367,6 +1354,24 @@ export class Live {
     return fitting(items, budget, (kept) =>
       create(SessionMessageSchema, { body: { case: "history", value: create(HistorySchema, { requestId, items: kept, seq: this.seq, truncated: kept.length < all.length, extensionUi }) } }));
   }
+}
+
+/** The saved sessions but `current`, newest first, within budget bytes. */
+export function pastSessionsReply(requestId: string, all: SessionInfo[], current: string | undefined, budget: number): SessionMessage {
+  const shown = all.filter((s) => s.path !== current).map((s) => ({
+    path: s.path,
+    sessionId: s.id,
+    cwd: s.cwd,
+    name: s.name ?? "",
+    firstPrompt: firstLine(promptText(s.firstMessage)),
+    createdAt: timestampFromDate(s.created),
+    modifiedAt: timestampFromDate(s.modified),
+    messageCount: s.messageCount,
+  }));
+  // Newest first: the oldest are at the end.
+  return fitting(shown.slice().reverse(), budget, (kept) => create(SessionMessageSchema, {
+    body: { case: "pastSessions", value: { requestId, sessions: kept.slice().reverse(), truncated: kept.length < shown.length } },
+  }));
 }
 
 // The message build makes of as many of items as fit in budget, dropping

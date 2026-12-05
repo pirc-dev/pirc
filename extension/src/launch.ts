@@ -35,6 +35,9 @@ export interface Launcher {
   // given.
   label?: string;
   description?: string;
+  // Why it cannot launch now, in words for the person
+  // (SessionAnnouncement.launcher_unavailable); it is then not offered.
+  unavailable?: string;
   launch(o: { cwd: string; command: string[]; env: Record<string, string>; name: string }): Promise<void>;
 }
 
@@ -185,9 +188,12 @@ export function tmuxLauncher(env: NodeJS.ProcessEnv, exec = run, wait = (ms: num
       const opened = (await exec("tmux", ["new-window", "-d", "-a", "-P", "-F", "#{pane_id}", "-t", window, ...named, "-c", cwd, ...vars, "--", ...command], env)).trim();
       if (!opened) return;
       await wait(STARTED_MS);
+      // A pane that has gone answers for no pane: its own ID comes back
+      // only while it is there.
       let dead: string;
       try {
-        dead = (await exec("tmux", ["display-message", "-p", "-t", opened, "#{pane_dead} #{pane_dead_status}"], env)).trim();
+        const [id, ...rest] = (await exec("tmux", ["display-message", "-p", "-t", opened, "#{pane_id} #{pane_dead} #{pane_dead_status}"], env)).trim().split(" ");
+        dead = id === opened ? rest.join(" ") : "1";
       } catch {
         dead = "1";
       }

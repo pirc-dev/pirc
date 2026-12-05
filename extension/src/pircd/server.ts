@@ -48,7 +48,18 @@ export interface PircdOptions {
   // What carries the pis' sessions on the relay (local version 2), made
   // with pircd's instance; a computer left or removed stops pircd.
   carry?: (instanceId: string, ended: (why: string) => void) => Carry;
+  // Run by the launcher's service (launchd or systemd) rather than a pi:
+  // it never idles out, asks a pi-started pircd to stand down, and exits
+  // 75 when it should be started again.
+  service?: boolean;
+  // Whether "launcher": true is set now (host.json, read each time).
+  launcher?: () => boolean;
+  // Every check (10 seconds), for work of the service's own: the daily pi update.
+  everyCheck?: () => void;
 }
+
+// How long a service-started pircd waits for a pi-started one to go.
+export const STAND_DOWN_MS = 10_000;
 
 interface Pi {
   socket: Socket;
@@ -71,6 +82,7 @@ export class Pircd {
   private timers: NodeJS.Timeout[] = [];
   private gone = false;
   private carry?: Carry;
+  private launcherWas = false;
   readonly instanceId: string;
   readonly startedMs = Date.now();
 
@@ -94,14 +106,21 @@ export class Pircd {
    */
   async start(): Promise<boolean> {
     const pidPath = join(this.o.paths.stateDir, PID_FILE);
+    if (this.o.service && !(await this.standDown(pidPath))) {
+      this.log("the pircd running did not stand down; the service starts this again");
+      this.o.exit(75);
+      return false;
+    }
     for (let i = 0; ; i++) {
       if (createRecord(pidPath, this.me)) break;
       if (!clearStale(pidPath, this.sys) || i > 5) {
         this.log(`another pircd runs (${readRecord(pidPath)?.pid}); exiting`);
-        this.o.exit(0);
+        // The service's own is tried again; a pi's makes way.
+        this.o.exit(this.o.service ? 75 : 0);
         return false;
       }
     }
+    this.launcherWas = this.o.launcher?.() ?? false;
     if (this.o.carry) {
       this.carry = this.o.carry(this.instanceId, (why) => this.stop(StopReason.STOP, why, 0));
       void this.carry.start().catch((e) => {
@@ -117,6 +136,27 @@ export class Pircd {
     process.on("SIGTERM", () => this.stop(StopReason.RECONNECT, "pircd was asked to stop", 0));
     process.on("SIGINT", () => this.stop(StopReason.RECONNECT, "pircd was interrupted", 0));
     return true;
+  }
+
+  // A pircd a pi started, running when the service starts one (the
+  // launcher just turned on), is asked to stand down with reconnect
+  // (SIGTERM): true once it has gone, or none ran.
+  private async standDown(pidPath: string): Promise<boolean> {
+    const r = readRecord(pidPath);
+    if (!r || !r.pid || !alive(r, this.sys)) return true;
+    this.log(`asking pircd ${r.pid} to stand down for the service's`);
+    try {
+      process.kill(r.pid, "SIGTERM");
+    } catch {
+      // Gone already.
+    }
+    const until = Date.now() + STAND_DOWN_MS;
+    while (Date.now() < until) {
+      const now = readRecord(pidPath);
+      if (!now || now.pid !== r.pid || !alive(r, this.sys)) return true;
+      await new Promise((res) => setTimeout(res, 100));
+    }
+    return false;
   }
 
   private async bind(): Promise<void> {
@@ -220,6 +260,12 @@ export class Pircd {
       case "reply":
         if (pi.carried) this.carry?.frame(pi.carried, f);
         return;
+      case "report": {
+        const r = k.value;
+        this.log(`pi ${pi.instanceId} reports ${r.herdr ? `herdr workspace ${r.herdr.workspace}` : r.tmux ? `tmux session ${r.tmux.session}` : "no multiplexer"}, pi ${r.command.join(" ")}`);
+        if (pi.carried && pi.version >= 3) this.carry?.frame(pi.carried, f);
+        return;
+      }
     }
   }
 
@@ -247,7 +293,8 @@ export class Pircd {
   private armIdle(): void {
     clearTimeout(this.idle);
     this.idle = undefined;
-    if (this.gone || this.pis.size > 0) return;
+    // The launcher's service never idles out.
+    if (this.gone || this.pis.size > 0 || this.o.service) return;
     this.idle = setTimeout(() => this.stop(StopReason.RECONNECT, NO_PI, 0, true, true), this.o.idleMs);
   }
 
@@ -258,10 +305,18 @@ export class Pircd {
     if (this.gone) return;
     try {
       if (!this.o.enabled()) return this.stop(StopReason.DIRECT, "pircd was turned off", 0);
+      const launcher = this.o.launcher?.() ?? false;
+      // The launcher turned off: the service's pircd goes, and the pis start their own.
+      if (this.o.service && !launcher) return this.stop(StopReason.RECONNECT, "the launcher was turned off", 0);
+      if (launcher !== this.launcherWas) {
+        this.launcherWas = launcher;
+        this.carry?.announceOwn();
+      }
       // Left: nothing to start. Joined another: the pis start a pircd for it.
       if (folderIdentity(this.o.accountDir) !== this.identity) {
-        return hasAccount(this.o.accountDir) ? this.stop(StopReason.RECONNECT, "this computer joined another account", 0) : this.stop(StopReason.STOP, "this computer left its account", 0);
+        return hasAccount(this.o.accountDir) ? this.stop(StopReason.RECONNECT, "this computer joined another account", this.o.service ? 75 : 0) : this.stop(StopReason.STOP, "this computer left its account", 0);
       }
+      this.o.everyCheck?.();
       if (this.o.updated()) return this.stop(StopReason.RECONNECT, "a different PiRC was installed", 75);
       const pidPath = join(this.o.paths.stateDir, PID_FILE);
       const r = readRecord(pidPath);
@@ -331,7 +386,7 @@ export class Pircd {
 }
 
 /** pircd's instance ID, kept across its restarts. */
-function keptInstance(path: string): string {
+export function keptInstance(path: string): string {
   try {
     const v = readFileSync(path, "utf8").trim();
     if (/^[0-9a-f]{16}$/.test(v)) return v;

@@ -59,6 +59,10 @@ export interface LinkOptions {
   // pircd's frames of version 2 and later: relay, request, pushed.
   onFrame?: (f: PircdFrame) => void;
   sys?: ProcessReader;
+  // With the launcher on, the service manager runs pircd: this starts it,
+  // resolving true, instead of a pi starting pircd itself; false when the
+  // launcher is off or its item is not installed.
+  startService?: () => Promise<boolean>;
   spawn?: (cmd: string, args: string[], o: SpawnOptions) => ChildProcess;
   random?: () => number;
 }
@@ -207,7 +211,7 @@ export class PircdLink {
       } else {
         clearStale(this.pidPath, this.sys);
       }
-      this.spawn();
+      await this.begin();
       return await this.waitConnect(LISTEN_WAIT_MS);
     } finally {
       release();
@@ -233,6 +237,19 @@ export class PircdLink {
       }
     }
     removeRecordOf(this.pidPath, rec);
+  }
+
+  // The service, with the launcher on; else pircd, started here.
+  private async begin(): Promise<void> {
+    try {
+      if (await this.o.startService?.()) {
+        this.o.log("pircd: started the launcher's service");
+        return;
+      }
+    } catch (e) {
+      this.o.log(`pircd: the launcher's service did not start: ${(e as Error).message}`);
+    }
+    this.spawn();
   }
 
   private spawn(): void {

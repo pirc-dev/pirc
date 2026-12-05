@@ -14,6 +14,8 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { dirname, join } from "node:path";
 
+import { clearStale, createRecord, processId, removeRecordOf } from "./pircd/files.ts";
+
 export interface HostConfig {
   // Unset until the host is enrolled.
   relay?: string;
@@ -33,7 +35,7 @@ export function configPath(): string {
   return process.env.PIRC_CONFIG || join(configDir(), "host.json");
 }
 
-interface FileConfig {
+export interface FileConfig {
   relay?: string;
   keyFile?: string;
   label?: string;
@@ -42,6 +44,27 @@ interface FileConfig {
   pircdIdleSeconds?: number;
   pircdSocketDir?: string;
   pircdStateDir?: string;
+  launcher?: boolean;
+  launch?: unknown;
+  launcherService?: LauncherService;
+  [other: string]: unknown;
+}
+
+// What the launcher's service needs from the person's shell, saved when
+// it is turned on: a service manager's environment is bare.
+export interface LauncherService {
+  // The command that runs pi, as the pi that turned it on ran (looked at
+  // again with runnable() at each use).
+  pi?: string[];
+  // The PATH the service runs node from, and new agents get.
+  path: string;
+  // pi's and PiRC's settings (PI_*, PIRC_*) for the agents it starts.
+  env: Record<string, string>;
+  // PiRC's install as pi names it (npm:pirc-extension, git:...), for pi update.
+  source: string;
+  autoUpdate: boolean;
+  // When pi update last ran, in milliseconds since the epoch.
+  updatedAt?: number;
 }
 
 // pircd, the computer's one endpoint on a hosted relay (docs/design.md,
@@ -54,6 +77,12 @@ export interface PircdSettings {
   idleMs: number;
   socketDir?: string;
   stateDir?: string;
+  // "launcher": true, which counts only with pircd on: a service runs
+  // pircd from login, and it never idles out (docs/design.md, section 4).
+  launcher: boolean;
+  service?: LauncherService;
+  // "launch": how new agents open (launching.ts, parseLaunch).
+  launch: unknown;
 }
 
 export const PIRCD_IDLE_MS = 60_000;
@@ -67,8 +96,13 @@ export function pircdSettings(path = configPath(), env: NodeJS.ProcessEnv = proc
   }
   const fromEnv = env.PIRC_PIRCD === "1" ? true : env.PIRC_PIRCD === "0" ? false : undefined;
   const idle = typeof f.pircdIdleSeconds === "number" && f.pircdIdleSeconds >= 0 ? f.pircdIdleSeconds * 1000 : PIRCD_IDLE_MS;
+  const enabled = fromEnv ?? f.pircd === true;
+  const svc = f.launcherService;
   return {
-    enabled: fromEnv ?? f.pircd === true,
+    enabled,
+    launcher: enabled && f.launcher === true,
+    service: svc && typeof svc === "object" && typeof svc.path === "string" ? { pi: Array.isArray(svc.pi) && svc.pi.every((x) => typeof x === "string") ? svc.pi : undefined, path: svc.path, env: svc.env && typeof svc.env === "object" ? svc.env : {}, source: typeof svc.source === "string" ? svc.source : "", autoUpdate: svc.autoUpdate === true, updatedAt: typeof svc.updatedAt === "number" ? svc.updatedAt : undefined } : undefined,
+    launch: f.launch,
     idleMs: idle,
     socketDir: typeof f.pircdSocketDir === "string" && f.pircdSocketDir ? f.pircdSocketDir : undefined,
     stateDir: typeof f.pircdStateDir === "string" && f.pircdStateDir ? f.pircdStateDir : undefined,
@@ -100,8 +134,7 @@ export function loadConfig(): HostConfig {
 // Records the relay in the file, keeping its other settings: enrolling,
 // which forgets a removal.
 export function saveRelay(relay: string): void {
-  const { removed: _, ...f } = readFile(configPath());
-  write({ ...f, relay });
+  updateConfig(({ removed: _, ...f }) => ({ ...f, relay }));
 }
 
 // The relay host.json holds on a computer that joined a hosted account,
@@ -112,13 +145,46 @@ export const HOSTED_MARKER = "pirc-e2e:anchor";
 
 // Records that the relay removed this host.
 export function saveRemoved(at: Date): void {
-  write({ ...readFile(configPath()), removed: at.toISOString() });
+  updateConfig((f) => ({ ...f, removed: at.toISOString() }));
 }
 
-function write(f: FileConfig): void {
-  const path = configPath();
+const LOCK_WAIT_MS = 10_000;
+
+/**
+ * Changes host.json, which pis and pircd both write: under a lock beside
+ * it, taken as pircd's start.lock is (pircd/files.ts), the file is read
+ * again, `change` sets its own keys on it, and the result replaces it by
+ * rename. A lock whose holder has gone is cleared.
+ */
+export function updateConfig(change: (f: FileConfig) => FileConfig, path = configPath()): void {
+  const release = lockConfig(path);
+  try {
+    rewriteConfig(change, path);
+  } finally {
+    release();
+  }
+}
+
+/** Takes host.json's lock; the function returned lets it go. */
+export function lockConfig(path = configPath()): () => void {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const lock = `${path}.lock`;
+  const me = processId(process.pid);
+  if (!me) throw new Error("cannot read this process's own start time");
+  const until = Date.now() + LOCK_WAIT_MS;
+  const nap = new Int32Array(new SharedArrayBuffer(4));
+  while (!createRecord(lock, me)) {
+    clearStale(lock);
+    if (Date.now() > until) throw new Error(`${lock} is held by another process`);
+    Atomics.wait(nap, 0, 0, 20 + Math.random() * 30);
+  }
+  return () => void removeRecordOf(lock, me);
+}
+
+/** updateConfig's change, for a caller that holds the lock already. */
+export function rewriteConfig(change: (f: FileConfig) => FileConfig, path = configPath()): void {
+  const next = change(readFile(path));
   const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(f, null, 2) + "\n", { mode: 0o600 });
+  writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 });
   renameSync(tmp, path);
 }

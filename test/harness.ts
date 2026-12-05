@@ -178,7 +178,7 @@ export interface Pi {
 // o.extension: PiRC's extension to load, else PIRC_E2E_EXTENSION or the
 // tree's; o.config: another pi's host.json, for a second install on the
 // same machine.
-export async function startPi(h: Harness, relay: Relay | undefined, hostToken: string, name = "pi", extensions: string[] = [], o: { extension?: string; config?: string } = {}): Promise<Pi> {
+export async function startPi(h: Harness, relay: Relay | undefined, hostToken: string, name = "pi", extensions: string[] = [], o: { extension?: string; config?: string; asPackage?: boolean; env?: Record<string, string> } = {}): Promise<Pi> {
   const model = await startFakeModel();
   h.onCleanup(() => model.server.close());
   const agentDir = join(h.dir, `${name}-agent`);
@@ -197,7 +197,10 @@ export async function startPi(h: Harness, relay: Relay | undefined, hostToken: s
     },
   }));
   // Anything older than the last reply can be compacted.
-  writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ compaction: { keepRecentTokens: 1 } }));
+  // As a package, PiRC loads in every pi of this agent folder, as a person
+  // has it installed: also in the pis it launches.
+  const extension = o.extension || process.env.PIRC_E2E_EXTENSION || join(repo, "extension");
+  writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ compaction: { keepRecentTokens: 1 }, ...(o.asPackage && { packages: [extension], defaultProvider: "fake", defaultModel: "fake-1" }) }));
   const work = join(h.dir, `${name}-work`);
   mkdirSync(work);
   const config = o.config ?? join(h.dir, `${name}-host.json`);
@@ -211,11 +214,11 @@ export async function startPi(h: Harness, relay: Relay | undefined, hostToken: s
     PIRC_CONFIG: config,
     PIRC_TOKEN: hostToken,
     PIRC_LOG: logFile,
+    ...o.env,
   };
   const session = `pirc-e2e-${process.pid}-${name}`;
   // A release's staged package (sh/release.sh), else the source tree.
-  const extension = o.extension || process.env.PIRC_E2E_EXTENSION || join(repo, "extension");
-  const piArgs = ["-ne", "-e", extension, ...extensions.flatMap((e) => ["-e", e]), "-ns", "-np", "-nc", "--model", "fake/fake-1", "--session-dir", join(h.dir, `${name}-sessions`)];
+  const piArgs = [...(o.asPackage ? [] : ["-ne", "-e", extension]), ...extensions.flatMap((e) => ["-e", e]), "-ns", "-np", "-nc", "--model", "fake/fake-1", "--session-dir", join(h.dir, `${name}-sessions`)];
   // Each pi gets a tmux server of its own, by socket name: the tests often
   // run inside someone's tmux, where $TMUX would otherwise send every
   // command, cleanup included, to that server. -f /dev/null keeps their

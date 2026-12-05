@@ -13,8 +13,10 @@ syntax = "proto3";
 // Version 2 adds the sessions: pircd carries the pi's sessions on its one
 // relay connection, sealing each announcement and notice from what the pi
 // sends unsealed, and passes clients' requests to the pi that runs the
-// session named. A frame of a later version is never sent to a pi that
-// negotiated an earlier one.
+// session named. Version 3 adds launching: each pi reports what launching
+// beside it needs (LaunchReport), and pircd answers clients' Launch and
+// CheckFolder itself, passing ListPastSessions to a pi. A frame of a later
+// version is never sent to a pi that negotiated an earlier one.
 package pirc.local.v1alpha1;
 
 // From a pi.
@@ -30,6 +32,8 @@ message PiFrame {
     Broadcast broadcast = 7;
     Reply reply = 8;
     AccountChanged account_changed = 9;
+    // Version 3.
+    LaunchReport report = 10;
   }
 }
 
@@ -192,4 +196,42 @@ enum RelayMode {
 message Pushed {
   string session_id = 1;
   uint64 number = 2;
+}
+
+// --- Version 3 ------------------------------------------------------------
+
+// What launching beside this pi needs, sent after the welcome and whenever
+// it changes: pircd launches every new agent, beside a pi's group or in a
+// background tmux session, with the command and settings the newest
+// report gives (docs/design.md, section 4, "Launching").
+message LaunchReport {
+  // Where the pi runs, when in a multiplexer; neither when not.
+  TmuxPane tmux = 1;
+  HerdrPane herdr = 2;
+  // The command that runs pi now (runnable()), each part a full path.
+  repeated string command = 3;
+  // The pi's PATH and SHELL, which a service's bare environment lacks.
+  string path = 4;
+  string shell = 5;
+  // Its PI_* and PIRC_* settings, as a new pi gets them (launchEnv): no
+  // PIRC_TOKEN, PIRC_LAUNCH or PI_CODING_AGENT.
+  map<string, string> env = 6;
+  // TMUX_TMPDIR, when set: where the person's default tmux server is.
+  string tmux_tmpdir = 7;
+}
+
+message TmuxPane {
+  // The server's socket ($TMUX's first part) and the pi's pane.
+  string socket = 1;
+  string pane = 2;
+  // The session and window the pane is in, as tmux names them now.
+  string session = 3;
+  string window = 4;
+}
+
+message HerdrPane {
+  string socket = 1;
+  string pane = 2;
+  // The workspace the pane is in, by ID.
+  string workspace = 3;
 }

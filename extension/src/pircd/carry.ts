@@ -5,9 +5,11 @@
 // clients' requests to the pi that runs the session named.
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { errorReply, ErrorCode, messageRequestId, SessionAnnouncementSchema, SessionMessageSchema, type SessionAnnouncement, type SessionMessage } from "@pirc/protocol";
-import { RelayMode, RelayStateSchema, type PiFrame, type RelayState } from "@pirc/protocol/local";
+import { RelayMode, RelayStateSchema, type LaunchReport, type PiFrame, type RelayState } from "@pirc/protocol/local";
 
 import { Hosted, type Carried, type HostedStatus } from "../hosted.ts";
+import type { Report } from "../launching.ts";
+import type { Machine, Reporter } from "./machine.ts";
 import type { PircdFrameKind } from "./wire.ts";
 
 // How long a pi's sessions stay after its last connection closes: a
@@ -23,8 +25,8 @@ interface Kept {
   pushed: bigint;
 }
 
-/** A pi connected over the local link at version 2 or later. */
-export interface CarriedPi {
+/** A pi connected over the local link at version 2 or later; at 3, it reports what launching needs. */
+export interface CarriedPi extends Reporter {
   readonly instanceId: string;
   send(kind: PircdFrameKind): void;
   sessions: Map<string, Kept>;
@@ -43,6 +45,8 @@ export interface CarryOptions {
   // lists with one counter: pircd stops.
   ended: (why: string) => void;
   rescanMs?: number;
+  // Launching, folder checks and its own session (machine.ts).
+  machine?: Machine;
 }
 
 export class Carry {
@@ -55,6 +59,8 @@ export class Carry {
   private nextId = 0n;
   private stopped = false;
   private seq = 0;
+  // Whether the machine's own session is announced now.
+  private ownAnnounced = false;
 
   constructor(private readonly o: CarryOptions) {}
 
@@ -66,7 +72,7 @@ export class Carry {
         hostEndpoint: true,
         computerName: this.o.computerName,
         lives: () => this.lives(),
-        announce: (c) => this.announceOne(c.instanceId!, c.sessionId),
+        announce: (c) => this.announceOne(c.instanceId, c.sessionId),
         request: (sessionId, clientKey, m, deliver, instanceId) => this.request(instanceId, sessionId, clientKey, m, deliver),
         onStatus: (s) => this.onStatus(s),
         log: (m) => this.o.log(m),
@@ -154,6 +160,11 @@ export class Carry {
       case "broadcast":
         if (this.current(pi.instanceId) !== pi || this.mode !== RelayMode.CARRIED) return;
         return this.hosted?.broadcast(k.value.sessionId, k.value.message, pi.instanceId);
+      case "report": {
+        this.o.machine?.reported(pi, toReport(k.value));
+        if (this.o.machine?.announcing) this.announceOwn();
+        return;
+      }
       case "reply": {
         const p = this.pending.get(k.value.id);
         if (!p || p.pi !== pi) return;
@@ -198,14 +209,42 @@ export class Carry {
       const c = this.current(p.instanceId)!;
       for (const [sessionId, k] of c.sessions) out.push({ instanceId: c.instanceId, sessionId, announcement: () => k.announcement });
     }
+    const own = this.own();
+    if (own) out.push(own);
     return out;
+  }
+
+  // The machine's own session, with the launcher on.
+  private own(): Carried | undefined {
+    const m = this.o.machine;
+    if (!m?.announcing) return undefined;
+    return { sessionId: m.sessionId, announcement: () => m.announcement(this.newestReport()) };
+  }
+
+  private newestReport(): Report | undefined {
+    let best: CarriedPi | undefined;
+    for (const p of this.pis) if (p.report && (!best || (p.reportedAt ?? 0) > (best.reportedAt ?? 0))) best = p;
+    return best?.report;
+  }
+
+  /** Announces the machine's own session, or ends it, as the launcher setting now says. */
+  announceOwn(): void {
+    if (this.mode !== RelayMode.CARRIED || this.status.kind !== "ready" || !this.hosted) return;
+    const own = this.own();
+    if (own) {
+      if (this.hosted.announce(own)) this.ownAnnounced = true;
+    } else if (this.ownAnnounced && this.o.machine) {
+      this.hosted.end({ sessionId: this.o.machine.sessionId });
+      this.ownAnnounced = false;
+    }
   }
 
   // Seals and announces a session, asking a push for a notice newer than
   // the last pushed, unless its notifications are muted; the pi is told
   // what was pushed.
-  private announceOne(instanceId: string, sessionId: string): void {
+  private announceOne(instanceId: string | undefined, sessionId: string): void {
     if (this.mode !== RelayMode.CARRIED || this.status.kind !== "ready") return;
+    if (instanceId === undefined || (this.o.machine && sessionId === this.o.machine.sessionId && instanceId === this.o.instanceId)) return this.announceOwn();
     const pi = this.holder(instanceId, sessionId);
     const k = pi?.sessions.get(sessionId);
     if (!pi || !k || !this.hosted) return;
@@ -221,9 +260,32 @@ export class Carry {
   }
 
   private request(instanceId: string, sessionId: string, clientKey: Uint8Array, m: SessionMessage, deliver: (m: SessionMessage) => void): void {
+    const machine = this.o.machine;
     const pi = this.holder(instanceId, sessionId);
+    if (machine) {
+      const own = sessionId === machine.sessionId && (instanceId === "" || instanceId === this.o.instanceId) && machine.announcing;
+      const taken = machine.take({
+        own,
+        named: pi,
+        pis: [...this.pis],
+        clientKey,
+        m,
+        deliver,
+        toPi: (to, msg, d) => {
+          const p = to as CarriedPi;
+          const session = p.sessions.keys().next().value;
+          if (session === undefined) return d(errorReply(messageRequestId(msg), ErrorCode.SESSION_GONE, "no pi here has a session to ask"));
+          this.toPi(p, session, clientKey, msg, d);
+        },
+      });
+      if (taken) return;
+    }
+    if (!pi) return deliver(errorReply(messageRequestId(m), ErrorCode.SESSION_GONE, "session is no longer live in this process"));
+    this.toPi(pi, sessionId, clientKey, m, deliver);
+  }
+
+  private toPi(pi: CarriedPi, sessionId: string, clientKey: Uint8Array, m: SessionMessage, deliver: (m: SessionMessage) => void): void {
     const requestId = messageRequestId(m);
-    if (!pi) return deliver(errorReply(requestId, ErrorCode.SESSION_GONE, "session is no longer live in this process"));
     const id = ++this.nextId;
     // A piece of a file, for a prompt to come, is never answered.
     if (m.body.case !== "attachmentChunk") {
@@ -258,7 +320,7 @@ export class Carry {
     }
     const r = this.relayState();
     for (const p of this.pis) p.send({ case: "relay", value: r });
-    if (s.kind === "ready" && this.mode === RelayMode.CARRIED) for (const c of this.lives()) this.announceOne(c.instanceId!, c.sessionId);
+    if (s.kind === "ready" && this.mode === RelayMode.CARRIED) for (const c of this.lives()) this.announceOne(c.instanceId, c.sessionId);
   }
 
   private relayState(): RelayState {
@@ -271,4 +333,17 @@ export class Carry {
       listCounter: this.hosted?.listCounter ?? 0n,
     });
   }
+}
+
+/** A LaunchReport as the launching code takes it. */
+export function toReport(r: LaunchReport): Report {
+  return {
+    tmux: r.tmux ? { socket: r.tmux.socket, pane: r.tmux.pane, session: r.tmux.session, window: r.tmux.window } : undefined,
+    herdr: r.herdr ? { socket: r.herdr.socket, pane: r.herdr.pane, workspace: r.herdr.workspace } : undefined,
+    command: [...r.command],
+    path: r.path,
+    shell: r.shell,
+    env: { ...r.env },
+    tmuxTmpdir: r.tmuxTmpdir || undefined,
+  };
 }

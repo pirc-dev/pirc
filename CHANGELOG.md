@@ -8,6 +8,22 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Extension: with pircd on, pircd does all launching. Pis report what
+  launching beside them needs (local version 3); pircd answers `launch`
+  and folder checks itself and asks a pi for past sessions. The `launch`
+  setting in host.json picks how: `"auto"` (beside the group in tmux or
+  herdr, else a background tmux session `pirc`), `"tmux"`, `"herdr"`, or a
+  command of your own, run with the request as JSON (docs/design.md,
+  section 4). Without tmux, clients are told why a new agent is
+  unavailable. The `pirc:launcher` event is retired with pircd on.
+- Extension: with pircd on, the launcher is a setting, `"launcher": true`
+  (`/pirc launcher on`): a login item per account folder keeps pircd
+  running, which starts agents with no pi running, also on a self-hosted
+  relay. A computer with the launcher from before pircd is moved to it by
+  its next pi. `PIRC_SERVICE_MANAGER=none` keeps pis away from the
+  service manager.
+- Protocol: `SessionAnnouncement.launcher_unavailable` says why a machine
+  cannot start agents.
 - Extension: pircd, the computer's one endpoint on a hosted relay, can be
   tried with `"pircd": true` in host.json (or `PIRC_PIRCD=1`). Pis start
   it, share it and replace it if it crashes or hangs, and it exits a
