@@ -67,6 +67,13 @@ export interface LinkOptions {
   random?: () => number;
 }
 
+/** Where a socket's frames go after the welcome, and those that came with it. */
+interface Reader {
+  on: (f: PircdFrame) => void;
+  bad: (why: string) => void;
+  early: PircdFrame[];
+}
+
 export class PircdLink {
   state: LinkState = { kind: "connecting" };
   private socket?: Socket;
@@ -81,6 +88,7 @@ export class PircdLink {
   private closed = false;
   private statusWaiters: ((s: PircdStatus | undefined) => void)[] = [];
   private readonly sys: ProcessReader;
+  private readonly readers = new WeakMap<Socket, Reader>();
 
   constructor(private readonly o: LinkOptions) {
     this.sys = o.sys ?? thisSystem();
@@ -288,22 +296,31 @@ export class PircdLink {
         socket.destroy();
         resolve(undefined);
       }, WELCOME_MS);
+      let settled = false;
       const done = (w: PircdWelcome | undefined) => {
+        if (settled) return;
+        settled = true;
         clearTimeout(t);
-        socket.removeAllListeners("data");
         socket.removeAllListeners("close");
         resolve(w);
       };
       socket.on("error", () => {});
       socket.on("close", () => done(undefined));
+      // One reader for the socket's life: pircd sends its first frames
+      // right after the welcome, often in the same read, so they are kept
+      // for serve() rather than lost with a second reader.
+      const early: PircdFrame[] = [];
+      const reader: Reader = { on: (f) => early.push(f), bad: (why) => this.o.log(`pircd sent ${why}`), early };
+      this.readers.set(socket, reader);
       readFrames(socket, decodePircd, (f) => {
+        if (settled) return reader.on(f);
         if (f.kind.case === "welcome") return done(f.kind.value);
         if (f.kind.case === "refused") {
           this.o.say(`pirc: pircd refused this pi: ${f.kind.value.reason}`, "warning");
           socket.destroy();
         }
         done(undefined);
-      }, () => done(undefined));
+      }, (why) => (settled ? reader.bad(why) : done(undefined)));
       this.send(socket, { case: "hello", value: { minVersion: LOCAL_MIN_VERSION, maxVersion: LOCAL_MAX_VERSION, instanceId: this.o.instanceId, extensionVersion: this.o.version, pid: this.o.pid ?? process.pid } });
     });
   }
@@ -333,7 +350,14 @@ export class PircdLink {
     this.stopReason = undefined;
     this.setState({ kind: "connected", welcome });
     this.o.log(`pircd: connected to ${welcome.pircdVersion}, pid ${welcome.pid}, local version ${welcome.version}`);
-    readFrames(socket, decodePircd, (f) => this.frame(socket, f), (why) => this.o.log(`pircd sent ${why}`));
+    const reader = this.readers.get(socket);
+    if (reader) {
+      reader.on = (f) => this.frame(socket, f);
+      for (const f of reader.early.splice(0)) {
+        if (socket.destroyed || this.socket !== socket) break;
+        this.frame(socket, f);
+      }
+    }
     socket.on("close", () => this.lost(socket, welcome));
     this.missed = 0;
     this.lastTick = performance.now();

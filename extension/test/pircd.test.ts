@@ -15,7 +15,7 @@ import { pircdSettings } from "../src/config.ts";
 import { alive, clearStale, createRecord, folderId, PID_FILE, pircdPaths, privateDir, processId, readRecord, takeLock, type Platform, type ProcessReader } from "../src/pircd/files.ts";
 import { cleanEnv, pircdCommand, PircdLink, type LinkState } from "../src/pircd/link.ts";
 import { chooseVersion, decodePi, encodePircd, readFrames } from "../src/pircd/wire.ts";
-import { StopReason } from "@pirc/protocol/local";
+import { RelayMode, StopReason, type PircdFrame } from "@pirc/protocol/local";
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
 const uid = userInfo().uid;
@@ -152,6 +152,7 @@ async function signingKey(): Promise<Uint8Array> {
 function link(s: ReturnType<typeof setup>, name: string, key: Uint8Array, over: { expected?: Uint8Array } = {}) {
   const said: string[] = [];
   const states: LinkState[] = [];
+  const frames: PircdFrame[] = [];
   const l = new PircdLink({
     paths: s.paths,
     uid,
@@ -165,9 +166,10 @@ function link(s: ReturnType<typeof setup>, name: string, key: Uint8Array, over: 
     log: () => {},
     say: (text) => said.push(text),
     onState: (st) => states.push(st),
+    onFrame: (f) => frames.push(f),
   });
   l.start();
-  return { l, said, states };
+  return { l, said, states, frames };
 }
 
 async function until<T>(what: string, f: () => T | undefined | false, ms = 20_000): Promise<T> {
@@ -271,6 +273,32 @@ describe("pircd processes", { concurrency: true }, () => {
       await until("direct", () => a.l.state.kind === "direct" && welcomed === 1);
       await new Promise((r) => setTimeout(r, 25_000));
       assert.equal(welcomed, 1, "not tried again within the minute");
+      a.l.close();
+    } finally {
+      server.close();
+    }
+  });
+
+  test("frames pircd sends in the same read as its welcome reach the pi, after it is connected", async () => {
+    const s = setup(30);
+    const key = await signingKey();
+    privateDir(s.paths.socketDir, uid, true);
+    const server = createServer((sock) => {
+      readFrames(sock, decodePi, (f) => {
+        if (f.kind.case !== "hello") return;
+        // The welcome and the relay's state in one write, as pircd's often arrive.
+        sock.write(Buffer.concat([
+          encodePircd({ case: "welcome", value: { version: 3, accountId: ACCOUNT.accountId, signingKey: key, pircdVersion: "test", instanceId: "0123456789abcdef", pid: process.pid } }),
+          encodePircd({ case: "relay", value: { mode: RelayMode.CARRIED, state: "ready", origin: "wss://relay.example" } }),
+        ]));
+      }, () => {});
+    });
+    await new Promise<void>((r) => server.listen(s.paths.socket, r));
+    try {
+      const a = link(s, "hhhhhhhhhhhhhhhh", key);
+      const relay = await until("the relay's state", () => a.frames.find((f) => f.kind.case === "relay"));
+      assert.equal(relay.kind.case === "relay" && relay.kind.value.state, "ready");
+      assert.equal(a.states.at(-1)?.kind, "connected", "the frame comes once the link is connected");
       a.l.close();
     } finally {
       server.close();

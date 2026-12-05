@@ -8,6 +8,9 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Extension: a pi using pircd no longer shows "pirc: connecting" while
+  it is online through pircd.
+
 ## 0.5.0 (2026-12-05)
 
 - Extension: a new agent asked for in a folder whose name holds
