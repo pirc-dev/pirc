@@ -280,9 +280,22 @@ class HostedChannel {
   /// The bytes queued for the window.
   int get backlog => _queued;
 
-  bool sendSession(String sessionId, Uint8List message) {
+  /// [instanceId] names the session's pi, on a channel to a host
+  /// endpoint's own instance; empty on a channel to a pi.
+  bool sendSession(String sessionId, Uint8List message, {String instanceId = ''}) =>
+      _send(ChannelFrame(session: SessionFrame(sessionId: sessionId, instanceId: instanceId, message: message)));
+
+  /// Watches a session of a host endpoint ([on]), or stops: its messages
+  /// come to this channel only while watched. Never on a channel to a pi,
+  /// which ends it.
+  bool watch(String instanceId, String sessionId, bool on) {
+    final w = Watch(instanceId: instanceId, sessionId: sessionId);
+    return _send(on ? ChannelFrame(watch: w) : ChannelFrame(unwatch: w));
+  }
+
+  bool _send(ChannelFrame f) {
     if (!ready) return false;
-    _queuePieces(ChannelFrame(session: SessionFrame(sessionId: sessionId, message: message)));
+    _queuePieces(f);
     if (_queued > queueBytes) {
       close(ErrorCode.ERROR_CODE_RATE_LIMITED, 'the computer is not reading');
       return false;

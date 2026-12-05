@@ -338,6 +338,7 @@ class HostedRun {
     void Function(Welcome w)? onWelcome,
     void Function(ErrorCode code)? onRefused,
     void Function(common.SessionRef ref)? onReady,
+    void Function(common.SessionRef ref)? onResync,
   }) {
     final a = open.account;
     conn = HostedConnection(
@@ -349,7 +350,7 @@ class HostedRun {
       onFrame: (f) => sessions.onFrame(f),
       onState: (s) => sessions.onState(s),
     );
-    sessions = HostedSessions(e2e: e2e, account: a, main: open.main, sendRelay: conn.send, toClient: toClient, relayState: relayState, onRemoved: onRemoved, values: values, onWelcome: onWelcome, onRefused: onRefused, onReady: onReady);
+    sessions = HostedSessions(e2e: e2e, account: a, main: open.main, sendRelay: conn.send, toClient: toClient, relayState: relayState, onRemoved: onRemoved, values: values, onWelcome: onWelcome, onRefused: onRefused, onReady: onReady, onResync: onResync);
   }
 
   final OpenAccount open;

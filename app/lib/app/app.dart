@@ -812,6 +812,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
         }
       },
       onReady: (ref) => model.client.catchUp(ref),
+      onResync: (ref) => model.client.resync(ref),
     );
     model = PircModel(send: run.send, cache: widget.cache, publicKey: open.main.signing.publicKey, backlog: run.backlog, viewing: run.sessions.view);
     _notes?.attach(model, run.send);

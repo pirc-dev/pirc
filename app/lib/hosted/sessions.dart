@@ -8,10 +8,15 @@
 //     with this phone's box key and checked (the computer on the newest
 //     list, the slot, the ordering value), and shown from what it holds:
 //     name, folder, model and the computer's name.
-//   - A pi process gets a channel when one of its sessions is on screen or
+//   - An endpoint gets a channel when one of its sessions is on screen or
 //     a request needs one, never for an announcement alone: its first
 //     frames are the sessions' whole announcements, which replace the
 //     sealed ones, and then each session's messages both ways, as Routed.
+//     An endpoint is a computer's host endpoint (pircd), which carries
+//     every pi of the computer in one channel, when the session's entry
+//     names one; else the pi process itself. A host endpoint sends a
+//     session's messages only while the channel watches it: the sessions
+//     on screen, and the few looked at last.
 //     At most maxChannels are open; for another, the one used least lately
 //     that is not on screen and waits for nothing closes.
 //   - The newest list from wherever it comes, checked by HostedAccount; a
@@ -58,7 +63,20 @@ const reopenMax = Duration(minutes: 1);
 /// Requests held for a channel not ready yet, per process.
 const heldMax = 64;
 
+/// The sessions a channel to a host endpoint may watch at once
+/// (channel.proto, Watch), and how many of them may be off screen: the
+/// ones looked at last, so that going back to one is instant.
+const watchMax = 8;
+const watchRecent = 4;
+
 String _processId(List<int> hostKey, String instanceId) => '${hexOf(hostKey)} $instanceId';
+
+// A session within its endpoint: its pi's instance and its ID.
+String _sessionKey(String instanceId, String sessionId) => '$instanceId/$sessionId';
+
+// A request held for a channel: the session's pi and ID, the message, and
+// whether it asks for a history only.
+typedef _Held = ({String instanceId, String sessionId, Uint8List message, bool history});
 
 class _Session {
   _Session(this.ref);
@@ -76,12 +94,24 @@ class _Session {
 }
 
 class _Process {
-  _Process(this.hostKey, this.instanceId);
+  _Process(this.hostKey, this.instanceId, {required this.host});
   final Uint8List hostKey;
+
+  /// The endpoint's instance: pircd's for a host endpoint, else the pi's.
   final String instanceId;
+
+  /// A computer's host endpoint, carrying its pis; else a pi itself.
+  final bool host;
+
+  /// Its sessions, by _sessionKey.
   final sessions = <String, _Session>{};
   HostedChannel? channel;
-  final held = <(String, Uint8List)>[];
+  final held = <_Held>[];
+
+  /// A host endpoint's sessions to watch, by _sessionKey, the one looked
+  /// at last at the end; and those the open channel watches.
+  final watched = <String>[];
+  final watching = <String>{};
   Timer? reopen;
   Timer? idle;
   var backoff = reopenMin;
@@ -127,6 +157,8 @@ class HostedSessions implements ChannelEvents {
     this.onWelcome,
     this.onRefused,
     this.onReady,
+    this.onResync,
+    this.hostEndpoints = true,
     Int64 Function()? now,
   }) : _now = now ?? (() => Int64(DateTime.now().millisecondsSinceEpoch)) {
     _boxSecret = main.box.secretKey.extractBytes();
@@ -166,14 +198,27 @@ class HostedSessions implements ChannelEvents {
   /// A session's channel is ready: what it missed while it had none can
   /// be asked for (Client.catchUp).
   final void Function(common.SessionRef ref)? onReady;
+
+  /// A host endpoint dropped some of a session's messages to this phone:
+  /// its history is to be asked for again (Client.resync).
+  final void Function(common.SessionRef ref)? onResync;
+
+  /// Whether sessions go by the host endpoint that carries their pi; false
+  /// opens every channel by the pi's instance, as apps from before host
+  /// endpoints do, which the relay routes (tests of that routing).
+  final bool hostEndpoints;
   final Int64 Function() _now;
 
   late final Uint8List _boxSecret;
   late final StreamSubscription<HeldList> _listSub;
   final _processes = <String, _Process>{};
-  // The processes on screen, by process ID, with how many screens show
-  // each.
+  // The host endpoint carrying each pi, by the pi's process ID: pircd's
+  // instance, from the session entries.
+  final _route = <String, String>{};
+  // The sessions on screen, by computer and _sessionKey, with how many
+  // screens show each.
   final _viewed = <String, int>{};
+  final _viewedRefs = <String, common.SessionRef>{};
   var _uses = 0;
   // The highest ordering value seen per computer, session and kind.
   final _highest = <String, Int64>{};
@@ -412,7 +457,7 @@ class HostedSessions implements ChannelEvents {
     final sessionId = utf8.encode(ref.sessionId);
     if (!goodSessionId(sessionId)) return null;
     final key = '${hexOf(ref.hostKey)}/${ref.sessionId}/a';
-    final known = _processes[_processId(ref.hostKey, ref.instanceId)]?.sessions[ref.sessionId];
+    final known = _endpointOf(ref)?.sessions[_sessionKey(ref.instanceId, ref.sessionId)];
     // A session not held now, as after the connection went, takes the copy
     // it last took again: an idle computer announces nothing newer, and its
     // session would stay out. An older copy is still refused.
@@ -433,14 +478,15 @@ class HostedSessions implements ChannelEvents {
       return null;
     }
     _highest[key] = r.ordering!;
-    final p = _process(ref.hostKey, ref.instanceId);
+    _routeTo(ref, hostEndpoints ? e.hostInstanceId : '');
+    final p = _processFor(ref);
     // On screen, as after a new login: its channel again.
     if (_isViewed(p)) _need(p);
     // The account's phone shows which computers have its newest list: a
     // computer not heard from is asked, by a channel that closes once it
     // answers.
     if (account.isPhone && p.channel == null && !_confirmed.containsKey(hexOf(ref.hostKey)) && !_probes.any((c) => bytesEqual(c.hostKey, ref.hostKey))) _probe(p);
-    final s = p.sessions.putIfAbsent(ref.sessionId, () => _Session(common.SessionRef(hostKey: ref.hostKey, sessionId: ref.sessionId, instanceId: ref.instanceId)));
+    final s = p.sessions.putIfAbsent(_sessionKey(ref.instanceId, ref.sessionId), () => _Session(common.SessionRef(hostKey: ref.hostKey, sessionId: ref.sessionId, instanceId: ref.instanceId)));
     s.sealed = r.body;
     final own = r.body!.computerName;
     if (own.isNotEmpty && _computerNames[hexOf(ref.hostKey)] != own) {
@@ -448,6 +494,7 @@ class HostedSessions implements ChannelEvents {
       if (_devices != null) _sendKeys();
     }
     s.announcedAt = e.hasAnnouncedAt() ? e.announcedAt : null;
+    if (p.host) _syncWatches(p);
     return _entry(s);
   }
 
@@ -489,10 +536,14 @@ class HostedSessions implements ChannelEvents {
   String _hostLabel(List<int> hostKey, String? own) => _names[hexOf(hostKey)] ?? own ?? '';
 
   void _ended(common.SessionRef ref) {
-    final p = _processes[_processId(ref.hostKey, ref.instanceId)];
-    p?.sessions.remove(ref.sessionId);
+    final p = _endpointOf(ref);
+    final key = _sessionKey(ref.instanceId, ref.sessionId);
+    p?.sessions.remove(key);
     toClient(v1.Frame(sessionEnded: v1.SessionEnded(session: ref)));
-    if (p != null) _idleSoon(p);
+    if (p == null) return;
+    // Only an Unwatch frees a watch (channel.proto).
+    if (p.watched.remove(key)) _syncWatches(p);
+    _idleSoon(p);
   }
 
   // A process with no session left closes its channel after a while.
@@ -504,12 +555,61 @@ class HostedSessions implements ChannelEvents {
 
   // --- Processes and their channels -------------------------------------
 
-  _Process _process(List<int> hostKey, String instanceId) {
+  _Process _process(List<int> hostKey, String instanceId, {bool host = false}) {
     final id = _processId(hostKey, instanceId);
-    final p = _processes.putIfAbsent(id, () => _Process(Uint8List.fromList(hostKey), instanceId));
+    final p = _processes.putIfAbsent(id, () => _Process(Uint8List.fromList(hostKey), instanceId, host: host));
     p.idle?.cancel();
     p.idle = null;
     return p;
+  }
+
+  // The endpoint a pi's sessions are reached by: its host endpoint's
+  // instance when one carries it, else its own.
+  (String, bool) _endpointInstance(List<int> hostKey, String instanceId) {
+    final host = _route[_processId(hostKey, instanceId)];
+    return host == null ? (instanceId, false) : (host, true);
+  }
+
+  _Process? _endpointOf(common.SessionRef ref) {
+    final (instance, _) = _endpointInstance(ref.hostKey, ref.instanceId);
+    return _processes[_processId(ref.hostKey, instance)];
+  }
+
+  _Process _processFor(common.SessionRef ref) {
+    final (instance, host) = _endpointInstance(ref.hostKey, ref.instanceId);
+    return _process(ref.hostKey, instance, host: host);
+  }
+
+  // A session entry names the host endpoint carrying its pi, or none: a pi
+  // that moved takes its sessions, held requests and watches with it.
+  void _routeTo(common.SessionRef ref, String hostInstance) {
+    final pid = _processId(ref.hostKey, ref.instanceId);
+    final was = _route[pid];
+    final now = hostInstance.isEmpty ? null : hostInstance;
+    if (was == now) return;
+    final from = _endpointOf(ref);
+    if (now == null) {
+      _route.remove(pid);
+    } else {
+      _route[pid] = now;
+    }
+    if (from == null) return;
+    final to = _processFor(ref);
+    final prefix = '${ref.instanceId}/';
+    for (final k in [...from.sessions.keys.where((k) => k.startsWith(prefix))]) {
+      to.sessions[k] = from.sessions.remove(k)!;
+    }
+    for (final h in [...from.held.where((h) => h.instanceId == ref.instanceId)]) {
+      from.held.remove(h);
+      to.held.add(h);
+    }
+    for (final k in [...from.watched.where((k) => k.startsWith(prefix))]) {
+      from.watched.remove(k);
+      if (to.host) to.watched.add(k);
+    }
+    _syncWatches(from);
+    _syncWatches(to);
+    _idleSoon(from);
   }
 
   // The process is needed now: on screen, or a request for it.
@@ -518,7 +618,66 @@ class HostedSessions implements ChannelEvents {
     if (p.channel == null && p.reopen == null) _open(p);
   }
 
-  bool _isViewed(_Process p) => _viewed.containsKey(_processId(p.hostKey, p.instanceId));
+  bool _isViewed(_Process p) => _viewedRefs.values.any((r) => identical(_endpointOf(r), p));
+
+  bool _sessionViewed(_Process p, String key) => _viewed.containsKey('${hexOf(p.hostKey)} $key');
+
+  // A host endpoint's session to watch, as the one looked at last; those
+  // off screen past watchRecent, the oldest first, stop being watched.
+  void _watch(_Process p, String key) {
+    p.watched.remove(key);
+    p.watched.add(key);
+    final off = p.watched.where((k) => !_sessionViewed(p, k)).toList();
+    while (off.length > watchRecent) {
+      p.watched.remove(off.removeAt(0));
+    }
+    _syncWatches(p);
+  }
+
+  // The open channel watches what is to be watched, the last watchMax:
+  // unwatches first, which free their slots. A newly watched session's
+  // held history goes, and what it missed is asked for.
+  void _syncWatches(_Process p) {
+    final ch = p.channel;
+    if (!p.host || ch == null || !ch.ready) return;
+    // What is on screen is watched, whatever came before: a new process
+    // after a reconnect, a pi that moved here, a session back again.
+    for (final e in _viewedRefs.entries) {
+      final ref = e.value;
+      final key = _sessionKey(ref.instanceId, ref.sessionId);
+      if (!p.watched.contains(key) && p.sessions.containsKey(key) && identical(_endpointOf(ref), p)) p.watched.add(key);
+    }
+    final want = p.watched.length > watchMax ? p.watched.sublist(p.watched.length - watchMax) : p.watched;
+    for (final k in [...p.watching.where((k) => !want.contains(k))]) {
+      final (instance, sessionId) = _split(k);
+      ch.watch(instance, sessionId, false);
+      p.watching.remove(k);
+    }
+    for (final k in want) {
+      if (p.watching.contains(k)) continue;
+      final (instance, sessionId) = _split(k);
+      if (!ch.watch(instance, sessionId, true)) return;
+      p.watching.add(k);
+      _flushHeld(p, ch);
+      final s = p.sessions[k];
+      if (s != null) onReady?.call(s.ref);
+    }
+  }
+
+  (String, String) _split(String key) {
+    final i = key.indexOf('/');
+    return (key.substring(0, i), key.substring(i + 1));
+  }
+
+  // Sends what is held for a ready channel; a host endpoint's history for
+  // a session it does not watch stays held until it does.
+  void _flushHeld(_Process p, HostedChannel ch) {
+    for (final h in [...p.held]) {
+      if (p.host && h.history && !p.watching.contains(_sessionKey(h.instanceId, h.sessionId))) continue;
+      p.held.remove(h);
+      ch.sendSession(h.sessionId, h.message, instanceId: p.host ? h.instanceId : '');
+    }
+  }
 
   // Wanted while closed: on screen, or with the person's requests held.
   bool _wanted(_Process p) => _isViewed(p) || p.urgent;
@@ -526,15 +685,26 @@ class HostedSessions implements ChannelEvents {
   /// A chat shown ([on]) or no longer shown: a session on screen always has
   /// a channel, making room for it if need be.
   void view(common.SessionRef ref, bool on) {
-    final id = _processId(ref.hostKey, ref.instanceId);
+    final key = _sessionKey(ref.instanceId, ref.sessionId);
+    final id = '${hexOf(ref.hostKey)} $key';
     final n = (_viewed[id] ?? 0) + (on ? 1 : -1);
     if (n > 0) {
       _viewed[id] = n;
+      _viewedRefs[id] = ref;
     } else {
       _viewed.remove(id);
+      _viewedRefs.remove(id);
     }
-    if (!on || !_connected || _computer(ref.hostKey) == null) return;
-    final p = _process(ref.hostKey, ref.instanceId);
+    if (_computer(ref.hostKey) == null) return;
+    // Off screen, it stays watched among the last few looked at.
+    if (!on) {
+      final p = _endpointOf(ref);
+      if (p != null && p.host && p.watched.contains(key)) _watch(p, key);
+      return;
+    }
+    if (!_connected) return;
+    final p = _processFor(ref);
+    if (p.host) _watch(p, key);
     // Waiting to be tried again: tried now.
     if (p.channel == null && p.reopen != null) {
       p.reopen!.cancel();
@@ -551,7 +721,7 @@ class HostedSessions implements ChannelEvents {
     bool working(_Process p) => p.sessions.values.any((s) => s.whole != null && sp.SessionAnnouncement.fromBuffer(s.whole!).working);
     for (final p in _processes.values) {
       final ch = p.channel;
-      if (ch == null || !ch.ready || _isViewed(p) || p.held.isNotEmpty || p.asked.isNotEmpty || ch.backlog > 0) continue;
+      if (ch == null || !ch.ready || _isViewed(p) || p.held.any((h) => !h.history) || p.asked.isNotEmpty || ch.backlog > 0) continue;
       if (least == null) {
         least = p;
         continue;
@@ -654,16 +824,21 @@ class HostedSessions implements ChannelEvents {
     if (p == null) return;
     p.backoff = reopenMin;
     if (newer != null) unawaited(_take(newer, fromRelay: false));
-    for (final (sessionId, m) in p.held) {
-      ch.sendSession(sessionId, m);
-    }
-    p.held.clear();
     p.urgent = false;
+    if (p.host) {
+      // Watches belong to the channel: sent on each new one. Each one
+      // sends its session's held history and asks for what it missed.
+      p.watching.clear();
+      _syncWatches(p);
+      _flushHeld(p, ch);
+    } else {
+      _flushHeld(p, ch);
+      for (final s in [...p.sessions.values]) {
+        onReady?.call(s.ref);
+      }
+    }
     _idleSoon(p);
     _sendKeys();
-    for (final s in [...p.sessions.values]) {
-      onReady?.call(s.ref);
-    }
   }
 
   @override
@@ -671,7 +846,11 @@ class HostedSessions implements ChannelEvents {
     if (_probes.contains(ch)) return;
     final p = _of(ch);
     if (p == null) return;
-    final ref = common.SessionRef(hostKey: p.hostKey, sessionId: f.sessionId, instanceId: p.instanceId);
+    // A host endpoint names each session's pi; a pi is its sessions' own.
+    final instance = p.host ? f.instanceId : p.instanceId;
+    if (instance.isEmpty) return ch.close(ErrorCode.ERROR_CODE_INVALID, 'a session frame named no pi');
+    final ref = common.SessionRef(hostKey: p.hostKey, sessionId: f.sessionId, instanceId: instance);
+    final key = _sessionKey(instance, f.sessionId);
     switch (f.whichBody()) {
       case SessionFrame_Body.announcement:
         try {
@@ -679,8 +858,10 @@ class HostedSessions implements ChannelEvents {
         } catch (_) {
           return ch.close(ErrorCode.ERROR_CODE_INVALID, 'an announcement did not parse');
         }
-        final s = p.sessions.putIfAbsent(f.sessionId, () => _Session(ref));
+        if (p.host && hostEndpoints) _route[_processId(p.hostKey, instance)] = p.instanceId;
+        final s = p.sessions.putIfAbsent(key, () => _Session(ref));
         s.whole = Uint8List.fromList(f.announcement);
+        if (p.host) _syncWatches(p);
         p.idle?.cancel();
         p.idle = null;
         toClient(v1.Frame(sessionUpdated: v1.SessionUpdated(entry: _entry(s))));
@@ -692,6 +873,8 @@ class HostedSessions implements ChannelEvents {
           } catch (_) {}
         }
         toClient(v1.Frame(routed: v1.Routed(session: ref, payload: f.message)));
+      case SessionFrame_Body.resync when p.host:
+        onResync?.call(ref);
       default:
         ch.close(ErrorCode.ERROR_CODE_INVALID, 'an empty session frame');
     }
@@ -707,6 +890,7 @@ class HostedSessions implements ChannelEvents {
     debugPrint('hosted: channel to ${p.instanceId} closed: $why');
     p.channel = null;
     p.asked.clear();
+    p.watching.clear();
     _keep(p);
     if (!_connected || !identical(_processes[_processId(p.hostKey, p.instanceId)], p)) return;
     if (_wanted(p)) _later(p);
@@ -866,9 +1050,9 @@ class HostedSessions implements ChannelEvents {
   /// The bytes held back on their way to a session's computer: queued for
   /// its channel's window, or held until the channel opens.
   int backlog(common.SessionRef ref) {
-    final p = _processes[_processId(ref.hostKey, ref.instanceId)];
+    final p = _endpointOf(ref);
     if (p == null) return 0;
-    return (p.channel?.backlog ?? 0) + p.held.fold(0, (n, h) => n + h.$2.length);
+    return (p.channel?.backlog ?? 0) + p.held.fold(0, (n, h) => n + h.message.length);
   }
 
   /// A frame the Client sends; false when it could not be sent.
@@ -887,14 +1071,14 @@ class HostedSessions implements ChannelEvents {
         // The computer sends every channel each session's events; the
         // channel opens when the session is on screen or asked something.
         final ref = f.attach.session;
-        if (_computer(ref.hostKey) != null) _process(ref.hostKey, ref.instanceId);
+        if (_computer(ref.hostKey) != null) _processFor(ref);
         return true;
       case v1.Frame_Body.detach:
         return true;
       case v1.Frame_Body.routed:
         final ref = f.routed.session;
         if (_computer(ref.hostKey) == null) return false;
-        final p = _process(ref.hostKey, ref.instanceId);
+        final p = _processFor(ref);
         final m = Uint8List.fromList(f.routed.payload);
         // A history asked for on announcement waits until the session is
         // on screen; anything else is the person's, and opens the channel.
@@ -905,13 +1089,18 @@ class HostedSessions implements ChannelEvents {
         final history = sm != null && sm.hasHistoryRequest();
         final id = sm == null ? '' : requestIdOf(bodyOf(sm));
         final ch = p.channel;
-        if (ch != null && ch.ready) {
+        // A host endpoint's history waits for its session to be watched.
+        final waits = p.host && history && !p.watching.contains(_sessionKey(ref.instanceId, ref.sessionId));
+        if (ch != null && ch.ready && !waits) {
           if (!history) p.used = ++_uses;
           if (id.isNotEmpty) p.asked.add(id);
-          return ch.sendSession(ref.sessionId, m);
+          return ch.sendSession(ref.sessionId, m, instanceId: p.host ? ref.instanceId : '');
         }
-        if (p.held.length >= heldMax) return false;
-        p.held.add((ref.sessionId, m));
+        // A session's latest history request is the one held, and
+        // histories do not take the person's own requests' places.
+        if (history) p.held.removeWhere((h) => h.history && h.instanceId == ref.instanceId && h.sessionId == ref.sessionId);
+        if (!history && p.held.where((h) => !h.history).length >= heldMax) return false;
+        p.held.add((instanceId: ref.instanceId, sessionId: ref.sessionId, message: m, history: history));
         if (id.isNotEmpty) p.asked.add(id);
         if (!history) p.urgent = true;
         if (!history || _isViewed(p)) _need(p);

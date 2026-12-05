@@ -3,7 +3,8 @@
 // (extension/test/hosted-endpoint.ts) with pis connected directly, each
 // the extension's Hosted, and a host endpoint: one connection with
 // Hello.host_endpoint announcing other pis' sessions under the computer's
-// key. The app here knows nothing of host endpoints, as an older client:
+// key. The app here takes no host endpoints (hostEndpoints: false), as an
+// older client:
 // it opens a channel by the session's pi instance. It also opens one to
 // each process on its own, to ask about a session just announced, so each
 // check looks for the open to its own instance.
@@ -137,7 +138,7 @@ void main() {
       onState: (s) => sessions.onState(s),
       minBackoff: const Duration(milliseconds: 50),
     );
-    sessions = HostedSessions(e2e: e2e, account: account, main: main, sendRelay: conn.send, toClient: (f) => client.onFrame(f), relayState: (r) => client.onState(r));
+    sessions = HostedSessions(e2e: e2e, account: account, main: main, sendRelay: conn.send, toClient: (f) => client.onFrame(f), relayState: (r) => client.onState(r), hostEndpoints: false);
     client = Client(send: sessions.fromClient, onEvent: (_) {}, publicKey: main.signing.publicKey);
     conn.start();
     addTearDown(() {

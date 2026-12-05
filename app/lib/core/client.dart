@@ -515,6 +515,18 @@ class Client {
     _fetchHistory(s);
   }
 
+  /// Some of a session's events were dropped on their way here (a host
+  /// endpoint's Resync): its history is asked for again, even with one in
+  /// flight, whose answer may lack them; events from now on wait for it.
+  void resync(SessionRef ref) {
+    final s = _sessions[viewId(ref)];
+    if (s == null || s.ref.sessionId != ref.sessionId || s.view.startsAgents == true) return;
+    s.historyId = null;
+    s.lastSeq = null;
+    s.buffered = [];
+    _fetchHistory(s);
+  }
+
   void _attach(_Live s) {
     _send(Frame(attach: Attach(session: s.ref)));
     // A launcher has no conversation to fetch.
