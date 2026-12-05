@@ -13,7 +13,7 @@ enum KeyStore {
   // with the notification extension (Runner.entitlements), under the App
   // ID prefix the app was built with (Identity).
   static let mainGroup = Identity.keyPrefix + Identity.bundle
-  static let readGroup = Identity.keyPrefix + "dev.pirc.shared"
+  static let readGroup = Identity.keyPrefix + Identity.keyGroup
 
   static func register(with messenger: FlutterBinaryMessenger) {
     let channel = FlutterMethodChannel(name: "dev.pirc.app/keys", binaryMessenger: messenger)

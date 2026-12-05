@@ -89,6 +89,8 @@
 	</array>
 	<key>PircAppGroup</key>
 	<string>$(PIRC_APP_GROUP)</string>
+	<key>PircKeyGroup</key>
+	<string>$(PIRC_KEY_GROUP)</string>
 	<key>PircKeyPrefix</key>
 	<string>$(AppIdentifierPrefix)</string>
 </dict>

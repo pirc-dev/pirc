@@ -8,7 +8,7 @@
 	</array>
 	<key>keychain-access-groups</key>
 	<array>
-		<string>$(AppIdentifierPrefix)dev.pirc.shared</string>
+		<string>$(AppIdentifierPrefix)$(PIRC_KEY_GROUP)</string>
 	</array>
 </dict>
 </plist>

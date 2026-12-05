@@ -7,6 +7,7 @@ import Foundation
 enum Identity {
   static let keyPrefix = info("PircKeyPrefix")
   static let appGroup = info("PircAppGroup")
+  static let keyGroup = info("PircKeyGroup")
   static let bundle = Bundle.main.bundleIdentifier!
 
   private static func info(_ key: String) -> String {
