@@ -9,8 +9,8 @@ import (
 	"crypto/ed25519"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -626,6 +626,41 @@ func TestHeldOpens(t *testing.T) {
 	if er := sa.b.errorFor("none"); er.Code != pb1.ErrorCode_ERROR_CODE_SESSION_NOT_FOUND {
 		t.Errorf("an unknown instance: %v", er)
 	}
+
+	// A take sends on only the opens held for that session: of two pis
+	// kept, the open to the second waits for the second.
+	s2 := refOf(sa.hst, "s2", "p2")
+	e4.send(announceFrame(s2, nil, nil))
+	h.waitOwner(id, s2, "h1+")
+	e4.ws.Close(websocket.StatusNormalClosure, "")
+	h.waitOwner(id, s1, "kept")
+	h.waitOwner(id, s2, "kept")
+	pending(sa.b, sa.hst, "p2", "to-p2")
+	e5 := h.endpoint(sa.hst, id, "h1")
+	e5.send(announceFrame(s1, nil, nil))
+	h.waitOwner(id, s1, "h1+")
+	noOpen(e5)
+	sa.b.quiet("ChannelOpened", func(f *pb.Frame) bool { return f.GetChannelOpened() != nil })
+	e5.send(announceFrame(s2, nil, nil))
+	opened(sa.b, "to-p2")
+	if o := gotOpen(e5); o.RequestedInstanceId != "p2" {
+		t.Errorf("the second pi's open: %v", o)
+	}
+
+	// Not across computers: another computer's key with the same
+	// instance waits for nothing.
+	other := newDev(6)
+	h.publish(id, sa.ta.next(append(sa.ta.devices, entry(other, RoleComputer))...))
+	e5.ws.Close(websocket.StatusNormalClosure, "")
+	h.waitOwner(id, s1, "kept")
+	sa.b.send(openFrame("other", other, "p1", filled(1, OpenMessageBytes)))
+	if er := sa.b.errorFor("other"); er.Code != pb1.ErrorCode_ERROR_CODE_SESSION_NOT_FOUND {
+		t.Errorf("another computer's key: %v", er)
+	}
+	sa.b.send(openFrame("other-host", other, "h1", filled(1, OpenMessageBytes)))
+	if er := sa.b.errorFor("other-host"); er.Code != pb1.ErrorCode_ERROR_CODE_SESSION_NOT_FOUND {
+		t.Errorf("another computer's key, by the host endpoint: %v", er)
+	}
 }
 
 // A held open counts toward the opens a minute only once sent on, and
@@ -785,6 +820,23 @@ func TestInstancesBetweenAnnouncements(t *testing.T) {
 	if o := openTo(t, sa.b, e, sa.hst, "p2", "c"); o.RequestedInstanceId != "p2" {
 		t.Errorf("another instance: %v", o)
 	}
+	// It ends only its own sessions of the instance: another host
+	// endpoint's stay.
+	e2 := h.endpoint(sa.hst, id, "h2")
+	s8 := refOf(sa.hst, "s8", "p2")
+	e2.send(announceFrame(s8, nil, nil))
+	h.waitSessions(id, 2)
+	e.send(goneFrame("p2"))
+	if r := ended(sa.p); r.SessionId != "s2" {
+		t.Errorf("ended %v", r)
+	}
+	sa.p.quiet("SessionEnded", isEnded)
+	h.waitOwner(id, s8, "h2+")
+	e2.send(endFrame(s8))
+	h.waitSessions(id, 0)
+	e2.send(goneFrame("p2"))
+	e.send(announceFrame(refOf(sa.hst, "s2", "p2"), nil, nil))
+	h.waitSessions(id, 1)
 	// Only a host endpoint says so.
 	sa.hc.send(goneFrame("i1"))
 	if er := sa.hc.anError(); er.Code != pb1.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
@@ -878,6 +930,26 @@ func TestHostEndpointLimits(t *testing.T) {
 		if n := h.carried(id, "h1"); n != 4 {
 			t.Errorf("the host endpoint carries %d", n)
 		}
+	})
+	t.Run("taking over counts toward the cap", func(t *testing.T) {
+		h := newHarness(t, func(c *Config) { c.MaxSessionsPerConn = 1 })
+		sa := newSealedAccount(h)
+		id := sa.ta.id
+		s1, s2 := refOf(sa.hst, "s1", "i1"), refOf(sa.hst, "s2", "i1")
+		sa.hc.send(announceFrame(s1, nil, nil))
+		h.waitOwner(id, s1, "i1")
+		e := h.endpoint(sa.hst, id, "h1")
+		e.send(announceFrame(s2, nil, nil))
+		h.waitOwner(id, s2, "h1+")
+		// The pi, at its one session, cannot take a second.
+		sa.hc.send(announceFrame(s2, nil, nil))
+		if er := sa.hc.anError(); er.Code != pb1.ErrorCode_ERROR_CODE_RATE_LIMITED || er.Message != "too many sessions on this connection" {
+			t.Errorf("a take-over past the cap: %v", er)
+		}
+		h.waitOwner(id, s2, "h1+")
+		// Its own again is no take-over.
+		sa.hc.send(announceFrame(s1, nil, nil))
+		sa.hc.quiet("a refusal", func(f *pb.Frame) bool { return f.GetError() != nil })
 	})
 	t.Run("announcements", func(t *testing.T) {
 		clk := &clock{now: t0}
