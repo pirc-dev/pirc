@@ -8,6 +8,8 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+## 0.5.0 (2026-12-05)
+
 - Extension: a new agent asked for in a folder whose name holds
   `#(...)` no longer has tmux run that as a command; the folder is opened
   as named.
