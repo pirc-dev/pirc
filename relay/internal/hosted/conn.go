@@ -46,28 +46,40 @@ type conn struct {
 	// A computer's pi process (Hello.instance_id); empty for any other
 	// key.
 	instance string
+	// A computer's host endpoint (Hello.host_endpoint), and the instances
+	// it has announced and not said are gone; under Server.mu.
+	hostEndpoint bool
+	instances    map[string]struct{}
 	// When it logged in, in the server's order: the newest connection of
 	// a process takes its new channels.
 	seq uint64
 	// Sessions this connection has; under Server.mu.
 	sessions int
+	// Opens this client has waiting in keeps; under Server.mu.
+	held int
 	// Its channels, by ID; under Server.mu.
 	channels map[uint64]*channel
 	// Announcements (a bucket refilled at a fixed rate), channel opens
 	// this minute and notice fetches this minute; under Server.mu.
 	announceTokens float64
 	announceAt     time.Time
-	opens, fetches counter
+	opens          weighted
+	fetches        counter
 	// A join this connection waits for, or takes part in; under Server.mu.
 	wait   *joinWait
 	joinID string
 	// Closes a connection without an account that is in no wait or join;
 	// under Server.mu.
 	idle *time.Timer
-	send chan outFrame
+	// Frames queued. A host endpoint's queue has room for the account's
+	// sessions; past sendQueue times queueScale, the sessions it carries,
+	// it is too slow. Any other's is full at sendQueue, 0 here.
+	send       chan outFrame
+	sendQueue  int64
+	queueScale atomic.Int64
 	// The account's traffic counts, once logged in to one (traffic.go).
 	usage atomic.Pointer[usage]
-	// Bytes in send, and the most allowed.
+	// Bytes in send, and the most allowed, times queueScale.
 	queued    atomic.Int64
 	maxQueued int64
 	// done is closed when the connection is told to end, closed when its
@@ -177,7 +189,8 @@ func (c *conn) queueOut(o outFrame) {
 		unqueued()
 		return
 	}
-	if c.queued.Add(int64(len(o.b))) > c.maxQueued {
+	scale := max(1, c.queueScale.Load())
+	if c.queued.Add(int64(len(o.b))) > c.maxQueued*scale || c.sendQueue > 0 && int64(len(c.send)) >= c.sendQueue*scale {
 		c.queued.Add(-int64(len(o.b)))
 		unqueued()
 		c.close(websocket.StatusTryAgainLater, "too slow")

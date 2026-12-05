@@ -40,7 +40,7 @@ func open(t *testing.T, c, proc *client, host dev, instance string) uint64 {
 	o := proc.until("OpenChannel", func(f *pb.Frame) bool { return f.GetOpenChannel() != nil }).GetOpenChannel()
 	// The process is given the ID and the message only: who opened it
 	// is Noise's to say.
-	if o.ChannelId != id || !bytes.Equal(o.Message, msg) || o.RequestId != "" || len(o.HostKey) != 0 || o.InstanceId != "" {
+	if o.ChannelId != id || !bytes.Equal(o.Message, msg) || o.RequestId != "" || len(o.HostKey) != 0 || o.InstanceId != "" || o.RequestedInstanceId != "" {
 		t.Fatalf("the process was given %v", o)
 	}
 	return id

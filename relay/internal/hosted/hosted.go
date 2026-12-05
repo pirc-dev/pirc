@@ -174,9 +174,12 @@ type Config struct {
 	// refused.
 	MaxConnsPerKey     int
 	MaxConnsPerAccount int
-	TrustedProxies     []netip.Prefix
-	Logger             *slog.Logger
-	Now                func() time.Time
+	// How long a computer's connection that closed keeps its sessions
+	// for the next connection of its key to take (keep.go).
+	SessionKeep    time.Duration
+	TrustedProxies []netip.Prefix
+	Logger         *slog.Logger
+	Now            func() time.Time
 }
 
 func (c *Config) defaults() error {
@@ -206,6 +209,7 @@ func (c *Config) defaults() error {
 	set(&c.LockedFor, 60*24*time.Hour)
 	set(&c.NoticeRetention, 10*time.Minute)
 	set(&c.ChannelReplyTimeout, 30*time.Second)
+	set(&c.SessionKeep, 10*time.Second)
 	seti := func(p *int, n int) {
 		if *p == 0 {
 			*p = n
@@ -380,15 +384,15 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 		ws:        ws,
 		addr:      addr,
 		remote:    remote,
-		send:      make(chan outFrame, s.cfg.SendQueue),
 		channels:  map[uint64]*channel{},
+		instances: map[string]struct{}{},
 		maxQueued: int64(s.cfg.SendQueueBytes),
 		done:      make(chan struct{}),
 		closed:    make(chan struct{}),
 	}
+	c.queueScale.Store(1)
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	go c.writeLoop(ctx, s.cfg.PingInterval)
 	defer s.disconnect(c)
 
 	err = s.login(ctx, c)
@@ -415,7 +419,9 @@ type account struct {
 	// Live sessions.
 	sessions map[sessionID]*session
 	// Notices of ended sessions, kept for NoticeRetention.
-	ended       map[*endedNotices]bool
+	ended map[*endedNotices]bool
+	// Sessions of closed connections, kept for SessionKeep (keep.go).
+	keeps       map[*keep]struct{}
 	subscribers map[*conn]struct{}
 	// Clients watching Devices.
 	watchers map[*conn]struct{}
@@ -452,6 +458,7 @@ func (s *Server) loadLocked(id []byte) (*account, error) {
 		conns:       map[*conn]struct{}{},
 		sessions:    map[sessionID]*session{},
 		ended:       map[*endedNotices]bool{},
+		keeps:       map[*keep]struct{}{},
 		subscribers: map[*conn]struct{}{},
 		watchers:    map[*conn]struct{}{},
 	}
@@ -459,15 +466,18 @@ func (s *Server) loadLocked(id []byte) (*account, error) {
 	return a, nil
 }
 
-// unloadLocked forgets an account no connection has, with no notices
-// kept. Under s.mu.
+// unloadLocked forgets an account no connection has, with no notices or
+// sessions kept. Under s.mu.
 func (s *Server) unloadLocked(a *account) {
-	if len(a.conns) == 0 && len(a.ended) == 0 && s.accounts[string(a.id)] == a {
+	if len(a.conns) == 0 && len(a.ended) == 0 && len(a.keeps) == 0 && s.accounts[string(a.id)] == a {
 		delete(s.accounts, string(a.id))
 	}
 }
 
+// login logs c in, starting its write loop, which runs for the life of
+// ctx, once Hello has said how large its queue may grow.
 func (s *Server) login(ctx context.Context, c *conn) error {
+	conn := ctx
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.LoginTimeout)
 	defer cancel()
 
@@ -481,6 +491,16 @@ func (s *Server) login(ctx context.Context, c *conn) error {
 	if hello == nil {
 		return c.fail(ctx, pb1.ErrorCode_ERROR_CODE_UNAUTHENTICATED, "expected Hello")
 	}
+	// A host endpoint's queue grows with the sessions it carries, up to
+	// the account's; whether it may be one is decided after the
+	// challenge.
+	slots := s.cfg.SendQueue
+	if hello.GetHostEndpoint() {
+		c.sendQueue = int64(slots)
+		slots *= s.cfg.MaxSessionsPerAccount
+	}
+	c.send = make(chan outFrame, slots)
+	go c.writeLoop(conn, s.cfg.PingInterval)
 	if hello.GetProtocolVersion() != pb.ProtocolVersion_PROTOCOL_VERSION_V1ALPHA2 {
 		return c.fail(ctx, pb1.ErrorCode_ERROR_CODE_VERSION_UNSUPPORTED, "protocol version not supported")
 	}
@@ -516,7 +536,7 @@ func (s *Server) login(ctx context.Context, c *conn) error {
 	// Admit under the lock that deleting the account takes: an account
 	// deleted during the challenge has no list left.
 	s.mu.Lock()
-	removedList, ferr := s.admitByListLocked(c, pub, id, nonce, hello.GetListCounter(), hello.GetInstanceId())
+	removedList, ferr := s.admitByListLocked(c, pub, id, nonce, hello.GetListCounter(), hello.GetInstanceId(), hello.GetHostEndpoint())
 	s.mu.Unlock()
 	if removedList != nil {
 		// A key a version removed: the newest list, written before the
@@ -539,14 +559,14 @@ const errRemoved = "removed"
 // admitByListLocked admits c, whose login's signature has checked, by the
 // account's newest list, or says why not; for a key a version of the list
 // removed, it returns the newest list as signed instead. Under s.mu.
-func (s *Server) admitByListLocked(c *conn, pub, id, nonce []byte, held uint64, instance string) ([]byte, *frameError) {
+func (s *Server) admitByListLocked(c *conn, pub, id, nonce []byte, held uint64, instance string, hostEndpoint bool) ([]byte, *frameError) {
 	notMember := &frameError{code: pb1.ErrorCode_ERROR_CODE_UNAUTHENTICATED, msg: "key not a member of the account"}
 	unavailable := &frameError{code: pb1.ErrorCode_ERROR_CODE_INTERNAL, msg: "store unavailable"}
 	c.key = pub
 	c.nonce = nonce
 	badInstance := invalid("an instance ID is 1 to 128 bytes from a computer, and empty from anything else")
 	if len(id) == 0 {
-		if instance != "" {
+		if instance != "" || hostEndpoint {
 			return nil, badInstance
 		}
 		s.conns[c] = struct{}{}
@@ -576,7 +596,7 @@ func (s *Server) admitByListLocked(c *conn, pub, id, nonce []byte, held uint64, 
 		}
 		return nil, notMember
 	}
-	if host := role == pb.DeviceRole_DEVICE_ROLE_HOST; host != (instance != "") || len(instance) > MaxIDBytes {
+	if host := role == pb.DeviceRole_DEVICE_ROLE_HOST; host != (instance != "") || len(instance) > MaxIDBytes || hostEndpoint && !host {
 		s.unloadLocked(a)
 		return nil, badInstance
 	}
@@ -612,6 +632,7 @@ func (s *Server) admitByListLocked(c *conn, pub, id, nonce []byte, held uint64, 
 	}
 	c.device = device
 	c.instance = instance
+	c.hostEndpoint = hostEndpoint
 	s.lastSeq++
 	c.seq = s.lastSeq
 	w := &pb.Welcome{
@@ -621,6 +642,7 @@ func (s *Server) admitByListLocked(c *conn, pub, id, nonce []byte, held uint64, 
 		Locked:          locked,
 		Subscriptions:   subs,
 		ListCounter:     a.list.counter,
+		HostEndpoints:   true,
 	}
 	if a.list.counter > held {
 		w.List = a.list.signed
@@ -677,10 +699,11 @@ func (s *Server) disconnect(c *conn) {
 	delete(a.subscribers, c)
 	delete(a.watchers, c)
 	s.closeChannelsLocked(c, pb1.ErrorCode_ERROR_CODE_SESSION_GONE)
-	for id, se := range a.sessions {
-		if se.owner == c {
-			s.endLocked(a, id, se, !c.removed)
-		}
+	s.dropHeldOfLocked(a, c)
+	// A removed connection's sessions have ended already, and a deleted
+	// account's.
+	if !a.deleted && !c.removed {
+		s.keepLocked(a, c)
 	}
 	if !a.deleted && !c.removed {
 		if err := s.store.Seen(a.id, c.seenKey(), s.cfg.Now().UnixMilli()); err != nil {
@@ -810,6 +833,8 @@ func (s *Server) handle(ctx context.Context, c *conn, f *pb.Frame) *frameError {
 		return only(host, "only hosts announce sessions", func() *frameError { return s.announce(c, b.SessionAnnounce) })
 	case *pb.Frame_SessionEnd:
 		return only(host, "only hosts end sessions", func() *frameError { return s.end(c, b.SessionEnd.GetSession()) })
+	case *pb.Frame_InstanceGone:
+		return only(host, "only hosts end sessions", func() *frameError { return s.instanceGone(c, b.InstanceGone) })
 	case *pb.Frame_SubscribeSessions:
 		return only(client, "only clients subscribe", func() *frameError { s.subscribe(c); return nil })
 	case *pb.Frame_WatchDevices:

@@ -47,9 +47,14 @@ func (cs copies) size() int {
 }
 
 type session struct {
-	ref         *pb1.SessionRef
-	owner       *conn
-	announcedAt time.Time
+	ref *pb1.SessionRef
+	// The connection that announced it last; nil while it is kept.
+	owner *conn
+	kept  *keep
+	// The instance of the host endpoint that announced it; empty for a
+	// direct pi's.
+	hostInstance string
+	announcedAt  time.Time
 	// By a client's box key, and by a phone's notification key.
 	announcements, notices copies
 }
@@ -135,13 +140,18 @@ func (l *accountList) computerListed(k []byte) bool {
 }
 
 // takeAnnounce refills c's bucket and takes one announcement from it;
-// false when it is empty.
+// false when it is empty. A host endpoint's holds the account's sessions,
+// refilled at the rate per session it carries.
 func (s *Server) takeAnnounce(c *conn) bool {
 	now := s.cfg.Now()
+	burst, rate := float64(s.cfg.MaxAnnounceBurst), float64(s.cfg.MaxAnnouncesPerSecond)
+	if c.hostEndpoint {
+		burst, rate = float64(s.cfg.MaxSessionsPerAccount), rate*float64(max(1, c.sessions))
+	}
 	if c.announceAt.IsZero() {
-		c.announceTokens = float64(s.cfg.MaxAnnounceBurst)
+		c.announceTokens = burst
 	} else if d := now.Sub(c.announceAt); d > 0 {
-		c.announceTokens = min(float64(s.cfg.MaxAnnounceBurst), c.announceTokens+d.Seconds()*float64(s.cfg.MaxAnnouncesPerSecond))
+		c.announceTokens = min(burst, c.announceTokens+d.Seconds()*rate)
 	}
 	c.announceAt = now
 	if c.announceTokens < 1 {
@@ -159,7 +169,7 @@ func (s *Server) announce(c *conn, an *pb.SessionAnnounce) *frameError {
 	if !bytes.Equal(ref.GetHostKey(), c.key) {
 		return denied("session belongs to another host")
 	}
-	if ref.GetInstanceId() != c.instance {
+	if !c.hostEndpoint && ref.GetInstanceId() != c.instance {
 		return invalid("the session's instance ID is not this connection's")
 	}
 	a := c.acct
@@ -176,8 +186,12 @@ func (s *Server) announce(c *conn, an *pb.SessionAnnounce) *frameError {
 	}
 	id := idOf(ref)
 	se, ok := a.sessions[id]
-	if (!ok || se.owner != c) && c.sessions >= s.cfg.MaxSessionsPerConn {
+	if (!ok || se.owner != c) && c.sessions >= s.maxSessions(c) {
 		return rateLimited("too many sessions on this connection")
+	}
+	_, known := c.instances[ref.GetInstanceId()]
+	if c.hostEndpoint && !known && len(c.instances) >= s.cfg.MaxSessionsPerAccount {
+		return rateLimited("too many instances on this connection")
 	}
 	if !ok && len(a.sessions) >= s.cfg.MaxSessionsPerAccount {
 		return rateLimited("too many sessions in this account")
@@ -209,19 +223,49 @@ func (s *Server) announce(c *conn, an *pb.SessionAnnounce) *frameError {
 			}
 		}
 	}
-	// A newer connection of the same process takes the session over.
+	// Another connection of the same key takes the session over: a newer
+	// one of the same process, a host endpoint from its pi or the
+	// reverse, or any of them from the keep.
 	if se.owner != c {
 		if se.owner != nil {
-			se.owner.sessions--
+			s.carryLocked(se.owner, -1)
 		}
-		c.sessions++
+		s.carryLocked(c, 1)
+	}
+	if se.kept != nil {
+		// Before the entry changes: opens wait for the host endpoint
+		// that announced it until now.
+		s.takeLocked(a, id, se, c)
 	}
 	se.ref, se.owner, se.announcedAt, se.announcements, se.notices = ref, c, s.cfg.Now(), ann, notices
+	se.hostInstance = ""
+	if c.hostEndpoint {
+		se.hostInstance = c.instance
+		c.instances[ref.GetInstanceId()] = struct{}{}
+	}
 	s.updatedLocked(a, se)
 	if an.GetPush() && s.waker != nil {
 		s.waker.wakeLocked(a)
 	}
 	return nil
+}
+
+// maxSessions is how many sessions c may have: a host endpoint as many
+// as the account.
+func (s *Server) maxSessions(c *conn) int {
+	if c.hostEndpoint {
+		return s.cfg.MaxSessionsPerAccount
+	}
+	return s.cfg.MaxSessionsPerConn
+}
+
+// carryLocked changes the sessions c carries by n, and with them its
+// send queue's scale. Under s.mu.
+func (s *Server) carryLocked(c *conn, n int) {
+	c.sessions += n
+	if c.hostEndpoint {
+		c.queueScale.Store(int64(max(1, c.sessions)))
+	}
 }
 
 // sealedBytesLocked are the bytes of every copy the account holds in
@@ -240,7 +284,7 @@ func (s *Server) sealedBytesLocked(a *account) int {
 // entryFor is a session's entry as client c is told it, with the copy
 // sealed to its box key. Under s.mu.
 func entryFor(se *session, c *conn) *pb.SessionEntry {
-	return &pb.SessionEntry{Session: se.ref, AnnouncedAt: timestamppb.New(se.announcedAt), Sealed: se.announcements[string(c.device.GetBoxKey())]}
+	return &pb.SessionEntry{Session: se.ref, AnnouncedAt: timestamppb.New(se.announcedAt), Sealed: se.announcements[string(c.device.GetBoxKey())], HostInstanceId: se.hostInstance}
 }
 
 // updatedLocked tells each subscriber that a session's entry changed,
@@ -251,12 +295,18 @@ func (s *Server) updatedLocked(a *account, se *session) {
 	}
 }
 
-// endLocked removes a session and tells subscribers. With keep, its
-// notices stay fetchable for NoticeRetention. Under s.mu.
-func (s *Server) endLocked(a *account, id sessionID, se *session, keep bool) {
+// endLocked removes a session and tells subscribers. With keepNotices,
+// its notices stay fetchable for NoticeRetention. Under s.mu.
+func (s *Server) endLocked(a *account, id sessionID, se *session, keepNotices bool) {
 	delete(a.sessions, id)
-	se.owner.sessions--
-	if keep && len(se.notices) > 0 {
+	if se.owner != nil {
+		s.carryLocked(se.owner, -1)
+	}
+	if se.kept != nil {
+		delete(se.kept.sessions, id)
+		se.kept = nil
+	}
+	if keepNotices && len(se.notices) > 0 {
 		s.keepNoticesLocked(a, se)
 	}
 	ended, err := s.encode(&pb.Frame{Body: &pb.Frame_SessionEnded{SessionEnded: &pb.SessionEnded{Session: se.ref}}})
@@ -329,6 +379,22 @@ func (s *Server) end(c *conn, ref *pb1.SessionRef) *frameError {
 		return &frameError{code: pb1.ErrorCode_ERROR_CODE_SESSION_NOT_FOUND, msg: "no such session on this connection"}
 	}
 	s.endLocked(a, id, se, true)
+	return nil
+}
+
+// instanceGone ends c's sessions of a pi that has gone, and stops routing
+// opens to that instance to c. Under s.mu.
+func (s *Server) instanceGone(c *conn, g *pb.InstanceGone) *frameError {
+	if !c.hostEndpoint {
+		return denied("only host endpoints carry other instances")
+	}
+	a := c.acct
+	for id, se := range a.sessions {
+		if se.owner == c && se.ref.GetInstanceId() == g.GetInstanceId() {
+			s.endLocked(a, id, se, true)
+		}
+	}
+	delete(c.instances, g.GetInstanceId())
 	return nil
 }
 

@@ -566,8 +566,11 @@ func TestSessions(t *testing.T) {
 		t.Errorf("updated %v", u.Entry)
 	}
 
-	// The host goes: its session ends.
+	// The host goes: its session is kept, then ends with the keep.
 	hc.ws.Close(websocket.StatusNormalClosure, "")
+	h.waitKeeps(id, 1)
+	p.quiet("SessionEnded", func(f *pb.Frame) bool { return f.GetSessionEnded() != nil })
+	h.endKeeps(id)
 	if f := p.until("SessionEnded", func(f *pb.Frame) bool { return f.GetSessionEnded() != nil }); !proto.Equal(f.GetSessionEnded().Session, ref) {
 		t.Errorf("ended %v", f)
 	}

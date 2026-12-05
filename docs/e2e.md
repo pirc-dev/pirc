@@ -424,7 +424,11 @@ nothing, as now.
 - with a stolen client's key, connect as that client until it is removed;
 - keep a newer list from a client other than the account's phone, so that it goes on trusting a
   removed computer, whose keys were stolen, until it reaches a computer that has the newer list;
-- show a client the names as they were, until newer ones reach it.
+- show a client the names as they were, until newer ones reach it;
+- name, in an open it passes to a computer's host endpoint (`OpenChannel.requested_instance_id`,
+  which an older client's open by a pi's instance carries), another pi of that computer than the
+  one the client asked for: the client may use every pi there, and every request names its
+  session, so nothing leaks.
 
 Not hidden, and stated so: the timing and size of traffic, and the membership of each account.
 Padding messages to fixed sizes could come later; it is not needed to keep the content private.

@@ -2450,7 +2450,8 @@ built; steps 14 and 15 are not finished.
           The sealed copies' rules (5b):
           - **Announcements and notices** come in `SessionAnnounce`, only
             from a computer, for its own key and its connection's instance
-            ID, as `SealedCopy` lists (`payload` is gone): `announcements`
+            ID (a host endpoint's, below, for any instance of its key), as
+            `SealedCopy` lists (`payload` is gone): `announcements`
             to the box keys of clients on the relay's newest list,
             `notices` to the notification keys of phones on it. At most 10
             of each kind, one per recipient, each 40 to 8,192 bytes (the
@@ -2472,9 +2473,29 @@ built; steps 14 and 15 are not finished.
             notice sealed to its phone's notification key, with its session
             and when the relay took it, in frames of at most the frame
             limit, `more` on all but the last.
+          - **Host endpoints**: a computer may log in as one connection
+            for all its pis (`Hello.host_endpoint`, with an instance ID of
+            its own), and `Welcome.host_endpoints` says the relay takes
+            them. It announces any instance of its key; each entry carries
+            its instance (`SessionEntry.host_instance_id`, empty for a pi
+            connected directly), and `DeviceStatus.host_instance_ids` lists
+            a computer's connected host endpoints. It keeps the instances
+            it has announced routable while connected, until it says the pi
+            has gone (`InstanceGone`, which also ends its sessions of that
+            instance). Any connection of a key that announces a session of
+            that key takes it over, a host endpoint from its pi or the
+            reverse. Direct pis' connections stay as they were.
+          - **The keep**: a computer's connection that closes with sessions
+            (a crash, a restart, an update, a ping dropped) keeps them, as
+            they were, for 10 seconds (`Config.SessionKeep`); a connection
+            of the same key that announces one takes it, and the rest end
+            then. Kept sessions count toward the account's caps and keep
+            it in memory. A removed device's connections keep nothing, and
+            a kept session whose computer is removed ends at once. Logging
+            out is a `SessionEnd` for each session, then a close.
           - **Deleted**: an announcement when its session ends (`SessionEnd`,
-            its connection closing, its computer removed) or its recipient
-            is removed. A notice stays fetchable for ten minutes after its
+            the keep after its connection closed ending, its computer
+            removed) or its recipient is removed. A notice stays fetchable for ten minutes after its
             session ends, so that a push sent at a turn's end still shows
             something when pi quits; the account stays in memory meanwhile.
             It goes at once with its computer's or its recipient's removal,
@@ -2489,7 +2510,9 @@ built; steps 14 and 15 are not finished.
             removal and with the account.
           - **Caps**, each a `Config` field: announcements 5 a second per
             connection, 20 at once; 32 sessions per connection and 256 per
-            account; 2 MiB of sealed copies in memory per account, kept
+            account; for a host endpoint, the account's 256 sessions, 256
+            announcements at once and 5 a second per session it carries,
+            and a frame queue and byte cap that many times the connection's; 2 MiB of sealed copies in memory per account, kept
             notices included; 30 notice fetches a minute per read-only
             connection; 30 names publishes an hour per account; past each,
             `RATE_LIMITED`.
@@ -2501,8 +2524,15 @@ built; steps 14 and 15 are not finished.
             ID, with IK's first message, exactly 96 bytes; the relay sends it
             to the newest connection of that key and instance in the account
             (a newer connection takes new channels; older channels last
-            until their connection closes), or answers `SESSION_NOT_FOUND`.
-            Only a client opens, only to a computer of its own account.
+            until their connection closes); failing one, to the newest host
+            endpoint of that key that announced the instance, naming it in
+            `requested_instance_id`, so that an older client's channel to a
+            pi reaches it through its host endpoint. Failing that, an open
+            to the instance of a kept session, or of the host endpoint that
+            announced it, waits until a connection takes the session, and
+            goes to that one, or until the keep ends, and fails; otherwise
+            the relay answers `SESSION_NOT_FOUND`. Only a client opens,
+            only to a computer of its own account.
           - **IDs** come from one counter for the relay's run; the client is
             answered `ChannelOpened`, and the process given the ID and the
             message only, not who opened it, which Noise's static key says.
@@ -2520,8 +2550,12 @@ built; steps 14 and 15 are not finished.
             channel, not its connection, whose own 4 MiB queue cap still
             closes the connection.
           - **Caps**, each a `Config` field: 64 channels per client
-            connection, 128 per process connection, 30 opens a minute per
-            client connection, the 30-second wait and the 1 MiB queue.
+            connection, waiting opens included, 128 per process connection,
+            30 opens a minute per client connection, the 30-second wait and
+            the 1 MiB queue. A waiting open counts toward the 30 only when
+            sent on, and an open to a host endpoint counts as one over the
+            sessions it carries, since after its restart every client
+            reopens at once, and an older client one channel per pi.
           - `Attach`, `Detach` and `Routed` are gone (21, 22 and 40
             reserved): who reads a session is inside its channel. The frame
             limit is 1 MiB by default, at least 512 KiB; the largest frame

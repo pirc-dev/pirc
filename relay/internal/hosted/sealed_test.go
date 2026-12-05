@@ -234,9 +234,12 @@ func TestNoticesAfterTheSession(t *testing.T) {
 	if ns, _ := fetch(sa.r, "a"); len(ns) != 2 {
 		t.Fatalf("after SessionEnd, %d notices", len(ns))
 	}
-	// Then the computer's connection closes: its live session's notice
-	// is kept too, and so is the account, with no connection.
+	// Then the computer's connection closes and its keep ends: its live
+	// session's notice is kept too, and so is the account, with no
+	// connection.
 	sa.hc.ws.Close(websocket.StatusNormalClosure, "")
+	h.waitKeeps(id, 1)
+	h.endKeeps(id)
 	sa.p.until("SessionEnded", func(f *pb.Frame) bool { return f.GetSessionEnded() != nil })
 	for _, c := range []*client{sa.p, sa.p2, sa.b, sa.r, sa.r2} {
 		c.ws.Close(websocket.StatusNormalClosure, "")

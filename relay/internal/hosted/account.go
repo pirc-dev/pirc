@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/coder/websocket"
@@ -360,8 +361,10 @@ func (s *Server) takeListLocked(a *account, next *accountList) *frameError {
 			}
 		}
 		s.closeChannelsLocked(o, pb1.ErrorCode_ERROR_CODE_PERMISSION_DENIED)
+		s.dropHeldOfLocked(a, o)
 		s.joins.dropLocked(s, o)
 	}
+	s.dropKeptLocked(a)
 	dropUnlistedLocked(a)
 	s.log.Info("list taken", "account", shortKey(a.id), "counter", next.counter, "removed", len(gone))
 	return nil
@@ -405,16 +408,22 @@ func (s *Server) devicesLocked(a *account) ([]*pb.DeviceStatus, map[string][]byt
 		return nil, nil
 	}
 	online := map[string]bool{}
+	endpoints := map[string][]string{}
 	for o := range a.conns {
 		if !o.removed && o.role != pb.DeviceRole_DEVICE_ROLE_READ_ONLY {
 			online[string(o.key)] = true
+			if o.hostEndpoint {
+				endpoints[string(o.key)] = append(endpoints[string(o.key)], o.instance)
+			}
 		}
 	}
 	var out []*pb.DeviceStatus
 	for _, d := range a.list.body.GetDevices() {
 		k := d.GetSigningKey()
 		r := rows[string(k)]
-		st := &pb.DeviceStatus{PublicKey: k, Online: online[string(k)], Push: r.pushHandle != ""}
+		st := &pb.DeviceStatus{PublicKey: k, Online: online[string(k)], Push: r.pushHandle != "", HostInstanceIds: endpoints[string(k)]}
+		slices.Sort(st.HostInstanceIds)
+		st.HostInstanceIds = slices.Compact(st.HostInstanceIds)
 		if r.lastSeenMs > 0 {
 			st.LastSeen = msTime(r.lastSeenMs)
 		}
@@ -488,6 +497,14 @@ func (s *Server) deleteAccount(c *conn, requestID string) *frameError {
 func (s *Server) forgetDeletedLocked(a *account) {
 	a.deleted = true
 	delete(s.accounts, string(a.id))
+	for k := range a.keeps {
+		for _, h := range k.held {
+			s.failHeldLocked(h, errNoProcess)
+		}
+		k.held = nil
+		k.timer.Stop()
+		delete(a.keeps, k)
+	}
 	for id, se := range a.sessions {
 		s.endLocked(a, id, se, false)
 	}

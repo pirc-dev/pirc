@@ -53,7 +53,9 @@ func closeFrame(id uint64, code pb1.ErrorCode) *pb.Frame {
 }
 
 // openChannel opens a channel from client c to the newest connection of
-// a process of a computer of its account. Under s.mu.
+// a process of a computer of its account; failing one, to the host
+// endpoint that announced that instance; failing that, it holds the open
+// while a session it may be for is kept. Under s.mu.
 func (s *Server) openChannel(c *conn, o *pb.OpenChannel) *frameError {
 	if len(o.GetHostKey()) != ed25519.PublicKeySize || o.GetInstanceId() == "" || len(o.GetInstanceId()) > MaxIDBytes {
 		return invalid("a channel is opened to a computer's key and an instance ID")
@@ -61,22 +63,63 @@ func (s *Server) openChannel(c *conn, o *pb.OpenChannel) *frameError {
 	if len(o.GetMessage()) != OpenMessageBytes {
 		return invalid("a channel's first message is 96 bytes")
 	}
-	if !countIn(&c.opens, s.cfg.MaxChannelOpensPerMinute, s.cfg.Now(), time.Minute) {
-		return rateLimited("too many channels opened; try again in a minute")
-	}
-	if len(c.channels) >= s.cfg.MaxChannelsPerClient {
-		return rateLimited("too many channels on this connection")
-	}
-	var proc *conn
-	for p := range c.acct.conns {
-		if p.role == pb.DeviceRole_DEVICE_ROLE_HOST && !p.removed && p.instance == o.GetInstanceId() &&
-			bytes.Equal(p.key, o.GetHostKey()) && (proc == nil || p.seq > proc.seq) {
-			proc = p
+	proc := s.routeLocked(c.acct, o.GetHostKey(), o.GetInstanceId())
+	if proc == nil {
+		if len(c.channels)+c.held < s.cfg.MaxChannelsPerClient && s.holdLocked(c, o) {
+			return nil
 		}
 	}
-	if proc == nil {
-		return &frameError{code: pb1.ErrorCode_ERROR_CODE_SESSION_NOT_FOUND, msg: "no such process connected"}
+	if e := s.countOpenLocked(c, proc); e != nil {
+		return e
 	}
+	if len(c.channels)+c.held >= s.cfg.MaxChannelsPerClient {
+		return rateLimited("too many channels on this connection")
+	}
+	if proc == nil {
+		return errNoProcess
+	}
+	return s.connectLocked(c, proc, o)
+}
+
+// routeLocked is the connection an open to this key and instance goes to:
+// the newest of that key and instance, else the newest host endpoint of
+// that key that announced the instance; nil for none. Under s.mu.
+func (s *Server) routeLocked(a *account, key []byte, instance string) *conn {
+	var proc, host *conn
+	for p := range a.conns {
+		if p.role != pb.DeviceRole_DEVICE_ROLE_HOST || p.removed || !bytes.Equal(p.key, key) {
+			continue
+		}
+		if p.instance == instance && (proc == nil || p.seq > proc.seq) {
+			proc = p
+		}
+		if _, ok := p.instances[instance]; ok && (host == nil || p.seq > host.seq) {
+			host = p
+		}
+	}
+	if proc != nil {
+		return proc
+	}
+	return host
+}
+
+// countOpenLocked counts an open from client c toward its opens a minute:
+// one, or to a host endpoint one over the sessions it carries. proc is nil
+// for an open that goes nowhere. Under s.mu.
+func (s *Server) countOpenLocked(c *conn, proc *conn) *frameError {
+	cost := 1.0
+	if proc != nil && proc.hostEndpoint && proc.sessions > 1 {
+		cost /= float64(proc.sessions)
+	}
+	if !countWeighted(&c.opens, float64(s.cfg.MaxChannelOpensPerMinute), cost, s.cfg.Now(), time.Minute) {
+		return rateLimited("too many channels opened; try again in a minute")
+	}
+	return nil
+}
+
+// connectLocked makes the channel from client c to proc, answers c and
+// sends proc the open. Under s.mu.
+func (s *Server) connectLocked(c, proc *conn, o *pb.OpenChannel) *frameError {
 	if len(proc.channels) >= s.cfg.MaxChannelsPerProcess {
 		return rateLimited("too many channels to this process")
 	}
@@ -93,9 +136,33 @@ func (s *Server) openChannel(c *conn, o *pb.OpenChannel) *frameError {
 			s.closeChannelLocked(ch, pb1.ErrorCode_ERROR_CODE_TIMEOUT, nil)
 		}
 	})
+	fwd := &pb.OpenChannel{ChannelId: ch.id, Message: o.GetMessage()}
+	if proc.hostEndpoint && o.GetInstanceId() != proc.instance {
+		fwd.RequestedInstanceId = o.GetInstanceId()
+	}
 	c.queue(&pb.Frame{Body: &pb.Frame_ChannelOpened{ChannelOpened: &pb.ChannelOpened{RequestId: o.GetRequestId(), ChannelId: ch.id}}})
-	proc.queue(&pb.Frame{Body: &pb.Frame_OpenChannel{OpenChannel: &pb.OpenChannel{ChannelId: ch.id, Message: o.GetMessage()}}})
+	proc.queue(&pb.Frame{Body: &pb.Frame_OpenChannel{OpenChannel: fwd}})
 	return nil
+}
+
+// weighted is a count over a window that takes fractions.
+type weighted struct {
+	n     float64
+	since time.Time
+}
+
+// countWeighted adds cost to a count for the window since c.since; false
+// when that would pass max.
+func countWeighted(c *weighted, max, cost float64, now time.Time, window time.Duration) bool {
+	if now.Sub(c.since) >= window {
+		*c = weighted{since: now}
+	}
+	// A whole open's worth below the cap, as countIn takes one.
+	if c.n+cost > max+1e-9 {
+		return false
+	}
+	c.n += cost
+	return true
 }
 
 // channelMessage passes a message on to the channel's other end. Under

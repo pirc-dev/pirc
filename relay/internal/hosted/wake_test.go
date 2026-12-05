@@ -204,7 +204,8 @@ func TestWakeWindowAcrossReload(t *testing.T) {
 		t.Fatalf("woken %v", got)
 	}
 	hc.ws.Close(websocket.StatusNormalClosure, "")
-	time.Sleep(100 * time.Millisecond)
+	h.waitKeeps(ta.id, 1)
+	h.endKeeps(ta.id)
 	h.srv.mu.Lock()
 	loaded := h.srv.accounts[string(ta.id)] != nil
 	h.srv.mu.Unlock()
