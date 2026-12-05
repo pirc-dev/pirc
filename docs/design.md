@@ -2350,6 +2350,15 @@ built; steps 14 and 15 are not finished.
          The development environment, and the stores' sandbox and test
          purchases, are taken only by a relay started with
          `--store-sandbox`, which a relay of test builds is.
+       - The test attestation (`--test-attestation`, any non-empty
+         bytes) is for local runs, and for a sandbox relay beside the
+         stores' checks, so that scripted end-to-end runs and test builds
+         from the stores share one relay. `serve-hosted` refuses it
+         beside the stores' checks without `--store-sandbox`, so a relay
+         that takes real purchases never takes it. An account a test
+         attestation made counts as subscribed; one a store's attestation
+         made has its subscription asked of the store, at sign-up and
+         after, as on any relay.
        - The subscription is proved by the store, not the app: Apple's
          signed transaction (`jwsRepresentation`), checked to Apple Root
          CA - G3, then its state asked of the App Store Server API by the

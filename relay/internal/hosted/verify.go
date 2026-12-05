@@ -1,13 +1,15 @@
 // What the stores say of a phone (docs/e2e.md, section 7): that a real app
 // on a real phone asks, and that its account is paid for. It stops abuse
 // only; it never says who belongs to an account. The real checks are Stores
-// (stores.go); tests and local runs use TestVerifier.
+// (stores.go); tests and local runs use TestVerifier, and a sandbox relay
+// may take both (TestAndStores).
 
 package hosted
 
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	pb "pirc.dev/relay/internal/pb/pirc/v1alpha2"
@@ -58,8 +60,8 @@ type Subscription struct {
 }
 
 // TestVerifier takes the test attestation, any non-empty bytes, and no
-// other kind; every subscription is live. For tests and local runs only:
-// with it anyone can sign up.
+// other kind; every subscription is live. For tests, local runs and a
+// sandbox relay only: with it anyone can sign up.
 type TestVerifier struct{}
 
 func (TestVerifier) Attest(_ context.Context, a *pb.Attestation, _ []byte) (Attested, error) {
@@ -71,6 +73,48 @@ func (TestVerifier) Attest(_ context.Context, a *pb.Attestation, _ []byte) (Atte
 
 func (TestVerifier) Subscribed(context.Context, []byte, *pb.Attestation) (Subscription, error) {
 	return Subscription{Kind: "test", Ident: []byte("test"), Renews: true}, nil
+}
+
+// TestAndStores takes the test attestation as TestVerifier does, its
+// account's subscription live, and every other kind as Stores does, its
+// account's subscription asked of the store: for a sandbox relay that
+// both scripted runs and the stores' test builds use. serve-hosted makes
+// one only with --store-sandbox, so that a relay taking real purchases
+// never takes a test attestation.
+type TestAndStores struct {
+	Stores Verifier
+}
+
+func isTest(a *pb.Attestation) bool {
+	_, ok := a.GetKind().(*pb.Attestation_Test)
+	return ok
+}
+
+func (v TestAndStores) Attest(ctx context.Context, a *pb.Attestation, data []byte) (Attested, error) {
+	if isTest(a) {
+		return TestVerifier{}.Attest(ctx, a, data)
+	}
+	return v.Stores.Attest(ctx, a, data)
+}
+
+func (v TestAndStores) Subscribed(ctx context.Context, account []byte, a *pb.Attestation) (Subscription, error) {
+	if isTest(a) {
+		return TestVerifier{}.Subscribed(ctx, account, a)
+	}
+	return v.Stores.Subscribed(ctx, account, a)
+}
+
+// Recheck keeps a test attestation's subscription live and asks the store
+// of any other.
+func (v TestAndStores) Recheck(ctx context.Context, sub Subscription) (Subscription, error) {
+	if sub.Kind == "test" {
+		return sub, nil
+	}
+	r, ok := v.Stores.(Rechecker)
+	if !ok {
+		return Subscription{}, fmt.Errorf("a subscription of kind %q", sub.Kind)
+	}
+	return r.Recheck(ctx, sub)
 }
 
 // attestationKind names an attestation's kind, for the log.

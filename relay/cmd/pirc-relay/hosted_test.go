@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -76,5 +77,27 @@ func TestParseSharedAddrs(t *testing.T) {
 		if _, err := parseSharedAddrs(bad); err == nil {
 			t.Errorf("%q taken", bad)
 		}
+	}
+}
+
+// Test attestations beside the stores' checks only on a sandbox relay.
+func TestCheckAttestation(t *testing.T) {
+	for _, c := range []struct {
+		stores, test, sandbox, ok bool
+	}{
+		{false, true, false, true},
+		{true, false, false, true},
+		{true, false, true, true},
+		{true, true, true, true},
+		{true, true, false, false},
+	} {
+		if err := checkAttestation(c.stores, c.test, c.sandbox); (err == nil) != c.ok {
+			t.Errorf("stores %v, test %v, sandbox %v: %v", c.stores, c.test, c.sandbox, err)
+		}
+	}
+	// The command itself, before it opens anything.
+	err := serveHosted([]string{"--data-dir", t.TempDir(), "--plaintext", "--origin", "ws://127.0.0.1:1", "--test-attestation", "--android-package", "app.example", "--store-sandbox=false"})
+	if err == nil || !strings.Contains(err.Error(), "--store-sandbox") {
+		t.Errorf("serve-hosted with both and no sandbox: %v", err)
 	}
 }

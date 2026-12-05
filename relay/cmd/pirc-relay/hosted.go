@@ -5,7 +5,7 @@
 // Built only with the hosted tag, so that until stage 6 no release has it:
 //
 //	go build -tags hosted ./cmd/pirc-relay
-//	pirc-relay serve-hosted --origin wss://relay.example (--tls-cert F --tls-key F | --plaintext) [--push-gateway URL] [--test-attestation | stores' flags]
+//	pirc-relay serve-hosted --origin wss://relay.example (--tls-cert F --tls-key F | --plaintext) [--push-gateway URL] [--test-attestation] [stores' flags [--store-sandbox]]
 //	pirc-relay backup-hosted [--data-dir DIR] OUT
 //	pirc-relay signups-hosted [--data-dir DIR] [open|invite|closed]
 //	pirc-relay invite-hosted [--data-dir DIR] [--review | --launch] [--uses N] [--days D] [--note TEXT]
@@ -235,6 +235,16 @@ func backupHosted(args []string) error {
 	return hosted.Backup(*dataDir, fs.Arg(0))
 }
 
+// checkAttestation refuses test attestations beside the stores' checks
+// unless the relay takes the stores' sandbox too: a relay that takes real
+// purchases never takes a test attestation.
+func checkAttestation(stores, test, sandbox bool) error {
+	if stores && test && !sandbox {
+		return errors.New("--test-attestation beside the stores' checks needs --store-sandbox")
+	}
+	return nil
+}
+
 func serveHosted(args []string) error {
 	fs, dataDir := flags("serve-hosted")
 	nf, err := addNetFlags(fs, hosted.DefaultMaxFrameBytes)
@@ -246,7 +256,7 @@ func serveHosted(args []string) error {
 	if err != nil {
 		return err
 	}
-	testAtt := fs.Bool("test-attestation", testDefault, "take test attestations and count every subscription live, so that anyone can sign up: for local runs only (PIRC_RELAY_TEST_ATTESTATION)")
+	testAtt := fs.Bool("test-attestation", testDefault, "take test attestations and count their accounts' subscriptions live, so that anyone can sign up: for local runs, or beside the stores' checks on a relay with --store-sandbox (PIRC_RELAY_TEST_ATTESTATION)")
 	appleApp := fs.String("apple-app-id", envString("PIRC_RELAY_APPLE_APP_ID", ""), "TEAMID.bundle-id: take App Attest and App Store subscriptions of this app (PIRC_RELAY_APPLE_APP_ID)")
 	appleKeyID := fs.String("apple-iap-key-id", envString("PIRC_RELAY_APPLE_IAP_KEY_ID", ""), "the App Store Server API's In-App Purchase key ID (PIRC_RELAY_APPLE_IAP_KEY_ID)")
 	appleIssuer := fs.String("apple-issuer-id", envString("PIRC_RELAY_APPLE_ISSUER_ID", ""), "the App Store Connect issuer ID (PIRC_RELAY_APPLE_ISSUER_ID)")
@@ -277,8 +287,8 @@ func serveHosted(args []string) error {
 		return fmt.Errorf("--signups is open, invite or closed, not %q", *signUps)
 	}
 	stores := *appleApp != "" || *android != ""
-	if stores && *testAtt {
-		return errors.New("--test-attestation and the stores' checks are either or")
+	if err := checkAttestation(stores, *testAtt, *sandbox); err != nil {
+		return err
 	}
 	useTLS, proxies, err := nf.check()
 	if err != nil {
@@ -302,7 +312,7 @@ func serveHosted(args []string) error {
 	}
 	var verifier hosted.Verifier
 	switch {
-	case *testAtt:
+	case *testAtt && !stores:
 		verifier = hosted.TestVerifier{}
 		log.Warn("test attestations taken: anyone can sign up (--test-attestation)")
 	case stores:
@@ -332,6 +342,10 @@ func serveHosted(args []string) error {
 			return err
 		}
 		verifier = v
+		if *testAtt {
+			verifier = hosted.TestAndStores{Stores: v}
+			log.Warn("test attestations taken beside the stores': anyone can sign up (--test-attestation)")
+		}
 		log.Info("the stores' checks", "apple_app", *appleApp, "app_store_api", len(cfg.AppleKey) > 0, "android_package", *android, "google", len(cfg.GoogleCredentials) > 0, "sandbox", *sandbox)
 		if *sandbox {
 			log.Warn("sandbox purchases and App Attest's development environment taken (--store-sandbox)")
