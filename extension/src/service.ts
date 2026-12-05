@@ -15,8 +15,9 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { lockConfig, rewriteConfig, type LauncherService } from "./config.ts";
+import { updateConfig, type LauncherService } from "./config.ts";
 import { disable as disableOld, exec, readSettings as readOldSettings, serviceFile as oldServiceFile, type Exec } from "./launcher.ts";
+import { processId, takeLock } from "./pircd/files.ts";
 import { pircdCommand } from "./pircd/link.ts";
 
 export const label = (id: string) => `dev.pirc.pircd.${id}`;
@@ -139,8 +140,41 @@ async function systemdSteps(run: Exec): Promise<boolean> {
   }
 }
 
+// How long launchd is given to let go of a job booted out, and how many
+// times a bootstrap is tried: one right after a bootout can fail ("5:
+// Input/output error") while the old job is still going.
+const BOOTOUT_WAIT_MS = 5_000;
+const BOOTSTRAP_TRIES = 5;
+const LAUNCHD_NAP_MS = 200;
+
+type Nap = (ms: number) => Promise<void>;
+const nap: Nap = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Whether launchd has the job loaded.
+async function loaded(run: Exec, target: string): Promise<boolean> {
+  try {
+    await run("launchctl", ["print", target]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Loads the job from its file, which starts it (RunAtLoad).
+async function bootstrap(run: Exec, domain: string, file: string, sleep: Nap): Promise<void> {
+  for (let i = 1; ; i++) {
+    try {
+      await run("launchctl", ["bootstrap", domain, file]);
+      return;
+    } catch (e) {
+      if (i >= BOOTSTRAP_TRIES) throw e;
+      await sleep(LAUNCHD_NAP_MS * i);
+    }
+  }
+}
+
 /** Writes the item for this install and starts it; one already there is replaced. */
-export async function install(o: ServiceOptions): Promise<void> {
+export async function install(o: ServiceOptions & { sleep?: Nap }): Promise<void> {
   const run = o.run ?? exec;
   const platform = o.platform ?? process.platform;
   const file = serviceFile(o.id, platform, o.home);
@@ -149,9 +183,13 @@ export async function install(o: ServiceOptions): Promise<void> {
   const env = serviceEnv(o);
   if (platform === "darwin") {
     const domain = `gui/${o.uid ?? process.getuid?.() ?? 0}`;
-    await run("launchctl", ["bootout", `${domain}/${label(o.id)}`]).catch(() => "");
+    const target = `${domain}/${label(o.id)}`;
+    const sleep = o.sleep ?? nap;
+    await run("launchctl", ["bootout", target]).catch(() => "");
+    // bootout returns before the job has gone.
+    for (const until = Date.now() + BOOTOUT_WAIT_MS; Date.now() < until && (await loaded(run, target)); ) await sleep(LAUNCHD_NAP_MS);
     writeFileSync(file, launchdPlist(o.id, command, env, o.log));
-    await run("launchctl", ["bootstrap", domain, file]);
+    await bootstrap(run, domain, file, sleep);
     return;
   }
   writeFileSync(file, systemdUnit(command, env, await systemdSteps(run)));
@@ -174,11 +212,23 @@ export async function remove(o: Where): Promise<void> {
   if (platform !== "darwin") await run("systemctl", ["--user", "daemon-reload"]).catch(() => "");
 }
 
-/** Starts the service, also after it failed or was stopped; a running one is left as it is. */
-export async function start(o: Where): Promise<void> {
+/**
+ * Starts the service, also after it failed or was stopped; a running one
+ * is left as it is. On macOS an item whose file is there but which
+ * launchd does not have loaded (a bootstrap that failed) is loaded again.
+ */
+export async function start(o: Where & { sleep?: Nap }): Promise<void> {
   const run = o.run ?? exec;
-  if ((o.platform ?? process.platform) === "darwin") {
-    await run("launchctl", ["kickstart", `gui/${o.uid ?? process.getuid?.() ?? 0}/${label(o.id)}`]);
+  const platform = o.platform ?? process.platform;
+  if (platform === "darwin") {
+    const domain = `gui/${o.uid ?? process.getuid?.() ?? 0}`;
+    try {
+      await run("launchctl", ["kickstart", `${domain}/${label(o.id)}`]);
+    } catch (e) {
+      const file = serviceFile(o.id, platform, o.home);
+      if (!existsSync(file)) throw e;
+      await bootstrap(run, domain, file, o.sleep ?? nap);
+    }
     return;
   }
   await run("systemctl", ["--user", "reset-failed", unit(o.id)]).catch(() => "");
@@ -191,28 +241,36 @@ export function oldInstalled(platform = process.platform, home = homedir()): boo
 }
 
 /**
- * Moves this computer from the launcher before pircd, when its settings
- * (launcher.json) sit beside this host.json: under host.json's lock, its
- * settings go into host.json with "launcher": true, pircd's item is
- * installed, and the old item is removed last, with the old launcher pi's
- * tmux window, so older apps never see two launchers. Says what it did,
- * or nothing when there was nothing to move.
+ * The item's lock (`host.json.service.lock`), held while a pi installs,
+ * removes or moves it, so that two pis never change it at once. It is
+ * waited for without holding up the event loop, and is not host.json's
+ * own lock, which is held only to write the file.
  */
-export async function migrate(o: Omit<ServiceOptions, "service">): Promise<string | undefined> {
+export async function lockService(config: string): Promise<() => void> {
+  const me = processId(process.pid);
+  if (!me) throw new Error("cannot read this process's own start time");
+  return takeLock(`${config}.service.lock`, me, { timeoutMs: 60_000 });
+}
+
+/**
+ * Moves this computer from the launcher before pircd, when its settings
+ * (launcher.json) sit beside this host.json: pircd's item is installed,
+ * with its settings made as /pirc launcher on makes them (`settings`, this
+ * pi's, keeping the old launcher's choice of updates); then host.json
+ * gets them with "launcher": true; then the old item is removed, with the
+ * old launcher pi's tmux window, so older apps never see two launchers.
+ * An install that fails leaves the old launcher as it was. The caller
+ * holds the item's lock (lockService). Says what it did, or nothing when
+ * there was nothing to move.
+ */
+export async function migrate(o: Omit<ServiceOptions, "service"> & { settings: (autoUpdate: boolean) => LauncherService }): Promise<string | undefined> {
   const platform = o.platform ?? process.platform;
-  if (!oldInstalled(platform, o.home)) return undefined;
-  const release = lockConfig(o.config);
-  try {
-    // Looked at again under the lock: another pi may have moved it.
-    const old = readOldSettings(o.config);
-    if (!old || !oldInstalled(platform, o.home)) return undefined;
-    const service: LauncherService = { pi: old.pi, path: old.path, env: old.env, source: old.source, autoUpdate: old.autoUpdate, ...(old.updatedAt !== undefined ? { updatedAt: old.updatedAt } : {}) };
-    rewriteConfig((f) => ({ ...f, launcher: true, launcherService: service }), o.config);
-    await install({ ...o, service });
-    // The old item last: it stops only its supervisor; the window goes too.
-    await disableOld({ config: o.config, run: o.run, platform, home: o.home, uid: o.uid });
-    return "pirc: the launcher now runs inside pircd; the old launcher's service and window were removed";
-  } finally {
-    release();
-  }
+  const old = readOldSettings(o.config);
+  if (!old || !oldInstalled(platform, o.home)) return undefined;
+  const service: LauncherService = { ...o.settings(old.autoUpdate), ...(old.updatedAt !== undefined ? { updatedAt: old.updatedAt } : {}) };
+  await install({ ...o, service });
+  updateConfig((f) => ({ ...f, launcher: true, launcherService: service }), o.config);
+  // The old item last: it stops only its supervisor; the window goes too.
+  await disableOld({ config: o.config, run: o.run, platform, home: o.home, uid: o.uid });
+  return "pirc: the launcher now runs inside pircd; the old launcher's service and window were removed";
 }

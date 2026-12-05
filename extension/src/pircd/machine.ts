@@ -5,9 +5,9 @@
 // starts_agents, which older apps take as the computer's way to start
 // agents, and which lists past sessions through pi's own package when no
 // pi runs.
-import { create, toBinary } from "@bufbuild/protobuf";
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { accepted, errorReply, ErrorCode, messageRequestId, requestName, SessionAnnouncementSchema, SessionMessageSchema, type SessionAnnouncement, type SessionMessage } from "@pirc/protocol";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -18,8 +18,12 @@ import { Launching, type LaunchSetting, type Report } from "../launching.ts";
 import { LAUNCHER_REQUESTS, pastSessionsReply } from "../live.ts";
 
 // Answers kept for repeats of a launch (a change: run once per client and
-// request ID).
+// request ID), also across a restart of pircd, in LAUNCHES_FILE.
 const KEPT = 256;
+export const LAUNCHES_FILE = "launches.json";
+const KEPT_MS = 10 * 60_000;
+// A launch counts when its pi announces within this (docs/design.md).
+export const LAUNCH_COUNTS_MS = 30_000;
 const PI_PACKAGE = "@earendil-works/pi-coding-agent";
 
 /** A pi as the machine knows it: its newest report, and when it came. */
@@ -42,6 +46,8 @@ export interface MachineOptions {
   launching: Launching;
   maxPayloadBytes: number;
   log: (line: string) => void;
+  // Where launches are kept across a restart of pircd (its state folder).
+  launchesFile?: string;
   // Past sessions with no pi to ask (pi's own package); tests replace it.
   runnable?: (command: string[], env: NodeJS.ProcessEnv) => Promise<string[]>;
   listWithoutPi?: (command: string[], env: Record<string, string>, allFolders: boolean) => Promise<SessionInfoLike[]>;
@@ -49,14 +55,23 @@ export interface MachineOptions {
 
 export type SessionInfoLike = Parameters<typeof pastSessionsReply>[1][number];
 
+// A launch asked for: when, its answer once there is one, and whether this
+// pircd runs it (else one before it did, and may have died doing it).
+interface Kept {
+  at: number;
+  reply?: SessionMessage;
+  here: boolean;
+}
+
 export class Machine {
   // Its own session's ID: fixed for its instance.
   readonly sessionId: string;
-  private readonly answers = new Map<string, SessionMessage | "pending">();
+  private readonly answers = new Map<string, Kept>();
   private seq = 0;
 
   constructor(private readonly o: MachineOptions) {
     this.sessionId = `pircd-${o.instanceId}`;
+    this.load();
   }
 
   /** A pi's report came. */
@@ -120,42 +135,21 @@ export class Machine {
     deliver: (r: SessionMessage) => void;
     // Sends the request to a pi, as for one of its sessions.
     toPi: (pi: Reporter, m: SessionMessage, deliver: (r: SessionMessage) => void) => void;
+    // Sends the request on to the pi named, for the session it names.
+    passOn?: (deliver: (r: SessionMessage) => void) => void;
+    // Whether a session carrying this launch ID is announced.
+    announced?: (launchId: string) => boolean;
   }): boolean {
     const body = o.m.body;
     const requestId = messageRequestId(o.m);
     const reporting = o.pis.filter((p) => p.report);
     const newest = reporting.sort((a, b) => (b.reportedAt ?? 0) - (a.reportedAt ?? 0))[0];
+    if (body.case === "launch") return this.launch(o, body.value, requestId, newest, reporting);
     if (!o.own && !o.named?.report) return false;
     switch (body.case) {
       case "checkFolder": {
         const f = launchFolder(body.value.path);
         o.deliver("problem" in f ? errorReply(requestId, ErrorCode.INVALID, f.problem) : accepted(requestId));
-        return true;
-      }
-      case "launch": {
-        const key = `${Buffer.from(o.clientKey).toString("hex")}/${requestId}`;
-        const seen = this.answers.get(key);
-        if (seen === "pending") return true;
-        if (seen) {
-          o.deliver(seen);
-          return true;
-        }
-        this.keep(key, "pending");
-        void (async () => {
-          let reply: SessionMessage;
-          try {
-            const report = o.own ? await this.aloneNow(newest?.report) : this.besideGroup(o.named!, reporting);
-            if (!report.command.length) throw new Error("no pi has run here since pircd started, so it does not know how to run pi: start one");
-            await this.o.launching.launch(this.o.setting(), report, { cwd: body.value.cwd, name: launchName(body.value.name), launchId: requestId });
-            reply = accepted(requestId);
-            this.o.log(`launched ${requestId} in ${body.value.cwd}`);
-          } catch (e) {
-            reply = errorReply(requestId, ErrorCode.INVALID, (e as Error).message);
-            this.o.log(`launch ${requestId}: ${(e as Error).message}`);
-          }
-          this.keep(key, reply);
-          o.deliver(reply);
-        })();
         return true;
       }
       case "listPastSessions": {
@@ -172,6 +166,74 @@ export class Machine {
         o.deliver(errorReply(requestId, ErrorCode.INVALID, "this only starts agents"));
         return true;
     }
+  }
+
+  // A launch runs once per client and request ID: a repeat gets the
+  // answer kept, or waits for the one under way, here or (after a
+  // restart) in the pircd before, and one whose new pi is announced
+  // already is not run again. A pi that has not reported launches itself,
+  // its answer kept here too.
+  private launch(o: Parameters<Machine["take"]>[0], value: { cwd: string; name: string }, requestId: string, newest: Reporter | undefined, reporting: Reporter[]): boolean {
+    const key = `${Buffer.from(o.clientKey).toString("hex")}/${requestId}`;
+    const seen = this.answers.get(key);
+    if (seen?.reply) {
+      o.deliver(seen.reply);
+      return true;
+    }
+    // Its answer goes to the client's newest channel when it comes.
+    if (seen?.here) return true;
+    if (seen) {
+      this.keep(key, { at: seen.at, here: true });
+      void this.interrupted(requestId, seen.at, o.announced).then((reply) => {
+        this.keep(key, { at: seen.at, reply, here: true });
+        o.deliver(reply);
+      });
+      return true;
+    }
+    if (o.announced?.(requestId)) {
+      const reply = accepted(requestId);
+      this.keep(key, { at: Date.now(), reply, here: true });
+      o.deliver(reply);
+      return true;
+    }
+    if (!o.own && !o.named?.report) {
+      if (!o.passOn) return false;
+      const at = Date.now();
+      this.keep(key, { at, here: true });
+      o.passOn((reply) => {
+        // A pi gone before answering: the repeat may go to another.
+        if (reply.body.case === "error" && reply.body.value.code === ErrorCode.SESSION_GONE) this.forget(key);
+        else this.keep(key, { at, reply, here: true });
+        o.deliver(reply);
+      });
+      return true;
+    }
+    const at = Date.now();
+    this.keep(key, { at, here: true });
+    void (async () => {
+      let reply: SessionMessage;
+      try {
+        const report = o.own ? await this.aloneNow(newest?.report) : this.besideGroup(o.named!, reporting);
+        if (!report.command.length) throw new Error("no pi has run here since pircd started, so it does not know how to run pi: start one");
+        await this.o.launching.launch(this.o.setting(), report, { cwd: value.cwd, name: launchName(value.name), launchId: requestId });
+        reply = accepted(requestId);
+        this.o.log(`launched ${requestId} in ${value.cwd}`);
+      } catch (e) {
+        reply = errorReply(requestId, ErrorCode.INVALID, (e as Error).message);
+        this.o.log(`launch ${requestId}: ${(e as Error).message}`);
+      }
+      this.keep(key, { at, reply, here: true });
+      o.deliver(reply);
+    })();
+    return true;
+  }
+
+  // A launch the pircd before this one began and did not answer: it
+  // counts if its pi is announced in time.
+  private async interrupted(requestId: string, at: number, announced: ((launchId: string) => boolean) | undefined): Promise<SessionMessage> {
+    while (!announced?.(requestId) && Date.now() < at + LAUNCH_COUNTS_MS) await new Promise((r) => setTimeout(r, 500));
+    if (announced?.(requestId)) return accepted(requestId);
+    return errorReply(requestId, ErrorCode.INVALID, "pircd restarted during this launch, which may have started an agent: look for it before asking again");
   }
 
   // The pi named, with the command and settings of the newest pi of its group.
@@ -192,10 +254,50 @@ export class Machine {
     }
   }
 
-  private keep(key: string, v: SessionMessage | "pending"): void {
+  private keep(key: string, v: Kept): void {
     this.answers.delete(key);
     this.answers.set(key, v);
     if (this.answers.size > KEPT) this.answers.delete(this.answers.keys().next().value!);
+    this.save();
+  }
+
+  private forget(key: string): void {
+    if (this.answers.delete(key)) this.save();
+  }
+
+  // Launches kept by the pircd before, none of them under way here.
+  private load(): void {
+    const f = this.o.launchesFile;
+    if (!f) return;
+    let saved: Record<string, { at: number; reply?: string }>;
+    try {
+      saved = JSON.parse(readFileSync(f, "utf8"));
+    } catch {
+      return;
+    }
+    for (const [key, v] of Object.entries(saved)) {
+      if (typeof v?.at !== "number" || Date.now() - v.at > KEPT_MS) continue;
+      let reply: SessionMessage | undefined;
+      try {
+        reply = typeof v.reply === "string" ? fromBinary(SessionMessageSchema, Buffer.from(v.reply, "base64")) : undefined;
+      } catch {
+        continue;
+      }
+      this.answers.set(key, { at: v.at, reply, here: false });
+    }
+  }
+
+  private save(): void {
+    const f = this.o.launchesFile;
+    if (!f) return;
+    const out: Record<string, { at: number; reply?: string }> = {};
+    for (const [key, v] of this.answers) if (Date.now() - v.at <= KEPT_MS) out[key] = { at: v.at, ...(v.reply ? { reply: Buffer.from(messageBytes(v.reply)).toString("base64") } : {}) };
+    try {
+      writeFileSync(`${f}.tmp`, JSON.stringify(out), { mode: 0o600 });
+      renameSync(`${f}.tmp`, f);
+    } catch (e) {
+      this.o.log(`${f}: ${(e as Error).message}`);
+    }
   }
 }
 

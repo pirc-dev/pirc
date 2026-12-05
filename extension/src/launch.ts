@@ -185,7 +185,8 @@ export function tmuxLauncher(env: NodeJS.ProcessEnv, exec = run, wait = (ms: num
       if (!window) throw new Error("tmux did not say which window pi is in");
       const vars = Object.entries(extra).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
       const named = name ? ["-n", name.replaceAll("#", "##")] : [];
-      const opened = (await exec("tmux", ["new-window", "-d", "-a", "-P", "-F", "#{pane_id}", "-t", window, ...named, "-c", cwd, ...vars, "--", ...command], env)).trim();
+      // The folder too is expanded as a format, where #(...) runs a command.
+      const opened = (await exec("tmux", ["new-window", "-d", "-a", "-P", "-F", "#{pane_id}", "-t", window, ...named, "-c", cwd.replaceAll("#", "##"), ...vars, "--", ...command], env)).trim();
       if (!opened) return;
       await wait(STARTED_MS);
       // A pane that has gone answers for no pane: its own ID comes back

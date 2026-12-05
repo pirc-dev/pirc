@@ -24,7 +24,7 @@
 // process with that ID and that start time, in this boot, is the same one.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { linkSync, lstatSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
+import { linkSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
@@ -238,24 +238,69 @@ export function removeRecordOf(path: string, id: ProcessId): boolean {
   return true;
 }
 
-/** Removes a record whose process is gone; true if it did, or none was there. */
+const GUARD_TRIES = 100;
+
+/**
+ * Removes a record whose process is gone; true if it did, or none was
+ * there. Two processes that both found it stale must not remove what one
+ * of them made in its place, so clearing is done by one process at a
+ * time, under a guard beside it (`<path>.clear`, made as a record is,
+ * held for a moment), and moves the record aside to look at it again
+ * before removing it: one found live after all is put back.
+ */
 export function clearStale(path: string, sys: ProcessReader = thisSystem()): boolean {
   const r = readRecord(path);
   if (!r) return true;
   if (r.pid && alive(r, sys)) return false;
-  try {
-    unlinkSync(path);
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  const me = processId(process.pid, sys);
+  if (!me) return false;
+  const guard = `${path}.clear`;
+  const nap = new Int32Array(new SharedArrayBuffer(4));
+  for (let i = 0; !createRecord(guard, me); i++) {
+    // A guard whose holder died holding it.
+    const g = readRecord(guard);
+    if (g && !(g.pid && alive(g, sys))) removeIfStale(guard, sys);
+    if (i >= GUARD_TRIES) return false;
+    Atomics.wait(nap, 0, 0, 1);
   }
+  try {
+    return removeIfStale(path, sys);
+  } finally {
+    removeRecordOf(guard, me);
+  }
+}
+
+// Removes a record if its process is gone, looked at again, then moved
+// aside and looked at once more; true if it did, or none was there.
+function removeIfStale(path: string, sys: ProcessReader): boolean {
+  const now = readRecord(path);
+  if (!now) return true;
+  if (now.pid && alive(now, sys)) return false;
+  const aside = `${path}.${process.pid}.${process.hrtime.bigint()}.aside`;
+  try {
+    renameSync(path, aside);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return true;
+    throw e;
+  }
+  const r = readRecord(aside);
+  if (r && r.pid && alive(r, sys)) {
+    try {
+      linkSync(aside, path);
+    } catch {
+      // Taken again since: its holder holds it.
+    }
+    unlinkSync(aside);
+    return false;
+  }
+  unlinkSync(aside);
   return true;
 }
 
 /**
  * Takes start.lock, for the one pi starting or killing pircd: waits while
  * a live process holds it, clears one whose holder is gone or from an
- * earlier boot. Two pis clearing one at once can both win, briefly;
- * pircd.pid and the socket's bind then decide.
+ * earlier boot (clearStale).
  */
 export async function takeLock(path: string, me: ProcessId, o: { timeoutMs?: number; sys?: ProcessReader; sleep?: (ms: number) => Promise<void> } = {}): Promise<() => void> {
   const sys = o.sys ?? thisSystem();

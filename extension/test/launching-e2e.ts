@@ -12,7 +12,9 @@
 //      asks the pi-started pircd to stand down, announces its own
 //      starts_agents session, never idles out, and with no pi running
 //      lists past sessions through pi's package and launches in the
-//      background tmux session pirc. Turning the launcher off stops it.
+//      background tmux session pirc, also for an older client, which names
+//      no pi. With pircd turned off it runs on, only to launch. Turning the
+//      launcher off stops it.
 //   4. With PIRC_E2E_SERVICE=1 on Linux: the real systemd user units. The
 //      launcher from before pircd is installed and moved into pircd by its
 //      own pi; pircd's unit then starts agents with no pi running; both
@@ -300,6 +302,23 @@ execFileSync("tmux", ["-S", ${JSON.stringify(defaultSocket)}, "new-session", "-d
     assert.equal(r.body.case, "accepted", JSON.stringify(r.body));
     await ch.wait("the new pi announces L4", () => launchOf("L4")(ch), 60_000);
     assert.deepEqual(tmuxAt(defaultSocket, "list-windows", "-t", "=pirc", "-F", "#{window_name}").trim().split("\n"), ["from nothing"]);
+    // An older client (no watches, no pi named in its requests) starts
+    // one through the same session.
+    const older = await channel(noise, a, host, v2);
+    const at = { sessionId: own.sessionId, instanceId: "" };
+    const oldCheck = await ask(older, at, { case: "checkFolder", value: { requestId: "C3", path: h.dir } });
+    assert.equal(oldCheck.body.case, "accepted", JSON.stringify(oldCheck.body));
+    const oldLaunch = await ask(older, at, { case: "launch", value: { requestId: "L6", cwd: pi1.work, name: "for an older app" } });
+    assert.equal(oldLaunch.body.case, "accepted", JSON.stringify(oldLaunch.body));
+    await older.wait("the new pi announces L6", () => launchOf("L6")(older), 60_000);
+    // pircd turned off: the launcher's pircd runs on, only to launch.
+    updateConfig((f) => ({ ...f, pircd: false }), config);
+    await sleep(12_000);
+    assert.ok(aliveP(first) && svc.pid() === first, "the launcher's pircd runs on with pircd off");
+    assert.ok(entries().some((e) => e.session!.sessionId === own.sessionId), "its session still listed");
+    const offCheck = await ask(await channel(noise, a, host, v2), own, { case: "checkFolder", value: { requestId: "C4", path: h.dir } });
+    assert.equal(offCheck.body.case, "accepted");
+    updateConfig((f) => ({ ...f, pircd: true }), config);
     // Off: the service's pircd stops, and stays down (exit 0).
     updateConfig((f) => ({ ...f, launcher: false }), config);
     assert.equal(await svc.stopped, 0);

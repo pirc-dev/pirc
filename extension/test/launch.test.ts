@@ -28,6 +28,9 @@ test("tmux: a window after pi's, in the background, named, in the folder, with t
   // No name: tmux's own.
   await l!.launch({ cwd: "/w", command: ["pi"], env: {}, name: "" });
   assert.deepEqual(calls[4].args, ["new-window", "-d", "-a", "-P", "-F", "#{pane_id}", "-t", "@4", "-c", "/w", "--", "pi"]);
+  // tmux expands the folder as a format too, where #(...) would run a command.
+  await l!.launch({ cwd: "/w/a#(touch x)", command: ["pi"], env: {}, name: "" });
+  assert.deepEqual(calls[7].args.slice(-4), ["-c", "/w/a##(touch x)", "--", "pi"]);
   assert.equal(tmuxLauncher({ TMUX_PANE: "%3" }), undefined);
 });
 

@@ -8,6 +8,9 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Extension: a new agent asked for in a folder whose name holds
+  `#(...)` no longer has tmux run that as a command; the folder is opened
+  as named.
 - Extension: with pircd on, pircd does all launching. Pis report what
   launching beside them needs (local version 3); pircd answers `launch`
   and folder checks itself and asks a pi for past sessions. The `launch`
@@ -19,9 +22,13 @@ release that needs its parts upgraded together says so here.
 - Extension: with pircd on, the launcher is a setting, `"launcher": true`
   (`/pirc launcher on`): a login item per account folder keeps pircd
   running, which starts agents with no pi running, also on a self-hosted
-  relay. A computer with the launcher from before pircd is moved to it by
-  its next pi. `PIRC_SERVICE_MANAGER=none` keeps pis away from the
-  service manager.
+  relay, and on a hosted relay without host endpoints. Older apps start
+  agents through it too. Turning pircd off later keeps it, pircd then
+  running only to launch; only `/pirc launcher off` removes it. A launch
+  runs once, also when pircd restarts during it. A computer with the
+  launcher from before pircd is moved to it by its next pi, keeping the
+  old launcher if the move fails. `PIRC_SERVICE_MANAGER=none` keeps pis
+  away from the service manager.
 - Protocol: `SessionAnnouncement.launcher_unavailable` says why a machine
   cannot start agents.
 - Extension: pircd, the computer's one endpoint on a hosted relay, can be

@@ -230,7 +230,8 @@ processes reach pircd over a socket only the person's user can open, and send it
 unsealed: anything that can open the socket can read the computer's keys anyway. Nothing about
 the channel changes: the same keys, handshake, prologue and checks. An older client that opens a
 channel by a pi process's instance reaches pircd too (section 8), on a channel scoped to that
-process.
+process. One that opens pircd's own instance, to start agents through the computer's
+`starts_agents` session, names no pi in its requests, which go to that session.
 
 HMAC-SHA-512 in Noise's key derivation is libsodium's `crypto_auth_hmacsha512` in its init,
 update and final form, which takes Noise's 64-byte key; never `crypto_auth`, which truncates.

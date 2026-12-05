@@ -1,5 +1,5 @@
 {
-  "about": "One channel to a host endpoint carries two pis' sessions: every announcement, each under its pi's instance; a session's broadcasts only while watched; a request to the pi it names, its answer to the client watching or not; a request naming no pi answered SESSION_GONE; watching twice and unwatching what is not watched change nothing.",
+  "about": "One channel to a host endpoint carries two pis' sessions: every announcement, each under its pi's instance; a session's broadcasts only while watched; a request to the pi it names, its answer to the client watching or not; a request naming no pi passed to the host endpoint's own session, which answers SESSION_GONE for any other; watching twice and unwatching what is not watched change nothing.",
   "steps": [
     {
       "pi": {
@@ -215,7 +215,31 @@
       }
     },
     {
-      "requests": []
+      "requests": [
+        {
+          "instance": "",
+          "session": "s2",
+          "message": {
+            "statsRequest": {
+              "requestId": "r2"
+            },
+            "requestId": "r2"
+          }
+        }
+      ]
+    },
+    {
+      "pi": {
+        "answer": {
+          "message": {
+            "error": {
+              "code": "ERROR_CODE_SESSION_GONE",
+              "message": "session is no longer live in this process",
+              "requestId": "r2"
+            }
+          }
+        }
+      }
     },
     {
       "computer": [
@@ -225,7 +249,7 @@
             "message": {
               "error": {
                 "code": "ERROR_CODE_SESSION_GONE",
-                "message": "the request names no pi",
+                "message": "session is no longer live in this process",
                 "requestId": "r2"
               }
             }

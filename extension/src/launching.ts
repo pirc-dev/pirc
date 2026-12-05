@@ -207,7 +207,7 @@ export class Launching {
     const tmux = this.find("tmux", e.PATH!) ?? "tmux";
     const window = (await run(tmux, [...server, "display-message", "-p", "-t", pane, "#{window_id}"], e)).trim();
     if (!window) throw new Error("tmux did not say which window pi is in");
-    const opened = (await run(tmux, [...server, "new-window", "-d", "-a", "-P", "-F", "#{pane_id}", "-t", window, ...named(name), "-c", cwd, ...vars(env), "--", ...command], e)).trim();
+    const opened = (await run(tmux, [...server, "new-window", "-d", "-a", "-P", "-F", "#{pane_id}", "-t", window, ...named(name), ...folder(cwd), ...vars(env), "--", ...command], e)).trim();
     await this.started(tmux, server, opened, e);
   }
 
@@ -224,8 +224,8 @@ export class Launching {
       exists = false;
     }
     const opened = exists
-      ? (await run(tmux, ["new-window", "-d", "-P", "-F", "#{pane_id}", "-t", `${target}:`, ...named(name), "-c", cwd, ...vars(env), "--", ...command], e)).trim()
-      : (await run(tmux, ["new-session", "-d", "-P", "-F", "#{pane_id}", "-s", BACKGROUND_SESSION, ...named(name), "-c", cwd, ...vars(env), "--", ...command], e)).trim();
+      ? (await run(tmux, ["new-window", "-d", "-P", "-F", "#{pane_id}", "-t", `${target}:`, ...named(name), ...folder(cwd), ...vars(env), "--", ...command], e)).trim()
+      : (await run(tmux, ["new-session", "-d", "-P", "-F", "#{pane_id}", "-s", BACKGROUND_SESSION, ...named(name), ...folder(cwd), ...vars(env), "--", ...command], e)).trim();
     if (!this.toldBackground) {
       this.toldBackground = true;
       this.o.log?.(`new agents open in tmux session ${BACKGROUND_SESSION}: tmux attach -t ${BACKGROUND_SESSION} shows them`);
@@ -337,6 +337,12 @@ function signalGroup(child: ChildProcess, sig: NodeJS.Signals): void {
 // given turns its automatic renaming off for that window.
 function named(name: string): string[] {
   return name ? ["-n", name.replaceAll("#", "##")] : [];
+}
+
+// tmux expands formats in a start folder too, where #(...) runs a
+// command: a # is doubled to stay one.
+function folder(cwd: string): string[] {
+  return ["-c", cwd.replaceAll("#", "##")];
 }
 
 function vars(env: Record<string, string>): string[] {

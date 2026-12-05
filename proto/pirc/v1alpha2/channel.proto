@@ -83,7 +83,9 @@ message SessionFrame {
   // The pi process the session runs in, by its instance ID: always set by
   // a host endpoint. In a request, empty means the channel's own pi (a
   // channel to a pi, or one scoped to a pi); on a host endpoint's own
-  // channel a request must name it, or is answered SESSION_GONE.
+  // channel, the host endpoint's own session (its starts_agents session,
+  // which older clients ask without naming it), and a request for any
+  // other session that names no pi is answered SESSION_GONE.
   string instance_id = 4;
   oneof body {
     // A pirc.v1alpha1.SessionMessage, as a self-hosted relay routes it.

@@ -413,6 +413,13 @@ export class PircdLink {
       return;
     }
     if (reason === StopReason.DIRECT) {
+      // Still on here: pircd could not start (its account files), and is
+      // tried again in a minute rather than at the next look.
+      if (this.o.enabled()) {
+        this.setState({ kind: "direct", why: "pircd could not start; tried again in a minute" });
+        this.later(RETRY_MS, () => void this.run());
+        return;
+      }
       this.setState({ kind: "direct", why: "pircd is turned off" });
       this.watchSetting();
       return;

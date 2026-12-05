@@ -14,7 +14,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { dirname, join } from "node:path";
 
-import { clearStale, createRecord, processId, removeRecordOf } from "./pircd/files.ts";
+import { clearStale, createRecord, processId, removeRecordOf, takeLock } from "./pircd/files.ts";
 
 export interface HostConfig {
   // Unset until the host is enrolled.
@@ -77,8 +77,9 @@ export interface PircdSettings {
   idleMs: number;
   socketDir?: string;
   stateDir?: string;
-  // "launcher": true, which counts only with pircd on: a service runs
-  // pircd from login, and it never idles out (docs/design.md, section 4).
+  // "launcher": true, as host.json says it, whatever a pi's environment
+  // says of pircd: a service runs pircd from login, and it never idles
+  // out; with pircd off, it runs only to launch (docs/design.md, section 4).
   launcher: boolean;
   service?: LauncherService;
   // "launch": how new agents open (launching.ts, parseLaunch).
@@ -100,7 +101,7 @@ export function pircdSettings(path = configPath(), env: NodeJS.ProcessEnv = proc
   const svc = f.launcherService;
   return {
     enabled,
-    launcher: enabled && f.launcher === true,
+    launcher: f.launcher === true,
     service: svc && typeof svc === "object" && typeof svc.path === "string" ? { pi: Array.isArray(svc.pi) && svc.pi.every((x) => typeof x === "string") ? svc.pi : undefined, path: svc.path, env: svc.env && typeof svc.env === "object" ? svc.env : {}, source: typeof svc.source === "string" ? svc.source : "", autoUpdate: svc.autoUpdate === true, updatedAt: typeof svc.updatedAt === "number" ? svc.updatedAt : undefined } : undefined,
     launch: f.launch,
     idleMs: idle,
@@ -134,7 +135,7 @@ export function loadConfig(): HostConfig {
 // Records the relay in the file, keeping its other settings: enrolling,
 // which forgets a removal.
 export function saveRelay(relay: string): void {
-  updateConfig(({ removed: _, ...f }) => ({ ...f, relay }));
+  updateConfig(({ removed: _, ...f }) => ({ ...f, relay }), configPath(), true);
 }
 
 // The relay host.json holds on a computer that joined a hosted account,
@@ -145,7 +146,7 @@ export const HOSTED_MARKER = "pirc-e2e:anchor";
 
 // Records that the relay removed this host.
 export function saveRemoved(at: Date): void {
-  updateConfig((f) => ({ ...f, removed: at.toISOString() }));
+  updateConfig((f) => ({ ...f, removed: at.toISOString() }), configPath(), true);
 }
 
 const LOCK_WAIT_MS = 10_000;
@@ -154,10 +155,31 @@ const LOCK_WAIT_MS = 10_000;
  * Changes host.json, which pis and pircd both write: under a lock beside
  * it, taken as pircd's start.lock is (pircd/files.ts), the file is read
  * again, `change` sets its own keys on it, and the result replaces it by
- * rename. A lock whose holder has gone is cleared.
+ * rename. A lock whose holder has gone is cleared. The lock is held only
+ * for that. `unlocked` writes without it when it cannot be taken, as
+ * every write did before pircd: for the writes pis made then (the relay,
+ * a removal), which must not fail for it.
  */
-export function updateConfig(change: (f: FileConfig) => FileConfig, path = configPath()): void {
-  const release = lockConfig(path);
+export function updateConfig(change: (f: FileConfig) => FileConfig, path = configPath(), unlocked = false): void {
+  let release: () => void = () => {};
+  try {
+    release = lockConfig(path);
+  } catch (e) {
+    if (!unlocked) throw e;
+  }
+  try {
+    rewriteConfig(change, path);
+  } finally {
+    release();
+  }
+}
+
+/** updateConfig, waiting for the lock without holding up the event loop: pircd's. */
+export async function updateConfigAsync(change: (f: FileConfig) => FileConfig, path = configPath()): Promise<void> {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const me = processId(process.pid);
+  if (!me) throw new Error("cannot read this process's own start time");
+  const release = await takeLock(`${path}.lock`, me, { timeoutMs: LOCK_WAIT_MS });
   try {
     rewriteConfig(change, path);
   } finally {
@@ -183,6 +205,7 @@ export function lockConfig(path = configPath()): () => void {
 
 /** updateConfig's change, for a caller that holds the lock already. */
 export function rewriteConfig(change: (f: FileConfig) => FileConfig, path = configPath()): void {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const next = change(readFile(path));
   const tmp = `${path}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 });

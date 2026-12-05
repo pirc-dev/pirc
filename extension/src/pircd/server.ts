@@ -304,8 +304,9 @@ export class Pircd {
   private tick(): void {
     if (this.gone) return;
     try {
-      if (!this.o.enabled()) return this.stop(StopReason.DIRECT, "pircd was turned off", 0);
       const launcher = this.o.launcher?.() ?? false;
+      // The launcher's service runs on with pircd off, only to launch.
+      if (!this.o.enabled() && !(this.o.service && launcher)) return this.stop(StopReason.DIRECT, "pircd was turned off", 0);
       // The launcher turned off: the service's pircd goes, and the pis start their own.
       if (this.o.service && !launcher) return this.stop(StopReason.RECONNECT, "the launcher was turned off", 0);
       if (launcher !== this.launcherWas) {

@@ -188,6 +188,12 @@ test("pircd carries several pis in one channel per client, with watches, scoped 
   b2.announce("s-b", "second");
   const before = alicedev.frames.length;
   await until("s-b announced again", () => alicedev.frames.slice(before).some((f) => f.body.case === "sessionUpdated" && f.body.value.entry?.session?.sessionId === "s-b"));
+  // The new pircd's request IDs never meet the old one's: a pi's late
+  // reply to the pircd before cannot answer another request.
+  const after = await channel(alicedev, host);
+  after.client.request("s-b", create(SessionMessageSchema, { requestId: "r3", body: { case: "statsRequest", value: { requestId: "r3" } } }), "pi-b");
+  const req2 = await until("the request at pi b, from the new pircd", () => b2.got.find((f) => f.kind.case === "request"));
+  assert.ok((req2.kind.value as { id: bigint }).id > r.id, "a request ID of the pircd before is not used again");
   await new Promise((r) => setTimeout(r, 11_000));
   assert.equal(ended(), 0, "s-b never left the list");
 

@@ -56,7 +56,10 @@ export class Carry {
   private readonly pis = new Set<CarriedPi>();
   private readonly gone = new Map<string, NodeJS.Timeout>();
   private readonly pending = new Map<bigint, { pi: CarriedPi; deliver: (m: SessionMessage) => void; requestId: string }>();
-  private nextId = 0n;
+  // Request IDs to the pis, from this pircd's start time in milliseconds
+  // times 65,536: a pi's late reply to the pircd before never matches a
+  // request of this one.
+  private nextId = BigInt(Date.now()) << 16n;
   private stopped = false;
   private seq = 0;
   // Whether the machine's own session is announced now.
@@ -227,9 +230,13 @@ export class Carry {
     return best?.report;
   }
 
-  /** Announces the machine's own session, or ends it, as the launcher setting now says. */
+  /**
+   * Announces the machine's own session, or ends it, as the launcher
+   * setting now says; also on a relay without host endpoints, where pircd
+   * stays only to launch.
+   */
   announceOwn(): void {
-    if (this.mode !== RelayMode.CARRIED || this.status.kind !== "ready" || !this.hosted) return;
+    if (this.status.kind !== "ready" || !this.hosted) return;
     const own = this.own();
     if (own) {
       if (this.hosted.announce(own)) this.ownAnnounced = true;
@@ -243,8 +250,8 @@ export class Carry {
   // the last pushed, unless its notifications are muted; the pi is told
   // what was pushed.
   private announceOne(instanceId: string | undefined, sessionId: string): void {
-    if (this.mode !== RelayMode.CARRIED || this.status.kind !== "ready") return;
     if (instanceId === undefined || (this.o.machine && sessionId === this.o.machine.sessionId && instanceId === this.o.instanceId)) return this.announceOwn();
+    if (this.mode !== RelayMode.CARRIED || this.status.kind !== "ready") return;
     const pi = this.holder(instanceId, sessionId);
     const k = pi?.sessions.get(sessionId);
     if (!pi || !k || !this.hosted) return;
@@ -271,6 +278,8 @@ export class Carry {
         clientKey,
         m,
         deliver,
+        passOn: (d) => (pi ? this.toPi(pi, sessionId, clientKey, m, d) : d(errorReply(messageRequestId(m), ErrorCode.SESSION_GONE, "session is no longer live in this process"))),
+        announced: (launchId) => this.announced(launchId),
         toPi: (to, msg, d) => {
           const p = to as CarriedPi;
           const session = p.sessions.keys().next().value;
@@ -282,6 +291,12 @@ export class Carry {
     }
     if (!pi) return deliver(errorReply(messageRequestId(m), ErrorCode.SESSION_GONE, "session is no longer live in this process"));
     this.toPi(pi, sessionId, clientKey, m, deliver);
+  }
+
+  // Whether a session carrying this launch ID is announced here.
+  private announced(launchId: string): boolean {
+    for (const p of this.pis) for (const k of p.sessions.values()) if (k.announcement.launchId === launchId) return true;
+    return false;
   }
 
   private toPi(pi: CarriedPi, sessionId: string, clientKey: Uint8Array, m: SessionMessage, deliver: (m: SessionMessage) => void): void {
@@ -320,7 +335,9 @@ export class Carry {
     }
     const r = this.relayState();
     for (const p of this.pis) p.send({ case: "relay", value: r });
-    if (s.kind === "ready" && this.mode === RelayMode.CARRIED) for (const c of this.lives()) this.announceOne(c.instanceId, c.sessionId);
+    if (s.kind !== "ready") return;
+    if (this.mode === RelayMode.CARRIED) for (const c of this.lives()) this.announceOne(c.instanceId, c.sessionId);
+    else this.announceOwn();
   }
 
   private relayState(): RelayState {

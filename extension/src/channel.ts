@@ -1,14 +1,15 @@
 // A computer's channels with clients (docs/e2e.md, section 4): Noise IK
 // with the computer as responder, the client's list first, then the
 // sessions' frames (channel.proto), cut into pieces and sent no faster
-// than the client takes them: the sessions' frames in turn, a whole frame
-// at a time. A pi connected directly sends every session's messages to
-// every channel; pircd, the host endpoint, sends a session's broadcasts
-// only to channels watching it, each session's held to a cap past which
-// they are dropped and the client told to resync.
+// than the client takes them. A pi connected directly sends every
+// session's messages to every channel, in the order sent; pircd, the host
+// endpoint, sends the sessions' frames in turn, a whole frame at a time,
+// and a session's broadcasts only to channels watching it, each session's
+// held to a cap past which they are dropped and the client told to
+// resync.
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import type { Handshake, Noise, StaticKey, Transport } from "@pirc/e2e/noise";
-import { ErrorCode, errorReply, messageRequestId, SessionMessageSchema } from "@pirc/protocol";
+import { ErrorCode } from "@pirc/protocol";
 import { ChannelFrameSchema, FrameSchema, ResyncSchema, SessionFrameSchema, type ChannelFrame, type Device, type Frame, type SessionFrame } from "@pirc/protocol/v1alpha2";
 import { ACK_BYTES, ACK_MESSAGES, FRAME_MAX, Joiner, LAST, pieces, QUEUE_BYTES, WINDOW_BYTES, WINDOW_MESSAGES } from "@pirc/relay-client/channel";
 
@@ -110,6 +111,9 @@ export class Channel {
   private turns: string[] = [];
   private current: Uint8Array[] = [];
   private queued = 0;
+  // A pi's channel: one queue of pieces, in the order sent, as before
+  // pircd.
+  private pieces: Uint8Array[] = [];
   private otherBytes = 0;
   // Requests waiting for room for their answers.
   private held: [SessionFrame, string][] = [];
@@ -282,22 +286,13 @@ export class Channel {
     }
   }
 
-  // A client's request, passed on once there is room for its answer. On
-  // a host endpoint's own channel a request must name its pi.
+  // A client's request: on a pi's channel passed on at once, as before
+  // pircd; on a host endpoint's, once there is room for its answer. One
+  // naming no pi is for the channel's scope, else for the host endpoint's
+  // own session (an older client's, which never names one).
   private request(s: SessionFrame): void {
-    const instanceId = s.instanceId || (this.endpoint ? (this.scope ?? "") : "");
-    if (this.endpoint && !instanceId) {
-      let requestId = "";
-      if (s.body.case === "message") {
-        try {
-          requestId = messageRequestId(fromBinary(SessionMessageSchema, s.body.value));
-        } catch {
-          // Answered without its ID.
-        }
-      }
-      this.answer("", s.sessionId, toBinary(SessionMessageSchema, errorReply(requestId, ErrorCode.SESSION_GONE, "the request names no pi")));
-      return;
-    }
+    if (!this.endpoint) return this.host.session(this, s, "");
+    const instanceId = s.instanceId || (this.scope ?? "");
     this.held.push([s, instanceId]);
     if (this.held.length > MAX_HELD_REQUESTS) return this.close(ErrorCode.RATE_LIMITED);
     this.release();
@@ -337,6 +332,7 @@ export class Channel {
   // Puts a frame in its session's queue; false if the channel ended for it.
   private enqueue(key: string, bytes: Uint8Array, broadcast: boolean): boolean {
     if (this.state !== "ready") return false;
+    if (!this.endpoint) return this.enqueuePieces(bytes);
     const q = this.queue(key);
     if (!q.items.length) this.turns.push(key);
     q.items.push({ bytes, broadcast });
@@ -344,7 +340,7 @@ export class Channel {
     if (broadcast) q.broadcastBytes += bytes.length;
     else this.otherBytes += bytes.length;
     if (!this.watching) {
-      // A pi's channel, or an older client's: as one slow channel always was.
+      // An older client's scoped channel: as one slow channel always was.
       if (this.queued > QUEUE_BYTES) {
         this.close(ErrorCode.RATE_LIMITED);
         return false;
@@ -352,6 +348,20 @@ export class Channel {
     } else if (broadcast && q.broadcastBytes > BROADCAST_BYTES) {
       this.resync(key, q);
     } else if (this.otherBytes > 2 * QUEUE_BYTES) {
+      this.close(ErrorCode.RATE_LIMITED);
+      return false;
+    }
+    this.pump();
+    return this.state === "ready";
+  }
+
+  // A pi's channel: every frame in the order sent, closed past the cap.
+  private enqueuePieces(bytes: Uint8Array): boolean {
+    for (const p of pieces(bytes)) {
+      this.pieces.push(p);
+      this.queued += p.length;
+    }
+    if (this.queued > QUEUE_BYTES) {
       this.close(ErrorCode.RATE_LIMITED);
       return false;
     }
@@ -446,6 +456,14 @@ export class Channel {
   }
 
   private pump(): void {
+    if (!this.endpoint) {
+      while (this.state === "ready" && this.pieces.length && this.inFlightMessages < WINDOW_MESSAGES && this.inFlightBytes + this.pieces[0]!.length <= WINDOW_BYTES) {
+        const p = this.pieces.shift()!;
+        this.queued -= p.length;
+        this.transmit(p, true);
+      }
+      return;
+    }
     while (this.state === "ready") {
       if (!this.current.length) {
         const f = this.next();
@@ -486,6 +504,7 @@ export class Channel {
     this.queues.clear();
     this.turns = [];
     this.current = [];
+    this.pieces = [];
     this.held = [];
     if (tell) this.host.sendFrame(create(FrameSchema, { body: { case: "closeChannel", value: { channelId: this.id, code } } }));
     this.onClosed(this);

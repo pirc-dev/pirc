@@ -16,14 +16,14 @@ import { statSync } from "node:fs";
 import { userInfo } from "node:os";
 
 import { accountDir, hasAccount, readInfo, readSecrets, signingKeyOf } from "./account.ts";
-import { configPath, loadConfig, pircdSettings, updateConfig } from "./config.ts";
+import { configPath, loadConfig, pircdSettings, updateConfigAsync } from "./config.ts";
 import { HOSTED_PAYLOAD_BYTES } from "./hosted.ts";
 import { runnable } from "./launch.ts";
 import { exec, latestOnNpm, newerRelease, RELEASE_CHECK_MS } from "./launcher.ts";
 import { Launching, parseLaunch } from "./launching.ts";
 import { Carry } from "./pircd/carry.ts";
 import { INSTANCE_FILE, pircdPaths, privateDir } from "./pircd/files.ts";
-import { Machine } from "./pircd/machine.ts";
+import { LAUNCHES_FILE, Machine } from "./pircd/machine.ts";
 import { SelfHosted } from "./pircd/selfhosted.ts";
 import { fileLog, keptInstance, Pircd } from "./pircd/server.ts";
 import { EXIT_RESTART, SERVICE_ENV } from "./service.ts";
@@ -46,11 +46,13 @@ function main(): void {
   };
   process.on("uncaughtException", fail);
   process.on("unhandledRejection", fail);
-  if (!settings.enabled) {
+  const service = process.env[SERVICE_ENV] === "1";
+  // The launcher's service runs pircd while the launcher is on, with
+  // pircd off too, then only to launch: the pis connect directly.
+  if (!settings.enabled && !(service && settings.launcher)) {
     log(`${new Date().toISOString()} pircd is turned off for ${config}; exiting`);
     process.exit(0);
   }
-  const service = process.env[SERVICE_ENV] === "1";
   // A newer release on npm, for an install from npm, said on the
   // launcher's session as today's launcher pi says it.
   let newer = "";
@@ -75,6 +77,7 @@ function main(): void {
       launching: new Launching({ log: stamp }),
       maxPayloadBytes: HOSTED_PAYLOAD_BYTES,
       log: stamp,
+      launchesFile: `${paths.stateDir}/${LAUNCHES_FILE}`,
     });
   // The person's choice, saved with the launcher: pi update of PiRC's
   // package once a day, after which pircd sees a different build and
@@ -96,7 +99,8 @@ function main(): void {
         stamp(`pi update: ${(e as Error).message}`);
       } finally {
         try {
-          updateConfig((f) => ({ ...f, launcherService: { ...(f.launcherService ?? s), updatedAt: Date.now() } }), config);
+          // Waiting for the lock never holds up pircd's pis.
+          await updateConfigAsync((f) => ({ ...f, launcherService: { ...(f.launcherService ?? s), updatedAt: Date.now() } }), config);
         } catch (e) {
           stamp(`host.json: ${(e as Error).message}`);
         }

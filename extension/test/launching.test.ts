@@ -4,14 +4,15 @@
 // the move from the launcher before pircd, and host.json under its lock.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
 import { create } from "@bufbuild/protobuf";
 import { SessionMessageSchema, type SessionMessage } from "@pirc/protocol";
-import { pircdSettings, updateConfig } from "../src/config.ts";
+import { pircdSettings, updateConfig, updateConfigAsync } from "../src/config.ts";
+import { processId } from "../src/pircd/files.ts";
 import { serviceFile as oldServiceFile, type Exec } from "../src/launcher.ts";
 import { Launching, parseLaunch, type Report } from "../src/launching.ts";
 import { Machine, type Reporter } from "../src/pircd/machine.ts";
@@ -139,9 +140,13 @@ test("with no group, auto opens a window in the background session pirc of the d
   const r = report({ command: ["/bin/sh", "-c", "sleep 60"], path, tmuxTmpdir: dir });
   try {
     await l.launch({ kind: "auto" }, r, { cwd: dir, name: "one", launchId: "a" });
-    await l.launch({ kind: "auto" }, r, { cwd: dir, name: "two#", launchId: "b" });
-    const windows = execFileSync("tmux", ["-S", socket, "list-windows", "-t", "=pirc", "-F", "#{window_name}"], { encoding: "utf8", env: { PATH: path } });
-    assert.deepEqual(windows.trim().split("\n"), ["one", "two#"]);
+    // A folder whose name tmux would read as a command to run.
+    const odd = join(dir, "a#(touch ran)b");
+    mkdirSync(odd);
+    await l.launch({ kind: "auto" }, r, { cwd: odd, name: "two#", launchId: "b" });
+    const windows = execFileSync("tmux", ["-S", socket, "list-windows", "-t", "=pirc", "-F", "#{window_name} #{pane_current_path}"], { encoding: "utf8", env: { PATH: path } });
+    assert.deepEqual(windows.trim().split("\n"), [`one ${realpathSync(dir)}`, `two# ${realpathSync(odd)}`]);
+    assert.ok(!existsSync(join(dir, "ran")) && !existsSync(join(userInfo().homedir, "ran")), "nothing in the folder's name was run");
     const env = execFileSync("tmux", ["-S", socket, "show-environment", "-t", "=pirc"], { encoding: "utf8", env: { PATH: path } });
     assert.ok(env.length > 0);
     // A pi that does not start fails the launch.
@@ -153,8 +158,8 @@ test("with no group, auto opens a window in the background session pirc of the d
 
 // --- pircd's answers -----------------------------------------------------
 
-function machine(o: { launcher?: boolean; setting?: unknown; listWithoutPi?: () => Promise<never[]>; runnable?: () => Promise<string[]> } = {}) {
-  const dir = scratch();
+function machine(o: { launcher?: boolean; setting?: unknown; listWithoutPi?: () => Promise<never[]>; runnable?: () => Promise<string[]>; dir?: string; launchesFile?: string } = {}) {
+  const dir = o.dir ?? scratch();
   const seen = join(dir, "seen");
   const cmd = script(dir, "launch", `cat >> "${seen}"`);
   const m = new Machine({
@@ -169,15 +174,16 @@ function machine(o: { launcher?: boolean; setting?: unknown; listWithoutPi?: () 
     log: () => {},
     runnable: o.runnable ?? (async (c) => c),
     listWithoutPi: o.listWithoutPi,
+    launchesFile: o.launchesFile,
   });
   return { m, dir, seen: () => (existsSync(seen) ? readFileSync(seen, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []) };
 }
 
 const msg = (body: unknown) => create(SessionMessageSchema, { body: body as never });
-function ask(m: Machine, o: { own: boolean; named?: Reporter; pis?: Reporter[]; body: unknown; toPi?: (p: Reporter, m: SessionMessage) => void; key?: number }) {
+function ask(m: Machine, o: { own: boolean; named?: Reporter; pis?: Reporter[]; body: unknown; toPi?: (p: Reporter, m: SessionMessage) => void; key?: number; passOn?: (deliver: (r: SessionMessage) => void) => void; announced?: (launchId: string) => boolean }) {
   return new Promise<{ taken: boolean; reply?: SessionMessage }>((resolve) => {
     let taken = false;
-    taken = m.take({ own: o.own, named: o.named, pis: o.pis ?? [], clientKey: new Uint8Array([o.key ?? 1]), m: msg(o.body), deliver: (reply) => resolve({ taken, reply }), toPi: (p, mm) => (o.toPi?.(p, mm), resolve({ taken: true })) });
+    taken = m.take({ own: o.own, named: o.named, pis: o.pis ?? [], clientKey: new Uint8Array([o.key ?? 1]), m: msg(o.body), deliver: (reply) => resolve({ taken, reply }), toPi: (p, mm) => (o.toPi?.(p, mm), resolve({ taken: true })), passOn: o.passOn, announced: o.announced });
     if (!taken) resolve({ taken });
   });
 }
@@ -204,10 +210,20 @@ test("pircd's own session: launches with no pi from the launcher's saved pi, onc
   assert.equal(a.launcher, "command");
 });
 
-test("a pi's launch beside its group goes through pircd with the newest report of that group; a pi that never reported is left to answer itself", async () => {
+test("a pi's launch beside its group goes through pircd with the newest report of that group; a pi that has not reported launches itself, its answer kept", async () => {
   const { m, dir, seen } = machine();
   const old: Reporter = { instanceId: "a" };
-  assert.equal((await ask(m, { own: false, named: old, body: { case: "launch", value: { requestId: "x", cwd: dir, name: "" } } })).taken, false);
+  // Passed on to the pi, whose answer is kept: a repeat once it has
+  // reported is answered, not run again by pircd.
+  let passed = 0;
+  const passOn = (d: (r: SessionMessage) => void) => (passed++, d(msg({ case: "accepted", value: { requestId: "x" } })));
+  assert.equal((await ask(m, { own: false, named: old, passOn, body: { case: "launch", value: { requestId: "x", cwd: dir, name: "" } } })).reply?.body.case, "accepted");
+  m.reported(old, report({ tmux: { socket: "/t/default", pane: "%9", session: "s", window: "w" } }));
+  assert.equal((await ask(m, { own: false, named: old, pis: [old], passOn, body: { case: "launch", value: { requestId: "x", cwd: dir, name: "" } } })).reply?.body.case, "accepted");
+  assert.equal(passed, 1);
+  assert.equal(seen().length, 0);
+  // Without a way on (no carry), it is left to the pi.
+  assert.equal((await ask(m, { own: false, named: { instanceId: "b" }, body: { case: "launch", value: { requestId: "x2", cwd: dir, name: "" } } })).taken, false);
   const tmux = { socket: "/t/default", pane: "%1", session: "web", window: "api" };
   const p1: Reporter = { instanceId: "p1" };
   const p2: Reporter = { instanceId: "p2" };
@@ -219,6 +235,31 @@ test("a pi's launch beside its group goes through pircd with the newest report o
   assert.deepEqual(seen()[0].group, { kind: "tmux", socket: "/t/default", session: "web", window: "api" });
   // A pi's own requests stay with it.
   assert.equal((await ask(m, { own: false, named: p1, pis: [p1], body: { case: "listPastSessions", value: { requestId: "z", allFolders: true } } })).taken, false);
+});
+
+test("a launch runs once across a restart of pircd, and not at all once its pi is announced", async () => {
+  const dir = scratch();
+  const file = join(dir, "launches.json");
+  const launch = (id: string) => ({ case: "launch", value: { requestId: id, cwd: dir, name: "x" } });
+  const first = machine({ dir, launchesFile: file });
+  assert.equal((await ask(first.m, { own: true, body: launch("L1") })).reply?.body.case, "accepted");
+  assert.equal(first.seen().length, 1);
+  // A new pircd: the repeat is answered from the file.
+  const second = machine({ dir, launchesFile: file });
+  assert.equal((await ask(second.m, { own: true, body: launch("L1") })).reply?.body.case, "accepted");
+  assert.equal(second.seen().length, 1, "not run again");
+  // One the pircd before began and never answered: it counts once its pi is announced.
+  const kept = JSON.parse(readFileSync(file, "utf8"));
+  kept[`01/L2`] = { at: Date.now() };
+  writeFileSync(file, JSON.stringify(kept));
+  let up = false;
+  setTimeout(() => (up = true), 300);
+  const third = machine({ dir, launchesFile: file });
+  assert.equal((await ask(third.m, { own: true, body: launch("L2"), announced: (id) => up && id === "L2" })).reply?.body.case, "accepted");
+  assert.equal(third.seen().length, 1, "not run again");
+  // A launch whose pi is announced already is not run.
+  assert.equal((await ask(third.m, { own: true, body: launch("L3"), announced: (id) => id === "L3" })).reply?.body.case, "accepted");
+  assert.equal(third.seen().length, 1);
 });
 
 test("past sessions for pircd's own session: from the newest pi, else from pi's package, else a readable error", async () => {
@@ -254,10 +295,10 @@ test("the service files: restarted only after a failure, never given up on, kill
 test("installing, starting and removing the item: one per account folder, by launchctl and systemctl", async () => {
   const home = scratch();
   const svc = { path: "/opt/bin", env: { PIRC_PIRCD: "1", PI_X: "y" }, source: "", autoUpdate: false };
-  const mac = recorder();
+  const mac = recorder((_c, a) => (a[0] === "print" ? new Error("not loaded") : ""));
   await install({ id: "abc", config: "/c/host.json", root: "/r", service: svc, log: "/s/log", run: mac.run, platform: "darwin", home, uid: 501 });
   assert.ok(installed("abc", "darwin", home));
-  assert.deepEqual(mac.calls.map((c) => c.args.join(" ")), ["bootout gui/501/dev.pirc.pircd.abc", `bootstrap gui/501 ${serviceFile("abc", "darwin", home)}`]);
+  assert.deepEqual(mac.calls.map((c) => c.args.join(" ")), ["bootout gui/501/dev.pirc.pircd.abc", "print gui/501/dev.pirc.pircd.abc", `bootstrap gui/501 ${serviceFile("abc", "darwin", home)}`]);
   const plist = readFileSync(serviceFile("abc", "darwin", home), "utf8");
   assert.match(plist, /<key>PIRC_PIRCD<\/key>\s*<string>1<\/string>/);
   assert.doesNotMatch(plist, /PI_X/);
@@ -274,6 +315,25 @@ test("installing, starting and removing the item: one per account folder, by lau
   assert.deepEqual(off.calls[0]!.args, ["--user", "disable", "--now", "pirc-pircd-abc.service"]);
 });
 
+test("macOS: a restart waits for launchd to let go of the old job and tries the bootstrap again; a start loads an item launchd lost", async () => {
+  const home = scratch();
+  const svc = { path: "/opt/bin", env: {}, source: "", autoUpdate: false };
+  // Still loaded twice after the bootout; the first bootstrap fails as launchd does then.
+  let prints = 0;
+  let boots = 0;
+  const mac = recorder((_c, a) => {
+    if (a[0] === "print") return ++prints <= 2 ? "loaded" : new Error("Could not find service");
+    if (a[0] === "bootstrap") return ++boots === 1 ? new Error("Bootstrap failed: 5: Input/output error") : "";
+    return "";
+  });
+  await install({ id: "abc", config: "/c/host.json", root: "/r", service: svc, log: "/s/log", run: mac.run, platform: "darwin", home, uid: 501, restart: true, sleep: async () => {} });
+  assert.deepEqual(mac.calls.map((c) => c.args[0]), ["bootout", "print", "print", "print", "bootstrap", "bootstrap"]);
+  // A kickstart of an item launchd does not have loaded loads it again from its file.
+  const lost = recorder((_c, a) => (a[0] === "kickstart" ? new Error("Could not find service") : ""));
+  await start({ id: "abc", run: lost.run, platform: "darwin", uid: 501, home, sleep: async () => {} });
+  assert.deepEqual(lost.calls.map((c) => c.args.join(" ")), ["kickstart gui/501/dev.pirc.pircd.abc", `bootstrap gui/501 ${serviceFile("abc", "darwin", home)}`]);
+});
+
 test("the move from the launcher before pircd: settings carried into host.json, pircd's item in, the old item and window out, only beside its own host.json", async () => {
   const home = scratch();
   const config = join(home, "pirc", "host.json");
@@ -283,16 +343,30 @@ test("the move from the launcher before pircd: settings carried into host.json, 
   mkdirSync(join(old, ".."), { recursive: true });
   writeFileSync(old, "[Service]\n");
   // launcher.json beside another host.json: not this one's to move.
+  // This pi's settings, made as /pirc launcher on makes them.
+  const settings = (autoUpdate: boolean) => ({ pi: ["/new/pi"], path: "/now/bin", env: { PIRC_PIRCD: "1", SHELL: "/bin/zsh", TMUX_TMPDIR: "/tt" }, source: "npm:pirc-extension", autoUpdate });
   const elsewhere = recorder();
-  assert.equal(await migrate({ id: "abc", config, root: "/r", log: "/s/log", run: elsewhere.run, platform: "linux", home }), undefined);
+  assert.equal(await migrate({ id: "abc", config, root: "/r", log: "/s/log", run: elsewhere.run, platform: "linux", home, settings }), undefined);
   assert.equal(elsewhere.calls.length, 0);
   writeFileSync(join(home, "pirc", "launcher.json"), JSON.stringify({ pi: ["/n", "/pi"], path: "/opt/bin", env: { PIRC_CONFIG: config }, source: "npm:pirc-extension", autoUpdate: true, updatedAt: 5 }));
-  const r = recorder();
-  assert.match((await migrate({ id: "abc", config, root: "/r", log: "/s/log", run: r.run, platform: "linux", home }))!, /runs inside pircd/);
+  // An install that fails leaves the old launcher, and host.json, as they were.
+  const failing = recorder((_c, a) => (a[1] === "start" ? new Error("Failed to connect to bus") : ""));
+  await assert.rejects(migrate({ id: "abc", config, root: "/r", log: "/s/log", run: failing.run, platform: "linux", home, settings }), /bus/);
+  assert.equal(JSON.parse(readFileSync(config, "utf8")).launcher, undefined);
+  assert.ok(existsSync(old));
+  // While the service commands run, host.json is not locked, and not yet changed.
+  const during: string[] = [];
+  const r = recorder((c, a) => {
+    if (c === "systemctl" && a[1] === "start") during.push(`${existsSync(`${config}.lock`)} ${JSON.parse(readFileSync(config, "utf8")).launcher}`);
+    return "";
+  });
+  assert.match((await migrate({ id: "abc", config, root: "/r", log: "/s/log", run: r.run, platform: "linux", home, settings }))!, /runs inside pircd/);
+  assert.deepEqual(during, ["false undefined"]);
   const f = JSON.parse(readFileSync(config, "utf8"));
   assert.equal(f.launcher, true);
   assert.equal(f.label, "box");
-  assert.deepEqual(f.launcherService, { pi: ["/n", "/pi"], path: "/opt/bin", env: { PIRC_CONFIG: config }, source: "npm:pirc-extension", autoUpdate: true, updatedAt: 5 });
+  assert.deepEqual(f.launcherService, { ...settings(true), updatedAt: 5 });
+  assert.match(readFileSync(serviceFile("abc", "linux", home), "utf8"), /Environment="TMUX_TMPDIR=\/tt"/);
   assert.ok(installed("abc", "linux", home));
   assert.ok(!existsSync(old));
   assert.ok(!existsSync(join(home, "pirc", "launcher.json")));
@@ -303,7 +377,7 @@ test("the move from the launcher before pircd: settings carried into host.json, 
   assert.ok(seq.includes("tmux kill-window -t =pirc:=launcher"));
   assert.equal(pircdSettings(config, {}).launcher, true);
   // Nothing left to move.
-  assert.equal(await migrate({ id: "abc", config, root: "/r", log: "/s/log", run: recorder().run, platform: "linux", home }), undefined);
+  assert.equal(await migrate({ id: "abc", config, root: "/r", log: "/s/log", run: recorder().run, platform: "linux", home, settings }), undefined);
 });
 
 test("host.json written by several processes at once keeps every one's keys", async () => {
@@ -327,4 +401,42 @@ test("host.json written by several processes at once keeps every one's keys", as
   assert.ok(!existsSync(`${config}.lock`));
   updateConfig((x) => ({ ...x, done: true }), config);
   assert.equal(JSON.parse(readFileSync(config, "utf8")).done, true);
+});
+
+test("the launcher setting is host.json's alone: a pi whose environment reads pircd as off still sees it on", () => {
+  const dir = scratch();
+  const config = join(dir, "host.json");
+  writeFileSync(config, JSON.stringify({ launcher: true }));
+  assert.equal(pircdSettings(config, { PIRC_PIRCD: "1" }).launcher, true);
+  assert.equal(pircdSettings(config, { PIRC_PIRCD: "0" }).launcher, true);
+  assert.equal(pircdSettings(config, {}).launcher, true);
+  writeFileSync(config, JSON.stringify({ pircd: true }));
+  assert.equal(pircdSettings(config, {}).launcher, false);
+});
+
+test("host.json's lock: pircd waits for it without holding up its event loop; the writes from before pircd never fail for it", async () => {
+  const dir = scratch();
+  const config = join(dir, "host.json");
+  writeFileSync(config, "{}");
+  // Held by a live process: this one, under another start time it still has.
+  const me = processId(process.pid)!;
+  writeFileSync(`${config}.lock`, JSON.stringify(me));
+  let ticks = 0;
+  const t = setInterval(() => ticks++, 10);
+  try {
+    const done = updateConfigAsync((f) => ({ ...f, a: 1 }), config);
+    await new Promise((r) => setTimeout(r, 400));
+    rmSync(`${config}.lock`, { force: true });
+    await done;
+  } finally {
+    clearInterval(t);
+  }
+  assert.ok(ticks >= 20, `the event loop ran while waiting (${ticks} ticks)`);
+  assert.equal(JSON.parse(readFileSync(config, "utf8")).a, 1);
+  // A lock that is never let go: the relay is written all the same, as before pircd.
+  writeFileSync(`${config}.lock`, JSON.stringify(me));
+  updateConfig((f) => ({ ...f, relay: "wss://r" }), config, true);
+  assert.equal(JSON.parse(readFileSync(config, "utf8")).relay, "wss://r");
+  assert.throws(() => updateConfig((f) => ({ ...f, b: 1 }), config), /held by another process/);
+  rmSync(`${config}.lock`);
 });

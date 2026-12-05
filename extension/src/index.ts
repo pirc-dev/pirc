@@ -82,28 +82,39 @@ async function reportTo(link: PircdLink): Promise<void> {
   }
 }
 
-// The launcher's item made to match the setting, with pircd on: a launcher
-// from before pircd moved into it, the item installed while "launcher" is
-// true, removed while it is not. Says what it did at pi's terminal.
+// The launcher's item made to match "launcher" in host.json, which alone
+// decides it, whatever this pi's environment says of pircd: installed
+// while it is true (running pircd only to launch when pircd is off),
+// removed while it is not. With pircd on here, a launcher from before
+// pircd is moved into it first. Under the item's lock, so that two pis
+// never change it at once. Says what it did at pi's terminal.
 async function checkService(root: string, say: (text: string, level: "info" | "warning" | "error") => void): Promise<void> {
   if (!service.managed()) return;
   const config = configPath();
   const settings = pircdSettings(config);
   const paths = pircdPaths(config, settings);
   const log = `${paths.stateDir}/pircd.log`;
-  if (settings.enabled) {
-    const moved = await service.migrate({ id: paths.id, config, root, log });
-    if (moved) say(moved, "info");
-  }
-  const now = pircdSettings(config);
-  const there = service.installed(paths.id);
-  if (now.launcher && !there) {
-    if (!now.service) return say('pirc: "launcher" is on in host.json but its settings are missing: /pirc launcher on', "warning");
-    await service.install({ id: paths.id, config, root, service: now.service, log });
-    proc.host.log("pircd: installed the launcher's service");
-  } else if (!now.launcher && there) {
-    await service.remove({ id: paths.id });
-    proc.host.log("pircd: removed the launcher's service");
+  // Nothing to change: no lock taken, nothing written.
+  const work = (s: typeof settings) => (s.enabled && service.oldInstalled()) || s.launcher !== service.installed(paths.id);
+  if (!work(settings)) return;
+  const release = await service.lockService(config);
+  try {
+    if (settings.enabled) {
+      const moved = await service.migrate({ id: paths.id, config, root, log, settings: (autoUpdate) => serviceSettings(root, autoUpdate) });
+      if (moved) say(moved, "info");
+    }
+    const now = pircdSettings(config);
+    const there = service.installed(paths.id);
+    if (now.launcher && !there) {
+      if (!now.service) return say('pirc: "launcher" is on in host.json but its settings are missing: /pirc launcher on', "warning");
+      await service.install({ id: paths.id, config, root, service: now.service, log });
+      proc.host.log("pircd: installed the launcher's service");
+    } else if (!now.launcher && there) {
+      await service.remove({ id: paths.id });
+      proc.host.log("pircd: removed the launcher's service");
+    }
+  } finally {
+    release();
   }
 }
 
@@ -465,7 +476,12 @@ export default async function (pi: ExtensionAPI): Promise<void> {
             if (s.launcher && s.service && service.managed()) {
               // The service's item now points at this pi's install, and restarts it.
               const paths = pircdPaths(config, s);
-              await service.install({ id: paths.id, config, root: packageRoot(import.meta.url), service: s.service, log: `${paths.stateDir}/pircd.log`, restart: true });
+              const release = await service.lockService(config);
+              try {
+                await service.install({ id: paths.id, config, root: packageRoot(import.meta.url), service: s.service, log: `${paths.stateDir}/pircd.log`, restart: true });
+              } finally {
+                release();
+              }
               return ctx.ui.notify("pirc: pircd restarted from this pi's PiRC, by the launcher's service", "info");
             }
             await proc.pircd.restart();
@@ -521,8 +537,9 @@ export default async function (pi: ExtensionAPI): Promise<void> {
           const [what = "status"] = rest;
           if (rest.length > 1 || !["on", "off", "status"].includes(what)) return ctx.ui.notify(USAGE, "error");
           const ps = pircdSettings(configPath());
-          if (ps.enabled) {
-            // With pircd on, the launcher is a setting, and pircd its service.
+          // With pircd on, or its launcher kept on after pircd was turned
+          // off, the launcher is a setting, and pircd its service.
+          if (ps.enabled || ps.launcher) {
             if (what === "status") return ctx.ui.notify(ps.launcher ? "pirc: this computer starts agents for your devices with no pi running (pircd runs from login); /pirc launcher off stops it" : "pirc: this computer starts agents only while a pi runs; /pirc launcher on lets your devices start one with none running", "info");
             if (!ctx.hasUI) return ctx.ui.notify("pirc: /pirc launcher runs only in pi's terminal", "error");
             try {

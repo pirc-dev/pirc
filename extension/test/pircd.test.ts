@@ -3,7 +3,8 @@
 // processes started by pis: shared, replaced after a crash or a hang,
 // gone when idle, and left when turned off.
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
@@ -13,7 +14,8 @@ import { accountFolder, accountId, computer, phone, v1, version } from "./accoun
 import { pircdSettings } from "../src/config.ts";
 import { alive, clearStale, createRecord, folderId, PID_FILE, pircdPaths, privateDir, processId, readRecord, takeLock, type Platform, type ProcessReader } from "../src/pircd/files.ts";
 import { cleanEnv, pircdCommand, PircdLink, type LinkState } from "../src/pircd/link.ts";
-import { chooseVersion } from "../src/pircd/wire.ts";
+import { chooseVersion, decodePi, encodePircd, readFrames } from "../src/pircd/wire.ts";
+import { StopReason } from "@pirc/protocol/local";
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
 const uid = userInfo().uid;
@@ -89,6 +91,39 @@ test("the start lock waits for a live holder and takes one whose holder is gone"
   assert.equal(readRecord(path)?.pid, me.pid);
   again();
   assert.ok(!existsSync(path));
+});
+
+test("clearing a stale record never removes one another process made in its place", () => {
+  const t = mkdtempSync(join(tmpdir(), "pircd-"));
+  const path = join(t, "host.json.lock");
+  const me = processId(process.pid)!;
+  writeFileSync(path, JSON.stringify({ pid: 999_999, start: "x", boot: me.boot }));
+  // While this process judges the record stale, another clears it and takes the lock.
+  let raced = false;
+  const sys: ProcessReader = {
+    boot: () => me.boot,
+    startOf: (pid) => {
+      if (pid === 999_999) {
+        if (!raced) {
+          raced = true;
+          unlinkSync(path);
+          assert.ok(createRecord(path, me));
+        }
+        return undefined;
+      }
+      return processId(pid)?.start;
+    },
+  };
+  assert.equal(clearStale(path, sys), false);
+  assert.deepEqual(readRecord(path), me, "the new holder keeps its lock");
+  assert.ok(!existsSync(`${path}.clear`), "the guard is let go");
+  // A stale guard, left by a process that died holding it, is cleared too.
+  rmSync(path);
+  writeFileSync(path, JSON.stringify({ pid: 999_999, start: "x", boot: me.boot }));
+  writeFileSync(`${path}.clear`, JSON.stringify({ pid: 999_999, start: "x", boot: me.boot }));
+  const dead: ProcessReader = { boot: () => me.boot, startOf: (pid) => (pid === 999_999 ? undefined : processId(pid)?.start) };
+  assert.equal(clearStale(path, dead), true);
+  assert.ok(!existsSync(path) && !existsSync(`${path}.clear`));
 });
 
 test("the local link uses the highest version both sides speak", () => {
@@ -211,6 +246,35 @@ describe("pircd processes", { concurrency: true }, () => {
     await until("direct", () => a.l.state.kind === "direct", 20_000);
     await until("pircd gone", () => gone(pid));
     a.l.close();
+  });
+
+  test("a pircd that could not start while still on is tried again in a minute, not at every look at the setting", async () => {
+    const s = setup(30);
+    const key = await signingKey();
+    privateDir(s.paths.socketDir, uid, true);
+    // A pircd that welcomes each pi, then stops telling it to connect directly.
+    let welcomed = 0;
+    const server = createServer((sock) => {
+      readFrames(sock, decodePi, (f) => {
+        if (f.kind.case !== "hello") return;
+        welcomed++;
+        sock.write(encodePircd({ case: "welcome", value: { version: 3, accountId: ACCOUNT.accountId, signingKey: key, pircdVersion: "test", instanceId: "0123456789abcdef", pid: process.pid } }));
+        setTimeout(() => {
+          sock.write(encodePircd({ case: "stop", value: { reason: StopReason.DIRECT, detail: "the account files: unreadable" } }));
+          sock.end();
+        }, 300);
+      }, () => {});
+    });
+    await new Promise<void>((r) => server.listen(s.paths.socket, r));
+    try {
+      const a = link(s, "gggggggggggggggg", key);
+      await until("direct", () => a.l.state.kind === "direct" && welcomed === 1);
+      await new Promise((r) => setTimeout(r, 25_000));
+      assert.equal(welcomed, 1, "not tried again within the minute");
+      a.l.close();
+    } finally {
+      server.close();
+    }
   });
 
   test("a pi whose account files name another key does not use the pircd running", async () => {

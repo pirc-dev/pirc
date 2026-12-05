@@ -6,7 +6,7 @@
 // works; pircd restarting keeps the sessions listed; a pi quitting ends
 // its session; the last one quitting logs pircd out. Then a relay that
 // takes no host endpoints (built from before them): the pis connect
-// directly, beside pircd.
+// directly, beside pircd, which stays to launch.
 //
 //   node --experimental-transform-types --no-warnings extension/test/pircd-e2e.ts
 //
@@ -187,23 +187,26 @@ try {
     const phoneDev = await signUp(relay.origin, v2);
     stops.push(phoneDev.conn);
     const c = await computerAt(relay.origin, "old");
-    const pi1 = await startPi(h, undefined, "", "pi3", [], { config: c.config });
+    // The launcher on, which pircd stays for; no item of it installed here.
+    writeFileSync(c.config, JSON.stringify({ ...JSON.parse(readFileSync(c.config, "utf8")), launcher: true }));
+    const pi1 = await startPi(h, undefined, "", "pi3", [], { config: c.config, env: { PIRC_SERVICE_MANAGER: "none" } });
     const a = device(relay.origin, "alice");
     stops.push(a.conn);
     await a.ready();
     a.conn.send(create(FrameSchema, { body: { case: "subscribeSessions", value: {} } }));
-    const entry = await until("pi3's session, announced by pi3 itself", () => {
-      for (const f of a.frames) {
-        const e = f.body.case === "sessionList" ? f.body.value.sessions[0] : f.body.case === "sessionUpdated" ? f.body.value.entry : undefined;
-        if (e) return e;
-      }
-      return undefined;
-    }, 30_000);
+    const listed = () => a.frames.flatMap((f) => (f.body.case === "sessionList" ? f.body.value.sessions : f.body.case === "sessionUpdated" && f.body.value.entry ? [f.body.value.entry] : []));
+    const entry = await until("pi3's session, announced by pi3 itself", () => listed().find((e) => !e.session!.sessionId.startsWith("pircd-")), 30_000);
     assert.equal(entry.hostInstanceId, "", "no host endpoint");
     await until("pircd said direct", () => c.log().includes("pis connect directly"), 10_000);
     const ch = await channel(noise, a, entry.session!.instanceId, v2);
     ch.client.request(entry.session!.sessionId, create(SessionMessageSchema, { requestId: "h", body: { case: "historyRequest", value: { requestId: "h" } } }));
     await ch.wait("history from the pi directly", () => ch.client.sessions().some((m) => "message" in m && m.message.body.case === "history"));
+    // pircd stays to launch: its starts_agents session, which a client
+    // that names no pi asks.
+    const own = await until("pircd's own session", () => listed().find((e) => e.session!.sessionId.startsWith("pircd-")), 30_000);
+    const och = await channel(noise, a, own.session!.instanceId, v2);
+    och.client.request(own.session!.sessionId, create(SessionMessageSchema, { requestId: "c", body: { case: "checkFolder", value: { requestId: "c", path: h.dir } } }));
+    await och.wait("the folder checked by pircd", () => och.client.sessions().some((m) => "message" in m && m.message.body.case === "accepted" && m.message.body.value.requestId === "c"));
     await quit(pi1);
   });
   await done(0);

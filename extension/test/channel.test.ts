@@ -317,3 +317,27 @@ test("a reply goes to the client's newest channel when the one it came on has cl
   assert.equal(r.channels.newestFor(alice.signingKey), r.ready[1]);
   assert.equal(r.channels.newestFor(bob.signingKey), undefined);
 });
+
+test("a pi's channel, as before pircd: every frame in the order sent, requests passed on at once however much is queued", async () => {
+  const r = rig([{ counter: 2n, bytes: v2 }]);
+  const a = await r.open("alice", { counts: false });
+  a.client.sendList(v2);
+  await r.settle();
+  const ch = r.ready[0];
+  // An answer and a broadcast of one session, then another session's, then the first again.
+  const frames: [string, string][] = [["s1", "answer"], ["s1", "broadcast"], ["s2", "other"], ["s1", "later"]];
+  ch.answer("", "s1", new TextEncoder().encode("answer"));
+  ch.broadcast("pi", "s1", new TextEncoder().encode("broadcast"));
+  ch.answer("", "s2", new TextEncoder().encode("other"));
+  ch.broadcast("pi", "s1", new TextEncoder().encode("later"));
+  await a.deliver();
+  const got = a.client.frames.flatMap((f) => (f.body.case === "session" && f.body.value.body.case === "message" ? [[f.body.value.sessionId, new TextDecoder().decode(f.body.value.body.value)] as [string, string]] : []));
+  assert.deepEqual(got, frames);
+  // Over 3 MiB queued, with the client counting nothing: requests still go on, none held.
+  const piece = new Uint8Array(PIECE_DATA_MAX - 100);
+  for (let i = 0; i < 60; i++) ch.answer("", "s1", piece);
+  for (let i = 0; i < 80; i++) a.client.request("s", create(SessionMessageSchema, {}));
+  await r.settle();
+  assert.equal(r.sessions.length, 80);
+  assert.equal(a.closed(), undefined);
+});

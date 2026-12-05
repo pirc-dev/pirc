@@ -48,7 +48,7 @@ pi's resources, check cost.
 | Distribution | decided | releases are signed tags, each with its notes from `CHANGELOG.md` (section 12, step 15). The extension is a pi package: on npm as `pirc-extension`, published by a GitHub Action from each release's own extension archive, checked byte for byte against its `SHA256SUMS`, through npm's trusted publishing, with provenance and no token kept anywhere, so that pi's package gallery lists it and an install needs no `git`; and in its own public repository, `pirc-dev/pirc-extension`, whose default branch moves only at releases, so that an install without a tag runs released code. The docs lead with npm, git second. pi counts the two installs as different packages and loads both, which would lose the `/pirc` command, so the copy pi loads second does nothing but say which install to `pi remove` (`extension/src/copies.ts`). The relay and the web app are released on GitHub for self-hosters to download, and as container images for amd64 and arm64 on ghcr.io/pirc-dev, built by a GitHub Action from each release's own archives, checked against its `SHA256SUMS`, with provenance, with a Compose file with Caddy (`docker/`), so that self-hosting needs neither certificates by hand nor Node. The Compose file wakes phones through the publisher's push gateway, as the relay's own settings do (`SECURITY.md`), and says how to turn it off. Any part can also be built from any commit (`sh/build.sh`, section 12, step 9) |
 | Session identity | proposed | section 4 |
 | Where a session runs | decided | the extension announces the terminal pi runs in (tmux session and window, herdr workspace and tab), detected built in or given by another pi extension through `pirc:place`; clients title a session by pi's name for it, else its first message, else its folder, and list them below the tmux session or herdr workspace, the most recent first, each under its window's or tab's name; clients stop a pi, and open a new one beside a running pi through its tmux or herdr; with pircd on, pircd launches by the `launch` setting (tmux or herdr beside the group, a background tmux session `pirc`, or a command of the person's own), and the `pirc:launcher` event, through which another extension gave code to launch with, is retired; with pircd off it still works as before (section 4) |
-| Starting agents with no pi running | decided | an opt-in launcher, turned on at the machine: with pircd on, `"launcher": true` in host.json, a login item per account folder that runs pircd from login, which never idles out and announces the computer's `starts_agents` session; with pircd off, a pi with no conversation kept in a tmux window; other methods are the person's own command (`launch`); no updates of its own unless the person asks (section 4) |
+| Starting agents with no pi running | decided | an opt-in launcher, turned on at the machine: with pircd on, `"launcher": true` in host.json, a login item per account folder that runs pircd from login, which never idles out and announces the computer's `starts_agents` session, and runs on only to launch if pircd is turned off after; with pircd off, a pi with no conversation kept in a tmux window; other methods are the person's own command (`launch`); no updates of its own unless the person asks (section 4) |
 | The endpoint on a hosted relay | decided | the computer, not each pi: its pis share the keys already, so a channel per pi isolates nothing and costs a handshake, a channel slot and a relay connection per pi. pircd, one process per account folder and computer, started by a pi, holds the computer's relay connection and one channel per client; pis talk to it over a Unix socket only the person's user can open, with no token or encryption of its own, since anything that can open it can read the keys. Being built, off unless turned on (section 4, "pircd") |
 | Account model | decided | one relay is one account; the relay registers clients and hosts, and every client sees every host (section 5) |
 | Relay visibility | decided | plaintext payloads in the first version; envelope and payload kept apart, the relay never reads or logs payloads; end-to-end encryption arrives with a hosted relay (section 5.1) |
@@ -324,7 +324,8 @@ Within this:
     host.json, which `/pirc launcher on` writes and `off` removes; pis
     install or remove a login item to match ("pircd", "The launcher"
     below). pircd then runs from login, never idles out, and announces the
-    computer's `starts_agents` session.
+    computer's `starts_agents` session. Turning pircd off afterwards
+    keeps it: that pircd runs on only to launch.
   - **With pircd off**, the launcher is a pi running the extension with
     `--pirc-launcher` and `--no-session`: no conversation and no model
     calls; it announces `starts_agents` and takes only `launch`,
@@ -429,7 +430,10 @@ Within this:
     end it), and connects once it listens. Node has no lock the system
     releases on death, so `pircd.pid` and `start.lock` name a process by
     its ID, start time and boot, and are made by linking, which fails if
-    the name exists; one whose process is gone is cleared.
+    the name exists; one whose process is gone is cleared, by one process
+    at a time (under a guard beside it, `<name>.clear`), which moves it
+    aside and looks at it again before removing it, so that two processes
+    that both found it stale never remove what one made in its place.
   - **Its life**: it exits about a minute after the last pi has gone
     (`pircdIdleSeconds`). A pi that sees it crash starts another after a
     random moment; one that gets no answer to three pings, three seconds
@@ -442,7 +446,9 @@ Within this:
     start none), or when a different build is installed where it runs from
     (telling them to connect again, which starts the new one). After three
     failed starts in a row a pi connects directly, says so, and tries pircd
-    again every minute.
+    again every minute; so too after a pircd that could not start (its
+    account files unreadable) tells it to connect directly while pircd is
+    still on.
   - **The local link** (`proto/pirc/local/v1alpha1/local.proto`): framed
     messages, a version range in the pi's hello and the highest version
     both speak in pircd's welcome, which names the account and signing key
@@ -455,14 +461,19 @@ Within this:
     which answers through it. At each login and newer list it announces
     every session again. It asks a push for a notice newer than the last
     pushed, and tells the pi, which keeps that number across a restart of
-    pircd. A pi at version 1 keeps its own relay connection. A pi whose
+    pircd. Its requests to a pi are numbered from its start time in
+    milliseconds times 65,536, so a pi's late reply to the pircd before
+    never answers a request of this one. A pi at version 1 keeps its own
+    relay connection. A pi whose
     connection closes keeps its sessions two seconds, for a `/reload`
     across versions to connect again under its instance; after that
     pircd sends `InstanceGone`, which ends them and closes the channels
     scoped to it.
   - **A relay without host endpoints** (no `Welcome.host_endpoints`):
     pircd tells its pis to connect directly, as without pircd, and keeps
-    running for their life.
+    running for their life, only to launch: with the launcher on it
+    announces its `starts_agents` session on its own connection, as a pi
+    announces its own.
   - **Stopping**: when the last pi has gone, or the computer left or was
     removed from its account, pircd logs out, so every session ends at
     once. When it restarts (a new build, a signal), or the account folder
@@ -486,7 +497,13 @@ Within this:
     the next minute waits twice as long, up to a minute. A channel an older
     client opened by a pi's instance (`OpenChannel.requested_instance_id`)
     is scoped to that pi, streams without watches, and closes, as before,
-    past 4 MiB queued. `cases/channel/` holds cases clients check against.
+    past 4 MiB queued. A request that names no pi is for the channel's
+    scope, else for pircd's own session: an older client never names one,
+    and starts agents through it; one for any other session is answered
+    SESSION_GONE. A pi connected directly keeps its channels as they were
+    before pircd: one queue in the order sent, requests passed on at once,
+    closed past 4 MiB queued. `cases/channel/` holds cases clients check
+    against.
   - **Launching** (local version 3). Each pi reports to pircd, when it
     connects, what launching beside it needs (`LaunchReport`): its tmux
     server socket and pane, or herdr's socket and pane, the command that
@@ -510,7 +527,9 @@ Within this:
       its herdr workspace or tmux session; otherwise, if tmux is
       installed, in a window of a background tmux session `pirc` on the
       person's default tmux server (`TMUX_TMPDIR` honoured), made if
-      missing, which `tmux attach -t pirc` shows, as pircd's log says;
+      missing, which `tmux attach -t pirc` shows, as pircd's log says
+      (tmux expands formats in a window's name and its folder, where
+      `#(...)` runs a command: a `#` in either is doubled);
       otherwise it does not launch, and the announcement's
       `launcher_unavailable` says why (install tmux, or set `launch`), for
       clients to show "new agent" unavailable with it.
@@ -540,8 +559,23 @@ Within this:
     - **A launch counts** when a session carrying its `launch_id` is
       announced in the account within 30 seconds, wherever that pi
       connects, so a command may start pi in a container or over ssh.
-  - **The launcher** (`"launcher": true`). A pi installs the login item
-    when the setting is on and removes it when off: one per account folder,
+    - **A launch runs once** per client and request ID. pircd keeps each
+      launch's answer, and the launches under way, for ten minutes in
+      `launches.json` in its state folder: a repeat gets the answer, or
+      waits for the launch under way; after a restart of pircd, a launch
+      the pircd before began and never answered counts if its pi is
+      announced within the 30 seconds, and is otherwise answered that it
+      may have started an agent. A launch whose new pi is announced
+      already is not run. A pi that has not reported yet launches beside
+      itself, and pircd keeps its answer too.
+  - **The launcher** (`"launcher": true`). The login item follows
+    `"launcher"` in host.json alone, never what a pi's environment says
+    of pircd: a pi installs it while the setting is on and removes it
+    while it is off (`/pirc launcher off`), under the item's lock
+    (`host.json.service.lock`), so that two pis never change it at once.
+    With pircd turned off, the item stays and its pircd runs on only to
+    launch: it announces the computer's `starts_agents` session, and the
+    pis connect directly. One item per account folder,
     named with the same hash as pircd's folders (`dev.pirc.pircd.<id>`, a
     launchd agent; `pirc-pircd-<id>.service`, a systemd user unit),
     passing `PIRC_CONFIG`. It runs `/usr/bin/env node` with the `PATH`
@@ -563,19 +597,27 @@ Within this:
     pircd never idles out, runs the daily `pi update` when chosen, asks
     npm for a newer release as the launcher pi does, and announces its own
     `starts_agents` session (`pircd-<instance>`, under pircd's instance)
-    for clients that list a machine by it.
+    for clients that list a machine by it. On macOS, replacing the item
+    waits for launchd to let go of the old job before loading the new one,
+    and tries again a few times; starting it loads an item whose file is
+    there but which launchd does not have.
   - **Moving from the launcher before pircd.** Its supervisor never
     reloads its own code, so the new code that does run does the move: a
     pi with pircd on (the `--pirc-launcher` pi included) that finds the
     old item (`dev.pirc.launcher`, `pirc-launcher.service`) installed and
-    `launcher.json` beside its own host.json takes host.json's lock,
-    carries the saved settings into host.json with `"launcher": true`,
-    installs pircd's item, and removes the old item last, closing the old
-    launcher pi's window (`=pirc:=launcher`), so older apps never see two
-    launchers.
+    `launcher.json` beside its own host.json, under the item's lock,
+    installs pircd's item with the settings `/pirc launcher on` would save
+    from it (keeping the old launcher's choice of updates), then writes
+    them into host.json with `"launcher": true`, and removes the old item
+    last, closing the old launcher pi's window (`=pirc:=launcher`), so
+    older apps never see two launchers. An install that fails leaves the
+    old launcher as it was.
   - **host.json written by several processes**: each write rereads the
     file, changes its own keys and replaces it by rename, under a lock
-    (`host.json.lock`) made and cleared as `start.lock` is.
+    (`host.json.lock`) made and cleared as `start.lock` is, held for that
+    alone, never across a service manager's commands. pircd waits for it
+    without holding up its pis. The writes pis made before pircd (the
+    relay, a removal) go ahead without it when it cannot be taken.
   - **On a self-hosted relay** pircd runs only with the launcher on, and
     only to offer the `starts_agents` session; the pis keep their own
     connections and launch beside themselves with the same launch code
