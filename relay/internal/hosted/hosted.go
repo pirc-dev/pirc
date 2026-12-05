@@ -492,12 +492,12 @@ func (s *Server) login(ctx context.Context, c *conn) error {
 		return c.fail(ctx, pb1.ErrorCode_ERROR_CODE_UNAUTHENTICATED, "expected Hello")
 	}
 	// A host endpoint's queue grows with the sessions it carries, up to
-	// the account's; whether it may be one is decided after the
+	// maxQueueScale times; whether it may be one is decided after the
 	// challenge.
 	slots := s.cfg.SendQueue
 	if hello.GetHostEndpoint() {
 		c.sendQueue = int64(slots)
-		slots *= s.cfg.MaxSessionsPerAccount
+		slots *= min(maxQueueScale, s.cfg.MaxSessionsPerAccount)
 	}
 	c.send = make(chan outFrame, slots)
 	go c.writeLoop(conn, s.cfg.PingInterval)

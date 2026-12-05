@@ -596,18 +596,71 @@ func TestHeldOpens(t *testing.T) {
 		t.Errorf("at the keep's end: %v", er)
 	}
 
-	// Taken by a pi connected directly: sent to it, naming nothing.
+	// Taken by a pi connected directly: an open held for the pi's
+	// instance is sent to it, naming nothing; one held for the host
+	// endpoint's waits for the next host endpoint.
+	sk := refOf(sa.hst, "sk", "pk")
 	e3 := h.endpoint(sa.hst, id, "h1")
 	e3.send(announceFrame(s1, nil, nil))
+	e3.send(announceFrame(sk, nil, nil))
 	h.waitOwner(id, s1, "h1+")
+	h.waitOwner(id, sk, "h1+")
 	e3.ws.Close(websocket.StatusNormalClosure, "")
 	h.waitOwner(id, s1, "kept")
+	h.waitOwner(id, sk, "kept")
 	pending(sa.b, sa.hst, "h1", "to-host-2")
+	pending(sa.p, sa.hst, "p1", "to-pi-2")
 	p1 := h.direct(sa.hst, id, "p1")
 	p1.send(announceFrame(s1, nil, nil))
-	opened(sa.b, "to-host-2")
+	opened(sa.p, "to-pi-2")
 	if o := gotOpen(p1); o.RequestedInstanceId != "" {
 		t.Errorf("a direct pi was given %v", o)
+	}
+	noOpen(p1)
+	sa.b.quiet("an answer to to-host-2", func(f *pb.Frame) bool {
+		return f.GetChannelOpened().GetRequestId() == "to-host-2" || f.GetError().GetRequestId() == "to-host-2"
+	})
+	// The next host endpoint takes the other session: it is sent the
+	// open for its instance.
+	e3b := h.endpoint(sa.hst, id, "h1")
+	e3b.send(announceFrame(sk, nil, nil))
+	opened(sa.b, "to-host-2")
+	if o := gotOpen(e3b); o.RequestedInstanceId != "" {
+		t.Errorf("the next host endpoint was given %v", o)
+	}
+	e3b.send(endFrame(sk))
+	h.waitSessions(id, 1)
+	e3b.ws.Close(websocket.StatusNormalClosure, "")
+
+	// Held for the host endpoint, and a pi takes the keep's last session:
+	// nothing is left to take, and it fails at once.
+	sx := refOf(sa.hst, "sx", "px")
+	ex := h.endpoint(sa.hst, id, "h1")
+	ex.send(announceFrame(sx, nil, nil))
+	h.waitOwner(id, sx, "h1+")
+	ex.ws.Close(websocket.StatusNormalClosure, "")
+	h.waitOwner(id, sx, "kept")
+	pending(sa.b, sa.hst, "h1", "to-host-3")
+	px := h.direct(sa.hst, id, "px")
+	px.send(announceFrame(sx, nil, nil))
+	if er := sa.b.errorFor("to-host-3"); er.Code != pb1.ErrorCode_ERROR_CODE_SESSION_NOT_FOUND {
+		t.Errorf("held for the host endpoint, the keep emptied: %v", er)
+	}
+	noOpen(px)
+	h.waitKeeps(id, 0)
+	px.send(endFrame(sx))
+
+	// Held for the host endpoint, and the keep ends first: it fails.
+	s9 := refOf(sa.hst, "s9", "p9")
+	e3c := h.endpoint(sa.hst, id, "h1")
+	e3c.send(announceFrame(s9, nil, nil))
+	h.waitOwner(id, s9, "h1+")
+	e3c.ws.Close(websocket.StatusNormalClosure, "")
+	h.waitOwner(id, s9, "kept")
+	pending(sa.b, sa.hst, "h1", "to-host-4")
+	h.endKeeps(id)
+	if er := sa.b.errorFor("to-host-4"); er.Code != pb1.ErrorCode_ERROR_CODE_SESSION_NOT_FOUND {
+		t.Errorf("held for the host endpoint at the keep's end: %v", er)
 	}
 
 	// A client gone: its held open goes nowhere.
@@ -1121,6 +1174,33 @@ func TestHostEndpointQueue(t *testing.T) {
 	fill(c, 1, 1)
 	if !closed(c) {
 		t.Error("open past 3 MiB carrying three")
+	}
+}
+
+// A host endpoint's queue grows with the sessions it carries up to 16
+// times, however many the account may have.
+func TestHostEndpointQueueCap(t *testing.T) {
+	h := newHarness(t, nil)
+	sa := newSealedAccount(h)
+	id := sa.ta.id
+	e := h.endpoint(sa.hst, id, "h1")
+	for i := 0; i < 20; i++ {
+		e.send(announceFrame(refOf(sa.hst, string(rune('a'+i)), "p1"), nil, nil))
+	}
+	h.waitSessions(id, 20)
+	ec := h.serverConn(id, "h1")
+	if n := ec.queueScale.Load(); n != 16 {
+		t.Errorf("carrying 20, scale %d", n)
+	}
+	if want := h.srv.cfg.SendQueue * 16; cap(ec.send) != want {
+		t.Errorf("%d frame slots, not %d", cap(ec.send), want)
+	}
+	for i := 0; i < 5; i++ {
+		e.send(endFrame(refOf(sa.hst, string(rune('a'+i)), "p1")))
+	}
+	h.waitSessions(id, 15)
+	if n := ec.queueScale.Load(); n != 15 {
+		t.Errorf("carrying 15, scale %d", n)
 	}
 }
 

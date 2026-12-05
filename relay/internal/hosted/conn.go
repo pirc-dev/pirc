@@ -71,9 +71,9 @@ type conn struct {
 	// Closes a connection without an account that is in no wait or join;
 	// under Server.mu.
 	idle *time.Timer
-	// Frames queued. A host endpoint's queue has room for the account's
-	// sessions; past sendQueue times queueScale, the sessions it carries,
-	// it is too slow. Any other's is full at sendQueue, 0 here.
+	// Frames queued. A host endpoint's queue has room for maxQueueScale
+	// times sendQueue; past sendQueue times queueScale, the sessions it
+	// carries up to maxQueueScale, it is too slow. Any other's is full at sendQueue, 0 here.
 	send       chan outFrame
 	sendQueue  int64
 	queueScale atomic.Int64

@@ -259,12 +259,16 @@ func (s *Server) maxSessions(c *conn) int {
 	return s.cfg.MaxSessionsPerConn
 }
 
+// maxQueueScale bounds a host endpoint's send queue: 64 MiB and 16 times
+// the frame slots at most, so one computer cannot hold a gigabyte queued.
+const maxQueueScale = 16
+
 // carryLocked changes the sessions c carries by n, and with them its
 // send queue's scale. Under s.mu.
 func (s *Server) carryLocked(c *conn, n int) {
 	c.sessions += n
 	if c.hostEndpoint {
-		c.queueScale.Store(int64(max(1, c.sessions)))
+		c.queueScale.Store(int64(min(maxQueueScale, max(1, c.sessions))))
 	}
 }
 

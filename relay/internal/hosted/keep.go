@@ -84,7 +84,7 @@ func (s *Server) takeLocked(a *account, id sessionID, se *session, c *conn) {
 	se.kept = nil
 	var rest []*heldOpen
 	for _, h := range k.held {
-		if holds(se, k.key, h.open.GetInstanceId()) {
+		if sendsTo(se, k.key, h.open.GetInstanceId(), c) {
 			s.sendOpenLocked(h, c)
 		} else {
 			rest = append(rest, h)
@@ -92,9 +92,26 @@ func (s *Server) takeLocked(a *account, id sessionID, se *session, c *conn) {
 	}
 	k.held = rest
 	if len(k.sessions) == 0 {
+		// Nothing left to take: what still waits, for a host endpoint's
+		// own instance, fails as at the keep's end.
+		for _, h := range k.held {
+			s.failHeldLocked(h, errNoProcess)
+		}
+		k.held = nil
 		k.timer.Stop()
 		delete(a.keeps, k)
 	}
+}
+
+// sendsTo says whether c, taking se, is sent an open held for this key and
+// instance: any connection for the pi's own instance; for the host
+// endpoint's instance that announced it, only a connection of that
+// instance, the next host endpoint.
+func sendsTo(se *session, key []byte, instance string, c *conn) bool {
+	if !holds(se, key, instance) {
+		return false
+	}
+	return se.ref.GetInstanceId() == instance || c.instance == instance
 }
 
 // dropKeptLocked ends kept sessions of computers a's newest list no

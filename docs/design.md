@@ -2512,7 +2512,8 @@ built; steps 14 and 15 are not finished.
             connection, 20 at once; 32 sessions per connection and 256 per
             account; for a host endpoint, the account's 256 sessions, 256
             announcements at once and 5 a second per session it carries,
-            and a frame queue and byte cap that many times the connection's; 2 MiB of sealed copies in memory per account, kept
+            and a frame queue and byte cap that many times the connection's,
+            at most 16 times (64 MiB); 2 MiB of sealed copies in memory per account, kept
             notices included; 30 notice fetches a minute per read-only
             connection; 30 names publishes an hour per account; past each,
             `RATE_LIMITED`.
@@ -2530,7 +2531,10 @@ built; steps 14 and 15 are not finished.
             pi reaches it through its host endpoint. Failing that, an open
             to the instance of a kept session, or of the host endpoint that
             announced it, waits until a connection takes the session, and
-            goes to that one, or until the keep ends, and fails; otherwise
+            goes to that one (for the host endpoint's own instance, only to
+            a connection of that instance, the next host endpoint), or
+            until the keep ends, or nothing is left in it to take, and
+            fails; otherwise
             the relay answers `SESSION_NOT_FOUND`. Only a client opens,
             only to a computer of its own account.
           - **IDs** come from one counter for the relay's run; the client is
