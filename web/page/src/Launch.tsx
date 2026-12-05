@@ -53,7 +53,7 @@ const field = "min-w-0 flex-1 border-b-[1.5px] border-ink bg-transparent py-2 te
 // up; its folder then is the one. [places]: from a list, the pis it may open beside instead
 // (launchPlaces), one to each tmux session or herdr workspace; the sheet
 // says which, and the machines where none can ([unable]).
-export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; unable?: string[]; cwd?: string; resume?: SessionView; close: () => void; open: (id: string) => void }) {
+export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; unable?: string[]; why?: Record<string, string>; cwd?: string; resume?: SessionView; close: () => void; open: (id: string) => void }) {
   const [s, setS] = useState(p.beside);
   const [picking, setPicking] = useState(false);
   const choosing = (p.places?.length ?? 0) > 1;
@@ -246,7 +246,8 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
             className={field}
           />
         </label>
-        {(p.unable?.length ?? 0) > 0 && <p className="text-[13px] text-ink2">{`${list(p.unable!)} cannot start one: no pi there runs in tmux or herdr. Running /pirc launcher on there lets it start agents with none running.`}</p>}
+        {(p.unable ?? []).filter((h) => p.why?.[h]).map((h) => <p key={h} className="text-[13px] text-ink2">{`${h} cannot start one: ${p.why![h]}`}</p>)}
+        {(p.unable ?? []).some((h) => !p.why?.[h]) && <p className="text-[13px] text-ink2">{`${list(p.unable!.filter((h) => !p.why?.[h]))} cannot start one: no pi there runs in tmux or herdr. Running /pirc launcher on there lets it start agents with none running.`}</p>}
         <button className="mt-1 h-12 rounded-full text-[15.5px] font-semibold text-paper bg-ink disabled:opacity-40 cards:h-13 cards:rounded-[14px] cards:bg-accent cards:text-on-accent cockpit:rounded-[10px] cockpit:bg-accent cockpit:text-on-accent" disabled={!cwd || held || starting}>{p.resume ? "Resume" : "Start agent"}</button>
       </form>
     </Sheet>

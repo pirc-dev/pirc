@@ -237,6 +237,7 @@ function sessionView(id: string, e: SessionEntry, a: SessionAnnouncement): Sessi
     ...(a.startsAgents ? { startsAgents: true as const } : {}),
     ...(a.launcherLabel ? { launcherLabel: a.launcherLabel } : {}),
     ...(a.launcherDescription ? { launcherDescription: a.launcherDescription } : {}),
+    ...(a.launcherUnavailable && !a.launcher ? { launcherUnavailable: a.launcherUnavailable } : {}),
     ...(a.updateAvailable ? { updateAvailable: a.updateAvailable } : {}),
     ...(a.notificationsMuted ? { notificationsMuted: true as const } : {}),
     ...(questions.length ? { questions } : {}),

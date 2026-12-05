@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { SessionView } from "../core/view.ts";
-import { apart, besideEnded, launchable, launchPlaces, unlaunchable } from "../page/src/beside.ts";
+import { apart, besideEnded, connected, launchable, launchPlaces, unavailable, unlaunchable } from "../page/src/beside.ts";
 
 const s = (id: string, host: string, group: string | undefined, at: number, launcher = true) =>
   ({ id, hostname: host, hostLabel: "", cwd: "~", place: { kind: "tmux", group }, startedAt: at, ...(launcher ? { launcher: "tmux" } : {}) }) as SessionView;
@@ -59,4 +59,14 @@ test("an ended session's new pi opens through its machine's launcher when no pi 
   const was = s("gone", "nas", "work", 1);
   assert.equal(besideEnded(was, [s("b", "nas", "x", 2, false)], [l("laptop"), l("nas")])?.id, "l-nas");
   assert.equal(besideEnded(was, [s("b", "nas", "x", 2)], [l("nas")])?.id, "b", "a running pi first");
+});
+
+test("a machine that says why it cannot start agents: not a place, unable, with its reason", () => {
+  const why = "tmux is not installed: install it, or set launch in host.json";
+  const lost = { ...l("nas"), launcher: undefined, launcherUnavailable: why } as SessionView;
+  const pi = { ...s("a", "nas", undefined, 1, false), launcherUnavailable: why } as SessionView;
+  assert.deepEqual(connected([{ session: lost }, { session: l("laptop") }]).map((x) => x.id), ["l-laptop"]);
+  assert.deepEqual(unlaunchable([pi], [lost]), ["nas"]);
+  assert.deepEqual(unlaunchable([], [lost]), ["nas"]);
+  assert.deepEqual(unavailable([pi, s("b", "box", undefined, 1, false)], [lost]), { nas: why });
 });

@@ -240,6 +240,7 @@ export function Actions(p: {
       </SheetGroup>
       <SheetGroup>
         {s.launcher && p.open && <SheetRow label="New agent" sub={`Another pi beside this one, in ${besideWhere(s)}`} onClick={() => setMode("launch")} />}
+        {!s.launcher && s.launcherUnavailable && p.open && <SheetRow label="New agent" sub={`Unavailable: ${s.launcherUnavailable}`} disabled />}
         {takes(s, "stop") && <SheetRow label="Quit pi" sub={busy ? "Stop the turn first" : "Ends this pi, as /quit does"} danger disabled={busy} onClick={() => setMode("stop")} />}
       </SheetGroup>
       {picking && (

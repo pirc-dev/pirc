@@ -42,6 +42,9 @@ release that needs its parts upgraded together says so here.
   before it, up to eight per computer, stream live; another catches up
   on its conversation when opened. Pis connecting directly are reached
   as before.
+- Hosted web app: a computer that cannot start agents says why (such as
+  tmux not installed), and New agent shows as unavailable there with it,
+  as it does for a computer offline.
 
 ## 0.4.2 (2026-12-03)
 

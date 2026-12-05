@@ -18,8 +18,8 @@ export function apart(all: SessionView[], was: Launcher[], now: number): { sessi
   return { sessions: all.filter((x) => !x.startsAgents), launchers: [...live.map((session) => ({ session })), ...gone] };
 }
 
-// The machines' launchers that are connected.
-export const connected = (launchers: Launcher[]) => launchers.filter((l) => !l.offlineSince).map((l) => l.session);
+// The machines' launchers that are connected and can start agents.
+export const connected = (launchers: Launcher[]) => launchers.filter((l) => !l.offlineSince && !l.session.launcherUnavailable).map((l) => l.session);
 
 // The session a group's new pi opens beside: the most recent one that can.
 export function launchable(sessions: SessionView[]): SessionView | undefined {
@@ -52,6 +52,14 @@ export function launchPlaces(sessions: SessionView[], launchers: SessionView[] =
 // The machines of these sessions where no pi can open another: none runs
 // in tmux or herdr, no extension gives a launcher, and none starts agents.
 export function unlaunchable(sessions: SessionView[], launchers: SessionView[] = []): string[] {
-  const can = new Set([...sessions.filter((s) => s.launcher), ...launchers].map(hostOf));
-  return [...new Set(sessions.map(hostOf))].filter((h) => !can.has(h)).sort();
+  const can = new Set([...sessions.filter((s) => s.launcher), ...launchers.filter((l) => !l.launcherUnavailable)].map(hostOf));
+  return [...new Set([...sessions, ...launchers].map(hostOf))].filter((h) => !can.has(h)).sort();
+}
+
+// Why each of these machines cannot start agents, where one of its pis or
+// its launcher says (SessionView.launcherUnavailable).
+export function unavailable(sessions: SessionView[], launchers: SessionView[] = []): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const s of [...launchers, ...sessions]) if (s.launcherUnavailable && !(hostOf(s) in out)) out[hostOf(s)] = s.launcherUnavailable;
+  return out;
 }

@@ -234,8 +234,8 @@ live.command = async <K extends CommandName>(_id: string, name: K, body: Body<K>
   return answer ? answer(body) : ({ ok: true, result: { kind: "accepted" } } as Answer<K>);
 };
 
-// Machines' launchers (beside.ts): one with no agents, one away, and one
-// beside agents, a newer release out.
+// Machines' launchers (beside.ts): one with no agents, one away, one
+// beside agents, a newer release out, and one that cannot start agents.
 const launcherOn = (host: string, o: Partial<SessionView> = {}): SessionView => ({
   ...session(host, "pirc", "launcher"),
   id: `launcher-${host}`,
@@ -252,6 +252,7 @@ const launchers: Launcher[] = [
   { session: launcherOn("nas") },
   { session: launcherOn("old-mac"), offlineSince: now - 47 * min },
   { session: launcherOn("studio", { updateAvailable: "0.4.1" }) },
+  { session: launcherOn("bare", { launcher: undefined, launcherLabel: undefined, launcherDescription: undefined, launcherUnavailable: "tmux is not installed: install it, or set launch in host.json" }) },
 ];
 
 // Machines asking to join, on screen=join; one named with "refuse" in it

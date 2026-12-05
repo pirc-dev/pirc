@@ -10,7 +10,7 @@ import type { PendingHostView, SessionUsageView, SessionView } from "../../core/
 import { JoinRequests } from "./Hosts.tsx";
 import { useLayer } from "./layer.ts";
 import { launchable, LaunchSheet } from "./Launch.tsx";
-import { connected, type Launcher, launchPlaces, unlaunchable } from "./beside.ts";
+import { connected, type Launcher, launchPlaces, unavailable, unlaunchable } from "./beside.ts";
 import { Icon } from "./icons.tsx";
 import { Marked } from "./Marked.tsx";
 import { resubscribe } from "./Notify.tsx";
@@ -133,7 +133,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
   useEffect(() => onSeen(seen), []);
   const now = useNow();
   // Where a new agent may open, while its sheet is up.
-  const [beside, setBeside] = useState<{ places: SessionView[]; unable: string[] }>();
+  const [beside, setBeside] = useState<{ places: SessionView[]; unable: string[]; why: Record<string, string> }>();
   useEffect(() => void resubscribe(), []);
   // Back from Settings, focus returns to its button, if nothing else has it.
   const settingsButton = useRef<HTMLButtonElement>(null);
@@ -191,7 +191,8 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
   // groups (beside.ts).
   const launchFrom = (sessions: SessionView[], launchers: SessionView[] = []) => {
     launching.show();
-    setBeside({ places: launchPlaces(sessions, launchers), unable: unlaunchable(sessions, launchers) });
+    const away = launchersAway.filter((l) => sessions.some((s) => hostOf(s) === hostOf(l)));
+    setBeside({ places: launchPlaces(sessions, launchers), unable: unlaunchable(sessions, [...launchers, ...away]), why: unavailable(sessions, away) });
   };
   // A button for a new agent beside the newest of these that can open one;
   // className places it in its header.
@@ -212,6 +213,8 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
   // listed as having none.
   const launchers = group ? [] : (p.launchers ?? []).filter((l) => !host || hostOf(l.session) === host);
   const liveLaunchers = connected(launchers);
+  // Launchers connected that cannot start agents, and say why.
+  const launchersAway = launchers.filter((l) => !l.offlineSince && l.session.launcherUnavailable).map((l) => l.session);
   const launcherOf = (h: string) => launchers.find((l) => hostOf(l.session) === h);
   const startOn = (h: string) => connected(launchers.filter((l) => hostOf(l.session) === h));
   // Each session once (counted), so that they add up.
@@ -243,7 +246,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
   for (const s of listedHere) hosts.set(hostOf(s), [...(hosts.get(hostOf(s)) ?? []), s]);
   // The machines with a launcher and no sessions, but for a count shown.
   const empty = filter ? [] : launchers.filter((l) => !hosts.has(hostOf(l.session)));
-  const why = (h: string, l: Launcher) => setNotice({ text: `Can't start agents on ${h}: it has been offline since ${since(l.offlineSince!, now)}.`, bad: true });
+  const why = (h: string, l: Launcher) => setNotice({ text: l.offlineSince ? `Can't start agents on ${h}: it has been offline since ${since(l.offlineSince, now)}.` : `Can't start agents on ${h}: ${l.session.launcherUnavailable}`, bad: true });
   const found = useMemo(() => (query.trim() ? rank(query, listedHere, searched) : []),
     // listedHere is derived from these.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -425,11 +428,11 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
       {shown.length === 0 && host && !group && launcherOf(host) && (
         <div className="flex flex-col items-start gap-2.5 px-8 py-16">
           <h2 className="font-read text-2xl">No agents running</h2>
-          <p className="font-read leading-relaxed text-ink2">{launcherOf(host)!.offlineSince ? startsWord(launcherOf(host)!, now) : `Start one on ${host}.`}</p>
+          <p className="font-read leading-relaxed text-ink2">{off(launcherOf(host)!) ? startsWord(launcherOf(host)!, now) : `Start one on ${host}.`}</p>
           <button
-            className={`mt-2 h-11 rounded-full px-5 text-[15.5px] font-semibold text-paper bg-ink cards:rounded-[14px] cards:bg-accent cards:text-on-accent cockpit:rounded-[10px] cockpit:bg-accent cockpit:text-on-accent ${launcherOf(host)!.offlineSince ? "opacity-40" : ""}`}
-            aria-label={launcherOf(host)!.offlineSince ? `New agent on ${host}, unavailable: offline since ${since(launcherOf(host)!.offlineSince!, now)}` : `New agent on ${host}`}
-            onClick={() => (launcherOf(host)!.offlineSince ? why(host, launcherOf(host)!) : launchFrom([], startOn(host)))}
+            className={`mt-2 h-11 rounded-full px-5 text-[15.5px] font-semibold text-paper bg-ink cards:rounded-[14px] cards:bg-accent cards:text-on-accent cockpit:rounded-[10px] cockpit:bg-accent cockpit:text-on-accent ${off(launcherOf(host)!) ? "opacity-40" : ""}`}
+            aria-label={off(launcherOf(host)!) ? `New agent on ${host}, unavailable: ${unavailableWord(launcherOf(host)!, now)}` : `New agent on ${host}`}
+            onClick={() => (off(launcherOf(host)!) ? why(host, launcherOf(host)!) : launchFrom([], startOn(host)))}
           >
             New agent
           </button>
@@ -494,7 +497,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
           );
         })}
       </div>
-      {beside && <LaunchSheet beside={beside.places[0]} places={beside.places} unable={beside.unable} close={launching.close} open={p.open} />}
+      {beside && <LaunchSheet beside={beside.places[0]} places={beside.places} unable={beside.unable} why={beside.why} close={launching.close} open={p.open} />}
       {rowMenu && rowSession && (rowMenu.mode
         ? <Actions session={rowSession} run={run(rowSession.id)} close={rowLayer.close} say={(text) => setNotice({ text })} open={p.open} start={rowMenu.mode} />
         : rowMenu.at
@@ -621,25 +624,28 @@ function since(at: number, now: number): string {
 
 // What a machine with no agents can do, in words: start one, or not while
 // its launcher is away.
-const startsWord = (l: Launcher, now: number) => (l.offlineSince ? `Can't start one: offline since ${since(l.offlineSince, now)}` : "Start one");
+const startsWord = (l: Launcher, now: number) => (off(l) ? `Can't start one: ${unavailableWord(l, now)}` : "Start one");
+// Whether a machine's launcher cannot start agents now: away, or saying why not.
+const off = (l: Launcher) => !!(l.offlineSince || l.session.launcherUnavailable);
+const unavailableWord = (l: Launcher, now: number) => (l.offlineSince ? `offline since ${since(l.offlineSince, now)}` : l.session.launcherUnavailable!);
 
 // A machine with no agents whose launcher starts them: one row the width of
 // the list, its + dimmed but still answering, with why, while the launcher
 // is away (docs/design.md, section 4).
 function NoAgents(p: { host: string; launcher: Launcher; now: number; start: () => void; why: () => void }) {
-  const off = p.launcher.offlineSince;
+  const away = off(p.launcher);
   return (
     <button
       data-line
       className="flex min-h-12 w-full items-center gap-3 py-2 pr-5 pl-5 text-left active:bg-wash cards:mx-3 cards:w-[calc(100%-1.5rem)] cards:rounded-[14px] cards:border cards:border-rule cards:bg-card cards:pr-3 cards:pl-3.5 native:mx-4 native:w-[calc(100%-2rem)] native:border-0 cockpit:pl-7"
-      aria-label={off ? `Start an agent on ${p.host}, unavailable: offline since ${since(off, p.now)}` : `Start an agent on ${p.host}`}
-      onClick={off ? p.why : p.start}
+      aria-label={away ? `Start an agent on ${p.host}, unavailable: ${unavailableWord(p.launcher, p.now)}` : `Start an agent on ${p.host}`}
+      onClick={away ? p.why : p.start}
     >
       <span className="min-w-0 flex-1 text-[15px] cards:text-[14.5px] cockpit:font-mono cockpit:text-[13px]">
         <span className="text-ink">No agents yet</span>
-        <span className={off ? "text-ink3" : "text-ink2"}> · {startsWord(p.launcher, p.now)}</span>
+        <span className={away ? "text-ink3" : "text-ink2"}> · {startsWord(p.launcher, p.now)}</span>
       </span>
-      <span className={`grid size-8 flex-none place-items-center ${off ? "text-ink3 opacity-60" : "text-ink2 cards:text-accent cockpit:text-link"}`} aria-hidden="true">
+      <span className={`grid size-8 flex-none place-items-center ${away ? "text-ink3 opacity-60" : "text-ink2 cards:text-accent cockpit:text-link"}`} aria-hidden="true">
         <Icon name="plus" className="size-[18px]" />
       </span>
     </button>

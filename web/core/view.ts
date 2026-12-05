@@ -50,6 +50,9 @@ export interface SessionView {
   // tmux window", "a window in tmux session pirc"); absent where unsaid.
   launcherLabel?: string;
   launcherDescription?: string;
+  // Why no new agent can start here, for the person to fix ("tmux is not
+  // installed..."): New agent shows as unavailable, with it.
+  launcherUnavailable?: string;
   // A newer release of the extension than this process runs, said by a
   // launcher.
   updateAvailable?: string;
