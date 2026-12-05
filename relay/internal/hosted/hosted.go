@@ -420,8 +420,10 @@ type account struct {
 	sessions map[sessionID]*session
 	// Notices of ended sessions, kept for NoticeRetention.
 	ended map[*endedNotices]bool
-	// Sessions of closed connections, kept for SessionKeep (keep.go).
+	// Sessions of closed connections, kept for SessionKeep, and the opens
+	// waiting while they are (keep.go).
 	keeps       map[*keep]struct{}
+	held        []*heldOpen
 	subscribers map[*conn]struct{}
 	// Clients watching Devices.
 	watchers map[*conn]struct{}
@@ -475,7 +477,7 @@ func (s *Server) unloadLocked(a *account) {
 }
 
 // login logs c in, starting its write loop, which runs for the life of
-// ctx, once Hello has said how large its queue may grow.
+// ctx, once it is admitted.
 func (s *Server) login(ctx context.Context, c *conn) error {
 	conn := ctx
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.LoginTimeout)
@@ -491,16 +493,6 @@ func (s *Server) login(ctx context.Context, c *conn) error {
 	if hello == nil {
 		return c.fail(ctx, pb1.ErrorCode_ERROR_CODE_UNAUTHENTICATED, "expected Hello")
 	}
-	// A host endpoint's queue grows with the sessions it carries, up to
-	// maxQueueScale times; whether it may be one is decided after the
-	// challenge.
-	slots := s.cfg.SendQueue
-	if hello.GetHostEndpoint() {
-		c.sendQueue = int64(slots)
-		slots *= min(maxQueueScale, s.cfg.MaxSessionsPerAccount)
-	}
-	c.send = make(chan outFrame, slots)
-	go c.writeLoop(conn, s.cfg.PingInterval)
 	if hello.GetProtocolVersion() != pb.ProtocolVersion_PROTOCOL_VERSION_V1ALPHA2 {
 		return c.fail(ctx, pb1.ErrorCode_ERROR_CODE_VERSION_UNSUPPORTED, "protocol version not supported")
 	}
@@ -520,7 +512,12 @@ func (s *Server) login(ctx context.Context, c *conn) error {
 	if _, err := rand.Read(nonce); err != nil {
 		return err
 	}
-	c.queue(&pb.Frame{Body: &pb.Frame_Challenge{Challenge: &pb.Challenge{Nonce: nonce}}})
+	// Written directly: the queue is made once the login is admitted.
+	if b, err := proto.Marshal(&pb.Frame{Body: &pb.Frame_Challenge{Challenge: &pb.Challenge{Nonce: nonce}}}); err != nil {
+		return err
+	} else if err := c.ws.Write(ctx, websocket.MessageBinary, b); err != nil {
+		return err
+	}
 	f, err = s.readFrame(ctx, c)
 	if err != nil {
 		return err
@@ -551,10 +548,23 @@ func (s *Server) login(ctx context.Context, c *conn) error {
 	if ferr != nil {
 		return c.fail(ctx, ferr.code, ferr.msg)
 	}
+	go c.writeLoop(conn, s.cfg.PingInterval)
 	return nil
 }
 
 const errRemoved = "removed"
+
+// makeQueueLocked makes c's queue once its login is admitted. A host
+// endpoint's has room for its queue to grow with the sessions it carries,
+// up to maxQueueScale times. Under s.mu.
+func (s *Server) makeQueueLocked(c *conn) {
+	slots := s.cfg.SendQueue
+	if c.hostEndpoint {
+		c.sendQueue = int64(slots)
+		slots *= min(maxQueueScale, s.cfg.MaxSessionsPerAccount)
+	}
+	c.send = make(chan outFrame, slots)
+}
 
 // admitByListLocked admits c, whose login's signature has checked, by the
 // account's newest list, or says why not; for a key a version of the list
@@ -569,6 +579,7 @@ func (s *Server) admitByListLocked(c *conn, pub, id, nonce []byte, held uint64, 
 		if instance != "" || hostEndpoint {
 			return nil, badInstance
 		}
+		s.makeQueueLocked(c)
 		s.conns[c] = struct{}{}
 		s.armIdleLocked(c)
 		c.queue(&pb.Frame{Body: &pb.Frame_Welcome{Welcome: &pb.Welcome{
@@ -633,6 +644,7 @@ func (s *Server) admitByListLocked(c *conn, pub, id, nonce []byte, held uint64, 
 	c.device = device
 	c.instance = instance
 	c.hostEndpoint = hostEndpoint
+	s.makeQueueLocked(c)
 	s.lastSeq++
 	c.seq = s.lastSeq
 	w := &pb.Welcome{
@@ -676,6 +688,9 @@ func (s *Server) admitLocked(c *conn, a *account, w *pb.Welcome) {
 	}
 	c.queue(&pb.Frame{Body: &pb.Frame_Welcome{Welcome: w}})
 	s.pushDevicesLocked(a)
+	if c.role == pb.DeviceRole_DEVICE_ROLE_HOST {
+		s.releaseLocked(a, c)
+	}
 }
 
 // disconnect forgets the connection; safe for one that never logged in.

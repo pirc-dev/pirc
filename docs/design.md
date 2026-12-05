@@ -2484,7 +2484,7 @@ built; steps 14 and 15 are not finished.
             has gone (`InstanceGone`, which also ends its sessions of that
             instance). Any connection of a key that announces a session of
             that key takes it over, a host endpoint from its pi or the
-            reverse. Direct pis' connections stay as they were.
+            reverse. A direct pi still announces only its own instance.
           - **The keep**: a computer's connection that closes with sessions
             (a crash, a restart, an update, a ping dropped) keeps them, as
             they were, for 10 seconds (`Config.SessionKeep`); a connection
@@ -2530,11 +2530,12 @@ built; steps 14 and 15 are not finished.
             `requested_instance_id`, so that an older client's channel to a
             pi reaches it through its host endpoint. Failing that, an open
             to the instance of a kept session, or of the host endpoint that
-            announced it, waits until a connection takes the session, and
-            goes to that one (for the host endpoint's own instance, only to
-            a connection of that instance, the next host endpoint), or
-            until the keep ends, or nothing is left in it to take, and
-            fails; otherwise
+            announced it, waits until a connection it would be routed to
+            logs in or announces, and goes to that one: for the host
+            endpoint's own instance, the next host endpoint; for a pi's,
+            whichever connection takes the pi's session or comes back
+            with its instance. It fails once no kept session it may be
+            for is left; otherwise
             the relay answers `SESSION_NOT_FOUND`. Only a client opens,
             only to a computer of its own account.
           - **IDs** come from one counter for the relay's run; the client is

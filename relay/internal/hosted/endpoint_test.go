@@ -5,6 +5,7 @@ package hosted
 // opens held in it.
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"net/http"
@@ -570,21 +571,20 @@ func TestHeldOpens(t *testing.T) {
 	// Opens to the host endpoint's instance and to the pi's are held.
 	pending(sa.b, sa.hst, "h1", "to-host")
 	pending(sa.p, sa.hst, "p1", "to-pi")
-	// A new connection of the instance gets new opens at once, but not
-	// the held ones until it takes the session.
+	// A new connection of the host endpoint's instance is sent the open
+	// held for it as it logs in, naming nothing; the open held for the pi
+	// waits until it takes the pi's session, and names the pi.
 	e2 := h.endpoint(sa.hst, id, "h1")
-	noOpen(e2)
-	sa.b.quiet("ChannelOpened", func(f *pb.Frame) bool { return f.GetChannelOpened() != nil })
-	e2.send(announceFrame(s1, nil, nil))
 	opened(sa.b, "to-host")
-	opened(sa.p, "to-pi")
-	seen := map[string]bool{}
-	for range 2 {
-		seen[gotOpen(e2).RequestedInstanceId] = true
+	if o := gotOpen(e2); o.RequestedInstanceId != "" {
+		t.Errorf("the open held for the host endpoint: %v", o)
 	}
-	// The host endpoint's own instance needs no naming; the pi's does.
-	if !seen[""] || !seen["p1"] {
-		t.Errorf("the host endpoint was given %v", seen)
+	noOpen(e2)
+	sa.p.quiet("ChannelOpened", func(f *pb.Frame) bool { return f.GetChannelOpened() != nil })
+	e2.send(announceFrame(s1, nil, nil))
+	opened(sa.p, "to-pi")
+	if o := gotOpen(e2); o.RequestedInstanceId != "p1" {
+		t.Errorf("the open held for the pi: %v", o)
 	}
 
 	// Held, then the keep ends: SESSION_NOT_FOUND.
@@ -713,6 +713,101 @@ func TestHeldOpens(t *testing.T) {
 	sa.b.send(openFrame("other-host", other, "h1", filled(1, OpenMessageBytes)))
 	if er := sa.b.errorFor("other-host"); er.Code != pb1.ErrorCode_ERROR_CODE_SESSION_NOT_FOUND {
 		t.Errorf("another computer's key, by the host endpoint: %v", er)
+	}
+}
+
+// A held open is sent on to a connection it routes to as soon as that
+// connection logs in or announces, whichever keep the session it waited
+// for is in.
+func TestHeldOpensReleased(t *testing.T) {
+	h := newHarness(t, func(c *Config) { c.SessionKeep = time.Hour })
+	sa := newSealedAccount(h)
+	id := sa.ta.id
+
+	// A pi connected directly comes back with a new session: the open
+	// held for its instance goes to it as it logs in.
+	s1 := refOf(sa.hst, "s1", "p1")
+	p1 := h.direct(sa.hst, id, "p1")
+	p1.send(announceFrame(s1, nil, nil))
+	h.waitOwner(id, s1, "p1")
+	p1.ws.Close(websocket.StatusNormalClosure, "")
+	h.waitOwner(id, s1, "kept")
+	pending(sa.b, sa.hst, "p1", "back")
+	p1 = h.direct(sa.hst, id, "p1")
+	opened(sa.b, "back")
+	if o := gotOpen(p1); o.RequestedInstanceId != "" {
+		t.Errorf("the pi back was given %v", o)
+	}
+	p1.send(announceFrame(refOf(sa.hst, "s1b", "p1"), nil, nil))
+	h.waitSessions(id, 2)
+	h.endKeeps(id)
+	p1.send(endFrame(refOf(sa.hst, "s1b", "p1")))
+	h.waitSessions(id, 0)
+	p1.ws.Close(websocket.StatusNormalClosure, "")
+
+	// Two keeps of one pi: its direct connection's and a host endpoint's.
+	// An open held for the pi goes to whichever connection takes either.
+	s2, s3 := refOf(sa.hst, "s2", "p2"), refOf(sa.hst, "s3", "p2")
+	p2 := h.direct(sa.hst, id, "p2")
+	p2.send(announceFrame(s2, nil, nil))
+	e := h.endpoint(sa.hst, id, "h1")
+	e.send(announceFrame(s3, nil, nil))
+	h.waitOwner(id, s2, "p2")
+	h.waitOwner(id, s3, "h1+")
+	p2.ws.Close(websocket.StatusNormalClosure, "")
+	e.ws.Close(websocket.StatusNormalClosure, "")
+	h.waitKeeps(id, 2)
+	for i := 0; i < 4; i++ {
+		pending(sa.b, sa.hst, "p2", "two-"+string(rune('a'+i)))
+	}
+	e2 := h.endpoint(sa.hst, id, "h1")
+	e2.send(announceFrame(s3, nil, nil))
+	for i := 0; i < 4; i++ {
+		opened(sa.b, "two-"+string(rune('a'+i)))
+		if o := gotOpen(e2); o.RequestedInstanceId != "p2" {
+			t.Errorf("held for the pi, taken from the other keep: %v", o)
+		}
+	}
+	h.waitOwner(id, s2, "kept")
+}
+
+// Deleting an account with sessions kept and opens held: the opens fail,
+// the keeps go, and the account is unloaded at once.
+func TestDeleteWithKeep(t *testing.T) {
+	h := newHarness(t, func(c *Config) { c.SessionKeep = time.Hour })
+	sa := newSealedAccount(h)
+	id := sa.ta.id
+	s1 := refOf(sa.hst, "s1", "p1")
+	e := h.endpoint(sa.hst, id, "h1")
+	e.send(announceFrame(s1, nil, nil))
+	h.waitOwner(id, s1, "h1+")
+	e.ws.Close(websocket.StatusNormalClosure, "")
+	h.waitOwner(id, s1, "kept")
+	pending(sa.b, sa.hst, "p1", "held")
+	pending(sa.b, sa.hst, "h1", "held-host")
+	h.srv.mu.Lock()
+	a := h.srv.accounts[string(id)]
+	var browser *conn
+	for c := range a.conns {
+		if bytes.Equal(c.key, sa.browser.pub) {
+			browser = c
+		}
+	}
+	if browser == nil || browser.held != 2 || len(a.held) != 2 {
+		t.Fatalf("before the deletion: %v, %d held", browser, len(a.held))
+	}
+	h.srv.mu.Unlock()
+	sa.p.send(&pb.Frame{Body: &pb.Frame_DeleteAccount{DeleteAccount: &pb.DeleteAccount{RequestId: "d"}}})
+	// Every connection closes at once, so the failures may not reach the
+	// client: the relay's state says they were failed.
+	sa.b.closedWith()
+	h.srv.mu.Lock()
+	defer h.srv.mu.Unlock()
+	if h.srv.accounts[string(id)] != nil {
+		t.Error("the deleted account is still loaded")
+	}
+	if len(a.keeps) != 0 || len(a.held) != 0 || len(a.sessions) != 0 || browser.held != 0 {
+		t.Errorf("left: %d keeps, %d held, %d sessions, the client holds %d", len(a.keeps), len(a.held), len(a.sessions), browser.held)
 	}
 }
 
@@ -1097,16 +1192,19 @@ func TestHostEndpointLimits(t *testing.T) {
 		if n := dc.queueScale.Load(); n != 1 || cap(dc.send) != 8 || dc.sendQueue != 0 {
 			t.Errorf("a direct pi's queue: scale %d, %d slots, %d", n, cap(dc.send), dc.sendQueue)
 		}
-		// Kept or taken, the scale follows the sessions carried.
+		// The scale never falls while the connection lives; a take-over
+		// back to its highest leaves it there.
 		e.send(endFrame(refOf(sa.hst, "c", "p1")))
 		h.waitSessions(id, 2)
-		if n := ec.queueScale.Load(); n != 2 {
+		if n := ec.queueScale.Load(); n != 3 {
 			t.Errorf("after an end, scale %d", n)
 		}
-		sa.hc.send(announceFrame(refOf(sa.hst, "a", "i1"), nil, nil))
-		h.waitOwner(id, refOf(sa.hst, "a", "i1"), "i1")
-		e.send(announceFrame(refOf(sa.hst, "a", "i1"), nil, nil))
-		h.waitOwner(id, refOf(sa.hst, "a", "i1"), "h1+")
+		for _, s := range []string{"x"} {
+			sa.hc.send(announceFrame(refOf(sa.hst, s, "i1"), nil, nil))
+			h.waitOwner(id, refOf(sa.hst, s, "i1"), "i1")
+			e.send(announceFrame(refOf(sa.hst, s, "i1"), nil, nil))
+			h.waitOwner(id, refOf(sa.hst, s, "i1"), "h1+")
+		}
 		if n := ec.queueScale.Load(); n != 3 {
 			t.Errorf("after a take-over, scale %d", n)
 		}
@@ -1175,6 +1273,19 @@ func TestHostEndpointQueue(t *testing.T) {
 	if !closed(c) {
 		t.Error("open past 3 MiB carrying three")
 	}
+
+	// A backlog queued while it carried three still fits once two of its
+	// sessions go: the scale does not fall.
+	c = stopped(true, 1)
+	c.hostEndpoint = true
+	relay := &Server{}
+	relay.carryLocked(c, 3)
+	fill(c, 20, 1)
+	relay.carryLocked(c, -2)
+	fill(c, 1, 1)
+	if closed(c) || c.queueScale.Load() != 3 {
+		t.Errorf("closed %v, scale %d, after two sessions went", closed(c), c.queueScale.Load())
+	}
 }
 
 // A host endpoint's queue grows with the sessions it carries up to 16
@@ -1199,8 +1310,8 @@ func TestHostEndpointQueueCap(t *testing.T) {
 		e.send(endFrame(refOf(sa.hst, string(rune('a'+i)), "p1")))
 	}
 	h.waitSessions(id, 15)
-	if n := ec.queueScale.Load(); n != 15 {
-		t.Errorf("carrying 15, scale %d", n)
+	if n := ec.queueScale.Load(); n != 16 {
+		t.Errorf("carrying 15 after 20, scale %d", n)
 	}
 }
 

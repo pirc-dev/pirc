@@ -497,11 +497,11 @@ func (s *Server) deleteAccount(c *conn, requestID string) *frameError {
 func (s *Server) forgetDeletedLocked(a *account) {
 	a.deleted = true
 	delete(s.accounts, string(a.id))
+	for _, h := range a.held {
+		s.failHeldLocked(h, errNoProcess)
+	}
+	a.held = nil
 	for k := range a.keeps {
-		for _, h := range k.held {
-			s.failHeldLocked(h, errNoProcess)
-		}
-		k.held = nil
 		k.timer.Stop()
 		delete(a.keeps, k)
 	}

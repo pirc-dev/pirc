@@ -233,9 +233,7 @@ func (s *Server) announce(c *conn, an *pb.SessionAnnounce) *frameError {
 		s.carryLocked(c, 1)
 	}
 	if se.kept != nil {
-		// Before the entry changes: opens wait for the host endpoint
-		// that announced it until now.
-		s.takeLocked(a, id, se, c)
+		s.takeLocked(a, id, se)
 	}
 	se.ref, se.owner, se.announcedAt, se.announcements, se.notices = ref, c, s.cfg.Now(), ann, notices
 	se.hostInstance = ""
@@ -247,6 +245,10 @@ func (s *Server) announce(c *conn, an *pb.SessionAnnounce) *frameError {
 	if an.GetPush() && s.waker != nil {
 		s.waker.wakeLocked(a)
 	}
+	// Opens held for what c now carries go to it; those a taken session
+	// was the last hope of fail.
+	s.releaseLocked(a, c)
+	s.pruneHeldLocked(a)
 	return nil
 }
 
@@ -263,12 +265,13 @@ func (s *Server) maxSessions(c *conn) int {
 // the frame slots at most, so one computer cannot hold a gigabyte queued.
 const maxQueueScale = 16
 
-// carryLocked changes the sessions c carries by n, and with them its
-// send queue's scale. Under s.mu.
+// carryLocked changes the sessions c carries by n. A host endpoint's send
+// queue scale rises with them and never falls while it lives, so that a
+// backlog queued while it carried more does not close it. Under s.mu.
 func (s *Server) carryLocked(c *conn, n int) {
 	c.sessions += n
 	if c.hostEndpoint {
-		c.queueScale.Store(int64(min(maxQueueScale, max(1, c.sessions))))
+		c.queueScale.Store(max(c.queueScale.Load(), int64(min(maxQueueScale, c.sessions))))
 	}
 }
 

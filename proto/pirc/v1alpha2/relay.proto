@@ -367,11 +367,11 @@ message StoredNotice {
 // of that key that announced the instance, with requested_instance_id;
 // with none, while sessions of the instance, or announced by the host
 // endpoint of that instance, are kept (SessionAnnounce), it waits until
-// a connection takes one of them, then goes to that connection (to the
-// host endpoint's own instance, only a connection of that instance), or
-// until the keep ends or nothing is left in it, then fails. Otherwise Error with SESSION_NOT_FOUND when
-// no such process is connected, INVALID for a malformed one,
-// PERMISSION_DENIED from anything but a client. Past 30 opens a minute
+// a connection it would be routed to logs in or announces, then goes to
+// that connection, or until no such session is kept, then fails.
+// Otherwise Error with SESSION_NOT_FOUND when no such process is
+// connected, INVALID for a malformed one, PERMISSION_DENIED from anything
+// but a client. Past 30 opens a minute
 // per client connection, 64 channels per client connection, waiting ones
 // included, or 128 per process connection, RATE_LIMITED. An open that
 // waits counts toward the 30 only when sent on, and an open sent to a

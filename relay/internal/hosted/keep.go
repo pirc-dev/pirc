@@ -19,12 +19,11 @@ import (
 type keep struct {
 	key      []byte
 	sessions map[sessionID]*session
-	// Opens waiting for one of these sessions to be taken.
-	held  []*heldOpen
-	timer *time.Timer
+	timer    *time.Timer
 }
 
-// heldOpen is a client's open waiting in a keep.
+// heldOpen is a client's open waiting while a session it may be for is
+// kept.
 type heldOpen struct {
 	client *conn
 	open   *pb.OpenChannel
@@ -47,7 +46,6 @@ func (s *Server) keepLocked(a *account, c *conn) {
 		}
 	}
 	c.sessions = 0
-	c.queueScale.Store(1)
 	if len(k.sessions) == 0 {
 		return
 	}
@@ -62,60 +60,31 @@ func (s *Server) keepLocked(a *account, c *conn) {
 }
 
 // endKeepLocked ends a keep: its sessions not taken end, their notices
-// kept, and the opens it holds fail. Under s.mu.
+// kept, and the opens that waited only for them fail. Under s.mu.
 func (s *Server) endKeepLocked(a *account, k *keep) {
 	k.timer.Stop()
 	delete(a.keeps, k)
 	for id, se := range k.sessions {
 		s.endLocked(a, id, se, true)
 	}
-	for _, h := range k.held {
-		s.failHeldLocked(h, errNoProcess)
-	}
-	k.held = nil
+	s.pruneHeldLocked(a)
 	s.unloadLocked(a)
 }
 
-// takeLocked moves a kept session to c, which announced it, and sends c
-// the opens held for it. Under s.mu.
-func (s *Server) takeLocked(a *account, id sessionID, se *session, c *conn) {
+// takeLocked moves a kept session out of its keep, for the connection
+// that announced it; the keep goes once empty. Under s.mu.
+func (s *Server) takeLocked(a *account, id sessionID, se *session) {
 	k := se.kept
 	delete(k.sessions, id)
 	se.kept = nil
-	var rest []*heldOpen
-	for _, h := range k.held {
-		if sendsTo(se, k.key, h.open.GetInstanceId(), c) {
-			s.sendOpenLocked(h, c)
-		} else {
-			rest = append(rest, h)
-		}
-	}
-	k.held = rest
 	if len(k.sessions) == 0 {
-		// Nothing left to take: what still waits, for a host endpoint's
-		// own instance, fails as at the keep's end.
-		for _, h := range k.held {
-			s.failHeldLocked(h, errNoProcess)
-		}
-		k.held = nil
 		k.timer.Stop()
 		delete(a.keeps, k)
 	}
 }
 
-// sendsTo says whether c, taking se, is sent an open held for this key and
-// instance: any connection for the pi's own instance; for the host
-// endpoint's instance that announced it, only a connection of that
-// instance, the next host endpoint.
-func sendsTo(se *session, key []byte, instance string, c *conn) bool {
-	if !holds(se, key, instance) {
-		return false
-	}
-	return se.ref.GetInstanceId() == instance || c.instance == instance
-}
-
 // dropKeptLocked ends kept sessions of computers a's newest list no
-// longer has, failing the opens held for them, as the sessions of a
+// longer has, failing the opens held only for them, as the sessions of a
 // removed device's connections end. Under s.mu.
 func (s *Server) dropKeptLocked(a *account) {
 	for k := range a.keeps {
@@ -125,45 +94,84 @@ func (s *Server) dropKeptLocked(a *account) {
 		for id, se := range k.sessions {
 			s.endLocked(a, id, se, false)
 		}
-		k.sessions = map[sessionID]*session{}
-		for _, h := range k.held {
-			s.failHeldLocked(h, errNoProcess)
-		}
-		k.held = nil
 		k.timer.Stop()
 		delete(a.keeps, k)
 	}
+	s.pruneHeldLocked(a)
 }
 
-// dropHeldOfLocked forgets the opens client c holds, which has gone or
-// was removed. Under s.mu.
-func (s *Server) dropHeldOfLocked(a *account, c *conn) {
+// keptFor says whether a kept session of a may be what an open to this
+// key and instance is for. Under s.mu.
+func keptFor(a *account, key []byte, instance string) bool {
 	for k := range a.keeps {
-		rest := k.held[:0]
-		for _, h := range k.held {
-			if h.client != c {
-				rest = append(rest, h)
-			}
-		}
-		clear(k.held[len(rest):])
-		k.held = rest
-	}
-	c.held = 0
-}
-
-// holdLocked holds an open from c in the keep that has a session it may
-// be for; false when none has. Under s.mu.
-func (s *Server) holdLocked(c *conn, o *pb.OpenChannel) bool {
-	for k := range c.acct.keeps {
 		for _, se := range k.sessions {
-			if holds(se, o.GetHostKey(), o.GetInstanceId()) {
-				k.held = append(k.held, &heldOpen{client: c, open: o})
-				c.held++
+			if holds(se, key, instance) {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// holdLocked holds an open from c while a kept session may be what it is
+// for; false when none may. Under s.mu.
+func (s *Server) holdLocked(c *conn, o *pb.OpenChannel) bool {
+	a := c.acct
+	if !keptFor(a, o.GetHostKey(), o.GetInstanceId()) {
+		return false
+	}
+	a.held = append(a.held, &heldOpen{client: c, open: o})
+	c.held++
+	return true
+}
+
+// releaseLocked sends on every held open that now routes to c, a
+// computer's connection just admitted or that just announced. An open to
+// a host endpoint's own instance so goes only to a connection of that
+// instance, and an open to a pi's to whichever connection carries it.
+// Under s.mu.
+func (s *Server) releaseLocked(a *account, c *conn) {
+	if len(a.held) == 0 {
+		return
+	}
+	var rest []*heldOpen
+	for _, h := range a.held {
+		o := h.open
+		if bytes.Equal(o.GetHostKey(), c.key) && s.routeLocked(a, o.GetHostKey(), o.GetInstanceId()) == c {
+			s.sendOpenLocked(h, c)
+		} else {
+			rest = append(rest, h)
+		}
+	}
+	a.held = rest
+}
+
+// pruneHeldLocked fails every held open no kept session may be for any
+// more. Under s.mu.
+func (s *Server) pruneHeldLocked(a *account) {
+	var rest []*heldOpen
+	for _, h := range a.held {
+		if keptFor(a, h.open.GetHostKey(), h.open.GetInstanceId()) {
+			rest = append(rest, h)
+		} else {
+			s.failHeldLocked(h, errNoProcess)
+		}
+	}
+	a.held = rest
+}
+
+// dropHeldOfLocked forgets the opens client c holds, which has gone or
+// was removed. Under s.mu.
+func (s *Server) dropHeldOfLocked(a *account, c *conn) {
+	rest := a.held[:0]
+	for _, h := range a.held {
+		if h.client != c {
+			rest = append(rest, h)
+		}
+	}
+	clear(a.held[len(rest):])
+	a.held = rest
+	c.held = 0
 }
 
 // failHeldLocked answers a held open with an error. Under s.mu.
