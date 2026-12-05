@@ -11,7 +11,8 @@ import { statSync } from "node:fs";
 import { userInfo } from "node:os";
 
 import { accountDir, hasAccount, readInfo, readSecrets, signingKeyOf } from "./account.ts";
-import { configPath, pircdSettings } from "./config.ts";
+import { configPath, loadConfig, pircdSettings } from "./config.ts";
+import { Carry } from "./pircd/carry.ts";
 import { pircdPaths, privateDir } from "./pircd/files.ts";
 import { fileLog, Pircd } from "./pircd/server.ts";
 
@@ -66,6 +67,7 @@ function main(): void {
     uid,
     log,
     exit: (code) => process.exit(code),
+    carry: (instanceId, ended) => new Carry({ accountDir: dir, instanceId, computerName: loadConfig().label, log: (line) => log(`${new Date().toISOString()} ${line}`), ended }),
   });
   void pircd.start().catch(fail);
 }

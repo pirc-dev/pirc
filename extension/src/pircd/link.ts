@@ -56,6 +56,8 @@ export interface LinkOptions {
   // Says something at pi's terminal.
   say: (text: string, level: "info" | "warning" | "error") => void;
   onState?: (s: LinkState) => void;
+  // pircd's frames of version 2 and later: relay, request, pushed.
+  onFrame?: (f: PircdFrame) => void;
   sys?: ProcessReader;
   spawn?: (cmd: string, args: string[], o: SpawnOptions) => ChildProcess;
   random?: () => number;
@@ -293,6 +295,14 @@ export class PircdLink {
     if (!socket.destroyed) socket.write(encodePi(kind));
   }
 
+  /** Sends a frame to pircd; false if not connected. */
+  sendFrame(kind: PiFrameKind): boolean {
+    const s = this.socket;
+    if (!s || s.destroyed) return false;
+    s.write(encodePi(kind));
+    return true;
+  }
+
   private serve(socket: Socket, welcome: PircdWelcome): void {
     const want = this.o.expected();
     if (!want || !same(want.accountId, welcome.accountId) || !same(want.signingKey, welcome.signingKey)) {
@@ -332,6 +342,8 @@ export class PircdLink {
         w?.(k.value);
         return;
       }
+      default:
+        this.o.onFrame?.(f);
     }
   }
 

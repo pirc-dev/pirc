@@ -15,6 +15,9 @@ changes the cases, and every client is made to pass them again.
   them in `sh/check.sh`. See "End to end" below.
 - `noise/`: published Noise test vectors, copied unchanged (see "Noise"
   below).
+- `channel/`: a channel to a computer's host endpoint, pircd
+  (`channel.proto`): its frames both ways, in plaintext, after the list.
+  See "Channels" below.
 - `notices/`: notifications, in the same form as `functions/`: which
   sessions have a notice not yet shown, and the title and body written
   from it (`web/core/notices.ts`). The iOS notification extension's Swift
@@ -207,3 +210,48 @@ can run too). The app's Dart runner, of both, every case of
 through their test entry points), is `app/test/noise_cases_test.dart`,
 and `app/integration_test/e2e_cases_test.dart` runs it on a phone or
 simulator.
+
+## Channels
+
+`channel/` holds what a channel to a computer's host endpoint carries
+(`proto/pirc/v1alpha2/channel.proto`; `docs/design.md`, section 4): one
+channel showing several pis' sessions, watches, a channel an older client
+opened by a pi's instance, the cap on watches, sessions taking turns, and
+a slow client's resync. The frames are the channel's plaintext
+`ChannelFrame`s, after the Noise handshake and the client's list; the
+window and the pieces are as the channel always has them, and a case
+says only where the client stops counting.
+
+A file is `{"about", "scope"?, "steps": [...]}`. `scope` is the pi's
+instance an older client opened the channel by
+(`OpenChannel.requested_instance_id`); without it the channel is one
+opened to the host endpoint's own instance. Each step is one of:
+
+```
+{"pi": {"announce": {"instance", "session", "announcement"}}}   a pi's session's state
+{"pi": {"broadcast": {"instance", "session", "message"}}}       a pi's broadcast
+{"pi": {"answer": {"message"}}}         a pi answers the oldest request not yet answered
+{"client": <frame>}                     the client sends a frame
+{"hold": true}                          the client stops counting what it takes
+{"take": true}                          it counts again, and sends its count now
+{"computer": [<frame>...]}              the frames the computer sent since the last check
+{"requests": [{"instance", "session", "message"}]}   the requests passed to pis since the last
+{"closed": "INVALID" | null}            how the channel ended, or that it has not
+{"state": {"instanceId", "sessionId", "historySeq", "eventsAfter"}}   the client's view
+```
+
+Frames are Protocol Buffers' JSON form, except that a session frame's
+`message` is given decoded, as a SessionMessage, and its `announcement`
+as a SessionAnnouncement. In a SessionMessage, `"filler": n` stands for
+an event's assistant delta of n letters `x`, so that large messages fit
+in a file. After the last step, nothing may have been sent or passed on
+that a check did not see. `state` is for clients: the session's chat as
+a client holds it at that point, a history at `historySeq` and the
+events after it it applied; the computer's runner skips it.
+
+The computer's runner is `extension/test/channel-cases.test.ts`, run by
+`sh/check.sh`; with `RECORD=1` it writes each check from what the code
+does, to be read before it is kept. A client's runner plays the
+computer's frames into its client and checks what it sends: its watches,
+its requests (a request on the host endpoint's own channel names its
+pi), a `HistoryRequest` after each `Resync`, and its `state`.

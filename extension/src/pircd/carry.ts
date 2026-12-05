@@ -1,0 +1,274 @@
+// What pircd carries for the pis of its computer (docs/design.md, section
+// 4): the one relay connection of the computer's host endpoint, each pi's
+// sessions as it last announced them, sealed and announced again at every
+// login and newer list, its broadcasts to the channels watching them, and
+// clients' requests to the pi that runs the session named.
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { errorReply, ErrorCode, messageRequestId, SessionAnnouncementSchema, SessionMessageSchema, type SessionAnnouncement, type SessionMessage } from "@pirc/protocol";
+import { RelayMode, RelayStateSchema, type PiFrame, type RelayState } from "@pirc/protocol/local";
+
+import { Hosted, type Carried, type HostedStatus } from "../hosted.ts";
+import type { PircdFrameKind } from "./wire.ts";
+
+// How long a pi's sessions stay after its last connection closes: a
+// /reload across versions connects again under the same instance.
+export const GONE_GRACE_MS = 2_000;
+// Requests waiting for their pi's reply, past which the oldest is let go.
+const PENDING_MAX = 4096;
+
+interface Kept {
+  bytes: Uint8Array;
+  announcement: SessionAnnouncement;
+  // The newest notice number pushed.
+  pushed: bigint;
+}
+
+/** A pi connected over the local link at version 2 or later. */
+export interface CarriedPi {
+  readonly instanceId: string;
+  send(kind: PircdFrameKind): void;
+  sessions: Map<string, Kept>;
+  // When it last announced: of two connections of one instance (a reload),
+  // the most recent is the one clients' messages go to.
+  at: number;
+}
+
+export interface CarryOptions {
+  accountDir: string;
+  // pircd's own instance on the relay.
+  instanceId: string;
+  computerName: string;
+  log: (line: string) => void;
+  // The computer left its account, was removed, or its phone signed two
+  // lists with one counter: pircd stops.
+  ended: (why: string) => void;
+  rescanMs?: number;
+}
+
+export class Carry {
+  private hosted: Hosted | undefined;
+  private status: HostedStatus = { kind: "connecting" };
+  private mode = RelayMode.UNSPECIFIED;
+  private readonly pis = new Set<CarriedPi>();
+  private readonly gone = new Map<string, NodeJS.Timeout>();
+  private readonly pending = new Map<bigint, { pi: CarriedPi; deliver: (m: SessionMessage) => void; requestId: string }>();
+  private nextId = 0n;
+  private stopped = false;
+  private seq = 0;
+
+  constructor(private readonly o: CarryOptions) {}
+
+  async start(): Promise<void> {
+    const h = await Hosted.open(
+      this.o.accountDir,
+      {
+        instanceId: this.o.instanceId,
+        hostEndpoint: true,
+        computerName: this.o.computerName,
+        lives: () => this.lives(),
+        announce: (c) => this.announceOne(c.instanceId!, c.sessionId),
+        request: (sessionId, clientKey, m, deliver, instanceId) => this.request(instanceId, sessionId, clientKey, m, deliver),
+        onStatus: (s) => this.onStatus(s),
+        log: (m) => this.o.log(m),
+        fail: (where, e) => this.o.log(`${where}: ${(e as Error)?.message ?? e}`),
+      },
+      { rescanMs: this.o.rescanMs },
+    );
+    if (this.stopped) return h.stop();
+    this.hosted = h;
+    h.start();
+  }
+
+  /** Lets go of the relay: logging out ends every session; otherwise the relay keeps them 10 seconds. */
+  stop(logout: boolean): void {
+    if (this.stopped) return;
+    this.stopped = true;
+    for (const t of this.gone.values()) clearTimeout(t);
+    if (logout) this.hosted?.logout();
+    else this.hosted?.stop();
+  }
+
+  get channels(): number {
+    return this.hosted?.channelCount ?? 0;
+  }
+
+  // --- Pis ----------------------------------------------------------------
+
+  /** A pi greeted at version 2 or later. */
+  add(pi: CarriedPi): void {
+    this.pis.add(pi);
+    const t = this.gone.get(pi.instanceId);
+    if (t) {
+      clearTimeout(t);
+      this.gone.delete(pi.instanceId);
+    }
+    pi.send({ case: "relay", value: this.relayState() });
+  }
+
+  /** A pi's connection closed: its sessions go once no connection of its instance is left. */
+  remove(pi: CarriedPi): void {
+    if (!this.pis.delete(pi)) return;
+    for (const [id, p] of this.pending) {
+      if (p.pi !== pi) continue;
+      this.pending.delete(id);
+      p.deliver(errorReply(p.requestId, ErrorCode.SESSION_GONE, "the pi went"));
+    }
+    if (this.connsOf(pi.instanceId).length) {
+      // Sessions only it held end now.
+      for (const sessionId of pi.sessions.keys()) if (!this.holder(pi.instanceId, sessionId)) this.hosted?.end({ instanceId: pi.instanceId, sessionId });
+      return;
+    }
+    clearTimeout(this.gone.get(pi.instanceId));
+    const t = setTimeout(() => {
+      this.gone.delete(pi.instanceId);
+      if (this.connsOf(pi.instanceId).length || this.stopped) return;
+      this.o.log(`pi ${pi.instanceId} has gone`);
+      if (this.mode === RelayMode.CARRIED) this.hosted?.instanceGone(pi.instanceId);
+    }, GONE_GRACE_MS);
+    t.unref();
+    this.gone.set(pi.instanceId, t);
+  }
+
+  frame(pi: CarriedPi, f: PiFrame): void {
+    const k = f.kind;
+    switch (k.case) {
+      case "announce": {
+        let a: SessionAnnouncement;
+        try {
+          a = fromBinary(SessionAnnouncementSchema, k.value.announcement);
+        } catch {
+          return this.o.log(`pi ${pi.instanceId} sent an announcement that does not parse`);
+        }
+        const before = pi.sessions.get(k.value.sessionId);
+        let pushed = k.value.pushed;
+        if (before && before.pushed > pushed) pushed = before.pushed;
+        pi.sessions.set(k.value.sessionId, { bytes: k.value.announcement, announcement: a, pushed });
+        pi.at = ++this.seq;
+        return this.announceOne(pi.instanceId, k.value.sessionId);
+      }
+      case "sessionGone": {
+        pi.sessions.delete(k.value.sessionId);
+        if (!this.holder(pi.instanceId, k.value.sessionId) && this.mode === RelayMode.CARRIED) this.hosted?.end({ instanceId: pi.instanceId, sessionId: k.value.sessionId });
+        return;
+      }
+      case "broadcast":
+        if (this.current(pi.instanceId) !== pi || this.mode !== RelayMode.CARRIED) return;
+        return this.hosted?.broadcast(k.value.sessionId, k.value.message, pi.instanceId);
+      case "reply": {
+        const p = this.pending.get(k.value.id);
+        if (!p || p.pi !== pi) return;
+        this.pending.delete(k.value.id);
+        let m: SessionMessage;
+        try {
+          m = fromBinary(SessionMessageSchema, k.value.message);
+        } catch {
+          m = errorReply(p.requestId, ErrorCode.PI_FAILED, "the pi's answer does not parse");
+        }
+        return p.deliver(m);
+      }
+    }
+  }
+
+  private connsOf(instanceId: string): CarriedPi[] {
+    return [...this.pis].filter((p) => p.instanceId === instanceId);
+  }
+
+  // The connection of an instance clients' messages go to: the one that
+  // announced most recently.
+  private current(instanceId: string): CarriedPi | undefined {
+    let best: CarriedPi | undefined;
+    for (const p of this.pis) if (p.instanceId === instanceId && (!best || p.at > best.at)) best = p;
+    return best;
+  }
+
+  private holder(instanceId: string, sessionId: string): CarriedPi | undefined {
+    const c = this.current(instanceId);
+    if (c?.sessions.has(sessionId)) return c;
+    for (const p of this.pis) if (p.instanceId === instanceId && p.sessions.has(sessionId)) return p;
+    return undefined;
+  }
+
+  // Every session carried, from each instance's current connection.
+  private lives(): Carried[] {
+    const out: Carried[] = [];
+    const seen = new Set<string>();
+    for (const p of this.pis) {
+      if (seen.has(p.instanceId)) continue;
+      seen.add(p.instanceId);
+      const c = this.current(p.instanceId)!;
+      for (const [sessionId, k] of c.sessions) out.push({ instanceId: c.instanceId, sessionId, announcement: () => k.announcement });
+    }
+    return out;
+  }
+
+  // Seals and announces a session, asking a push for a notice newer than
+  // the last pushed, unless its notifications are muted; the pi is told
+  // what was pushed.
+  private announceOne(instanceId: string, sessionId: string): void {
+    if (this.mode !== RelayMode.CARRIED || this.status.kind !== "ready") return;
+    const pi = this.holder(instanceId, sessionId);
+    const k = pi?.sessions.get(sessionId);
+    if (!pi || !k || !this.hosted) return;
+    const number = k.announcement.notice?.number;
+    const fresh = number !== undefined && number > k.pushed;
+    const muted = fresh && k.announcement.notificationsMuted;
+    const push = fresh && !muted;
+    const sent = this.hosted.announce({ instanceId, sessionId, announcement: () => k.announcement }, push);
+    if (sent && (push || muted)) {
+      k.pushed = number!;
+      pi.send({ case: "pushed", value: { sessionId, number: number! } });
+    }
+  }
+
+  private request(instanceId: string, sessionId: string, clientKey: Uint8Array, m: SessionMessage, deliver: (m: SessionMessage) => void): void {
+    const pi = this.holder(instanceId, sessionId);
+    const requestId = messageRequestId(m);
+    if (!pi) return deliver(errorReply(requestId, ErrorCode.SESSION_GONE, "session is no longer live in this process"));
+    const id = ++this.nextId;
+    // A piece of a file, for a prompt to come, is never answered.
+    if (m.body.case !== "attachmentChunk") {
+      this.pending.set(id, { pi, deliver, requestId });
+      if (this.pending.size > PENDING_MAX) {
+        const [oldest, p] = this.pending.entries().next().value!;
+        this.pending.delete(oldest);
+        p.deliver(errorReply(p.requestId, ErrorCode.BUSY, "too many requests waiting"));
+      }
+    }
+    pi.send({ case: "request", value: { id, sessionId, clientKey, message: toBinary(SessionMessageSchema, m) } });
+  }
+
+  // --- The relay ------------------------------------------------------------
+
+  private onStatus(s: HostedStatus): void {
+    this.status = s;
+    this.o.log(`relay ${s.kind}${"reason" in s ? `: ${s.reason}` : ""}`);
+    if (s.kind === "removed" || s.kind === "left" || s.kind === "conflict") {
+      this.o.ended(s.kind === "removed" ? "this computer was removed from its account" : s.kind === "left" ? "this computer left its account, or joined another" : "the account's phone signed two lists with one counter");
+      return;
+    }
+    if (s.kind === "ready") {
+      const mode = s.hostEndpoints ? RelayMode.CARRIED : RelayMode.DIRECT;
+      if (mode !== this.mode) {
+        this.o.log(mode === RelayMode.CARRIED ? "the relay takes host endpoints: pis are carried" : "the relay takes no host endpoints: pis connect directly");
+        // Pis going direct announce themselves; what they announced here
+        // would be stale when they come back.
+        if (mode === RelayMode.DIRECT) for (const p of this.pis) p.sessions.clear();
+      }
+      this.mode = mode;
+    }
+    const r = this.relayState();
+    for (const p of this.pis) p.send({ case: "relay", value: r });
+    if (s.kind === "ready" && this.mode === RelayMode.CARRIED) for (const c of this.lives()) this.announceOne(c.instanceId!, c.sessionId);
+  }
+
+  private relayState(): RelayState {
+    const s = this.status;
+    return create(RelayStateSchema, {
+      mode: this.mode,
+      state: s.kind,
+      reason: "reason" in s ? s.reason : "",
+      origin: this.hosted?.info.origin ?? "",
+      listCounter: this.hosted?.listCounter ?? 0n,
+    });
+  }
+}

@@ -1,12 +1,16 @@
-// A pi process's channels with clients (docs/e2e.md, section 4): Noise IK
-// with the process as responder, the client's list first, then the
-// session's frames (channel.proto), cut into pieces and sent no faster
-// than the client takes them.
+// A computer's channels with clients (docs/e2e.md, section 4): Noise IK
+// with the computer as responder, the client's list first, then the
+// sessions' frames (channel.proto), cut into pieces and sent no faster
+// than the client takes them: the sessions' frames in turn, a whole frame
+// at a time. A pi connected directly sends every session's messages to
+// every channel; pircd, the host endpoint, sends a session's broadcasts
+// only to channels watching it, each session's held to a cap past which
+// they are dropped and the client told to resync.
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import type { Handshake, Noise, StaticKey, Transport } from "@pirc/e2e/noise";
-import { ErrorCode } from "@pirc/protocol";
-import { ChannelFrameSchema, FrameSchema, type ChannelFrame, type Device, type Frame, type SessionFrame } from "@pirc/protocol/v1alpha2";
-import { ACK_BYTES, ACK_MESSAGES, Joiner, LAST, pieces, QUEUE_BYTES, WINDOW_BYTES, WINDOW_MESSAGES } from "@pirc/relay-client/channel";
+import { ErrorCode, errorReply, messageRequestId, SessionMessageSchema } from "@pirc/protocol";
+import { ChannelFrameSchema, FrameSchema, ResyncSchema, SessionFrameSchema, type ChannelFrame, type Device, type Frame, type SessionFrame } from "@pirc/protocol/v1alpha2";
+import { ACK_BYTES, ACK_MESSAGES, FRAME_MAX, Joiner, LAST, pieces, QUEUE_BYTES, WINDOW_BYTES, WINDOW_MESSAGES } from "@pirc/relay-client/channel";
 
 import { clientByChannelKey, type HeldList, type Offered } from "./account.ts";
 
@@ -25,6 +29,15 @@ export interface ChannelHost {
   readonly accountId: Uint8Array;
   readonly staticKey: StaticKey;
   readonly noise: Noise;
+  /**
+   * The computer's host endpoint, pircd, carrying every pi of the
+   * computer: watches, instance IDs in session frames, and channels
+   * scoped to one pi for older clients (channel.proto). A pi connected
+   * directly is not one.
+   */
+  readonly hostEndpoint?: boolean;
+  /** How many sessions it carries, which the cap on channels waiting grows with. */
+  carried?(): number;
   /** Reads the list folder again for a version another process stored. */
   refreshList(): void;
   /** The newest version held, after any refresh. */
@@ -35,26 +48,73 @@ export interface ChannelHost {
   listed(): boolean;
   sendFrame(f: Frame): boolean;
   ready(ch: Channel): void;
-  session(ch: Channel, s: SessionFrame): void;
+  /**
+   * A client's request; instanceId is the pi it names, else the channel's
+   * scope, else "" (a pi's own channel, or none named on a host
+   * endpoint's own).
+   */
+  session(ch: Channel, s: SessionFrame, instanceId: string): void;
   log(msg: string): void;
 }
 
+/** The most sessions a channel to a host endpoint watches at once. */
+export const MAX_WATCHES = 8;
+/** What one session's broadcasts may hold in a channel: four of the largest frames. */
+export const BROADCAST_BYTES = 4 * FRAME_MAX;
+/** Requests from one channel waiting for room for their answers. */
+export const MAX_HELD_REQUESTS = 64;
+// A session resynced again within this waits longer each time, from the
+// first to the last of these.
+export const RESYNC_WINDOW_MS = 60_000;
+export const RESYNC_FIRST_WAIT_MS = 1_000;
+export const RESYNC_MAX_WAIT_MS = 60_000;
+
 type State = "handshake" | "waiting" | "ready" | "closed";
+
+// A frame waiting its turn, encoded, and whether it is a broadcast.
+interface Item {
+  bytes: Uint8Array;
+  broadcast: boolean;
+}
+
+// One session's frames in a channel (key "" for the channel's own).
+interface Queue {
+  items: Item[];
+  broadcastBytes: number;
+  // Dropped broadcasts: the Resync is due at this time, and broadcasts
+  // are dropped until it is sent.
+  resyncTimer?: ReturnType<typeof setTimeout>;
+  resyncing: boolean;
+  lastResync: number;
+  wait: number;
+}
+
+const keyOf = (instanceId: string, sessionId: string) => `${instanceId}\n${sessionId}`;
 
 export class Channel {
   state: State = "handshake";
   /** The client, once its list checked out. */
   client: Device | undefined;
+  // Watches, once the client sent a Watch or an Unwatch (a host endpoint's).
+  private watching = false;
+  private readonly watches = new Set<string>();
   private handshake: Handshake | undefined;
   private transport: Transport | undefined;
   private joiner = new Joiner();
   // In order: incoming Noise messages wait for the handshake.
   private chain: Promise<void> = Promise.resolve();
   private timer: ReturnType<typeof setTimeout> | undefined;
-  // Pieces waiting for the window; every message sent and not yet counted
-  // by the client, with its size, 0 for a count of ours.
-  private queue: Uint8Array[] = [];
+  // Each session's frames, and the sessions with frames, in turn; the
+  // pieces of the frame being sent, which no other frame's interleave.
+  private queues = new Map<string, Queue>();
+  private turns: string[] = [];
+  private current: Uint8Array[] = [];
   private queued = 0;
+  private otherBytes = 0;
+  // Requests waiting for room for their answers.
+  private held: [SessionFrame, string][] = [];
+  // Every message sent and not yet counted by the client, with its size,
+  // 0 for a count of ours.
   private inFlight: number[] = [];
   private inFlightBytes = 0;
   private inFlightMessages = 0;
@@ -69,7 +129,30 @@ export class Channel {
     readonly id: bigint,
     private readonly host: ChannelHost,
     private readonly onClosed: (ch: Channel) => void,
+    /** On a host endpoint, the one pi an older client opened this channel to. */
+    readonly scope?: string,
   ) {}
+
+  private get endpoint(): boolean {
+    return this.host.hostEndpoint === true;
+  }
+
+  /** Whether the session's announcements go to this channel. */
+  shows(instanceId: string): boolean {
+    return !this.endpoint || this.scope === undefined || this.scope === instanceId;
+  }
+
+  /** Whether the session's broadcasts go to this channel. */
+  wants(instanceId: string, sessionId: string): boolean {
+    if (!this.endpoint) return true;
+    if (this.watching) return this.watches.has(keyOf(instanceId, sessionId)) && this.shows(instanceId);
+    return this.scope !== undefined && this.scope === instanceId;
+  }
+
+  /** The sessions watched, for status and tests. */
+  get watched(): number {
+    return this.watches.size;
+  }
 
   start(message1: Uint8Array): void {
     this.timer = setTimeout(() => this.close(ErrorCode.TIMEOUT), WAIT_MS);
@@ -158,13 +241,78 @@ export class Channel {
       return true;
     }
     if (this.state !== "ready") return true;
-    if (b.case === "received") {
-      this.ack(b.value);
-      return false;
+    switch (b.case) {
+      case "received":
+        this.ack(b.value);
+        return false;
+      case "session":
+        if (!b.value.sessionId) break;
+        this.request(b.value);
+        return true;
+      case "watch":
+      case "unwatch":
+        if (!this.endpoint) break;
+        this.watch(b.case === "watch", b.value.instanceId, b.value.sessionId);
+        return true;
     }
-    if (b.case === "session" && b.value.sessionId) this.host.session(this, b.value);
-    else this.close(ErrorCode.INVALID);
+    this.close(ErrorCode.INVALID);
     return true;
+  }
+
+  private watch(on: boolean, instanceId: string, sessionId: string): void {
+    if (!instanceId || !sessionId) return this.close(ErrorCode.INVALID);
+    this.watching = true;
+    const key = keyOf(instanceId, sessionId);
+    if (on) {
+      if (this.watches.has(key)) return;
+      if (this.watches.size >= MAX_WATCHES) {
+        this.host.log(`channel ${this.id}: a ninth watch`);
+        return this.close(ErrorCode.INVALID);
+      }
+      this.watches.add(key);
+      return;
+    }
+    if (!this.watches.delete(key)) return;
+    // Its broadcasts not yet started go, and any resync with them.
+    const q = this.queues.get(key);
+    if (q) {
+      this.dropBroadcasts(key, q);
+      clearTimeout(q.resyncTimer);
+      q.resyncing = false;
+    }
+  }
+
+  // A client's request, passed on once there is room for its answer. On
+  // a host endpoint's own channel a request must name its pi.
+  private request(s: SessionFrame): void {
+    const instanceId = s.instanceId || (this.endpoint ? (this.scope ?? "") : "");
+    if (this.endpoint && !instanceId) {
+      let requestId = "";
+      if (s.body.case === "message") {
+        try {
+          requestId = messageRequestId(fromBinary(SessionMessageSchema, s.body.value));
+        } catch {
+          // Answered without its ID.
+        }
+      }
+      this.answer("", s.sessionId, toBinary(SessionMessageSchema, errorReply(requestId, ErrorCode.SESSION_GONE, "the request names no pi")));
+      return;
+    }
+    this.held.push([s, instanceId]);
+    if (this.held.length > MAX_HELD_REQUESTS) return this.close(ErrorCode.RATE_LIMITED);
+    this.release();
+  }
+
+  // Whether an answer of the largest size still fits the channel's queue.
+  private room(): boolean {
+    return (this.watching ? this.otherBytes : this.queued) <= QUEUE_BYTES - FRAME_MAX;
+  }
+
+  private release(): void {
+    while (this.state === "ready" && this.held.length && this.room()) {
+      const [s, instanceId] = this.held.shift()!;
+      this.host.session(this, s, instanceId);
+    }
   }
 
   private ack(n: bigint): void {
@@ -177,17 +325,33 @@ export class Channel {
       }
     }
     this.pump();
+    this.release();
   }
 
-  /** Sends a frame to the client, when ready; false if the channel is over. */
-  send(f: ChannelFrame): boolean {
+  private queue(key: string): Queue {
+    let q = this.queues.get(key);
+    if (!q) this.queues.set(key, (q = { items: [], broadcastBytes: 0, resyncing: false, lastResync: -Infinity, wait: 0 }));
+    return q;
+  }
+
+  // Puts a frame in its session's queue; false if the channel ended for it.
+  private enqueue(key: string, bytes: Uint8Array, broadcast: boolean): boolean {
     if (this.state !== "ready") return false;
-    const ps = pieces(toBinary(ChannelFrameSchema, f));
-    for (const p of ps) {
-      this.queue.push(p);
-      this.queued += p.length;
-    }
-    if (this.queued > QUEUE_BYTES) {
+    const q = this.queue(key);
+    if (!q.items.length) this.turns.push(key);
+    q.items.push({ bytes, broadcast });
+    this.queued += bytes.length;
+    if (broadcast) q.broadcastBytes += bytes.length;
+    else this.otherBytes += bytes.length;
+    if (!this.watching) {
+      // A pi's channel, or an older client's: as one slow channel always was.
+      if (this.queued > QUEUE_BYTES) {
+        this.close(ErrorCode.RATE_LIMITED);
+        return false;
+      }
+    } else if (broadcast && q.broadcastBytes > BROADCAST_BYTES) {
+      this.resync(key, q);
+    } else if (this.otherBytes > 2 * QUEUE_BYTES) {
       this.close(ErrorCode.RATE_LIMITED);
       return false;
     }
@@ -195,14 +359,102 @@ export class Channel {
     return this.state === "ready";
   }
 
+  private dropBroadcasts(key: string, q: Queue): void {
+    const kept = q.items.filter((i) => !i.broadcast);
+    for (const i of q.items) if (i.broadcast) this.queued -= i.bytes.length;
+    q.items = kept;
+    q.broadcastBytes = 0;
+    if (!kept.length) this.turns = this.turns.filter((k) => k !== key);
+  }
+
+  // The session's broadcasts not yet started are dropped, and the client
+  // told to resync it, at once, or after a wait that grows while it keeps
+  // happening.
+  private resync(key: string, q: Queue): void {
+    this.dropBroadcasts(key, q);
+    const now = Date.now();
+    q.wait = now - q.lastResync < RESYNC_WINDOW_MS ? Math.min(RESYNC_MAX_WAIT_MS, Math.max(RESYNC_FIRST_WAIT_MS, q.wait * 2)) : 0;
+    q.lastResync = now;
+    q.resyncing = true;
+    const [instanceId, sessionId] = key.split("\n") as [string, string];
+    this.host.log(`channel ${this.id}: session ${sessionId} dropped for a slow client; resync${q.wait ? ` in ${q.wait} ms` : ""}`);
+    const send = () => {
+      q.resyncTimer = undefined;
+      if (this.state !== "ready" || !q.resyncing) return;
+      q.resyncing = false;
+      q.lastResync = Date.now();
+      this.enqueue(key, this.encode(instanceId, sessionId, { case: "resync", value: create(ResyncSchema) }), false);
+    };
+    clearTimeout(q.resyncTimer);
+    if (q.wait === 0) return send();
+    q.resyncTimer = setTimeout(send, q.wait);
+    q.resyncTimer.unref?.();
+  }
+
+  private encode(instanceId: string, sessionId: string, body: SessionFrame["body"]): Uint8Array {
+    const s = create(SessionFrameSchema, { sessionId, instanceId: this.endpoint ? instanceId : "", body });
+    return toBinary(ChannelFrameSchema, create(ChannelFrameSchema, { body: { case: "session", value: s } }));
+  }
+
+  /** A session's whole announcement, to every channel that shows its pi. */
+  announce(instanceId: string, sessionId: string, announcement: Uint8Array): boolean {
+    if (!this.shows(instanceId)) return true;
+    return this.enqueue(keyOf(instanceId, sessionId), this.encode(instanceId, sessionId, { case: "announcement", value: announcement }), false);
+  }
+
+  /** A session's broadcast, to a channel that wants it. */
+  broadcast(instanceId: string, sessionId: string, message: Uint8Array): boolean {
+    if (!this.wants(instanceId, sessionId)) return true;
+    const key = keyOf(instanceId, sessionId);
+    if (this.queues.get(key)?.resyncing) return true;
+    return this.enqueue(key, this.encode(instanceId, sessionId, { case: "message", value: message }), true);
+  }
+
+  /** An answer to this client's own request, watching or not. */
+  answer(instanceId: string, sessionId: string, message: Uint8Array): boolean {
+    return this.enqueue(keyOf(instanceId, sessionId), this.encode(instanceId, sessionId, { case: "message", value: message }), false);
+  }
+
+  /** Sends a frame to the client, when ready; false if the channel is over. */
+  send(f: ChannelFrame): boolean {
+    return this.enqueue("", toBinary(ChannelFrameSchema, f), false);
+  }
+
+  /** A session's frame, as an answer is sent: in its session's turn, never dropped. */
   sendSession(s: SessionFrame): boolean {
-    return this.send(create(ChannelFrameSchema, { body: { case: "session", value: s } }));
+    return this.enqueue(keyOf(s.instanceId, s.sessionId), toBinary(ChannelFrameSchema, create(ChannelFrameSchema, { body: { case: "session", value: s } })), false);
+  }
+
+  // The next frame, from the sessions in turn.
+  private next(): Uint8Array | undefined {
+    let key: string | undefined;
+    let q: Queue | undefined;
+    // A session whose broadcasts were dropped may have nothing left.
+    do {
+      key = this.turns.shift();
+      if (key === undefined) return undefined;
+      q = this.queues.get(key);
+    } while (!q?.items.length);
+    const item = q.items.shift()!;
+    if (item.broadcast) q.broadcastBytes -= item.bytes.length;
+    else this.otherBytes -= item.bytes.length;
+    this.queued -= item.bytes.length;
+    if (q.items.length) this.turns.push(key);
+    // Kept while a resync is due or recent, for its wait to grow.
+    else if (!q.resyncing && Date.now() - q.lastResync > RESYNC_WINDOW_MS) this.queues.delete(key);
+    return item.bytes;
   }
 
   private pump(): void {
-    while (this.state === "ready" && this.queue.length && this.inFlightMessages < WINDOW_MESSAGES && this.inFlightBytes + this.queue[0].length <= WINDOW_BYTES) {
-      const p = this.queue.shift()!;
-      this.queued -= p.length;
+    while (this.state === "ready") {
+      if (!this.current.length) {
+        const f = this.next();
+        if (!f) return;
+        this.current = pieces(f);
+      }
+      const p = this.current[0];
+      if (this.inFlightMessages >= WINDOW_MESSAGES || this.inFlightBytes + p.length > WINDOW_BYTES) return;
+      this.current.shift();
       this.transmit(p, true);
     }
   }
@@ -227,10 +479,14 @@ export class Channel {
     if (this.state === "closed") return;
     this.state = "closed";
     clearTimeout(this.timer);
+    for (const q of this.queues.values()) clearTimeout(q.resyncTimer);
     this.transport?.close();
     this.transport = undefined;
     this.handshake = undefined;
-    this.queue = [];
+    this.queues.clear();
+    this.turns = [];
+    this.current = [];
+    this.held = [];
     if (tell) this.host.sendFrame(create(FrameSchema, { body: { case: "closeChannel", value: { channelId: this.id, code } } }));
     this.onClosed(this);
   }
@@ -256,12 +512,15 @@ export class Channels {
   onFrame(f: Frame): boolean {
     const b = f.body;
     if (b.case === "openChannel") {
-      const { channelId, message } = b.value;
+      const { channelId, message, requestedInstanceId } = b.value;
       const refuse = (code: ErrorCode) => this.host.sendFrame(create(FrameSchema, { body: { case: "closeChannel", value: { channelId, code } } }));
       if (this.all.has(channelId)) return refuse(ErrorCode.INVALID), true;
       const waiting = [...this.all.values()].filter((c) => c.state !== "ready").length;
-      if (waiting >= MAX_WAITING || this.all.size >= MAX_CHANNELS) return refuse(ErrorCode.RATE_LIMITED), true;
-      const ch = new Channel(channelId, this.host, (c) => this.all.delete(c.id));
+      // A host endpoint's every client reopens at once after a restart.
+      const maxWaiting = MAX_WAITING + (this.host.carried?.() ?? 0);
+      if (waiting >= maxWaiting || this.all.size >= MAX_CHANNELS) return refuse(ErrorCode.RATE_LIMITED), true;
+      const scope = this.host.hostEndpoint && requestedInstanceId ? requestedInstanceId : undefined;
+      const ch = new Channel(channelId, this.host, (c) => this.all.delete(c.id), scope);
       this.all.set(channelId, ch);
       ch.start(message);
       return true;
@@ -291,6 +550,11 @@ export class Channels {
       const still = ch.client && clientByChannelKey(newest.body, ch.client.channelKey);
       if (!still || !sameKey(still.signingKey, ch.client!.signingKey)) ch.close(ErrorCode.PERMISSION_DENIED);
     }
+  }
+
+  /** Closes the channels an older client opened to a pi that has gone. */
+  closeScoped(instanceId: string): void {
+    for (const ch of [...this.all.values()]) if (ch.scope === instanceId) ch.close(ErrorCode.SESSION_GONE);
   }
 
   /** Every channel ends: the connection went (tell false) or the computer left. */

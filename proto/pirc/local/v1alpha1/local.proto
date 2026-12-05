@@ -8,6 +8,13 @@ syntax = "proto3";
 // Each frame is a 4-byte big-endian length, then a PiFrame (pi to pircd)
 // or a PircdFrame (pircd to pi). A pi's first frame is its hello; pircd
 // answers with a welcome or a refusal.
+//
+// Version 1 is pircd's life only: the pi keeps its own relay connection.
+// Version 2 adds the sessions: pircd carries the pi's sessions on its one
+// relay connection, sealing each announcement and notice from what the pi
+// sends unsealed, and passes clients' requests to the pi that runs the
+// session named. A frame of a later version is never sent to a pi that
+// negotiated an earlier one.
 package pirc.local.v1alpha1;
 
 // From a pi.
@@ -17,6 +24,12 @@ message PiFrame {
     Ping ping = 2;
     Pong pong = 3;
     StatusRequest status = 4;
+    // Version 2.
+    Announce announce = 5;
+    SessionGone session_gone = 6;
+    Broadcast broadcast = 7;
+    Reply reply = 8;
+    AccountChanged account_changed = 9;
   }
 }
 
@@ -29,6 +42,10 @@ message PircdFrame {
     Pong pong = 4;
     Stop stop = 5;
     PircdStatus status = 6;
+    // Version 2.
+    RelayState relay = 7;
+    Request request = 8;
+    Pushed pushed = 9;
   }
 }
 
@@ -97,4 +114,82 @@ message PircdStatus {
   uint32 pis = 3;
   uint32 channels = 4;
   uint32 pid = 5;
+}
+
+// --- Version 2 ------------------------------------------------------------
+
+// A session this pi runs, and its state now: sent when it starts, on every
+// change, and again whenever the pi connects. pircd keeps the newest of
+// each session, seals it to every client and its notice to every phone,
+// and announces it, now and at every login and newer list.
+message Announce {
+  string session_id = 1;
+  // A pirc.v1alpha1.SessionAnnouncement.
+  bytes announcement = 2;
+  // The number of the newest notice already pushed to the phones (by this
+  // pircd, an earlier one, or the pi itself connected directly): pircd
+  // asks for a push only for a newer notice, and not when the session's
+  // notifications are muted.
+  uint64 pushed = 3;
+}
+
+// The session ended in this pi: /new, /resume, quit.
+message SessionGone {
+  string session_id = 1;
+}
+
+// A session's message for every client watching it.
+message Broadcast {
+  string session_id = 1;
+  // A pirc.v1alpha1.SessionMessage.
+  bytes message = 2;
+}
+
+// A client's request for a session of this pi.
+message Request {
+  // pircd's, to match the reply.
+  uint64 id = 1;
+  string session_id = 2;
+  // The client's signing key: requests are idempotent per client.
+  bytes client_key = 3;
+  // A pirc.v1alpha1.SessionMessage.
+  bytes message = 4;
+}
+
+// The answer to a Request, once; none for a piece of an attachment.
+message Reply {
+  uint64 id = 1;
+  bytes message = 2;
+}
+
+// The pi joined or left an account (/pirc join, /pirc leave): pircd
+// checks the account folder now rather than at its next check.
+message AccountChanged {}
+
+// pircd's relay connection: sent after the welcome and on every change.
+message RelayState {
+  RelayMode mode = 1;
+  // As /pirc status says it: "connecting", "ready", "offline"...
+  string state = 2;
+  string reason = 3;
+  // The relay's origin, and the newest list's counter held.
+  string origin = 4;
+  uint64 list_counter = 5;
+}
+
+enum RelayMode {
+  RELAY_MODE_UNSPECIFIED = 0;
+  // pircd carries this pi's sessions (also while it is still logging in).
+  RELAY_MODE_CARRIED = 1;
+  // The relay takes no host endpoints: the pi connects directly, as with
+  // version 1, until pircd says CARRIED.
+  RELAY_MODE_DIRECT = 2;
+}
+
+// A notice went to the relay with push: the pi keeps the number, and
+// says it in its next Announce, so that a notice is pushed once across
+// pircd's restarts.
+message Pushed {
+  string session_id = 1;
+  uint64 number = 2;
 }

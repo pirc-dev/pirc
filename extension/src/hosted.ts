@@ -1,7 +1,9 @@
-// A pi process of a computer in a hosted account (docs/e2e.md): logged in
-// to the account's relay with the account's keys, its list folder kept up
-// to date, a channel per client, and each session's announcement sealed
-// to every client and its notice to every phone.
+// A computer's connection to its hosted account's relay (docs/e2e.md):
+// logged in with the account's keys, its list folder kept up to date, a
+// channel per client, and each session's announcement sealed to every
+// client and its notice to every phone. A pi connected directly has one
+// for its own sessions; pircd, the computer's host endpoint, has one for
+// every pi of the computer (docs/design.md, section 4).
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { load as loadE2e, type E2e } from "@pirc/e2e";
 import { load as loadNoise, type Noise, type SodiumStaticKey } from "@pirc/e2e/noise";
@@ -18,7 +20,6 @@ export const ENDED_FILE = "ended";
 
 import { folderIdentity, keysOf, ListFolder, listsSelf, readInfo, readSecrets, selfDevice, type AccountInfo, type AccountKeys, type HeldList, type Offered } from "./account.ts";
 import { Channel, Channels, FRAME_MAX, type ChannelHost } from "./channel.ts";
-import type { Live } from "./live.ts";
 
 // The folder is read again this often: for a version another process
 // stored, and to stop soon after another process left the account or
@@ -29,7 +30,8 @@ export const HOSTED_PAYLOAD_BYTES = FRAME_MAX - 4096;
 
 export type HostedStatus =
   | { kind: "connecting" | "stopped" }
-  | { kind: "ready" }
+  // hostEndpoints: the relay takes host endpoints (relay.proto, Welcome).
+  | { kind: "ready"; hostEndpoints?: boolean }
   | { kind: "offline" | "refused" | "unsupported"; reason: string }
   // The newest list no longer has this computer.
   | { kind: "removed" }
@@ -38,17 +40,30 @@ export type HostedStatus =
   // Another process of this computer left the account, or joined another.
   | { kind: "left" };
 
+/** A session carried: its pi's instance (the connection's when absent), its ID and its state. */
+export interface Carried {
+  readonly instanceId?: string;
+  readonly sessionId: string;
+  announcement(): SessionAnnouncement;
+}
+
 /** What the process gives the hosted link. */
 export interface HostedSink {
+  /** The connection's own instance: a pi's, or pircd's. */
   readonly instanceId: string;
+  /** pircd's connection, carrying every pi of the computer. */
+  readonly hostEndpoint?: boolean;
   /** The computer's name, sealed with each announcement. */
   readonly computerName: string;
-  /** The sessions to announce: the live one and one suspended by a reload. */
-  lives(): Live[];
+  /** The sessions to announce: a pi's live one and one suspended by a reload; pircd's every pi's. */
+  lives(): Carried[];
   /** Announces a session again: on a newer list, with push as the process decides. */
-  announce(live: Live): void;
-  /** A client's request for a session, answered through deliver. */
-  request(sessionId: string, clientKey: Uint8Array, m: SessionMessage, deliver: (reply: SessionMessage) => void): void;
+  announce(live: Carried): void;
+  /**
+   * A client's request for a session, answered through deliver; instanceId
+   * is the pi it names, "" on a host endpoint when it names none.
+   */
+  request(sessionId: string, clientKey: Uint8Array, m: SessionMessage, deliver: (reply: SessionMessage) => void, instanceId: string): void;
   onStatus(s: HostedStatus): void;
   log(msg: string): void;
   fail(where: string, e: unknown): void;
@@ -88,6 +103,7 @@ export class Hosted implements ChannelHost {
       signer: { publicKey: keys.signingKey, sign: async (m) => keys.sign(m) },
       listCounter: () => this.lists.newest?.counter ?? 0n,
       instanceId: sink.instanceId,
+      hostEndpoint: sink.hostEndpoint,
       open: wsSocket,
       onFrame: (f) => this.onFrame(f),
       onState: (s) => this.onState(s),
@@ -183,7 +199,7 @@ export class Hosted implements ChannelHost {
         // The relay is behind this computer, restored from an older copy:
         // it is given the newest held.
         if (this.lists.newest && s.welcome.listCounter < this.lists.newest.counter) this.publish(this.lists.newest.bytes);
-        this.setStatus({ kind: "ready" });
+        this.setStatus({ kind: "ready", hostEndpoints: s.welcome.hostEndpoints });
         return;
       case "offline":
       case "refused":
@@ -244,6 +260,19 @@ export class Hosted implements ChannelHost {
     return !this.over;
   }
 
+  get hostEndpoint(): boolean {
+    return this.sink.hostEndpoint === true;
+  }
+
+  carried(): number {
+    return this.hostEndpoint ? this.sink.lives().length : 0;
+  }
+
+  /** The channels open, for status. */
+  get channelCount(): number {
+    return this.channels.size;
+  }
+
   sendFrame(f: Frame): boolean {
     return this.conn.send(f);
   }
@@ -252,7 +281,7 @@ export class Hosted implements ChannelHost {
     for (const live of this.sink.lives()) this.sendAnnouncement(ch, live);
   }
 
-  session(ch: Channel, s: SessionFrame): void {
+  session(ch: Channel, s: SessionFrame, instanceId: string): void {
     if (s.body.case !== "message") return ch.close(ErrorCode.INVALID);
     let m: SessionMessage;
     try {
@@ -264,10 +293,11 @@ export class Hosted implements ChannelHost {
     // To the channel it came on while that lasts, else to the client's
     // newest: a repeat of a request still pending, sent on a new channel
     // after the old one closed, is not run again, and its answer goes there.
-    this.sink.request(s.sessionId, client.signingKey, m, (reply) => {
+    const reply = (r: SessionMessage) => {
       const to = ch.state === "ready" ? ch : this.channels.newestFor(client.signingKey);
-      to?.sendSession({ $typeName: "pirc.v1alpha2.SessionFrame", sessionId: s.sessionId, body: { case: "message", value: toBinary(SessionMessageSchema, reply) } });
-    });
+      to?.answer(instanceId, s.sessionId, toBinary(SessionMessageSchema, r));
+    };
+    this.sink.request(s.sessionId, client.signingKey, m, reply, instanceId);
   }
 
   log(msg: string): void {
@@ -276,13 +306,18 @@ export class Hosted implements ChannelHost {
 
   // --- Sessions ---------------------------------------------------------
 
-  private sendAnnouncement(ch: Channel, live: Live): void {
-    ch.sendSession({ $typeName: "pirc.v1alpha2.SessionFrame", sessionId: live.sessionId, body: { case: "announcement", value: toBinary(SessionAnnouncementSchema, live.announcement()) } });
+  private instanceOf(live: Carried): string {
+    return live.instanceId ?? this.sink.instanceId;
   }
 
-  broadcast(sessionId: string, m: SessionMessage): void {
-    const bytes = toBinary(SessionMessageSchema, m);
-    for (const ch of this.channels.ready) ch.sendSession({ $typeName: "pirc.v1alpha2.SessionFrame", sessionId, body: { case: "message", value: bytes } });
+  private sendAnnouncement(ch: Channel, live: Carried): void {
+    ch.announce(this.instanceOf(live), live.sessionId, toBinary(SessionAnnouncementSchema, live.announcement()));
+  }
+
+  /** A session's message, to every channel that wants it. */
+  broadcast(sessionId: string, m: SessionMessage | Uint8Array, instanceId = this.sink.instanceId): void {
+    const bytes = m instanceof Uint8Array ? m : toBinary(SessionMessageSchema, m);
+    for (const ch of this.channels.ready) ch.broadcast(instanceId, sessionId, bytes);
   }
 
   private ordering(): bigint {
@@ -296,7 +331,7 @@ export class Hosted implements ChannelHost {
    * every phone, sends them with push when asked, and sends the whole
    * announcement down every channel; false when it could not be sent.
    */
-  announce(live: Live, push = false): boolean {
+  announce(live: Carried, push = false): boolean {
     const newest = this.lists.newest;
     if (this.over || this.status.kind !== "ready" || !newest) return false;
     const a = live.announcement();
@@ -323,14 +358,29 @@ export class Hosted implements ChannelHost {
       create(FrameSchema, {
         body: {
           case: "sessionAnnounce",
-          value: { session: { hostKey: this.keys.signingKey, sessionId: live.sessionId, instanceId: this.sink.instanceId }, push, announcements: announcements.copies.map(copy), notices: notices.copies.map(copy) },
+          value: { session: { hostKey: this.keys.signingKey, sessionId: live.sessionId, instanceId: this.instanceOf(live) }, push, announcements: announcements.copies.map(copy), notices: notices.copies.map(copy) },
         },
       }),
     );
   }
 
-  end(live: Live): void {
-    this.conn.send(create(FrameSchema, { body: { case: "sessionEnd", value: { session: { hostKey: this.keys.signingKey, sessionId: live.sessionId, instanceId: this.sink.instanceId } } } }));
+  end(live: Pick<Carried, "instanceId" | "sessionId">): void {
+    this.conn.send(create(FrameSchema, { body: { case: "sessionEnd", value: { session: { hostKey: this.keys.signingKey, sessionId: live.sessionId, instanceId: live.instanceId ?? this.sink.instanceId } } } }));
+  }
+
+  /**
+   * A pi this host endpoint carried has gone: its sessions end on the
+   * relay, and older clients' channels to it close.
+   */
+  instanceGone(instanceId: string): void {
+    this.channels.closeScoped(instanceId);
+    this.conn.send(create(FrameSchema, { body: { case: "instanceGone", value: { instanceId } } }));
+  }
+
+  /** Logs out: each session ended, then the connection closed, so the relay keeps none. */
+  logout(): void {
+    if (this.status.kind === "ready") for (const live of this.sink.lives()) this.end(live);
+    this.stop();
   }
 }
 

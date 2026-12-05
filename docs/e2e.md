@@ -22,7 +22,7 @@ A reviewer should recognise each part by name and need to check only how it is u
 | Part | Standard | Precedent |
 |---|---|---|
 | All cryptography | libsodium 1.0.18 or later (audited in 2017, at 1.0.12) | NaCl's design; Threema builds on NaCl |
-| Live channel, client to pi process | Noise `IK`, `25519_ChaChaPoly_SHA512` | WireGuard's handshake (`IKpsk2`), WhatsApp's transport |
+| Live channel, client to computer (its pircd) or pi process | Noise `IK`, `25519_ChaChaPoly_SHA512` | WireGuard's handshake (`IKpsk2`), WhatsApp's transport |
 | Who is in the account | One list of public keys, signed by one phone | WhatsApp's linked devices; SSH's `authorized_keys` |
 | What the relay stores | libsodium's `crypto_box`, one copy per client | Threema's stored messages (NaCl box) |
 | Joining | A QR code or pasted text holding a one-time secret, then Noise `XXpsk3` | The flow is Signal's and WhatsApp's device linking; the handshake is Noise's own |
@@ -191,7 +191,7 @@ phone shows each computer not yet on its newest version ("removal not yet confir
 box'"). A relay working with a stolen client can keep the new version from a computer for as
 long as no honest client connects to it; that display is the only defence (section 8).
 
-## 4. Live use: a channel per client and pi process
+## 4. Live use: a channel per client and computer or pi process
 
 A client that opens a session starts **Noise `IK`** with that pi process, knowing the computer's
 channel key from the list. The prologue is framed(`pirc-e2e-v2 channel`, the channel's version, 1,
@@ -220,6 +220,17 @@ client opens a channel by the computer's signing key and that ID, with IK's firs
 relay passes it to the newest connection of that process, gives the channel an ID, and passes
 each Noise message on in order, unread, without saying who opened it. A channel lives only
 while both connections do, and the relay closes it when either device is removed.
+
+**A computer's host endpoint.** On a hosted relay a computer may run pircd (`docs/design.md`,
+section 4), one process that holds the computer's relay connection for all its pi processes and
+logs in with an instance of its own as the computer's host endpoint. A client then opens one
+channel to it, by the same signing key and IK with the same channel key, and that channel
+carries every session of the computer, each frame naming the pi process it belongs to. The pi
+processes reach pircd over a socket only the person's user can open, and send it their sessions
+unsealed: anything that can open the socket can read the computer's keys anyway. Nothing about
+the channel changes: the same keys, handshake, prologue and checks. An older client that opens a
+channel by a pi process's instance reaches pircd too (section 8), on a channel scoped to that
+process.
 
 HMAC-SHA-512 in Noise's key derivation is libsodium's `crypto_auth_hmacsha512` in its init,
 update and final form, which takes Noise's 64-byte key; never `crypto_auth`, which truncates.

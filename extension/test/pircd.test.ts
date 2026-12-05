@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { accountDir } from "../src/account.ts";
+import { accountFolder, accountId, computer, phone, v1, version } from "./account-fixture.ts";
 import { pircdSettings } from "../src/config.ts";
 import { alive, clearStale, createRecord, folderId, PID_FILE, pircdPaths, privateDir, processId, readRecord, takeLock, type Platform, type ProcessReader } from "../src/pircd/files.ts";
 import { cleanEnv, pircdCommand, PircdLink, type LinkState } from "../src/pircd/link.ts";
@@ -99,24 +99,19 @@ test("the local link uses the highest version both sides speak", () => {
 
 // --- Real pircd processes ---------------------------------------------
 
-const ACCOUNT = { accountId: new Uint8Array(32).fill(7), phoneKey: new Uint8Array(32).fill(8) };
-const SIGNING_SEED = new Uint8Array(32).fill(9);
-
+// A real account, with its list, at a relay that is not there: pircd
+// keeps trying to log in, which these tests do not need.
 function setup(idleSeconds = 1) {
-  const t = mkdtempSync(join(tmpdir(), "pircd-"));
+  const { config: t } = accountFolder([{ counter: 1n, bytes: v1 }, { counter: 2n, bytes: version(2n, [phone, computer]) }], "ws://127.0.0.1:9");
   const config = join(t, "host.json");
   writeFileSync(config, JSON.stringify({ pircd: true, pircdIdleSeconds: idleSeconds, pircdSocketDir: join(t, "run"), pircdStateDir: join(t, "state") }));
-  const dir = accountDir(config);
-  mkdirSync(dir, { mode: 0o700 });
-  const b = (x: Uint8Array) => Buffer.from(x).toString("base64url");
-  writeFileSync(join(dir, "keys"), JSON.stringify({ signing: b(SIGNING_SEED), channel: b(new Uint8Array(32).fill(1)), box: b(new Uint8Array(32).fill(2)) }));
-  writeFileSync(join(dir, "account.json"), JSON.stringify({ accountId: b(ACCOUNT.accountId), phoneKey: b(ACCOUNT.phoneKey), origin: "wss://relay.example" }));
   return { t, config, paths: pircdPaths(config, pircdSettings(config)) };
 }
 
+const ACCOUNT = { accountId };
+
 async function signingKey(): Promise<Uint8Array> {
-  const { signingKeyOf } = await import("../src/account.ts");
-  return signingKeyOf(SIGNING_SEED);
+  return computer.signingKey;
 }
 
 function link(s: ReturnType<typeof setup>, name: string, key: Uint8Array, over: { expected?: Uint8Array } = {}) {

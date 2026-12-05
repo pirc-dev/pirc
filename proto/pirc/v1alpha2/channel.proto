@@ -1,5 +1,16 @@
-// What a channel between a client and a pi process carries, inside Noise
+// What a channel between a client and a computer carries, inside Noise
 // IK's transport (docs/e2e.md, section 4). The relay sees none of it.
+//
+// A channel goes to a pi process connected directly, or to the computer's
+// host endpoint, pircd (relay.proto, Hello.host_endpoint). A host
+// endpoint carries every pi of the computer in one channel: each session
+// is named by its pi's instance and its ID (SessionFrame), every
+// session's announcement goes to every client, and a session's messages
+// only to clients watching it (Watch). A channel to a host endpoint opened
+// by a pi's instance (an older client's: relay.proto,
+// OpenChannel.requested_instance_id) is scoped to that pi: it carries that
+// pi's sessions alone, as a channel to the pi would, and counts as
+// watching each of them until its client sends a Watch or an Unwatch.
 //
 // A ChannelFrame is cut into Noise messages: each plaintext is one byte, 1
 // for a frame's last piece and 0 for a piece with more to come, then at
@@ -29,7 +40,33 @@ message ChannelFrame {
     // keeps the sum over its channels under its connection's cap (4 MiB,
     // 256 frames) by holding its counts back.
     uint64 received = 4;
+    // Client to a host endpoint, after list_state (before it, it ends the
+    // channel, as anything but the list does): send this session's
+    // messages to this channel, from now on, until Unwatch. Frames are
+    // taken in order, so an Unwatch then a Watch frees a slot first. At
+    // most 8 sessions are watched at once; a ninth Watch ends the channel
+    // (INVALID). Only an Unwatch frees a slot: a watch stays when its
+    // session ends or its pi leaves, so a client unwatches a session once
+    // it ends (relay.proto, SessionEnded). A session not running yet, or
+    // whose pi has not connected yet, may be watched: its messages come
+    // once it runs. Watching one already watched, or unwatching one not
+    // watched, changes nothing. Watches belong to the channel: a client
+    // sends them again on a new one. A pi connected directly takes
+    // neither frame, and ends the channel; a client sends them only on a
+    // channel it opened to a host endpoint's own instance (relay.proto,
+    // SessionEntry.host_instance_id; DeviceStatus.host_instance_ids).
+    Watch watch = 5;
+    // Client to a host endpoint: stop sending this session's messages;
+    // those queued and not yet started are dropped. Its announcements
+    // still come, and answers to this client's own requests.
+    Watch unwatch = 6;
   }
+}
+
+// A session of a host endpoint, by its pi's instance and its ID.
+message Watch {
+  string instance_id = 1;
+  string session_id = 2;
 }
 
 message ListState {
@@ -43,11 +80,51 @@ message SessionFrame {
   // Every request names its session; a process answers one it does not
   // run with SESSION_GONE.
   string session_id = 1;
+  // The pi process the session runs in, by its instance ID: always set by
+  // a host endpoint. In a request, empty means the channel's own pi (a
+  // channel to a pi, or one scoped to a pi); on a host endpoint's own
+  // channel a request must name it, or is answered SESSION_GONE.
+  string instance_id = 4;
   oneof body {
     // A pirc.v1alpha1.SessionMessage, as a self-hosted relay routes it.
+    // Client to computer, a request; computer to client, an answer to this
+    // client's own request (to the channel it came on, or the client's
+    // newest if that one closed), or one of the session's broadcasts
+    // (events), which a host endpoint sends only to channels watching the
+    // session. A session's answers and broadcasts keep their order.
+    //
+    // Machine-level requests (launch, check_folder, list_past_sessions)
+    // name a session as any request does, and are answered by the computer
+    // to the client that asked, watching or not. A computer with no pi
+    // running and its launcher on announces a session of its own, under
+    // its host endpoint's instance and marked starts_agents
+    // (session.proto), for clients to name; with its launcher off it
+    // announces none, and offers nothing.
+    //
+    // A session's answers and broadcasts reach the client in the order its
+    // pi made them: a History covers the broadcasts before its seq, and
+    // every broadcast after it has a higher seq (session.proto, History,
+    // SessionEvent), as on a channel just opened.
     bytes message = 2;
     // Computer to client: a pirc.v1alpha1.SessionAnnouncement, the
     // session's whole state, when the channel is ready and on every change.
     bytes announcement = 3;
+    // Host endpoint to a client watching the session: some of the
+    // session's broadcasts to this channel were dropped, since the client
+    // took them too slowly. The client asks for the session's history
+    // again (HistoryRequest), which replaces them, and applies it by its
+    // seq as ever; the session's broadcasts resume after this frame. An
+    // answer to a HistoryRequest sent before it is still right by its seq,
+    // but may lack what was dropped, so the client asks again after each
+    // Resync. Each session's broadcasts may hold at most
+    // about four of the largest frames (4 MiB) in the channel before they
+    // are dropped; a session resynced again within a minute waits longer
+    // each time, up to a minute, before its Resync and its next
+    // broadcasts. Never sent on a channel that has not sent a Watch or an
+    // Unwatch: such a channel is ended (RATE_LIMITED) past 4 MiB queued,
+    // as a pi's is.
+    Resync resync = 5;
   }
 }
+
+message Resync {}

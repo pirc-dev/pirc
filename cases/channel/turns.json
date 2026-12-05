@@ -1,0 +1,201 @@
+{
+  "about": "Sessions take turns, a whole frame at a time: while a client is slow, a large reply of one session does not hold back a small broadcast of another past its next frame.",
+  "steps": [
+    {
+      "pi": {
+        "announce": {
+          "instance": "pi-a",
+          "session": "s1",
+          "announcement": {
+            "name": "first",
+            "cwd": "/work"
+          }
+        }
+      }
+    },
+    {
+      "pi": {
+        "announce": {
+          "instance": "pi-b",
+          "session": "s2",
+          "announcement": {
+            "name": "second",
+            "cwd": "/work"
+          }
+        }
+      }
+    },
+    {
+      "computer": [
+        {
+          "listState": {
+            "counter": "2"
+          }
+        },
+        {
+          "session": {
+            "sessionId": "s1",
+            "instanceId": "pi-a",
+            "announcement": {
+              "name": "first",
+              "cwd": "/work"
+            }
+          }
+        },
+        {
+          "session": {
+            "sessionId": "s2",
+            "instanceId": "pi-b",
+            "announcement": {
+              "name": "second",
+              "cwd": "/work"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "client": {
+        "watch": {
+          "instanceId": "pi-a",
+          "sessionId": "s1"
+        }
+      }
+    },
+    {
+      "client": {
+        "watch": {
+          "instanceId": "pi-b",
+          "sessionId": "s2"
+        }
+      }
+    },
+    {
+      "hold": true
+    },
+    {
+      "pi": {
+        "broadcast": {
+          "instance": "pi-a",
+          "session": "s1",
+          "message": {
+            "event": {
+              "seq": "1",
+              "assistantDelta": {}
+            },
+            "filler": 600000
+          }
+        }
+      }
+    },
+    {
+      "pi": {
+        "broadcast": {
+          "instance": "pi-a",
+          "session": "s1",
+          "message": {
+            "event": {
+              "seq": "2",
+              "assistantDelta": {}
+            },
+            "filler": 600000
+          }
+        }
+      }
+    },
+    {
+      "pi": {
+        "broadcast": {
+          "instance": "pi-a",
+          "session": "s1",
+          "message": {
+            "event": {
+              "seq": "3",
+              "assistantDelta": {}
+            },
+            "filler": 600000
+          }
+        }
+      }
+    },
+    {
+      "pi": {
+        "broadcast": {
+          "instance": "pi-b",
+          "session": "s2",
+          "message": {
+            "event": {
+              "seq": "1",
+              "assistantDelta": {
+                "text": "a question"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "take": true
+    },
+    {
+      "computer": [
+        {
+          "session": {
+            "sessionId": "s1",
+            "instanceId": "pi-a",
+            "message": {
+              "event": {
+                "seq": "1",
+                "assistantDelta": {}
+              },
+              "filler": 600000
+            }
+          }
+        },
+        {
+          "session": {
+            "sessionId": "s1",
+            "instanceId": "pi-a",
+            "message": {
+              "event": {
+                "seq": "2",
+                "assistantDelta": {}
+              },
+              "filler": 600000
+            }
+          }
+        },
+        {
+          "session": {
+            "sessionId": "s2",
+            "instanceId": "pi-b",
+            "message": {
+              "event": {
+                "seq": "1",
+                "assistantDelta": {
+                  "text": "a question"
+                }
+              }
+            }
+          }
+        },
+        {
+          "session": {
+            "sessionId": "s1",
+            "instanceId": "pi-a",
+            "message": {
+              "event": {
+                "seq": "3",
+                "assistantDelta": {}
+              },
+              "filler": 600000
+            }
+          }
+        }
+      ]
+    },
+    {
+      "closed": null
+    }
+  ]
+}

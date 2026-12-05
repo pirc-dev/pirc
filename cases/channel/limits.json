@@ -1,0 +1,108 @@
+{
+  "about": "At most 8 sessions watched: an Unwatch frees a slot; a ninth Watch ends the channel, INVALID.",
+  "steps": [
+    {
+      "client": {
+        "watch": {
+          "instanceId": "pi-a",
+          "sessionId": "s0"
+        }
+      }
+    },
+    {
+      "client": {
+        "watch": {
+          "instanceId": "pi-a",
+          "sessionId": "s1"
+        }
+      }
+    },
+    {
+      "client": {
+        "watch": {
+          "instanceId": "pi-a",
+          "sessionId": "s2"
+        }
+      }
+    },
+    {
+      "client": {
+        "watch": {
+          "instanceId": "pi-a",
+          "sessionId": "s3"
+        }
+      }
+    },
+    {
+      "client": {
+        "watch": {
+          "instanceId": "pi-a",
+          "sessionId": "s4"
+        }
+      }
+    },
+    {
+      "client": {
+        "watch": {
+          "instanceId": "pi-a",
+          "sessionId": "s5"
+        }
+      }
+    },
+    {
+      "client": {
+        "watch": {
+          "instanceId": "pi-a",
+          "sessionId": "s6"
+        }
+      }
+    },
+    {
+      "client": {
+        "watch": {
+          "instanceId": "pi-a",
+          "sessionId": "s7"
+        }
+      }
+    },
+    {
+      "client": {
+        "unwatch": {
+          "instanceId": "pi-a",
+          "sessionId": "s0"
+        }
+      }
+    },
+    {
+      "client": {
+        "watch": {
+          "instanceId": "pi-a",
+          "sessionId": "s8"
+        }
+      }
+    },
+    {
+      "closed": null
+    },
+    {
+      "client": {
+        "watch": {
+          "instanceId": "pi-a",
+          "sessionId": "s9"
+        }
+      }
+    },
+    {
+      "closed": "INVALID"
+    },
+    {
+      "computer": [
+        {
+          "listState": {
+            "counter": "2"
+          }
+        }
+      ]
+    }
+  ]
+}

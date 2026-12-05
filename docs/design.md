@@ -396,9 +396,9 @@ Within this:
     the store review's demo machine, which runs a launcher, its text saying
     "start an agent on your computer".
 - **pircd**, the computer's one endpoint on a hosted relay (section 2, "The
-  endpoint on a hosted relay"). Being built: so far it runs, and pis keep
-  their own relay connections; the relay connection, the channels and the
-  launching move into it next. Off unless `"pircd": true` is in host.json
+  endpoint on a hosted relay"). Being built: it holds the computer's relay
+  connection and channels; launching, a computer's past sessions and the
+  check of a folder move into it next. Off unless `"pircd": true` is in host.json
   (or `PIRC_PIRCD=1`); `"pircd": false` (or `PIRC_PIRCD=0`) keeps every pi
   connecting directly, which stays supported for good.
   - **One per account folder and computer**: its files are named by a short
@@ -439,6 +439,46 @@ Within this:
     messages, a version range in the pi's hello and the highest version
     both speak in pircd's welcome, which names the account and signing key
     it serves; a pi whose own account files name another refuses it.
+  - **Carrying the pis** (local version 2): a pi sends pircd its sessions'
+    announcements, unsealed, their ends and its broadcasts; pircd logs in
+    as the computer's host endpoint (`Hello.host_endpoint`, its own
+    instance), seals and announces each session under the pi's instance,
+    and passes clients' requests to the pi that runs the session named,
+    which answers through it. At each login and newer list it announces
+    every session again. It asks a push for a notice newer than the last
+    pushed, and tells the pi, which keeps that number across a restart of
+    pircd. A pi at version 1 keeps its own relay connection. A pi whose
+    connection closes keeps its sessions two seconds, for a `/reload`
+    across versions to connect again under its instance; after that
+    pircd sends `InstanceGone`, which ends them and closes the channels
+    scoped to it.
+  - **A relay without host endpoints** (no `Welcome.host_endpoints`):
+    pircd tells its pis to connect directly, as without pircd, and keeps
+    running for their life.
+  - **Stopping**: when the last pi has gone, or the computer left or was
+    removed from its account, pircd logs out, so every session ends at
+    once. When it restarts (a new build, a signal), or the account folder
+    now holds another account, it only closes: the relay keeps the
+    sessions ten seconds and holds clients' opens, and the pis, connecting
+    to the new pircd, announce them again, so none leaves the list. When
+    a pi joins or leaves an account it tells pircd, which looks at the
+    folder at once. The list file is written by pircd, or by a pi without
+    one.
+  - **Channels** (`channel.proto`): one per client, to pircd's instance,
+    showing every pi's sessions, each frame naming its pi
+    (`SessionFrame.instance_id`). Announcements go to every channel; a
+    session's broadcasts only to channels watching it (`Watch`,
+    `Unwatch`, at most eight at once, a ninth ending the channel); answers
+    to the asker. Sessions with something queued take turns a whole frame
+    at a time, so one session's large reply does not hold back another's.
+    A request is passed on only while the channel's queue has room for its
+    answer (64 held at most). Past about 4 MiB of one session's broadcasts
+    queued for a slow client, those not yet started are dropped and the
+    client sent `Resync`, to ask its history again; another Resync within
+    the next minute waits twice as long, up to a minute. A channel an older
+    client opened by a pi's instance (`OpenChannel.requested_instance_id`)
+    is scoped to that pi, streams without watches, and closes, as before,
+    past 4 MiB queued. `cases/channel/` holds cases clients check against.
   - `/pirc status` shows it; `/pirc pircd restart` replaces it with one
     from this pi's own install.
 - How a client shows **one session open in two pi processes**. pi has no lock

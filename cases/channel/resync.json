@@ -1,0 +1,301 @@
+{
+  "about": "A watched session's broadcasts held past about 4 MiB in a slow client's channel are dropped, those not yet started, and the client told to resync it; the frame part way is finished, and broadcasts after the Resync come as ever. The client asks for the history again and applies it by its seq.",
+  "steps": [
+    {
+      "pi": {
+        "announce": {
+          "instance": "pi-a",
+          "session": "s1",
+          "announcement": {
+            "name": "first",
+            "cwd": "/work"
+          }
+        }
+      }
+    },
+    {
+      "computer": [
+        {
+          "listState": {
+            "counter": "2"
+          }
+        },
+        {
+          "session": {
+            "sessionId": "s1",
+            "instanceId": "pi-a",
+            "announcement": {
+              "name": "first",
+              "cwd": "/work"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "client": {
+        "watch": {
+          "instanceId": "pi-a",
+          "sessionId": "s1"
+        }
+      }
+    },
+    {
+      "hold": true
+    },
+    {
+      "pi": {
+        "broadcast": {
+          "instance": "pi-a",
+          "session": "s1",
+          "message": {
+            "event": {
+              "seq": "1",
+              "assistantDelta": {}
+            },
+            "filler": 1000000
+          }
+        }
+      }
+    },
+    {
+      "pi": {
+        "broadcast": {
+          "instance": "pi-a",
+          "session": "s1",
+          "message": {
+            "event": {
+              "seq": "2",
+              "assistantDelta": {}
+            },
+            "filler": 1000000
+          }
+        }
+      }
+    },
+    {
+      "pi": {
+        "broadcast": {
+          "instance": "pi-a",
+          "session": "s1",
+          "message": {
+            "event": {
+              "seq": "3",
+              "assistantDelta": {}
+            },
+            "filler": 1000000
+          }
+        }
+      }
+    },
+    {
+      "pi": {
+        "broadcast": {
+          "instance": "pi-a",
+          "session": "s1",
+          "message": {
+            "event": {
+              "seq": "4",
+              "assistantDelta": {}
+            },
+            "filler": 1000000
+          }
+        }
+      }
+    },
+    {
+      "pi": {
+        "broadcast": {
+          "instance": "pi-a",
+          "session": "s1",
+          "message": {
+            "event": {
+              "seq": "5",
+              "assistantDelta": {}
+            },
+            "filler": 1000000
+          }
+        }
+      }
+    },
+    {
+      "pi": {
+        "broadcast": {
+          "instance": "pi-a",
+          "session": "s1",
+          "message": {
+            "event": {
+              "seq": "6",
+              "assistantDelta": {}
+            },
+            "filler": 1000000
+          }
+        }
+      }
+    },
+    {
+      "take": true
+    },
+    {
+      "computer": [
+        {
+          "session": {
+            "sessionId": "s1",
+            "instanceId": "pi-a",
+            "message": {
+              "event": {
+                "seq": "1",
+                "assistantDelta": {}
+              },
+              "filler": 1000000
+            }
+          }
+        },
+        {
+          "session": {
+            "sessionId": "s1",
+            "instanceId": "pi-a",
+            "resync": {}
+          }
+        }
+      ]
+    },
+    {
+      "pi": {
+        "broadcast": {
+          "instance": "pi-a",
+          "session": "s1",
+          "message": {
+            "event": {
+              "seq": "7",
+              "assistantDelta": {
+                "text": "after the resync"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "computer": [
+        {
+          "session": {
+            "sessionId": "s1",
+            "instanceId": "pi-a",
+            "message": {
+              "event": {
+                "seq": "7",
+                "assistantDelta": {
+                  "text": "after the resync"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "client": {
+        "session": {
+          "sessionId": "s1",
+          "message": {
+            "requestId": "h1",
+            "historyRequest": {
+              "requestId": "h1"
+            }
+          },
+          "instanceId": "pi-a"
+        }
+      }
+    },
+    {
+      "requests": [
+        {
+          "instance": "pi-a",
+          "session": "s1",
+          "message": {
+            "historyRequest": {
+              "requestId": "h1"
+            },
+            "requestId": "h1"
+          }
+        }
+      ]
+    },
+    {
+      "pi": {
+        "answer": {
+          "message": {
+            "history": {
+              "requestId": "h1",
+              "seq": "7"
+            }
+          }
+        }
+      }
+    },
+    {
+      "computer": [
+        {
+          "session": {
+            "sessionId": "s1",
+            "instanceId": "pi-a",
+            "message": {
+              "history": {
+                "requestId": "h1",
+                "seq": "7"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "pi": {
+        "broadcast": {
+          "instance": "pi-a",
+          "session": "s1",
+          "message": {
+            "event": {
+              "seq": "8",
+              "assistantDelta": {
+                "text": "next"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "computer": [
+        {
+          "session": {
+            "sessionId": "s1",
+            "instanceId": "pi-a",
+            "message": {
+              "event": {
+                "seq": "8",
+                "assistantDelta": {
+                  "text": "next"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "state": {
+        "instanceId": "pi-a",
+        "sessionId": "s1",
+        "historySeq": "7",
+        "eventsAfter": [
+          "8"
+        ]
+      }
+    },
+    {
+      "closed": null
+    }
+  ]
+}

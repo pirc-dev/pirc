@@ -10,7 +10,8 @@ import { join } from "node:path";
 
 import { StopReason, type PiFrame } from "@pirc/protocol/local";
 
-import { folderIdentity } from "../account.ts";
+import { folderIdentity, hasAccount } from "../account.ts";
+import type { Carry, CarriedPi } from "./carry.ts";
 import { clearStale, createRecord, INSTANCE_FILE, LOG_FILE, PID_FILE, privateDir, processId, readRecord, removeRecordOf, type PircdPaths, type PidRecord, type ProcessReader, thisSystem, alive } from "./files.ts";
 import { chooseVersion, decodePi, encodePircd, LOCAL_MAX_VERSION, LOCAL_MIN_VERSION, readFrames, type PircdFrameKind } from "./wire.ts";
 
@@ -18,6 +19,7 @@ export const PING_MS = 15_000;
 export const MISSED_PINGS = 3;
 export const TOUCH_MS = 10_000;
 export const HELLO_MS = 5_000;
+const NO_PI = "no pi is left";
 const LOG_LIMIT = 1024 * 1024;
 
 export interface Served {
@@ -43,6 +45,9 @@ export interface PircdOptions {
   // Called once it has gone, with the exit code: 0 to stay down, 75 to
   // be started again.
   exit: (code: number) => void;
+  // What carries the pis' sessions on the relay (local version 2), made
+  // with pircd's instance; a computer left or removed stops pircd.
+  carry?: (instanceId: string, ended: (why: string) => void) => Carry;
 }
 
 interface Pi {
@@ -51,6 +56,8 @@ interface Pi {
   version?: number;
   missed: number;
   pingId: bigint;
+  // At version 2 and later, what pircd carries of it.
+  carried?: CarriedPi;
 }
 
 export class Pircd {
@@ -63,6 +70,7 @@ export class Pircd {
   private idle?: NodeJS.Timeout;
   private timers: NodeJS.Timeout[] = [];
   private gone = false;
+  private carry?: Carry;
   readonly instanceId: string;
   readonly startedMs = Date.now();
 
@@ -93,6 +101,13 @@ export class Pircd {
         this.o.exit(0);
         return false;
       }
+    }
+    if (this.o.carry) {
+      this.carry = this.o.carry(this.instanceId, (why) => this.stop(StopReason.STOP, why, 0));
+      void this.carry.start().catch((e) => {
+        this.log(`relay: ${(e as Error).message}`);
+        this.stop(StopReason.DIRECT, `the account files: ${(e as Error).message}`, 0);
+      });
     }
     await this.bind();
     this.log(`pircd ${this.o.version} listening on ${this.o.paths.socket}, pid ${process.pid}, instance ${this.instanceId}`);
@@ -158,6 +173,7 @@ export class Pircd {
     socket.on("close", () => {
       clearTimeout(hello);
       this.pis.delete(pi);
+      if (pi.carried) this.carry?.remove(pi.carried);
       if (pi.version !== undefined) this.log(`pi ${pi.instanceId} left (${this.connected()} connected)`);
       this.armIdle();
     });
@@ -181,7 +197,11 @@ export class Pircd {
       pi.version = v;
       pi.instanceId = k.value.instanceId;
       this.send(pi, { case: "welcome", value: { version: v, accountId: this.o.account.accountId, signingKey: this.o.account.signingKey, pircdVersion: this.o.version, instanceId: this.instanceId, pid: process.pid } });
-      this.log(`pi ${pi.instanceId} (PiRC ${k.value.extensionVersion}, pid ${k.value.pid}) connected (${this.connected()} connected)`);
+      this.log(`pi ${pi.instanceId} (PiRC ${k.value.extensionVersion}, pid ${k.value.pid}) connected at version ${v} (${this.connected()} connected)`);
+      if (v >= 2 && this.carry && pi.instanceId) {
+        pi.carried = { instanceId: pi.instanceId, send: (kind) => this.send(pi, kind), sessions: new Map(), at: 0 };
+        this.carry.add(pi.carried);
+      }
       return;
     }
     switch (k.case) {
@@ -191,7 +211,15 @@ export class Pircd {
         pi.missed = 0;
         return;
       case "status":
-        return this.send(pi, { case: "status", value: { version: this.o.version, startedMs: BigInt(this.startedMs), pis: this.connected(), channels: 0, pid: process.pid } });
+        return this.send(pi, { case: "status", value: { version: this.o.version, startedMs: BigInt(this.startedMs), pis: this.connected(), channels: this.carry?.channels ?? 0, pid: process.pid } });
+      case "accountChanged":
+        return this.tick();
+      case "announce":
+      case "sessionGone":
+      case "broadcast":
+      case "reply":
+        if (pi.carried) this.carry?.frame(pi.carried, f);
+        return;
     }
   }
 
@@ -220,7 +248,7 @@ export class Pircd {
     clearTimeout(this.idle);
     this.idle = undefined;
     if (this.gone || this.pis.size > 0) return;
-    this.idle = setTimeout(() => this.stop(StopReason.RECONNECT, "no pi is left", 0), this.o.idleMs);
+    this.idle = setTimeout(() => this.stop(StopReason.RECONNECT, NO_PI, 0, true, true), this.o.idleMs);
   }
 
   // Every 10 seconds: the socket's times kept fresh against cleaners and
@@ -230,7 +258,10 @@ export class Pircd {
     if (this.gone) return;
     try {
       if (!this.o.enabled()) return this.stop(StopReason.DIRECT, "pircd was turned off", 0);
-      if (folderIdentity(this.o.accountDir) !== this.identity) return this.stop(StopReason.STOP, "this computer left its account, or joined another", 0);
+      // Left: nothing to start. Joined another: the pis start a pircd for it.
+      if (folderIdentity(this.o.accountDir) !== this.identity) {
+        return hasAccount(this.o.accountDir) ? this.stop(StopReason.RECONNECT, "this computer joined another account", 0) : this.stop(StopReason.STOP, "this computer left its account", 0);
+      }
       if (this.o.updated()) return this.stop(StopReason.RECONNECT, "a different PiRC was installed", 75);
       const pidPath = join(this.o.paths.stateDir, PID_FILE);
       const r = readRecord(pidPath);
@@ -273,11 +304,15 @@ export class Pircd {
   }
 
   /** Tells every pi what to do next, lets go of everything, and exits. */
-  stop(reason: StopReason, why: string, code: number, own = true): void {
+  stop(reason: StopReason, why: string, code: number, own = true, logout = reason === StopReason.STOP): void {
     if (this.gone) return;
     this.gone = true;
     this.log(`stopping: ${why}`);
     clearTimeout(this.idle);
+    // Logging out for good (a stop, the last pi gone) ends the sessions at
+    // once; otherwise the relay keeps them for the next pircd, or for the
+    // pis connecting directly.
+    this.carry?.stop(logout);
     for (const t of this.timers) clearInterval(t);
     for (const pi of this.pis) {
       if (pi.version !== undefined) this.send(pi, { case: "stop", value: { reason, detail: why } });

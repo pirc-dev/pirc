@@ -9,7 +9,7 @@ import { ChannelFrameSchema, type ChannelFrame } from "@pirc/protocol/v1alpha2";
 
 import { ACK_BYTES, ACK_MESSAGES, Joiner, pieces } from "../src/channel.ts";
 
-type Received = { sessionId: string; message: SessionMessage } | { sessionId: string; announcement: SessionAnnouncement };
+type Received = { sessionId: string; instanceId: string } & ({ message: SessionMessage } | { announcement: SessionAnnouncement } | { resync: true });
 
 export class ChannelClient {
   private handshake: Handshake;
@@ -30,7 +30,7 @@ export class ChannelClient {
     /** Sends one Noise message toward the computer. */
     private readonly out: (message: Uint8Array) => void,
     /** False to never count, for tests of the window. */
-    private readonly counts = true,
+    public counts = true,
   ) {
     this.handshake = noise.ikInitiator({ staticKey: noise.staticKey(channelSecret), responderKey: computerChannelKey, accountId });
   }
@@ -88,8 +88,13 @@ export class ChannelClient {
     this.send(create(ChannelFrameSchema, { body: { case: "list", value: list } }));
   }
 
-  request(sessionId: string, m: SessionMessage): void {
-    this.send(create(ChannelFrameSchema, { body: { case: "session", value: { sessionId, body: { case: "message", value: toBinary(SessionMessageSchema, m) } } } }));
+  request(sessionId: string, m: SessionMessage, instanceId = ""): void {
+    this.send(create(ChannelFrameSchema, { body: { case: "session", value: { sessionId, instanceId, body: { case: "message", value: toBinary(SessionMessageSchema, m) } } } }));
+  }
+
+  /** Watches a host endpoint's session, or stops (channel.proto). */
+  watch(instanceId: string, sessionId: string, on = true): void {
+    this.send(create(ChannelFrameSchema, { body: { case: on ? "watch" : "unwatch", value: { instanceId, sessionId } } }));
   }
 
   /** The session messages and announcements received, decoded. */
@@ -97,8 +102,10 @@ export class ChannelClient {
     return this.frames.flatMap((f): Received[] => {
       if (f.body.case !== "session") return [];
       const s = f.body.value;
-      if (s.body.case === "message") return [{ sessionId: s.sessionId, message: fromBinary(SessionMessageSchema, s.body.value) }];
-      if (s.body.case === "announcement") return [{ sessionId: s.sessionId, announcement: fromBinary(SessionAnnouncementSchema, s.body.value) }];
+      const at = { sessionId: s.sessionId, instanceId: s.instanceId };
+      if (s.body.case === "message") return [{ ...at, message: fromBinary(SessionMessageSchema, s.body.value) }];
+      if (s.body.case === "announcement") return [{ ...at, announcement: fromBinary(SessionAnnouncementSchema, s.body.value) }];
+      if (s.body.case === "resync") return [{ ...at, resync: true }];
       return [];
     });
   }

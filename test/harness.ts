@@ -129,13 +129,14 @@ export async function startRelay(h: Harness): Promise<Relay> {
 
 // The relay's hosted mode (relay/internal/hosted), built with its tag,
 // taking test attestations: its origin is the URL devices sign.
-export async function startHostedRelay(h: Harness): Promise<{ origin: string; log: () => string; kill(): Promise<void> }> {
-  const bin = join(h.dir, "pirc-relay-hosted");
-  execFileSync("go", ["build", "-tags", "hosted", "-o", bin, "./cmd/pirc-relay"], { cwd: join(repo, "relay"), stdio: "inherit" });
+// prebuilt: a relay binary built elsewhere, such as from an older commit.
+export async function startHostedRelay(h: Harness, prebuilt?: string): Promise<{ origin: string; log: () => string; kill(): Promise<void> }> {
+  const bin = prebuilt ?? join(h.dir, "pirc-relay-hosted");
+  if (!prebuilt) execFileSync("go", ["build", "-tags", "hosted", "-o", bin, "./cmd/pirc-relay"], { cwd: join(repo, "relay"), stdio: "inherit" });
   const port = await freePort();
   const origin = `ws://127.0.0.1:${port}`;
   let log = "";
-  const proc = spawn(bin, ["serve-hosted", "--plaintext", "--listen", `127.0.0.1:${port}`, "--origin", origin, "--test-attestation", "--data-dir", join(h.dir, "hosted-relay")], { stdio: ["ignore", "ignore", "pipe"] });
+  const proc = spawn(bin, ["serve-hosted", "--plaintext", "--listen", `127.0.0.1:${port}`, "--origin", origin, "--test-attestation", "--data-dir", join(h.dir, `hosted-relay-${port}`)], { stdio: ["ignore", "ignore", "pipe"] });
   proc.stderr!.on("data", (b) => (log += b));
   h.onCleanup(() => proc.kill());
   const deadline = Date.now() + 10_000;

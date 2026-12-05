@@ -230,7 +230,7 @@ test("flow: at most 16 messages in flight; received lets more go; the queue's ca
   const ch = r.ready[0];
   const out = () => r.sent.filter((f) => f.body.case === "channelMessage" && f.body.value.channelId === a.id).length;
   const base = out();
-  for (let i = 0; i < 100; i++) ch.sendSession({ $typeName: "pirc.v1alpha2.SessionFrame", sessionId: "s", body: { case: "message", value: new Uint8Array(10) } });
+  for (let i = 0; i < 100; i++) ch.sendSession({ $typeName: "pirc.v1alpha2.SessionFrame", sessionId: "s", instanceId: "", body: { case: "message", value: new Uint8Array(10) } });
   // listState was one of the 32.
   assert.equal(out() - base, WINDOW_MESSAGES - 1);
   await a.deliver();
@@ -248,7 +248,7 @@ test("flow: at most 16 messages in flight; received lets more go; the queue's ca
   const chb = r.ready[1];
   const piece = new Uint8Array(PIECE_DATA_MAX - 100);
   let sent = 0;
-  while (chb.sendSession({ $typeName: "pirc.v1alpha2.SessionFrame", sessionId: "s", body: { case: "message", value: piece } })) sent += piece.length;
+  while (chb.sendSession({ $typeName: "pirc.v1alpha2.SessionFrame", sessionId: "s", instanceId: "", body: { case: "message", value: piece } })) sent += piece.length;
   assert.ok(sent > QUEUE_BYTES - 2 * piece.length && sent < QUEUE_BYTES + WINDOW_BYTES + piece.length, `${sent}`);
   assert.equal(b.closed(), ErrorCode.RATE_LIMITED);
 });
@@ -259,7 +259,7 @@ test("a frame of the largest size crosses in pieces", async () => {
   a.client.sendList(v2);
   await r.settle();
   const big = Uint8Array.from({ length: 1 << 20 }, (_, i) => i % 13);
-  r.ready[0].sendSession({ $typeName: "pirc.v1alpha2.SessionFrame", sessionId: "s", body: { case: "message", value: big } });
+  r.ready[0].sendSession({ $typeName: "pirc.v1alpha2.SessionFrame", sessionId: "s", instanceId: "", body: { case: "message", value: big } });
   for (let i = 0; i < 5; i++) {
     await a.deliver();
     await r.settle();

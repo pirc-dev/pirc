@@ -9,11 +9,17 @@ release that needs its parts upgraded together says so here.
 ## Unreleased
 
 - Extension: pircd, the computer's one endpoint on a hosted relay, can be
-  tried with `"pircd": true` in host.json (or `PIRC_PIRCD=1`). So far it
-  only runs: pis start it, share it and replace it if it crashes or hangs,
-  and it exits a minute after the last pi has gone. `/pirc status` shows
-  it, and `/pirc pircd restart` replaces it. Off by default, and nothing
-  else changes.
+  tried with `"pircd": true` in host.json (or `PIRC_PIRCD=1`). Pis start
+  it, share it and replace it if it crashes or hangs, and it exits a
+  minute after the last pi has gone. It holds the computer's one relay
+  connection and one channel per client, carrying every pi's sessions;
+  updating or restarting it keeps them listed. A relay from before host
+  endpoints gets the pis connecting directly, as before. `/pirc status`
+  shows it, and `/pirc pircd restart` replaces it. Off by default.
+- Protocol: a channel to a computer's host endpoint carries its pis'
+  sessions, each frame naming its pi; clients watch the sessions whose
+  broadcasts they want (at most eight), and ask a session's history
+  again when told to resync. Shared cases are in `cases/channel/`.
 
 ## 0.4.2 (2026-12-03)
 

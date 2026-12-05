@@ -101,6 +101,11 @@ export interface HostedOptions {
    * anything else.
    */
   instanceId?: string;
+  /**
+   * The computer's host endpoint (relay.proto, Hello.host_endpoint): one
+   * connection carrying every pi of the computer.
+   */
+  hostEndpoint?: boolean;
   open: OpenSocket;
   onFrame(f: Frame): void;
   onState?(s: HostedState): void;
@@ -229,7 +234,7 @@ export class HostedConnection {
         if (!mine()) return;
         this.write(
           create(FrameSchema, {
-            body: { case: "hello", value: { protocolVersion: ProtocolVersion.V1ALPHA2, publicKey: this.opts.signer.publicKey, accountId: account, listCounter: this.opts.listCounter?.() ?? 0n, instanceId: this.opts.instanceId ?? "" } },
+            body: { case: "hello", value: { protocolVersion: ProtocolVersion.V1ALPHA2, publicKey: this.opts.signer.publicKey, accountId: account, listCounter: this.opts.listCounter?.() ?? 0n, instanceId: this.opts.instanceId ?? "", hostEndpoint: this.opts.hostEndpoint ?? false } },
           }),
         );
       },

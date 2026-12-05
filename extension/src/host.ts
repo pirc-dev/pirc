@@ -13,8 +13,11 @@ import { load as loadNoise } from "@pirc/e2e/noise";
 import { wsSocket } from "@pirc/relay-client/hosted-ws";
 import { randomBytes } from "node:crypto";
 
+import { RelayMode, type RelayState } from "@pirc/protocol/local";
+
 import { accountDir, hasAccount, removeAccount, writeAccount } from "./account.ts";
-import { configPath, HOSTED_MARKER, loadConfig, saveRelay, saveRemoved, type HostConfig } from "./config.ts";
+import { configPath, HOSTED_MARKER, loadConfig, pircdSettings, saveRelay, saveRemoved, type HostConfig } from "./config.ts";
+import type { PiFrameKind } from "./pircd/wire.ts";
 import { ComputerJoin, joinWidget, qrLines } from "./join.ts";
 import { Hosted, HOSTED_PAYLOAD_BYTES, type HostedStatus } from "./hosted.ts";
 import { errorText, Live, REQUESTS, type NoticeMemo, type Sink } from "./live.ts";
@@ -57,6 +60,18 @@ interface Predecessor {
 const HANDOVER_MS = 30_000;
 const HANDOVER_AFTER_ANNOUNCE_MS = 2_000;
 
+/**
+ * How this pi reaches the relay in a hosted account with pircd on
+ * (docs/design.md, section 4): carried by pircd over the local link,
+ * waiting for pircd, connected directly (pircd off, failing, older, or a
+ * relay without host endpoints), or stopped (the computer left).
+ */
+export type PircdUse =
+  | { kind: "waiting" }
+  | { kind: "direct" }
+  | { kind: "stopped"; why: string }
+  | { kind: "carried"; send: (kind: PiFrameKind) => boolean; signingKey: Uint8Array };
+
 export class Host implements Sink {
   private config: HostConfig | undefined;
   private key: DeviceKey | undefined;
@@ -64,6 +79,13 @@ export class Host implements Sink {
   // In a hosted account (account.ts) instead of conn.
   private hosted: Hosted | undefined;
   private hostedStatus: HostedStatus | undefined;
+  // With pircd on: how this pi reaches the relay, and pircd's relay
+  // connection as it last said.
+  private pircd: PircdUse | undefined;
+  private pircdRelay: RelayState | undefined;
+  // Called when this pi joined or left an account, for the link to pircd
+  // to be made again and pircd told.
+  onAccountChanged: (() => void) | undefined;
   private joining: ComputerJoin | undefined;
   // Each connect() counts, so a hosted account still opening is dropped
   // when another connect() came since.
@@ -222,12 +244,12 @@ export class Host implements Sink {
     } else {
       if (this.suspended) this.endSession(this.suspended);
       if (this.live) this.endSession(this.live);
-      this.live = new Live(pi, ctx, this, () => this.hosted?.signingKey ?? this.key?.publicKey ?? new Uint8Array(), this.instanceId, ev.reason, this.previousSessionId, this.versions, this.seqs.get(id), this.notices.get(id));
+      this.live = new Live(pi, ctx, this, () => this.hosted?.signingKey ?? this.carrier?.signingKey ?? this.key?.publicKey ?? new Uint8Array(), this.instanceId, ev.reason, this.previousSessionId, this.versions, this.seqs.get(id), this.notices.get(id));
     }
     this.suspended = undefined;
     this.log(`session ${id} (${ev.reason})`);
     void this.places.refresh();
-    if (!this.conn && !this.hosted) this.connect();
+    if (!this.conn && !this.hosted && !this.pircd) this.connect();
     else if (this.state.kind === "ready") this.announce(this.live);
     this.showStatus();
   }
@@ -262,7 +284,8 @@ export class Host implements Sink {
     } catch (e) {
       this.fail("attachments", e);
     }
-    if (this.hosted) this.hosted.end(live);
+    if (this.carrier) this.carrier.send({ case: "sessionGone", value: { sessionId: live.sessionId } });
+    else if (this.hosted) this.hosted.end(live);
     else this.conn?.send(create(FrameSchema, { body: { case: "sessionEnd", value: { session: live.ref } } }));
   }
 
@@ -275,6 +298,7 @@ export class Host implements Sink {
     this.hosted?.stop();
     this.hosted = undefined;
     this.hostedStatus = undefined;
+    const carried = this.carrier;
     this.state = { kind: "stopped" };
     let config: HostConfig;
     try {
@@ -291,7 +315,18 @@ export class Host implements Sink {
       this.fail("account", e);
       return this.showStatus();
     }
-    if (joined) return this.connectHosted(n, config);
+    if (joined) {
+      // With pircd on, the link to it says how to reach the relay
+      // (usePircd); until it does, this pi waits.
+      if (pircdSettings(configPath()).enabled && this.pircd?.kind !== "direct") {
+        if (!this.pircd || this.pircd.kind === "stopped") this.pircd = { kind: "waiting" };
+        if (carried) return this.usePircd(this.pircd);
+        this.hostedStatus = { kind: "connecting" };
+        return this.showStatus();
+      }
+      return this.connectHosted(n, config);
+    }
+    this.pircd = undefined;
     // Left a hosted account: nothing to connect to.
     if (config.relay?.startsWith("pirc-e2e:")) return this.showStatus();
     if (!config.relay || config.removed) return this.showStatus();
@@ -349,7 +384,9 @@ export class Host implements Sink {
         // older PiRC follows host.json to a relay meanwhile.
         saveRelay(HOSTED_MARKER);
         writeAccount(accountDir(configPath()), joined.secrets, joined.info, joined.lists);
+        if (this.pircd?.kind === "stopped") this.pircd = undefined;
         this.connect();
+        this.onAccountChanged?.();
         ui.notify(`pirc: joined the account, approved by '${joined.phoneName || "the account's phone"}'. If your phone does not show this computer now, run /pirc leave.`, "info");
       } catch (e) {
         if (this.joining === j) ui.notify(`pirc: not joined: ${(e as Error).message}`, "error");
@@ -380,6 +417,7 @@ export class Host implements Sink {
     this.hosted = undefined;
     removeAccount(dir);
     this.connect();
+    this.onAccountChanged?.();
     return "pirc: left the account. Remove this computer on the account's phone too.";
   }
 
@@ -397,7 +435,7 @@ export class Host implements Sink {
       instanceId: this.instanceId,
       computerName: config.label,
       lives: () => [this.live, this.suspended].filter((l): l is Live => l !== undefined),
-      announce: (live) => this.announce(live),
+      announce: (live) => this.announce(live as Live),
       request: (sessionId, clientKey, m, deliver) => this.request(sessionId, clientKey, m, deliver),
       onStatus: (s) => this.onHostedStatus(s),
       log: (m) => this.log(m),
@@ -416,6 +454,91 @@ export class Host implements Sink {
       },
     );
     this.showStatus();
+  }
+
+  private get carrier(): Extract<PircdUse, { kind: "carried" }> | undefined {
+    return this.pircd?.kind === "carried" ? this.pircd : undefined;
+  }
+
+  /**
+   * How this pi now reaches the relay, as the link to pircd says: carried
+   * (its own connection, if any, is closed, and the relay keeps its
+   * sessions until pircd announces them), direct (its own connection),
+   * waiting (pircd restarting: nothing, as the relay keeps the sessions),
+   * or stopped.
+   */
+  usePircd(u: PircdUse): void {
+    // After a leave, pircd's stop says nothing new.
+    if (u.kind === "stopped" && !this.inAccount()) {
+      this.pircd = undefined;
+      return this.showStatus();
+    }
+    const was = this.pircd;
+    this.pircd = u;
+    if (u.kind === "carried") {
+      this.hosted?.stop();
+      this.hosted = undefined;
+      this.state = { kind: "ready", maxFrameBytes: HOSTED_PAYLOAD_BYTES + 512 };
+      this.hostedStatus = this.relayStatus();
+      if (this.live) this.announce(this.live);
+      if (this.suspended) this.announce(this.suspended);
+      void this.places.refresh();
+      return this.showStatus();
+    }
+    if (u.kind === "direct") {
+      if (!this.hosted && this.inAccount()) this.connectHosted(++this.connects, this.config ?? loadConfig());
+      return this.showStatus();
+    }
+    if (was?.kind === "carried" || u.kind === "stopped") this.state = { kind: "connecting" };
+    if (u.kind === "stopped") {
+      this.hosted?.stop();
+      this.hosted = undefined;
+      this.state = { kind: "stopped" };
+      this.hostedStatus = { kind: "left" };
+    } else if (!this.hosted) this.hostedStatus = { kind: "connecting" };
+    this.showStatus();
+  }
+
+  /** pircd's relay connection, as it says it. */
+  pircdRelayState(r: RelayState): void {
+    this.pircdRelay = r;
+    if (this.carrier) {
+      this.hostedStatus = this.relayStatus();
+      this.showStatus();
+    }
+  }
+
+  private relayStatus(): HostedStatus {
+    const r = this.pircdRelay;
+    if (!r || r.mode === RelayMode.DIRECT) return { kind: "connecting" };
+    if (r.state === "ready") return { kind: "ready" };
+    if (r.state === "connecting" || r.state === "stopped") return { kind: "connecting" };
+    return { kind: "offline", reason: r.reason || r.state };
+  }
+
+  /** A client's request through pircd; the reply goes back the same way. */
+  carriedRequest(id: bigint, sessionId: string, clientKey: Uint8Array, message: Uint8Array): void {
+    const c = this.carrier;
+    if (!c) return;
+    let m: SessionMessage;
+    try {
+      m = fromBinary(SessionMessageSchema, message);
+    } catch {
+      c.send({ case: "reply", value: { id, message: toBinary(SessionMessageSchema, errorReply("", ErrorCode.INVALID, "undecodable message")) } });
+      return;
+    }
+    this.request(sessionId, clientKey, m, (reply) => {
+      this.carrier?.send({ case: "reply", value: { id, message: toBinary(SessionMessageSchema, reply) } });
+    });
+  }
+
+  /** pircd pushed a session's notice: it is not pushed again. */
+  pushed(sessionId: string, number: bigint): void {
+    for (const live of [this.live, this.suspended]) {
+      if (live?.sessionId === sessionId && number > live.notice.pushed) live.notice = { ...live.notice, pushed: number };
+    }
+    const kept = this.notices.get(sessionId);
+    if (kept && number > kept.pushed) this.notices.set(sessionId, { ...kept, pushed: number });
   }
 
   private onHostedStatus(s: HostedStatus): void {
@@ -501,6 +624,8 @@ export class Host implements Sink {
     if (this.hostedStatus) {
       lines.push(`account ${accountDir(configPath())}`);
       if (h) lines.push(`relay ${h.info.origin}`, `key ${Buffer.from(h.signingKey).toString("base64url")}`, `list version ${h.listCounter}`);
+      else if (this.carrier && this.pircdRelay) lines.push(`relay ${this.pircdRelay.origin}, through pircd`, `key ${Buffer.from(this.carrier.signingKey).toString("base64url")}`, `list version ${this.pircdRelay.listCounter}`);
+      else if (this.pircd?.kind === "waiting") lines.push("waiting for pircd");
       if ("reason" in this.hostedStatus) lines.push(`relay said: ${this.hostedStatus.reason}`);
     } else if (c) {
       lines.push(`config ${c.path}`);
@@ -567,7 +692,8 @@ export class Host implements Sink {
 
   broadcast(live: Live, m: SessionMessage): void {
     if (live !== this.live) return;
-    if (this.hosted) this.hosted.broadcast(live.sessionId, m);
+    if (this.carrier) this.carrier.send({ case: "broadcast", value: { sessionId: live.sessionId, message: toBinary(SessionMessageSchema, m) } });
+    else if (this.hosted) this.hosted.broadcast(live.sessionId, m);
     else this.routed(live.ref, new Uint8Array(), m);
   }
 
@@ -581,6 +707,16 @@ export class Host implements Sink {
   // as pushed so that unmuting wakes no phone for them.
   announce(live: Live): void {
     if (this.state.kind !== "ready") return;
+    const c = this.carrier;
+    if (c) {
+      // pircd seals it and decides the push (local.proto, Announce).
+      try {
+        if (c.send({ case: "announce", value: { sessionId: live.sessionId, announcement: live.announcementBytes(), pushed: live.notice.pushed } })) this.announced();
+      } catch (e) {
+        this.fail("announce", e);
+      }
+      return;
+    }
     const number = live.notice.notice?.number;
     const fresh = number !== undefined && number > live.notice.pushed;
     const muted = fresh && live.muted();
@@ -644,7 +780,7 @@ export class Host implements Sink {
   }
 
   maxPayloadBytes(): number {
-    if (this.hosted) return HOSTED_PAYLOAD_BYTES;
+    if (this.hosted || this.carrier) return HOSTED_PAYLOAD_BYTES;
     return this.state.kind === "ready" ? this.state.maxFrameBytes - 512 : 1 << 20;
   }
 

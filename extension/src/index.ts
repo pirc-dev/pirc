@@ -19,6 +19,8 @@ import { loadPhotos, onConverted, PHOTO_ENTRY, photoRenderer, type PiParts } fro
 import { piVersion } from "./pi.ts";
 import { pircdPaths } from "./pircd/files.ts";
 import { cleanEnv, pircdCommand, PircdLink } from "./pircd/link.ts";
+import type { PiFrameKind } from "./pircd/wire.ts";
+import { RelayMode, type PircdWelcome } from "@pirc/protocol/local";
 import { PLACE_EVENT } from "./place.ts";
 import { KIT_TESTED, KIT_TOOLS, kitVersion } from "./tuikit.ts";
 
@@ -67,14 +69,20 @@ const HOSTED_ORIGIN = "wss://relay.pirc.dev";
 // Links this pi to the computer's pircd (docs/design.md, section 4) when
 // it is turned on and the computer is in a hosted account; a newer load
 // replaces an older load's link.
-function linkPircd(root: string): void {
+// The host is told how to reach the relay as the link's state and pircd's
+// relay connection say (host.ts, usePircd). `again` makes a new link even
+// for this load: after a join or a leave.
+function linkPircd(root: string, again = false): void {
   const config = configPath();
   const settings = pircdSettings(config);
   const dir = accountDir(config);
-  if (proc.pircd && proc.pircdLoad === LOAD) return;
+  if (proc.pircd && proc.pircdLoad === LOAD && !again) return;
   proc.pircd?.close();
   proc.pircd = undefined;
   if (!settings.enabled || !hasAccount(dir)) return;
+  let mode = RelayMode.UNSPECIFIED;
+  let version = 0;
+  const carried = (welcome: PircdWelcome) => ({ kind: "carried" as const, send: (k: PiFrameKind) => link.sendFrame(k), signingKey: welcome.signingKey });
   const uid = userInfo().uid;
   const node = existsSync(process.execPath) ? process.execPath : (onPath("node", process.env.PATH) ?? "node");
   const link = new PircdLink({
@@ -96,6 +104,38 @@ function linkPircd(root: string): void {
     systemd: process.platform === "linux" && existsSync(`/run/user/${uid}/systemd/private`),
     log: (line) => proc.host.log(line),
     say: (text, level) => proc.host.notify(text, level),
+    onState: (st) => {
+      if (proc.pircd !== link) return;
+      switch (st.kind) {
+        case "connected":
+          version = st.welcome.version;
+          mode = RelayMode.UNSPECIFIED;
+          // Version 1 carries nothing: this pi keeps its own connection.
+          return proc.host.usePircd(version >= 2 ? carried(st.welcome) : { kind: "direct" });
+        case "connecting":
+          return proc.host.usePircd({ kind: "waiting" });
+        case "direct":
+          return proc.host.usePircd({ kind: "direct" });
+        case "stopped":
+          return proc.host.usePircd({ kind: "stopped", why: st.why });
+      }
+    },
+    onFrame: (f) => {
+      if (proc.pircd !== link) return;
+      const k = f.kind;
+      switch (k.case) {
+        case "relay": {
+          proc.host.pircdRelayState(k.value);
+          if (k.value.mode === mode || link.state.kind !== "connected") return;
+          mode = k.value.mode;
+          return proc.host.usePircd(mode === RelayMode.DIRECT ? { kind: "direct" } : carried(link.state.welcome));
+        }
+        case "request":
+          return proc.host.carriedRequest(k.value.id, k.value.sessionId, k.value.clientKey, k.value.message);
+        case "pushed":
+          return proc.host.pushed(k.value.sessionId, k.value.number);
+      }
+    },
   });
   proc.pircd = link;
   proc.pircdLoad = LOAD;
@@ -204,12 +244,25 @@ export default async function (pi: ExtensionAPI): Promise<void> {
       proc.host.dialogs.install(ctx.ui, () => proc.host.dialogs);
       proc.host.widgets.install(ctx.ui, () => proc.host.widgets);
       proc.host.messagesProblem = watchMessages(ctx.sessionManager, (m) => proc.host.extensionMessage(m));
+      const root = packageRoot(import.meta.url);
+      // A link to pircd tells it, and pircd stops (a leave) or makes way for
+      // one of the new account (a join); with no link, one is made.
+      proc.host.onAccountChanged = () => {
+        if (proc.pircd?.sendFrame({ case: "accountChanged", value: {} })) return;
+        try {
+          linkPircd(root, true);
+        } catch (err) {
+          proc.host.fail("pircd", err);
+          proc.host.usePircd({ kind: "direct" });
+        }
+      };
       proc.host.bind(pi, ctx, e);
       proc.host.log(`photos: ${photos.from}`);
       try {
-        linkPircd(packageRoot(import.meta.url));
+        linkPircd(root);
       } catch (err) {
         proc.host.fail("pircd", err);
+        proc.host.usePircd({ kind: "direct" });
       }
       // A chat pi drew before the session was the extension's has its
       // photos to draw now.

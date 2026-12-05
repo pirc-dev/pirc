@@ -1,0 +1,155 @@
+{
+  "about": "An older client's channel opened by pi a's instance (OpenChannel.requested_instance_id): only pi a's sessions, its broadcasts without a watch, and a request naming no pi goes to pi a.",
+  "scope": "pi-a",
+  "steps": [
+    {
+      "pi": {
+        "announce": {
+          "instance": "pi-a",
+          "session": "s1",
+          "announcement": {
+            "name": "first",
+            "cwd": "/work"
+          }
+        }
+      }
+    },
+    {
+      "pi": {
+        "announce": {
+          "instance": "pi-b",
+          "session": "s2",
+          "announcement": {
+            "name": "second",
+            "cwd": "/work"
+          }
+        }
+      }
+    },
+    {
+      "computer": [
+        {
+          "listState": {
+            "counter": "2"
+          }
+        },
+        {
+          "session": {
+            "sessionId": "s1",
+            "instanceId": "pi-a",
+            "announcement": {
+              "name": "first",
+              "cwd": "/work"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "pi": {
+        "broadcast": {
+          "instance": "pi-a",
+          "session": "s1",
+          "message": {
+            "event": {
+              "seq": "1",
+              "assistantDelta": {
+                "text": "streamed"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "pi": {
+        "broadcast": {
+          "instance": "pi-b",
+          "session": "s2",
+          "message": {
+            "event": {
+              "seq": "1",
+              "assistantDelta": {
+                "text": "other pi"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "computer": [
+        {
+          "session": {
+            "sessionId": "s1",
+            "instanceId": "pi-a",
+            "message": {
+              "event": {
+                "seq": "1",
+                "assistantDelta": {
+                  "text": "streamed"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "client": {
+        "session": {
+          "sessionId": "s1",
+          "message": {
+            "requestId": "r1",
+            "statsRequest": {
+              "requestId": "r1"
+            }
+          }
+        }
+      }
+    },
+    {
+      "requests": [
+        {
+          "instance": "pi-a",
+          "session": "s1",
+          "message": {
+            "statsRequest": {
+              "requestId": "r1"
+            },
+            "requestId": "r1"
+          }
+        }
+      ]
+    },
+    {
+      "pi": {
+        "answer": {
+          "message": {
+            "accepted": {
+              "requestId": "r1"
+            }
+          }
+        }
+      }
+    },
+    {
+      "computer": [
+        {
+          "session": {
+            "sessionId": "s1",
+            "instanceId": "pi-a",
+            "message": {
+              "accepted": {
+                "requestId": "r1"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "closed": null
+    }
+  ]
+}
