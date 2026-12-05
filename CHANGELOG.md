@@ -8,6 +8,13 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Extension: pircd, the computer's one endpoint on a hosted relay, can be
+  tried with `"pircd": true` in host.json (or `PIRC_PIRCD=1`). So far it
+  only runs: pis start it, share it and replace it if it crashes or hangs,
+  and it exits a minute after the last pi has gone. `/pirc status` shows
+  it, and `/pirc pircd restart` replaces it. Off by default, and nothing
+  else changes.
+
 ## 0.4.2 (2026-12-03)
 
 - Hosted web app: with more than eight pis running, every session now

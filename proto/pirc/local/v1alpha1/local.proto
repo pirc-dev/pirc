@@ -1,0 +1,100 @@
+syntax = "proto3";
+
+// The local link between a pi and its computer's pircd (docs/design.md,
+// section 4), over a Unix socket only the person's own user can open. No
+// token, handshake or encryption of its own: whatever can open the socket
+// already runs as the person and can read the account's keys.
+//
+// Each frame is a 4-byte big-endian length, then a PiFrame (pi to pircd)
+// or a PircdFrame (pircd to pi). A pi's first frame is its hello; pircd
+// answers with a welcome or a refusal.
+package pirc.local.v1alpha1;
+
+// From a pi.
+message PiFrame {
+  oneof kind {
+    PiHello hello = 1;
+    Ping ping = 2;
+    Pong pong = 3;
+    StatusRequest status = 4;
+  }
+}
+
+// From pircd.
+message PircdFrame {
+  oneof kind {
+    PircdWelcome welcome = 1;
+    Refused refused = 2;
+    Ping ping = 3;
+    Pong pong = 4;
+    Stop stop = 5;
+    PircdStatus status = 6;
+  }
+}
+
+// The range of local-protocol versions the pi speaks; pircd uses the
+// highest both do.
+message PiHello {
+  uint32 min_version = 1;
+  uint32 max_version = 2;
+  // The pi process's instance, as it announces its sessions.
+  string instance_id = 3;
+  string extension_version = 4;
+  uint32 pid = 5;
+}
+
+// The version chosen, and what this pircd serves: a pi whose own account
+// files name another account or key refuses it.
+message PircdWelcome {
+  uint32 version = 1;
+  bytes account_id = 2;
+  bytes signing_key = 3;
+  string pircd_version = 4;
+  // pircd's own instance on the relay, kept across its restarts.
+  string instance_id = 5;
+  uint32 pid = 6;
+}
+
+// No version in common: the pi connects directly and says which side to
+// update.
+message Refused {
+  uint32 min_version = 1;
+  uint32 max_version = 2;
+  string reason = 3;
+}
+
+// Either side pings; the other answers with the same id.
+message Ping {
+  uint64 id = 1;
+}
+
+message Pong {
+  uint64 id = 1;
+}
+
+// pircd is going, and what each pi should do next.
+message Stop {
+  StopReason reason = 1;
+  string detail = 2;
+}
+
+enum StopReason {
+  STOP_REASON_UNSPECIFIED = 0;
+  // A newer pircd, a restart: connect again, starting one if none answers.
+  STOP_REASON_RECONNECT = 1;
+  // The computer left the account or was removed: start none.
+  STOP_REASON_STOP = 2;
+  // pircd is turned off: connect directly.
+  STOP_REASON_DIRECT = 3;
+}
+
+message StatusRequest {}
+
+message PircdStatus {
+  string version = 1;
+  // When this pircd started, in milliseconds since the epoch.
+  uint64 started_ms = 2;
+  uint32 pis = 3;
+  uint32 channels = 4;
+  uint32 pid = 5;
+}

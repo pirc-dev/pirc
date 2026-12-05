@@ -1,19 +1,24 @@
 // PiRC's pi extension: puts every interactive pi session on a PiRC relay.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
+import { userInfo } from "node:os";
 
 import { relayURL } from "@pirc/relay-client";
 import { hostedOrigin } from "@pirc/relay-client/hosted";
 
-import { configPath, saveRelay } from "./config.ts";
+import { accountDir, hasAccount, readInfo, readSecrets, signingKeyOf } from "./account.ts";
+import { configPath, pircdSettings, saveRelay } from "./config.ts";
 import { claimLoad, installOf, packageRoot } from "./copies.ts";
 import { Host } from "./host.ts";
 import { watchMessages } from "./extmessages.ts";
 import { errorText, SESSION_COMMANDS } from "./live.ts";
-import { LAUNCHER_EVENT, piCommand } from "./launch.ts";
+import { LAUNCHER_EVENT, onPath, piCommand } from "./launch.ts";
 import { disable, enable, enabled, installedVersion, keptEnv, LAUNCHER_FLAG, latestOnNpm, newerInstalled, newerRelease, RELEASE_CHECK_MS, TMUX_SESSION, UPDATE_CHECK_MS } from "./launcher.ts";
 import { loadPhotos, onConverted, PHOTO_ENTRY, photoRenderer, type PiParts } from "./photos.ts";
 import { piVersion } from "./pi.ts";
+import { pircdPaths } from "./pircd/files.ts";
+import { cleanEnv, pircdCommand, PircdLink } from "./pircd/link.ts";
 import { PLACE_EVENT } from "./place.ts";
 import { KIT_TESTED, KIT_TOOLS, kitVersion } from "./tuikit.ts";
 
@@ -44,6 +49,10 @@ interface ProcessState {
   // a newer release to say is available.
   updateWatch?: NodeJS.Timeout;
   releaseWatch?: NodeJS.Timeout;
+  // The link to the computer's pircd, when it is turned on, and the code
+  // that made it.
+  pircd?: PircdLink;
+  pircdLoad?: string;
 }
 // A release is known by its version; a build from source is new at every
 // load, so that /reload always runs the code as it now is.
@@ -51,9 +60,59 @@ const LOAD = typeof PIRC_VERSION === "string" ? PIRC_VERSION : `dev ${randomByte
 const KEY = Symbol.for("pirc.extension");
 const proc = ((globalThis as Record<symbol, unknown>)[KEY] ??= {}) as ProcessState;
 
-const USAGE = "usage: /pirc [status | enrol <relay-url> [token] | join [relay-origin] | leave | reconnect | launcher [on | off | status]]";
+const USAGE = "usage: /pirc [status | enrol <relay-url> [token] | join [relay-origin] | leave | reconnect | launcher [on | off | status] | pircd restart]";
 // The hosted relay /pirc join joins by default.
 const HOSTED_ORIGIN = "wss://relay.pirc.dev";
+
+// Links this pi to the computer's pircd (docs/design.md, section 4) when
+// it is turned on and the computer is in a hosted account; a newer load
+// replaces an older load's link.
+function linkPircd(root: string): void {
+  const config = configPath();
+  const settings = pircdSettings(config);
+  const dir = accountDir(config);
+  if (proc.pircd && proc.pircdLoad === LOAD) return;
+  proc.pircd?.close();
+  proc.pircd = undefined;
+  if (!settings.enabled || !hasAccount(dir)) return;
+  const uid = userInfo().uid;
+  const node = existsSync(process.execPath) ? process.execPath : (onPath("node", process.env.PATH) ?? "node");
+  const link = new PircdLink({
+    paths: pircdPaths(config, settings),
+    uid,
+    instanceId: proc.host.instanceId,
+    version: EXTENSION_VERSION,
+    expected: () => {
+      try {
+        return { accountId: readInfo(dir).accountId, signingKey: signingKeyOf(readSecrets(dir).signing) };
+      } catch {
+        return undefined;
+      }
+    },
+    enabled: () => pircdSettings(config).enabled && hasAccount(dir),
+    command: () => pircdCommand(root, node),
+    env: cleanEnv(process.env),
+    cwd: userInfo().homedir,
+    systemd: process.platform === "linux" && existsSync(`/run/user/${uid}/systemd/private`),
+    log: (line) => proc.host.log(line),
+    say: (text, level) => proc.host.notify(text, level),
+  });
+  proc.pircd = link;
+  proc.pircdLoad = LOAD;
+  link.start();
+}
+
+async function pircdReport(): Promise<string> {
+  const link = proc.pircd;
+  if (!link) return pircdSettings(configPath()).enabled ? "pircd: on, but this computer has joined no hosted account" : "";
+  const lines = [link.describe()];
+  const st = await link.status();
+  if (st) {
+    const up = Math.round((Date.now() - Number(st.startedMs)) / 60_000);
+    lines.push(`pircd up ${up} min, ${st.pis} pi${st.pis === 1 ? "" : "s"} connected, ${st.channels} channel${st.channels === 1 ? "" : "s"} open`);
+  }
+  return lines.join("\n");
+}
 
 export default async function (pi: ExtensionAPI): Promise<void> {
   // Another install of PiRC that pi loaded first runs instead (copies.ts),
@@ -147,6 +206,11 @@ export default async function (pi: ExtensionAPI): Promise<void> {
       proc.host.messagesProblem = watchMessages(ctx.sessionManager, (m) => proc.host.extensionMessage(m));
       proc.host.bind(pi, ctx, e);
       proc.host.log(`photos: ${photos.from}`);
+      try {
+        linkPircd(packageRoot(import.meta.url));
+      } catch (err) {
+        proc.host.fail("pircd", err);
+      }
       // A chat pi drew before the session was the extension's has its
       // photos to draw now.
       proc.host.redraw();
@@ -273,9 +337,22 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     handler: async (args, ctx) => {
       const [sub = "status", ...rest] = args.trim().split(/\s+/).filter(Boolean);
       switch (sub) {
-        case "status":
-          ctx.ui.notify(proc.host.statusReport(), "info");
+        case "status": {
+          const p = await pircdReport();
+          ctx.ui.notify(p ? `${proc.host.statusReport()}\n${p}` : proc.host.statusReport(), "info");
           return;
+        }
+        case "pircd": {
+          if (rest.length !== 1 || rest[0] !== "restart") return ctx.ui.notify(USAGE, "error");
+          if (!proc.pircd) return ctx.ui.notify("pirc: pircd is off here; \"pircd\": true in host.json turns it on", "error");
+          try {
+            await proc.pircd.restart();
+            ctx.ui.notify("pirc: pircd restarted from this pi's PiRC", "info");
+          } catch (err) {
+            ctx.ui.notify(`pirc: ${(err as Error).message}`, "error");
+          }
+          return;
+        }
         case "enrol":
         case "enroll": {
           // Without a token, the relay holds the key for its operator to

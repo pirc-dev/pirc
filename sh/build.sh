@@ -109,6 +109,7 @@ $linked"
     node --experimental-transform-types --no-warnings sh/bundle.ts extension "$version" "$out/pirc.js"
     node --experimental-transform-types --no-warnings sh/bundle.ts extension-join "$version" "$out/join.js"
     node --experimental-transform-types --no-warnings sh/bundle.ts extension-launcher "$version" "$out/launcher.js"
+    node --experimental-transform-types --no-warnings sh/bundle.ts extension-pircd "$version" "$out/pircd.js"
     cp extension/loader.js "$out/loader.js"
     cp extension/pi-parts.js "$out/pi-parts.js"
     node -e '

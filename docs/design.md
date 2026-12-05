@@ -29,7 +29,10 @@ pi's resources, check cost.
   but through that pi and its terminal: tmux or herdr owns the new window,
   and nothing of PiRC's runs without a pi. An opt-in launcher, started by
   the person at the machine, is proposed for a machine with none running
-  (section 4).
+  (section 4). On a hosted relay, pircd, a background process a pi starts
+  and that exits when the last pi has gone, is being built as the
+  computer's one endpoint (section 4, "pircd"): a daemon, and so an
+  exception to this, off unless turned on.
 - Agents other than pi.
 
 ## 2. Decisions
@@ -45,6 +48,7 @@ pi's resources, check cost.
 | Session identity | proposed | section 4 |
 | Where a session runs | decided | the extension announces the terminal pi runs in (tmux session and window, herdr workspace and tab), detected built in or given by another pi extension through `pirc:place`; clients title a session by pi's name for it, else its first message, else its folder, and list them below the tmux session or herdr workspace, the most recent first, each under its window's or tab's name; clients stop a pi, and open a new one beside a running pi through its tmux, herdr, or a launcher another extension gives through `pirc:launcher` (section 4) |
 | Starting agents with no pi running | proposed | an opt-in launcher, `pirc launcher`, started at the machine, a pi with no conversation; other methods as pi extensions; no updates of its own unless the person asks (section 4) |
+| The endpoint on a hosted relay | decided | the computer, not each pi: its pis share the keys already, so a channel per pi isolates nothing and costs a handshake, a channel slot and a relay connection per pi. pircd, one process per account folder and computer, started by a pi, holds the computer's relay connection and one channel per client; pis talk to it over a Unix socket only the person's user can open, with no token or encryption of its own, since anything that can open it can read the keys. Being built, off unless turned on (section 4, "pircd") |
 | Account model | decided | one relay is one account; the relay registers clients and hosts, and every client sees every host (section 5) |
 | Relay visibility | decided | plaintext payloads in the first version; envelope and payload kept apart, the relay never reads or logs payloads; end-to-end encryption arrives with a hosted relay (section 5.1) |
 | Transport security | decided | TLS by default; plaintext only by an explicit relay setting, for networks that already encrypt (section 5.1) |
@@ -391,6 +395,52 @@ Within this:
     of PiRC's runs outside pi unless the person starts the launcher"; and
     the store review's demo machine, which runs a launcher, its text saying
     "start an agent on your computer".
+- **pircd**, the computer's one endpoint on a hosted relay (section 2, "The
+  endpoint on a hosted relay"). Being built: so far it runs, and pis keep
+  their own relay connections; the relay connection, the channels and the
+  launching move into it next. Off unless `"pircd": true` is in host.json
+  (or `PIRC_PIRCD=1`); `"pircd": false` (or `PIRC_PIRCD=0`) keeps every pi
+  connecting directly, which stays supported for good.
+  - **One per account folder and computer**: its files are named by a short
+    hash of the account folder's real path, so two accounts never share one
+    and a symlinked folder is not two. The socket is in
+    `/run/user/<uid>/pirc/<id>/` when that runtime folder is the person's,
+    else `/tmp/pirc-<uid>/<id>/`, and on macOS in the per-user temporary
+    folder; the rest (`pircd.pid`, `start.lock`, `instance`, `pircd.log`)
+    in `~/.local/state/pirc/pircd/<id>/`, or `~/Library/Application
+    Support/pirc/pircd/<id>/`, with `~` the home folder in the user
+    database. `pircdSocketDir` and `pircdStateDir` in host.json move them,
+    for setups the defaults do not suit (a container, a home folder shared
+    over NFS): those are left to the operator, not detected. The folders
+    are 0700 and the person's own, checked each time; one that is not is
+    refused, as tmux refuses its own.
+  - **Started by a pi**: a pi in a hosted account connects to the socket,
+    and if nothing answers takes `start.lock`, starts pircd detached with a
+    clean environment (on Linux in a systemd user scope of its own when a
+    user manager runs, so closing the terminal that started it does not
+    end it), and connects once it listens. Node has no lock the system
+    releases on death, so `pircd.pid` and `start.lock` name a process by
+    its ID, start time and boot, and are made by linking, which fails if
+    the name exists; one whose process is gone is cleared.
+  - **Its life**: it exits about a minute after the last pi has gone
+    (`pircdIdleSeconds`). A pi that sees it crash starts another after a
+    random moment; one that gets no answer to three pings, three seconds
+    apart, takes the lock and kills it only if `pircd.pid` still names it,
+    so that two pis never kill a replacement. pircd lets go of a pi that
+    answers no ping three times in 15-second turns. Every 10 seconds it
+    keeps its socket's times fresh against cleaners, binds again if the
+    socket was removed, and stops when turned off (telling its pis to
+    connect directly), when the account folder changes (telling them to
+    start none), or when a different build is installed where it runs from
+    (telling them to connect again, which starts the new one). After three
+    failed starts in a row a pi connects directly, says so, and tries pircd
+    again every minute.
+  - **The local link** (`proto/pirc/local/v1alpha1/local.proto`): framed
+    messages, a version range in the pi's hello and the highest version
+    both speak in pircd's welcome, which names the account and signing key
+    it serves; a pi whose own account files name another refuses it.
+  - `/pirc status` shows it; `/pirc pircd restart` replaces it with one
+    from this pi's own install.
 - How a client shows **one session open in two pi processes**. pi has no lock
   on session files. Run: two processes appending to one file
   leave it valid line by line, but each writes its own branch from the same

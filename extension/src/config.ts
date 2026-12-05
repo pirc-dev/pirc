@@ -38,6 +38,41 @@ interface FileConfig {
   keyFile?: string;
   label?: string;
   removed?: string;
+  pircd?: boolean;
+  pircdIdleSeconds?: number;
+  pircdSocketDir?: string;
+  pircdStateDir?: string;
+}
+
+// pircd, the computer's one endpoint on a hosted relay (docs/design.md,
+// section 4), and its settings: "pircd" (off unless true; PIRC_PIRCD=1 or
+// 0 overrides it), "pircdIdleSeconds" (how long it stays after the last pi,
+// 60 by default), "pircdSocketDir" and "pircdStateDir" (where its socket
+// and its other files go, for setups the defaults do not suit).
+export interface PircdSettings {
+  enabled: boolean;
+  idleMs: number;
+  socketDir?: string;
+  stateDir?: string;
+}
+
+export const PIRCD_IDLE_MS = 60_000;
+
+export function pircdSettings(path = configPath(), env: NodeJS.ProcessEnv = process.env): PircdSettings {
+  let f: FileConfig = {};
+  try {
+    f = readFile(path);
+  } catch {
+    // An unreadable host.json turns nothing on.
+  }
+  const fromEnv = env.PIRC_PIRCD === "1" ? true : env.PIRC_PIRCD === "0" ? false : undefined;
+  const idle = typeof f.pircdIdleSeconds === "number" && f.pircdIdleSeconds >= 0 ? f.pircdIdleSeconds * 1000 : PIRCD_IDLE_MS;
+  return {
+    enabled: fromEnv ?? f.pircd === true,
+    idleMs: idle,
+    socketDir: typeof f.pircdSocketDir === "string" && f.pircdSocketDir ? f.pircdSocketDir : undefined,
+    stateDir: typeof f.pircdStateDir === "string" && f.pircdStateDir ? f.pircdStateDir : undefined,
+  };
 }
 
 function readFile(path: string): FileConfig {

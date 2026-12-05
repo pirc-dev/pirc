@@ -54,16 +54,26 @@ export function newSecrets(): Secrets {
 
 /** The public halves; X25519's by libsodium, given as scalarmultBase. */
 export function keysOf(s: Secrets, scalarmultBase: (secret: Uint8Array) => Uint8Array): AccountKeys {
-  const privateKey: KeyObject = createPrivateKey({ key: Buffer.concat([ED25519_PKCS8_PREFIX, Buffer.from(s.signing)]), format: "der", type: "pkcs8" });
-  const jwk = createPublicKey(privateKey).export({ format: "jwk" });
+  const privateKey = signingPrivateKey(s.signing);
   return {
-    signingKey: new Uint8Array(Buffer.from(jwk.x!, "base64url")),
+    signingKey: signingKeyOf(privateKey),
     sign: (m) => new Uint8Array(sign(null, m, privateKey)),
     channelSecret: s.channel,
     channelKey: scalarmultBase(s.channel),
     boxSecret: s.box,
     boxKey: scalarmultBase(s.box),
   };
+}
+
+function signingPrivateKey(seed: Uint8Array): KeyObject {
+  return createPrivateKey({ key: Buffer.concat([ED25519_PKCS8_PREFIX, Buffer.from(seed)]), format: "der", type: "pkcs8" });
+}
+
+/** The public signing key of a seed, or of its private key. */
+export function signingKeyOf(seed: Uint8Array | KeyObject): Uint8Array {
+  const key = seed instanceof Uint8Array ? signingPrivateKey(seed) : seed;
+  const jwk = createPublicKey(key).export({ format: "jwk" });
+  return new Uint8Array(Buffer.from(jwk.x!, "base64url"));
 }
 
 /** This computer as the list holds it. */
