@@ -258,6 +258,21 @@ not in `web/`, since they belong to neither client.
   Reason: separate sets of components would build every feature and fix
   more than once, and each set would miss fixes the others had. The price:
   each change to the page is dressed and looked at in every look.
+- **New, the redesign on trial.** A fifth look, chosen in Settings,
+  meant to replace the other four once tried: Native's markup (the page
+  carries `data-look="native"` and `data-new`; `new:` where it differs)
+  with one palette of tinted greys, one accent, four text sizes (17, 15,
+  13, 11) and the work in one mono font; colour for status only where pi
+  needs the person (an orange for asking) and as small marks. The chat:
+  a one-line header with round Back and actions, the person's messages
+  on one left edge under "YOU" rather than in bubbles, tool calls as one
+  mono line with a state dot (an edit's "+6 −2" on it), the box one pill
+  with Stop inside while pi works. Questions and approvals: one floating
+  card, answers on the page's grey. The list: no title or count pills;
+  computers and groups as plain headings, two-line rows (name and folder,
+  a state word, the last line and when), and floating buttons at its
+  foot: Settings, Search and Filter (the counts, as a menu), New agent.
+  Reason: rich where the content has meaning, quiet everywhere else.
 - **How far Triage is dressed.** Every screen wears it: the list's rows
   and groups on cards, status tiles, the chat's blue bubbles and tool
   cards, the sheets' rows on cards, the model picker, the connection line

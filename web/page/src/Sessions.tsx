@@ -31,6 +31,7 @@ import { Meter } from "./Usage.tsx";
 import { costText, usageSaid } from "./usage.ts";
 import { counted, Status, tone } from "./Status.tsx";
 import type { Listing } from "./listing.ts";
+import { useLook } from "./look.ts";
 
 // Which hosts and groups are folded, kept in this browser only. Everything
 // starts open.
@@ -226,6 +227,10 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
   // the list is, and dropped when its count is down to none, so that the
   // list is never empty for it.
   const [only, setOnly] = useState<Counted>();
+  // New: the title and counts give way to buttons at the foot of the list,
+  // Search showing its field and Filter its menu (Dock).
+  const plain = useLook() === "new";
+  const [searching, setSearching] = useState(false);
   const filter = only && { asking, done: fresh, working }[only] > 0 ? only : undefined;
   const listedHere = filter ? shown.filter((s) => counted(s, news.has(s.id)) === filter) : shown;
   // What is folded while a count shows, starting with nothing.
@@ -269,7 +274,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
             <div key={g.name}>
               <div data-line className="flex min-h-11 items-center pr-5">
                 <button className="flex min-h-11 max-w-[60%] items-center gap-2.5 pl-5 text-left native:pl-8 cockpit:pl-[30px]" onClick={() => p.go({ host: h, group: g.name })} aria-label={`Open ${g.name}`}>
-                  <span className="truncate text-xs font-semibold tracking-[0.12em] text-ink2 uppercase underline-offset-4 hover:underline cards:font-mono cards:text-[13px] cards:font-medium cards:tracking-normal cards:normal-case native:font-ui native:text-[15px] native:font-semibold native:text-ink cockpit:font-mono cockpit:font-medium cockpit:tracking-normal cockpit:normal-case">{g.name}</span>
+                  <span className="truncate text-xs font-semibold tracking-[0.12em] text-ink2 uppercase underline-offset-4 hover:underline cards:font-mono cards:text-[13px] cards:font-medium cards:tracking-normal cards:normal-case native:font-ui native:text-[15px] native:font-semibold native:text-ink new:text-[13px] new:font-medium new:text-ink2 cockpit:font-mono cockpit:font-medium cockpit:tracking-normal cockpit:normal-case">{g.name}</span>
                 </button>
                 {/* Beside the name, so that the chevron is at the end whether or
                     not there is a plus. */}
@@ -355,8 +360,8 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
   const chip = "relative forced-colors:aria-pressed:underline before:absolute before:-inset-x-1 before:-inset-y-2.5 before:content-[''] aria-pressed:underline aria-pressed:decoration-2 aria-pressed:underline-offset-4 cards:aria-pressed:no-underline cards:aria-pressed:ring-2 cards:aria-pressed:ring-current cards:aria-pressed:ring-inset";
   const pill = "cards:inline-flex cards:h-[26px] cards:items-center cards:rounded-full cards:border cards:border-rule cards:bg-card cards:px-2.5 cards:text-[13px] native:border-0";
   return (
-    <div ref={box} className="flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
-      <Bar folded={folded} title={group ?? host ?? "Sessions"} asking={asking} fresh={fresh} working={working} top={() => box.current?.scrollTo({ top: 0, behavior: "smooth" })} />
+    <div ref={box} className="flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)] new:pb-0">
+      {!plain && <Bar folded={folded} title={group ?? host ?? "Sessions"} asking={asking} fresh={fresh} working={working} top={() => box.current?.scrollTo({ top: 0, behavior: "smooth" })} />}
       <header ref={heading} className="px-5 pt-3 cards:px-4 cockpit:px-3.5">
         <div className={`flex min-h-8 items-center text-xs font-semibold tracking-[0.12em] text-ink2 uppercase ${up ? "" : "cards:hidden cockpit:hidden"}`}>
           {up
@@ -368,14 +373,14 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
             : new Date(now).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}
         </div>
         <div className="flex items-center gap-2">
-          <h1 className={`mt-0.5 mb-1.5 min-w-0 flex-1 truncate font-read text-[34px] leading-tight tracking-[-0.015em] cards:mb-2.5 cards:text-[28px] cards:font-[650] cards:tracking-[-0.03em] native:text-[34px] native:font-bold native:tracking-[0.01em] cockpit:mt-1 cockpit:mb-1 cockpit:font-mono cockpit:text-[22px] cockpit:font-bold cockpit:tracking-[-0.02em] ${host && !group ? "italic cards:not-italic cockpit:not-italic" : ""} ${group ? "cards:font-mono cards:text-[24px] cards:font-medium cards:tracking-normal native:font-ui native:text-[28px] native:font-bold cockpit:text-[20px]" : ""}`}>{group ?? host ?? "Sessions"}</h1>
-          {!host && p.settings && (
+          <h1 className={`mt-0.5 mb-1.5 min-w-0 flex-1 truncate font-read text-[34px] new:sr-only leading-tight tracking-[-0.015em] cards:mb-2.5 cards:text-[28px] cards:font-[650] cards:tracking-[-0.03em] native:text-[34px] native:font-bold native:tracking-[0.01em] cockpit:mt-1 cockpit:mb-1 cockpit:font-mono cockpit:text-[22px] cockpit:font-bold cockpit:tracking-[-0.02em] ${host && !group ? "italic cards:not-italic cockpit:not-italic" : ""} ${group ? "cards:font-mono cards:text-[24px] cards:font-medium cards:tracking-normal native:font-ui native:text-[28px] native:font-bold cockpit:text-[20px]" : ""}`}>{group ?? host ?? "Sessions"}</h1>
+          {!host && p.settings && !plain && (
             <button ref={settingsButton} className="-mr-2.5 flex min-h-11 min-w-11 flex-none items-center justify-center rounded-full text-ink2 hover:text-ink aria-pressed:bg-wash aria-pressed:text-ink cards:text-accent cockpit:rounded-md cockpit:text-link" onClick={p.settings} aria-label={p.inSettings ? "Close settings" : "Settings"} title={p.inSettings ? "Close settings" : "Settings"} aria-pressed={p.inSettings ?? false}>
               <Icon name="settings" className="size-[22px]" />
             </button>
           )}
         </div>
-        {shown.length > 0 && (
+        {shown.length > 0 && !plain && (
           <p className="flex flex-wrap items-center gap-3 text-sm text-ink2 cards:gap-1.5 cockpit:font-mono cockpit:text-[13px]">
             {asking > 0 && <button className={`${tone.asking} ${pill} ${chip} native:bg-accent-soft`} aria-pressed={filter === "asking"} title="Show only these" onClick={() => choose("asking")}><Sym>?</Sym><b className="font-mono font-semibold">{asking}</b>{"\u00a0"}asking</button>}
             {fresh > 0 && <button className={`${tone.done} ${pill} ${chip} native:bg-done-wash`} aria-pressed={filter === "done"} title="Show only these" onClick={() => choose("done")}><Sym>✓</Sym><b className="font-mono font-semibold">{fresh}</b>{"\u00a0"}new</button>}
@@ -398,8 +403,8 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
           <a className="text-ink underline decoration-ink3 underline-offset-[3px]" href="https://github.com/pirc-dev/pirc/releases" target="_blank" rel="noopener noreferrer">What's new</a>
         </p>
       )}
-      {shown.length > 0 && (
-        <div ref={search} className="sticky top-11 z-10 bg-paper px-5 pt-3 pb-1 cards:px-3 cards:pt-2 cards:pb-1.5 native:px-4 cockpit:px-3.5 cockpit:pt-2.5 cockpit:pb-1.5">
+      {shown.length > 0 && (!plain || searching || query) && (
+        <div ref={search} className="sticky top-11 z-10 bg-paper new:top-0 px-5 pt-3 pb-1 cards:px-3 cards:pt-2 cards:pb-1.5 native:px-4 cockpit:px-3.5 cockpit:pt-2.5 cockpit:pb-1.5">
           <label className="flex h-11 items-center gap-2.5 border-b border-rule text-ink3 focus-within:border-ink focus-within:text-ink cards:h-[46px] cards:gap-2 cards:rounded-full cards:border cards:bg-card cards:px-4 cards:focus-within:border-accent cards:focus-within:text-ink3 cards:focus-within:ring-3 cards:focus-within:ring-accent-soft native:h-[38px] native:rounded-[11px] native:border-0 native:bg-wash native:px-2.5 native:focus-within:ring-0 cockpit:h-10 cockpit:gap-2 cockpit:rounded-lg cockpit:border cockpit:bg-card cockpit:px-3 cockpit:focus-within:border-accent">
             <Icon name="search" className="size-4" />
             <input
@@ -467,7 +472,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
               <section key={h} className="pb-1">
                 <div data-line className="flex items-baseline pr-5">
                   <button className="min-w-0 max-w-[60%] pt-4.5 pb-1 pl-5 text-left native:pl-8 cockpit:pl-3.5" onClick={() => p.go({ host: h })} aria-label={`Open ${h}`}>
-                    <h2 className="truncate font-read text-[21px] font-medium italic underline-offset-4 hover:underline cards:text-[17px] cards:font-[650] cards:tracking-[-0.01em] cards:not-italic native:text-[13px] native:font-normal native:tracking-[0.03em] native:text-ink2 native:uppercase cockpit:font-mono cockpit:text-[13px] cockpit:font-bold cockpit:tracking-[0.06em] cockpit:not-italic cockpit:uppercase">{h}</h2>
+                    <h2 className="truncate font-read text-[21px] font-medium italic underline-offset-4 hover:underline cards:text-[17px] cards:font-[650] cards:tracking-[-0.01em] cards:not-italic native:text-[13px] native:font-normal native:tracking-[0.03em] native:text-ink2 native:uppercase new:text-[15px] new:font-semibold new:tracking-[-0.015em] new:text-ink new:normal-case cockpit:font-mono cockpit:text-[13px] cockpit:font-bold cockpit:tracking-[0.06em] cockpit:not-italic cockpit:uppercase">{h}</h2>
                   </button>
                 </div>
                 <NoAgents host={h} launcher={none} now={now} start={() => launchFrom([], startOn(h))} why={() => why(h, none)} />
@@ -478,7 +483,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
             <section key={h} className="pb-1">
               <div data-line className="sticky top-(--held) z-[5] flex items-baseline bg-paper pr-5">
                 <button className="min-w-0 max-w-[60%] pt-4.5 pb-1 pl-5 text-left native:pl-8 cockpit:pl-3.5" onClick={() => p.go({ host: h })} aria-label={`Open ${h}`}>
-                  <h2 className="truncate font-read text-[21px] font-medium italic underline-offset-4 hover:underline cards:text-[17px] cards:font-[650] cards:tracking-[-0.01em] cards:not-italic native:text-[13px] native:font-normal native:tracking-[0.03em] native:text-ink2 native:uppercase cockpit:font-mono cockpit:text-[13px] cockpit:font-bold cockpit:tracking-[0.06em] cockpit:not-italic cockpit:uppercase">{h}</h2>
+                  <h2 className="truncate font-read text-[21px] font-medium italic underline-offset-4 hover:underline cards:text-[17px] cards:font-[650] cards:tracking-[-0.01em] cards:not-italic native:text-[13px] native:font-normal native:tracking-[0.03em] native:text-ink2 native:uppercase new:text-[15px] new:font-semibold new:tracking-[-0.015em] new:text-ink new:normal-case cockpit:font-mono cockpit:text-[13px] cockpit:font-bold cockpit:tracking-[0.06em] cockpit:not-italic cockpit:uppercase">{h}</h2>
                 </button>
                 {/* The plus beside the name, so that the chevron is at the end
                     whether or not there is one. The counts on the name's
@@ -497,6 +502,20 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
           );
         })}
       </div>
+      {plain && (
+        <Dock
+          settings={p.settings}
+          inSettings={p.inSettings}
+          search={() => {
+            setSearching(true);
+            requestAnimationFrame(() => search.current?.querySelector("input")?.focus());
+          }}
+          counts={{ asking, done: fresh, working, all: shown.length }}
+          filter={filter}
+          choose={choose}
+          launch={launchable(shown) || liveLaunchers.length > 0 ? () => launchFrom(shown, liveLaunchers) : undefined}
+        />
+      )}
       {beside && <LaunchSheet beside={beside.places[0]} places={beside.places} unable={beside.unable} why={beside.why} close={launching.close} open={p.open} />}
       {rowMenu && rowSession && (rowMenu.mode
         ? <Actions session={rowSession} run={run(rowSession.id)} close={rowLayer.close} say={(text) => setNotice({ text })} open={p.open} start={rowMenu.mode} />
@@ -576,7 +595,7 @@ function Counts(p: { sessions: SessionView[]; news: Set<string> }) {
   const pill = "native:rounded-full native:px-[7px] native:py-0.5 native:text-xs";
   const said = [asking > 0 && `${asking} asking`, fresh > 0 && `${fresh} new`, working > 0 && `${working} working`, `${p.sessions.length} ${p.sessions.length === 1 ? "session" : "sessions"}`].filter(Boolean).join(" · ");
   return (
-    <span title={said} className="flex flex-none gap-2.5 text-[12.5px] font-normal tracking-normal text-ink2 normal-case not-italic tabular-nums native:gap-1.5 cockpit:font-mono cockpit:text-xs">
+    <span title={said} className="flex flex-none gap-2.5 text-[12.5px] font-normal tracking-normal text-ink2 normal-case not-italic tabular-nums native:gap-1.5 cockpit:font-mono cockpit:text-xs new:hidden">
       {asking > 0 && <span className={`font-semibold ${tone.asking} ${pill} native:bg-accent-soft cockpit:font-medium`}><Sym>?</Sym>{asking}<Word> asking</Word></span>}
       {fresh > 0 && <span className={`font-semibold ${tone.done} ${pill} native:bg-done-wash cockpit:font-medium`}><Sym>✓</Sym>{fresh}<Word> new</Word></span>}
       {working > 0 && <span className={`font-semibold ${tone.working} ${pill} native:bg-work-wash cockpit:font-medium`}><Sym>◐</Sym>{working}<Word> working</Word></span>}
@@ -652,6 +671,75 @@ function NoAgents(p: { host: string; launcher: Launcher; now: number; start: () 
   );
 }
 
+// New's row: a small mark, the session's name with its window or folder,
+// what it is at as a word (Asking in the orange that means pi needs you,
+// Working with its dot), its last line and how long ago. Two lines; the
+// cost and the context meter are the chat's.
+function NewRow(p: { session: SessionView; window?: string; news: boolean; matched?: Set<number>; time: string }) {
+  const s = p.session;
+  const asks = Boolean(s.questions?.length);
+  const state = asks ? "Asking" : s.compacting ? "Compacting" : s.working ? "Working" : p.news ? "New" : "Idle";
+  const where = p.window ?? s.cwd;
+  return (
+    <>
+      <span className={`col-start-1 row-span-2 row-start-1 grid size-[22px] place-items-center rounded-[6px] font-mono text-[10px] font-semibold ${asks ? "bg-attn-wash text-attn" : "bg-wash text-ink2"}`} aria-hidden="true">{">_"}</span>
+      <span className="col-start-2 row-start-1 flex min-w-0 items-baseline gap-1.5 whitespace-nowrap">
+        <span className={`min-w-0 flex-none truncate text-[15px] tracking-[-0.015em] max-w-[75%] ${p.news ? "font-semibold" : "font-medium"}`}>{p.matched ? <Marked text={title(s)} offset={0} positions={p.matched} /> : title(s)}</span>
+        {where && <span className="min-w-0 truncate text-[13px] text-ink3">{where}</span>}
+      </span>
+      <span className={`col-start-3 row-start-1 inline-flex items-center gap-1 justify-self-end rounded-[5px] px-1.5 py-px text-[11px] font-semibold ${asks ? "bg-attn-wash text-attn" : "bg-wash text-ink2"}`}>
+        {(s.working || s.compacting) && !asks && <span className="size-[7px] animate-pulse rounded-full bg-work" aria-hidden="true" />}
+        {state}
+      </span>
+      <span className="col-start-2 row-start-2 flex min-w-0 items-baseline gap-1.5">
+        {s.notificationsMuted && <span className="text-ink3" role="img" aria-label="Notifications muted"><Icon name="muted" className="size-[13px]" /></span>}
+        <span className="min-w-0 truncate text-[13px] text-ink2">{s.last?.text ?? ""}</span>
+      </span>
+      <span className="col-start-3 row-start-2 justify-self-end text-[11px] text-ink3 tabular-nums">{p.time}</span>
+    </>
+  );
+}
+
+// New's buttons at the foot of the list, floating over it: Settings,
+// Search and Filter (what the counts did, as a menu), and New agent.
+function Dock(p: { settings?: () => void; inSettings?: boolean; search: () => void; counts: { asking: number; done: number; working: number; all: number }; filter: Counted | undefined; choose: (c: Counted | undefined) => void; launch?: () => void }) {
+  const [menu, setMenu] = useState(false);
+  const glass = "pointer-events-auto flex h-12 items-center rounded-full bg-card/80 text-ink shadow-[0_2px_12px_rgb(20_20_40/0.12)] ring-[0.5px] ring-rule backdrop-blur-xl backdrop-saturate-[1.6]";
+  const items: [Counted | undefined, string, number][] = [[undefined, "All", p.counts.all], ["asking", "Asking", p.counts.asking], ["done", "New", p.counts.done], ["working", "Working", p.counts.working]];
+  return (
+    <div className="pointer-events-none sticky bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-20 mt-6 flex items-end justify-between gap-3 px-4 pb-2">
+      {p.settings
+        ? <button className={`${glass} w-12 justify-center`} onClick={p.settings} aria-label={p.inSettings ? "Close settings" : "Settings"} aria-pressed={p.inSettings ?? false}><Icon name="settings" className="size-5" /></button>
+        : <span />}
+      <div className="relative">
+        {menu && (
+          <div className="pointer-events-auto absolute bottom-full left-1/2 mb-2 w-52 -translate-x-1/2 overflow-hidden rounded-2xl bg-card shadow-[0_8px_30px_rgb(20_20_40/0.18)] ring-[0.5px] ring-rule" role="menu" aria-label="Show">
+            {items.filter(([c, , n]) => !c || n > 0).map(([c, label, n]) => (
+              <button key={label} role="menuitemradio" aria-checked={p.filter === c} className="flex min-h-11 w-full items-center gap-2 border-b border-rule px-4 text-left text-[15px] last:border-0 hover:bg-wash" onClick={() => {
+                setMenu(false);
+                p.choose(c);
+              }}>
+                <span className={`flex-1 ${c === "asking" ? "text-attn" : ""}`}>{label}</span>
+                <span className="text-[13px] text-ink3 tabular-nums">{n}</span>
+                <span className={`w-4 text-accent ${p.filter === c ? "" : "invisible"}`} aria-hidden="true">✓</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <div className={`${glass} gap-1 px-1.5`}>
+          <button className="grid size-10 place-items-center rounded-full" onClick={p.search} aria-label="Search sessions"><Icon name="search" className="size-5" /></button>
+          <button className={`grid size-10 place-items-center rounded-full ${p.filter ? "text-accent" : ""}`} onClick={() => setMenu(!menu)} aria-label={p.filter ? `Showing ${items.find(([c]) => c === p.filter)?.[1]}: change` : "Show only some"} aria-haspopup="menu" aria-expanded={menu}>
+            <svg viewBox="0 0 20 20" className="size-5 fill-none stroke-current stroke-[1.8]" aria-hidden="true"><path d="M3 6h14M6 10h8M8.5 14h3" strokeLinecap="round" /></svg>
+          </button>
+        </div>
+      </div>
+      {p.launch
+        ? <button className="pointer-events-auto flex h-12 items-center gap-1.5 rounded-full bg-accent px-[18px] text-[15px] font-semibold text-on-accent shadow-[0_2px_12px_rgb(20_20_40/0.18)]" onClick={p.launch}><Icon name="plus" className="size-4" />New agent</button>
+        : <span />}
+    </div>
+  );
+}
+
 // Held this long on a touch screen, a row opens its menu rather than its chat.
 const HOLD_MS = 450;
 
@@ -691,11 +779,12 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
     muted: s.notificationsMuted,
     usage: s.usage && usageSaid(s.usage),
   });
+  const plain = useLook() === "new";
   const name = <span className={`truncate text-base leading-[1.35] cards:text-[15px] native:text-base cockpit:font-mono cockpit:text-sm ${p.news ? "font-bold cards:font-[650] native:font-bold" : "font-medium cards:font-[550] native:font-medium"}`}>{p.matched ? <Marked text={title(s)} offset={0} positions={p.matched} /> : title(s)}</span>;
   return (
     <li data-line className="group relative">
       <button
-        className={`grid min-h-11 select-none [-webkit-touch-callout:none] w-full scroll-mt-28 scroll-mb-2 grid-cols-[22px_minmax(0,1fr)_auto] focus-visible:-outline-offset-2 focus-visible:rounded-none cards:focus-visible:rounded-[inherit] items-baseline gap-x-2.5 py-1.5 pr-5 pl-4.5 text-left active:bg-wash cards:min-h-12 cards:items-center cards:gap-y-px cards:px-3 cards:py-[9px] native:min-h-14 native:grid-cols-[32px_minmax(0,1fr)_auto] native:gap-x-3 native:pr-4 native:pl-3.5 cockpit:pr-3.5 cockpit:pl-7 ${selected}`}
+        className={`grid min-h-11 select-none [-webkit-touch-callout:none] w-full scroll-mt-28 scroll-mb-2 grid-cols-[22px_minmax(0,1fr)_auto] focus-visible:-outline-offset-2 focus-visible:rounded-none cards:focus-visible:rounded-[inherit] items-baseline gap-x-2.5 py-1.5 pr-5 pl-4.5 text-left active:bg-wash cards:min-h-12 cards:items-center cards:gap-y-px cards:px-3 cards:py-[9px] native:min-h-14 native:grid-cols-[32px_minmax(0,1fr)_auto] native:gap-x-3 native:pr-4 native:pl-3.5 cockpit:pr-3.5 cockpit:pl-7 new:min-h-[58px] new:grid-cols-[22px_minmax(0,1fr)_auto] new:gap-x-[11px] new:gap-y-px new:py-[9px] new:pr-3 new:pl-3 ${selected}`}
         onClick={() => p.open(s.id)}
         // Right-clicked, or the menu key or Shift+F10: its menu, at the
         // pointer or under the row. Held on a touch screen, the timer opens
@@ -745,7 +834,7 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
         aria-keyshortcuts="Shift+F10"
         data-row={s.id}
       >
-        {p.window !== undefined
+        {plain ? <NewRow session={s} window={p.window} news={p.news} matched={p.matched} time={last ? ago(last.at, p.now) : ""} /> : p.window !== undefined
           ? <>
             {/* The status and the time go with the name, under the window's. */}
             <span className="col-span-2 col-start-2 row-start-1 flex min-w-0 items-baseline gap-3">
