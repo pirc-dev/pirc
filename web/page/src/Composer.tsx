@@ -205,7 +205,7 @@ export function Composer(p: {
   const asked = p.session.questions?.[0];
   if (asked) {
     return (
-      <div className={shell}>
+      <div className={`${shell} new:pt-0`}>
         <div className="@container mx-auto max-w-[40rem]">
           <Ask key={asked.id} q={asked} more={p.session.questions!.length - 1} session={p.session} run={p.run} />
         </div>

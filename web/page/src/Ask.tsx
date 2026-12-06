@@ -30,9 +30,11 @@ import { Answers, Sheet } from "./Sheet.tsx";
 // cannot be pressed has (Composer.tsx's Send), and an outline what the note
 // field has, so either would read as something else. In Cards, whose
 // buttons are tinted, its own light tint.
-const choice = "edge min-h-12 w-full rounded-[13px] bg-accent-soft px-4 text-[15.5px] font-semibold text-ink disabled:opacity-40 hover:bg-accent/25 cards:bg-wash cards:hover:bg-wash2 native:rounded-xl cockpit:rounded-[10px] cockpit:font-ui";
-const primary = "edge min-h-12 w-full rounded-[13px] bg-accent px-4 text-[15.5px] font-semibold text-on-accent disabled:opacity-40 native:rounded-xl cockpit:rounded-[10px] cockpit:font-ui";
-const field = "w-full min-w-0 rounded-[14px] border border-rule bg-paper px-3 py-2.5 text-base text-ink outline-none placeholder:text-ink3 focus:border-accent cards:bg-card native:rounded-xl cockpit:rounded-[10px] cockpit:text-[15px] touch:text-base!";
+// New: one card for every question, its answers on the page's grey, its
+// buttons round, the one that goes on in the accent.
+const choice = "edge min-h-12 w-full rounded-[13px] bg-accent-soft px-4 text-[15.5px] font-semibold text-ink disabled:opacity-40 hover:bg-accent/25 cards:bg-wash cards:hover:bg-wash2 native:rounded-xl cockpit:rounded-[10px] cockpit:font-ui new:min-h-11 new:rounded-full new:text-[15px]";
+const primary = "edge min-h-12 w-full rounded-[13px] bg-accent px-4 text-[15.5px] font-semibold text-on-accent disabled:opacity-40 native:rounded-xl cockpit:rounded-[10px] cockpit:font-ui new:min-h-11 new:rounded-full new:text-[15px]";
+const field = "w-full min-w-0 rounded-[14px] border border-rule bg-paper px-3 py-2.5 text-base text-ink outline-none placeholder:text-ink3 focus:border-accent cards:bg-card native:rounded-xl cockpit:rounded-[10px] cockpit:text-[15px] touch:text-base! new:rounded-xl new:border-transparent new:bg-paper new:text-[15px]";
 
 export function Ask(p: { q: QuestionView; more: number; session: SessionView; run: Run }) {
   const q = p.q;
@@ -121,7 +123,7 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
     </>
   );
   return (
-    <section ref={self} tabIndex={-1} data-own-keys className="flex flex-col gap-2.5 outline-none" aria-label="pi asks" role="group">
+    <section ref={self} tabIndex={-1} data-own-keys className="flex flex-col gap-2.5 outline-none new:rounded-[22px] new:bg-card new:p-4 new:pt-2 new:shadow-[0_8px_30px_rgb(20_20_40/0.14)] new:ring-[0.5px] new:ring-rule" aria-label="pi asks" role="group">
       {stopping && (
         <Sheet title="Stop the turn?" close={() => setStopping(false)}>
           <div className="flex flex-col gap-3.5 px-5">
@@ -136,13 +138,13 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
         </Sheet>
       )}
       <div className="flex min-h-8 items-center gap-2">
-        <span className="flex items-center gap-1.5 text-[12px] font-semibold tracking-[0.04em] text-accent uppercase cockpit:font-mono cockpit:tracking-normal">
+        <span className="flex items-center gap-1.5 text-[12px] font-semibold tracking-[0.04em] text-accent uppercase cockpit:font-mono cockpit:tracking-normal new:flex-none new:text-[11px] new:whitespace-nowrap new:text-attn">
           <span className="size-[7px] rounded-full bg-current" aria-hidden="true" />
           {q.answerable ? "pi asks" : "pi asks in its terminal"}
         </span>
-        {p.more > 0 && <span className="text-[12.5px] text-ink3">{p.more} more after this one</span>}
+        {p.more > 0 && <span className="text-[12.5px] text-ink3 new:min-w-0 new:truncate">{p.more} more after this one</span>}
         {q.answerable && (
-          <button className="-my-1.5 ml-auto min-h-11 px-1 text-[14px] font-medium text-block hover:underline disabled:opacity-40" disabled={sending} aria-haspopup="dialog" onClick={() => setStopping(true)}>
+          <button className="-my-1.5 ml-auto min-h-11 px-1 text-[14px] font-medium text-block hover:underline disabled:opacity-40 new:flex-none new:text-[13px] new:whitespace-nowrap" disabled={sending} aria-haspopup="dialog" onClick={() => setStopping(true)}>
             Dismiss and stop turn
           </button>
         )}
@@ -150,7 +152,7 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
       {/* A questionnaire's questions are its title, each in its step. */}
       {items.length === 0 && (
         <div className="flex max-h-[45vh] flex-col gap-1.5 overflow-y-auto [overflow-wrap:anywhere]">
-          <p className="text-[16px] font-semibold text-ink">{first || (q.answerable ? "pi asks" : "A dialog in pi's terminal")}</p>
+          <p className="text-[16px] font-semibold text-ink new:text-[17px] new:tracking-[-0.025em]">{first || (q.answerable ? "pi asks" : "A dialog in pi's terminal")}</p>
           <Body parts={body} />
         </div>
       )}
@@ -179,8 +181,8 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
         <>
           <div className="flex max-h-[35vh] flex-col gap-2 overflow-y-auto">
             {(q.options ?? []).map((o, i) => (
-              <button key={i} className={`${choice} flex items-center py-2.5 text-left font-medium [overflow-wrap:anywhere]`} disabled={sending} onClick={() => void answer({ option: i })} aria-keyshortcuts={i < 9 ? String(i + 1) : undefined}>
-                <span className="mr-2.5 text-ink3 tabular-nums">{i + 1}</span>{o}
+              <button key={i} className={`${choice} flex items-center py-2.5 text-left font-medium [overflow-wrap:anywhere] new:rounded-xl new:bg-paper new:font-normal`} disabled={sending} onClick={() => void answer({ option: i })} aria-keyshortcuts={i < 9 ? String(i + 1) : undefined}>
+                <span className="mr-2.5 text-ink3 tabular-nums new:font-mono new:text-[13px] new:font-semibold">{i + 1}</span>{o}
               </button>
             ))}
           </div>
@@ -261,7 +263,7 @@ function Questionnaire(p: { n: number; item: QuestionnaireItemView; picked: numb
   const id = `questionnaire-${p.n}`;
   return (
     <div className="flex flex-col gap-2">
-      <p id={id} className="text-[16px] font-semibold text-ink">{it.question}</p>
+      <p id={id} className="text-[16px] font-semibold text-ink new:text-[17px] new:tracking-[-0.025em]">{it.question}</p>
       <p className="-mt-1.5 text-[12.5px] text-ink3">{multi ? "Pick any" : "Pick one"}</p>
       <div className="flex flex-col gap-2" role={multi ? "group" : "radiogroup"} aria-labelledby={id}>
         {it.options.map((o, j) => {
@@ -273,7 +275,7 @@ function Questionnaire(p: { n: number; item: QuestionnaireItemView; picked: numb
               aria-checked={on}
               disabled={p.disabled}
               onClick={() => p.pick(j)}
-              className={`edge flex min-h-12 items-start gap-2.5 rounded-[13px] px-3 py-2.5 text-left disabled:opacity-40 native:rounded-xl cockpit:rounded-[10px] ${on ? "bg-accent-soft" : "bg-wash hover:bg-wash2"}`}
+              className={`edge flex min-h-12 items-start gap-2.5 rounded-[13px] px-3 py-2.5 text-left disabled:opacity-40 native:rounded-xl cockpit:rounded-[10px] ${on ? "bg-accent-soft new:bg-paper new:ring-[1.5px] new:ring-accent new:ring-inset" : "bg-wash hover:bg-wash2 new:bg-paper"}`}
             >
               <span className={`mt-0.5 grid size-[18px] flex-none place-items-center border-[1.5px] text-[11px] leading-none text-on-accent ${multi ? "rounded-[4px]" : "rounded-full"} ${on ? "border-accent bg-accent" : "border-ink3"}`} aria-hidden="true">{on ? "✓" : ""}</span>
               <span className="flex min-w-0 flex-col gap-0.5 [overflow-wrap:anywhere]">
