@@ -210,7 +210,7 @@ function LookChoice() {
       label="Style"
       labelId={label}
       below={
-        <div className="mt-2.5 grid grid-cols-4 gap-[3px] rounded-full bg-wash p-[3px] cards:rounded-xl cockpit:rounded-[10px]" role="group" aria-labelledby={label}>
+        <div className="mt-2.5 grid grid-cols-5 gap-[3px] rounded-full bg-wash p-[3px] cards:rounded-xl cockpit:rounded-[10px]" role="group" aria-labelledby={label}>
           {LOOKS.map((l) => (
             <button
               key={l}

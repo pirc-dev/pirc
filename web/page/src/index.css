@@ -17,6 +17,9 @@
 @custom-variant triage (&:where([data-look="triage"], [data-look="triage"] *));
 @custom-variant native (&:where([data-look="native"], [data-look="native"] *));
 @custom-variant cockpit (&:where([data-look="cockpit"], [data-look="cockpit"] *));
+/* New, the redesign on trial: Native's markup (data-look="native") dressed
+   by data-new; new: where its markup differs. */
+@custom-variant new (&:where([data-new], [data-new] *));
 /* A touch screen. iOS Safari zooms the page into a field whose text is
    under 16px as it takes focus, and leaves it zoomed: on touch screens a
    field is 16px or more, "touch:text-base!" where a look makes it less. */
@@ -76,6 +79,9 @@
   --block: #b91c1c;
   --work-wash: rgb(180 83 9 / 0.09);
   --block-wash: rgb(185 28 28 / 0.08);
+  /* What needs the person: the accent, but in New its own orange. */
+  --attn: var(--accent);
+  --attn-wash: var(--accent-soft);
   --done-wash: rgb(15 118 110 / 0.09);
   --idle-wash: rgb(21 128 61 / 0.08);
   --read: "Literata Variable", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
@@ -210,6 +216,66 @@
   --scrim: rgb(0 0 0 / 0.55);
 }
 
+/* New: one palette of tinted greys, every role from it; one accent; colour
+   for status only where pi needs the person (attn, its asking) and as small
+   marks. Text greys and the orange darkened from the mock-up to read at
+   4.5:1 on the canvas and the tags. */
+:root[data-new] {
+  --paper: #f1f1f4;
+  --card: #ffffff;
+  --sheet-card: #ffffff;
+  --sheet: #f1f1f4;
+  --wash: #ececf1;
+  --wash2: #e2e2e9;
+  --rule: rgb(40 42 60 / 0.12);
+  --ink: #17181f;
+  --ink2: #5f6170;
+  --ink3: #6b6d7a;
+  --accent: #4b5fe0;
+  --on-accent: #ffffff;
+  --accent-soft: rgb(75 95 224 / 0.12);
+  --attn: #b93f0c;
+  --attn-wash: rgb(217 72 15 / 0.1);
+  --done: #237a35;
+  --work: #8a5f00;
+  --idle: #5f6170;
+  --block: #b42318;
+  --done-wash: rgb(47 158 68 / 0.12);
+  --work-wash: rgb(194 138 0 / 0.14);
+  --idle-wash: #ececf1;
+  --block-wash: rgb(180 35 24 / 0.1);
+  --scrim: rgb(15 16 30 / 0.3);
+  --read: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --ui: var(--read);
+  --mono: "SF Mono", ui-monospace, Menlo, Consolas, "Roboto Mono", monospace;
+}
+:root[data-scheme="dark"][data-new] {
+  --paper: #16171d;
+  --card: #20212a;
+  --sheet-card: #2b2c37;
+  --sheet: #20212a;
+  --wash: #2b2c37;
+  --wash2: #343542;
+  --rule: rgb(230 232 255 / 0.1);
+  --ink: #f2f2f5;
+  --ink2: #9a9cab;
+  --ink3: #8b8d9c;
+  --accent: #8b9bff;
+  --on-accent: #0d1030;
+  --accent-soft: rgb(139 155 255 / 0.16);
+  --attn: #ff8a50;
+  --attn-wash: rgb(255 138 80 / 0.14);
+  --done: #69db7c;
+  --work: #ffd43b;
+  --idle: #9a9cab;
+  --block: #ff8a80;
+  --done-wash: rgb(105 219 124 / 0.14);
+  --work-wash: rgb(255 212 59 / 0.14);
+  --idle-wash: #2b2c37;
+  --block-wash: rgb(255 138 128 / 0.14);
+  --scrim: rgb(0 0 0 / 0.55);
+}
+
 /* Cockpit: Catppuccin, Latte in light and Mocha in dark, as the terminal
    beside it; card is its "mantle", wash its "surface0", wash2 "surface1".
    IBM Plex Sans for prose, JetBrains Mono for names. Status colours are
@@ -280,6 +346,8 @@
   --color-work: var(--work);
   --color-idle: var(--idle);
   --color-block: var(--block);
+  --color-attn: var(--attn);
+  --color-attn-wash: var(--attn-wash);
   --color-work-wash: var(--work-wash);
   --color-block-wash: var(--block-wash);
   --color-done-wash: var(--done-wash);

@@ -2,7 +2,9 @@
 // status badges, the system font; the default, as the phone apps' look),
 // Quiet (type and hairlines), Triage (cards on grey, one blue accent) or
 // Cockpit (a terminal's pane: Catppuccin,
-// monospace for names). All are the same screens with the same behaviour;
+// monospace for names), or New, the redesign on trial: Native's layout
+// with one palette of tinted greys, four text sizes, colour only where pi
+// needs the person, and the work in one mono font (docs/web.md, "New"). All are the same screens with the same behaviour;
 // the look is the palette, the fonts and the shape of things, chosen by
 // data-look on the root element, with data-shape naming the shape it
 // builds on: "page" (Quiet's, which Cockpit dresses) or "cards" (Triage's,
@@ -12,10 +14,10 @@
 // like which hosts are open.
 import { useSyncExternalStore } from "react";
 
-export type Look = "native" | "quiet" | "triage" | "cockpit";
-export const LOOKS: Look[] = ["native", "quiet", "triage", "cockpit"];
+export type Look = "native" | "quiet" | "triage" | "cockpit" | "new";
+export const LOOKS: Look[] = ["native", "quiet", "triage", "cockpit", "new"];
 
-const SHAPE: Record<Look, "page" | "cards"> = { quiet: "page", triage: "cards", native: "cards", cockpit: "page" };
+const SHAPE: Record<Look, "page" | "cards"> = { quiet: "page", triage: "cards", native: "cards", cockpit: "page", new: "cards" };
 
 const KEY = "pirc.look";
 
@@ -26,6 +28,7 @@ const PAPER: Record<Look, { light: string; dark: string }> = {
   triage: { light: "#f5f6f8", dark: "#111317" },
   native: { light: "#f2f2f7", dark: "#000000" },
   cockpit: { light: "#eff1f5", dark: "#1e1e2e" },
+  new: { light: "#f1f1f4", dark: "#16171d" },
 };
 
 export function isLook(v: unknown): v is Look {
@@ -72,7 +75,11 @@ systemDark.addEventListener("change", () => {
 // that the page never shows in another look first.
 export function applyLook(): void {
   const look = current();
-  document.documentElement.dataset.look = look;
+  // New dresses Native: its markup is Native's, its own where it differs
+  // (the new: variant, data-new).
+  document.documentElement.dataset.look = look === "new" ? "native" : look;
+  if (look === "new") document.documentElement.dataset.new = "";
+  else delete document.documentElement.dataset.new;
   document.documentElement.dataset.shape = SHAPE[look];
   document.documentElement.dataset.scheme = shown();
   // The browser's bar: each tag's own scheme while the system's is the
