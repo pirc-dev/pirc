@@ -97,7 +97,7 @@ String _sentence(String t) => t.isEmpty ? t : t[0].toUpperCase() + t.substring(1
 
 // The line under a place: what the new agent opens as, by the terminal its
 // group is in ("A new window in tmux session work", "A new tab in herdr
-// workspace ci"), or as the launcher says it opens one; as the web page's.
+// workspace ci", "A new tab in Rex session main"), or as the launcher says it opens one; as the web page's.
 const _terminals = {'tmux': 'tmux', 'herdr': 'herdr', 'rex': 'Rex'};
 String? placeSub(SessionView s) {
   if (s.startsAgents == true) return s.launcherDescription == null ? null : _sentence(s.launcherDescription!);
@@ -105,6 +105,7 @@ String? placeSub(SessionView s) {
   final group = s.place?.group ?? '';
   if (group.isEmpty) return 'Beside ${_nameOf(s)}';
   if (kind == 'herdr') return 'A new tab in herdr workspace $group';
+  if (kind == 'rex') return 'A new tab in Rex session $group';
   return 'A new window in ${_terminals[kind] ?? kind} session $group'.replaceAll('  ', ' ');
 }
 
@@ -365,7 +366,7 @@ class _LaunchSheetState extends State<LaunchSheet> {
           decoration: BoxDecoration(color: look.sheetCard, borderRadius: BorderRadius.circular(12), border: Border.all(color: look.rule)),
         );
     // Those that cannot start one, and why.
-    final unable = [for (final h in widget.unable) (host: h, why: widget.why[h] ?? 'no pi there runs in tmux, Rex or herdr; running /pirc launcher there lets it start agents with none running')];
+    final unable = [for (final h in widget.unable) (host: h, why: widget.why[h] ?? 'no pi there runs in Rex, herdr or tmux; running /pirc launcher there lets it start agents with none running')];
     // Back, in Change's views: the sheet's own way out goes back to it.
     Widget back(Widget sheet) => PopScope(canPop: false, onPopInvokedWithResult: (popped, _) {
           if (!popped) setState(() => _view = 'main');
