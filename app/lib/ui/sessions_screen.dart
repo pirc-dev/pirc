@@ -563,7 +563,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
   // groups (launchPlaces).
   void _launchFrom(List<SessionView> sessions, [List<SessionView> launchers = const []]) {
     final places = launchPlaces(sessions, launchers);
-    showSheet<void>(context, (_) => LaunchSheet(model: widget.model, beside: places.first, places: places, unable: unlaunchable(sessions, launchers), open: widget.open));
+    showSheet<void>(context, (_) => LaunchSheet(model: widget.model, beside: places.first, places: places, unable: unlaunchable(sessions, launchers), why: unavailable(sessions, [for (final l in widget.model.launchers) l.session]), open: widget.open));
   }
 
   // A + for a new agent beside the newest of these that can open one, else

@@ -1,8 +1,13 @@
-// Opening a new pi beside a running one, in its tmux session or herdr
-// workspace (docs/design.md, section 4): in that pi's folder, one this
-// machine's sessions have used, or one typed in; its window named after
-// the folder unless named here. A folder tapped is only chosen (this pi's
-// at first); Start opens the new pi. Once it connects, its chat opens.
+// Opening a new pi beside a running one, in its group (a tmux or Rex
+// session, a herdr workspace: docs/design.md, section 4), or through a
+// computer's launcher. The sheet asks its name first: the session's name
+// in the list, given once it connects, and its window's or tab's; then
+// shows its folder and, when there is a choice, where it opens, each on
+// one line with Change. Change opens the folder search: the five folders
+// the computer used last, every one its sessions have used as one types,
+// or a path of one's own, checked there; or the places to open it,
+// by computer, each saying how in its own words. Start opens the new pi;
+// once it connects, its chat opens.
 // For an ended session (resume), the new pi opens in its folder and, once
 // it connects, resumes its conversation (pi's /resume) before its chat
 // opens: one step for what was New agent, then Resume in its actions.
@@ -12,6 +17,7 @@ import { afterLayers } from "./layer.ts";
 import { live } from "./live.ts";
 import { Sheet, SheetGroup, SheetRow } from "./Sheet.tsx";
 import { hostOf } from "./beside.ts";
+import { rank } from "../../core/fuzzy.ts";
 
 export { besideEnded, launchable } from "./beside.ts";
 
@@ -25,19 +31,25 @@ export function besideWhere(s: SessionView): string {
   return s.place?.group ? `${hostOf(s)} › ${s.place.group}` : hostOf(s);
 }
 
-// The line under a place: the pi it opens beside, or how the launcher
-// opens it ("a window in tmux session pirc").
-const placeSub = (s: SessionView) => (s.startsAgents ? s.launcherDescription || undefined : `Beside ${nameOf(s)}`);
-
 // "no such folder: /x" as the sheet says it.
 const sentence = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
+// The line under a place: what the new agent opens as, by the terminal
+// its group is in ("A new window in tmux session work", "A new tab in
+// herdr workspace ci"), or as the launcher says it opens one.
+const TERMINALS: Record<string, string> = { tmux: "tmux", herdr: "herdr", rex: "Rex" };
+export function placeSub(s: SessionView): string | undefined {
+  if (s.startsAgents) return s.launcherDescription ? sentence(s.launcherDescription) : undefined;
+  const kind = s.place?.kind ?? "";
+  const group = s.place?.group;
+  if (!group) return `Beside ${nameOf(s)}`;
+  if (kind === "herdr") return `A new tab in herdr workspace ${group}`;
+  return `A new window in ${TERMINALS[kind] ?? kind} session ${group}`.replace("  ", " ");
+}
 
 // The pi a new one opens beside, as the sheet names it: its window, else
 // its folder's last part.
 const nameOf = (s: SessionView) => s.place?.window || folderName(s.cwd) || s.cwd;
-
-// "a", "a and b", "a, b and c".
-const list = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
 
 // The window name a folder gives: its last part ("" for ~ or /, which
 // leaves it to the multiplexer).
@@ -55,13 +67,13 @@ const field = "min-w-0 flex-1 border-b-[1.5px] border-ink bg-transparent py-2 te
 // says which, and the machines where none can ([unable]).
 export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; unable?: string[]; why?: Record<string, string>; cwd?: string; resume?: SessionView; close: () => void; open: (id: string) => void }) {
   const [s, setS] = useState(p.beside);
-  const [picking, setPicking] = useState(false);
   const choosing = (p.places?.length ?? 0) > 1;
   const { sessions } = useSyncExternalStore(live.subscribe, live.getState);
   const [past, setPast] = useState<string[]>([]);
-  const [typed, setTyped] = useState("");
-  // "Other folder…" chosen: the field to type one in.
-  const [other, setOther] = useState(false);
+  // The sheet's view: its main one, or Change's folder or place.
+  const [view, setView] = useState<"main" | "folder" | "where">("main");
+  // The folder search's words, or a path typed into it.
+  const [query, setQuery] = useState("");
   // The machine's saved sessions have been asked for and answered (or not).
   const [listed, setListed] = useState(false);
   // The folder chosen from the list; one typed in wins while there is one.
@@ -91,9 +103,9 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
   const here = sessions.filter((x) => hostOf(x) === hostOf(s) && x.id !== s.id).map((x) => x.cwd);
   const own = s.startsAgents ? [] : [s.cwd];
   const folders = [...new Set([p.cwd ?? own[0], ...own, ...here, ...past].filter(Boolean))];
-  // With no folder to choose (a machine with no saved sessions), the field
-  // to type one in is open at once.
-  const typing = other || (listed && folders.length === 0);
+  // A path typed into the search, rather than words to find one by.
+  const typed = /^\s*[~/]/.test(query) ? query.trim() : "";
+  const found = query.trim() ? rank(query.trim(), folders, (f) => f).map((x) => x.item).slice(0, 20) : folders.slice(0, 5);
 
   // A typed folder, asked of the machine about 300 ms after the last key,
   // as Launch would take it; the last answer kept while the next comes. A
@@ -101,7 +113,7 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
   const checks = s.requests?.includes("check_folder") ?? false;
   const [check, setCheck] = useState<{ path: string; ok?: boolean; message?: string }>();
   useEffect(() => {
-    const path = typed.trim() ? typed : "";
+    const path = typed;
     if (!path || !checks) return setCheck(undefined);
     setCheck((c) => ({ path, message: c?.message }));
     let current = true;
@@ -128,7 +140,11 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
       afterLayers(() => p.open(id));
     };
     const was = p.resume;
-    if (!was) return open();
+    // The name asked for, as pi's name for the session (Rename).
+    if (!was) {
+      if (name.trim()) void live.command(id, "rename", { name: name.trim() }).catch(() => {});
+      return open();
+    }
     // The ended conversation among the new pi's saved sessions, by pi's
     // ID for it, then resumed there.
     setState({ kind: "resuming" });
@@ -166,89 +182,148 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
     }
   };
 
-  const cwd = typed.trim() || chosen;
-  // A typed folder waits for the machine's answer, and a no.
-  const held = Boolean(typed.trim()) && checks && check?.ok !== true;
+  const cwd = chosen;
   const start = () => {
-    if (cwd && !held && state.kind !== "starting") void launch(cwd);
+    if (cwd && state.kind !== "starting") void launch(cwd);
   };
   const say = (text: string, bad = false) => <p className={`px-5 pb-3 text-[14.5px] cards:px-3.5 ${bad ? "text-block" : "text-ink2"}`} role={bad ? "alert" : undefined}>{text}</p>;
   const starting = state.kind === "starting" || state.kind === "resuming";
+  const change = <span className="flex-none text-[15px] text-accent cockpit:text-link">Change</span>;
+  const label = "px-5 pt-3 pb-1.5 text-[12.5px] font-medium tracking-[0.03em] text-ink2 uppercase cards:px-3.5 cockpit:font-mono cockpit:normal-case";
+  const note = "px-5 pt-2 text-[13px] text-ink2 cards:px-3.5";
+  // Those that cannot start one, and why.
+  const unable = (p.unable ?? []).map((h) => ({ host: h, why: p.why?.[h] ?? "no pi there runs in tmux, Rex or herdr; running /pirc launcher there lets it start agents with none running" }));
+
+  if (view === "folder") {
+    const ok = typed && (!checks || (check?.path === typed && check.ok === true));
+    const choose = (f: string) => {
+      setChosen(f);
+      setQuery("");
+      setView("main");
+    };
+    return (
+      <Sheet title="Folder" done="Back" close={() => setView("main")}>
+        <div className="px-5 pb-1 cards:px-3.5">
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter") return;
+              e.preventDefault();
+              if (ok) choose(typed);
+              else if (!typed && found[0]) choose(found[0]);
+            }}
+            type="search"
+            aria-label="Search folders, or type a path"
+            aria-describedby="folder-check"
+            placeholder="Search folders, or type a path"
+            autoFocus
+            autoCapitalize="off"
+            autoCorrect="off"
+            autoComplete="off"
+            spellCheck={false}
+            className={`${field} w-full`}
+          />
+        </div>
+        {found.length > 0 && <p className={label}>{query.trim() ? `${found.length} of ${folders.length} folders on ${hostOf(s)}` : `Recent on ${hostOf(s)}`}</p>}
+        {found.length > 0 && (
+          <SheetGroup>
+            <div role="radiogroup" aria-label="Folder">
+              {found.map((f) => <SheetRow key={f} label={folderName(f) || f} sub={f} checked={f === chosen} onClick={() => choose(f)} />)}
+            </div>
+          </SheetGroup>
+        )}
+        {query.trim() && !typed && found.length === 0 && <p className={note}>{`No folder on ${hostOf(s)} matches “${query.trim()}”. A path starting with ~ or / can be any folder there.`}</p>}
+        {typed && (
+          <>
+            <p className={label}>A path of your own</p>
+            <SheetGroup>
+              <SheetRow label="Use this folder" sub={typed} disabled={!ok} onClick={() => choose(typed)} />
+            </SheetGroup>
+            <p id="folder-check" className={`${note} ${check?.ok === false ? "text-block" : ""}`} aria-live="polite">
+              {!checks ? `Checked on ${hostOf(s)} when the agent starts.` : check?.path !== typed || check.ok === undefined ? `Checking on ${hostOf(s)}…` : check.ok ? `On ${hostOf(s)}.` : check.message}
+            </p>
+          </>
+        )}
+        {!query.trim() && <p className={note}>{`The ones ${hostOf(s)} used last. Type to search every folder its sessions have used, or a path of your own.`}</p>}
+      </Sheet>
+    );
+  }
+
+  if (view === "where") {
+    const hosts = [...new Set(p.places!.map(hostOf))];
+    return (
+      <Sheet title="Opens in" done="Back" close={() => setView("main")}>
+        {hosts.map((h) => (
+          <div key={h}>
+            <p className={label}>{h}</p>
+            <SheetGroup>
+              <div role="radiogroup" aria-label={`Places on ${h}`}>
+                {p.places!.filter((x) => hostOf(x) === h).map((x) => <SheetRow key={x.id} label={x.startsAgents ? "On its own" : x.place?.group || h} sub={placeSub(x)} checked={x.id === s.id} onClick={() => {
+                  setS(x);
+                  setChosen(x.startsAgents ? "" : x.cwd);
+                  setView("main");
+                }} />)}
+              </div>
+            </SheetGroup>
+          </div>
+        ))}
+        {unable.map((u) => (
+          <div key={u.host}>
+            <p className={label}>{u.host}</p>
+            <SheetGroup>
+              <SheetRow label="Can't start one here" sub={u.why} disabled />
+            </SheetGroup>
+          </div>
+        ))}
+      </Sheet>
+    );
+  }
+
   return (
-    <Sheet title={p.resume ? "Resume in a new agent" : "New agent"} sub={p.resume ? `In ${besideWhere(s)}` : p.places ? (choosing ? undefined : s.startsAgents ? `In ${besideWhere(s)}` : `In ${besideWhere(s)}, beside ${nameOf(s)}`) : p.cwd === undefined ? `Beside this one, in ${besideWhere(s)}` : `In ${besideWhere(s)}`} done="Cancel" close={p.close}>
+    <Sheet title={p.resume ? "Resume in a new agent" : "New agent"} sub={p.resume ? `In ${besideWhere(s)}` : undefined} done="Cancel" close={p.close}>
       {p.resume && !starting && state.kind !== "failed" && say(`A new pi opens in ${p.resume.cwd} and picks up this conversation.`)}
       {state.kind === "starting" && say(`Opening pi in ${state.cwd}…`)}
       {state.kind === "resuming" && say("Resuming the conversation…")}
       {state.kind === "failed" && say(state.message, true)}
-      {choosing && (
-        <SheetGroup>
-          {picking
-            ? (
-              <div role="radiogroup" aria-label="Opens in">
-                {p.places!.map((x) => <SheetRow key={x.id} label={besideWhere(x)} sub={placeSub(x)} disabled={starting} checked={x.id === s.id} onClick={() => {
-                  setS(x);
-                  setChosen(x.startsAgents ? "" : x.cwd);
-                  setPicking(false);
-                }} />)}
-              </div>
-            )
-            : <SheetRow label={`Opens in ${besideWhere(s)}`} sub={placeSub(s)} disabled={starting} value={<span className="text-[15px] text-accent cockpit:text-link">Change</span>} onClick={() => setPicking(true)} />}
-        </SheetGroup>
-      )}
-      {!p.resume && <SheetGroup>
-        <div role="radiogroup" aria-label="Folder">
-          {folders.map((f, i) => <SheetRow key={f} label={f} sub={i === 0 && !s.startsAgents ? (p.cwd !== undefined ? "The ended session's folder" : p.places ? `${nameOf(s)}'s folder` : "This agent's folder") : undefined} disabled={starting} checked={!typing && f === chosen} onClick={() => {
-            setChosen(f);
-            setTyped("");
-            setOther(false);
-          }} />)}
-          <SheetRow label="Other folder…" disabled={starting} checked={typing} onClick={() => setOther(true)} />
-        </div>
-      </SheetGroup>}
-      <form className="flex flex-col gap-3 px-5 pt-1 cards:px-3.5" onSubmit={(e) => {
+      <form className="flex flex-col" onSubmit={(e) => {
         e.preventDefault();
         start();
       }}>
-        {typing && (
-          <>
+        {!p.resume && (
+          <label className="flex flex-col gap-1 px-5 pb-3 cards:px-3.5">
+            <span className="text-[13px] text-ink2">Name</span>
             <input
-              value={typed}
-              onChange={(e) => setTyped(e.target.value)}
-              aria-label="Other folder"
-              aria-describedby="folder-check"
-              aria-invalid={check?.ok === false || undefined}
-              placeholder="~/src/…"
-              autoFocus
-              autoCapitalize="off"
-              autoCorrect="off"
-              autoComplete="off"
-              spellCheck={false}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="What is it for?"
+              aria-describedby="name-said"
+              autoFocus={matchMedia("(hover: hover)").matches}
+              enterKeyHint="go"
               disabled={starting}
-              className={`${field} font-mono`}
+              className={field}
             />
-            <p id="folder-check" className={`-mt-1.5 min-h-[1.2em] text-[13px] ${check?.ok === false ? "text-block" : "text-ink2"}`} aria-live="polite">
-              {check && check.ok === undefined ? check.message ?? "Checking…" : check?.ok === false ? check.message : ""}
-            </p>
-          </>
+            <span id="name-said" className="text-[13px] text-ink2">{"The session's name in the list, and its window's. Empty, the first message names it."}</span>
+          </label>
         )}
-        {/* Its name in the list; the folder's, unless another is typed. */}
-        <label className="flex flex-col gap-0.5">
-          <span className="text-[13px] text-ink2">Name</span>
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder={folderName(cwd)}
-            autoCapitalize="off"
-            autoCorrect="off"
-            spellCheck={false}
-            enterKeyHint="go"
-            disabled={starting}
-            className={field}
-          />
-        </label>
-        {(p.unable ?? []).filter((h) => p.why?.[h]).map((h) => <p key={h} className="text-[13px] text-ink2">{`${h} cannot start one: ${p.why![h]}`}</p>)}
-        {(p.unable ?? []).some((h) => !p.why?.[h]) && <p className="text-[13px] text-ink2">{`${list(p.unable!.filter((h) => !p.why?.[h]))} cannot start one: no pi there runs in tmux or herdr. Running /pirc launcher on there lets it start agents with none running.`}</p>}
-        <button className="mt-1 h-12 rounded-full text-[15.5px] font-semibold text-paper bg-ink disabled:opacity-40 cards:h-13 cards:rounded-[14px] cards:bg-accent cards:text-on-accent cockpit:rounded-[10px] cockpit:bg-accent cockpit:text-on-accent" disabled={!cwd || held || starting}>{p.resume ? "Resume" : "Start agent"}</button>
+        {!p.resume && (
+          <SheetGroup>
+            <SheetRow
+              label="Folder"
+              value={<><span className="max-w-[55%] truncate font-mono text-[14px] text-ink2">{cwd || (listed ? "None yet" : "…")}</span>{change}</>}
+              disabled={starting}
+              onClick={() => setView("folder")}
+            />
+            {/* Where it opens, always; Change only when there is a choice. */}
+            {choosing
+              ? <SheetRow label={`Opens in ${besideWhere(s)}`} sub={placeSub(s)} value={change} disabled={starting} onClick={() => setView("where")} />
+              : <p className="border-t border-rule px-5 py-2 text-base cards:px-3.5 native:px-4">{`Opens in ${besideWhere(s)}`}{placeSub(s) && <small className="mt-px block text-[13px] text-ink2">{placeSub(s)}</small>}</p>}
+          </SheetGroup>
+        )}
+        {!choosing && unable.map((u) => <p key={u.host} className={note}>{`${u.host} cannot start one: ${u.why}.`}</p>)}
+        <div className="px-5 pt-4 cards:px-3.5">
+          <button className="h-12 w-full rounded-full text-[15.5px] font-semibold text-paper bg-ink disabled:opacity-40 cards:h-13 cards:rounded-[14px] cards:bg-accent cards:text-on-accent cockpit:rounded-[10px] cockpit:bg-accent cockpit:text-on-accent" disabled={!cwd || starting}>{p.resume ? "Resume" : "Start agent"}</button>
+        </div>
       </form>
     </Sheet>
   );

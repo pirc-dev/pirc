@@ -745,16 +745,28 @@ HTTPS). On iOS, push works only for an app added to the home screen (iOS
 - **Approving hosts in the app**: a machine asking to join shows above
   the session list, approved or rejected in a sheet after comparing its
   key.
-- **Starting and stopping agents**: + on a tmux session or herdr
-  workspace, or New agent in a session's actions, opens a pi beside it in
-  a folder chosen or typed. New agent by the counts, on every list, does
-  the same beside one of the list's pis: the most recent that can, in its
-  tmux session or herdr workspace, which Change in the sheet swaps for
-  another; the sheet names the machines where none can, since a new pi is
-  opened only by one already running (a tap only chooses it), its window named
-  after the folder unless a name is typed in the field labelled Name (the
-  folder's name its placeholder), once Start agent is pressed,
-  then its chat; Quit pi in the actions. A session that has ended keeps
+- **Starting and stopping agents**: + on a group (a tmux or Rex session, a
+  herdr workspace), or New agent in a session's actions, opens a pi
+  beside it; New agent by the counts, on every list, beside one of the
+  list's pis, the most recent that can, or through a computer's launcher.
+  The sheet asks the name first ("What is it for?"): the session's name in
+  the list, given with Rename once the new pi connects, and its window's
+  or tab's; empty, its first message names it and its window takes the
+  folder's name. Under it two lines: Folder, the pi's beside it (else the
+  computer's most recent), and Opens in, where and how ("Opens in laptop ›
+  work", "A new window in tmux session work"; a launcher's own words), each
+  of whose Change opens a view of the sheet. The folder's: a search over
+  every folder the computer's sessions have used, live then saved, the five
+  it used last shown before a word is typed; a path starting with ~ or /
+  is a folder of one's own, checked on the computer (`CheckFolder`) 300 ms
+  after the last key, "Use this folder" off until it answers yes. Where it
+  opens has Change only when there is a choice: the places by computer,
+  each group by its name and what it opens as, a launcher's as "On its
+  own", and the computers where none can start one, saying why. Start
+  agent opens the pi, then its chat; Quit pi in the actions. Reason: the
+  old sheet listed every folder a computer had ever used, which grew
+  without end, and asked the name last, as the window's only; what the
+  agent is for is what one has in mind, and what the list shows. A session that has ended keeps
   its name in the header, marked Ended, and says so in the composer's
   place, with where it ran and Resume in a new agent: a pi in its folder,
   beside one still running in its tmux session or herdr workspace, or
@@ -767,11 +779,8 @@ HTTPS). On iOS, push works only for an app added to the home screen (iOS
   in the list, its counts, search or notifications; it is a place to
   start one, after the machine's groups, so the default only where no pi
   there could open one, named by its label ("nas · new tmux window") and
-  its line ("a window in tmux session pirc") instead of "Beside". The
-  folders are the machine's saved sessions', the most recent chosen;
-  "Other folder…" at the end opens a field the machine checks
-  (`CheckFolder`) 300 ms after the last key, "Checking…" meanwhile, Start
-  off until it answers yes. A machine with a launcher and no sessions
+  its line ("A window in tmux session pirc"). The folders are the
+  machine's saved sessions', the most recent chosen. A machine with a launcher and no sessions
   stays listed: one row, "No agents yet · Start one" with +, whose
   page says "No agents running" over New agent; with the launcher gone
   (this page remembers when), "Can't start one: offline since 14:02",

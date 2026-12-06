@@ -1,15 +1,18 @@
 // Opening a new pi beside a running one, as the web page's Launch.tsx, in
-// its tmux session or herdr workspace, or through a machine's launcher
-// (docs/design.md, section 4): in that pi's folder, one this machine's
-// sessions have used, or one typed in behind "Other folder…", which the
-// machine checks; its window named after the folder unless named here. A
-// folder tapped is only chosen (this pi's at first, else the machine's most
-// recent); Start opens the new pi. Once it connects, its chat opens.
+// its group (a tmux or Rex session, a herdr workspace), or through a
+// computer's launcher (docs/design.md, section 4). Its name first: the
+// session's name in the list, given once it connects, and its window's or
+// tab's; then its folder and, when there is a choice, where it opens, each
+// on one line with Change. Change opens the folder search (the folders the
+// computer used last, every one its sessions have used as one types, or a
+// path of one's own, checked there) or the places, by computer, each saying
+// how it opens. Start opens the new pi; once it connects, its chat opens.
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
 
 import '../app/model.dart';
+import '../core/fuzzy.dart';
 import '../core/protocol.dart';
 import '../core/view.dart';
 import 'look.dart';
@@ -66,6 +69,17 @@ List<String> unlaunchable(List<SessionView> sessions, [List<SessionView> launche
   return ({for (final s in sessions) _hostOf(s)}..removeAll(can)).toList()..sort();
 }
 
+// Why each of these machines cannot start agents, where one of its pis or
+// its launcher says (SessionView.launcherUnavailable), as the web page's.
+Map<String, String> unavailable(List<SessionView> sessions, [List<SessionView> launchers = const []]) {
+  final out = <String, String>{};
+  for (final s in [...launchers, ...sessions]) {
+    final why = s.launcherUnavailable ?? '';
+    if (why.isNotEmpty) out.putIfAbsent(_hostOf(s), () => why);
+  }
+  return out;
+}
+
 // The pi a new one opens beside, as the sheet names it: its window, else
 // its folder's last part.
 String _nameOf(SessionView s) {
@@ -78,15 +92,21 @@ String _nameOf(SessionView s) {
 // The machines' launchers that are connected.
 List<SessionView> connected(Iterable<Launcher> launchers) => [for (final l in launchers) if (l.usable) l.session];
 
-// The line under a place: the pi it opens beside, or how the launcher
-// opens it ("a window in tmux session pirc").
-String? _placeSub(SessionView s) => s.startsAgents == true ? s.launcherDescription : 'Beside ${_nameOf(s)}';
-
 // "no such folder: /x" as the sheet says it.
 String _sentence(String t) => t.isEmpty ? t : t[0].toUpperCase() + t.substring(1);
 
-// "a", "a and b", "a, b and c".
-String _list(List<String> xs) => xs.length < 2 ? xs.join() : '${xs.sublist(0, xs.length - 1).join(', ')} and ${xs.last}';
+// The line under a place: what the new agent opens as, by the terminal its
+// group is in ("A new window in tmux session work", "A new tab in herdr
+// workspace ci"), or as the launcher says it opens one; as the web page's.
+const _terminals = {'tmux': 'tmux', 'herdr': 'herdr', 'rex': 'Rex'};
+String? placeSub(SessionView s) {
+  if (s.startsAgents == true) return s.launcherDescription == null ? null : _sentence(s.launcherDescription!);
+  final kind = s.place?.kind ?? '';
+  final group = s.place?.group ?? '';
+  if (group.isEmpty) return 'Beside ${_nameOf(s)}';
+  if (kind == 'herdr') return 'A new tab in herdr workspace $group';
+  return 'A new window in ${_terminals[kind] ?? kind} session $group'.replaceAll('  ', ' ');
+}
 
 // The window name a folder gives: its last part ("" for ~ or /, which
 // leaves it to the multiplexer).
@@ -96,7 +116,7 @@ String folderName(String cwd) {
 }
 
 class LaunchSheet extends StatefulWidget {
-  const LaunchSheet({super.key, required this.model, required this.beside, required this.open, this.cwd, this.resume, this.places, this.unable = const []});
+  const LaunchSheet({super.key, required this.model, required this.beside, required this.open, this.cwd, this.resume, this.places, this.unable = const [], this.why = const {}});
   final PircModel model;
   final SessionView beside;
   // From a list, the pis it may open beside instead (launchPlaces), one to
@@ -104,6 +124,8 @@ class LaunchSheet extends StatefulWidget {
   // machines where none can (unable).
   final List<SessionView>? places;
   final List<String> unable;
+  // Why each of those cannot, where its computer says.
+  final Map<String, String> why;
   // An ended session's folder, chosen at first, for a new pi in its place.
   final String? cwd;
   // The ended session, whose conversation the new pi takes up once it
@@ -120,14 +142,14 @@ class LaunchSheet extends StatefulWidget {
 
 class _LaunchSheetState extends State<LaunchSheet> {
   var _past = const <String>[];
-  final _typed = TextEditingController();
+  // The folder search's words, or a path typed into it.
+  final _query = TextEditingController();
+  // The sheet's view: its main one, or Change's folder or place.
+  var _view = 'main';
   final _name = TextEditingController();
-  // The folder chosen from the list; one typed in wins while there is one.
-  // Through a launcher, which has no folder of its own, the machine's most
-  // recent once they come.
+  // The folder chosen. Through a launcher, which has no folder of its own,
+  // the computer's most recent once they come.
   late var _chosen = widget.cwd ?? (widget.beside.startsAgents == true ? '' : widget.beside.cwd);
-  // "Other folder…" chosen: the field to type one in.
-  var _other = false;
   // The machine's saved sessions have been asked for and answered (or not).
   var _listed = false;
   // A typed folder as the machine answered it: waiting (ok null, the last
@@ -137,7 +159,6 @@ class _LaunchSheetState extends State<LaunchSheet> {
   var _typedWas = '';
   // The pi it opens beside: the one given, or one of the places.
   late var _beside = widget.beside;
-  var _picking = false;
   // Starting: the request and its folder; or why it failed.
   ({String requestId, String cwd})? _starting;
   String? _failed;
@@ -151,9 +172,9 @@ class _LaunchSheetState extends State<LaunchSheet> {
     super.initState();
     _askPast();
     widget.model.addListener(_connected);
-    _typed.addListener(() {
-      if (_typed.text != _typedWas) {
-        _typedWas = _typed.text;
+    _query.addListener(() {
+      if (_query.text != _typedWas) {
+        _typedWas = _query.text;
         _askCheck();
       }
       setState(() {});
@@ -177,6 +198,9 @@ class _LaunchSheetState extends State<LaunchSheet> {
     });
   }
 
+  // A path typed into the search, rather than words to find one by.
+  String get _typedPath => RegExp(r'^\s*[~/]').hasMatch(_query.text) ? _query.text.trim() : '';
+
   // Whether the pi it opens through can check a typed folder; one that
   // cannot leaves it to Launch.
   bool get _checks => _beside.requests?.contains('check_folder') ?? false;
@@ -185,7 +209,7 @@ class _LaunchSheetState extends State<LaunchSheet> {
   // Launch would take it.
   void _askCheck() {
     _checkSoon?.cancel();
-    final path = _typed.text.trim().isNotEmpty ? _typed.text : '';
+    final path = _typedPath;
     if (path.isEmpty || !_checks) {
       _check = null;
       return;
@@ -205,7 +229,7 @@ class _LaunchSheetState extends State<LaunchSheet> {
     widget.model.removeListener(_connected);
     _waiting?.cancel();
     _checkSoon?.cancel();
-    _typed.dispose();
+    _query.dispose();
     _name.dispose();
     super.dispose();
   }
@@ -224,6 +248,9 @@ class _LaunchSheetState extends State<LaunchSheet> {
       _resumeIn(started.id, widget.resume!);
       return;
     }
+    // The name asked for, as pi's name for the session (Rename).
+    final name = _name.text.trim();
+    if (name.isNotEmpty) widget.model.act(started.id, (r) => SessionMessage(rename: Rename(requestId: r, name: name)));
     _openChat(started.id);
   }
 
@@ -304,135 +331,187 @@ class _LaunchSheetState extends State<LaunchSheet> {
     final here = [for (final x in widget.model.sessions) if (_hostOf(x) == _hostOf(s) && x.id != s.id) x.cwd];
     final own = s.startsAgents == true ? const <String>[] : [s.cwd];
     final folders = {for (final f in [?(widget.cwd ?? own.firstOrNull), ...own, ...here, ..._past]) if (f.isNotEmpty) f}.toList();
-    // With no folder to choose (a machine with no saved sessions), the field
-    // to type one in is open at once.
-    final typing = _other || (_listed && folders.isEmpty);
     final starting = _starting != null || _resuming;
     final resume = widget.resume;
+    final host = _hostOf(s);
     Widget say(String text, {bool bad = false}) => Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
           child: Semantics(liveRegion: true, child: Text(text, style: look.text(size: 14.5, color: bad ? look.block : look.ink2, spacing: 0))),
         );
-    // The name is the request's; another folder may be typed meanwhile.
-    Widget field(TextEditingController c, String placeholder, {bool mono = false, bool autofocus = false, ValueChanged<String>? submitted}) => CupertinoTextField(selectionControls: fieldHandles, contextMenuBuilder: fieldMenu, magnifierConfiguration: fieldMagnifier, 
+    Widget label(String text) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 6),
+          child: Semantics(header: true, child: Text(text.toUpperCase(), style: look.text(size: 12.5, weight: FontWeight.w500, color: look.ink2, spacing: 0.4))),
+        );
+    Widget note(String text, {bool bad = false, bool live = false}) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+          child: Semantics(liveRegion: live, child: Text(text, style: look.text(size: 13, color: bad ? look.block : look.ink2, spacing: 0))),
+        );
+    final change = Text('Change', style: look.text(size: 15, color: look.accent, spacing: 0));
+    Widget field(TextEditingController c, String placeholder, {bool autofocus = false, ValueChanged<String>? submitted, bool prose = false}) => CupertinoTextField(selectionControls: fieldHandles, contextMenuBuilder: fieldMenu, magnifierConfiguration: fieldMagnifier,
           controller: c,
           enabled: c != _name || !starting,
           autofocus: autofocus,
           placeholder: placeholder,
-          autocorrect: false,
-          enableSuggestions: false,
+          autocorrect: prose,
+          enableSuggestions: prose,
           smartDashesType: SmartDashesType.disabled,
           smartQuotesType: SmartQuotesType.disabled,
-          textCapitalization: TextCapitalization.none,
+          textCapitalization: prose ? TextCapitalization.sentences : TextCapitalization.none,
           textInputAction: submitted == null ? TextInputAction.done : TextInputAction.go,
           onSubmitted: submitted,
-          style: mono ? look.mono(size: 15) : look.text(size: 16, spacing: 0),
-          placeholderStyle: (mono ? look.mono(size: 15) : look.text(size: 16, spacing: 0)).copyWith(color: look.ink3),
+          style: look.text(size: 16, spacing: 0),
+          placeholderStyle: look.text(size: 16, spacing: 0).copyWith(color: look.ink3),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           decoration: BoxDecoration(color: look.sheetCard, borderRadius: BorderRadius.circular(12), border: Border.all(color: look.rule)),
         );
-    final cwd = _typed.text.trim().isNotEmpty ? _typed.text.trim() : _chosen;
-    // A typed folder waits for the machine's answer, and a no.
-    final held = _typed.text.trim().isNotEmpty && _checks && _check?.ok != true;
-    final can = cwd.isNotEmpty && !held && !starting;
-    final check = _check;
-    void start() {
-      if (can) _launch(cwd);
+    // Those that cannot start one, and why.
+    final unable = [for (final h in widget.unable) (host: h, why: widget.why[h] ?? 'no pi there runs in tmux, Rex or herdr; running /pirc launcher there lets it start agents with none running')];
+    // Back, in Change's views: the sheet's own way out goes back to it.
+    Widget back(Widget sheet) => PopScope(canPop: false, onPopInvokedWithResult: (popped, _) {
+          if (!popped) setState(() => _view = 'main');
+        }, child: sheet);
+
+    if (_view == 'folder') {
+      final query = _query.text.trim();
+      final typed = _typedPath;
+      final found = query.isEmpty ? folders.take(5).toList() : [for (final m in rank(query, folders, (f) => f).take(20)) m.item];
+      final check = _check;
+      final ok = typed.isNotEmpty && (!_checks || (check?.path == typed && check?.ok == true));
+      void choose(String f) => setState(() {
+            _chosen = f;
+            _query.clear();
+            _view = 'main';
+          });
+      return back(Sheet(title: 'Folder', done: 'Back', children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+          child: Semantics(
+            label: 'Search folders, or type a path',
+            child: field(_query, 'Search folders, or type a path', autofocus: true, submitted: (_) {
+              if (ok) {
+                choose(typed);
+              } else if (typed.isEmpty && found.isNotEmpty) {
+                choose(found.first);
+              }
+            }),
+          ),
+        ),
+        if (found.isNotEmpty) label(query.isEmpty ? 'Recent on $host' : '${found.length} of ${folders.length} folders on $host'),
+        if (found.isNotEmpty)
+          SheetGroup(children: [
+            for (final f in found) SheetRow(label: folderName(f).isNotEmpty ? folderName(f) : f, sub: f, checked: f == _chosen, onTap: () => choose(f)),
+          ]),
+        if (query.isNotEmpty && typed.isEmpty && found.isEmpty) note('No folder on $host matches “$query”. A path starting with ~ or / can be any folder there.'),
+        if (typed.isNotEmpty) ...[
+          label('A path of your own'),
+          SheetGroup(children: [SheetRow(label: 'Use this folder', sub: typed, disabled: !ok, onTap: () => choose(typed))]),
+          note(
+            !_checks
+                ? 'Checked on $host when the agent starts.'
+                : check?.path != typed || check?.ok == null
+                    ? 'Checking on $host…'
+                    : check!.ok!
+                        ? 'On $host.'
+                        : check.message ?? '',
+            bad: check?.path == typed && check?.ok == false,
+            live: true,
+          ),
+        ],
+        if (query.isEmpty) note('The ones $host used last. Type to search every folder its sessions have used, or a path of your own.'),
+        const SizedBox(height: 16),
+      ]));
     }
 
-    final sub = resume != null
-        ? 'In ${besideWhere(s)}'
-        : places != null
-        ? (choosing ? null : s.startsAgents == true ? 'In ${besideWhere(s)}' : 'In ${besideWhere(s)}, beside ${_nameOf(s)}')
-        : widget.cwd == null
-            ? 'Beside this one, in ${besideWhere(s)}'
-            : 'In ${besideWhere(s)}';
-    return Sheet(title: resume != null ? 'Resume in a new agent' : 'New agent', sub: sub, done: 'Cancel', children: [
-      if (resume != null && !starting && _failed == null) say('A new pi opens in ${resume.cwd} and picks up this conversation.'),
-      if (_starting != null) say('Opening pi in ${_starting!.cwd}…'),
-      if (_resuming) say('Resuming the conversation…'),
-      if (_failed != null) say(_failed!, bad: true),
-      if (choosing)
-        SheetGroup(children: [
-          if (_picking)
-            for (final x in places!)
+    if (_view == 'where') {
+      final hosts = {for (final x in places!) _hostOf(x)}.toList();
+      return back(Sheet(title: 'Opens in', done: 'Back', children: [
+        for (final h in hosts) ...[
+          label(h),
+          SheetGroup(children: [
+            for (final x in places.where((x) => _hostOf(x) == h))
               SheetRow(
-                label: besideWhere(x),
-                sub: _placeSub(x),
-                disabled: starting,
+                label: x.startsAgents == true ? 'On its own' : (x.place?.group ?? '').isNotEmpty ? x.place!.group! : h,
+                sub: placeSub(x),
                 checked: x.id == s.id,
                 onTap: () => setState(() {
                   _beside = x;
                   _chosen = x.startsAgents == true ? '' : x.cwd;
-                  _picking = false;
+                  _view = 'main';
                   _askPast();
                   _askCheck();
                 }),
-              )
-          else
-            SheetRow(
-              label: 'Opens in ${besideWhere(s)}',
-              sub: _placeSub(s),
-              disabled: starting,
-              value: Text('Change', style: look.text(size: 15, color: look.accent, spacing: 0)),
-              onTap: () => setState(() => _picking = true),
-            ),
-        ]),
-      if (resume == null) SheetGroup(children: [
-        for (final (i, f) in folders.indexed)
-          SheetRow(
-            label: f,
-            sub: i == 0 && s.startsAgents != true ? (widget.cwd != null ? "The ended session's folder" : places != null ? "${_nameOf(s)}'s folder" : "This agent's folder") : null,
-            disabled: starting,
-            checked: !typing && f == _chosen,
-            onTap: () => setState(() {
-              _chosen = f;
-              _other = false;
-              _typed.clear();
-            }),
-          ),
-        SheetRow(label: 'Other folder…', disabled: starting, checked: typing, onTap: () => setState(() => _other = true)),
-      ]),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 12, children: [
-          if (typing) ...[
-            Semantics(label: 'Other folder', child: field(_typed, '~/src/…', mono: true, autofocus: true)),
-            // Waiting, the last answer's words or "Checking…"; refused, why.
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                check == null || check.ok == true ? '' : check.ok == null ? check.message ?? 'Checking…' : check.message ?? '',
-                style: look.text(size: 13, color: check?.ok == false ? look.block : look.ink2, spacing: 0),
               ),
-            ),
-          ],
-          // Its name in the list; the folder's, unless another is typed.
-          Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 4, children: [
-            ExcludeSemantics(child: Text('Name', style: look.text(size: 13, color: look.ink2, spacing: 0))),
-            Semantics(label: 'Name', child: field(_name, folderName(cwd), submitted: (_) => start())),
           ]),
-          if (widget.unable.isNotEmpty) Text('${_list(widget.unable)} cannot start one: no pi there runs in tmux or herdr. Running /pirc launcher on there lets it start agents with none running.', style: look.text(size: 13, color: look.ink2, spacing: 0)),
-          Semantics(
-            button: true,
-            enabled: can,
-            label: resume != null ? 'Resume' : 'Start agent',
-            excludeSemantics: true,
-            onTap: can ? start : null,
-            child: GestureDetector(
-              onTap: start,
-              child: Opacity(
-                opacity: can ? 1 : 0.4,
-                child: Container(
-                  height: 50,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(color: look.accent, borderRadius: BorderRadius.circular(14)),
-                  child: Text(resume != null ? 'Resume' : 'Start agent', style: look.text(size: 16, weight: FontWeight.w600, color: look.onAccent, spacing: 0)),
-                ),
+        ],
+        for (final u in unable) ...[
+          label(u.host),
+          SheetGroup(children: [SheetRow(label: "Can't start one here", sub: u.why, disabled: true)]),
+        ],
+        const SizedBox(height: 16),
+      ]));
+    }
+
+    final cwd = _chosen;
+    final can = cwd.isNotEmpty && !starting;
+    void start() {
+      if (can) _launch(cwd);
+    }
+
+    return Sheet(title: resume != null ? 'Resume in a new agent' : 'New agent', sub: resume != null ? 'In ${besideWhere(s)}' : null, done: 'Cancel', children: [
+      if (resume != null && !starting && _failed == null) say('A new pi opens in ${resume.cwd} and picks up this conversation.'),
+      if (_starting != null) say('Opening pi in ${_starting!.cwd}…'),
+      if (_resuming) say('Resuming the conversation…'),
+      if (_failed != null) say(_failed!, bad: true),
+      if (resume == null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 4, children: [
+            ExcludeSemantics(child: Text('Name', style: look.text(size: 13, color: look.ink2, spacing: 0))),
+            Semantics(label: 'Name', child: field(_name, 'What is it for?', prose: true, submitted: (_) => start())),
+            Text("The session's name in the list, and its window's. Empty, the first message names it.", style: look.text(size: 13, color: look.ink2, spacing: 0)),
+          ]),
+        ),
+      if (resume == null)
+        SheetGroup(children: [
+          SheetRow(
+            label: 'Folder',
+            disabled: starting,
+            value: Row(mainAxisSize: MainAxisSize.min, spacing: 12, children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.45),
+                child: Text(cwd.isNotEmpty ? cwd : _listed ? 'None yet' : '…', maxLines: 1, overflow: TextOverflow.ellipsis, style: look.mono(size: 14, color: look.ink2)),
+              ),
+              change,
+            ]),
+            onTap: () => setState(() => _view = 'folder'),
+          ),
+          // Where it opens, always; Change only when there is a choice.
+          choosing
+              ? SheetRow(label: 'Opens in ${besideWhere(s)}', sub: placeSub(s), value: change, disabled: starting, onTap: () => setState(() => _view = 'where'))
+              : SheetRow(label: 'Opens in ${besideWhere(s)}', sub: placeSub(s)),
+        ]),
+      if (!choosing) for (final u in unable) note('${u.host} cannot start one: ${u.why}.'),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+        child: Semantics(
+          button: true,
+          enabled: can,
+          label: resume != null ? 'Resume' : 'Start agent',
+          excludeSemantics: true,
+          onTap: can ? start : null,
+          child: GestureDetector(
+            onTap: start,
+            child: Opacity(
+              opacity: can ? 1 : 0.4,
+              child: Container(
+                height: 50,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: look.accent, borderRadius: BorderRadius.circular(14)),
+                child: Text(resume != null ? 'Resume' : 'Start agent', style: look.text(size: 16, weight: FontWeight.w600, color: look.onAccent, spacing: 0)),
               ),
             ),
           ),
-        ]),
+        ),
       ),
     ]);
   }

@@ -305,7 +305,7 @@ void main() {
       expect(find.text('fix the flaky tests'), findsOneWidget, reason: 'no name: its first message');
       expect(find.text(hostLine('laptop')), findsOneWidget);
       expect(find.text(hostLine('server')), findsOneWidget);
-      expect(find.text('work'), findsOneWidget, reason: 'the tmux session, as a group above the sessions in none');
+      expect(find.descendant(of: find.byType(LaunchSheet), matching: find.text('work')), findsOneWidget, reason: 'the tmux session, as a group above the sessions in none');
       await expectLater(find.byType(SessionsScreen), matchesGoldenFile(golden('sessions_${b.name}.png')));
     }, skip: !drawsGoldens, variant: both);
 
@@ -399,7 +399,8 @@ void main() {
     await tester.tap(find.bySemanticsLabel('New agent'));
     await tester.pumpAndSettle();
     expect(find.byType(LaunchSheet), findsOneWidget);
-    expect(find.text('In laptop › work, beside pirc'), findsOneWidget);
+    expect(find.text('Opens in laptop › work'), findsOneWidget);
+    expect(find.text('A new window in tmux session work'), findsOneWidget);
     Navigator.of(tester.element(find.byType(LaunchSheet))).pop();
     await tester.pumpAndSettle();
     model.client.onFrame(Frame(sessionEnded: SessionEnded(session: SessionRef(hostKey: hostKey, sessionId: 's-i1', instanceId: 'i1'))));
@@ -810,7 +811,9 @@ void main() {
     sent.clear();
     await tester.tap(find.bySemanticsLabel('New agent in work'));
     await tester.pumpAndSettle();
-    expect(find.text('In laptop › work, beside pirc'), findsOneWidget);
+    expect(find.text('Opens in laptop › work'), findsOneWidget);
+    expect(find.text('Name'), findsOneWidget);
+    expect(find.text('/home/me/src/pirc'), findsOneWidget, reason: "pirc's folder, chosen");
     // The folders of the host's saved sessions, after its live ones'.
     final past = SessionMessage.fromBuffer(sent.lastWhere((f) => f.hasRouted()).routed.payload).listPastSessions;
     expect(past.allFolders, isTrue);
@@ -820,17 +823,24 @@ void main() {
       PastSession(path: '/p/2.jsonl', cwd: '/home/me/src/blog'),
     ])).writeToBuffer())));
     await tester.pumpAndSettle();
-    expect(find.text("pirc's folder"), findsOneWidget);
+    await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('launch_light.png')));
+    // Change: the folders it used last, once each though live and saved.
+    await tester.tap(find.text('Folder'));
+    await tester.pumpAndSettle();
+    expect(find.text('RECENT ON LAPTOP'), findsOneWidget);
     expect(find.text('/home/me/src/blog'), findsOneWidget);
     expect(find.text('/home/me/src/site'), findsOneWidget, reason: 'once, though live and saved');
-    await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('launch_light.png')));
+    await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('launch_folders_light.png')));
+    // Searched: what matches.
+    await tester.enterText(find.descendant(of: find.byType(LaunchSheet), matching: find.byType(CupertinoTextField)), 'blo');
+    await tester.pump();
+    expect(find.text('/home/me/src/site'), findsNothing);
     // A folder tapped is only chosen; Start opens pi there.
     sent.clear();
     await tester.tap(find.text('/home/me/src/blog'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(sent.where((f) => f.hasRouted() && SessionMessage.fromBuffer(f.routed.payload).hasLaunch()), isEmpty);
-    expect(find.text('blog'), findsOneWidget, reason: 'the name it gives');
-    expect(find.text('Name'), findsOneWidget);
+    expect(find.text('/home/me/src/blog'), findsOneWidget, reason: 'the folder line');
     await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('launch_chosen_light.png')));
     await tester.ensureVisible(find.text('Start agent'));
     await tester.pumpAndSettle();
@@ -864,19 +874,23 @@ void main() {
     await tester.tap(find.bySemanticsLabel('New agent'));
     await tester.pumpAndSettle();
     expect(find.text('Opens in box › ops'), findsOneWidget, reason: 'the most recent');
-    expect(find.text('Beside deploy'), findsOneWidget);
-    expect(find.text("deploy's folder"), findsOneWidget);
-    expect(find.text('server cannot start one: no pi there runs in tmux or herdr. Running /pirc launcher on there lets it start agents with none running.'), findsOneWidget);
+    expect(find.text('A new window in tmux session ops'), findsOneWidget);
+    expect(find.text('/srv/deploy'), findsOneWidget, reason: "deploy's folder");
     expect(sent.where((f) => f.hasRouted()).last.routed.session.instanceId, 'i6', reason: 'its folders asked of it');
-    await tester.tap(find.text('Change'));
+    // Change: the places by computer, and those where none can, saying why.
+    await tester.tap(find.text('Change').last);
     await tester.pumpAndSettle();
-    expect(find.text('box › ops'), findsOneWidget);
-    expect(find.text('laptop › work'), findsOneWidget);
-    expect(find.text('Beside pirc'), findsOneWidget);
-    await tester.tap(find.text('laptop › work'));
+    expect(find.descendant(of: find.byType(LaunchSheet), matching: find.text('BOX')), findsOneWidget);
+    expect(find.descendant(of: find.byType(LaunchSheet), matching: find.text('ops')), findsOneWidget);
+    expect(find.descendant(of: find.byType(LaunchSheet), matching: find.text('work')), findsOneWidget);
+    expect(find.text('A new window in tmux session work'), findsOneWidget);
+    expect(find.descendant(of: find.byType(LaunchSheet), matching: find.text('SERVER')), findsOneWidget);
+    expect(find.text("Can't start one here"), findsOneWidget);
+    expect(find.text('no pi there runs in tmux, Rex or herdr; running /pirc launcher there lets it start agents with none running'), findsOneWidget);
+    await tester.tap(find.descendant(of: find.byType(LaunchSheet), matching: find.text('work')));
     await tester.pumpAndSettle();
     expect(find.text('Opens in laptop › work'), findsOneWidget);
-    expect(find.text("pirc's folder"), findsOneWidget);
+    expect(find.text('/home/me/src/pirc'), findsOneWidget, reason: "pirc's folder");
     expect(find.text('/srv/deploy'), findsNothing, reason: "the other machine's folders gone");
     expect(sent.where((f) => f.hasRouted()).last.routed.session.instanceId, 'i1', reason: 'its folders asked of it');
     sent.clear();
@@ -921,6 +935,9 @@ void main() {
     expect(find.text('Another pi beside this one, in laptop › work'), findsOneWidget);
     await tester.tap(find.text('New agent'));
     await tester.pumpAndSettle();
+    expect(find.text('Opens in laptop › work'), findsOneWidget, reason: 'said, though there is no choice');
+    expect(find.text('Change'), findsOneWidget, reason: 'only the folder changes');
+    await tester.enterText(find.descendant(of: find.byType(LaunchSheet), matching: find.byType(CupertinoTextField)), 'fix the login redirect');
     // This agent's folder, chosen at first.
     sent.clear();
     await tester.ensureVisible(find.text('Start agent'));
@@ -930,9 +947,12 @@ void main() {
     final f = sent.lastWhere((f) => f.hasRouted() && SessionMessage.fromBuffer(f.routed.payload).hasLaunch());
     final launch = SessionMessage.fromBuffer(f.routed.payload).launch;
     expect(launch.cwd, '/home/me/src/pirc');
+    expect(launch.name, 'fix the login redirect', reason: "its window's name too");
     model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i5', 'laptop', SessionAnnouncement(cwd: '/home/me/src/pirc', hostname: 'laptop.local', launchId: launch.requestId)))));
     await tester.pumpAndSettle();
     expect(opened, ['0101010101010101-i5'], reason: 'before the answer');
+    final named = [for (final f in sent) if (f.hasRouted() && f.routed.session.instanceId == 'i5' && SessionMessage.fromBuffer(f.routed.payload).hasRename()) SessionMessage.fromBuffer(f.routed.payload).rename];
+    expect(named.single.name, 'fix the login redirect', reason: "the session's name, given once it connects");
     model.client.onFrame(Frame(routed: Routed(session: f.routed.session, payload: SessionMessage(accepted: Accepted(requestId: launch.requestId)).writeToBuffer())));
     final h = sent.lastWhere((f) => f.hasRouted() && f.routed.session.instanceId == 'i5');
     model.client.onFrame(Frame(routed: Routed(session: h.routed.session, payload: SessionMessage(history: History(requestId: SessionMessage.fromBuffer(h.routed.payload).historyRequest.requestId, seq: Int64(1))).writeToBuffer())));
@@ -948,11 +968,14 @@ void main() {
     await tester.pump();
     await tester.tap(find.bySemanticsLabel('New agent in work'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Other folder…'));
-    await tester.pumpAndSettle();
     final fields = find.descendant(of: find.byType(LaunchSheet), matching: find.byType(CupertinoTextField));
-    await tester.enterText(fields.first, '~/nowhere');
-    await tester.enterText(fields.last, 'notes');
+    await tester.tap(find.text('Folder'));
+    await tester.pumpAndSettle();
+    await tester.enterText(fields, '~/nowhere');
+    await tester.pump(const Duration(milliseconds: checkMs));
+    await tester.tap(find.text('Use this folder'));
+    await tester.pumpAndSettle();
+    await tester.enterText(fields, 'notes');
     await tester.pump();
     sent.clear();
     await tester.ensureVisible(find.text('Start agent'));
@@ -968,8 +991,10 @@ void main() {
     expect(find.text('no folder ~/nowhere on this host'), findsOneWidget);
     // Accepted, and nothing connects.
     sent.clear();
+    await tester.tap(find.text('Folder'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('/home/me/src/pirc'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Start agent'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Start agent'));
@@ -1014,15 +1039,16 @@ void main() {
     sent.clear();
     await tester.tap(find.bySemanticsLabel('New agent'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Change'));
+    await tester.tap(find.text('Change').last);
     await tester.pumpAndSettle();
-    expect(find.text('nas · new tmux window'), findsOneWidget);
-    expect(find.text('a window in tmux session pirc'), findsOneWidget);
+    expect(find.descendant(of: find.byType(LaunchSheet), matching: find.text('NAS')), findsOneWidget);
+    expect(find.text('On its own'), findsOneWidget);
+    expect(find.text('A window in tmux session pirc'), findsOneWidget, reason: 'as the computer says it opens one');
     sent.clear();
-    await tester.tap(find.text('nas · new tmux window'));
+    await tester.tap(find.text('On its own'));
     await tester.pumpAndSettle();
     expect(find.text('Opens in nas · new tmux window'), findsOneWidget);
-    expect(find.text('a window in tmux session pirc'), findsOneWidget, reason: 'its description, not "Beside"');
+    expect(find.text('A window in tmux session pirc'), findsOneWidget, reason: 'its description, not "Beside"');
     expect(find.textContaining('Beside'), findsNothing);
     // No folder of its own: the machine's past ones, the most recent chosen.
     final past = SessionMessage.fromBuffer(sent.lastWhere((f) => f.hasRouted()).routed.payload).listPastSessions;
@@ -1031,12 +1057,14 @@ void main() {
       PastSession(path: '/p/2.jsonl', cwd: '/srv/backup'),
     ])).writeToBuffer())));
     await tester.pumpAndSettle();
+    expect(find.text('/srv/media'), findsOneWidget, reason: 'the most recent, chosen');
+    await tester.tap(find.text('Folder'));
+    await tester.pumpAndSettle();
     expect(find.text('/home/me'), findsNothing);
     expect(tester.widget<SheetRow>(find.ancestor(of: find.text('/srv/media'), matching: find.byType(SheetRow))).checked, isTrue);
 
-    // Other folder…: checked after the last key, Start held until it is taken.
-    await tester.tap(find.text('Other folder…'));
-    await tester.pumpAndSettle();
+    // A path typed into the search: checked after the last key, Use this
+    // folder held until it is taken.
     final field = tester.widget<CupertinoTextField>(find.descendant(of: find.byType(LaunchSheet), matching: find.byType(CupertinoTextField)).first);
     expect(field.autocorrect, isFalse);
     expect(field.enableSuggestions, isFalse);
@@ -1045,7 +1073,7 @@ void main() {
     sent.clear();
     await tester.enterText(find.descendant(of: find.byType(LaunchSheet), matching: find.byType(CupertinoTextField)).first, '/nope');
     await tester.pump();
-    expect(find.text('Checking…'), findsOneWidget);
+    expect(find.text('Checking on nas…'), findsOneWidget);
     expect(sent.where((f) => f.hasRouted()), isEmpty, reason: 'not before 300 ms');
     await tester.pump(const Duration(milliseconds: checkMs));
     final check = SessionMessage.fromBuffer(sent.lastWhere((f) => f.hasRouted()).routed.payload).checkFolder;
@@ -1053,19 +1081,16 @@ void main() {
     model.client.onFrame(Frame(routed: Routed(session: ref, payload: SessionMessage(error: Error(requestId: check.requestId, code: ErrorCode.ERROR_CODE_INVALID, message: 'no such folder: /nope')).writeToBuffer())));
     await tester.pump();
     expect(find.text('No such folder: /nope'), findsOneWidget);
-    sent.clear();
-    await tester.ensureVisible(find.text('Start agent'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Start agent'));
-    await tester.pump();
-    expect(sent.where((f) => f.hasRouted() && SessionMessage.fromBuffer(f.routed.payload).hasLaunch()), isEmpty, reason: 'refused, Start is off');
+    expect(tester.widget<SheetRow>(find.ancestor(of: find.text('Use this folder'), matching: find.byType(SheetRow))).disabled, isTrue, reason: 'refused, it is off');
     await tester.enterText(find.descendant(of: find.byType(LaunchSheet), matching: find.byType(CupertinoTextField)).first, '/srv/new/');
     await tester.pump();
-    expect(find.text('No such folder: /nope'), findsOneWidget, reason: 'the last answer kept meanwhile');
     await tester.pump(const Duration(milliseconds: checkMs));
     final ok = SessionMessage.fromBuffer(sent.lastWhere((f) => f.hasRouted()).routed.payload).checkFolder;
     model.client.onFrame(Frame(routed: Routed(session: ref, payload: SessionMessage(accepted: Accepted(requestId: ok.requestId)).writeToBuffer())));
     await tester.pump();
+    expect(find.text('On nas.'), findsOneWidget);
+    await tester.tap(find.text('Use this folder'));
+    await tester.pumpAndSettle();
     sent.clear();
     await tester.ensureVisible(find.text('Start agent'));
     await tester.pumpAndSettle();
@@ -1087,7 +1112,7 @@ void main() {
     if (drawsGoldens) await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('launcher_host_light.png')));
     await tester.tap(find.bySemanticsLabel('New agent on nas'));
     await tester.pumpAndSettle();
-    expect(find.text('In nas · new tmux window'), findsOneWidget);
+    expect(find.text('Opens in nas · new tmux window'), findsOneWidget);
     Navigator.of(tester.element(find.byType(LaunchSheet))).pop();
     await tester.pumpAndSettle();
 

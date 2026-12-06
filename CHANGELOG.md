@@ -8,6 +8,12 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Web and apps: New agent asks the name first, which becomes the
+  session's name in the list as well as its window's; its folder is one
+  line, whose Change searches the computer's folders (the five used last
+  first) or takes a path, checked there; where it opens is said, as a new
+  window in tmux or Rex or a tab in herdr, and changed only when there is
+  a choice.
 ## 0.5.1 (2026-12-05)
 
 - Extension: a pi using pircd no longer shows "pirc: connecting" while
