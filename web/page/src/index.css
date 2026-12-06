@@ -508,6 +508,12 @@
   [data-look="native"] .prose-chat a { text-decoration: none; }
   [data-look="native"] .prose-chat .code { background: var(--paper); border-width: 0.5px; }
 
+  /* New's: one body size, 15, on the page's grey; code and tables on
+     white cards with a hairline, as the mock-up. */
+  [data-new] .prose-chat { font-size: 15px; line-height: 1.42; letter-spacing: -0.015em; }
+  [data-new] .prose-chat .code { background: var(--card); border-width: 0.5px; }
+  [data-new] .prose-chat :not(pre) > code { font-size: 13px; background: var(--wash); border-radius: 4px; padding: 1px 4px; }
+
   /* Cockpit's: prose in Plex, headings as small mono labels in the accent,
      code and tables in bordered mantle boxes as in a terminal. */
   [data-look="cockpit"] .prose-chat { font-size: 15px; line-height: 1.6; }

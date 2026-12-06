@@ -5,6 +5,7 @@ import type { ExtensionUiView, SessionView } from "../../core/view.ts";
 import { useNow } from "./time.ts";
 import { type Run } from "./chat.ts";
 import { Ask } from "./Ask.tsx";
+import { useLook } from "./look.ts";
 import { ExtensionStatuses, ExtensionWidgets } from "./Extensions.tsx";
 import { Icon } from "./icons.tsx";
 import { type Attachment, type PickedFile, readFile, shrink } from "./attach.ts";
@@ -195,7 +196,10 @@ export function Composer(p: {
     };
   }, []);
   const blind = useBlind(p.session, p.images.length > 0);
-  const shell = "flex-none border-t border-rule bg-paper px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] keyboard:pb-2.5 cards:bg-card cards:px-3 native:bg-paper cockpit:px-3";
+  const shell = "flex-none border-t border-rule bg-paper px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] keyboard:pb-2.5 cards:bg-card cards:px-3 native:bg-paper cockpit:px-3 new:border-t-0 new:bg-paper new:px-3";
+  // New: the box one pill, Stop inside it while pi works and nothing is
+  // written (the Stop turn button beside the status goes).
+  const plain = useLook() === "new";
   // While pi asks, the question is in the composer's place, "Dismiss and
   // stop" in Stop's; what was being written waits for it to go.
   const asked = p.session.questions?.[0];
@@ -220,7 +224,7 @@ export function Composer(p: {
                 the way the reader has: a hold on a touch screen, a
                 right-click and Option or Alt with Enter on a computer. */}
             {text.trim() && <span className="min-w-0 truncate text-[12.5px] text-ink3">{keyboard ? `Right-click Send or ${mac ? "⌥↩" : "Alt+Enter"} to queue` : "Hold Send to queue"}</span>}
-            <button className="edge hit relative ml-auto inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-sm font-semibold text-block ring-1 ring-block ring-inset cards:bg-block-wash cards:ring-0 native:rounded-xl cockpit:rounded-[10px] cockpit:bg-block-wash cockpit:font-ui" onClick={() => p.run("abort", {})}>
+            <button className="edge hit relative ml-auto inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-sm font-semibold text-block ring-1 ring-block ring-inset cards:bg-block-wash cards:ring-0 native:rounded-xl cockpit:rounded-[10px] cockpit:bg-block-wash cockpit:font-ui new:hidden" onClick={() => p.run("abort", {})}>
               <span className="size-[9px] rounded-[1.5px] bg-current" aria-hidden="true" />Stop turn{keys && <Key>esc</Key>}
             </button>
           </div>
@@ -243,15 +247,16 @@ export function Composer(p: {
           }} />
           {takesFiles
             ? (
-              <button className="hit relative -mr-1.5 grid size-11 flex-none place-items-center text-[22px] text-ink2 hover:text-ink cards:h-[46px] native:h-[38px]" aria-label="Attach an image or file" title="Attach an image or file" onClick={() => picker.current?.click()}>
+              <button className="hit relative -mr-1.5 grid size-11 flex-none place-items-center text-[22px] text-ink2 hover:text-ink cards:h-[46px] native:h-[38px] new:mr-0 new:size-12 new:rounded-full new:bg-card new:text-[20px] new:text-ink new:shadow-[0_2px_12px_rgb(20_20_40/0.12)]" aria-label="Attach an image or file" title="Attach an image or file" onClick={() => picker.current?.click()}>
                 <Icon name="clip" />
               </button>
             )
             : (
-              <button className="hit relative -mr-1.5 grid size-11 flex-none place-items-center text-[22px] text-ink2 hover:text-ink disabled:opacity-40 cards:h-[46px] native:h-[38px]" aria-label="Add an image" disabled={p.images.length >= IMAGES_MAX} onClick={() => picker.current?.click()}>
+              <button className="hit relative -mr-1.5 grid size-11 flex-none place-items-center text-[22px] text-ink2 hover:text-ink disabled:opacity-40 cards:h-[46px] native:h-[38px] new:mr-0 new:size-12 new:rounded-full new:bg-card new:text-[20px] new:text-ink new:shadow-[0_2px_12px_rgb(20_20_40/0.12)]" aria-label="Add an image" disabled={p.images.length >= IMAGES_MAX} onClick={() => picker.current?.click()}>
                 <Icon name="image" />
               </button>
             )}
+          <div className="contents new:flex new:min-h-12 new:min-w-0 new:flex-1 new:items-end new:gap-1 new:rounded-[24px] new:bg-card new:p-1.5 new:shadow-[0_2px_12px_rgb(20_20_40/0.12)]">
           <textarea
             ref={area}
             rows={1}
@@ -288,9 +293,16 @@ export function Composer(p: {
             enterKeyHint={keyboard ? "send" : "enter"}
             placeholder={busy ? "Message pi now" : "Message"}
             aria-label="Message"
-            className="min-h-11 min-w-0 flex-1 resize-none rounded-[22px] bg-wash px-4 py-[11px] text-base leading-[1.35] outline-none placeholder:text-ink3 focus:ring-[1.5px] focus:ring-accent native:focus:border-accent native:focus:ring-0 cockpit:focus:border-accent cockpit:focus:ring-0 cards:min-h-[46px] cards:rounded-[23px] cards:py-3 cards:text-[15.5px] native:min-h-[38px] native:rounded-[19px] native:border native:border-rule native:bg-card native:py-2 native:text-base cockpit:rounded-[10px] cockpit:border cockpit:border-rule cockpit:bg-card cockpit:px-3 cockpit:text-[15px] touch:text-base!"
+            className="min-h-11 min-w-0 flex-1 resize-none rounded-[22px] bg-wash px-4 py-[11px] text-base leading-[1.35] outline-none placeholder:text-ink3 focus:ring-[1.5px] focus:ring-accent native:focus:border-accent native:focus:ring-0 cockpit:focus:border-accent cockpit:focus:ring-0 cards:min-h-[46px] cards:rounded-[23px] cards:py-3 cards:text-[15.5px] native:min-h-[38px] native:rounded-[19px] native:border native:border-rule native:bg-card native:py-2 native:text-base cockpit:rounded-[10px] cockpit:border cockpit:border-rule cockpit:bg-card cockpit:px-3 cockpit:text-[15px] touch:text-base! new:min-h-9 new:rounded-none new:border-0 new:bg-transparent new:py-[7px] new:pr-1 new:pl-3 new:text-[15px] new:focus:ring-0"
           />
-          <Send busy={busy} empty={empty} keys={keys} send={sendAs} />
+          {plain && busy && empty
+            ? (
+              <button className="hit relative grid size-9 flex-none place-items-center rounded-full bg-ink" aria-label="Stop turn" title="Stop turn" onClick={() => p.run("abort", {})}>
+                <span className="size-[11px] rounded-[2px] bg-paper" aria-hidden="true" />
+              </button>
+            )
+            : <Send busy={busy} empty={empty} keys={keys} send={sendAs} />}
+          </div>
         </div>
         <ExtensionWidgets ui={p.ui} below />
         <ExtensionStatuses ui={p.ui} />
@@ -362,7 +374,7 @@ function Send(p: { busy: boolean; empty: boolean; keys: boolean; send: (delivery
       )}
       <button
         ref={button}
-        className="hit relative h-11 flex-none touch-manipulation rounded-full bg-ink px-4.5 text-[15px] font-semibold text-paper select-none [-webkit-touch-callout:none] disabled:bg-wash2 disabled:text-ink3 cards:h-[46px] cards:bg-accent cards:text-on-accent native:h-[38px] native:w-[38px] native:px-0 native:text-xl cockpit:rounded-[10px] cockpit:bg-accent cockpit:text-on-accent disabled:cards:bg-wash2 disabled:cards:text-ink3 disabled:cockpit:bg-wash2 disabled:cockpit:text-ink3"
+        className="hit relative h-11 flex-none touch-manipulation rounded-full bg-ink px-4.5 text-[15px] font-semibold text-paper select-none [-webkit-touch-callout:none] disabled:bg-wash2 disabled:text-ink3 cards:h-[46px] cards:bg-accent cards:text-on-accent native:h-[38px] native:w-[38px] native:px-0 native:text-xl cockpit:rounded-[10px] cockpit:bg-accent cockpit:text-on-accent disabled:cards:bg-wash2 disabled:cards:text-ink3 disabled:cockpit:bg-wash2 disabled:cockpit:text-ink3 new:h-9 new:w-9 new:text-lg disabled:new:bg-transparent"
         disabled={p.empty}
         aria-label="Send"
         aria-haspopup={offers ? "menu" : undefined}

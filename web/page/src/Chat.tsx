@@ -35,6 +35,7 @@ import { hostOf } from "./beside.ts";
 import type { Scope } from "./Sessions.tsx";
 import { type Heard, said } from "./said.ts";
 import { Spend } from "./Usage.tsx";
+import { useLook } from "./look.ts";
 import type { UsageOf } from "./usage.ts";
 
 type Pending = SentPending<Attachment, PickedFile>;
@@ -99,7 +100,9 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
   // folded, and the chat starts below it so.
   const short = useMedia(SHORT);
   const [folded, setFolded] = useState(false);
-  const fold = (folded || short) && !p.wide;
+  // New's header on a phone is one line already: it never folds.
+  const plain = useLook() === "new";
+  const fold = (folded || short) && !p.wide && !plain;
   const over = useRef<HTMLDivElement>(null);
   const [overHeight, setOverHeight] = useState(0);
   useLayoutEffect(() => {
@@ -234,12 +237,37 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
   );
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <div ref={over} className={p.wide ? "contents" : "absolute inset-x-0 top-0 z-10 bg-paper cards:bg-card native:bg-card/85 native:backdrop-blur-xl native:backdrop-saturate-[1.8]"}>
-        <header className={`flex-none border-b border-rule ${p.wide ? "bg-paper pt-3 pb-2.5 cards:bg-card" : fold ? "pb-0" : "pb-2.5"}`}>
+      <div ref={over} className={p.wide ? "contents" : "absolute inset-x-0 top-0 z-10 bg-paper cards:bg-card native:bg-card/85 native:backdrop-blur-xl native:backdrop-saturate-[1.8] new:bg-paper/85"}>
+        <header className={`flex-none border-b border-rule ${p.wide ? "bg-paper pt-3 pb-2.5 cards:bg-card" : fold ? "pb-0" : "pb-2.5"} ${plain && !p.wide ? "border-b-0 pt-1" : ""}`}>
+          {/* New, on a phone: one line, a round way back and actions either
+              side of the title, where it runs, and its context and cost. */}
+          {plain && !p.wide && (
+            <div className="flex items-center gap-2.5 px-3">
+              <button className="grid size-11 flex-none place-items-center rounded-full bg-card text-ink shadow-[0_2px_12px_rgb(20_20_40/0.12)]" onClick={p.back} aria-label="Sessions">
+                <Icon name="back" className="size-5" />
+              </button>
+              <div className="min-w-0 flex-1">
+                <div className="flex min-w-0 items-baseline gap-1.5 whitespace-nowrap">
+                  <h1 className="min-w-0 flex-none truncate text-[15px] font-medium tracking-[-0.015em] max-w-[70%]">{s ? title(s) : p.loading ? <Unknown /> : ended ? title(ended) : "Session ended"}</h1>
+                  {ended && <EndedMark />}
+                  {s && <span className="min-w-0 truncate text-[13px] text-ink3" title={s.cwd}>{[hostOf(s), s.cwd].filter(Boolean).join(" · ")}</span>}
+                </div>
+                {spend && <Spend usage={spend} className="text-[11px] text-ink2" />}
+              </div>
+              {s && (
+                <button className="grid size-11 flex-none place-items-center rounded-full bg-card text-xl text-ink shadow-[0_2px_12px_rgb(20_20_40/0.12)]" aria-label="Session actions" onClick={() => {
+                  menu.show();
+                  setMenuOpen(true);
+                }}>
+                  <Icon name="more" />
+                </button>
+              )}
+            </div>
+          )}
           {/* Beside the list, the chat has nowhere to go back to, and its
               actions sit by its title. Folded, one line holds the way
               back, the title and the actions. */}
-          {!p.wide && (
+          {!p.wide && !plain && (
             <div className="flex min-h-11 items-center pr-2 pl-1">
               <button className="flex min-h-11 flex-none items-center gap-0.5 px-2 text-[15px] text-ink2 cards:text-[16px] cards:text-accent native:text-[17px] cockpit:font-mono cockpit:text-sm" onClick={p.back} aria-label={fold ? "Sessions" : undefined}>
                 <Icon name="back" className="size-5" />{!fold && "Sessions"}
@@ -263,7 +291,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
               {actions}
             </div>
           )}
-          {!fold && (
+          {!fold && !(plain && !p.wide) && (
             // Beside the list, the title and its lines in the messages'
             // column (40rem, in the middle), the list's button and the
             // actions in gutters of one width either side of it.
@@ -621,7 +649,7 @@ function Items(p: {
   }
   return (
     <Room.Provider value={box}>
-    <div className="relative flex min-h-0 flex-1 flex-col native:bg-card">
+    <div className="relative flex min-h-0 flex-1 flex-col native:bg-card new:bg-paper">
       <div
         ref={box}
         onScroll={onScroll}
@@ -808,8 +836,10 @@ function Bubble(p: { faded?: boolean; refused?: boolean; offer?: () => void; chi
       onClick={p.offer && ((e) => {
         if (own(e)) p.offer!();
       })}
-      className={`edge max-w-[82%] self-end ${p.offer ? "cursor-pointer" : ""} rounded-[18px_18px_4px_18px] px-3.5 py-2 text-[15.5px] leading-snug whitespace-pre-wrap cards:rounded-[20px_20px_6px_20px] cards:py-[9px] native:text-base cockpit:rounded-[14px_14px_4px_14px] cockpit:px-3 cockpit:text-[15px] ${p.refused ? "ring-1 ring-block ring-inset cards:bg-block-wash" : "bg-wash cards:bg-accent cards:text-on-accent"} ${p.faded ? "opacity-50" : ""}`}>
+      className={`edge max-w-[82%] self-end ${p.offer ? "cursor-pointer" : ""} rounded-[18px_18px_4px_18px] px-3.5 py-2 text-[15.5px] leading-snug whitespace-pre-wrap cards:rounded-[20px_20px_6px_20px] cards:py-[9px] native:text-base cockpit:rounded-[14px_14px_4px_14px] cockpit:px-3 cockpit:text-[15px] new:max-w-full new:self-stretch new:rounded-none new:border-l-2 new:py-px new:pr-0 new:pl-2.5 new:text-[15px] new:leading-[1.42] ${p.refused ? "ring-1 ring-block ring-inset cards:bg-block-wash new:border-block" : "bg-wash cards:bg-accent cards:text-on-accent new:border-accent new:bg-transparent new:text-ink2"} ${p.faded ? "opacity-50" : ""}`}>
       <span className="sr-only select-none">You: </span>
+      {/* New: no bubble, one left edge, "YOU" over it. */}
+      <span className="hidden text-[11px] font-semibold tracking-[0.02em] text-accent new:block" aria-hidden="true">YOU</span>
       {p.children}
       {p.offer && (
         <button
