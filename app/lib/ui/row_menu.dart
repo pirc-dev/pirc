@@ -146,7 +146,7 @@ class _RowSwipeState extends State<RowSwipe> with SingleTickerProviderStateMixin
           color: a.color,
           alignment: Alignment.center,
           padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: Text(a.label, maxLines: 2, textAlign: TextAlign.center, overflow: TextOverflow.clip, style: Look.of(context).text(size: 14, weight: FontWeight.w600, color: a.ink, spacing: 0)),
+          child: Text(a.label, maxLines: 2, textAlign: TextAlign.center, overflow: TextOverflow.clip, style: Look.of(context).text(size: TextSize.callout, weight: FontWeight.w600, color: a.ink)),
         ),
       );
 

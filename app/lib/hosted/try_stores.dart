@@ -195,7 +195,7 @@ class _TryStoresScreenState extends State<TryStoresScreen> {
             const SizedBox(height: 12),
             Press.filled(onPressed: _running ? null : _run, child: Text(_running ? 'Trying…' : 'Try a sign-up')),
             const SizedBox(height: 16),
-            for (final l in _lines) Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(l, style: look.text(size: 15))),
+            for (final l in _lines) Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(l, style: look.text(size: TextSize.callout))),
             if (_lines.isNotEmpty && !_running)
               Press(onPressed: () => Clipboard.setData(ClipboardData(text: _lines.join('\n'))), child: const Text('Copy')),
           ],

@@ -222,7 +222,7 @@ class Thumbs extends StatelessWidget {
               constraints: const BoxConstraints(minWidth: 64),
               padding: const EdgeInsets.symmetric(horizontal: 8),
               decoration: BoxDecoration(color: look.wash2, borderRadius: BorderRadius.circular(8)),
-              child: Center(widthFactor: 1, child: Text('Image', style: look.text(size: 12.5, color: look.ink2, spacing: 0))),
+              child: Center(widthFactor: 1, child: Text('Image', style: look.text(size: TextSize.footnote, color: look.ink2))),
             )
           else
             Semantics(
@@ -280,7 +280,7 @@ class Thumbs extends StatelessWidget {
         height: 64,
         alignment: Alignment.center,
         decoration: BoxDecoration(color: look.wash2, borderRadius: BorderRadius.circular(8)),
-        child: Text('Image', style: look.text(size: 12.5, color: look.ink2, spacing: 0)),
+        child: Text('Image', style: look.text(size: TextSize.footnote, color: look.ink2)),
       );
 }
 

@@ -69,13 +69,13 @@ class _ScanScreenState extends State<ScanScreen> {
                 child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                   Icon(CupertinoIcons.qrcode_viewfinder, size: 56, color: look.accent),
                   const SizedBox(height: 20),
-                  Text('Scan the join code', textAlign: TextAlign.center, style: look.text(size: 24, weight: FontWeight.w700)),
+                  Text('Scan the join code', textAlign: TextAlign.center, style: look.text(size: TextSize.title, weight: FontWeight.w700)),
                   const SizedBox(height: 12),
                   Text(
                     'PiRC uses the camera only to read the code from "Add an app", and keeps no picture. '
                     'Your phone will ask next whether PiRC may use it.',
                     textAlign: TextAlign.center,
-                    style: look.text(size: 16, color: look.ink2, height: 1.45),
+                    style: look.text(size: TextSize.callout, color: look.ink2, height: 1.45),
                   ),
                   const SizedBox(height: 28),
                   Press.filled(
@@ -125,7 +125,7 @@ class _ScanScreenState extends State<ScanScreen> {
                 child: Text(
                   _wrong ?? 'Point the camera at the code from "Add an app".',
                   textAlign: TextAlign.center,
-                  style: look.text(size: 16, color: _white, height: 1.4),
+                  style: look.text(size: TextSize.callout, color: _white, height: 1.4),
                 ),
               ),
           ]),
@@ -154,7 +154,7 @@ class _Refused extends StatelessWidget {
                 ? "PiRC may not use the camera. Allow it in the phone's Settings, under PiRC, or go back and paste the link instead."
                 : 'The camera could not start${error.errorDetails?.message == null ? '' : ': ${error.errorDetails!.message}'}. Go back and paste the link instead.',
             textAlign: TextAlign.center,
-            style: look.text(size: 16, color: _white, height: 1.45),
+            style: look.text(size: TextSize.callout, color: _white, height: 1.45),
           ),
         ),
       ),

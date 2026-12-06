@@ -782,7 +782,7 @@ class _ToEnd extends StatelessWidget {
           ),
           child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, spacing: 6, children: [
             Icon(CupertinoIcons.arrow_down, size: 16, color: look.page),
-            if (more) Text('New messages', style: look.text(size: 13.5, weight: FontWeight.w600, color: look.page, spacing: 0)),
+            if (more) Text('New messages', style: look.text(size: TextSize.footnote, weight: FontWeight.w600, color: look.page)),
           ]),
         ),
       ),
@@ -818,7 +818,7 @@ class _Header extends StatelessWidget {
     // The last part of the folder only: the whole of it is in the actions.
     final place = s == null ? '' : [where(s), s.cwd.isEmpty ? '' : folder(s.cwd)].where((x) => x.isNotEmpty).join(' · ');
     final model = [m == null ? '' : (m.name.isNotEmpty ? m.name : m.id), m?.provider ?? '', s?.thinking ?? ''].where((x) => x.isNotEmpty).join(' · ');
-    final small = look.text(size: 11.5, color: look.ink3, spacing: 0);
+    final small = look.text(size: TextSize.caption, color: look.ink3);
     final more = actions == null
         ? null
         : Semantics(
@@ -849,19 +849,19 @@ class _Header extends StatelessWidget {
           const SizedBox(width: 8),
           if (s != null) ...[StatusBadge(statusOf(s, news), compacting: s.compacting), const SizedBox(width: 8)],
           if (s == null && ended != null) ...[
-            Flexible(child: Text(title(ended!), style: look.text(size: 17, weight: FontWeight.w600, spacing: -0.2), maxLines: 1, overflow: TextOverflow.ellipsis)),
+            Flexible(child: Text(title(ended!), style: look.text(size: TextSize.body, weight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis)),
             const SizedBox(width: 8),
             _EndedMark(),
             const Spacer(),
           ] else
-            Expanded(child: Text(s == null ? 'Session ended' : title(s), style: look.text(size: 17, weight: FontWeight.w600, spacing: -0.2), maxLines: 1, overflow: TextOverflow.ellipsis)),
+            Expanded(child: Text(s == null ? 'Session ended' : title(s), style: look.text(size: TextSize.body, weight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis)),
           if (spend != null) ...[const SizedBox(width: 8), SpendButton(spend!, style: small)],
           ?more,
         ]),
       ));
     }
     final badge = s == null ? null : StatusBadge(statusOf(s, news), compacting: s.compacting);
-    final named = Text(s != null ? title(s) : ended != null ? title(ended!) : 'Session ended', style: look.text(size: 18, weight: FontWeight.w600, spacing: -0.2), maxLines: 1, overflow: TextOverflow.ellipsis);
+    final named = Text(s != null ? title(s) : ended != null ? title(ended!) : 'Session ended', style: look.text(size: TextSize.body, weight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis);
     final name = s == null && ended != null ? Row(children: [Flexible(child: named), const SizedBox(width: 8), _EndedMark()]) : named;
     final placeLine = place.isEmpty ? null : _Place(session: s!, show: show);
     final modelLine = s == null || (model.isEmpty && spend == null)
@@ -929,7 +929,7 @@ class _Place extends StatelessWidget {
   Widget build(BuildContext context) {
     final look = Look.of(context);
     final s = session;
-    final style = look.text(size: 12, color: look.ink2, spacing: 0);
+    final style = look.text(size: TextSize.footnote, color: look.ink2);
     final host = s.hostLabel.isNotEmpty ? s.hostLabel : s.hostname;
     final display = s.place?.display ?? '';
     final group = display.isNotEmpty ? '' : s.place?.group ?? '';
@@ -1025,9 +1025,9 @@ class _Ended extends StatelessWidget {
         padding: EdgeInsets.fromLTRB(wide ? math.max(16, (c.maxWidth - 640) / 2) : 16 + pad.left, 12, wide ? math.max(16, (c.maxWidth - 640) / 2) : 16 + pad.right, 12 + pad.bottom),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
           Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 2, children: [
-            Semantics(header: true, child: Text('This session has ended', style: look.text(size: 15, weight: FontWeight.w600, spacing: 0))),
+            Semantics(header: true, child: Text('This session has ended', style: look.text(size: TextSize.callout, weight: FontWeight.w600))),
             if (was != null)
-              Text([where(was), was.cwd].where((x) => x.isNotEmpty).join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: 12.5, color: look.ink3, spacing: 0)),
+              Text([where(was), was.cwd].where((x) => x.isNotEmpty).join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.footnote, color: look.ink3)),
           ]),
           if (beside != null) ...[
             Press.filled(
@@ -1036,10 +1036,10 @@ class _Ended extends StatelessWidget {
               borderRadius: BorderRadius.circular(12),
               color: look.accent,
               onPressed: () => showSheet<void>(context, (_) => LaunchSheet(model: model, beside: beside, cwd: was!.cwd, resume: was, open: open!)),
-              child: Text('Resume in a new agent', style: look.text(size: 15, weight: FontWeight.w600, color: look.onAccent, spacing: 0)),
+              child: Text('Resume in a new agent', style: look.text(size: TextSize.callout, weight: FontWeight.w600, color: look.onAccent)),
             ),
           ] else if (was != null)
-            Text('To go on, start pi again on $host${was.cwd.isNotEmpty ? ', in ${was.cwd}' : ''}, and use /resume.', style: look.text(size: 13.5, color: look.ink2, spacing: 0)),
+            Text('To go on, start pi again on $host${was.cwd.isNotEmpty ? ', in ${was.cwd}' : ''}, and use /resume.', style: look.text(size: TextSize.footnote, color: look.ink2)),
         ]),
       ),
     );
@@ -1054,7 +1054,7 @@ class _EndedMark extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(10)),
-      child: Text('Ended', style: look.text(size: 12, weight: FontWeight.w600, color: look.ink2, spacing: 0)),
+      child: Text('Ended', style: look.text(size: TextSize.footnote, weight: FontWeight.w600, color: look.ink2)),
     );
   }
 }
@@ -1066,7 +1066,7 @@ class _Note extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    return Text(text, textAlign: TextAlign.center, style: look.text(size: 13, color: look.ink2, spacing: 0));
+    return Text(text, textAlign: TextAlign.center, style: look.text(size: TextSize.footnote, color: look.ink2));
   }
 }
 
@@ -1112,7 +1112,7 @@ class _Bubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    final style = look.text(size: 16, height: 1.375, color: refused ? look.ink : look.onAccent, spacing: 0);
+    final style = look.text(size: TextSize.callout, height: 1.375, color: refused ? look.ink : look.onAccent);
     final source = this.source;
     final finding = source == null ? null : Finding.of(context);
     final hits = finding == null ? const <Hit>[] : hitsIn(text, finding.needle);
@@ -1204,7 +1204,7 @@ class _DotsState extends State<_Dots> with SingleTickerProviderStateMixin {
             builder: (context, dot) => Opacity(opacity: _pulse.isAnimating ? _opacity((_pulse.value - i * 200 / _period) % 1) : 1, child: dot),
             child: Container(margin: const EdgeInsets.only(right: 6), width: 6, height: 6, decoration: BoxDecoration(color: look.ink2, shape: BoxShape.circle)),
           ),
-        if (label != null) Text(label, style: look.text(size: 14, color: look.ink2)),
+        if (label != null) Text(label, style: look.text(size: TextSize.callout, color: look.ink2)),
       ]),
     );
   }
@@ -1240,7 +1240,7 @@ class _Unsent extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 10),
           minimumSize: const Size(0, 44),
           onPressed: f,
-          child: Text(label, style: look.text(size: 14, weight: quiet ? FontWeight.w400 : FontWeight.w600, color: quiet ? look.ink2 : look.ink).copyWith(decoration: TextDecoration.underline, decorationColor: look.ink3)),
+          child: Text(label, style: look.text(size: TextSize.callout, weight: quiet ? FontWeight.w400 : FontWeight.w600, color: quiet ? look.ink2 : look.ink).copyWith(decoration: TextDecoration.underline, decorationColor: look.ink3)),
         );
     return Column(crossAxisAlignment: CrossAxisAlignment.end, spacing: 6, children: [
       _Bubble(
@@ -1251,7 +1251,7 @@ class _Unsent extends StatelessWidget {
         refused: trouble,
       ),
       if (trouble) ...[
-        Text(why, textAlign: TextAlign.right, style: look.text(size: 13.5, color: look.block, spacing: 0)),
+        Text(why, textAlign: TextAlign.right, style: look.text(size: TextSize.footnote, color: look.block)),
         Row(mainAxisSize: MainAxisSize.min, children: [
           link('Retry', () => model.retry(id, p)),
           link('Edit', edit),
@@ -1261,8 +1261,8 @@ class _Unsent extends StatelessWidget {
         Row(mainAxisSize: MainAxisSize.min, children: [
           if (p.state == 'sending') ...[const Spinner(radius: 5), const SizedBox(width: 6)],
           Text.rich(TextSpan(children: [
-            TextSpan(text: state, style: look.text(size: 12.5, weight: FontWeight.w500, color: look.ink3, spacing: 0)),
-            if (why.isNotEmpty) TextSpan(text: ' · $why', style: look.text(size: 12.5, color: look.ink3, spacing: 0)),
+            TextSpan(text: state, style: look.text(size: TextSize.footnote, weight: FontWeight.w500, color: look.ink3)),
+            if (why.isNotEmpty) TextSpan(text: ' · $why', style: look.text(size: TextSize.footnote, color: look.ink3)),
           ])),
         ]),
     ]);
@@ -1287,7 +1287,7 @@ class _Reply extends StatelessWidget {
       for (final b in item.blocks)
         if (b.text.trim().isNotEmpty) b.kind == 'thinking' ? InColumn(child: _Thinking(b.text.trim(), fold: 'thinking ${item.id} ${item.blocks.indexOf(b)}')) : Markdown(b.text, writing: writing && identical(b, last), source: 'reply ${item.id} ${item.blocks.indexOf(b)}'),
       if (item.streaming && !writing) const InColumn(loose: true, child: Cursor()),
-      if (item.stop == 'error') InColumn(child: Text('⚠ The model failed: ${item.error ?? 'no reason given'}', style: look.text(size: 14, color: look.block))),
+      if (item.stop == 'error') InColumn(child: Text('⚠ The model failed: ${item.error ?? 'no reason given'}', style: look.text(size: TextSize.callout, color: look.block))),
       if (item.stop == 'aborted') const InColumn(child: _Note('Stopped')),
     ];
     if (parts.isEmpty) return const SizedBox.shrink();
@@ -1375,7 +1375,7 @@ class _ThinkingState extends State<_Thinking> with _Remembered {
               padding: const EdgeInsets.symmetric(horizontal: 12),
               decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(15)),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Text('Thinking', style: look.text(size: 14, weight: FontWeight.w500, color: look.ink3, spacing: 0)),
+                Text('Thinking', style: look.text(size: TextSize.callout, weight: FontWeight.w500, color: look.ink3)),
                 const SizedBox(width: 6),
                 AnimatedRotation(turns: _open ? 0.25 : 0, duration: const Duration(milliseconds: 150), child: Icon(CupertinoIcons.chevron_forward, size: 12, color: look.ink3)),
               ]),
@@ -1388,7 +1388,7 @@ class _ThinkingState extends State<_Thinking> with _Remembered {
           margin: const EdgeInsets.only(top: 10),
           padding: const EdgeInsets.only(left: 12),
           decoration: BoxDecoration(border: Border(left: BorderSide(color: look.wash2, width: 2))),
-          child: Text(widget.text, style: look.text(size: 14, height: 1.6, color: look.ink2, style: FontStyle.italic, spacing: 0)),
+          child: Text(widget.text, style: look.text(size: TextSize.callout, height: 1.6, color: look.ink2, style: FontStyle.italic)),
         ),
     ]);
   }
@@ -1432,7 +1432,7 @@ class _FromExtensionState extends State<_FromExtension> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
               Row(spacing: 6, children: [
                 Icon(CupertinoIcons.square_stack_3d_up, size: 13, color: look.ink3),
-                Flexible(child: Text(kind, maxLines: 1, overflow: TextOverflow.ellipsis, style: look.mono(size: 12, color: look.ink3))),
+                Flexible(child: Text(kind, maxLines: 1, overflow: TextOverflow.ellipsis, style: look.mono(size: TextSize.footnote, color: look.ink3))),
               ]),
               if (text.trim().isNotEmpty) Markdown(text, writing: false, source: 'extension ${item.id}'),
               if (folded != null)
@@ -1448,7 +1448,7 @@ class _FromExtensionState extends State<_FromExtension> {
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 6),
                       child: Text(_all ? 'Show less' : 'Show all · ${folded.more} more ${folded.more == 1 ? 'line' : 'lines'}',
-                          style: look.text(size: 14, weight: FontWeight.w500, color: look.accent, spacing: 0)),
+                          style: look.text(size: TextSize.callout, weight: FontWeight.w500, color: look.accent)),
                     ),
                   ),
                 ),
@@ -1482,7 +1482,7 @@ class _Plan extends StatelessWidget {
             decoration: BoxDecoration(color: look.wash, border: Border(left: BorderSide(color: look.accent, width: 3))),
             child: Selectable(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
-                Text('PROPOSED PLAN', style: look.text(size: 12, weight: FontWeight.w600, color: look.accent, spacing: 0.5)),
+                Text('PROPOSED PLAN', style: look.text(size: TextSize.footnote, weight: FontWeight.w600, color: look.accent, spacing: 0.5)),
                 Markdown(item.result!.text, writing: false, source: 'plan ${item.id}'),
               ]),
             ),
@@ -1510,7 +1510,7 @@ class _Notified extends StatelessWidget {
           child: SizedBox(width: 14, height: 14, child: CustomPaint(painter: _NotifiedMark(item.level, color))),
         ),
       ),
-      Expanded(child: Text(item.text, style: look.text(size: 13.5, color: color, spacing: 0))),
+      Expanded(child: Text(item.text, style: look.text(size: TextSize.footnote, color: color))),
     ]);
     return line;
   }
@@ -1588,7 +1588,7 @@ class _SummaryState extends State<_Summary> with _Remembered {
                 const _Unfolding().dispatch(context);
                 setState(() => _open = false);
               },
-              child: Text(widget.text, style: look.text(size: 15, height: 1.6, color: look.ink2, style: FontStyle.italic, spacing: 0)),
+              child: Text(widget.text, style: look.text(size: TextSize.callout, height: 1.6, color: look.ink2, style: FontStyle.italic)),
             ),
           ),
       ]),
@@ -1720,10 +1720,10 @@ class _ToolState extends State<_Tool> with _Remembered {
     final out = r?.text ?? t.progress ?? '';
     final diff = r?.diff != null && !r!.isError ? r.diff : null;
     final ms = running ? widget.now() - t.at : r.durationMs;
-    final label = look.text(size: 10.5, weight: FontWeight.w600, color: look.ink3, spacing: 1.5);
+    final label = look.text(size: TextSize.caption, weight: FontWeight.w600, color: look.ink3, spacing: 1.5);
     // A heading over what is copied, not part of it.
     Widget heading(String text) => SelectionContainer.disabled(child: Text(text, style: label));
-    final pre = look.mono(size: 12.5, color: look.ink2).copyWith(height: 1.55);
+    final pre = look.mono(size: TextSize.footnote, color: look.ink2).copyWith(height: 1.55);
     Widget block(Widget child) => ConstrainedBox(
           constraints: const BoxConstraints(maxHeight: 384),
           child: SingleChildScrollView(child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Lines(child: child))),
@@ -1750,12 +1750,12 @@ class _ToolState extends State<_Tool> with _Remembered {
               child: Row(children: [
                 _Mark(r?.isError == true ? 'failed' : widget.waiting ? 'waiting' : running ? 'running' : 'done'),
                 const SizedBox(width: 8),
-                Text(t.name.isEmpty ? 'tool' : t.name, style: look.text(size: 14, weight: FontWeight.w600, spacing: 0)),
+                Text(t.name.isEmpty ? 'tool' : t.name, style: look.text(size: TextSize.callout, weight: FontWeight.w600)),
                 const SizedBox(width: 8),
-                Expanded(child: Text(toolSummary(t).split('\n').first, style: look.mono(size: 12.5, color: look.ink2), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                if (r?.exitCode != null && r!.exitCode != 0) ...[const SizedBox(width: 8), Text('exit ${r.exitCode}', style: look.mono(size: 12.5, color: look.block, weight: FontWeight.w600))],
-                if (widget.waiting) ...[const SizedBox(width: 8), Text('Waiting for you', style: look.text(size: 12, weight: FontWeight.w600, color: look.accent, spacing: 0))]
-                else if (ms != null && ms >= _shownMs) ...[const SizedBox(width: 8), Text(took(ms), style: look.mono(size: 12.5, color: look.ink3))],
+                Expanded(child: Text(toolSummary(t).split('\n').first, style: look.mono(size: TextSize.footnote, color: look.ink2), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                if (r?.exitCode != null && r!.exitCode != 0) ...[const SizedBox(width: 8), Text('exit ${r.exitCode}', style: look.mono(size: TextSize.footnote, color: look.block, weight: FontWeight.w600))],
+                if (widget.waiting) ...[const SizedBox(width: 8), Text('Waiting for you', style: look.text(size: TextSize.footnote, weight: FontWeight.w600, color: look.accent))]
+                else if (ms != null && ms >= _shownMs) ...[const SizedBox(width: 8), Text(took(ms), style: look.mono(size: TextSize.footnote, color: look.ink3))],
               ]),
             ),
           ),
@@ -1834,7 +1834,7 @@ class _FoldedState extends State<_Folded> with _Remembered {
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    final style = look.text(size: 13, color: look.ink3, spacing: 0);
+    final style = look.text(size: TextSize.footnote, color: look.ink3);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 6, children: [
       InColumn(child: _Fold(
         open: _open,
@@ -1898,7 +1898,7 @@ class _TurnTimeState extends State<_TurnTime> {
     final word = widget.compacting ? 'Compacting' : 'Working';
     return Text(
       elapsed == null ? word : narrow && !widget.compacting ? elapsed : '$word · $elapsed',
-      style: look.text(size: 13.5, color: look.ink2, spacing: 0).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+      style: look.text(size: TextSize.footnote, color: look.ink2).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
     );
   }
 }
@@ -2179,7 +2179,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
                       // How to queue instead, once there is something to
                       // send: Send held (Option or Alt with Return, too, on
                       // a hardware keyboard).
-                      if (widget.text.text.trim().isNotEmpty) Text('Hold Send to queue', style: look.text(size: 12.5, color: look.ink3, spacing: 0)),
+                      if (widget.text.text.trim().isNotEmpty) Text('Hold Send to queue', style: look.text(size: TextSize.footnote, color: look.ink3)),
                       _compact(Reach(
                           onTap: () => _stop(s.id),
                           child: Press(
@@ -2191,7 +2191,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
                           child: Row(mainAxisSize: MainAxisSize.min, children: [
                             Container(width: 9, height: 9, decoration: BoxDecoration(color: look.block, borderRadius: BorderRadius.circular(1.5))),
                             const SizedBox(width: 8),
-                            Text('Stop turn', style: look.text(size: 14, weight: FontWeight.w600, color: look.block, spacing: 0)),
+                            Text('Stop turn', style: look.text(size: TextSize.callout, weight: FontWeight.w600, color: look.block)),
                           ]),
                         )),
                       ),
@@ -2210,7 +2210,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
                 if (_problem != null || (images.isNotEmpty && _blind))
                   Semantics(
                     liveRegion: true,
-                    child: Text(_problem ?? 'The current model does not take images; pi will leave them out or the model will refuse them.', style: look.text(size: 13.5, color: look.block, spacing: 0)),
+                    child: Text(_problem ?? 'The current model does not take images; pi will leave them out or the model will refuse them.', style: look.text(size: TextSize.footnote, color: look.block)),
                   ),
                 Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
                   Semantics(
@@ -2241,9 +2241,9 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
                         },
                       ),
                       // The longest that fits on its one line, or none.
-                      placeholder: [if (busy) 'Message pi now', 'Message'].where((p) => _fits(context, p, look.text(size: 16, spacing: 0), field.maxWidth - 32)).firstOrNull,
-                      placeholderStyle: look.text(size: 16, color: look.ink3, spacing: 0),
-                      style: look.text(size: 16, height: 1.35, spacing: 0),
+                      placeholder: [if (busy) 'Message pi now', 'Message'].where((p) => _fits(context, p, look.text(size: TextSize.callout), field.maxWidth - 32)).firstOrNull,
+                      placeholderStyle: look.text(size: TextSize.callout, color: look.ink3),
+                      style: look.text(size: TextSize.callout, height: 1.35),
                       minLines: 1,
                       // It grows with what is written, up to two fifths
                       // of the screen above the keyboard and never fewer

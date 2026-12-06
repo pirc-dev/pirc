@@ -27,12 +27,12 @@ class LockScreen extends StatelessWidget {
               children: [
                 Icon(CupertinoIcons.lock_fill, size: 44, color: look.secondary),
                 const SizedBox(height: 16),
-                Text('PiRC is locked', style: look.text(size: 22, weight: FontWeight.w600)),
+                Text('PiRC is locked', style: look.text(size: TextSize.title, weight: FontWeight.w600)),
                 const SizedBox(height: 8),
-                Text('Unlock to see your sessions.', style: look.text(size: 15, color: look.secondary)),
+                Text('Unlock to see your sessions.', style: look.text(size: TextSize.callout, color: look.secondary)),
                 const SizedBox(height: 24),
                 Press.filled(onPressed: unlock, child: Text('Unlock', style: look.text(color: look.onAccent, weight: FontWeight.w600))),
-                if (error != null) Padding(padding: const EdgeInsets.only(top: 16), child: Text(error!, textAlign: TextAlign.center, style: look.text(size: 15, color: look.failed))),
+                if (error != null) Padding(padding: const EdgeInsets.only(top: 16), child: Text(error!, textAlign: TextAlign.center, style: look.text(size: TextSize.callout, color: look.failed))),
                 if (reset != null)
                   Press(onPressed: reset, child: Text('Start again on this phone', style: look.text(color: look.failed))),
               ],

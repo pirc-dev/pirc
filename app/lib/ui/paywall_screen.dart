@@ -220,16 +220,16 @@ class _PaywallScreenState extends State<PaywallScreen> with WidgetsBindingObserv
                   ),
                 ),
                 const SizedBox(height: 20),
-                Semantics(header: true, child: Text(title, textAlign: TextAlign.center, style: look.text(size: 28, weight: FontWeight.w700))),
+                Semantics(header: true, child: Text(title, textAlign: TextAlign.center, style: look.text(size: TextSize.large, weight: FontWeight.w700))),
                 if (billed != null) ...[
                   const SizedBox(height: 6),
-                  Text(billed, textAlign: TextAlign.center, style: look.text(size: 22, weight: FontWeight.w600)),
+                  Text(billed, textAlign: TextAlign.center, style: look.text(size: TextSize.title, weight: FontWeight.w600)),
                 ],
                 const SizedBox(height: 10),
                 Text(
                   'Follow your pi sessions from your phone, answer when they ask, and start new ones, on every host your relay reaches.',
                   textAlign: TextAlign.center,
-                  style: look.text(size: 15, color: look.secondary),
+                  style: look.text(size: TextSize.callout, color: look.secondary),
                 ),
                 const SizedBox(height: 28),
                 // Waiting, still in its colour and saying what it does, with
@@ -244,7 +244,7 @@ class _PaywallScreenState extends State<PaywallScreen> with WidgetsBindingObserv
                   ]),
                 ),
                 const SizedBox(height: 14),
-                Text(small, textAlign: TextAlign.center, style: look.text(size: 13, color: look.secondary)),
+                Text(small, textAlign: TextAlign.center, style: look.text(size: TextSize.footnote, color: look.secondary)),
                 if (widget.waiting) ...[
                   const SizedBox(height: 4),
                   Press(
@@ -261,7 +261,7 @@ class _PaywallScreenState extends State<PaywallScreen> with WidgetsBindingObserv
                 ],
                 if (_error != null || _note != null) ...[
                   const SizedBox(height: 10),
-                  Text(_error ?? _note!, textAlign: TextAlign.center, style: look.text(size: 15, color: _error != null ? look.failed : look.secondary)),
+                  Text(_error ?? _note!, textAlign: TextAlign.center, style: look.text(size: TextSize.callout, color: _error != null ? look.failed : look.secondary)),
                 ],
                 const SizedBox(height: 10),
                 Press(
@@ -313,7 +313,7 @@ class _Link extends StatelessWidget {
     return Press(
       padding: const EdgeInsets.symmetric(horizontal: 10),
       onPressed: () => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
-      child: Text(label, style: look.text(size: 13, color: look.accent)),
+      child: Text(label, style: look.text(size: TextSize.footnote, color: look.accent)),
     );
   }
 }

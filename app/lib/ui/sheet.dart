@@ -134,9 +134,9 @@ class _SheetState extends State<Sheet> with SingleTickerProviderStateMixin {
                       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Expanded(
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text(w.title, style: look.text(size: 17, weight: FontWeight.w600, spacing: -0.2), maxLines: 1, overflow: TextOverflow.ellipsis),
+                            Text(w.title, style: look.text(size: TextSize.body, weight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis),
                             if (w.sub != null && w.sub!.isNotEmpty)
-                              Padding(padding: const EdgeInsets.only(top: 2), child: Text(w.sub!, style: look.text(size: 13, color: look.ink2, spacing: 0), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                              Padding(padding: const EdgeInsets.only(top: 2), child: Text(w.sub!, style: look.text(size: TextSize.footnote, color: look.ink2), maxLines: 1, overflow: TextOverflow.ellipsis)),
                           ]),
                         ),
                         if (w.done != null)
@@ -147,7 +147,7 @@ class _SheetState extends State<Sheet> with SingleTickerProviderStateMixin {
                               onTap: () => Navigator.of(context).pop(),
                               child: ConstrainedBox(
                                 constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-                                child: Align(alignment: Alignment.centerRight, widthFactor: 1, child: Text(w.done!, style: look.text(size: 17, weight: FontWeight.w600, color: look.accent, spacing: 0))),
+                                child: Align(alignment: Alignment.centerRight, widthFactor: 1, child: Text(w.done!, style: look.text(size: TextSize.body, weight: FontWeight.w600, color: look.accent))),
                               ),
                             ),
                           ),
@@ -240,11 +240,11 @@ class _SheetRowState extends State<SheetRow> {
             child: Row(children: [
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                  Text(w.label, style: look.text(size: 16, color: w.danger ? look.block : look.ink, spacing: 0)),
+                  Text(w.label, style: look.text(size: TextSize.callout, color: w.danger ? look.block : look.ink)),
                   if (w.sub != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 1),
-                      child: Text(w.sub!, style: look.text(size: 13, color: look.ink2, spacing: 0), maxLines: 1, overflow: TextOverflow.ellipsis),
+                      child: Text(w.sub!, style: look.text(size: TextSize.footnote, color: look.ink2), maxLines: 1, overflow: TextOverflow.ellipsis),
                     ),
                 ]),
               ),
@@ -287,7 +287,7 @@ class Answers extends StatelessWidget {
                   height: 52,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(color: fill, borderRadius: BorderRadius.circular(14)),
-                  child: Text(text, style: look.text(size: 15.5, weight: FontWeight.w600, color: ink, spacing: 0)),
+                  child: Text(text, style: look.text(size: TextSize.callout, weight: FontWeight.w600, color: ink)),
                 ),
               ),
             ),
@@ -308,6 +308,6 @@ class SheetText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    return Text.rich(TextSpan(children: spans), style: look.text(size: 15.5, height: 1.6, color: look.ink2, spacing: 0));
+    return Text.rich(TextSpan(children: spans), style: look.text(size: TextSize.callout, height: 1.6, color: look.ink2));
   }
 }

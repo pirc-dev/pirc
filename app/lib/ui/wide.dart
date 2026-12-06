@@ -123,7 +123,7 @@ class FullScreenButton extends StatelessWidget {
           constraints: BoxConstraints(minHeight: small ? 32 : 32, minWidth: 44),
           child: Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
             Icon(CupertinoIcons.arrow_up_left_arrow_down_right, size: small ? 13 : 15, color: color),
-            Text('Full screen', style: look.text(size: small ? 12.5 : 15, weight: small ? FontWeight.w500 : FontWeight.w400, color: color, spacing: 0)),
+            Text('Full screen', style: look.text(size: small ? TextSize.footnote : TextSize.callout, weight: small ? FontWeight.w500 : FontWeight.w400, color: color)),
           ]),
         ),
       ),
@@ -162,9 +162,9 @@ class FullScreen extends StatelessWidget {
                   child: Container(width: 18, height: 26, decoration: BoxDecoration(borderRadius: BorderRadius.circular(4), border: Border.all(color: look.ink2, width: 1.3))),
                 ),
                 const SizedBox(width: 10),
-                Expanded(child: Text('Turn the phone sideways to see more', style: look.text(size: 13, color: look.ink2, spacing: 0))),
+                Expanded(child: Text('Turn the phone sideways to see more', style: look.text(size: TextSize.footnote, color: look.ink2))),
               ] else
-                Expanded(child: Text(title ?? '', style: look.mono(size: 13, color: look.ink2), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                Expanded(child: Text(title ?? '', style: look.mono(size: TextSize.footnote, color: look.ink2), maxLines: 1, overflow: TextOverflow.ellipsis)),
               Semantics(
                 button: true,
                 label: 'Close',

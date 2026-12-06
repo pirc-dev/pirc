@@ -50,7 +50,7 @@ class ExtensionStatuses extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
             decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(99)),
-            child: Text(x.text, maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: 12, color: look.ink2, spacing: 0)),
+            child: Text(x.text, maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.footnote, color: look.ink2)),
           ),
       ]),
     );
@@ -85,7 +85,7 @@ class _WidgetCardState extends State<_WidgetCard> {
   Widget build(BuildContext context) {
     final look = Look.of(context);
     final read = readWidget(widget.lines);
-    final mono = look.mono(size: 11.5, color: look.ink).copyWith(height: 1.45);
+    final mono = look.mono(size: TextSize.caption, color: look.ink).copyWith(height: 1.45);
     Color colour(Tone t) => switch (t) {
           Tone.done => look.done,
           Tone.work => look.work,

@@ -1,8 +1,9 @@
 // The Native look (docs/web.md, section 5): the system's grouped grey with
 // white cards, a round tinted badge for each status, one blue, and the
 // system's own font. Its colours are the web page's Native look's
-// (web/page/src/index.css, :root[data-look="native"]), token for token, so
-// that the two read as one product; every colour the screens use is here,
+// (web/page/src/index.css, :root[data-look="native"]), token for token
+// but for ink2 and ink3, set further apart here, so that the two read as
+// one product; every colour the screens use is here,
 // so that another look is a second Look, not a rewrite.
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
@@ -90,8 +91,8 @@ class Look {
     wash2: Color(0x33767680),
     rule: Color(0x2B3C3C43),
     ink: Color(0xFF121216),
-    ink2: Color(0xFF53535C),
-    ink3: Color(0xFF64646C),
+    ink2: Color(0xFF4A4A55),
+    ink3: Color(0xFF64646F),
     accent: Color(0xFF1F62E0),
     onAccent: Color(0xFFFFFFFF),
     accentSoft: Color(0x1F1F62E0),
@@ -115,8 +116,8 @@ class Look {
     wash2: Color(0x57767680),
     rule: Color(0x8C545458),
     ink: Color(0xFFF5F5F7),
-    ink2: Color(0xFFC1C1C7),
-    ink3: Color(0xFFA9A9B0),
+    ink2: Color(0xFFD1D1D8),
+    ink3: Color(0xFFA9A9B2),
     accent: Color(0xFF5E9BFF),
     onAccent: Color(0xFF06122B),
     accentSoft: Color(0x2E5E9BFF),
@@ -138,18 +139,47 @@ class Look {
         fontFamily: family, monoFamily: mono,
       );
 
-  TextStyle text({double size = 17, FontWeight weight = FontWeight.w400, Color? color, double? height, double? spacing, FontStyle? style}) =>
-      TextStyle(fontFamily: fontFamily, fontSize: size, fontWeight: weight, color: color ?? ink, height: height, letterSpacing: spacing ?? -0.2, fontStyle: style);
+  // [size] is a step of [TextSize]; any other size is taken to the nearest
+  // step, so that the screens keep to the scale. Each step has its own
+  // tracking, as the system font's; [spacing] overrides it (capitals).
+  TextStyle text({double size = TextSize.body, FontWeight weight = FontWeight.w400, Color? color, double? height, double? spacing, FontStyle? style}) {
+    final step = TextSize.snap(size);
+    return TextStyle(fontFamily: fontFamily, fontSize: step, fontWeight: weight, color: color ?? ink, height: height, letterSpacing: spacing ?? TextSize.tracking(step), fontStyle: style);
+  }
 
-  TextStyle mono({double size = 13, Color? color, FontWeight weight = FontWeight.w400}) => TextStyle(
+  TextStyle mono({double size = TextSize.footnote, Color? color, FontWeight weight = FontWeight.w400}) => TextStyle(
         fontFamily: monoFamily ?? (defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.macOS ? 'Menlo' : 'monospace'),
-        fontSize: size,
+        fontSize: TextSize.snap(size),
         fontWeight: weight,
         color: color ?? ink,
         height: 1.3,
       );
 
   static Look of(BuildContext context) => LookScope.of(context);
+}
+
+// The text sizes, the system's own steps: a screen's large title, a
+// heading, the body (a message, a row's name), a row's detail, a note,
+// and a label. Weight, not another size, sets a heading apart from body.
+abstract final class TextSize {
+  static const large = 28.0;
+  static const title = 22.0;
+  static const body = 17.0;
+  static const callout = 15.0;
+  static const footnote = 13.0;
+  static const caption = 11.0;
+  static const steps = [caption, footnote, callout, body, title, large];
+
+  static double snap(double size) => steps.reduce((a, b) => (b - size).abs() < (a - size).abs() ? b : a);
+
+  static double tracking(double step) => switch (step) {
+        large => 0.38,
+        title => -0.26,
+        body => -0.43,
+        callout => -0.23,
+        footnote => -0.08,
+        _ => 0.06,
+      };
 }
 
 class LookScope extends InheritedWidget {
@@ -315,8 +345,8 @@ class Pill extends StatelessWidget {
       decoration: BoxDecoration(color: wash, borderRadius: BorderRadius.circular(999), border: ring ? Border.all(color: color, width: 1.5) : null),
       child: Align(widthFactor: 1, child: Text.rich(
         TextSpan(children: [
-          TextSpan(text: '$count', style: big ? look.mono(size: 13, color: color, weight: FontWeight.w600) : look.text(size: 12, color: color, weight: FontWeight.w600, spacing: 0)),
-          TextSpan(text: ' $word', style: look.text(size: big ? 13 : 12, color: color, weight: big ? FontWeight.w400 : FontWeight.w600, spacing: 0)),
+          TextSpan(text: '$count', style: big ? look.mono(size: TextSize.footnote, color: color, weight: FontWeight.w600) : look.text(size: TextSize.footnote, color: color, weight: FontWeight.w600)),
+          TextSpan(text: ' $word', style: look.text(size: TextSize.footnote, color: color, weight: big ? FontWeight.w400 : FontWeight.w600)),
         ]),
       )),
     );

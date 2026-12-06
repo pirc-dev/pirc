@@ -86,7 +86,7 @@ Future<bool> _ask(BuildContext context, {required String title, required String 
     await showAlert<bool>(
       context,
       title: Text(title),
-      content: Padding(padding: const EdgeInsets.only(top: 6), child: Text(text, style: Look.of(context).text(size: 13.5, spacing: 0))),
+      content: Padding(padding: const EdgeInsets.only(top: 6), child: Text(text, style: Look.of(context).text(size: TextSize.footnote))),
       actions: [AlertAction('Cancel', false, primary: true), AlertAction(action, true, destructive: true)],
     ) ??
     false;

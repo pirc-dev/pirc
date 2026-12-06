@@ -337,17 +337,17 @@ class _LaunchSheetState extends State<LaunchSheet> {
     final host = _hostOf(s);
     Widget say(String text, {bool bad = false}) => Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-          child: Semantics(liveRegion: true, child: Text(text, style: look.text(size: 14.5, color: bad ? look.block : look.ink2, spacing: 0))),
+          child: Semantics(liveRegion: true, child: Text(text, style: look.text(size: TextSize.callout, color: bad ? look.block : look.ink2))),
         );
     Widget label(String text) => Padding(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 6),
-          child: Semantics(header: true, child: Text(text.toUpperCase(), style: look.text(size: 12.5, weight: FontWeight.w500, color: look.ink2, spacing: 0.4))),
+          child: Semantics(header: true, child: Text(text.toUpperCase(), style: look.text(size: TextSize.footnote, weight: FontWeight.w500, color: look.ink2, spacing: 0.4))),
         );
     Widget note(String text, {bool bad = false, bool live = false}) => Padding(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-          child: Semantics(liveRegion: live, child: Text(text, style: look.text(size: 13, color: bad ? look.block : look.ink2, spacing: 0))),
+          child: Semantics(liveRegion: live, child: Text(text, style: look.text(size: TextSize.footnote, color: bad ? look.block : look.ink2))),
         );
-    final change = Text('Change', style: look.text(size: 15, color: look.accent, spacing: 0));
+    final change = Text('Change', style: look.text(size: TextSize.callout, color: look.accent));
     Widget field(TextEditingController c, String placeholder, {bool autofocus = false, ValueChanged<String>? submitted, bool prose = false}) => CupertinoTextField(selectionControls: fieldHandles, contextMenuBuilder: fieldMenu, magnifierConfiguration: fieldMagnifier,
           controller: c,
           enabled: c != _name || !starting,
@@ -360,8 +360,8 @@ class _LaunchSheetState extends State<LaunchSheet> {
           textCapitalization: prose ? TextCapitalization.sentences : TextCapitalization.none,
           textInputAction: submitted == null ? TextInputAction.done : TextInputAction.go,
           onSubmitted: submitted,
-          style: look.text(size: 16, spacing: 0),
-          placeholderStyle: look.text(size: 16, spacing: 0).copyWith(color: look.ink3),
+          style: look.text(size: TextSize.callout),
+          placeholderStyle: look.text(size: TextSize.callout).copyWith(color: look.ink3),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           decoration: BoxDecoration(color: look.sheetCard, borderRadius: BorderRadius.circular(12), border: Border.all(color: look.rule)),
         );
@@ -467,9 +467,9 @@ class _LaunchSheetState extends State<LaunchSheet> {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 4, children: [
-            ExcludeSemantics(child: Text('Name', style: look.text(size: 13, color: look.ink2, spacing: 0))),
+            ExcludeSemantics(child: Text('Name', style: look.text(size: TextSize.footnote, color: look.ink2))),
             Semantics(label: 'Name', child: field(_name, 'What is it for?', prose: true, submitted: (_) => start())),
-            Text("The session's name in the list, and its window's. Empty, the first message names it.", style: look.text(size: 13, color: look.ink2, spacing: 0)),
+            Text("The session's name in the list, and its window's. Empty, the first message names it.", style: look.text(size: TextSize.footnote, color: look.ink2)),
           ]),
         ),
       if (resume == null)
@@ -480,7 +480,7 @@ class _LaunchSheetState extends State<LaunchSheet> {
             value: Row(mainAxisSize: MainAxisSize.min, spacing: 12, children: [
               ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.45),
-                child: Text(cwd.isNotEmpty ? cwd : _listed ? 'None yet' : '…', maxLines: 1, overflow: TextOverflow.ellipsis, style: look.mono(size: 14, color: look.ink2)),
+                child: Text(cwd.isNotEmpty ? cwd : _listed ? 'None yet' : '…', maxLines: 1, overflow: TextOverflow.ellipsis, style: look.mono(size: TextSize.callout, color: look.ink2)),
               ),
               change,
             ]),
@@ -508,7 +508,7 @@ class _LaunchSheetState extends State<LaunchSheet> {
                 height: 50,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(color: look.accent, borderRadius: BorderRadius.circular(14)),
-                child: Text(resume != null ? 'Resume' : 'Start agent', style: look.text(size: 16, weight: FontWeight.w600, color: look.onAccent, spacing: 0)),
+                child: Text(resume != null ? 'Resume' : 'Start agent', style: look.text(size: TextSize.callout, weight: FontWeight.w600, color: look.onAccent)),
               ),
             ),
           ),

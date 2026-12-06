@@ -24,13 +24,13 @@ class NotifyScreen extends StatelessWidget {
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
             Icon(CupertinoIcons.bell, size: 56, color: look.accent),
             const SizedBox(height: 20),
-            Text('Notifications', textAlign: TextAlign.center, style: look.text(size: 24, weight: FontWeight.w700)),
+            Text('Notifications', textAlign: TextAlign.center, style: look.text(size: TextSize.title, weight: FontWeight.w700)),
             const SizedBox(height: 12),
             Text(
               'PiRC tells you when a session finishes, fails or asks you something. '
               'The notification is written on this phone: Apple, Google and PiRC’s push service only learn that something happened, never what.',
               textAlign: TextAlign.center,
-              style: look.text(size: 16, color: look.ink2, height: 1.45),
+              style: look.text(size: TextSize.callout, color: look.ink2, height: 1.45),
             ),
             const SizedBox(height: 28),
             Press.filled(onPressed: allow, child: Text('Continue', style: look.text(color: look.onAccent, weight: FontWeight.w600))),

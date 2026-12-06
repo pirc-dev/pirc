@@ -322,7 +322,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                             child: Text(group ?? host ?? 'Sessions',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: look.text(size: group != null ? 28 : 34, weight: FontWeight.w700, spacing: group != null ? 0 : 0.34, height: 1.25)),
+                                style: look.text(size: TextSize.large, weight: FontWeight.w700, height: 1.25)),
                           ),
                         ),
                         if (widget.settings != null && host == null)
@@ -363,9 +363,9 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(32, 64, 32, 32),
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text('No agents running', style: look.text(size: 24)),
+                          Text('No agents running', style: look.text(size: TextSize.title)),
                           const SizedBox(height: 10),
-                          Text(mine.usable ? 'Start one on $host.' : _starts(context, mine, model.now()), style: look.text(size: 17, color: look.ink2, height: 1.5)),
+                          Text(mine.usable ? 'Start one on $host.' : _starts(context, mine, model.now()), style: look.text(size: TextSize.body, color: look.ink2, height: 1.5)),
                           const SizedBox(height: 18),
                           _StartButton(
                             label: mine.usable ? 'New agent on $host' : 'New agent on $host, unavailable: ${_unusable(context, mine, model.now())}',
@@ -389,10 +389,10 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(32, 80, 32, 32),
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(host == null ? 'No pi sessions are running.' : 'No pi sessions ${group != null ? 'in $group' : 'on $host'} now.', style: look.text(size: 24)),
+                          Text(host == null ? 'No pi sessions are running.' : 'No pi sessions ${group != null ? 'in $group' : 'on $host'} now.', style: look.text(size: TextSize.title)),
                           if (host == null) ...[
                             const SizedBox(height: 10),
-                            Text('Start pi with the PiRC extension on any of your machines and it appears here.', style: look.text(size: 17, color: look.ink2, height: 1.5)),
+                            Text('Start pi with the PiRC extension on any of your machines and it appears here.', style: look.text(size: TextSize.body, color: look.ink2, height: 1.5)),
                           ],
                         ]),
                       ),
@@ -403,7 +403,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                         padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
                         child: Text(
                           onAndroid ? (found.isEmpty ? 'No session matches “$query”' : '${found.length} ${found.length == 1 ? 'match' : 'matches'}, best first') : (found.isEmpty ? 'No session matches “$query”' : '${found.length} ${found.length == 1 ? 'match' : 'matches'}, best first').toUpperCase(),
-                          style: onAndroid ? look.text(size: 14, weight: FontWeight.w600, color: look.accent, spacing: 0.1) : look.text(size: 11.5, weight: FontWeight.w600, color: look.ink2, spacing: 1.6),
+                          style: onAndroid ? look.text(size: TextSize.callout, weight: FontWeight.w600, color: look.accent, spacing: 0.1) : look.text(size: TextSize.caption, weight: FontWeight.w600, color: look.ink2, spacing: 1.6),
                         ),
                       ),
                     ),
@@ -472,7 +472,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                   _rowAct(s, x.act);
                 },
                 // The app's own type, as everywhere else in it.
-                child: Text(x.label, style: look.text(size: 17, color: x.danger ? look.block : look.ink, spacing: -0.4)),
+                child: Text(x.label, style: look.text(size: TextSize.body, color: x.danger ? look.block : look.ink, spacing: -0.4)),
               ),
         ],
       ));
@@ -660,7 +660,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
           padding: const EdgeInsets.fromLTRB(32, 0, 20, 0),
           minHeight: 44,
           rule: true,
-          name: Text(g.name, style: look.text(size: 15, weight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis),
+          name: Text(g.name, style: look.text(size: TextSize.callout, weight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis),
           counts: _Counts(g.sessions, news),
           add: _newAgent(g.sessions, g.name),
         ),
@@ -780,8 +780,8 @@ class _Header extends StatelessWidget {
 // written in the accent, as its own settings set one; on iOS a grouped
 // list's, in capitals.
 Widget _hostName(Look look, String host) => onAndroid
-    ? Text(host, style: look.text(size: 14, weight: FontWeight.w600, color: look.accent, spacing: 0.1), maxLines: 1, overflow: TextOverflow.ellipsis)
-    : Text(host.toUpperCase(), style: look.text(size: 13, color: look.ink2, spacing: 0.4), maxLines: 1, overflow: TextOverflow.ellipsis);
+    ? Text(host, style: look.text(size: TextSize.callout, weight: FontWeight.w600, color: look.accent, spacing: 0.1), maxLines: 1, overflow: TextOverflow.ellipsis)
+    : Text(host.toUpperCase(), style: look.text(size: TextSize.footnote, color: look.ink2, spacing: 0.4), maxLines: 1, overflow: TextOverflow.ellipsis);
 
 // A host's or group's +: what it says, and the sheet it opens.
 typedef _NewAgent = ({String label, VoidCallback onTap});
@@ -815,7 +815,7 @@ class _Counts extends StatelessWidget {
       if (asking > 0) Pill(count: asking, word: 'asking', color: look.accent, wash: look.accentSoft),
       if (fresh > 0) Pill(count: fresh, word: 'new', color: look.done, wash: look.doneWash),
       if (working > 0) Pill(count: working, word: 'working', color: look.work, wash: look.workWash),
-      Text('${sessions.length} ${sessions.length == 1 ? 'session' : 'sessions'}', style: look.text(size: 12.5, color: look.ink2, spacing: 0)),
+      Text('${sessions.length} ${sessions.length == 1 ? 'session' : 'sessions'}', style: look.text(size: TextSize.footnote, color: look.ink2)),
     ]);
   }
 }
@@ -871,9 +871,9 @@ class _RowState extends State<_Row> {
     final status = statusOf(s, widget.news ? {s.id} : const {});
     final at = s.last?.at;
     final above = widget.matched != null ? null : (widget.window ? windowOf(s) : null);
-    final name = marked(look, title(s), 0, widget.matched, look.text(size: 16, weight: widget.news ? FontWeight.w700 : FontWeight.w400, height: 1.35));
+    final name = marked(look, title(s), 0, widget.matched, look.text(size: TextSize.callout, weight: widget.news ? FontWeight.w700 : FontWeight.w400, height: 1.35));
     final time = Text(at == null ? '' : ago(at, widget.now, day),
-        style: look.text(size: 13, color: widget.news ? look.done : look.ink2, weight: widget.news ? FontWeight.w700 : FontWeight.w400, spacing: 0));
+        style: look.text(size: TextSize.footnote, color: widget.news ? look.done : look.ink2, weight: widget.news ? FontWeight.w700 : FontWeight.w400));
     final extra = [
       if (s.notificationsMuted == true)
         Semantics(
@@ -922,7 +922,7 @@ class _RowState extends State<_Row> {
                 // only the time shares the title's line and a phone's width
                 // leaves the title its room.
                 if (above != null)
-                  _Line(Text(above, style: look.text(size: 13, color: look.ink2, height: 1.4), maxLines: 1, overflow: TextOverflow.ellipsis), extra)
+                  _Line(Text(above, style: look.text(size: TextSize.footnote, color: look.ink2, height: 1.4), maxLines: 1, overflow: TextOverflow.ellipsis), extra)
                 else if (widget.matched == null && extra.isNotEmpty)
                   _Line(const SizedBox.shrink(), extra),
                 Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
@@ -931,7 +931,7 @@ class _RowState extends State<_Row> {
                   time,
                 ]),
                 if (widget.matched != null)
-                  _Line(marked(look, where(s), _whereAt(s), widget.matched, look.text(size: 12.5, color: look.ink3)), extra),
+                  _Line(marked(look, where(s), _whereAt(s), widget.matched, look.text(size: TextSize.footnote, color: look.ink3)), extra),
               ]),
             ),
           ]),
@@ -972,7 +972,7 @@ class _Usage extends StatelessWidget {
       label: usage.said,
       excludeSemantics: true,
       child: Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
-        Text(usage.costText, style: look.text(size: 12.5, color: look.ink3, spacing: 0).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+        Text(usage.costText, style: look.text(size: TextSize.footnote, color: look.ink3).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
         ContextMeter(usage),
       ]),
     );
@@ -1026,7 +1026,7 @@ class _NewAgentPill extends StatelessWidget {
             decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(999)),
             child: Row(mainAxisSize: MainAxisSize.min, spacing: 3, children: [
               Icon(CupertinoIcons.plus, size: 13, color: look.accent),
-              Text('New agent', style: look.text(size: 13, color: look.accent, spacing: 0)),
+              Text('New agent', style: look.text(size: TextSize.footnote, color: look.accent)),
             ]),
           ),
         ),
@@ -1076,8 +1076,8 @@ class _NoAgentsState extends State<_NoAgents> {
             Expanded(
               child: Text.rich(
                 TextSpan(children: [
-                  TextSpan(text: 'No agents yet', style: look.text(size: 16, height: 1.35)),
-                  TextSpan(text: ' · ${w.state}', style: look.text(size: 16, color: w.off ? look.ink3 : look.ink2, height: 1.35)),
+                  TextSpan(text: 'No agents yet', style: look.text(size: TextSize.callout, height: 1.35)),
+                  TextSpan(text: ' · ${w.state}', style: look.text(size: TextSize.callout, color: w.off ? look.ink3 : look.ink2, height: 1.35)),
                 ]),
               ),
             ),
@@ -1100,7 +1100,7 @@ class _AddFirstComputer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    final body = look.text(size: 17, color: look.ink2, height: 1.5);
+    final body = look.text(size: TextSize.body, color: look.ink2, height: 1.5);
     Widget step(int n, List<InlineSpan> text) => Padding(
           padding: const EdgeInsets.only(top: 12),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1108,9 +1108,9 @@ class _AddFirstComputer extends StatelessWidget {
             Expanded(child: SelectableText.rich(TextSpan(style: body, children: text))),
           ]),
         );
-    TextSpan code(String t) => TextSpan(text: t, style: look.mono(size: 15, color: look.ink));
+    TextSpan code(String t) => TextSpan(text: t, style: look.mono(size: TextSize.callout, color: look.ink));
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('Add your first computer', style: look.text(size: 24)),
+      Text('Add your first computer', style: look.text(size: TextSize.title)),
       const SizedBox(height: 10),
       Text('PiRC shows the pi sessions on your computers. On each one, macOS or Linux:', style: body),
       step(1, [const TextSpan(text: "Install PiRC's extension: "), code('pi install npm:pirc-extension')]),
@@ -1151,7 +1151,7 @@ class _StartButton extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 22),
             decoration: BoxDecoration(color: look.accent, borderRadius: BorderRadius.circular(999)),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Text(text, style: look.text(size: 16, weight: FontWeight.w600, color: look.onAccent, spacing: 0)),
+              Text(text, style: look.text(size: TextSize.callout, weight: FontWeight.w600, color: look.onAccent)),
             ]),
           ),
         ),
@@ -1170,7 +1170,7 @@ class _UpdateNote extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    final style = look.text(size: 14, color: look.ink2, spacing: 0, height: 1.45);
+    final style = look.text(size: TextSize.callout, color: look.ink2, height: 1.45);
     void open() => launchUrl(Uri.parse(_releases), mode: LaunchMode.externalApplication);
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 4, 16, 6),
@@ -1178,7 +1178,7 @@ class _UpdateNote extends StatelessWidget {
       decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(12)),
       child: Text.rich(TextSpan(style: style, children: [
         TextSpan(text: 'PiRC $version is available on $host · run '),
-        TextSpan(text: 'pi update', style: look.mono(size: 13.5, color: look.ink)),
+        TextSpan(text: 'pi update', style: look.mono(size: TextSize.footnote, color: look.ink)),
         const TextSpan(text: ' there · '),
         WidgetSpan(
           alignment: PlaceholderAlignment.baseline,

@@ -107,12 +107,12 @@ class _JoinScreenState extends State<JoinScreen> {
                 ),
               ),
               const SizedBox(height: 20),
-              Text('Join this relay?', textAlign: TextAlign.center, style: look.text(size: 28, weight: FontWeight.w700)),
+              Text('Join this relay?', textAlign: TextAlign.center, style: look.text(size: TextSize.large, weight: FontWeight.w700)),
               const SizedBox(height: 10),
               Text(
                 'The link adds this phone to the relay at ${hostOf(link.relay)}. This phone makes its own key, which never leaves it.',
                 textAlign: TextAlign.center,
-                style: look.text(size: 15, color: look.secondary),
+                style: look.text(size: TextSize.callout, color: look.secondary),
               ),
               const SizedBox(height: 28),
               Press.filled(
@@ -124,7 +124,7 @@ class _JoinScreenState extends State<JoinScreen> {
                 onPressed: _busy ? null : _cancel,
                 child: Text('Cancel', style: look.text(color: look.accent)),
               ),
-              if (_error != null) Text(_error!, textAlign: TextAlign.center, style: look.text(size: 15, color: look.failed)),
+              if (_error != null) Text(_error!, textAlign: TextAlign.center, style: look.text(size: TextSize.callout, color: look.failed)),
             ],
           ),
         ),
@@ -170,13 +170,13 @@ class _JoinScreenState extends State<JoinScreen> {
               ),
             ),
             const SizedBox(height: 20),
-            Text('Add this phone', textAlign: TextAlign.center, style: look.text(size: 28, weight: FontWeight.w700)),
+            Text('Add this phone', textAlign: TextAlign.center, style: look.text(size: TextSize.large, weight: FontWeight.w700)),
             const SizedBox(height: 10),
             Text(
               'In the PiRC web app, or on a phone that\'s already set up, open Settings and tap "Add an app" under Clients. '
               'Then scan the code it shows, or paste its link below. This phone makes its own key, which never leaves it.',
               textAlign: TextAlign.center,
-              style: look.text(size: 15, color: look.secondary),
+              style: look.text(size: TextSize.callout, color: look.secondary),
             ),
             const SizedBox(height: 28),
             if (widget.scan != null) ...[
@@ -206,7 +206,7 @@ class _JoinScreenState extends State<JoinScreen> {
               onPressed: _busy ? null : () => _go(_link.text),
               child: _busy ? const Spinner() : Text('Join with the link', style: look.text(color: look.accent)),
             ),
-            if (_error != null) Text(_error!, textAlign: TextAlign.center, style: look.text(size: 15, color: look.failed)),
+            if (_error != null) Text(_error!, textAlign: TextAlign.center, style: look.text(size: TextSize.callout, color: look.failed)),
           ],
         ),
       ),

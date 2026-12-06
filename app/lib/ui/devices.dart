@@ -32,7 +32,7 @@ class DeviceList extends StatelessWidget {
         if (model.relay.state != 'ready') {
           return Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Text('Not connected to the relay.', style: look.text(size: 14, color: look.ink2, spacing: 0)),
+            child: Text('Not connected to the relay.', style: look.text(size: TextSize.callout, color: look.ink2)),
           );
         }
         // This phone first among the clients, the rest in the relay's order.
@@ -43,7 +43,7 @@ class DeviceList extends StatelessWidget {
           if (shown.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              child: Text(role == 'host' ? 'No hosts yet.' : 'No apps yet.', style: look.text(size: 14, color: look.ink2, spacing: 0)),
+              child: Text(role == 'host' ? 'No hosts yet.' : 'No apps yet.', style: look.text(size: TextSize.callout, color: look.ink2)),
             ),
           for (final (i, d) in shown.indexed) ...[
             if (i > 0) Container(height: 0.5, color: look.rule),
@@ -87,7 +87,7 @@ class _Add extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(spacing: 12, children: [
             Icon(CupertinoIcons.plus, size: 18, color: look.accent),
-            Text(label, style: look.text(size: 16, color: look.accent, spacing: 0)),
+            Text(label, style: look.text(size: TextSize.callout, color: look.accent)),
           ]),
         ),
       ),
@@ -122,8 +122,8 @@ class _Row extends StatelessWidget {
             ),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(deviceName(d), maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: 16, spacing: 0)),
-                Text(_line(d), maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: 13, color: look.ink2, spacing: 0)),
+                Text(deviceName(d), maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.callout)),
+                Text(_line(d), maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.footnote, color: look.ink2)),
               ]),
             ),
             Icon(CupertinoIcons.chevron_right, size: 14, color: look.ink3),
@@ -220,7 +220,7 @@ class _DeviceSheetState extends State<DeviceSheet> {
       return const SizedBox.shrink();
     }
     final host = d.role == 'host';
-    final error = _error == null ? null : Semantics(liveRegion: true, child: Text(_error!, style: look.text(size: 14, color: look.block, spacing: 0)));
+    final error = _error == null ? null : Semantics(liveRegion: true, child: Text(_error!, style: look.text(size: TextSize.callout, color: look.block)));
     if (_removing) {
       return Sheet(title: 'Remove ${d.label.isNotEmpty ? d.label : host ? 'this host' : 'this app'}?', children: [
         Padding(
@@ -229,7 +229,7 @@ class _DeviceSheetState extends State<DeviceSheet> {
             SheetText(host
                 ? [
                     const TextSpan(text: 'Its sessions end here and in every other app, and it stops connecting to the relay. To bring it back, run '),
-                    TextSpan(text: '/pirc enrol', style: look.mono(size: 14, color: look.ink)),
+                    TextSpan(text: '/pirc enrol', style: look.mono(size: TextSize.callout, color: look.ink)),
                     const TextSpan(text: ' on it and approve it again.'),
                   ]
                 : const [TextSpan(text: 'It loses access to every host at once, and is signed out of the relay. To bring it back, enrol it again.')]),
@@ -257,7 +257,7 @@ class _DeviceSheetState extends State<DeviceSheet> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 14, children: [
           SheetText([TextSpan(text: host ? 'The name its sessions show under, here and in every other app.' : 'The name the relay knows it by, the same in every app.')]),
           Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 4, children: [
-            Text('Name', style: look.text(size: 13, color: look.ink2, spacing: 0)),
+            Text('Name', style: look.text(size: TextSize.footnote, color: look.ink2)),
             CupertinoTextField(selectionControls: fieldHandles, contextMenuBuilder: fieldMenu, magnifierConfiguration: fieldMagnifier, 
               controller: _label,
               maxLength: 128,
@@ -266,7 +266,7 @@ class _DeviceSheetState extends State<DeviceSheet> {
               textCapitalization: TextCapitalization.none,
               textInputAction: TextInputAction.done,
               onSubmitted: (_) => _save(d),
-              style: look.text(size: 16, spacing: 0),
+              style: look.text(size: TextSize.callout),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
               decoration: BoxDecoration(color: look.sheetCard, borderRadius: BorderRadius.circular(12), border: Border.all(color: look.rule)),
             ),
@@ -274,7 +274,7 @@ class _DeviceSheetState extends State<DeviceSheet> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(10)),
-            child: Text(d.key, style: look.mono(size: 13, color: look.ink2).copyWith(height: 1.6)),
+            child: Text(d.key, style: look.mono(size: TextSize.footnote, color: look.ink2).copyWith(height: 1.6)),
           ),
           ?error,
           Answers(cancel: () => Navigator.of(context).maybePop(), label: _busy ? '…' : 'Save', disabled: _busy || name.isEmpty, go: () => _save(d)),

@@ -106,7 +106,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                   ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
-                  child: Semantics(header: true, child: Text('Settings', style: look.text(size: 34, weight: FontWeight.w700, spacing: 0.34, height: 1.25))),
+                  child: Semantics(header: true, child: Text('Settings', style: look.text(size: TextSize.large, weight: FontWeight.w700, spacing: 0.34, height: 1.25))),
                 ),
                 _Section(title: 'This phone', sub: 'Kept here: each phone has its own.', rows: [
                   _Row(
@@ -261,10 +261,10 @@ class _Section extends StatelessWidget {
           // one: in the accent, as written; on iOS a grouped list's, in
           // capitals.
           child: Semantics(header: true, child: onAndroid
-              ? Text(title, style: look.text(size: 14, weight: FontWeight.w600, color: look.accent, spacing: 0.1))
-              : Text(title.toUpperCase(), style: look.text(size: 13, color: look.ink2, spacing: 0.4))),
+              ? Text(title, style: look.text(size: TextSize.callout, weight: FontWeight.w600, color: look.accent, spacing: 0.1))
+              : Text(title.toUpperCase(), style: look.text(size: TextSize.footnote, color: look.ink2, spacing: 0.4))),
         ),
-        Padding(padding: const EdgeInsets.fromLTRB(32, 4, 32, 10), child: Text(sub, style: look.text(size: 13, color: look.ink3, spacing: 0))),
+        Padding(padding: const EdgeInsets.fromLTRB(32, 4, 32, 10), child: Text(sub, style: look.text(size: TextSize.footnote, color: look.ink3))),
         Container(
           margin: const EdgeInsets.symmetric(horizontal: 16),
           clipBehavior: Clip.antiAlias,
@@ -300,11 +300,11 @@ class _Row extends StatelessWidget {
             Expanded(
               child: MergeSemantics(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                  Text(label, style: look.text(size: 16, spacing: 0)),
+                  Text(label, style: look.text(size: TextSize.callout)),
                   if (sub != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 2),
-                      child: Semantics(liveRegion: true, child: Text(sub!, style: look.text(size: 13, color: look.ink2, spacing: 0))),
+                      child: Semantics(liveRegion: true, child: Text(sub!, style: look.text(size: TextSize.footnote, color: look.ink2))),
                     ),
                 ]),
               ),
@@ -316,7 +316,7 @@ class _Row extends StatelessWidget {
         if (problem != null)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Semantics(liveRegion: true, child: Text(problem!, style: look.text(size: 13, color: look.block, spacing: 0))),
+            child: Semantics(liveRegion: true, child: Text(problem!, style: look.text(size: TextSize.footnote, color: look.block))),
           ),
       ]),
     );
@@ -403,7 +403,7 @@ class _Choice<T> extends StatelessWidget {
                       : null,
                   child: Text(name(v),
                       maxLines: 1,
-                      style: look.text(size: 14, weight: v == chosen ? FontWeight.w600 : FontWeight.w400, color: v == chosen ? look.ink : look.ink2, spacing: 0)),
+                      style: look.text(size: TextSize.callout, weight: v == chosen ? FontWeight.w600 : FontWeight.w400, color: v == chosen ? look.ink : look.ink2)),
                 ),
               ),
             ),
@@ -437,7 +437,7 @@ class _Link extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 48),
           padding: const EdgeInsets.symmetric(horizontal: 16),
           alignment: Alignment.centerLeft,
-          child: Text(label, style: look.text(size: 16, color: danger ? look.block : look.accent, spacing: 0)),
+          child: Text(label, style: look.text(size: TextSize.callout, color: danger ? look.block : look.accent)),
         ),
       ),
     );

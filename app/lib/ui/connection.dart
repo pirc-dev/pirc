@@ -118,9 +118,9 @@ class _ConnectionBannerState extends State<ConnectionBanner> {
               child: Row(children: [
                 // A still mark, its words saying what goes on: a line that
                 // may stay a long while does not move.
-                ExcludeSemantics(child: Text(refused ? '×' : '↻', style: look.text(size: 14, weight: FontWeight.w600, color: color))),
+                ExcludeSemantics(child: Text(refused ? '×' : '↻', style: look.text(size: TextSize.callout, weight: FontWeight.w600, color: color))),
                 const SizedBox(width: 10),
-                Expanded(child: Text(text, style: look.text(size: 14, weight: FontWeight.w500, color: color, spacing: 0))),
+                Expanded(child: Text(text, style: look.text(size: TextSize.callout, weight: FontWeight.w500, color: color))),
               ]),
             ),
           ),

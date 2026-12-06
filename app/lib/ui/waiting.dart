@@ -35,14 +35,14 @@ class WaitingPane extends StatelessWidget {
       listenable: model.lists,
       builder: (context, _) {
         final list = waitingList(model.sessions, model.news);
-        if (list.isEmpty) return Center(child: Text('Choose a session to see its chat.', style: look.text(size: 16, color: look.ink2, spacing: 0)));
+        if (list.isEmpty) return Center(child: Text('Choose a session to see its chat.', style: look.text(size: TextSize.callout, color: look.ink2)));
         return Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 32),
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 12, children: [
-                Semantics(header: true, child: Text(waitingSaid(list.length), style: look.text(size: 17, weight: FontWeight.w600, spacing: 0))),
+                Semantics(header: true, child: Text(waitingSaid(list.length), style: look.text(size: TextSize.body, weight: FontWeight.w600))),
                 Container(
                   clipBehavior: Clip.antiAlias,
                   decoration: BoxDecoration(color: look.page, borderRadius: BorderRadius.circular(12)),
@@ -64,9 +64,9 @@ class WaitingPane extends StatelessWidget {
                               StatusBadge(statusOf(s, model.news), size: 28),
                               Expanded(
                                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                  Text(title(s), maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: 15, weight: FontWeight.w500, spacing: 0)),
+                                  Text(title(s), maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.callout, weight: FontWeight.w500)),
                                   Text('${(s.questions ?? const []).isNotEmpty ? 'Asks you something' : 'Finished'} · ${s.hostLabel.isNotEmpty ? s.hostLabel : s.hostname}',
-                                      maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: 12.5, color: look.ink2, spacing: 0)),
+                                      maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.footnote, color: look.ink2)),
                                 ]),
                               ),
                             ]),
@@ -75,7 +75,7 @@ class WaitingPane extends StatelessWidget {
                       ),
                   ]),
                 ),
-                if (list.length > _shown) Text('And ${list.length - _shown} more in the list.', style: look.text(size: 13, color: look.ink2, spacing: 0)),
+                if (list.length > _shown) Text('And ${list.length - _shown} more in the list.', style: look.text(size: TextSize.footnote, color: look.ink2)),
               ]),
             ),
           ),

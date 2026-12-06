@@ -175,7 +175,7 @@ class _Blocks extends StatelessWidget {
     ]);
   }
 
-  TextStyle get _prose => look.text(size: 16, height: 1.5, color: color, spacing: 0);
+  TextStyle get _prose => look.text(size: TextSize.callout, height: 1.5, color: color);
 
   // A block the cursor can follow the last word of.
   static bool _inline(md.Node n) => n is md.Text || (n is md.Element && !const {'pre', 'table', 'blockquote', 'hr'}.contains(n.tag));
@@ -187,8 +187,8 @@ class _Blocks extends StatelessWidget {
       case 'p':
         return _Inline(look, n.children ?? const [], _prose, writing: writing);
       case 'h1' || 'h2' || 'h3' || 'h4' || 'h5' || 'h6':
-        final size = switch (n.tag) { 'h1' => 20.8, 'h2' => 18.4, _ => 17.0 };
-        return _Inline(look, n.children ?? const [], look.text(size: size, weight: FontWeight.w600, height: 1.3, color: color, spacing: -0.16), writing: writing);
+        final size = n.tag == 'h1' ? TextSize.title : TextSize.body;
+        return _Inline(look, n.children ?? const [], look.text(size: size, weight: FontWeight.w600, height: 1.3, color: color), writing: writing);
       case 'ul' || 'ol':
         return _list(context, n, writing);
       case 'blockquote':
@@ -234,7 +234,7 @@ class _Blocks extends StatelessWidget {
     final text = _codeText(pre);
     final lang = RegExp(r'language-(\S+)').firstMatch(code?.attributes['class'] ?? '')?.group(1);
     final f = fence(lang, pre.attributes['data-metadata']);
-    final mono = look.mono(size: 13, color: look.ink).copyWith(height: 1.6);
+    final mono = look.mono(size: TextSize.footnote, color: look.ink).copyWith(height: 1.6);
     final spans = highlight(text, f.lang, look, mono);
     Widget lines() => spans == null ? Text(text, style: mono, softWrap: false) : Text.rich(spans, softWrap: false);
     // In the chat, the words found in it marked.
@@ -261,9 +261,9 @@ class _Blocks extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 4, 0),
             child: Row(children: [
-              if (f.lang != null) ...[Text(f.lang!, style: look.text(size: 12, weight: FontWeight.w600, color: look.accent, spacing: 0)), const SizedBox(width: 8)],
+              if (f.lang != null) ...[Text(f.lang!, style: look.text(size: TextSize.footnote, weight: FontWeight.w600, color: look.accent)), const SizedBox(width: 8)],
               if (f.file != null)
-                Expanded(child: Text(f.file!, style: look.mono(size: 12, color: look.ink2), maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.left))
+                Expanded(child: Text(f.file!, style: look.mono(size: TextSize.footnote, color: look.ink2), maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.left))
               else
                 const Spacer(),
               if (wide)
@@ -408,7 +408,7 @@ class _InlineState extends State<_Inline> {
         // Its own text, in the paragraph's one place.
         final hits = _next();
         _offset += 1;
-        final style = look.mono(size: (s.fontSize ?? 16) * 0.8, color: s.color);
+        final style = look.mono(size: (s.fontSize ?? TextSize.callout) - 2, color: s.color);
         final shown = hits.where((h) => h.n == _marks?.shown).firstOrNull;
         final Widget text = hits.isEmpty ? Text(n.textContent, style: style) : Text.rich(markSpan(look, TextSpan(text: n.textContent), hits, _marks!.shown), style: style);
         return WidgetSpan(
@@ -533,7 +533,7 @@ class _TableViewState extends State<TableView> {
 
   Widget _grid(List<(bool, List<md.Element>)> rows, int cols, double width, {required bool copy}) {
     final look = widget.look;
-    final cell = look.text(size: 14, height: 1.45, spacing: 0);
+    final cell = look.text(size: TextSize.callout, height: 1.45);
     if (!copy) {
       while (_heads.length < cols) {
         _heads.add(GlobalKey());
@@ -561,7 +561,7 @@ class _TableViewState extends State<TableView> {
                     // its tab and the columns after it stay in place.
                     child: c < cells.length && cells[c].textContent.trim().isNotEmpty
                         ? _Inline(look, cells[c].children ?? const [],
-                            head ? cell.copyWith(fontSize: 12.5, fontWeight: FontWeight.w600, color: look.ink2) : c == 0 ? cell.copyWith(fontWeight: FontWeight.w600) : cell)
+                            head ? cell.copyWith(fontSize: TextSize.footnote, fontWeight: FontWeight.w600, color: look.ink2) : c == 0 ? cell.copyWith(fontWeight: FontWeight.w600) : cell)
                         : Text(' ', style: cell),
                   ),
                 ),
@@ -682,7 +682,7 @@ class _TableViewState extends State<TableView> {
                           constraints: const BoxConstraints(minHeight: 32, minWidth: 44),
                           child: Row(mainAxisSize: MainAxisSize.min, spacing: 5, children: [
                             if (lead != null) Icon(lead, size: 15, color: look.accent),
-                            Text(label, style: look.text(size: 15, weight: weight, color: look.accent, spacing: 0)),
+                            Text(label, style: look.text(size: TextSize.callout, weight: weight, color: look.accent)),
                             if (trail != null) Icon(trail, size: 13, color: look.accent),
                           ]),
                         ),
@@ -905,7 +905,7 @@ class _CopyButtonState extends State<CopyButton> {
             constraints: const BoxConstraints(minHeight: 32),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-              child: Text(_copied ? 'Copied' : 'Copy', style: look.text(size: 12.5, weight: FontWeight.w500, color: look.ink3, spacing: 0)),
+              child: Text(_copied ? 'Copied' : 'Copy', style: look.text(size: TextSize.footnote, weight: FontWeight.w500, color: look.ink3)),
             ),
           ),
         ),
@@ -924,7 +924,7 @@ class NoticeText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    final style = look.text(size: 13.5, height: 1.45, color: color, spacing: 0);
+    final style = look.text(size: TextSize.footnote, height: 1.45, color: color);
     final nodes = md.Document(extensionSet: md.ExtensionSet.gitHubFlavored, encodeHtml: false).parse(text);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 2, children: [
       for (final n in nodes)

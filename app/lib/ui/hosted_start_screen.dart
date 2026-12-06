@@ -58,13 +58,13 @@ class _HostedStartScreenState extends State<HostedStartScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(28, 48, 28, 28),
           children: [
-            Text('PiRC', textAlign: TextAlign.center, style: look.text(size: 34, weight: FontWeight.w700)),
+            Text('PiRC', textAlign: TextAlign.center, style: look.text(size: TextSize.large, weight: FontWeight.w700)),
             const SizedBox(height: 12),
             Text(
               "Control pi on your computers from this phone, through PiRC's relay. "
               'Everything between them is encrypted: the relay sees no session, prompt or reply.',
               textAlign: TextAlign.center,
-              style: look.text(size: 16, color: look.secondary),
+              style: look.text(size: TextSize.callout, color: look.secondary),
             ),
             const SizedBox(height: 32),
             if (widget.signUp case final signUp?)
@@ -78,13 +78,13 @@ class _HostedStartScreenState extends State<HostedStartScreen> {
                 child: _busy ? const Spinner() : Text('I have a code', style: look.text(color: look.onAccent, weight: FontWeight.w600)),
               ),
             const SizedBox(height: 8),
-            Text('No email and no password: this phone is the account.', textAlign: TextAlign.center, style: look.text(size: 13, color: look.secondary)),
+            Text('No email and no password: this phone is the account.', textAlign: TextAlign.center, style: look.text(size: TextSize.footnote, color: look.secondary)),
             if (widget.signUp != null && widget.signUpWithCode != null)
               Press(
                 onPressed: _busy ? null : () => _run(widget.signUpWithCode!),
-                child: Text('I have a code', style: look.text(size: 15, color: look.accent)),
+                child: Text('I have a code', style: look.text(size: TextSize.callout, color: look.accent)),
               ),
-            if (_error != null) Padding(padding: const EdgeInsets.only(top: 16), child: Text(_error!, textAlign: TextAlign.center, style: look.text(size: 15, color: look.failed))),
+            if (_error != null) Padding(padding: const EdgeInsets.only(top: 16), child: Text(_error!, textAlign: TextAlign.center, style: look.text(size: TextSize.callout, color: look.failed))),
             const SizedBox(height: 28),
             Press(
               onPressed: _busy ? null : () => _run(widget.joinPhone),

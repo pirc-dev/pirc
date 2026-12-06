@@ -91,9 +91,9 @@ class FileChips extends StatelessWidget {
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Icon(CupertinoIcons.doc, size: 16, color: ink2),
                 const SizedBox(width: 6),
-                Flexible(child: Text(f.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: 14, color: ink, spacing: 0))),
+                Flexible(child: Text(f.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.callout, color: ink))),
                 const SizedBox(width: 6),
-                Text(sizeText(f.size), style: look.text(size: 12, color: ink2, spacing: 0)),
+                Text(sizeText(f.size), style: look.text(size: TextSize.footnote, color: ink2)),
                 if (onRemove != null)
                   Press(
                     padding: const EdgeInsets.symmetric(horizontal: 6),

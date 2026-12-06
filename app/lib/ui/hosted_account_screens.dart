@@ -161,7 +161,7 @@ class _StepState extends State<_Step> {
       widget.filled
           ? Press.filled(onPressed: _busy ? null : _go, child: _busy ? Spinner(color: look.onAccent) : text)
           : Press(onPressed: _busy ? null : _go, child: _busy ? const Spinner() : text),
-      if (_error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_error!, textAlign: TextAlign.center, style: look.text(size: 14, color: look.failed))),
+      if (_error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_error!, textAlign: TextAlign.center, style: look.text(size: TextSize.callout, color: look.failed))),
     ]);
   }
 }
@@ -184,21 +184,21 @@ class LockedAccountScreen extends StatelessWidget {
         child: ListView(padding: const EdgeInsets.fromLTRB(28, 48, 28, 28), children: [
           Icon(CupertinoIcons.lock_fill, size: 44, color: look.secondary),
           const SizedBox(height: 16),
-          Text('This account is locked', textAlign: TextAlign.center, style: look.text(size: 22, weight: FontWeight.w600)),
+          Text('This account is locked', textAlign: TextAlign.center, style: look.text(size: TextSize.title, weight: FontWeight.w600)),
           const SizedBox(height: 8),
           Text(
             'Its subscription has ended. Renew it to use PiRC again: its computers, phones and browsers come back as they were. '
             'A locked account is deleted 60 days after it locked.',
             textAlign: TextAlign.center,
-            style: look.text(size: 15, color: look.secondary),
+            style: look.text(size: TextSize.callout, color: look.secondary),
           ),
           for (final l in subscriptionLines(controls.subscriptions, at))
-            Padding(padding: const EdgeInsets.only(top: 8), child: Text(l, textAlign: TextAlign.center, style: look.text(size: 14, color: look.ink2))),
+            Padding(padding: const EdgeInsets.only(top: 8), child: Text(l, textAlign: TextAlign.center, style: look.text(size: TextSize.callout, color: look.ink2))),
           const SizedBox(height: 24),
           if (store != null)
             _Step(label: 'Renew through $store', run: controls.renew, filled: true)
           else
-            Text('Renew it on a phone with PiRC from its store.', textAlign: TextAlign.center, style: look.text(size: 15, color: look.secondary)),
+            Text('Renew it on a phone with PiRC from its store.', textAlign: TextAlign.center, style: look.text(size: TextSize.callout, color: look.secondary)),
           if (controls.isPhone) ...[
             const SizedBox(height: 16),
             _Step(label: 'Delete this account', run: controls.deleteAccount, danger: true, confirm: (c) => confirmDelete(c, storesOf(controls.subscriptions, at))),
@@ -226,8 +226,8 @@ class HostedAccountRows extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (lines.isEmpty) Text('No subscription yet.', style: look.text(size: 15, color: look.ink2, spacing: 0)),
-        for (final l in lines) Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Text(l, style: look.text(size: 15, spacing: 0))),
+        if (lines.isEmpty) Text('No subscription yet.', style: look.text(size: TextSize.callout, color: look.ink2)),
+        for (final l in lines) Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Text(l, style: look.text(size: TextSize.callout))),
         if (store != null && offerPurchase(subs, at)) _Step(label: 'Subscribe through $store', run: () => controls.renew(buy: true)),
         if (controls.isPhone)
           _Step(label: 'Delete this account', run: controls.deleteAccount, danger: true, confirm: (c) => confirmDelete(c, storesOf(subs, at)))

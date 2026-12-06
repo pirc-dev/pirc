@@ -202,7 +202,7 @@ class FindBar extends StatelessWidget {
                       padding: const EdgeInsets.only(left: 8),
                       child: Semantics(
                         liveRegion: true,
-                        child: Text(count, style: look.text(size: 13, color: look.ink2, spacing: 0).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+                        child: Text(count, style: look.text(size: TextSize.footnote, color: look.ink2).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
                       ),
                     ),
                   move('Earlier match', onAndroid ? Icons.keyboard_arrow_up : CupertinoIcons.chevron_up, earlier),
@@ -211,13 +211,13 @@ class FindBar extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     minimumSize: const Size(44, 44),
                     onPressed: done,
-                    child: Text('Done', style: look.text(size: 16, weight: FontWeight.w600, color: look.accent, spacing: 0)),
+                    child: Text('Done', style: look.text(size: TextSize.callout, weight: FontWeight.w600, color: look.accent)),
                   ),
                 ]),
                 if (partial)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(4, 4, 8, 2),
-                    child: Text('Only the messages loaded are searched.', style: look.text(size: 13, color: look.ink2, spacing: 0)),
+                    child: Text('Only the messages loaded are searched.', style: look.text(size: TextSize.footnote, color: look.ink2)),
                   ),
               ]),
             ),

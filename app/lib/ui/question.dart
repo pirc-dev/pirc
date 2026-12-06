@@ -206,7 +206,7 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
             widthFactor: lead != null ? null : 1,
             child: Row(mainAxisSize: lead != null ? MainAxisSize.max : MainAxisSize.min, children: [
               ?lead,
-              Flexible(child: Text(label, style: look.text(size: 15.5, weight: lead != null ? FontWeight.w500 : FontWeight.w600, color: primary ? look.onAccent : look.ink, spacing: 0))),
+              Flexible(child: Text(label, style: look.text(size: TextSize.callout, weight: lead != null ? FontWeight.w500 : FontWeight.w600, color: primary ? look.onAccent : look.ink))),
             ]),
           ),
         );
@@ -220,43 +220,43 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
           textCapitalization: prose ? TextCapitalization.sentences : TextCapitalization.none,
           textInputAction: submit != null ? TextInputAction.send : TextInputAction.newline,
           onSubmitted: submit,
-          style: look.text(size: 15),
-          placeholderStyle: look.text(size: 15, color: look.ink3),
+          style: look.text(size: TextSize.callout),
+          placeholderStyle: look.text(size: TextSize.callout, color: look.ink3),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(color: look.card, borderRadius: BorderRadius.circular(14), border: Border.all(color: c.text.isNotEmpty ? look.accent : look.rule)),
         );
 
     final eyebrow = Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
       Container(width: 7, height: 7, decoration: BoxDecoration(color: look.accent, shape: BoxShape.circle)),
-      Text(answerable ? 'PI ASKS' : 'PI ASKS IN ITS TERMINAL', style: look.text(size: 12, weight: FontWeight.w600, color: look.accent, spacing: 0.5)),
+      Text(answerable ? 'PI ASKS' : 'PI ASKS IN ITS TERMINAL', style: look.text(size: TextSize.footnote, weight: FontWeight.w600, color: look.accent, spacing: 0.5)),
     ]);
 
     // The question, scrolled within the dock when it is long, so that its
     // answers stay in view.
     final question = Selectable(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [
-        Text(lines.first.isNotEmpty ? lines.first : 'pi asks', style: look.text(size: 16, weight: FontWeight.w600, spacing: 0)),
+        Text(lines.first.isNotEmpty ? lines.first : 'pi asks', style: look.text(size: TextSize.callout, weight: FontWeight.w600)),
         for (final b in blocks)
           switch (b) {
-            QuestionText(:final text) => Text(text, style: look.text(size: 14, color: look.ink2, spacing: 0)),
+            QuestionText(:final text) => Text(text, style: look.text(size: TextSize.callout, color: look.ink2)),
             QuestionField(:final label, :final value) => Text.rich(TextSpan(children: [
-                TextSpan(text: '$label  ', style: look.text(size: 14, color: look.ink3, spacing: 0)),
-                TextSpan(text: value, style: look.text(size: 14, color: look.ink, spacing: 0)),
+                TextSpan(text: '$label  ', style: look.text(size: TextSize.callout, color: look.ink3)),
+                TextSpan(text: value, style: look.text(size: TextSize.callout, color: look.ink)),
               ])),
             QuestionCode(:final code, :final label) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 4, children: [
-                if (label != null) Text(label, style: look.text(size: 14, color: look.ink3, spacing: 0)),
+                if (label != null) Text(label, style: look.text(size: TextSize.callout, color: look.ink3)),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
                   decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(10)),
                   // Wrapped, as the web page's: what is asked about (the
                   // command an action runs) is read whole before Yes, never
                   // cut off at the edge of a box that scrolls sideways.
-                  child: Text(code, style: look.mono(size: 12.5, color: look.ink).copyWith(height: 1.45)),
+                  child: Text(code, style: look.mono(size: TextSize.footnote, color: look.ink).copyWith(height: 1.45)),
                 ),
               ]),
             QuestionGap() => const SizedBox(height: 2),
           },
-        if (widget.more > 0) Text('${widget.more} more after this one', style: look.text(size: 13, color: look.ink3, spacing: 0)),
+        if (widget.more > 0) Text('${widget.more} more after this one', style: look.text(size: TextSize.footnote, color: look.ink3)),
       ]),
     );
 
@@ -268,7 +268,7 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
     final full = media.size.height - media.padding.top;
     final left = widget.room ?? full;
     // Less of it with the keyboard up, so that the chat keeps a little.
-    final budget = math.max(120.0, left * (left < full - 1 ? 0.4 : 0.7));
+    final budget = math.max(120.0, left * (left < full - 1 ? 0.38 : 0.7));
     final questionMax = math.min(media.size.height * 0.38, budget * 0.6);
 
     return Semantics(
@@ -286,7 +286,7 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
                   padding: const EdgeInsets.symmetric(horizontal: 4),
                   minimumSize: const Size(44, 44),
                   onPressed: _sending ? null : _dismiss,
-                  child: Text('Dismiss and stop turn', style: look.text(size: 14, weight: FontWeight.w500, color: look.block, spacing: 0)),
+                  child: Text('Dismiss and stop turn', style: look.text(size: TextSize.callout, weight: FontWeight.w500, color: look.block)),
                 ),
             ]),
           ),
@@ -300,11 +300,11 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
             child: SingleChildScrollView(child: question),
           )
         else if (widget.more > 0)
-          Text('${widget.more} more after this one', style: look.text(size: 13, color: look.ink3, spacing: 0)),
+          Text('${widget.more} more after this one', style: look.text(size: TextSize.footnote, color: look.ink3)),
         if (!answerable) ...[
           Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 4, children: [
-            Text("Only pi's terminal can answer this. Once it does, the box to write in comes back here.", style: look.text(size: 14, color: look.ink2, spacing: 0)),
-            Text([where(widget.session), widget.session.cwd].where((x) => x.isNotEmpty).join(' · '), style: look.text(size: 12.5, color: look.ink3, spacing: 0)),
+            Text("Only pi's terminal can answer this. Once it does, the box to write in comes back here.", style: look.text(size: TextSize.callout, color: look.ink2)),
+            Text([where(widget.session), widget.session.cwd].where((x) => x.isNotEmpty).join(' · '), style: look.text(size: TextSize.footnote, color: look.ink3)),
           ]),
           Align(
             alignment: Alignment.centerLeft,
@@ -317,17 +317,17 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
                 decoration: BoxDecoration(border: Border.all(color: look.block), borderRadius: BorderRadius.circular(14)),
                 child: Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
                   Container(width: 9, height: 9, decoration: BoxDecoration(color: look.block, borderRadius: BorderRadius.circular(1.5))),
-                  Text('Stop turn', style: look.text(size: 14, weight: FontWeight.w600, color: look.block, spacing: 0)),
+                  Text('Stop turn', style: look.text(size: TextSize.callout, weight: FontWeight.w600, color: look.block)),
                 ]),
               ),
             ),
           ),
-          Text("Stop turn ends pi's turn; the dialog stays in the terminal until it is answered there.", style: look.text(size: 12.5, color: look.ink3, spacing: 0)),
+          Text("Stop turn ends pi's turn; the dialog stays in the terminal until it is answered there.", style: look.text(size: TextSize.footnote, color: look.ink3)),
         ],
         if (answerable && q.kind == 'select')
           Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 8, children: [
             for (final (i, o) in (q.options ?? const <String>[]).indexed)
-              button(o, () => _answer(option: i), lead: SizedBox(width: 22, child: Text('${i + 1}', style: look.text(size: 15.5, color: look.ink3, spacing: 0).copyWith(fontFeatures: const [FontFeature.tabularFigures()])))),
+              button(o, () => _answer(option: i), lead: SizedBox(width: 22, child: Text('${i + 1}', style: look.text(size: TextSize.callout, color: look.ink3).copyWith(fontFeatures: const [FontFeature.tabularFigures()])))),
           ]),
         // A questionnaire, a question at a time: a step for each, by its
         // label, marked once answered and chosen with a tap; the question,
@@ -353,8 +353,8 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
                       if (_answered(i))
                         Icon(CupertinoIcons.check_mark, size: 13, color: i == _at ? look.onAccent : look.ink2)
                       else
-                        Text('${i + 1}', style: look.text(size: 13.5, color: (i == _at ? look.onAccent : look.ink2).withValues(alpha: 0.7), spacing: 0)),
-                      Text(item.header.isNotEmpty ? item.header : 'Question ${i + 1}', style: look.text(size: 13.5, weight: FontWeight.w500, color: i == _at ? look.onAccent : look.ink2, spacing: 0)),
+                        Text('${i + 1}', style: look.text(size: TextSize.footnote, color: (i == _at ? look.onAccent : look.ink2).withValues(alpha: 0.7))),
+                      Text(item.header.isNotEmpty ? item.header : 'Question ${i + 1}', style: look.text(size: TextSize.footnote, weight: FontWeight.w500, color: i == _at ? look.onAccent : look.ink2)),
                     ]),
                   ),
                 ),
@@ -362,8 +362,8 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
           ),
         if (answerable && items.isNotEmpty && _at < items.length)
           Column(key: ValueKey('step $_at'), crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 8, children: [
-            Text(items[_at].question, style: look.text(size: 16, weight: FontWeight.w600, spacing: 0)),
-            Transform.translate(offset: const Offset(0, -4), child: Text(items[_at].multiSelect ? 'Pick any' : 'Pick one', style: look.text(size: 12.5, color: look.ink3, spacing: 0))),
+            Text(items[_at].question, style: look.text(size: TextSize.callout, weight: FontWeight.w600)),
+            Transform.translate(offset: const Offset(0, -4), child: Text(items[_at].multiSelect ? 'Pick any' : 'Pick one', style: look.text(size: TextSize.footnote, color: look.ink3))),
             for (final (j, o) in items[_at].options.indexed)
               _Option(
                 label: o.label,
@@ -377,7 +377,7 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
         // A questionnaire's note is for the whole: on its last step.
         if (answerable && q.kind != 'input' && (items.isEmpty || _at == items.length - 1)) ...[
           field(_note, 'Add a note for pi', prose: true),
-          if (_note.text.isNotEmpty) Text('pi gets the note with your answer.', style: look.text(size: 12.5, color: look.ink3, spacing: 0)),
+          if (_note.text.isNotEmpty) Text('pi gets the note with your answer.', style: look.text(size: TextSize.footnote, color: look.ink3)),
         ],
         if (answerable && q.kind == 'confirm')
           Row(spacing: 8, children: [
@@ -393,13 +393,13 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
                   : button('Send', () => _answer(replies: _replies), primary: true, enabled: _replies != null),
             ),
           ]),
-          if (_at == items.length - 1 && _replies == null) Text(_unanswered(items), style: look.text(size: 12.5, color: look.ink3, spacing: 0)),
+          if (_at == items.length - 1 && _replies == null) Text(_unanswered(items), style: look.text(size: TextSize.footnote, color: look.ink3)),
         ],
         if (answerable && q.kind == 'input') ...[
           field(_text, q.placeholder ?? 'Your answer', submit: (v) => _answer(text: v)),
           button('Send', () => _answer(text: _text.text), primary: true),
         ],
-        if (_error != null) Text(_error!, style: look.text(size: 13.5, color: look.block, spacing: 0)),
+        if (_error != null) Text(_error!, style: look.text(size: TextSize.footnote, color: look.block)),
               ]),
             ),
           ),
@@ -450,15 +450,15 @@ class _Option extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 2, children: [
               Wrap(spacing: 8, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                Text(label.replaceFirst(_recommended, ''), style: look.text(size: 15.5, weight: FontWeight.w500, color: look.ink, spacing: 0)),
+                Text(label.replaceFirst(_recommended, ''), style: look.text(size: TextSize.callout, weight: FontWeight.w500, color: look.ink)),
                 if (_recommended.hasMatch(label))
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
                     decoration: BoxDecoration(color: look.doneWash, borderRadius: BorderRadius.circular(99)),
-                    child: Text('Recommended', style: look.text(size: 11.5, weight: FontWeight.w600, color: look.done, spacing: 0)),
+                    child: Text('Recommended', style: look.text(size: TextSize.caption, weight: FontWeight.w600, color: look.done)),
                   ),
               ]),
-              if (description != null) Text(description!, style: look.text(size: 13, color: look.ink2, spacing: 0)),
+              if (description != null) Text(description!, style: look.text(size: TextSize.footnote, color: look.ink2)),
             ]),
           ),
         ]),

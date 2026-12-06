@@ -138,7 +138,7 @@ class _InviteSheetState extends State<InviteSheet> {
                     : "PiRC's app on a phone, which scans a code to join. It can then see and run every session, as this one can."),
           ]),
           Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 4, children: [
-            Text('Name', style: look.text(size: 13, color: look.ink2, spacing: 0)),
+            Text('Name', style: look.text(size: TextSize.footnote, color: look.ink2)),
             CupertinoTextField(selectionControls: fieldHandles, contextMenuBuilder: fieldMenu, magnifierConfiguration: fieldMagnifier, 
               controller: _label,
               maxLength: 128,
@@ -148,13 +148,13 @@ class _InviteSheetState extends State<InviteSheet> {
               textCapitalization: TextCapitalization.none,
               textInputAction: TextInputAction.go,
               onSubmitted: (_) => _make(),
-              style: look.text(size: 16, spacing: 0),
-              placeholderStyle: look.text(size: 16, color: look.ink3, spacing: 0),
+              style: look.text(size: TextSize.callout),
+              placeholderStyle: look.text(size: TextSize.callout, color: look.ink3),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
               decoration: BoxDecoration(color: look.sheetCard, borderRadius: BorderRadius.circular(12), border: Border.all(color: look.rule)),
             ),
           ]),
-          if (_error != null) Semantics(liveRegion: true, child: Text(_error!, style: look.text(size: 14, color: look.block, spacing: 0))),
+          if (_error != null) Semantics(liveRegion: true, child: Text(_error!, style: look.text(size: TextSize.callout, color: look.block))),
           Answers(cancel: () => Navigator.of(context).maybePop(), label: _busy ? '…' : 'Make a token', disabled: _busy, go: _make),
         ]),
       ),
@@ -191,7 +191,7 @@ class _InviteSheetState extends State<InviteSheet> {
               padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
               decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(10)),
               child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Expanded(child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text(text, style: look.mono(size: 13, color: look.ink).copyWith(height: 1.6)))),
+                Expanded(child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text(text, style: look.mono(size: TextSize.footnote, color: look.ink).copyWith(height: 1.6)))),
                 Semantics(
                   button: true,
                   label: _copied == 'Copy' ? (_host ? 'Copy the line' : 'Copy the link') : _copied,
@@ -204,14 +204,14 @@ class _InviteSheetState extends State<InviteSheet> {
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(minWidth: 44, minHeight: 36),
                       child: Center(
-                        child: Text(_copied, style: look.text(size: 12.5, weight: FontWeight.w500, color: _copied == 'Could not copy' ? look.block : look.ink3, spacing: 0)),
+                        child: Text(_copied, style: look.text(size: TextSize.footnote, weight: FontWeight.w500, color: _copied == 'Could not copy' ? look.block : look.ink3)),
                       ),
                     ),
                   ),
                 ),
               ]),
             ),
-            Text('Shown once: closing this forgets it. Anyone with it can join until it is used.', style: look.text(size: 13, color: look.ink3, spacing: 0)),
+            Text('Shown once: closing this forgets it. Anyone with it can join until it is used.', style: look.text(size: TextSize.footnote, color: look.ink3)),
           ],
           Semantics(
             button: true,
@@ -222,7 +222,7 @@ class _InviteSheetState extends State<InviteSheet> {
                 alignment: Alignment.center,
                 // The accent, as every other sheet's main button.
                 decoration: BoxDecoration(color: look.accent, borderRadius: BorderRadius.circular(26)),
-                child: Text('Done', style: look.text(size: 15.5, weight: FontWeight.w600, color: look.onAccent, spacing: 0)),
+                child: Text('Done', style: look.text(size: TextSize.callout, weight: FontWeight.w600, color: look.onAccent)),
               ),
             ),
           ),

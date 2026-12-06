@@ -56,7 +56,7 @@ class HostedDeviceList extends StatelessWidget {
         if (model.relay.state != 'ready') {
           return Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Text('Not connected to the relay.', style: look.text(size: 14, color: look.ink2, spacing: 0)),
+            child: Text('Not connected to the relay.', style: look.text(size: TextSize.callout, color: look.ink2)),
           );
         }
         final listed = [for (final d in model.client.snapshot().devices) if (d.role == role) d];
@@ -66,7 +66,7 @@ class HostedDeviceList extends StatelessWidget {
           if (shown.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              child: Text(role == 'host' ? 'No computers yet.' : 'No other phones or browsers.', style: look.text(size: 14, color: look.ink2, spacing: 0)),
+              child: Text(role == 'host' ? 'No computers yet.' : 'No other phones or browsers.', style: look.text(size: TextSize.callout, color: look.ink2)),
             ),
           for (final (i, d) in shown.indexed) ...[
             if (i > 0) Container(height: 0.5, color: look.rule),
@@ -115,9 +115,9 @@ class _Row extends StatelessWidget {
             ),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(hostedName(d), maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: 16, spacing: 0)),
-                Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: 13, color: look.ink2, spacing: 0)),
-                if (behind) Text('Has not yet confirmed the latest change to this account', style: look.text(size: 13, color: look.block, spacing: 0)),
+                Text(hostedName(d), maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.callout)),
+                Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.footnote, color: look.ink2)),
+                if (behind) Text('Has not yet confirmed the latest change to this account', style: look.text(size: TextSize.footnote, color: look.block)),
               ]),
             ),
             if (onTap != null) Icon(CupertinoIcons.chevron_right, size: 14, color: look.ink3),
@@ -149,7 +149,7 @@ class _Add extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(spacing: 12, children: [
             Icon(CupertinoIcons.plus, size: 18, color: look.accent),
-            Text(label, style: look.text(size: 16, color: look.accent, spacing: 0)),
+            Text(label, style: look.text(size: TextSize.callout, color: look.accent)),
           ]),
         ),
       ),
@@ -245,11 +245,11 @@ class _RenameSheetState extends State<_RenameSheet> {
             autocorrect: false,
             textInputAction: TextInputAction.done,
             onSubmitted: (_) => _save(),
-            style: look.text(size: 16, spacing: 0),
+            style: look.text(size: TextSize.callout),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
             decoration: BoxDecoration(color: look.sheetCard, borderRadius: BorderRadius.circular(12), border: Border.all(color: look.rule)),
           ),
-          if (_error != null) Semantics(liveRegion: true, child: Text(_error!, style: look.text(size: 14, color: look.block, spacing: 0))),
+          if (_error != null) Semantics(liveRegion: true, child: Text(_error!, style: look.text(size: TextSize.callout, color: look.block))),
           Answers(cancel: () => Navigator.of(context).maybePop(), label: _busy ? '…' : 'Save', disabled: _busy, go: _save),
         ]),
       ),

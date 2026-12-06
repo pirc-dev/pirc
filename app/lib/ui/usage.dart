@@ -121,8 +121,8 @@ class SpendButton extends StatelessWidget {
 
 Future<void> showUsage(BuildContext context, Spend u) => showSheet<void>(context, (context) {
       final look = Look.of(context);
-      final body = look.text(size: 15.5, height: 1.5, color: look.ink2, spacing: 0);
-      final head = look.text(size: 15, weight: FontWeight.w600, spacing: 0).copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
+      final body = look.text(size: TextSize.callout, height: 1.5, color: look.ink2);
+      final head = look.text(size: TextSize.callout, weight: FontWeight.w600).copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
       final tokens = u.contextTokens;
       final context0 = u.contextWindow == 0
           ? "How much of the model's context this conversation fills; there is no model to say."

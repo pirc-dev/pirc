@@ -198,7 +198,7 @@ class _ActionsState extends State<SessionActions> {
           value: Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 180),
-              child: Text(model == null ? '—' : (model.name.isNotEmpty ? model.name : model.id), style: look.mono(size: 13.5), maxLines: 1, overflow: TextOverflow.ellipsis),
+              child: Text(model == null ? '—' : (model.name.isNotEmpty ? model.name : model.id), style: look.mono(size: TextSize.footnote), maxLines: 1, overflow: TextOverflow.ellipsis),
             ),
             Icon(CupertinoIcons.chevron_forward, size: 14, color: look.ink3),
           ]),
@@ -212,7 +212,7 @@ class _ActionsState extends State<SessionActions> {
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 8, children: [
-            Text('Thinking level', style: look.text(size: 16, spacing: 0)),
+            Text('Thinking level', style: look.text(size: TextSize.callout)),
             Container(
               padding: const EdgeInsets.all(3),
               decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(10)),
@@ -232,7 +232,7 @@ class _ActionsState extends State<SessionActions> {
                           alignment: Alignment.center,
                           decoration: BoxDecoration(color: s.thinking == l ? look.accent : null, borderRadius: BorderRadius.circular(7)),
                           child: Text(_short[l] ?? l,
-                              style: look.text(size: 12.5, weight: s.thinking == l ? FontWeight.w600 : FontWeight.w400, color: s.thinking == l ? look.onAccent : look.ink2, spacing: 0)),
+                              style: look.text(size: TextSize.footnote, weight: s.thinking == l ? FontWeight.w600 : FontWeight.w400, color: s.thinking == l ? look.onAccent : look.ink2)),
                         ),
                       ),
                     ),
@@ -245,7 +245,7 @@ class _ActionsState extends State<SessionActions> {
       SheetGroup(children: [
         SheetRow(
           label: 'Cost and context',
-          value: _cost == null ? null : Text(_cost!, style: look.text(size: 14.5, color: look.ink2, spacing: 0).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+          value: _cost == null ? null : Text(_cost!, style: look.text(size: TextSize.callout, color: look.ink2).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
           onTap: () async {
             final r = await _act((r) => SessionMessage(statsRequest: StatsRequest(requestId: r)));
             final text = stats(r);
@@ -295,7 +295,7 @@ class _ActionsState extends State<SessionActions> {
         padding: const EdgeInsets.symmetric(horizontal: 20),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 14, children: [
           SheetText(what),
-          if (busy && busyNote != null) Text(busyNote, style: look.text(size: 14, color: look.ink2, spacing: 0)),
+          if (busy && busyNote != null) Text(busyNote, style: look.text(size: TextSize.callout, color: look.ink2)),
           Answers(cancel: _back, label: label, danger: true, disabled: busy, go: go),
         ]),
       ),
@@ -319,8 +319,8 @@ class _ActionsState extends State<SessionActions> {
             placeholder: title(s),
             textInputAction: TextInputAction.done,
             onSubmitted: (_) => go(),
-            style: look.text(size: 16, spacing: 0),
-            placeholderStyle: look.text(size: 16, color: look.ink3, spacing: 0),
+            style: look.text(size: TextSize.callout),
+            placeholderStyle: look.text(size: TextSize.callout, color: look.ink3),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
             decoration: BoxDecoration(color: look.sheetCard, borderRadius: BorderRadius.circular(12), border: Border.all(color: look.rule)),
           ),
@@ -380,7 +380,7 @@ class _ResumeState extends State<_Resume> {
     final busy = s.working || s.compacting;
     final shown = _listed?.all == _all ? _listed : null;
     final now = widget.model.now();
-    Widget say(String text) => Padding(padding: const EdgeInsets.fromLTRB(14, 12, 14, 12), child: Text(text, style: look.text(size: 14.5, color: look.ink2, spacing: 0)));
+    Widget say(String text) => Padding(padding: const EdgeInsets.fromLTRB(14, 12, 14, 12), child: Text(text, style: look.text(size: TextSize.callout, color: look.ink2)));
     Widget scope(bool value, String label) => Expanded(
           child: Semantics(
             button: true,
@@ -395,7 +395,7 @@ class _ResumeState extends State<_Resume> {
                 height: 36,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(color: _all == value ? look.accent : null, borderRadius: BorderRadius.circular(7)),
-                child: Text(label, style: look.text(size: 13, weight: _all == value ? FontWeight.w600 : FontWeight.w400, color: _all == value ? look.onAccent : look.ink2, spacing: 0)),
+                child: Text(label, style: look.text(size: TextSize.footnote, weight: _all == value ? FontWeight.w600 : FontWeight.w400, color: _all == value ? look.onAccent : look.ink2)),
               ),
             ),
           ),
@@ -475,7 +475,7 @@ class _BranchesState extends State<_Branches> {
     final s = widget.session;
     final busy = s.working || s.compacting;
     final now = widget.model.now();
-    Widget say(String text) => Padding(padding: const EdgeInsets.fromLTRB(20, 4, 20, 12), child: Text(text, style: look.text(size: 14.5, color: look.ink2, spacing: 0)));
+    Widget say(String text) => Padding(padding: const EdgeInsets.fromLTRB(20, 4, 20, 12), child: Text(text, style: look.text(size: TextSize.callout, color: look.ink2)));
     String facts(Json x) => [ago(x['modified'] as int, now, day), x['messages'] == 1 ? '1 message' : '${x['messages']} messages'].join(' · ');
     final picked = _picked;
     if (picked != null) {
@@ -550,7 +550,7 @@ class MessageSheet extends StatelessWidget {
           void go(FromMessage how) => Navigator.of(context).pop(how);
           return Sheet(title: 'From this message', children: [
             Quoted(text, lines: 3),
-            if (busy) Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 12), child: Text('pi is working; stop it first.', style: look.text(size: 14, color: look.ink2, spacing: 0))),
+            if (busy) Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 12), child: Text('pi is working; stop it first.', style: look.text(size: TextSize.callout, color: look.ink2))),
             SheetGroup(children: [
               if (movesInTree(s)) ...[
                 SheetRow(label: 'Go back to here', sub: 'Asks pi to go back to before this message (/tree)', disabled: busy, onTap: () => go(FromMessage.back)),
@@ -579,8 +579,8 @@ class Quoted extends StatelessWidget {
       padding: const EdgeInsets.only(left: 12),
       decoration: BoxDecoration(border: Border(left: BorderSide(color: look.rule, width: 2))),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 4, children: [
-        Text(text, maxLines: lines, overflow: TextOverflow.ellipsis, style: look.text(size: 15.5, height: 1.375, color: look.ink2, spacing: 0)),
-        if (more != null) Text(more!, maxLines: 2, overflow: TextOverflow.ellipsis, style: look.text(size: 13.5, color: look.ink2, spacing: 0)),
+        Text(text, maxLines: lines, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.callout, height: 1.375, color: look.ink2)),
+        if (more != null) Text(more!, maxLines: 2, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.footnote, color: look.ink2)),
       ]),
     );
   }
@@ -637,7 +637,7 @@ class _ModelPickerState extends State<ModelPicker> {
       return '${_label(m)} ${_key(m)}';
     });
     final current = widget.current == null ? null : '${widget.current!.provider}/${widget.current!.id}';
-    final mono = look.mono(size: 12, color: look.ink2);
+    final mono = look.mono(size: TextSize.footnote, color: look.ink2);
     return CupertinoPageScaffold(
       backgroundColor: look.page,
       child: SafeArea(
@@ -651,7 +651,7 @@ class _ModelPickerState extends State<ModelPicker> {
               decoration: BoxDecoration(border: Border(bottom: BorderSide(color: look.rule))),
               child: Row(spacing: 8, children: [
                 BackLink(label: 'Cancel', close: true, onPressed: () => Navigator.of(context).pop()),
-                Text('Model', style: look.text(size: 20, weight: FontWeight.w500, spacing: 0)),
+                Text('Model', style: look.text(size: TextSize.title, weight: FontWeight.w500)),
               ]),
             )
           else
@@ -659,7 +659,7 @@ class _ModelPickerState extends State<ModelPicker> {
             height: 44,
             decoration: BoxDecoration(border: Border(bottom: BorderSide(color: look.rule))),
             child: Stack(alignment: Alignment.center, children: [
-              Text('Model', style: look.text(size: 17, weight: FontWeight.w600, spacing: -0.2)),
+              Text('Model', style: look.text(size: TextSize.body, weight: FontWeight.w600)),
               Positioned(
                 left: 8,
                 top: 0,
@@ -667,7 +667,7 @@ class _ModelPickerState extends State<ModelPicker> {
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: () => Navigator.of(context).pop(),
-                  child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Center(child: Text('Cancel', style: look.text(size: 17, color: look.accent, spacing: 0)))),
+                  child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Center(child: Text('Cancel', style: look.text(size: TextSize.body, color: look.accent)))),
                 ),
               ),
             ]),
@@ -686,12 +686,12 @@ class _ModelPickerState extends State<ModelPicker> {
           Expanded(
             child: ListView(padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom), children: [
               if (widget.models != null && results.isEmpty)
-                Padding(padding: const EdgeInsets.fromLTRB(20, 24, 20, 24), child: Text('No model matches “$query”.', style: look.text(size: 16, color: look.ink2))),
+                Padding(padding: const EdgeInsets.fromLTRB(20, 24, 20, 24), child: Text('No model matches “$query”.', style: look.text(size: TextSize.callout, color: look.ink2))),
               for (final (i, r) in results.indexed) ...[
                 if (query.isEmpty && (r.item['model'] as Json)['provider'] != (i == 0 ? null : (results[i - 1].item['model'] as Json)['provider']))
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 18, 20, 4),
-                    child: Text(((r.item['model'] as Json)['provider'] as String).toUpperCase(), style: look.text(size: 13, color: look.ink2, spacing: 0.4)),
+                    child: Text(((r.item['model'] as Json)['provider'] as String).toUpperCase(), style: look.text(size: TextSize.footnote, color: look.ink2, spacing: 0.4)),
                   ),
                 _row(look, r.item, r.match.positions.toSet(), current, mono),
               ],
@@ -726,11 +726,11 @@ class _ModelPickerState extends State<ModelPicker> {
           SizedBox(width: 18, child: mine ? Icon(CupertinoIcons.checkmark_alt, size: 17, color: look.accent, semanticLabel: 'Current') : null),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              marked(look, name, 0, positions, look.text(size: 16, spacing: 0)),
+              marked(look, name, 0, positions, look.text(size: TextSize.callout)),
               Text.rich(
                 TextSpan(children: [
                   markedSpan(look, key, name.length + 1, positions, mono),
-                  if (also.isNotEmpty) TextSpan(text: ' · ${also.join(' · ')}', style: look.text(size: 12, color: look.ink3, spacing: 0)),
+                  if (also.isNotEmpty) TextSpan(text: ' · ${also.join(' · ')}', style: look.text(size: TextSize.footnote, color: look.ink3)),
                 ]),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -738,7 +738,7 @@ class _ModelPickerState extends State<ModelPicker> {
             ]),
           ),
           if (window > 0)
-            Text(_tokens(window), style: look.text(size: 13, color: look.ink2, spacing: 0).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+            Text(_tokens(window), style: look.text(size: TextSize.footnote, color: look.ink2).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
         ]),
       ),
     );

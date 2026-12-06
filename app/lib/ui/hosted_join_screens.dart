@@ -191,7 +191,7 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
             onPressed: busy ? null : () => _go(_text.text),
             child: busy ? const Spinner() : Text('Use the text', style: look.text(color: look.accent)),
           ),
-          if (_error != null) Text(_error!, textAlign: TextAlign.center, style: look.text(size: 15, color: look.failed)),
+          if (_error != null) Text(_error!, textAlign: TextAlign.center, style: look.text(size: TextSize.callout, color: look.failed)),
         ],
       _Step.offered || _Step.adding => [
           _title(look, 'Is this your device?', offeredText(_offered!, widget.computers)),
@@ -199,7 +199,7 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
             'Go on only if you are holding, or sitting at, the device that shows this code. '
             'Anyone who has the code could otherwise join their own device to your account.',
             textAlign: TextAlign.center,
-            style: look.text(size: 15, color: look.secondary),
+            style: look.text(size: TextSize.callout, color: look.secondary),
           ),
           const SizedBox(height: 28),
           Press.filled(
@@ -232,9 +232,9 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
 Widget _title(Look look, String title, String sub) => Padding(
       padding: const EdgeInsets.only(bottom: 24),
       child: Column(children: [
-        Text(title, textAlign: TextAlign.center, style: look.text(size: 28, weight: FontWeight.w700)),
+        Text(title, textAlign: TextAlign.center, style: look.text(size: TextSize.large, weight: FontWeight.w700)),
         const SizedBox(height: 10),
-        Text(sub, textAlign: TextAlign.center, style: look.text(size: 15, color: look.secondary)),
+        Text(sub, textAlign: TextAlign.center, style: look.text(size: TextSize.callout, color: look.secondary)),
       ]),
     );
 
@@ -288,7 +288,7 @@ class _ShowCodeScreenState extends State<ShowCodeScreen> {
                     'Keep it to yourself: whoever uses it first puts this phone on their account. It works once, for ten minutes.'),
                 Center(child: QrView(widget.text)),
                 const SizedBox(height: 16),
-                Text(widget.text, textAlign: TextAlign.center, style: look.text(size: 13, color: look.secondary)),
+                Text(widget.text, textAlign: TextAlign.center, style: look.text(size: TextSize.footnote, color: look.secondary)),
                 Press(
                   onPressed: () => Clipboard.setData(ClipboardData(text: widget.text)),
                   child: Text('Copy the text', style: look.text(color: look.accent)),
