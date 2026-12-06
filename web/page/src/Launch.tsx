@@ -36,7 +36,8 @@ const sentence = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 // The line under a place: what the new agent opens as, by the terminal
 // its group is in ("A new window in tmux session work", "A new tab in
-// herdr workspace ci"), or as the launcher says it opens one.
+// herdr workspace ci", "A new tab in Rex session main"), or as the
+// launcher says it opens one.
 const TERMINALS: Record<string, string> = { tmux: "tmux", herdr: "herdr", rex: "Rex" };
 export function placeSub(s: SessionView): string | undefined {
   if (s.startsAgents) return s.launcherDescription ? sentence(s.launcherDescription) : undefined;
@@ -44,6 +45,7 @@ export function placeSub(s: SessionView): string | undefined {
   const group = s.place?.group;
   if (!group) return `Beside ${nameOf(s)}`;
   if (kind === "herdr") return `A new tab in herdr workspace ${group}`;
+  if (kind === "rex") return `A new tab in Rex session ${group}`;
   return `A new window in ${TERMINALS[kind] ?? kind} session ${group}`.replace("  ", " ");
 }
 
@@ -192,7 +194,7 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
   const label = "px-5 pt-3 pb-1.5 text-[12.5px] font-medium tracking-[0.03em] text-ink2 uppercase cards:px-3.5 cockpit:font-mono cockpit:normal-case";
   const note = "px-5 pt-2 text-[13px] text-ink2 cards:px-3.5";
   // Those that cannot start one, and why.
-  const unable = (p.unable ?? []).map((h) => ({ host: h, why: p.why?.[h] ?? "no pi there runs in tmux, Rex or herdr; running /pirc launcher there lets it start agents with none running" }));
+  const unable = (p.unable ?? []).map((h) => ({ host: h, why: p.why?.[h] ?? "no pi there runs in Rex, herdr or tmux; running /pirc launcher there lets it start agents with none running" }));
 
   if (view === "folder") {
     const ok = typed && (!checks || (check?.path === typed && check.ok === true));
