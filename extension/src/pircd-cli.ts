@@ -66,19 +66,23 @@ function main(): void {
     setInterval(() => void look(), RELEASE_CHECK_MS).unref();
   }
   const stamp = (line: string) => log(`${new Date().toISOString()} ${line}`);
-  const machineFor = (instanceId: string) =>
-    new Machine({
+  const machineFor = (instanceId: string) => {
+    // What its announcement says changed by itself (whether a Rex server
+    // answers): whoever announces it is told (Machine.onChange).
+    const m: Machine = new Machine({
       instanceId,
       version: VERSION,
       launcher: () => pircdSettings(config).launcher,
       setting: () => parseLaunch(pircdSettings(config).launch),
       service: () => pircdSettings(config).service,
       updateAvailable: () => newer,
-      launching: new Launching({ log: stamp }),
+      launching: new Launching({ log: stamp, onChange: () => m.onChange?.() }),
       maxPayloadBytes: HOSTED_PAYLOAD_BYTES,
       log: stamp,
       launchesFile: `${paths.stateDir}/${LAUNCHES_FILE}`,
     });
+    return m;
+  };
   // The person's choice, saved with the launcher: pi update of PiRC's
   // package once a day, after which pircd sees a different build and
   // exits to be started again.
@@ -158,6 +162,7 @@ function selfHosted(host: ReturnType<typeof loadConfig>, machineFor: (instanceId
   const instanceId = keptInstance(`${paths.stateDir}/${INSTANCE_FILE}`);
   const machine = machineFor(instanceId);
   const s = new SelfHosted({ config: host, instanceId, version: VERSION, machine, log });
+  machine.onChange = () => s.announce();
   s.start();
   log(`pircd ${VERSION}: the launcher on the self-hosted relay ${host.relay}, instance ${instanceId}`);
   const updated = updatedCheck();

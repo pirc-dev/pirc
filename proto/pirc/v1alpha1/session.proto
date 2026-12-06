@@ -35,7 +35,7 @@ message SessionAnnouncement {
   // Whether pi is compacting the session's context, asked or on its own;
   // pi takes no prompts meanwhile.
   bool compacting = 12;
-  // Where pi runs: its tmux or herdr names, or what another extension
+  // Where pi runs: its Rex, tmux or herdr names, or what another extension
   // gave. Unset when unknown, or turned off (docs/design.md, section 4).
   Place place = 13;
   // The first line of the user's first message, cut short: what pi shows
@@ -48,8 +48,9 @@ message SessionAnnouncement {
   // offer. Empty from extensions that do not say (before 0.1.10): a client
   // then sends as it did before.
   repeated string requests = 15;
-  // How this process opens a new pi beside itself (Launch): "tmux",
-  // "herdr", or the name another extension gave; empty when it cannot.
+  // How this process opens a new pi beside itself (Launch): "rex",
+  // "tmux", "herdr", "command", or the name another extension gave; empty
+  // when it cannot.
   string launcher = 16;
   // The Launch that started this process, if one did: its request_id, so
   // that the client that asked can open the new session once it appears.
@@ -180,16 +181,17 @@ enum QuestionKind {
 }
 
 // The terminal a pi process runs in, as its multiplexer names it. The
-// extension detects tmux and herdr itself; another pi extension can give
+// extension detects Rex, herdr and tmux itself; another pi extension can give
 // any place instead (the pirc:place event). Each name is at most 128
 // bytes.
 message Place {
-  // "tmux", "herdr", or what the extension that gave it says.
+  // "rex", "tmux", "herdr", or what the extension that gave it says.
   string kind = 1;
-  // The tmux session, the herdr workspace.
+  // The Rex session, the tmux session, the herdr workspace.
   string group = 2;
   optional uint32 group_number = 3;
-  // The tmux window, the herdr tab.
+  // The Rex tab (window_number from 1), the tmux window, the herdr tab.
+  // pane is a Rex block's label when its tab holds several.
   string window = 4;
   optional uint32 window_number = 5;
   // The pane's own label, where it has one.
@@ -437,8 +439,8 @@ message Stop {
   string request_id = 1;
 }
 
-// Opens a new pi beside this one, in the same tmux session or herdr
-// workspace, through the process's launcher (SessionAnnouncement.launcher),
+// Opens a new pi beside this one, in the same Rex session, tmux session or
+// herdr workspace, through the process's launcher (SessionAnnouncement.launcher),
 // in the folder given (a leading ~ is the home directory), which must
 // exist on the host: INVALID otherwise, and when the process has no
 // launcher. Accepted once the launcher has run; the new pi announces this
@@ -461,7 +463,7 @@ message SetMuted {
 message Launch {
   string request_id = 1;
   string cwd = 2;
-  // The new tmux window's or herdr tab's name; empty leaves it to the
+  // The new Rex tab's, tmux window's or herdr tab's name; empty leaves it to the
   // multiplexer.
   string name = 3;
 }

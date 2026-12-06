@@ -1,5 +1,6 @@
-// Where pi runs: the tmux session and window, or the herdr workspace and
-// tab, it is in, or a place another pi extension gives through the
+// Where pi runs: the Rex session and tab, the herdr workspace and tab, or
+// the tmux session and window it is in, or a place another pi extension
+// gives through the
 // pirc:place event (docs/design.md, section 4). Checked on activity only,
 // never on a timer: the session starting, a prompt, a turn, a reconnect, a
 // client's request.
@@ -9,6 +10,8 @@ import { createConnection, type Socket } from "node:net";
 
 import { PlaceSchema, type Place } from "@pirc/protocol";
 import { cutUtf8 } from "@pirc/relay-client";
+
+import { rexHere, type RexAt } from "./rex.ts";
 
 // How long a multiplexer has to answer.
 const DETECT_MS = 2000;
@@ -170,10 +173,19 @@ export async function herdrPlace(env: NodeJS.ProcessEnv): Promise<Place | undefi
   }
 }
 
-// What the environment says: herdr's pane before tmux's, since herdr can
-// run inside tmux and is then the nearer.
-export async function detectPlace(env: NodeJS.ProcessEnv = process.env): Promise<Place | undefined> {
-  return (await herdrPlace(env)) ?? (await tmuxPlace(env));
+// --- Rex ---------------------------------------------------------------
+
+export function rexPlace(at: RexAt): Place | undefined {
+  return place({ kind: "rex", group: at.session, window: at.window, windowNumber: at.windowNumber, pane: at.pane });
+}
+
+// What the environment says: Rex's block first, when pi runs in it (seen
+// is told what was found of Rex); then herdr's pane before tmux's, since
+// herdr can run inside tmux and is then the nearer.
+export async function detectPlace(env: NodeJS.ProcessEnv = process.env, seen?: (rex: RexAt | undefined) => void): Promise<Place | undefined> {
+  const rex = await rexHere(env, run);
+  seen?.(rex);
+  return (rex && rexPlace(rex)) ?? (await herdrPlace(env)) ?? (await tmuxPlace(env));
 }
 
 // The process's place, kept up to date on activity.

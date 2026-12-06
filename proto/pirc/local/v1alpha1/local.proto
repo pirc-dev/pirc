@@ -202,12 +202,15 @@ message Pushed {
 
 // What launching beside this pi needs, sent after the welcome and whenever
 // it changes: pircd launches every new agent, beside a pi's group or in a
-// background tmux session, with the command and settings the newest
-// report gives (docs/design.md, section 4, "Launching").
+// background Rex or tmux session, with the command and settings the newest
+// report gives (docs/design.md, section 4, "Launching"). The Rex fields
+// came later within version 3: a pircd before them takes such a pi as in
+// no multiplexer.
 message LaunchReport {
-  // Where the pi runs, when in a multiplexer; neither when not.
+  // Where the pi runs, when in a multiplexer: one at most, Rex first.
   TmuxPane tmux = 1;
   HerdrPane herdr = 2;
+  RexPane rex = 8;
   // The command that runs pi now (runnable()), each part a full path.
   repeated string command = 3;
   // The pi's PATH and SHELL, which a service's bare environment lacks.
@@ -218,6 +221,9 @@ message LaunchReport {
   map<string, string> env = 6;
   // TMUX_TMPDIR, when set: where the person's default tmux server is.
   string tmux_tmpdir = 7;
+  // REX_SERVER, when set: the Rex server a background session opens on,
+  // else Rex's default one.
+  string rex_server = 9;
 }
 
 message TmuxPane {
@@ -227,6 +233,18 @@ message TmuxPane {
   // The session and window the pane is in, as tmux names them now.
   string session = 3;
   string window = 4;
+}
+
+// The pi's block in Rex, only when the pi runs in it: all by Rex's IDs,
+// which a rename or a move leaves as they are.
+message RexPane {
+  // The server's address, as it gives it ("unix:///...").
+  string server = 1;
+  string block = 2;
+  string session_id = 3;
+  // The session's and tab's labels now, for words only.
+  string session = 4;
+  string window = 5;
 }
 
 message HerdrPane {

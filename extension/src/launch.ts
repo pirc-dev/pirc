@@ -1,6 +1,6 @@
-// Opening a new pi beside this one, for a client's Launch: a new tmux window
-// in pi's tmux session, a new herdr tab in its workspace, or what another pi
-// extension gives through the pirc:launcher event (docs/design.md, section
+// Opening a new pi beside this one, for a client's Launch: a new Rex tab in
+// pi's Rex session, a new herdr tab in its workspace, a new tmux window in
+// its tmux session, or what another pi extension gives through the pirc:launcher event (docs/design.md, section
 // 4). The new pi is started like this one, and told which request it
 // answers (PIRC_LAUNCH), so that the client can open it.
 import { execFile } from "node:child_process";
@@ -9,6 +9,7 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 
 import { herdrPane, herdrSession, run } from "./place.ts";
+import { rexBin, rexHere, rexNewTab, rexStarted, type RexAt } from "./rex.ts";
 
 // How long a multiplexer has to open the window.
 const LAUNCH_MS = 5000;
@@ -28,7 +29,7 @@ export const LAUNCHER_EVENT = "pirc:launcher";
 // the folder with the variables added. name is what to call its window,
 // if anything ("" leaves it to the launcher).
 export interface Launcher {
-  // Announced: "tmux", "herdr", or what the extension calls it.
+  // Announced: "rex", "tmux", "herdr", or what the extension calls it.
   name: string;
   // In words for the person (SessionAnnouncement.launcher_label and
   // launcher_description); the name, and a line from the place, if not
@@ -126,11 +127,12 @@ export async function runnable(command: string[], env: NodeJS.ProcessEnv = proce
 // PiRC's settings as this pi has them (PI_*, PIRC_*), so that it uses the
 // same agent folder and relay, but no one-time token, no launch of its own,
 // and not the mark pi sets for what it runs (PI_CODING_AGENT, which pi sets
-// on itself too); then the launch's.
+// on itself too); the Rex server it names (REX_SERVER), which a new tab in
+// Rex replaces with its own; then the launch's.
 export function launchEnv(env: NodeJS.ProcessEnv, launchId: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(env)) {
-    if (v === undefined || !/^(PI|PIRC)_/.test(k) || k === "PIRC_TOKEN" || k === LAUNCH_ENV || k === "PI_CODING_AGENT") continue;
+    if (v === undefined || !(/^(PI|PIRC)_/.test(k) || k === "REX_SERVER") || k === "PIRC_TOKEN" || k === LAUNCH_ENV || k === "PI_CODING_AGENT") continue;
     out[k] = v;
   }
   out[LAUNCH_ENV] = launchId;
@@ -156,6 +158,7 @@ export function launchFolder(cwd: string, home = homedir()): { path: string } | 
 // runs, when the launcher does not say.
 export function launcherDescription(l: Launcher, place: { kind: string; group: string } | undefined): string {
   if (l.description) return l.description;
+  if (place?.group && l.name === "rex") return `a tab in Rex session ${place.group}`;
   if (place?.group && l.name === "tmux") return `a window in tmux session ${place.group}`;
   if (place?.group && l.name === "herdr") return `a tab in herdr workspace ${place.group}`;
   return "";
@@ -229,23 +232,50 @@ export function herdrLauncher(env: NodeJS.ProcessEnv, connect = herdrSession): L
   };
 }
 
-// herdr's before tmux's, since herdr can run inside tmux and is then the
-// nearer, as for the place.
-export function builtInLauncher(env: NodeJS.ProcessEnv = process.env): Launcher | undefined {
-  return herdrLauncher(env) ?? tmuxLauncher(env);
+// The tools' runner for launching, with launching's time.
+const runLaunch = (cmd: string, args: string[], env: NodeJS.ProcessEnv) =>
+  new Promise<string>((resolve, reject) =>
+    execFile(cmd, args, { env, timeout: LAUNCH_MS, encoding: "utf8" }, (err, out, stderr) => (err ? reject(new Error((stderr || err.message).trim().split("\n")[0])) : resolve(out))),
+  );
+
+// A new tab in pi's Rex session, in the background, labelled with the
+// name if given, once pi is found to run in its block (rex.ts, rexHere).
+// The block is asked for again at each launch: the tab opens in the
+// session that holds it then, by IDs.
+export function rexLauncher(env: NodeJS.ProcessEnv, at: RexAt | undefined, exec = runLaunch, wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)), here = rexHere): Launcher | undefined {
+  if (!at) return undefined;
+  return {
+    name: "rex",
+    label: "new Rex tab",
+    async launch({ cwd, command, env: extra, name }) {
+      const now = await here(env, exec);
+      if (!now) throw new Error("pi's Rex block has gone");
+      const rex = rexBin(env);
+      if (!rex) throw new Error("Rex's command is not on pi's PATH");
+      const block = await rexNewTab(exec, rex, env, now.server, now.block, { cwd, command, env: extra, name });
+      await rexStarted(exec, rex, env, now.server, block, () => wait(STARTED_MS));
+    },
+  };
+}
+
+// Rex's first, when pi runs in it; then herdr's before tmux's, since herdr
+// can run inside tmux and is then the nearer, as for the place.
+export function builtInLauncher(env: NodeJS.ProcessEnv = process.env, rex?: RexAt): Launcher | undefined {
+  return rexLauncher(env, rex) ?? herdrLauncher(env) ?? tmuxLauncher(env);
 }
 
 // The process's launcher: given by another extension, else built in.
 export class LauncherChoice {
   private given: { launcher: Launcher | undefined } | undefined;
 
+  // builtIn: the built-in one now, as where pi runs is found.
   constructor(
     private readonly onChange: () => void,
-    private readonly builtIn: Launcher | undefined = builtInLauncher(),
+    private readonly builtIn: () => Launcher | undefined = () => builtInLauncher(),
   ) {}
 
   get current(): Launcher | undefined {
-    return this.given ? this.given.launcher : this.builtIn;
+    return this.given ? this.given.launcher : this.builtIn();
   }
 
   // From the pirc:launcher event.

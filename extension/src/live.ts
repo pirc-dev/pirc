@@ -1251,7 +1251,7 @@ export class Live {
       case "launch": {
         const { requestId } = body.value;
         const launcher = this.sink.launcher();
-        if (!launcher) return respond(errorReply(requestId, ErrorCode.INVALID, "this pi cannot open another: it runs in neither tmux nor herdr, and no extension gives a launcher"));
+        if (!launcher) return respond(errorReply(requestId, ErrorCode.INVALID, "this pi cannot open another: it runs in none of Rex, tmux and herdr, and no extension gives a launcher"));
         if (launcher.unavailable) return respond(errorReply(requestId, ErrorCode.INVALID, launcher.unavailable));
         const folder = launchFolder(body.value.cwd);
         if ("problem" in folder) return respond(errorReply(requestId, ErrorCode.INVALID, folder.problem));

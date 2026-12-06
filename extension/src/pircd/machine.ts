@@ -68,6 +68,9 @@ export class Machine {
   readonly sessionId: string;
   private readonly answers = new Map<string, Kept>();
   private seq = 0;
+  // Told when its announcement changed by itself (a Rex server answering
+  // or not), by whoever announces it.
+  onChange?: () => void;
 
   constructor(private readonly o: MachineOptions) {
     this.sessionId = `pircd-${o.instanceId}`;
@@ -102,11 +105,12 @@ export class Machine {
   }
 
   // A launch with no group: the newest pi's command and settings, else the
-  // launcher's saved ones, without a multiplexer to open beside.
+  // launcher's saved ones, without a multiplexer to open beside: in a
+  // background session.
   private alone(newest: Report | undefined): Report {
-    if (newest) return { command: newest.command, path: newest.path, shell: newest.shell, env: newest.env, tmuxTmpdir: newest.tmuxTmpdir };
+    if (newest) return { command: newest.command, path: newest.path, shell: newest.shell, env: newest.env, tmuxTmpdir: newest.tmuxTmpdir, rexServer: newest.rexServer };
     const s = this.o.service();
-    return { command: [], path: s?.path ?? process.env.PATH ?? "", shell: s?.env.SHELL ?? "", env: s?.env ?? {}, tmuxTmpdir: s?.env.TMUX_TMPDIR };
+    return { command: [], path: s?.path ?? process.env.PATH ?? "", shell: s?.env.SHELL ?? "", env: s?.env ?? {}, tmuxTmpdir: s?.env.TMUX_TMPDIR, rexServer: s?.env.REX_SERVER };
   }
 
   // As alone(), with the command that runs pi now when no pi has said it:
@@ -303,6 +307,7 @@ export class Machine {
 
 /** The group a report's pi is in, as a key: the same multiplexer session. */
 export function groupOf(r: Report): string {
+  if (r.rex) return `rex\0${r.rex.server}\0${r.rex.sessionId}`;
   if (r.herdr) return `herdr\0${r.herdr.socket}\0${r.herdr.workspace}`;
   if (r.tmux) return `tmux\0${r.tmux.socket}\0${r.tmux.session}`;
   return "";

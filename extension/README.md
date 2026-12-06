@@ -75,9 +75,14 @@ If the relay's certificate is self-signed or from a private CA, set
 
 ## Where pi runs
 
-Clients name a session by the terminal it runs in. In tmux, that is the
-tmux session and window (found through `$TMUX_PANE`); in
-[herdr](https://herdr.dev), the workspace and tab (through its socket).
+Clients name a session by the terminal it runs in. In
+[Rex](https://superlogical.com/rex), that is the Rex session and tab
+(found through `$REX_BLOCK`, on the server in `$REX_SERVER` or Rex's
+default one); in [herdr](https://herdr.dev), the workspace and tab
+(through its socket); in tmux, the tmux session and window (found through
+`$TMUX_PANE`). Where several are present, Rex comes first, then herdr,
+then tmux. Rex counts only when pi really runs in that Rex block: a tmux
+started inside Rex passes Rex's variables on, and pi there is in tmux.
 The names are checked again whenever pi does something: a prompt, a turn
 starting or ending, a client's request. So a window renamed while pi sits
 idle shows its new name after pi's next turn.
@@ -92,8 +97,9 @@ pi.events.emit("pirc:place", {});   // show nothing
 pi.events.emit("pirc:place", null); // back to PiRC's own detection
 ```
 
-Fields: `kind`, `group` (a tmux session, a workspace), `groupNumber`,
-`window` (a window, a tab), `windowNumber`, `pane` and `display`, each
+Fields: `kind`, `group` (a Rex or tmux session, a workspace),
+`groupNumber`, `window` (a window, a tab), `windowNumber`, `pane` and
+`display`, each
 optional; names are cut to 128 bytes. A place given this way stands until
 the next one, so the extension can update it whenever it likes.
 
@@ -108,11 +114,12 @@ document; if a pi version stops allowing it, `/pirc status` says so.
 
 ## Opening new agents
 
-A client can stop a pi, and open a new one beside it: in tmux, a window
-after pi's; in herdr, a tab in its workspace, named as the client asks. The
-new pi runs in the folder the client chose, with this pi's `PI_*` and
-`PIRC_*` settings. Elsewhere,
-or to open it your own way, another pi extension can give the launcher:
+A client can stop a pi, and open a new one beside it: in Rex, a tab in
+pi's Rex session; in herdr, a tab in its workspace; in tmux, a window
+after pi's; each in the background, named as the client asks. The new pi
+runs in the folder the client chose, with this pi's `PI_*` and `PIRC_*`
+settings, and `REX_SERVER`. Elsewhere, or to open it your own way, another
+pi extension can give the launcher:
 
 ```ts
 pi.events.emit("pirc:launcher", {
@@ -124,6 +131,13 @@ pi.events.emit("pirc:launcher", {
 pi.events.emit("pirc:launcher", false); // no launching from this pi
 pi.events.emit("pirc:launcher", null);  // back to PiRC's own
 ```
+
+With pircd on, pircd opens every new agent, and `"launch"` in host.json
+says how: `"auto"` (the default) opens beside pi's Rex session, herdr
+workspace or tmux session, else in a background session `pirc`: in Rex
+when a Rex server answers, else in tmux; `"rex"`, `"tmux"` and `"herdr"`
+keep to one; or a command of your own (`docs/design.md`, section 4,
+"Launching").
 
 ### With no pi running
 

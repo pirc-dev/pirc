@@ -23,7 +23,8 @@ import * as service from "./service.ts";
 import { cleanEnv, pircdCommand, PircdLink } from "./pircd/link.ts";
 import type { PiFrameKind } from "./pircd/wire.ts";
 import { RelayMode, type PircdWelcome } from "@pirc/protocol/local";
-import { PLACE_EVENT } from "./place.ts";
+import { PLACE_EVENT, run } from "./place.ts";
+import { rexHere } from "./rex.ts";
 import { KIT_TESTED, KIT_TOOLS, kitVersion } from "./tuikit.ts";
 
 // Set by sh/release.sh when it bundles the extension; "dev" from source.
@@ -74,8 +75,8 @@ const HOSTED_ORIGIN = "wss://relay.pirc.dev";
 async function reportTo(link: PircdLink): Promise<void> {
   try {
     const command = await runnable(piCommand()).catch(() => piCommand());
-    const r = await ownReport(process.env, command, () => tmuxAt(process.env), () => herdrAt(process.env));
-    const sent = link.sendFrame({ case: "report", value: { tmux: r.tmux, herdr: r.herdr, command: r.command, path: r.path, shell: r.shell, env: r.env, tmuxTmpdir: r.tmuxTmpdir ?? "" } });
+    const r = await ownReport(process.env, command, () => tmuxAt(process.env), () => herdrAt(process.env), () => rexHere(process.env, run));
+    const sent = link.sendFrame({ case: "report", value: { rex: r.rex, tmux: r.tmux, herdr: r.herdr, command: r.command, path: r.path, shell: r.shell, env: r.env, tmuxTmpdir: r.tmuxTmpdir ?? "", rexServer: r.rexServer ?? "" } });
     proc.host.log(`pircd: ${sent ? "reported" : "could not report"} what launching beside this pi needs`);
   } catch (err) {
     proc.host.fail("launch report", err);
@@ -122,7 +123,7 @@ async function checkService(root: string, say: (text: string, level: "info" | "w
 // environment lacks.
 function serviceSettings(root: string, autoUpdate: boolean) {
   const env = keptEnv(process.env);
-  for (const k of ["SHELL", "TMUX_TMPDIR"]) if (process.env[k]) env[k] = process.env[k]!;
+  for (const k of ["SHELL", "TMUX_TMPDIR", "REX_SERVER"]) if (process.env[k]) env[k] = process.env[k]!;
   return { pi: piCommand(), path: process.env.PATH ?? "/usr/bin:/bin", env, source: installOf(root), autoUpdate };
 }
 

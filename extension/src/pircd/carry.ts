@@ -65,7 +65,9 @@ export class Carry {
   // Whether the machine's own session is announced now.
   private ownAnnounced = false;
 
-  constructor(private readonly o: CarryOptions) {}
+  constructor(private readonly o: CarryOptions) {
+    if (o.machine) o.machine.onChange = () => this.announceOwn();
+  }
 
   async start(): Promise<void> {
     const h = await Hosted.open(
@@ -355,6 +357,7 @@ export class Carry {
 /** A LaunchReport as the launching code takes it. */
 export function toReport(r: LaunchReport): Report {
   return {
+    rex: r.rex ? { server: r.rex.server, block: r.rex.block, sessionId: r.rex.sessionId, session: r.rex.session, window: r.rex.window } : undefined,
     tmux: r.tmux ? { socket: r.tmux.socket, pane: r.tmux.pane, session: r.tmux.session, window: r.tmux.window } : undefined,
     herdr: r.herdr ? { socket: r.herdr.socket, pane: r.herdr.pane, workspace: r.herdr.workspace } : undefined,
     command: [...r.command],
@@ -362,5 +365,6 @@ export function toReport(r: LaunchReport): Report {
     shell: r.shell,
     env: { ...r.env },
     tmuxTmpdir: r.tmuxTmpdir || undefined,
+    rexServer: r.rexServer || undefined,
   };
 }

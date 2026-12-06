@@ -158,9 +158,11 @@ export async function startHostedRelay(h: Harness, prebuilt?: string): Promise<{
 export interface Pi {
   // Its host.json.
   config: string;
-  // The tmux session and window pi runs in, on the harness's own server.
+  // The tmux session and window pi runs in, on the harness's own server;
+  // or, with o.rex, the Rex session and tab, and pi's block.
   tmuxSession: string;
   tmuxWindow: string;
+  rex?: { session: string; sessionId: string; window: string; block: string };
   work: string;
   logFile: string;
   keys(...k: string[]): void;
@@ -178,7 +180,7 @@ export interface Pi {
 // o.extension: PiRC's extension to load, else PIRC_E2E_EXTENSION or the
 // tree's; o.config: another pi's host.json, for a second install on the
 // same machine.
-export async function startPi(h: Harness, relay: Relay | undefined, hostToken: string, name = "pi", extensions: string[] = [], o: { extension?: string; config?: string; asPackage?: boolean; env?: Record<string, string> } = {}): Promise<Pi> {
+export async function startPi(h: Harness, relay: Relay | undefined, hostToken: string, name = "pi", extensions: string[] = [], o: { extension?: string; config?: string; asPackage?: boolean; env?: Record<string, string>; rex?: RexServer } = {}): Promise<Pi> {
   const model = await startFakeModel();
   h.onCleanup(() => model.server.close());
   const agentDir = join(h.dir, `${name}-agent`);
@@ -208,6 +210,8 @@ export async function startPi(h: Harness, relay: Relay | undefined, hostToken: s
   if (!o.config) writeFileSync(config, JSON.stringify({ ...(relay && { relay: relay.url }), label: `e2e-${name}`, keyFile: join(h.dir, `${name}-host.key`) }));
   const logFile = join(h.dir, `${name}-extension.log`);
   const env = {
+    // A Rex server of the test's own, if any: never the person's default.
+    REX_SERVER: noRex(h.dir),
     PI_CODING_AGENT_DIR: agentDir,
     PI_OFFLINE: "1",
     PI_SKIP_VERSION_CHECK: "1",
@@ -219,6 +223,7 @@ export async function startPi(h: Harness, relay: Relay | undefined, hostToken: s
   const session = `pirc-e2e-${process.pid}-${name}`;
   // A release's staged package (sh/release.sh), else the source tree.
   const piArgs = [...(o.asPackage ? [] : ["-ne", "-e", extension]), ...extensions.flatMap((e) => ["-e", e]), "-ns", "-np", "-nc", "--model", "fake/fake-1", "--session-dir", join(h.dir, `${name}-sessions`)];
+  if (o.rex) return startInRex(h, o.rex, `pirc-test-${process.pid}-${name}`, `${name}-window`, work, { ...env, REX_SERVER: o.rex.address, ...o.env }, piArgs, { config, work, logFile, modelRequests: model.requests });
   // Each pi gets a tmux server of its own, by socket name: the tests often
   // run inside someone's tmux, where $TMUX would otherwise send every
   // command, cleanup included, to that server. -f /dev/null keeps their
@@ -227,7 +232,9 @@ export async function startPi(h: Harness, relay: Relay | undefined, hostToken: s
   const tmux = (...args: string[]) => ["-L", session, ...args];
   // The window is named after the pi, as a person names theirs: PiRC
   // reports the session and window pi runs in (docs/design.md, section 4).
-  execFileSync("tmux", ["-f", "/dev/null", ...tmux("new-session", "-d", "-s", session, "-n", `${name}-window`, "-x", "160", "-y", "45", "-c", work, "env", ...Object.entries(env).map(([k, v]) => `${k}=${v}`), "pi", ...piArgs)]);
+  // Nor does the server get this process's Rex variables, which would
+  // name the block of a Rex the tests run in.
+  execFileSync("tmux", ["-f", "/dev/null", ...tmux("new-session", "-d", "-s", session, "-n", `${name}-window`, "-x", "160", "-y", "45", "-c", work, "env", ...Object.entries(env).map(([k, v]) => `${k}=${v}`), "pi", ...piArgs)], { env: withoutRex(process.env) });
   // The server is gone already if pi quit (its only session ended): ask
   // first, and kill only one that is there, so that an error from
   // kill-server is never expected and never hidden. The socket name means
@@ -252,5 +259,81 @@ export async function startPi(h: Harness, relay: Relay | undefined, hostToken: s
     keys: (...k) => void execFileSync("tmux", tmux("send-keys", "-t", `=${session}:`, ...k)),
     screen: () => execFileSync("tmux", tmux("capture-pane", "-p", "-t", `=${session}:`), { encoding: "utf8" }),
     modelRequests: model.requests,
+  };
+}
+
+/** An environment without Rex's variables, which name the Rex a test runs in. */
+export function withoutRex(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const out = { ...env };
+  for (const k of Object.keys(out)) if (k.startsWith("REX_")) delete out[k];
+  return out;
+}
+
+/** A Rex server's address where none runs: Rex, so named, reaches no server of the person's. */
+export function noRex(dir: string): string {
+  return `unix://${dir}/no-rex.sock`;
+}
+
+/** A Rex server of a test's own, on its own socket, with no saved state. */
+export interface RexServer {
+  address: string;
+  rex(...args: string[]): string;
+}
+
+// Rex as a test drives it: always its own server, never starting one.
+export function rexServerAt(dir: string, h: Harness): RexServer {
+  const address = `unix://${dir}/rex.sock`;
+  const rex = (...args: string[]) => execFileSync("rex", ["--autostart=false", "-S", address, ...args], { encoding: "utf8", env: withoutRex(process.env), stdio: ["ignore", "pipe", "pipe"] });
+  mkdirSync(join(dir, "state"), { recursive: true });
+  writeFileSync(join(dir, "init.lua"), "return {}\n");
+  // A server of its own, started from here, so that it runs pi with this
+  // process's PATH; no config of the person's, nothing restored or saved.
+  const server = spawn("rex", ["server", "run", "--listen", address, "--state-dir", join(dir, "state"), "--config", join(dir, "init.lua"), "--restore=false", "--log-level", "warn"], { env: withoutRex(process.env), stdio: ["ignore", "ignore", "inherit"], cwd: dir });
+  h.onCleanup(async () => {
+    if (server.exitCode !== null) return;
+    rex("server", "stop");
+    for (let i = 0; i < 50 && server.exitCode === null; i++) await sleep(100);
+    if (server.exitCode === null) server.kill("SIGKILL");
+  });
+  return { address, rex };
+}
+
+/** Waits for a Rex server of the test's own to answer. */
+export async function rexReady(r: RexServer): Promise<void> {
+  for (let i = 0; ; i++) {
+    try {
+      r.rex("whoami", "--json");
+      return;
+    } catch (e) {
+      if (i > 50) throw e;
+      await sleep(100);
+    }
+  }
+}
+
+// pi in a new Rex session of its own, its first tab named after it, run
+// directly with the variables given.
+function startInRex(h: Harness, r: RexServer, session: string, window: string, cwd: string, env: Record<string, string>, piArgs: string[], rest: Pick<Pi, "config" | "work" | "logFile" | "modelRequests">): Pi {
+  const pi = execFileSync("sh", ["-c", "command -v pi"], { encoding: "utf8" }).trim();
+  const made = JSON.parse(r.rex("new", session, `--window=${window}`, "--shell=none", "-c", cwd, ...Object.entries(env).flatMap(([k, v]) => ["--env", `${k}=${v}`]), "--json", "--", pi, ...piArgs)) as { session_id: string; initial_windows: { block_ids: string[] }[] };
+  const block = made.initial_windows[0]!.block_ids[0]!;
+  h.onCleanup(() => {
+    if (JSON.parse(r.rex("ls", "--json")).sessions?.some((s: { session_id: string }) => s.session_id === made.session_id)) r.rex("kill", made.session_id);
+  });
+  // tmux's key names, as the tests give them.
+  const key = (k: string) => (k === "Enter" ? "enter" : k === "Escape" ? "escape" : /^C-.$/.test(k) ? `ctrl+${k[2]!.toLowerCase()}` : undefined);
+  return {
+    ...rest,
+    tmuxSession: "",
+    tmuxWindow: "",
+    rex: { session, sessionId: made.session_id, window, block },
+    keys: (...k) => {
+      for (const x of k) {
+        const named = key(x);
+        if (named) r.rex("send-key", "-b", block, named);
+        else r.rex("send", "-b", block, x);
+      }
+    },
+    screen: () => r.rex("capture", "-b", block, "--trim"),
   };
 }

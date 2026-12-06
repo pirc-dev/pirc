@@ -7,8 +7,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { herdrLauncher, launcherDescription, LauncherChoice, launchEnv, launchFolder, launchName, parseLauncher, onPath, piCommand, runnable, runsPi, STARTED_MS, tmuxLauncher } from "../src/launch.ts";
+import { builtInLauncher, herdrLauncher, launcherDescription, LauncherChoice, launchEnv, launchFolder, launchName, parseLauncher, onPath, piCommand, rexLauncher, runnable, runsPi, STARTED_MS, tmuxLauncher } from "../src/launch.ts";
+import { rexHere, type RexAt } from "../src/rex.ts";
 import { oneShotHerdr } from "./herdr-stand-in.ts";
+import { RexStandIn } from "./rex-stand-in.ts";
 
 test("tmux: a window after pi's, in the background, named, in the folder, with the variables, on pi's server", async () => {
   const calls: { cmd: string; args: string[]; env: NodeJS.ProcessEnv }[] = [];
@@ -94,9 +96,59 @@ test("herdr: the launch over a socket that answers once per connection", async (
   }
 });
 
+test("Rex: a tab in the session that holds pi's block now, in the background, labelled, run directly, then looked at", async () => {
+  const rex = new RexStandIn();
+  const { session, block } = rex.session("work", "api", 500);
+  const env = { REX_BLOCK: block.id, PATH: "/bin" };
+  const at: RexAt = { server: rex.endpoint, block: block.id, sessionId: session.id, session: "work", windowId: session.windows[0]!.id, window: "api", windowNumber: 1, pane: "" };
+  const waits: number[] = [];
+  let asked = 0;
+  // Where pi's block is, asked again at the launch.
+  const here: typeof rexHere = async () => (asked++, at);
+  const l = rexLauncher({ ...env, REX_BIN_DIR: "/nowhere" }, at, rex.run, async (ms) => void waits.push(ms), here);
+  assert.equal(l?.name, "rex");
+  assert.equal(l?.label, "new Rex tab");
+  assert.equal(launcherDescription(l!, { kind: "rex", group: "work" }), "a tab in Rex session work");
+  // Rex's command, found on pi's PATH; the stand-in answers in its place.
+  const rexDir = mkdtempSync(join(tmpdir(), "pirc-rex-"));
+  writeFileSync(join(rexDir, "rex"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  const withRex = rexLauncher({ ...env, PATH: rexDir }, at, rex.run, async (ms) => void waits.push(ms), here)!;
+  await withRex.launch({ cwd: "/w", command: ["/node", "/pi.js"], env: { PIRC_LAUNCH: "r1" }, name: "w #2" });
+  assert.equal(asked, 1);
+  assert.deepEqual(waits, [STARTED_MS]);
+  const w = session.windows.at(-1)!;
+  assert.equal(w.label, "w #2");
+  assert.deepEqual(w.blocks[0]!.command, ["/node", "/pi.js"]);
+  assert.deepEqual(w.blocks[0]!.env, { PIRC_LAUNCH: "r1", REX_SERVER: rex.endpoint });
+  // A pi that closes at once.
+  rex.exitsWith = 1;
+  await assert.rejects(withRex.launch({ cwd: "/w", command: ["pi"], env: {}, name: "" }), /pi closed as soon as it started, with status 1/);
+  // pi's block gone since.
+  const gone = rexLauncher(env, at, rex.run, async () => {}, async () => undefined)!;
+  await assert.rejects(gone.launch({ cwd: "/w", command: ["pi"], env: {}, name: "" }), /pi's Rex block has gone/);
+});
+
+test("the built-in launcher: Rex's once pi is found in its block, before herdr's and tmux's; else as before", () => {
+  const env = { REX_BLOCK: "block:1", HERDR_ENV: "1", HERDR_SOCKET_PATH: "/h", HERDR_PANE_ID: "p", TMUX: "/t,1,0", TMUX_PANE: "%1" };
+  const at = { server: "unix:///r", block: "block:1", sessionId: "s", session: "w", windowId: "x", window: "y", windowNumber: 1, pane: "" };
+  assert.equal(builtInLauncher(env, at)?.name, "rex");
+  // REX_BLOCK alone is not enough: a multiplexer started in Rex passes it on.
+  assert.equal(builtInLauncher(env)?.name, "herdr");
+  assert.equal(builtInLauncher({ REX_BLOCK: "block:1", TMUX: "/t,1,0", TMUX_PANE: "%1" })?.name, "tmux");
+  assert.equal(builtInLauncher({ REX_BLOCK: "block:1" }), undefined);
+  // The choice follows what is found, each time it is asked.
+  let found: typeof at | undefined;
+  const c = new LauncherChoice(() => {}, () => builtInLauncher(env, found));
+  assert.equal(c.current?.name, "herdr");
+  found = at;
+  assert.equal(c.current?.name, "rex");
+});
+
 test("the new pi gets pi's and PiRC's settings, no token, and its launch", () => {
   assert.deepEqual(launchEnv({ PI_CODING_AGENT_DIR: "/a", PIRC_CONFIG: "/c", PIRC_TOKEN: "t", PIRC_LAUNCH: "old", PI_CODING_AGENT: "true", HOME: "/h", PIPE: "x" }, "r2"),
     { PI_CODING_AGENT_DIR: "/a", PIRC_CONFIG: "/c", PIRC_LAUNCH: "r2" });
+  // The Rex server it names, not the block it runs in.
+  assert.deepEqual(launchEnv({ REX_SERVER: "unix:///r.sock", REX_BLOCK: "block:1", REX_BIN_DIR: "/r" }, "r3"), { REX_SERVER: "unix:///r.sock", PIRC_LAUNCH: "r3" });
 });
 
 test("the command is this pi's runtime and entry point, else pi", () => {
@@ -169,7 +221,7 @@ test("a window's name is one line, without control characters, at most 64 charac
 test("another extension's launcher replaces the built-in one, false turns launching off, null hands back", async () => {
   let changes = 0;
   const builtIn = { name: "tmux", launch: async () => {} };
-  const c = new LauncherChoice(() => changes++, builtIn);
+  const c = new LauncherChoice(() => changes++, () => builtIn);
   assert.equal(c.current?.name, "tmux");
   const got: object[] = [];
   c.give({ name: " kitty ", launch: (o: object) => void got.push(o) });

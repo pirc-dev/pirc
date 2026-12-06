@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { ErrorCode, FrameSchema, SessionAnnouncementSchema, SessionMessageSchema, type Frame, type SessionAnnouncement, type SessionMessage, type SessionRef } from "@pirc/protocol";
 import { loadOrCreateKey, RelayConnection } from "@pirc/relay-client";
 
-import { Harness, repo, sleep, startRelay, step } from "../../test/harness.ts";
+import { Harness, repo, sleep, startRelay, step, withoutRex } from "../../test/harness.ts";
 import { ensureLauncher, LAUNCHER_WINDOW, TMUX_SESSION, type LauncherSettings } from "../src/launcher.ts";
 
 const h = new Harness();
@@ -64,7 +64,7 @@ const settings: LauncherSettings = {
   source: pkg,
   autoUpdate: false,
 };
-const env = { ...process.env, HOME: process.env.HOME, TMUX_TMPDIR: tmuxDir, PIRC_TOKEN: hostToken };
+const env = { ...withoutRex(process.env), HOME: process.env.HOME, TMUX_TMPDIR: tmuxDir, PIRC_TOKEN: hostToken };
 
 const frames: Frame[] = [];
 const client = new RelayConnection({

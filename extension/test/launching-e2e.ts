@@ -35,7 +35,7 @@ import { load as loadNoise } from "@pirc/e2e/noise";
 import { SessionMessageSchema, type SessionAnnouncement, type SessionMessage } from "@pirc/protocol";
 import { FrameSchema, type SessionEntry } from "@pirc/protocol/v1alpha2";
 
-import { Harness, repo, sleep, startHostedRelay, startPi, step as say, type Pi } from "../../test/harness.ts";
+import { Harness, noRex, repo, sleep, startHostedRelay, startPi, step as say, type Pi } from "../../test/harness.ts";
 import { pircdSettings, updateConfig } from "../src/config.ts";
 import { onPath } from "../src/launch.ts";
 import { disable as disableOld, enable as enableOld, serviceFile as oldServiceFile } from "../src/launcher.ts";
@@ -84,6 +84,8 @@ const tmuxDir = mkdtempSync("/tmp/pirc-lt-");
 process.env.TMUX_TMPDIR = tmuxDir;
 delete process.env.TMUX;
 delete process.env.TMUX_PANE;
+// Nor a Rex server of the person's: Rex is named one where none runs.
+for (const k of Object.keys(process.env)) if (k.startsWith("REX_")) delete process.env[k];
 const defaultSocket = join(tmuxDir, `tmux-${process.getuid!()}`, "default");
 const tmuxAt = (socket: string, ...args: string[]) => execFileSync("tmux", ["-S", socket, ...args], { encoding: "utf8" });
 cleanups.push(() => {
@@ -167,7 +169,7 @@ const piBin = onPath("pi", process.env.PATH)!;
 assert.ok(piBin, "pi on PATH");
 const piCmd = [realpathSync(piBin)];
 const agentDirOf = (name: string) => join(h.dir, `${name}-agent`);
-const launcherEnv = (agent: string, managed = false) => ({ ...(managed ? {} : noService), PI_CODING_AGENT_DIR: agent, PI_OFFLINE: "1", PI_SKIP_VERSION_CHECK: "1", PIRC_CONFIG: config, PIRC_LOG: join(h.dir, "launched.log"), TMUX_TMPDIR: tmuxDir });
+const launcherEnv = (agent: string, managed = false) => ({ ...(managed ? {} : noService), PI_CODING_AGENT_DIR: agent, PI_OFFLINE: "1", PI_SKIP_VERSION_CHECK: "1", PIRC_CONFIG: config, PIRC_LOG: join(h.dir, "launched.log"), TMUX_TMPDIR: tmuxDir, REX_SERVER: noRex(h.dir) });
 
 async function quit(pi: Pi): Promise<void> {
   pi.keys("C-c");

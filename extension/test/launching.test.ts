@@ -14,8 +14,10 @@ import { SessionMessageSchema, type SessionMessage } from "@pirc/protocol";
 import { pircdSettings, updateConfig, updateConfigAsync } from "../src/config.ts";
 import { processId } from "../src/pircd/files.ts";
 import { serviceFile as oldServiceFile, type Exec } from "../src/launcher.ts";
-import { Launching, parseLaunch, type Report } from "../src/launching.ts";
-import { Machine, type Reporter } from "../src/pircd/machine.ts";
+import { Launching, ownReport, parseLaunch, type Report } from "../src/launching.ts";
+import { groupOf, Machine, type Reporter } from "../src/pircd/machine.ts";
+import { onPath } from "../src/launch.ts";
+import { RexStandIn } from "./rex-stand-in.ts";
 import { install, installed, launchdPlist, migrate, remove, serviceFile, start, systemdUnit } from "../src/service.ts";
 
 const scratch = () => mkdtempSync(join(tmpdir(), "pirc-launching-"));
@@ -42,6 +44,8 @@ function script(dir: string, name: string, body: string): string {
 test("the launch setting: auto by default, the built-in names, a command as a list or with its label", () => {
   assert.deepEqual(parseLaunch(undefined), { kind: "auto" });
   assert.deepEqual(parseLaunch("tmux"), { kind: "tmux" });
+  assert.deepEqual(parseLaunch("rex"), { kind: "rex" });
+  assert.match((parseLaunch("screen") as { problem: string }).problem, /"auto", "rex", "tmux", "herdr"/);
   assert.deepEqual(parseLaunch(["/bin/x", "-a"]), { kind: "command", command: ["/bin/x", "-a"], label: "command", description: "", timeoutMs: 5000, requests: ["launch"] });
   const c = parseLaunch({ command: ["/bin/x"], label: "in a box", description: "a container\nfor it", timeout: 2, requests: ["launch", "describe"] });
   assert.deepEqual(c, { kind: "command", command: ["/bin/x"], label: "in a box", description: "a container for it", timeoutMs: 2000, requests: ["launch", "describe"] });
@@ -62,6 +66,148 @@ test("auto: beside herdr, else beside tmux, else a background session, else unav
   assert.match(l.describe({ kind: "herdr" }, report()).unavailable!, /herdr/);
   assert.deepEqual(l.describe(parseLaunch({ command: ["/x"], label: "box", description: "in a box" }), report()), { name: "command", label: "box", description: "in a box" });
   assert.match(l.describe(parseLaunch({ command: ["/x"], requests: [] }), report()).unavailable!, /takes no launch request/);
+});
+
+// Rex's stand-in for the tools: Rex's calls, and tmux's answered as found.
+function rexTools(rex: RexStandIn) {
+  const tmux: string[][] = [];
+  return {
+    tmux,
+    run: async (cmd: string, args: string[], env: NodeJS.ProcessEnv) => {
+      if (cmd.endsWith("tmux")) return (tmux.push(args), args[0] === "display-message" && args.at(-1)?.startsWith("#{window_id}") ? "@1\n" : args.includes("-P") ? "%7\n" : "%7 0 \n");
+      return rex.run(cmd, args, env);
+    },
+    find: (n: string) => (n === "rex" ? "/bin/rex" : n === "tmux" ? "/usr/bin/tmux" : undefined),
+  };
+}
+const rexPane = (server: string, block: string) => ({ server, block, sessionId: "session:w", session: "work", window: "api" });
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+test("auto with Rex: beside pi's Rex session before herdr and tmux, in its words", () => {
+  const rex = new RexStandIn();
+  const t = rexTools(rex);
+  const l = new Launching({ ...t, home: "/h" });
+  const all = report({ rex: rexPane(rex.endpoint, "block:1"), herdr: { socket: "/h", pane: "p1", workspace: "w1" }, tmux: { socket: "/t", pane: "%1", session: "s", window: "w" } });
+  assert.deepEqual(l.describe({ kind: "auto" }, all, "work"), { name: "rex", label: "new Rex tab", description: "a tab in Rex session work" });
+  assert.deepEqual(l.describe({ kind: "auto" }, report({ rex: rexPane(rex.endpoint, "block:1") })), { name: "rex", label: "new Rex tab", description: "a tab in Rex session work" });
+  assert.equal(l.describe({ kind: "rex" }, all).name, "rex");
+  // The others' settings pass Rex by.
+  assert.equal(l.describe({ kind: "herdr" }, all).name, "herdr");
+  assert.deepEqual(l.describe({ kind: "tmux" }, all), { name: "tmux", label: "new tmux window", description: "a window in tmux session s" });
+  // Nothing was asked of Rex to say so.
+  assert.equal(rex.calls.length, 0);
+});
+
+test("auto with no group: a background Rex session when a Rex server answers, else tmux's; said again when that changes", async () => {
+  const rex = new RexStandIn();
+  const t = rexTools(rex);
+  let changed = 0;
+  const l = new Launching({ ...t, home: "/h", onChange: () => changed++, wait: async () => {} });
+  // Not known at first: tmux's, until Rex answers.
+  assert.equal(l.describe({ kind: "auto" }, report()).label, "new tmux session");
+  await settle();
+  assert.equal(changed, 1);
+  assert.deepEqual(l.describe({ kind: "auto" }, report()), { name: "rex", label: "new Rex session", description: "a tab in Rex session pirc" });
+  // "tmux" passes Rex by, answering or not, and never asks it.
+  const asked = rex.calls.length;
+  assert.deepEqual(new Launching({ ...t, home: "/h" }).describe({ kind: "tmux" }, report()), { name: "tmux", label: "new tmux session", description: "a window in tmux session pirc" });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(rex.calls.length, asked);
+  await l.launch({ kind: "auto" }, report({ rexServer: rex.endpoint }), { cwd: "/", name: "one", launchId: "L1" });
+  const pirc = rex.sessions.find((s) => s.label === "pirc")!;
+  assert.equal(pirc.windows[0]!.label, "one");
+  const b = pirc.windows[0]!.blocks[0]!;
+  assert.deepEqual(b.command, ["/opt/pi/bin/pi"]);
+  assert.equal(b.shell, "none");
+  assert.equal(b.env!.PIRC_LAUNCH, "L1");
+  assert.equal(b.env!.PIRC_TOKEN, undefined);
+  // Its own server, which Rex does not set.
+  assert.equal(b.env!.REX_SERVER, rex.endpoint);
+  assert.equal(t.tmux.length, 0);
+  // Rex gone: tmux's background session at the launch, and said so; the
+  // new pi keeps the Rex server named, for its own launches.
+  rex.up = false;
+  assert.equal(l.env(report({ rexServer: "unix:///named.sock" }), "x").REX_SERVER, "unix:///named.sock");
+  await l.launch({ kind: "auto" }, report(), { cwd: "/", name: "two", launchId: "L2" });
+  assert.equal(t.tmux[0]![0], "has-session");
+  assert.equal(changed, 2);
+  assert.equal(l.describe({ kind: "auto" }, report()).label, "new tmux session");
+  // Neither: why, and what to do.
+  const none = new Launching({ run: rex.run, find: (n) => (n === "rex" ? "/bin/rex" : undefined), home: "/h" });
+  none.describe({ kind: "auto" }, report());
+  await settle();
+  assert.match(none.describe({ kind: "auto" }, report()).unavailable!, /tmux is not installed and no Rex server answers: start Rex or install tmux, or set "launch" in host\.json/);
+});
+
+test('"rex": beside pi\'s Rex session, else the background Rex session, else unavailable; never tmux', async () => {
+  const rex = new RexStandIn();
+  const t = rexTools(rex);
+  const l = new Launching({ ...t, home: "/h", wait: async () => {} });
+  rex.up = false;
+  l.describe({ kind: "rex" }, report({ tmux: { socket: "/t", pane: "%1", session: "s", window: "w" } }));
+  await settle();
+  const no = l.describe({ kind: "rex" }, report({ tmux: { socket: "/t", pane: "%1", session: "s", window: "w" } }));
+  assert.equal(no.name, "");
+  assert.match(no.unavailable!, /no Rex server answers here, which host\.json "launch" names/);
+  await assert.rejects(l.launch({ kind: "rex" }, report(), { cwd: "/", name: "", launchId: "x" }), /no Rex server answers/);
+  assert.equal(t.tmux.length, 0);
+  rex.up = true;
+  await l.launch({ kind: "rex" }, report(), { cwd: "/", name: "", launchId: "y" });
+  assert.ok(rex.sessions.some((s) => s.label === "pirc"));
+});
+
+test("beside pi in Rex: a tab in the session that holds its block now, run directly, with the variables, labelled", async () => {
+  const rex = new RexStandIn();
+  const t = rexTools(rex);
+  const { session, block } = rex.session("work", "api", 500);
+  const l = new Launching({ ...t, home: "/h", lang: "C.UTF-8", wait: async () => {} });
+  await l.launch({ kind: "auto" }, report({ rex: rexPane(rex.endpoint, block.id) }), { cwd: "/", name: "n#1", launchId: "R1" });
+  const w = session.windows.at(-1)!;
+  assert.equal(w.label, "n#1");
+  const b = w.blocks[0]!;
+  assert.equal(b.cwd, "/");
+  assert.deepEqual(b.command, ["/opt/pi/bin/pi"]);
+  assert.deepEqual(b.env, { PATH: "/usr/bin:/bin", SHELL: "/bin/zsh", HOME: "/h", LANG: "C.UTF-8", PIRC_CONFIG: "/c/host.json", PIRC_LAUNCH: "R1", REX_SERVER: rex.endpoint });
+  // To the pi's server, by its address, with autostart off.
+  assert.ok(rex.calls.every((c) => c[1] === "--autostart=false" && c[2] === "-S" && c[3] === rex.endpoint));
+  // A pi that closes at once.
+  rex.exitsWith = 2;
+  await assert.rejects(l.launch({ kind: "auto" }, report({ rex: rexPane(rex.endpoint, block.id) }), { cwd: "/", name: "", launchId: "R2" }), /pi closed as soon as it started, with status 2/);
+  // pi's block gone: said, not opened elsewhere.
+  rex.exitsWith = undefined;
+  await assert.rejects(l.launch({ kind: "auto" }, report({ rex: rexPane(rex.endpoint, "block:gone") }), { cwd: "/", name: "", launchId: "R3" }), /not found/);
+  assert.equal(rex.sessions.length, 1);
+});
+
+test("a pi's own report: its Rex block alone when it runs in one, else herdr's or tmux's; the Rex server it names", async () => {
+  const env = { PATH: "/bin", REX_SERVER: "unix:///r.sock", TMUX: "/t,1,0", TMUX_PANE: "%1", PIRC_CONFIG: "/c" };
+  const at = { server: "unix:///r.sock", block: "block:1", sessionId: "session:1", session: "work", windowId: "window:1", window: "api", windowNumber: 1, pane: "" };
+  let tmuxAsked = 0;
+  const inRex = await ownReport(env, ["/pi"], async () => (tmuxAsked++, { session: "s", window: "w" }), async () => undefined, async () => at);
+  // In Rex, tmux is not asked.
+  assert.equal(tmuxAsked, 0);
+  assert.deepEqual(inRex.rex, { server: "unix:///r.sock", block: "block:1", sessionId: "session:1", session: "work", window: "api" });
+  assert.equal(inRex.tmux, undefined);
+  assert.equal(inRex.rexServer, "unix:///r.sock");
+  const notInRex = await ownReport(env, ["/pi"], async () => ({ session: "s", window: "w" }), async () => undefined, async () => undefined);
+  assert.equal(notInRex.rex, undefined);
+  assert.deepEqual(notInRex.tmux, { socket: "/t", pane: "%1", session: "s", window: "w" });
+  // Rex unreachable is no Rex.
+  const failing = await ownReport(env, ["/pi"], async () => ({ session: "s", window: "w" }), async () => undefined, async () => Promise.reject(new Error("gone")));
+  assert.equal(failing.rex, undefined);
+});
+
+test("a command is told the Rex group; pircd groups pis by Rex server and session", async () => {
+  const dir = scratch();
+  const out = join(dir, "seen.json");
+  const cmd = script(dir, "launch", `cat > "${out}"`);
+  const l = new Launching({ home: dir });
+  await l.launch(parseLaunch([cmd]), report({ rex: rexPane("unix:///r.sock", "block:9") }), { cwd: dir, name: "", launchId: "c" });
+  assert.deepEqual(JSON.parse(readFileSync(out, "utf8")).group, { kind: "rex", server: "unix:///r.sock", session: "work", sessionId: "session:w", block: "block:9", window: "api" });
+  const a = report({ rex: rexPane("unix:///r.sock", "block:1") });
+  assert.equal(groupOf(a), groupOf(report({ rex: { ...rexPane("unix:///r.sock", "block:2"), session: "renamed" } })));
+  assert.notEqual(groupOf(a), groupOf(report({ rex: { ...rexPane("unix:///r.sock", "block:1"), sessionId: "session:other" } })));
+  assert.notEqual(groupOf(a), groupOf(report({ rex: rexPane("unix:///other.sock", "block:1") })));
 });
 
 test("a command gets the request's name first, then its own arguments, and v1 JSON on standard input", async () => {
@@ -136,7 +282,8 @@ test("with no group, auto opens a window in the background session pirc of the d
   const dir = mkdtempSync("/tmp/pirc-tm-");
   const socket = join(dir, `tmux-${userInfo().uid}`, "default");
   const path = `${process.env.PATH ?? ""}:/opt/homebrew/bin:/usr/bin:/bin`;
-  const l = new Launching({ home: dir });
+  // No Rex: auto would open there first, on the person's server.
+  const l = new Launching({ home: dir, find: (n, p) => (n === "rex" ? undefined : onPath(n, p)) });
   const r = report({ command: ["/bin/sh", "-c", "sleep 60"], path, tmuxTmpdir: dir });
   try {
     await l.launch({ kind: "auto" }, r, { cwd: dir, name: "one", launchId: "a" });

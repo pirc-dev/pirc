@@ -22,10 +22,11 @@ import { ComputerJoin, joinWidget, qrLines } from "./join.ts";
 import { Hosted, HOSTED_PAYLOAD_BYTES, type HostedStatus } from "./hosted.ts";
 import { errorText, Live, REQUESTS, type NoticeMemo, type Sink } from "./live.ts";
 import { Uploads, type Saved } from "./attachments.ts";
-import { LAUNCH_ENV, LauncherChoice, piCommand, runnable, type Launcher } from "./launch.ts";
-import { envReport, Launching, parseLaunch } from "./launching.ts";
+import { builtInLauncher, LAUNCH_ENV, LauncherChoice, piCommand, runnable, type Launcher } from "./launch.ts";
+import { envReport, herdrAt, Launching, ownReport, parseLaunch, tmuxAt } from "./launching.ts";
 import { piRangeNote } from "./pi.ts";
-import { PlaceTracker } from "./place.ts";
+import { detectPlace, PlaceTracker, run } from "./place.ts";
+import { rexHere, type RexAt } from "./rex.ts";
 import { Questions } from "./questions.ts";
 import { Widgets } from "./widgets.ts";
 import type { SavedMessage } from "./extmessages.ts";
@@ -114,14 +115,20 @@ export class Host implements Sink {
       if (this.state.kind === "ready") this.live?.onAnnouncementChanged();
     },
     (e) => this.fail("place", e),
+    () => detectPlace(process.env, (rex) => this.rexSeen(rex)),
   );
+  // Where this process runs in Rex, as last found (rex.ts, rexHere).
+  private rex: RexAt | undefined;
 
   // Launching with pircd on (launching.ts).
-  private readonly launching = new Launching({ log: (line) => this.log(line) });
+  private readonly launching = new Launching({ log: (line) => this.log(line), onChange: () => this.announceAgain() });
   // What opens a new pi beside this one; another extension can change it.
-  readonly launchers = new LauncherChoice(() => {
-    if (this.state.kind === "ready") this.live?.onAnnouncementChanged();
-  });
+  readonly launchers = new LauncherChoice(
+    () => {
+      if (this.state.kind === "ready") this.live?.onAnnouncementChanged();
+    },
+    () => builtInLauncher(process.env, this.rex),
+  );
   // The dialogs pi is showing for extensions, asked of clients too.
   readonly dialogs = new Questions(() => {
     this.live?.onQuestionsChanged();
@@ -743,6 +750,14 @@ export class Host implements Sink {
     return this.places.current;
   }
 
+  // Found in Rex, or no longer: the launcher follows, announced with the
+  // place, or by itself when only the launcher changed.
+  private rexSeen(rex: RexAt | undefined): void {
+    const was = this.rex?.block;
+    this.rex = rex;
+    if (was !== rex?.block) this.announceAgain();
+  }
+
   // Sends the announcement again, when something in it changed outside
   // the session.
   announceAgain(): void {
@@ -765,14 +780,18 @@ export class Host implements Sink {
     }
     if (!s.enabled) return this.launchers.current;
     const setting = parseLaunch(s.launch);
-    const report = envReport(process.env);
+    const report = envReport(process.env, [], this.rex);
     const d = this.launching.describe(setting, report, this.places.current?.group ?? "");
     return {
       name: d.name,
       label: d.label,
       description: d.description,
       unavailable: d.unavailable,
-      launch: ({ cwd, command, env, name }) => this.launching.launch(setting, { ...report, command, env }, { cwd, name, launchId: env[LAUNCH_ENV] ?? "" }),
+      // Where it runs asked again, as Rex's block may have moved.
+      launch: async ({ cwd, command, env, name }) => {
+        const now = this.rex ? await ownReport(process.env, command, () => tmuxAt(process.env), () => herdrAt(process.env), () => rexHere(process.env, run)) : report;
+        return this.launching.launch(setting, { ...now, command, env }, { cwd, name, launchId: env[LAUNCH_ENV] ?? "" });
+      },
     };
   }
 

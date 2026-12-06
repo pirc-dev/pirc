@@ -14,6 +14,21 @@ release that needs its parts upgraded together says so here.
   first) or takes a path, checked there; where it opens is said, as a new
   window in tmux or Rex or a tab in herdr, and changed only when there is
   a choice.
+- Extension: Rex support. A pi running in Rex shows its Rex session and
+  tab in the apps, and new agents open beside it as Rex tabs, in the
+  background, named as asked, by Rex's IDs, so renaming a session or
+  moving a tab changes nothing. Where Rex, herdr and tmux are all present,
+  Rex comes first; Rex counts only when pi really runs in that Rex block,
+  not in a tmux or herdr started inside Rex.
+- Extension: with pircd on, the `launch` setting takes `"rex"`, and
+  `"auto"` opens new agents with no group in a background Rex session
+  `pirc` when a Rex server answers, before tmux's. PiRC never starts a
+  Rex server. A new agent gets `REX_SERVER`, so it finds the server it
+  opened on.
+- Extension: pis report their Rex block to pircd (local version 3, new
+  fields). A pircd from before this release takes such a pi as in no
+  multiplexer until a pi starts the newer one.
+
 ## 0.5.1 (2026-12-05)
 
 - Extension: a pi using pircd no longer shows "pirc: connecting" while

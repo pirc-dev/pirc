@@ -3,9 +3,12 @@
 // connected directly, or on a self-hosted relay, does it for itself, with
 // the same code and the same setting, "launch" in host.json:
 //
-//   "auto"     beside the pi's group, in its herdr workspace or tmux
-//              session; else in a background tmux session "pirc"; else
-//              nothing, saying why (the default)
+//   "auto"     beside the pi's group, in its Rex session, herdr
+//              workspace or tmux session, in that order; else in a
+//              background session "pirc", in Rex when a Rex server
+//              answers, else in tmux; else nothing, saying why (the
+//              default)
+//   "rex"      beside the pi's Rex session, else in the Rex session "pirc"
 //   "tmux"     beside the pi's tmux session, else in the session "pirc"
 //   "herdr"    beside the pi's herdr workspace only
 //   a command  ["argv", ...] or {"command": [...], "label", "description",
@@ -24,21 +27,24 @@ import { userInfo } from "node:os";
 
 import { LAUNCH_ENV, launchFolder, onPath, STARTED_MS } from "./launch.ts";
 import { herdrSession } from "./place.ts";
+import { rexBackground, rexBin, rexNewTab, rexServer, rexStarted, REX_BACKGROUND, type RexAt } from "./rex.ts";
 
 export const BACKGROUND_SESSION = "pirc";
 export const COMMAND_TIMEOUT_MS = 5_000;
 // The requests a command can be sent; one not listed in its setting never is.
 export const COMMAND_REQUESTS = ["launch"] as const;
 const TMUX_MS = 5_000;
+// How long whether a Rex server answers is taken as known, for describing.
+const REX_KNOWN_MS = 30_000;
 
 export type LaunchSetting =
-  | { kind: "auto" | "tmux" | "herdr" }
+  | { kind: "auto" | "rex" | "tmux" | "herdr" }
   | { kind: "command"; command: string[]; label: string; description: string; timeoutMs: number; requests: string[] };
 
 /** host.json's "launch", or why it cannot be used. */
 export function parseLaunch(v: unknown): LaunchSetting | { problem: string } {
   if (v === undefined || v === null || v === "auto") return { kind: "auto" };
-  if (v === "tmux" || v === "herdr") return { kind: v };
+  if (v === "rex" || v === "tmux" || v === "herdr") return { kind: v };
   const argv = (a: unknown) => (Array.isArray(a) && a.length > 0 && a.every((x) => typeof x === "string") && (a[0] as string).length > 0 ? (a as string[]) : undefined);
   const text = (t: unknown, max: number) => (typeof t === "string" ? t.replace(/[\p{Cc}\s]+/gu, " ").trim().slice(0, max) : "");
   const direct = argv(v);
@@ -51,11 +57,14 @@ export function parseLaunch(v: unknown): LaunchSetting | { problem: string } {
     const requests = Array.isArray(o.requests) ? o.requests.filter((r): r is string => typeof r === "string") : ["launch"];
     return { kind: "command", command, label: text(o.label, 64) || "command", description: text(o.description, 120), timeoutMs: timeout, requests };
   }
-  return { problem: 'host.json "launch" must be "auto", "tmux", "herdr", a command, or {"command": [...]}' };
+  return { problem: 'host.json "launch" must be "auto", "rex", "tmux", "herdr", a command, or {"command": [...]}' };
 }
 
 /** What a pi reports for launching beside it (local.proto, LaunchReport). */
 export interface Report {
+  // The pi's block, by the server's address and IDs, with its session's and
+  // tab's labels; only when the pi runs in it (rex.ts, rexHere).
+  rex?: { server: string; block: string; sessionId: string; session: string; window: string };
   tmux?: { socket: string; pane: string; session: string; window: string };
   herdr?: { socket: string; pane: string; workspace: string };
   command: string[];
@@ -63,6 +72,9 @@ export interface Report {
   shell: string;
   env: Record<string, string>;
   tmuxTmpdir?: string;
+  // REX_SERVER, when set: the Rex server a background session opens on,
+  // else Rex's default one.
+  rexServer?: string;
 }
 
 /** One launch: the folder (checked), the window's name, and the request's ID. */
@@ -83,6 +95,8 @@ export interface Described {
 }
 
 type Method =
+  | { kind: "rex-beside"; rex: NonNullable<Report["rex"]> }
+  | { kind: "rex-background"; rex: string }
   | { kind: "tmux-beside"; tmux: NonNullable<Report["tmux"]> }
   | { kind: "herdr-beside"; herdr: NonNullable<Report["herdr"]> }
   | { kind: "background"; tmux: string }
@@ -105,12 +119,18 @@ export interface LaunchingOptions {
   wait?: (ms: number) => Promise<void>;
   // Whether a program is on a PATH (launch.ts, onPath).
   find?: (name: string, path: string) => string | undefined;
+  // Whether a Rex server answers changed what describe() says.
+  onChange?: () => void;
 }
 
 export class Launching {
   private queue: Promise<unknown> = Promise.resolve();
   private toldBackground = false;
+  private toldRex = false;
   private readonly home: string;
+  // Whether a Rex server answers, by Rex's command and server: when last
+  // asked, and the answer.
+  private readonly rexUp = new Map<string, { at: number; up: boolean; asking?: Promise<boolean> }>();
 
   constructor(private readonly o: LaunchingOptions = {}) {
     this.home = o.home ?? userInfo().homedir;
@@ -120,23 +140,88 @@ export class Launching {
     return (this.o.find ?? onPath)(name, path);
   }
 
-  private method(s: LaunchSetting, r: Report | undefined): Method {
+  // rex: Rex's command when a Rex server answers, for a background session.
+  private method(s: LaunchSetting, r: Report | undefined, rex: string | undefined): Method {
     if (s.kind === "command") return s.requests.includes("launch") ? { kind: "command" } : { kind: "none", why: 'the command in host.json "launch" takes no launch request' };
-    if (s.kind !== "tmux" && r?.herdr) return { kind: "herdr-beside", herdr: r.herdr };
+    const auto = s.kind === "auto";
+    if ((auto || s.kind === "rex") && r?.rex) return { kind: "rex-beside", rex: r.rex };
+    if ((auto || s.kind === "herdr") && r?.herdr) return { kind: "herdr-beside", herdr: r.herdr };
     if (s.kind === "herdr") return { kind: "none", why: 'no pi here runs in herdr, which host.json "launch" names' };
-    if (r?.tmux) return { kind: "tmux-beside", tmux: r.tmux };
+    if ((auto || s.kind === "tmux") && r?.tmux) return { kind: "tmux-beside", tmux: r.tmux };
+    if (s.kind !== "tmux" && rex) return { kind: "rex-background", rex };
+    if (s.kind === "rex") return { kind: "none", why: 'no Rex server answers here, which host.json "launch" names: start Rex, or set "launch" in host.json' };
     const tmux = this.find("tmux", r?.path || process.env.PATH || "");
-    if (!tmux) return { kind: "none", why: 'tmux is not installed: install it, or set "launch" in host.json' };
+    if (!tmux) return { kind: "none", why: this.rexCommand(r) ? 'tmux is not installed and no Rex server answers: start Rex or install tmux, or set "launch" in host.json' : 'tmux is not installed: install it, or set "launch" in host.json' };
     return { kind: "background", tmux };
+  }
+
+  // Whether a background session could open in Rex: the setting allows it
+  // and nothing nearer comes first.
+  private mayRexBackground(s: LaunchSetting, r: Report | undefined): boolean {
+    if (s.kind !== "auto" && s.kind !== "rex") return false;
+    return !r?.rex && !(s.kind === "auto" && (r?.herdr || r?.tmux));
+  }
+
+  private rexCommand(r: Report | undefined): string | undefined {
+    return rexBin({ PATH: r?.path || process.env.PATH || "" }, (n, p) => this.find(n, p));
+  }
+
+  private rexKey(rex: string, r: Report | undefined): string {
+    return `${rex}\0${r?.rexServer ?? ""}`;
+  }
+
+  // Asks whether a Rex server answers, once at a time per command and
+  // server; a change from what was known is told (onChange).
+  private askRex(rex: string, r: Report | undefined): Promise<boolean> {
+    const key = this.rexKey(rex, r);
+    const known = this.rexUp.get(key);
+    if (known?.asking) return known.asking;
+    const run = this.o.run ?? runTool;
+    const asking = run(rex, [...rexServer(r?.rexServer), "whoami", "--json"], this.toolEnv(r))
+      .then(() => true, () => false)
+      .then((up) => {
+        this.rexUp.set(key, { at: Date.now(), up });
+        if (known && known.up !== up) this.o.onChange?.();
+        return up;
+      });
+    this.rexUp.set(key, { at: known?.at ?? 0, up: known?.up ?? false, asking });
+    return asking;
+  }
+
+  // As known for describing, asking again when not known lately.
+  private rexKnown(s: LaunchSetting, r: Report | undefined): string | undefined {
+    if (!this.mayRexBackground(s, r)) return undefined;
+    const rex = this.rexCommand(r);
+    if (!rex) return undefined;
+    const known = this.rexUp.get(this.rexKey(rex, r));
+    if (!known) {
+      // Not known yet: told once asked.
+      this.rexUp.set(this.rexKey(rex, r), { at: 0, up: false });
+      void this.askRex(rex, r);
+    } else if (!known.asking && Date.now() - known.at > REX_KNOWN_MS) void this.askRex(rex, r);
+    return known?.up ? rex : undefined;
+  }
+
+  // As it is now, for a launch.
+  private async rexNow(s: LaunchSetting, r: Report | undefined): Promise<string | undefined> {
+    if (!this.mayRexBackground(s, r)) return undefined;
+    const rex = this.rexCommand(r);
+    return rex && (await this.askRex(rex, r)) ? rex : undefined;
   }
 
   /** How a new agent beside this report's pi opens; groupName is its group as the place names it. */
   describe(s: LaunchSetting | { problem: string }, r: Report | undefined, groupName = ""): Described {
     if ("problem" in s) return { name: "", label: "", description: "", unavailable: s.problem };
-    const m = this.method(s, r);
+    const m = this.method(s, r, this.rexKnown(s, r));
     switch (m.kind) {
       case "command":
         return { name: "command", label: s.kind === "command" ? s.label : "command", description: s.kind === "command" ? s.description : "" };
+      case "rex-beside": {
+        const group = groupName || m.rex.session;
+        return { name: "rex", label: "new Rex tab", description: group ? `a tab in Rex session ${group}` : "" };
+      }
+      case "rex-background":
+        return { name: "rex", label: "new Rex session", description: `a tab in Rex session ${REX_BACKGROUND}` };
       case "herdr-beside":
         return { name: "herdr", label: "new herdr tab", description: groupName ? `a tab in herdr workspace ${groupName}` : "" };
       case "tmux-beside":
@@ -157,6 +242,9 @@ export class Launching {
     const lang = this.o.lang ?? process.env.LANG;
     if (lang) out.LANG = lang;
     for (const [k, v] of Object.entries(r.env)) if (/^(PI|PIRC)_/.test(k) && k !== "PIRC_TOKEN" && k !== LAUNCH_ENV && k !== "PI_CODING_AGENT") out[k] = v;
+    // The Rex server the pi named, so that the new pi's background
+    // sessions open there too; in Rex, its own server replaces it.
+    if (r.rexServer) out.REX_SERVER = r.rexServer;
     out[LAUNCH_ENV] = launchId;
     return out;
   }
@@ -176,13 +264,17 @@ export class Launching {
     const folder = launchFolder(req.cwd, this.home);
     if ("problem" in folder) throw new Error(folder.problem);
     if (!r.command.length) throw new Error("no pi here has said how to run pi: start one, or /reload one");
-    const m = this.method(s, r);
+    const m = this.method(s, r, await this.rexNow(s, r));
     const env = this.env(r, req.launchId);
     switch (m.kind) {
       case "none":
         throw new Error(m.why);
       case "command":
         return this.command(s as Extract<LaunchSetting, { kind: "command" }>, r, { cwd: folder.path, name: req.name, env });
+      case "rex-beside":
+        return this.rexBeside(m.rex, folder.path, r.command, env, req.name, r);
+      case "rex-background":
+        return this.rexBackground(m.rex, folder.path, r.command, env, req.name, r);
       case "herdr-beside":
         return this.herdr(m.herdr, folder.path, r.command, env, req.name);
       case "tmux-beside":
@@ -192,12 +284,39 @@ export class Launching {
     }
   }
 
-  // The tools' own environment: the pi's PATH, never a $TMUX of pircd's.
-  private toolEnv(r: Report): NodeJS.ProcessEnv {
-    const e: NodeJS.ProcessEnv = { PATH: r.path || process.env.PATH || "/usr/bin:/bin", HOME: this.home };
-    if (r.tmuxTmpdir) e.TMUX_TMPDIR = r.tmuxTmpdir;
+  // The tools' own environment: the pi's PATH, never a $TMUX or Rex
+  // variable of pircd's; Rex's server is always named (rexServer), or its
+  // default found from HOME and XDG_RUNTIME_DIR.
+  private toolEnv(r: Report | undefined): NodeJS.ProcessEnv {
+    const e: NodeJS.ProcessEnv = { PATH: r?.path || process.env.PATH || "/usr/bin:/bin", HOME: this.home };
+    if (r?.tmuxTmpdir) e.TMUX_TMPDIR = r.tmuxTmpdir;
     else if (process.env.TMUX_TMPDIR) e.TMUX_TMPDIR = process.env.TMUX_TMPDIR;
+    if (process.env.XDG_RUNTIME_DIR) e.XDG_RUNTIME_DIR = process.env.XDG_RUNTIME_DIR;
     return e;
+  }
+
+  // A new tab in the pi's Rex session, found from its block, wherever the
+  // block is now, left in the background.
+  private async rexBeside(at: NonNullable<Report["rex"]>, cwd: string, command: string[], env: Record<string, string>, name: string, r: Report): Promise<void> {
+    const run = this.o.run ?? runTool;
+    const e = this.toolEnv(r);
+    const rex = this.rexCommand(r);
+    if (!rex) throw new Error("Rex's command is not on the PATH of the pi in Rex");
+    const block = await rexNewTab(run, rex, e, at.server, at.block, { cwd, command, env, name });
+    await rexStarted(run, rex, e, at.server, block, () => (this.o.wait ?? sleep)(STARTED_MS));
+  }
+
+  // A tab in the background session "pirc" on the Rex server that
+  // answers, made if missing.
+  private async rexBackground(rex: string, cwd: string, command: string[], env: Record<string, string>, name: string, r: Report): Promise<void> {
+    const run = this.o.run ?? runTool;
+    const e = this.toolEnv(r);
+    const { block, server } = await rexBackground(run, rex, e, r.rexServer, { cwd, command, env, name });
+    if (!this.toldRex) {
+      this.toldRex = true;
+      this.o.log?.(`new agents open in Rex session ${REX_BACKGROUND}: Rex shows it among its sessions`);
+    }
+    await rexStarted(run, rex, e, server, block, () => (this.o.wait ?? sleep)(STARTED_MS));
   }
 
   // A new window after the pi's, in its tmux session and server.
@@ -273,7 +392,9 @@ export class Launching {
   // the request as JSON on standard input, in a process group of its own,
   // judged by its exit.
   private command(s: Extract<LaunchSetting, { kind: "command" }>, r: Report, req: { cwd: string; name: string; env: Record<string, string> }): Promise<void> {
-    const group = r.tmux
+    const group = r.rex
+      ? { kind: "rex", server: r.rex.server, session: r.rex.session, sessionId: r.rex.sessionId, block: r.rex.block, window: r.rex.window }
+      : r.tmux
       ? { kind: "tmux", socket: r.tmux.socket, session: r.tmux.session, window: r.tmux.window }
       : r.herdr
         ? { kind: "herdr", socket: r.herdr.socket, workspace: r.herdr.workspace }
@@ -351,9 +472,14 @@ function vars(env: Record<string, string>): string[] {
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** This process's own report: what launching beside it needs, with its group named. */
-export async function ownReport(env: NodeJS.ProcessEnv, command: string[], tmuxAt: () => Promise<{ session: string; window: string } | undefined>, herdrWorkspace: () => Promise<string | undefined>): Promise<Report> {
-  const r = envReport(env, command);
+/**
+ * This process's own report: what launching beside it needs, with its
+ * group named. Rex comes first, when this process runs in it.
+ */
+export async function ownReport(env: NodeJS.ProcessEnv, command: string[], tmuxAt: () => Promise<{ session: string; window: string } | undefined>, herdrWorkspace: () => Promise<string | undefined>, rexAt: () => Promise<RexAt | undefined> = async () => undefined): Promise<Report> {
+  const rex = await rexAt().catch(() => undefined);
+  const r = envReport(env, command, rex);
+  if (r.rex) return r;
   if (r.herdr) r.herdr.workspace = (await herdrWorkspace().catch(() => undefined)) ?? "";
   else if (r.tmux) {
     const at = await tmuxAt().catch(() => undefined);
@@ -364,14 +490,17 @@ export async function ownReport(env: NodeJS.ProcessEnv, command: string[], tmuxA
 }
 
 /**
- * What the environment alone says of where this process runs, without
- * asking the multiplexer: enough to choose a method and describe it.
+ * What the environment says of where this process runs, without asking
+ * tmux or herdr: enough to choose a method and describe it. Rex's block
+ * counts only once found to run this process (rexHere), and then alone.
  */
-export function envReport(env: NodeJS.ProcessEnv, command: string[] = []): Report {
+export function envReport(env: NodeJS.ProcessEnv, command: string[] = [], rex?: Pick<RexAt, "server" | "block" | "sessionId" | "session" | "window">): Report {
   const r: Report = { command, path: env.PATH ?? "", shell: env.SHELL ?? "", env: {} };
   for (const [k, v] of Object.entries(env)) if (v !== undefined && /^(PI|PIRC)_/.test(k) && k !== "PIRC_TOKEN" && k !== LAUNCH_ENV && k !== "PI_CODING_AGENT") r.env[k] = v;
   if (env.TMUX_TMPDIR) r.tmuxTmpdir = env.TMUX_TMPDIR;
-  if (env.HERDR_ENV === "1" && env.HERDR_SOCKET_PATH && env.HERDR_PANE_ID) r.herdr = { socket: env.HERDR_SOCKET_PATH, pane: env.HERDR_PANE_ID, workspace: "" };
+  if (env.REX_SERVER) r.rexServer = env.REX_SERVER;
+  if (rex) r.rex = { server: rex.server, block: rex.block, sessionId: rex.sessionId, session: rex.session, window: rex.window };
+  else if (env.HERDR_ENV === "1" && env.HERDR_SOCKET_PATH && env.HERDR_PANE_ID) r.herdr = { socket: env.HERDR_SOCKET_PATH, pane: env.HERDR_PANE_ID, workspace: "" };
   else if (env.TMUX && env.TMUX_PANE) r.tmux = { socket: env.TMUX.split(",")[0]!, pane: env.TMUX_PANE, session: "", window: "" };
   return r;
 }

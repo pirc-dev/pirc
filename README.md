@@ -7,9 +7,9 @@ send prompts and photos, answer pi's questions, stop a turn, start a new
 session, and get a notification when a session finishes or needs you.
 The website is [pirc.dev](https://pirc.dev).
 
-PiRC attaches to pi; it does not run pi for you. Run pi in tmux or herdr
-and PiRC also shows where each session runs and can open new ones beside
-it.
+PiRC attaches to pi; it does not run pi for you. Run pi in
+[Rex](https://superlogical.com/rex), tmux or herdr and PiRC also shows
+where each session runs and can open new ones beside it.
 
 ## How it works
 

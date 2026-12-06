@@ -24,9 +24,10 @@ pi's resources, check cost.
 - Agent-to-agent messaging or any agent mesh.
 - Running or supervising pi sessions on the host (daemons, schedulers, a
   desktop IDE). PiRC attaches to pi sessions; it does not own them. Keeping a
-  session alive across a closed terminal is the job of tmux or similar. A
-  client may stop a pi, and open a new one beside a running pi (section 4),
-  but tmux, herdr or the person's own command owns the new window. Nothing
+  session alive across a closed terminal is the job of Rex, tmux or
+  similar. A client may stop a pi, and open a new one beside a running pi
+  (section 4), but Rex, tmux, herdr or the person's own command owns the
+  new window. Nothing
   of PiRC's runs without a pi unless the person turns it on: pircd, the
   computer's one endpoint on a hosted relay, a background process a pi
   starts and that exits when the last pi has gone (section 4, "pircd"),
@@ -47,7 +48,7 @@ pi's resources, check cost.
 | Licence | decided | open source by part, the copyright Justino Ltd's: MIT for the extension, the code it shares with clients, the push gateway and the rest of the tree, since they run on other people's machines or are meant to be reused; AGPL-3.0 for the relay and the web app, which run as services; GPL-3.0 for the mobile app, so that only the copyright holder can safely publish it in Apple's store; the names under a trademark policy (section 12, step 15). Adapted MIT code keeps its notice and is listed in `NOTICE` |
 | Distribution | decided | releases are signed tags, each with its notes from `CHANGELOG.md` (section 12, step 15). The extension is a pi package: on npm as `pirc-extension`, published by a GitHub Action from each release's own extension archive, checked byte for byte against its `SHA256SUMS`, through npm's trusted publishing, with provenance and no token kept anywhere, so that pi's package gallery lists it and an install needs no `git`; and in its own public repository, `pirc-dev/pirc-extension`, whose default branch moves only at releases, so that an install without a tag runs released code. The docs lead with npm, git second. pi counts the two installs as different packages and loads both, which would lose the `/pirc` command, so the copy pi loads second does nothing but say which install to `pi remove` (`extension/src/copies.ts`). The relay and the web app are released on GitHub for self-hosters to download, and as container images for amd64 and arm64 on ghcr.io/pirc-dev, built by a GitHub Action from each release's own archives, checked against its `SHA256SUMS`, with provenance, with a Compose file with Caddy (`docker/`), so that self-hosting needs neither certificates by hand nor Node. The Compose file wakes phones through the publisher's push gateway, as the relay's own settings do (`SECURITY.md`), and says how to turn it off. Any part can also be built from any commit (`sh/build.sh`, section 12, step 9) |
 | Session identity | proposed | section 4 |
-| Where a session runs | decided | the extension announces the terminal pi runs in (tmux session and window, herdr workspace and tab), detected built in or given by another pi extension through `pirc:place`; clients title a session by pi's name for it, else its first message, else its folder, and list them below the tmux session or herdr workspace, the most recent first, each under its window's or tab's name; clients stop a pi, and open a new one beside a running pi through its tmux or herdr; with pircd on, pircd launches by the `launch` setting (tmux or herdr beside the group, a background tmux session `pirc`, or a command of the person's own), and the `pirc:launcher` event, through which another extension gave code to launch with, is retired; with pircd off it still works as before (section 4) |
+| Where a session runs | decided | the extension announces the terminal pi runs in (Rex session and tab, herdr workspace and tab, tmux session and window, in that order where several are present), detected built in or given by another pi extension through `pirc:place`; clients title a session by pi's name for it, else its first message, else its folder, and list them below the Rex session, tmux session or herdr workspace, the most recent first, each under its window's or tab's name; clients stop a pi, and open a new one beside a running pi through its Rex, herdr or tmux; with pircd on, pircd launches by the `launch` setting (Rex, herdr or tmux beside the group, a background session `pirc` in Rex when a Rex server answers, else in tmux, or a command of the person's own), and the `pirc:launcher` event, through which another extension gave code to launch with, is retired; with pircd off it still works as before (section 4) |
 | Starting agents with no pi running | decided | an opt-in launcher, turned on at the machine: with pircd on, `"launcher": true` in host.json, a login item per account folder that runs pircd from login, which never idles out and announces the computer's `starts_agents` session, and runs on only to launch if pircd is turned off after; with pircd off, a pi with no conversation kept in a tmux window; other methods are the person's own command (`launch`); no updates of its own unless the person asks (section 4) |
 | The endpoint on a hosted relay | decided | the computer, not each pi: its pis share the keys already, so a channel per pi isolates nothing and costs a handshake, a channel slot and a relay connection per pi. pircd, one process per account folder and computer, started by a pi, holds the computer's relay connection and one channel per client; pis talk to it over a Unix socket only the person's user can open, with no token or encryption of its own, since anything that can open it can read the keys. Being built, off unless turned on (section 4, "pircd") |
 | Account model | decided | one relay is one account; the relay registers clients and hosts, and every client sees every host (section 5) |
@@ -201,21 +202,39 @@ Within this:
   input box; Branches in the session's actions lists the others, to switch
   to one, again with or without a summary. Custom instructions for the
   summary are not offered yet.
-- **Where a session runs.** People run pi in tmux, in
-  herdr, or in other multiplexers, and there the names they gave their
-  windows and tabs are what tells one agent from another; a folder and a
-  model do not. The announcement carries a `place`:
-  - **Structured**: the multiplexer (`tmux`, `herdr`, or another an
-    extension names), the group (tmux session, herdr workspace), the window
-    (tmux window, herdr tab) and the pane's label, each with its number
-    where it has one; or **a display string** alone, for a place whose
-    structure the extension does not know.
-  - **Built in**, detected from the environment: tmux by `$TMUX_PANE` (one
-    `tmux display-message` for the names), herdr by `HERDR_ENV` (its socket:
-    `pane.current` for the pane's workspace and tab, then their labels, each
-    request on a connection of its own, since herdr answers one per
-    connection and then closes it). Other
-    multiplexers (zellij, wezterm, kitty) are left to extensions.
+- **Where a session runs.** People run pi in Rex, tmux, herdr, or other
+  multiplexers, and there the names they gave their windows and tabs are
+  what tells one agent from another; a folder and a model do not. The
+  announcement carries a `place`:
+  - **Structured**: the multiplexer (`rex`, `tmux`, `herdr`, or another an
+    extension names), the group (Rex session, tmux session, herdr
+    workspace), the window (Rex tab, tmux window, herdr tab) and the pane's
+    label, each with its number where it has one; or **a display string**
+    alone, for a place whose structure the extension does not know.
+  - **Built in**, detected from the environment, Rex first, then herdr,
+    then tmux, since herdr can run inside tmux and is then the nearer:
+    - **Rex** by `REX_BLOCK`, the block's ID, and `REX_SERVER`, its
+      server's address where set (else Rex's default server). Every call
+      goes through Rex's own command (the one in `REX_BIN_DIR`, else `rex`
+      on the `PATH`) with autostart off and the server named, since Rex
+      otherwise falls back to its default server when the one named does
+      not answer, or starts one. pi counts as in Rex only when its block is
+      on that server and the block's program is pi or one of pi's
+      ancestors (`rex block call ... process`, then `ps`): a tmux or herdr
+      server started inside Rex passes `REX_BLOCK` on to everything it
+      runs, long after, and pi there is in tmux or herdr. That is found once
+      per process, either way; then one `rex session inspect` on the
+      block's ID gives the session's label, the tab's label and number
+      (from 1, as Rex counts), and the block's label where its tab holds
+      several. Rejected: `REX_BLOCK` alone (the case above opens new agents
+      in the wrong place), and the session's or tab's name as the address
+      (a rename would lose it; Rex's IDs stay).
+    - **herdr** by `HERDR_ENV` (its socket: `pane.current` for the pane's
+      workspace and tab, then their labels, each request on a connection
+      of its own, since herdr answers one per connection and then closes
+      it).
+    - **tmux** by `$TMUX_PANE` (one `tmux display-message` for the names).
+    Other multiplexers (zellij, wezterm, kitty) are left to extensions.
   - **Given by another pi extension**, through pi's inter-extension events:
     `pirc:place` with fields replaces the built-in detection for that
     process until the next event, an empty place shows nothing (the way to
@@ -228,14 +247,14 @@ Within this:
     session whose window is renamed shows the old name until it next does
     something; an extension that gives the place can update it whenever it
     likes.
-  - **Names and windows.** A tmux window or herdr tab can
+  - **Names and windows.** A Rex tab, tmux window or herdr tab can
     hold several panes, each with its own pi, so it cannot name a session.
     Clients title a session by pi's own name for it (`/name`, `--name`, or
     an extension's), else by the first line of its first message, as pi's
     own session list does, else by its folder; the extension announces
     that first line (`first_prompt`), since a client's history can start
-    later. The web app lists a host's sessions by tmux session or herdr
-    workspace, the most recent first, each with its window's or tab's name
+    later. The web app lists a host's sessions by Rex session, tmux
+    session or herdr workspace, the most recent first, each with its window's or tab's name
     above its own. Rejected: a heading over a window's sessions in the
     terminal's order, which reads as naming only the first; pi's name on
     a line under the window's (the window would still look like the
@@ -256,22 +275,29 @@ Within this:
     cannot be stopped this way: that would need another pi on the machine,
     left for later.
   - **Launch, beside a running pi** (`Launch`): the client asks a pi to
-    open another in its own tmux session or herdr workspace, which it can
-    reach (its tmux server through `$TMUX`, herdr through its socket), so
-    machines that mix terminals need no setting. With pircd off, a machine
-    with no connected pi offers nothing, and a pi outside a multiplexer
-    has no launcher. With pircd on, pircd launches instead ("pircd",
-    "Launching" below), also with no group: in a background tmux session.
+    open another in its own Rex session, herdr workspace or tmux session,
+    which it can reach (its Rex server by its address, herdr through its
+    socket, its tmux server through `$TMUX`), so machines that mix
+    terminals need no setting. With pircd off, a machine with no connected
+    pi offers nothing, and a pi outside a multiplexer has no launcher.
+    With pircd on, pircd launches instead ("pircd", "Launching" below),
+    also with no group: in a background Rex or tmux session.
     Rejected: choosing any terminal on a machine; opening a Terminal or
     iTerm window on macOS, which needs the automation permission and has
     no Linux counterpart.
-  - **The launchers**, built in: tmux, a new window after pi's, in the
-    background (`new-window -d -a`, on the window of `$TMUX_PANE`); herdr, a
-    new tab in pi's workspace, not focused (its `layout.apply`, checked
-    against herdr 0.9.5), each request on a connection of its own, since
-    herdr closes a connection after one answer. herdr's is tried first, as
-    for the place. Nothing is built in for a plain
-    terminal emulator, which has no general way to open a window.
+  - **The launchers**, built in, in the place's order: Rex, a new tab in
+    the session that holds pi's block now, in the background (`rex window
+    new -s <block> --shell=none --focus=false`, the command run directly,
+    as tmux runs it), on pi's server by its address, the block asked for
+    again at each launch, so that a session renamed or a tab moved since
+    changes nothing; offered only once pi is found in its block, as for
+    the place. herdr, a new tab in pi's workspace, not focused (its
+    `layout.apply`, checked against herdr 0.9.5), each request on a
+    connection of its own, since herdr closes a connection after one
+    answer. tmux, a new window after pi's, in the background (`new-window
+    -d -a`, on the window of `$TMUX_PANE`); Rex has no such position, and
+    a new tab goes last. Nothing is built in for a plain terminal
+    emulator, which has no general way to open a window.
   - **Given by another extension**, with pircd off only, the way
     `pirc:place` gives the place: `pirc:launcher` with `{ name, launch({
     cwd, command, env, name }) }` replaces the built-in launcher for that
@@ -294,26 +320,36 @@ Within this:
     terminal's `PATH` can differ. When none does, the launch fails at once
     (`PI_FAILED`) with why this pi's own did not. The standalone
     launcher's saved command is looked at the same way each time it is
-    used. In tmux, a new pi whose window has closed or died two seconds
-    after opening also fails the launch, with its status when tmux kept
-    the window, rather than the client waiting for it to connect. It
-    gets this pi's `PI_*` and `PIRC_*` variables, so that it uses the same
-    agent folder and relay, but not `PIRC_TOKEN`, nor `PI_CODING_AGENT`,
-    which pi sets for what it runs, and `PIRC_LAUNCH`, the request's ID,
-    which it announces (`launch_id`) so that the client that asked opens
-    its chat once it connects.
+    used. In Rex and tmux, a new pi whose window has closed or died two
+    seconds after opening also fails the launch, with its status when the
+    multiplexer kept it (Rex keeps a block whose program failed at once,
+    with its exit, for the person to read), rather than the client waiting
+    for it to connect. It gets this pi's `PI_*` and `PIRC_*` variables, so
+    that it uses the same agent folder and relay, but not `PIRC_TOKEN`,
+    nor `PI_CODING_AGENT`, which pi sets for what it runs, and
+    `PIRC_LAUNCH`, the request's ID, which it announces (`launch_id`) so
+    that the client that asked opens its chat once it connects. It gets
+    `REX_SERVER` too: in Rex, the address of the server it opened on,
+    which Rex does not set in its terminals, so that the new pi finds its
+    block there; elsewhere, the one this pi names, so that its own
+    background sessions open on the same Rex server. Rex keeps a
+    terminal's variables with it, saved to disk, and gives them again when
+    it restores the terminal; none of these is a secret.
   - **The folder**: the client offers the pi's own first, then those of the
     machine's other live and saved sessions (from `ListPastSessions`), or a
     path typed in; a leading `~` is the home directory, and one that is
     not an existing folder is refused (`INVALID`). A past session is
     resumed from the new pi's menu, not at launch.
-  - **The window's name**: the client names the new
-    tmux window or herdr tab (`Launch.name`), by default after the
-    folder's last part, which the person can change; tmux would otherwise
-    name it after its command, `node` where pi runs under node. Naming it
-    turns tmux's automatic renaming off for that window, as naming a
-    window by hand does; an empty name leaves it to the terminal. A
-    launcher from another extension gets the name to use or ignore.
+  - **The window's name**: the client names the new Rex tab, tmux
+    window or herdr tab (`Launch.name`), by default after the folder's
+    last part, which the person can change; tmux would otherwise name it
+    after its command, `node` where pi runs under node. Naming it turns
+    tmux's automatic renaming off for that window, as naming a window by
+    hand does; an empty name leaves it to the terminal. Rex takes a label
+    as it is, with nothing expanded, set once the tab is open (`rex window
+    rename -- <id> <name>`), so that a name starting with `-` is never
+    read as an option. A launcher from another extension gets the name to
+    use or ignore.
 - **Starting agents on a machine with no pi running.** Beside a running
   pi is the only way above, so a machine whose last pi has exited could
   never get a new agent from a client. The launcher, opt-in, does it, like
@@ -338,9 +374,11 @@ Within this:
     removes. The unit runs `node launcher.js run`, which looks every 15
     seconds for the launcher's window and makes it if missing: the
     platform's service manager keeps that loop, and the loop keeps the pi.
-  - **The built-in method** opens the new pi in a window of a tmux session
-    named `pirc`, made if missing, on the person's default tmux server, so
-    that `tmux attach -t pirc` shows it; herdr's, a tab in a workspace of
+  - **The built-in method** opens the new pi, with pircd on, in a tab of
+    a Rex session named `pirc` when a Rex server answers, which Rex's app
+    shows ("Launching" below); otherwise, and with pircd off, in a window
+    of a tmux session named `pirc`, made if missing, on the person's
+    default tmux server, so that `tmux attach -t pirc` shows it; herdr's, a tab in a workspace of
     that name, where herdr runs. The new pi is the launcher's own pi with
     `PIRC_LAUNCH`, as above, so the client that asked opens its chat once
     it connects, and from then on it is an ordinary session in its group.
@@ -381,8 +419,8 @@ Within this:
     Start off until it answers), says "No such folder" in the sheet, keeps
     a trailing slash, and on phones the field has no autocorrection,
     capitals or spelling check. A method may refuse folders of its own.
-  - **Errors** come back at once and readable (no tmux, no such folder, a
-    method that failed), never only as the 45-second note. No push says an
+  - **Errors** come back at once and readable (no tmux and no Rex
+    server, no such folder, a method that failed), never only as the 45-second note. No push says an
     agent started, since its chat opening says it, and the launcher sends
     no pushes of its own; a launched agent notifies as any session does.
   - **Updates.** The launcher installs no code by itself, as pi does not:
@@ -505,10 +543,17 @@ Within this:
     closed past 4 MiB queued. `cases/channel/` holds cases clients check
     against.
   - **Launching** (local version 3). Each pi reports to pircd, when it
-    connects, what launching beside it needs (`LaunchReport`): its tmux
-    server socket and pane, or herdr's socket and pane, the command that
-    runs pi now (the first of the commands above that answers), its `PATH`
-    and `SHELL`, its `PI_*` and `PIRC_*` settings, and `TMUX_TMPDIR`.
+    connects, what launching beside it needs (`LaunchReport`): its Rex
+    block (the server's address, the block's and session's IDs, and the
+    session's and tab's labels for words), or herdr's socket and pane, or
+    its tmux server socket and pane, one at most, in the place's order;
+    the command that runs pi now (the first of the commands above that
+    answers), its `PATH` and `SHELL`, its `PI_*` and `PIRC_*` settings,
+    `TMUX_TMPDIR`, and `REX_SERVER`. The Rex fields came within version 3,
+    as fields a pircd before them ignores: it takes such a pi as in no
+    multiplexer, and opens its new agents in the background session, until
+    a pi starts the newer pircd. pircd groups pis by Rex server and
+    session ID, so that a renamed session stays one group.
     pircd answers `launch` and `check_folder` itself (a folder check reads
     only the file system) and passes `list_past_sessions` to the pi that
     runs the session named, since pi lists past sessions only through a
@@ -518,21 +563,42 @@ Within this:
     launch beside a group uses the most recent report of that group; one
     with no group (the `starts_agents` session) the most recent report, or
     the launcher's saved settings, with pircd's clean environment, which
-    has no `TMUX`, so the background session never opens in a tmux server
-    pircd happened to start from. A pi at version 2 or below reports
+    has no `TMUX` and no `REX_*`, so the background session never opens in
+    a tmux or Rex server pircd happened to start from: the Rex server is
+    the one the report names (`REX_SERVER`, or the launcher's saved
+    one), else Rex's default, found from `HOME` and `XDG_RUNTIME_DIR`. A pi at version 2 or below reports
     nothing and launches beside itself, as without pircd. The same launch
     code runs in pis connected directly while pircd is on.
     - **The `launch` setting** in host.json: `"auto"` (the default),
-      `"tmux"`, `"herdr"`, or a command. `auto` opens beside the group in
-      its herdr workspace or tmux session; otherwise, if tmux is
-      installed, in a window of a background tmux session `pirc` on the
-      person's default tmux server (`TMUX_TMPDIR` honoured), made if
-      missing, which `tmux attach -t pirc` shows, as pircd's log says
-      (tmux expands formats in a window's name and its folder, where
-      `#(...)` runs a command: a `#` in either is doubled);
-      otherwise it does not launch, and the announcement's
-      `launcher_unavailable` says why (install tmux, or set `launch`), for
-      clients to show "new agent" unavailable with it.
+      `"rex"`, `"tmux"`, `"herdr"`, or a command. `auto` opens beside the
+      group in its Rex session, herdr workspace or tmux session, in that
+      order; otherwise in a background session `pirc`: in Rex when a Rex
+      server answers, as a new tab, the session made if missing and found
+      by its label, which Rex shows among its sessions on every device
+      connected to that server; else, if tmux is installed, in a window of
+      a background tmux session `pirc` on the person's default tmux server
+      (`TMUX_TMPDIR` honoured), made if missing, which `tmux attach -t
+      pirc` shows, as pircd's log says (tmux expands formats in a window's
+      name and its folder, where `#(...)` runs a command: a `#` in either
+      is doubled); otherwise it does not launch, and the announcement's
+      `launcher_unavailable` says why (start Rex or install tmux, or set
+      `launch`), for clients to show "new agent" unavailable with it.
+      `"rex"` opens beside the pi's Rex session, else in the background
+      Rex session, and otherwise does not launch, saying that no Rex
+      server answers; never in tmux. `"tmux"` and `"herdr"` pass Rex by.
+    - **Rex before tmux, for the background session**, because Rex keeps
+      its sessions across a restart of its server and resumes pi in them
+      by itself, where tmux loses them; because its sessions show in Rex's
+      app wherever the person connects to that server, where tmux's need
+      `tmux attach`; and because a person with a Rex server running has
+      chosen it. Only a server that answers counts, asked with autostart
+      off: PiRC never starts one, which would hold agents in a server the
+      person did not start and no window shows. Whether one answers is
+      asked again at each launch, so a launch goes where it says then; for
+      the announcement, the answer is kept 30 seconds, asked in the
+      background, and a change announced again (the pi's sessions, or
+      pircd's own). The command that runs pi has no part in it: a pi
+      already in Rex opens beside itself.
     - **A command of the person's own**, its interface fixed: fields may
       be added, never removed or changed; a break is `"v":2`, with v1
       kept. `"launch": {"command": [...], "label": "...", "description":
@@ -542,11 +608,13 @@ Within this:
       pircd runs it with the request as its first argument and one JSON
       object on standard input, then closes it (a broken pipe is
       ignored): `{"v":1, "cwd", "command", "env", "name", "group"}`, with
-      `group` `null` when the client named none, else `{"kind":"tmux",
-      "socket", "session", "window"}` or `{"kind":"herdr", "socket",
-      "workspace"}`. `env` is what the new pi needs on a bare environment:
-      `PATH` and `SHELL` as the reporting pi has them, `HOME`, `LANG`, the
-      `PI_*`/`PIRC_*` settings and `PIRC_LAUNCH`; no `TERM`. The command
+      `group` `null` when the client named none, else `{"kind":"rex",
+      "server", "session", "sessionId", "block", "window"}`,
+      `{"kind":"tmux", "socket", "session", "window"}` or `{"kind":"herdr",
+      "socket", "workspace"}`. `env` is what the new pi needs on a bare
+      environment: `PATH` and `SHELL` as the reporting pi has them, `HOME`,
+      `LANG`, the `PI_*`/`PIRC_*` settings, `REX_SERVER` where the pi
+      names one, and `PIRC_LAUNCH`; no `TERM`. The command
       starts `command` in `cwd` with `env` added and exits 0, or not 0
       with one line on standard error, which the clients show; it may
       refuse a folder that way. It runs with pircd's clean environment and
@@ -588,7 +656,7 @@ Within this:
     again (a newer install, another account) and 0 to stay down (the
     launcher turned off). Stopping it stops only pircd (`KillMode=process`,
     `AbandonProcessGroup`): a tmux server it started, with the agents in
-    it, goes on. With the setting on, a pi that finds no pircd starts the
+    it, goes on; Rex's server is never pircd's to start. With the setting on, a pi that finds no pircd starts the
     service rather than pircd itself; the service's pircd asks a
     pi-started one to stand down, waits up to 10 seconds for it, and
     otherwise exits 75 to be tried again. `PIRC_SERVICE_MANAGER=none`
@@ -2178,8 +2246,8 @@ built; steps 14 and 15 are not finished.
         nothing to scroll counts as at its end, as the web page's does, so
         that one made short by going back shows its end rather than a
         button to go there.
-      - **A new agent beside a running pi**: + on a tmux session's or
-        herdr workspace's line, or on a host's when its sessions are all
+      - **A new agent beside a running pi**: + on a Rex session's, tmux
+        session's or herdr workspace's line, or on a host's when its sessions are all
         in one, and New agent in the session's actions, where its pi has a
         launcher; in that pi's folder, one of the host's live or saved
         sessions', or one typed in, its window named after the folder

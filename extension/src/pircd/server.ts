@@ -262,7 +262,7 @@ export class Pircd {
         return;
       case "report": {
         const r = k.value;
-        this.log(`pi ${pi.instanceId} reports ${r.herdr ? `herdr workspace ${r.herdr.workspace}` : r.tmux ? `tmux session ${r.tmux.session}` : "no multiplexer"}, pi ${r.command.join(" ")}`);
+        this.log(`pi ${pi.instanceId} reports ${r.rex ? `Rex session ${r.rex.sessionId}` : r.herdr ? `herdr workspace ${r.herdr.workspace}` : r.tmux ? `tmux session ${r.tmux.session}` : "no multiplexer"}, pi ${r.command.join(" ")}`);
         if (pi.carried && pi.version >= 3) this.carry?.frame(pi.carried, f);
         return;
       }

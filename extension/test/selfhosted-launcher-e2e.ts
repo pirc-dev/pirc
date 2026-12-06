@@ -67,7 +67,7 @@ writeFileSync(
     launcherService: {
       pi: piCmd,
       path: process.env.PATH,
-      env: { PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: "1", PI_SKIP_VERSION_CHECK: "1", PIRC_CONFIG: config, PIRC_TOKEN: hostToken, PIRC_LOG: join(T, "agent.log"), PIRC_SERVICE_MANAGER: "none", TMUX_TMPDIR: tmuxDir },
+      env: { PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: "1", PI_SKIP_VERSION_CHECK: "1", PIRC_CONFIG: config, PIRC_TOKEN: hostToken, PIRC_LOG: join(T, "agent.log"), PIRC_SERVICE_MANAGER: "none", TMUX_TMPDIR: tmuxDir, REX_SERVER: `unix://${T}/no-rex.sock` },
       source: "",
       autoUpdate: false,
     },
