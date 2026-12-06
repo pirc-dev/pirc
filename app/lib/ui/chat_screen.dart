@@ -894,23 +894,26 @@ class _Header extends StatelessWidget {
         );
       }));
     }
+    // On a phone: the way back and the actions, then the title with where
+    // it runs beside it, then the model, context and cost. Its state is
+    // the chat's own to say, at its foot.
     return MediaQuery.withClampedTextScaling(maxScaleFactor: 1.5, child: Container(
-      decoration: BoxDecoration(color: look.card, border: Border(bottom: BorderSide(color: look.rule, width: 0.5))),
-      padding: EdgeInsets.only(top: pad.top, bottom: 10, left: pad.left, right: pad.right),
+      color: look.card,
+      padding: EdgeInsets.only(top: pad.top, bottom: 8, left: pad.left, right: pad.right),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        // A line for the way back and the actions, then the title.
         SizedBox(
           height: 44,
           child: Row(children: [const SizedBox(width: 4), _Back(), const Spacer(), ?more, const SizedBox(width: 8)]),
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(children: [if (badge != null) ...[badge, const SizedBox(width: 8)], Expanded(child: name)]),
+          child: Row(children: [
+            Flexible(child: name),
+            if (placeLine != null) ...[const SizedBox(width: 8), Flexible(flex: 2, child: placeLine)],
+          ]),
         ),
-        // In line with the title; each line cut at its end, the context
-        // and cost never.
-        if (placeLine != null) Padding(padding: const EdgeInsets.fromLTRB(56, 2, 16, 0), child: placeLine),
-        if (modelLine != null) Padding(padding: const EdgeInsets.fromLTRB(56, 2, 16, 0), child: modelLine),
+        // Each line cut at its end, the context and cost never.
+        if (modelLine != null) Padding(padding: const EdgeInsets.fromLTRB(16, 1, 16, 0), child: modelLine),
       ]),
     ));
   }
@@ -1021,7 +1024,7 @@ class _Ended extends StatelessWidget {
     final host = was == null ? '' : (was.hostLabel.isNotEmpty ? was.hostLabel : was.hostname);
     return LayoutBuilder(
       builder: (context, c) => Container(
-        decoration: BoxDecoration(color: look.page, border: Border(top: BorderSide(color: look.rule, width: 0.5))),
+        decoration: BoxDecoration(color: look.card),
         padding: EdgeInsets.fromLTRB(wide ? math.max(16, (c.maxWidth - 640) / 2) : 16 + pad.left, 12, wide ? math.max(16, (c.maxWidth - 640) / 2) : 16 + pad.right, 12 + pad.bottom),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
           Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 2, children: [
@@ -1112,7 +1115,7 @@ class _Bubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    final style = look.text(size: TextSize.callout, height: 1.375, color: refused ? look.ink : look.onAccent);
+    final style = look.text(size: TextSize.callout, height: 1.4, color: look.ink2);
     final source = this.source;
     final finding = source == null ? null : Finding.of(context);
     final hits = finding == null ? const <Hit>[] : hitsIn(text, finding.needle);
@@ -1120,38 +1123,28 @@ class _Bubble extends StatelessWidget {
     final shownHit = hits.where((h) => h.n == shown).firstOrNull;
     Widget words = hits.isEmpty ? Text(text, style: style) : Text.rich(markSpan(look, TextSpan(text: text), hits, shown), style: style);
     if (shownHit != null) words = FoundMark(at: (source: source!, n: shownHit.n), range: TextRange(start: shownHit.start, end: shownHit.end), child: words);
-    final bubble = ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.82),
-      child: Opacity(
-        opacity: faded ? 0.5 : 1,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-          decoration: BoxDecoration(
-            color: refused ? look.blockWash : look.accent,
-            border: refused ? Border.all(color: look.block) : null,
-            borderRadius: const BorderRadius.only(topLeft: Radius.circular(20), topRight: Radius.circular(20), bottomLeft: Radius.circular(20), bottomRight: Radius.circular(6)),
-          ),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            if (images.isNotEmpty) Padding(padding: EdgeInsets.only(bottom: text.isEmpty && files.isEmpty ? 0 : 6), child: Thumbs(images: images)),
-            if (files.isNotEmpty) Padding(padding: EdgeInsets.only(bottom: text.isEmpty ? 0 : 6), child: FileChips(files: files, onAccent: !refused)),
-            if (text.isNotEmpty)
-              // Selected, lighter on the accent: the system's own tint is
-              // the accent's.
-              DefaultSelectionStyle(
-                selectionColor: refused ? null : look.onAccent.withValues(alpha: 0.4),
-                child: words,
-              ),
-          ]),
-        ),
+    // On the chat's one left edge, as pi's words are: a bar in the accent
+    // and a small label say whose they are; a refused one's in red.
+    final edge = refused ? look.block : look.accent;
+    final bubble = Opacity(
+      opacity: faded ? 0.5 : 1,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.only(left: 10, top: 1, bottom: 1),
+        decoration: BoxDecoration(border: Border(left: BorderSide(color: edge, width: 2))),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          ExcludeSemantics(child: Text('YOU', style: look.text(size: TextSize.caption, weight: FontWeight.w600, color: edge, spacing: 0.2))),
+          const SizedBox(height: 2),
+          if (images.isNotEmpty) Padding(padding: EdgeInsets.only(bottom: text.isEmpty && files.isEmpty ? 0 : 6), child: Thumbs(images: images)),
+          if (files.isNotEmpty) Padding(padding: EdgeInsets.only(bottom: text.isEmpty ? 0 : 6), child: FileChips(files: files, onAccent: false)),
+          if (text.isNotEmpty) words,
+        ]),
       ),
     );
     // To a screen reader, said as the user's.
-    return Align(
-      alignment: Alignment.centerRight,
-      child: offer == null
-          ? Semantics(container: true, label: 'You', child: Selectable(child: bubble))
-          : Semantics(container: true, label: 'You', button: true, hint: 'Go back or fork from here', child: Selectable(onTap: offer, child: bubble)),
-    );
+    return offer == null
+        ? Semantics(container: true, label: 'You', child: Selectable(child: bubble))
+        : Semantics(container: true, label: 'You', button: true, hint: 'Go back or fork from here', child: Selectable(onTap: offer, child: bubble));
   }
 }
 
@@ -1242,7 +1235,7 @@ class _Unsent extends StatelessWidget {
           onPressed: f,
           child: Text(label, style: look.text(size: TextSize.callout, weight: quiet ? FontWeight.w400 : FontWeight.w600, color: quiet ? look.ink2 : look.ink).copyWith(decoration: TextDecoration.underline, decorationColor: look.ink3)),
         );
-    return Column(crossAxisAlignment: CrossAxisAlignment.end, spacing: 6, children: [
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [
       _Bubble(
         text: p.text,
         images: [for (final i in p.images ?? const <StoredImage>[]) i.data],
@@ -1251,7 +1244,7 @@ class _Unsent extends StatelessWidget {
         refused: trouble,
       ),
       if (trouble) ...[
-        Text(why, textAlign: TextAlign.right, style: look.text(size: TextSize.footnote, color: look.block)),
+        Padding(padding: const EdgeInsets.only(left: 12), child: Text(why, style: look.text(size: TextSize.footnote, color: look.block))),
         Row(mainAxisSize: MainAxisSize.min, children: [
           link('Retry', () => model.retry(id, p)),
           link('Edit', edit),
@@ -1259,6 +1252,7 @@ class _Unsent extends StatelessWidget {
         ]),
       ] else
         Row(mainAxisSize: MainAxisSize.min, children: [
+          const SizedBox(width: 12),
           if (p.state == 'sending') ...[const Spinner(radius: 5), const SizedBox(width: 6)],
           Text.rich(TextSpan(children: [
             TextSpan(text: state, style: look.text(size: TextSize.footnote, weight: FontWeight.w500, color: look.ink3)),
@@ -1368,14 +1362,12 @@ class _ThinkingState extends State<_Thinking> with _Remembered {
             const _Unfolding().dispatch(context);
             setState(() => _open = !_open);
           },
-          // The pill is a control, not text: the reply around it selects.
+          // A control, not text: the reply around it selects.
           child: SelectionContainer.disabled(
-            child: Container(
+            child: SizedBox(
               height: 30,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(15)),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Text('Thinking', style: look.text(size: TextSize.callout, weight: FontWeight.w500, color: look.ink3)),
+                Text('Thinking', style: look.text(size: TextSize.footnote, color: look.ink3)),
                 const SizedBox(width: 6),
                 AnimatedRotation(turns: _open ? 0.25 : 0, duration: const Duration(milliseconds: 150), child: Icon(CupertinoIcons.chevron_forward, size: 12, color: look.ink3)),
               ]),
@@ -1388,7 +1380,7 @@ class _ThinkingState extends State<_Thinking> with _Remembered {
           margin: const EdgeInsets.only(top: 10),
           padding: const EdgeInsets.only(left: 12),
           decoration: BoxDecoration(border: Border(left: BorderSide(color: look.wash2, width: 2))),
-          child: Text(widget.text, style: look.text(size: TextSize.callout, height: 1.6, color: look.ink2, style: FontStyle.italic)),
+          child: Text(widget.text, style: look.text(size: TextSize.footnote, height: 1.5, color: look.ink2)),
         ),
     ]);
   }
@@ -1588,7 +1580,7 @@ class _SummaryState extends State<_Summary> with _Remembered {
                 const _Unfolding().dispatch(context);
                 setState(() => _open = false);
               },
-              child: Text(widget.text, style: look.text(size: TextSize.callout, height: 1.6, color: look.ink2, style: FontStyle.italic)),
+              child: Text(widget.text, style: look.text(size: TextSize.footnote, height: 1.5, color: look.ink2)),
             ),
           ),
       ]),
@@ -1673,8 +1665,8 @@ class _MarkPainter extends CustomPainter {
   bool shouldRepaint(_MarkPainter old) => old.kind != kind || old.color != color;
 }
 
-// A tool call on the grouped grey: its line opens to its arguments and
-// output, and is open while it runs and shows output. An edit shows its
+// A tool call, one line on the chat's edge: it opens to its arguments
+// and output, under its name, and is open while it runs and shows output. An edit shows its
 // changes.
 class _Tool extends StatefulWidget {
   const _Tool(this.t, {required this.now, this.waiting = false, required this.image});
@@ -1732,10 +1724,7 @@ class _ToolState extends State<_Tool> with _Remembered {
     final outStyle = r?.isError == true ? pre.copyWith(color: look.block) : pre;
     // Wider than the column, it grows beside it on a wide screen, then
     // offers its output full screen (wide.dart).
-    return WideBlock(builder: (context, wide) => Container(
-      decoration: BoxDecoration(color: look.page, borderRadius: BorderRadius.circular(12), border: r?.isError == true ? Border.all(color: look.block) : null),
-      clipBehavior: Clip.antiAlias,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    return WideBlock(builder: (context, wide) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         _Fold(
           open: open,
           child: GestureDetector(
@@ -1745,12 +1734,11 @@ class _ToolState extends State<_Tool> with _Remembered {
               setState(() => _open = !open);
             },
             child: Container(
-              constraints: const BoxConstraints(minHeight: 40),
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              constraints: const BoxConstraints(minHeight: 32),
               child: Row(children: [
                 _Mark(r?.isError == true ? 'failed' : widget.waiting ? 'waiting' : running ? 'running' : 'done'),
-                const SizedBox(width: 8),
-                Text(t.name.isEmpty ? 'tool' : t.name, style: look.text(size: TextSize.callout, weight: FontWeight.w600)),
+                const SizedBox(width: 6),
+                Text(t.name.isEmpty ? 'tool' : t.name, style: look.mono(size: TextSize.footnote, weight: FontWeight.w600)),
                 const SizedBox(width: 8),
                 Expanded(child: Text(toolSummary(t).split('\n').first, style: look.mono(size: TextSize.footnote, color: look.ink2), maxLines: 1, overflow: TextOverflow.ellipsis)),
                 if (r?.exitCode != null && r!.exitCode != 0) ...[const SizedBox(width: 8), Text('exit ${r.exitCode}', style: look.mono(size: TextSize.footnote, color: look.block, weight: FontWeight.w600))],
@@ -1763,16 +1751,15 @@ class _ToolState extends State<_Tool> with _Remembered {
         // Shown open or folded: the result's point, often.
         if (r != null && r.images.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+            padding: const EdgeInsets.fromLTRB(20, 0, 0, 8),
             child: Align(alignment: Alignment.centerLeft, child: Thumbs(images: [for (final i in r.images) widget.image(i.key)])),
           ),
         if (open)
           Selectable(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+              padding: const EdgeInsets.fromLTRB(20, 0, 0, 8),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [
                 if (diff != null) ...[
-                  heading('CHANGES'),
                   block(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     for (final l in diffLines(diff))
                       Container(
@@ -1783,11 +1770,14 @@ class _ToolState extends State<_Tool> with _Remembered {
                       ),
                   ])),
                 ] else ...[
-                  heading('ARGUMENTS'),
-                  block(Text(argLines(t), style: pre, softWrap: false)),
+                  // While it runs its line says what it runs: only its output.
+                  if (!running) ...[
+                    heading('ARGUMENTS'),
+                    block(Text(argLines(t), style: pre, softWrap: false)),
+                  ],
                   if (out.isNotEmpty) ...[
                     Row(children: [
-                      Expanded(child: heading(running ? 'OUTPUT SO FAR' : 'OUTPUT')),
+                      Expanded(child: running ? const SizedBox() : heading('OUTPUT')),
                       if (wide)
                         SelectionContainer.disabled(
                           child: FullScreenButton(
@@ -1808,7 +1798,7 @@ class _ToolState extends State<_Tool> with _Remembered {
             ),
           ),
       ]),
-    ));
+    );
   }
 }
 
@@ -1849,7 +1839,7 @@ class _FoldedState extends State<_Folded> with _Remembered {
             child: Row(children: [
               const _Mark('done'),
               const SizedBox(width: 6),
-              Flexible(child: Text('${widget.tools.length} tools ${widget.tools.map((t) => t.name.isEmpty ? 'tool' : t.name).join(', ')}', style: style, maxLines: 1, overflow: TextOverflow.ellipsis)),
+              Flexible(child: Text('${widget.tools.length} tools · ${widget.tools.map((t) => t.name.isEmpty ? 'tool' : t.name).join(', ')}', style: style, maxLines: 1, overflow: TextOverflow.ellipsis)),
               const SizedBox(width: 6),
               AnimatedRotation(turns: _open ? 0.25 : 0, duration: const Duration(milliseconds: 150), child: Icon(CupertinoIcons.chevron_forward, size: 12, color: look.ink3)),
             ]),
@@ -2150,7 +2140,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
     final short = isShort(MediaQuery.sizeOf(context));
     return LayoutBuilder(
       builder: (context, c) => Container(
-        decoration: BoxDecoration(color: look.page, border: Border(top: BorderSide(color: look.rule, width: 0.5))),
+        decoration: BoxDecoration(color: look.card),
         padding: EdgeInsets.fromLTRB(
             widget.wide ? math.max(12, (c.maxWidth - 640) / 2) : 12 + pad.left, questions.isNotEmpty ? 2 : 10, widget.wide ? math.max(12, (c.maxWidth - 640) / 2) : 12 + pad.right, 10 + pad.bottom),
         // While pi asks, the question in the composer's place: a message
@@ -2162,9 +2152,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
                 // Other extensions' widgets pi shows above its input, above
                 // the box; not while pi asks, whose question takes the room.
                 if (widget.ui case final ui?) ExtensionWidgets(ui),
-                // The status, then the switch and Stop at the end of the line;
-                // with large text, those on a line of their own, so that Stop
-                // is never pushed off the screen.
+                // The status; Stop is in the box, at its end.
                 if (busy)
                   Wrap(
                     alignment: WrapAlignment.spaceBetween,
@@ -2180,21 +2168,6 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
                       // send: Send held (Option or Alt with Return, too, on
                       // a hardware keyboard).
                       if (widget.text.text.trim().isNotEmpty) Text('Hold Send to queue', style: look.text(size: TextSize.footnote, color: look.ink3)),
-                      _compact(Reach(
-                          onTap: () => _stop(s.id),
-                          child: Press(
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          minimumSize: const Size(0, 36),
-                          color: look.blockWash,
-                          borderRadius: BorderRadius.circular(12),
-                          onPressed: () => _stop(s.id),
-                          child: Row(mainAxisSize: MainAxisSize.min, children: [
-                            Container(width: 9, height: 9, decoration: BoxDecoration(color: look.block, borderRadius: BorderRadius.circular(1.5))),
-                            const SizedBox(width: 8),
-                            Text('Stop turn', style: look.text(size: TextSize.callout, weight: FontWeight.w600, color: look.block)),
-                          ]),
-                        )),
-                      ),
                     ],
                   ),
                 if (images.isNotEmpty)
@@ -2254,7 +2227,23 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
                       // with a capital.
                       textCapitalization: TextCapitalization.sentences,
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                      decoration: BoxDecoration(color: look.card, borderRadius: BorderRadius.circular(19), border: Border.all(color: look.rule)),
+                      decoration: BoxDecoration(color: look.page, borderRadius: BorderRadius.circular(19)),
+                      // While pi works, Stop at the box's end: one place for
+                      // what ends the turn.
+                      suffix: busy ? _compact(Padding(padding: const EdgeInsets.all(3), child: Reach(
+                          onTap: () => _stop(s.id),
+                          child: Press(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          minimumSize: const Size(0, 32),
+                          color: look.blockWash,
+                          borderRadius: BorderRadius.circular(16),
+                          onPressed: () => _stop(s.id),
+                          child: Semantics(label: 'Stop turn', excludeSemantics: true, child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            Container(width: 9, height: 9, decoration: BoxDecoration(color: look.block, borderRadius: BorderRadius.circular(1.5))),
+                            const SizedBox(width: 6),
+                            Text('Stop', style: look.text(size: TextSize.callout, weight: FontWeight.w600, color: look.block)),
+                          ])),
+                        )))) : null,
                     )),
                   ),
                   const SizedBox(width: 10),

@@ -348,8 +348,8 @@ void main() {
       final model = await fixture(tester);
       await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1'), brightness: b));
       await tester.pump();
-      expect(find.text('2 tools read, edit'), findsOneWidget, reason: 'two that finished well fold');
-      expect(find.text('Stop turn'), findsOneWidget);
+      expect(find.text('2 tools · read, edit'), findsOneWidget, reason: 'two that finished well fold');
+      expect(find.text('Stop'), findsOneWidget);
       expect(find.text('Steer'), findsNothing, reason: 'no switch: Send steers, and held offers to queue');
       expect(find.text('Message pi now'), findsOneWidget);
       await expectLater(find.byType(ChatScreen), matchesGoldenFile(golden('chat_${b.name}.png')));
@@ -1277,7 +1277,7 @@ void main() {
     await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1')));
     await tester.pump();
     Size reach(Finder f) => tester.getSize(find.ancestor(of: f, matching: find.byType(Reach)).first);
-    for (final f in [find.text('Stop turn'), find.byKey(const ValueKey('send')).first]) {
+    for (final f in [find.text('Stop'), find.byKey(const ValueKey('send')).first]) {
       final size = f.evaluate().first.widget is Text ? reach(f) : tester.getSize(f);
       expect(size.width >= 44 && size.height >= 44, isTrue, reason: '$f: $size');
     }
@@ -1346,7 +1346,7 @@ void main() {
     }
   });
 
-  testWidgets('larger text: Stop stays on the screen, by the status while it fits, then on a line of its own', (tester) async {
+  testWidgets('larger text: Stop stays on the screen, in the message box', (tester) async {
     await phone(tester);
     final model = await fixture(tester);
     // The largest of the standard sizes, then the accessibility ones.
@@ -1354,11 +1354,10 @@ void main() {
       await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1'), text: scale));
       await tester.pump();
       expect(tester.takeException(), isNull, reason: 'nothing overflows at $scale');
-      final stop = tester.getRect(find.text('Stop turn'));
-      final status = tester.getRect(find.textContaining('Working'));
+      final stop = tester.getRect(find.text('Stop'));
+      final box = tester.getRect(find.byType(CupertinoTextField));
       expect(stop.right, lessThanOrEqualTo(390), reason: 'Stop on the screen at $scale');
-      if (scale <= 2) expect((stop.center.dy - status.center.dy).abs(), lessThan(4), reason: 'one line at $scale');
-      if (scale > 3) expect(stop.top, greaterThan(status.bottom), reason: 'a line of its own at $scale');
+      expect(box.contains(stop.center), isTrue, reason: 'in the box at $scale');
       // The header's way back is not cut: its words stop growing.
       expect(tester.getRect(find.byType(BackLink)).top, greaterThanOrEqualTo(47), reason: 'under the status bar at $scale');
     }
@@ -1694,7 +1693,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('send')).first);
     await tester.pump();
     expect(felt, ['HapticFeedbackType.lightImpact']);
-    await tester.tap(find.text('Stop turn'));
+    await tester.tap(find.bySemanticsLabel('Stop turn'));
     await tester.pump();
     expect(felt.last, 'HapticFeedbackType.mediumImpact');
     await tester.tap(find.bySemanticsLabel('Session actions'));
@@ -1876,7 +1875,7 @@ void main() {
     await expectLater(find.byType(ChatScreen), matchesGoldenFile(golden('find_light.png')));
   }, skip: !drawsGoldens, variant: ios);
 
-  testWidgets("under the title, where it runs and the folder's last part, then the model with the context and cost", (tester) async {
+  testWidgets("beside the title, where it runs and the folder's last part; under it, the model with the context and cost", (tester) async {
     final model = await docs(tester);
     final long = '/home/me/x/worktrees/${'a-very-long-folder-name/' * 6}site';
     model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i3', 'laptop', SessionAnnouncement(
@@ -1893,7 +1892,7 @@ void main() {
     expect(cost, findsOneWidget);
     expect(tester.getRect(cost).right, lessThanOrEqualTo(tester.getSize(find.byType(ChatScreen)).width - 16), reason: 'the cost is whole, at the right');
     expect(tester.getRect(line).right, lessThan(tester.getRect(cost).left), reason: 'the model is cut before it');
-    expect(tester.getRect(line).left, tester.getRect(find.text('laptop')).left);
+    expect((tester.getRect(find.text('laptop')).center.dy - tester.getRect(find.text('docs')).center.dy).abs(), lessThan(3), reason: 'where it runs beside the title');
     expect(tester.getRect(line).left, tester.getRect(find.text('docs')).left, reason: 'in line with the title');
     expect(tester.getRect(cost).top, greaterThan(tester.getRect(find.text('docs')).bottom), reason: 'not on the title row');
 
@@ -2217,7 +2216,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Copy').last);
     await tester.pumpAndSettle();
-    expect(await copied(), allOf(contains('ok  pirc.dev/relay'), contains('command  sh/check.sh'), isNot(contains('bash'))));
+    expect(await copied(), allOf(contains('go vet, test'), contains('ok  pirc.dev/relay'), isNot(contains('bash'))));
   }, skip: !drawsGoldens, variant: ios);
 
   testWidgets("the conversation's branches, and one switched to", (tester) async {
