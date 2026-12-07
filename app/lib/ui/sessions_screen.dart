@@ -282,11 +282,12 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
         final mine = host == null ? null : launchers.where((l) => machineOf(l.session) == host).firstOrNull;
         final empty = _filter != null || query.isNotEmpty ? const <Launcher>[] : [for (final l in launchers) if (!hosts.containsKey(machineOf(l.session))) l];
         final found = query.isEmpty ? const <({SessionView item, FuzzyMatch match})>[] : rank(query, sessions, _searched);
+        // One grey for every count; a dot in the orange only on what asks.
         Widget count(Status? kind, int n, String word, Color color, Color wash) => _Filter(
               selected: _filter == kind,
               label: kind == null ? '$n in all: show every session' : '$n $word: show only these',
               onTap: () => _choose(kind),
-              child: Pill(count: n, word: word, color: color, wash: wash, big: true, ring: _filter == kind && kind != null),
+              child: Pill(count: n, word: word, color: look.ink2, wash: look.wash, big: true, ring: _filter == kind && kind != null, mark: kind == Status.asking ? look.attn : null),
             );
         Widget row(SessionView s, {bool window = true, Set<int>? matched}) =>
             _actionable(s, news.contains(s.id), (actions) => _Row(s, news: news.contains(s.id), now: model.now(), window: window, matched: matched, open: _openChat, selected: widget.selected?.value == s.id, actions: actions));
@@ -872,7 +873,7 @@ class _RowState extends State<_Row> {
     final above = widget.matched != null ? null : (widget.window ? windowOf(s) : null);
     final name = marked(look, title(s), 0, widget.matched, look.text(size: TextSize.callout, weight: widget.news ? FontWeight.w700 : FontWeight.w400, height: 1.35));
     final time = Text(at == null ? '' : ago(at, widget.now, day),
-        style: look.text(size: TextSize.footnote, color: widget.news ? look.done : look.ink2, weight: widget.news ? FontWeight.w700 : FontWeight.w400));
+        style: look.text(size: TextSize.footnote, color: widget.news ? look.ink : look.ink2, weight: widget.news ? FontWeight.w600 : FontWeight.w400));
     final extra = [
       if (s.notificationsMuted == true)
         Semantics(
@@ -932,8 +933,8 @@ class _RowState extends State<_Row> {
 }
 
 // A session's state as a word at the end of its title's line: Asking in
-// the orange that means pi needs you; Working with its dot; Done, finished
-// since last opened; nothing when it is idle.
+// the orange that means pi needs you; Working and Done, finished since
+// last opened, in grey; nothing when it is idle.
 class _State extends StatelessWidget {
   const _State(this.status, {this.compacting = false});
   final Status status;
@@ -954,8 +955,7 @@ class _State extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
         decoration: BoxDecoration(color: asking ? look.attnWash : look.wash, borderRadius: BorderRadius.circular(5)),
         child: Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
-          if (status == Status.working) Container(width: 6, height: 6, decoration: BoxDecoration(color: look.work, shape: BoxShape.circle)),
-          Text(word, style: look.text(size: TextSize.caption, weight: FontWeight.w600, color: asking ? look.attn : status == Status.done ? look.done : look.ink2)),
+          Text(word, style: look.text(size: TextSize.caption, weight: FontWeight.w600, color: asking ? look.attn : look.ink2)),
         ]),
       ),
     );

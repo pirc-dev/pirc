@@ -68,8 +68,8 @@ String tokensText(int n) {
   return '${(n / 1000000).toStringAsFixed(n < 10000000 ? 1 : 0)}M'.replaceFirst('.0M', 'M');
 }
 
-// The context meter: grey, the working colour above 70% and the blocked
-// colour above 90%; a little shows a sliver.
+// The context meter: grey, and the orange that means pi needs you above
+// 90%; a little shows a sliver.
 class ContextMeter extends StatelessWidget {
   const ContextMeter(this.usage, {super.key, this.width = 16});
   final Spend usage;
@@ -90,7 +90,7 @@ class ContextMeter extends StatelessWidget {
           : FractionallySizedBox(
               widthFactor: math.min(100, math.max(pct, pct > 0 ? 8 : 0)) / 100,
               heightFactor: 1,
-              child: ColoredBox(color: pct > 90 ? look.block : pct > 70 ? look.work : look.ink3),
+              child: ColoredBox(color: pct > 90 ? look.attn : look.ink3),
             ),
     ));
   }

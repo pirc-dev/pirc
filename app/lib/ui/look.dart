@@ -336,26 +336,31 @@ class _Symbol extends CustomPainter {
 
 // A count on a tinted pill, as the web page's: "2 working".
 class Pill extends StatelessWidget {
-  const Pill({super.key, required this.count, required this.word, required this.color, required this.wash, this.big = false, this.ring = false});
+  const Pill({super.key, required this.count, required this.word, required this.color, required this.wash, this.big = false, this.ring = false, this.mark});
   final int count;
   final String word;
   final Color color;
   final Color wash;
   // The list's own counts, under its title; else a host's or group's.
   final bool big;
-  // The one the list shows only the sessions of: ringed in its colour.
+  // The one the list shows only the sessions of: filled in ink.
   final bool ring;
+  // A dot before the count, in a colour that means something (pi asks).
+  final Color? mark;
 
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
+    final color = ring ? look.page : this.color;
+    final mark = this.mark;
     // 26 high at least, and as high as larger text needs.
     return Container(
       constraints: big ? const BoxConstraints(minHeight: 26) : null,
       padding: big ? const EdgeInsets.symmetric(horizontal: 10, vertical: 3) : const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-      decoration: BoxDecoration(color: wash, borderRadius: BorderRadius.circular(999), border: ring ? Border.all(color: color, width: 1.5) : null),
+      decoration: BoxDecoration(color: ring ? look.ink : wash, borderRadius: BorderRadius.circular(999)),
       child: Align(widthFactor: 1, child: Text.rich(
         TextSpan(children: [
+          if (mark != null) WidgetSpan(alignment: PlaceholderAlignment.middle, child: Padding(padding: const EdgeInsets.only(right: 5), child: Container(width: 7, height: 7, decoration: BoxDecoration(color: mark, shape: BoxShape.circle)))),
           TextSpan(text: '$count', style: big ? look.mono(size: TextSize.footnote, color: color, weight: FontWeight.w600) : look.text(size: TextSize.footnote, color: color, weight: FontWeight.w600)),
           TextSpan(text: ' $word', style: look.text(size: TextSize.footnote, color: color, weight: big ? FontWeight.w400 : FontWeight.w600)),
         ]),
