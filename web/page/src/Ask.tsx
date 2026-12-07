@@ -30,11 +30,10 @@ import { Answers, Sheet } from "./Sheet.tsx";
 // cannot be pressed has (Composer.tsx's Send), and an outline what the note
 // field has, so either would read as something else. In Cards, whose
 // buttons are tinted, its own light tint.
-// New: one card for every question, its answers on the page's grey, its
-// buttons round, the one that goes on in the accent.
-const choice = "edge min-h-12 w-full rounded-[13px] bg-accent-soft px-4 text-[15.5px] font-semibold text-ink disabled:opacity-40 hover:bg-accent/25 cards:bg-wash cards:hover:bg-wash2 native:rounded-xl cockpit:rounded-[10px] cockpit:font-ui new:min-h-11 new:rounded-full new:text-[15px]";
-const primary = "edge min-h-12 w-full rounded-[13px] bg-accent px-4 text-[15.5px] font-semibold text-on-accent disabled:opacity-40 native:rounded-xl cockpit:rounded-[10px] cockpit:font-ui new:min-h-11 new:rounded-full new:text-[15px]";
-const field = "w-full min-w-0 rounded-[14px] border border-rule bg-paper px-3 py-2.5 text-base text-ink outline-none placeholder:text-ink3 focus:border-accent cards:bg-card native:rounded-xl cockpit:rounded-[10px] cockpit:text-[15px] touch:text-base! new:rounded-xl new:border-transparent new:bg-paper new:text-[15px]";
+// New: one card for every question.
+const choice = "edge min-h-12 w-full rounded-[13px] bg-accent-soft px-4 text-[15.5px] font-semibold text-ink disabled:opacity-40 hover:bg-accent/25 cards:bg-wash cards:hover:bg-wash2 native:rounded-xl cockpit:rounded-[10px] cockpit:font-ui new:rounded-[13px] new:text-[15px]";
+const primary = "edge min-h-12 w-full rounded-[13px] bg-accent px-4 text-[15.5px] font-semibold text-on-accent disabled:opacity-40 native:rounded-xl cockpit:rounded-[10px] cockpit:font-ui new:rounded-[13px] new:text-[15px]";
+const field = "w-full min-w-0 rounded-[14px] border border-rule bg-paper px-3 py-2.5 text-base text-ink outline-none placeholder:text-ink3 focus:border-accent cards:bg-card native:rounded-xl cockpit:rounded-[10px] cockpit:text-[15px] touch:text-base! new:rounded-[13px] new:text-[15px]";
 
 export function Ask(p: { q: QuestionView; more: number; session: SessionView; run: Run }) {
   const q = p.q;
@@ -181,7 +180,7 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
         <>
           <div className="flex max-h-[35vh] flex-col gap-2 overflow-y-auto">
             {(q.options ?? []).map((o, i) => (
-              <button key={i} className={`${choice} flex items-center py-2.5 text-left font-medium [overflow-wrap:anywhere] new:rounded-xl new:bg-paper new:font-normal`} disabled={sending} onClick={() => void answer({ option: i })} aria-keyshortcuts={i < 9 ? String(i + 1) : undefined}>
+              <button key={i} className={`${choice} flex items-center py-2.5 text-left font-medium [overflow-wrap:anywhere] new:rounded-[13px] new:bg-wash new:font-normal new:hover:bg-wash2`} disabled={sending} onClick={() => void answer({ option: i })} aria-keyshortcuts={i < 9 ? String(i + 1) : undefined}>
                 <span className="mr-2.5 text-ink3 tabular-nums new:font-mono new:text-[13px] new:font-semibold">{i + 1}</span>{o}
               </button>
             ))}
@@ -275,7 +274,7 @@ function Questionnaire(p: { n: number; item: QuestionnaireItemView; picked: numb
               aria-checked={on}
               disabled={p.disabled}
               onClick={() => p.pick(j)}
-              className={`edge flex min-h-12 items-start gap-2.5 rounded-[13px] px-3 py-2.5 text-left disabled:opacity-40 native:rounded-xl cockpit:rounded-[10px] ${on ? "bg-accent-soft new:bg-paper new:ring-[1.5px] new:ring-accent new:ring-inset" : "bg-wash hover:bg-wash2 new:bg-paper"}`}
+              className={`edge flex min-h-12 items-start gap-2.5 rounded-[13px] px-3 py-2.5 text-left disabled:opacity-40 native:rounded-xl cockpit:rounded-[10px] new:rounded-[13px] ${on ? "bg-accent-soft" : "bg-wash hover:bg-wash2"}`}
             >
               <span className={`mt-0.5 grid size-[18px] flex-none place-items-center border-[1.5px] text-[11px] leading-none text-on-accent ${multi ? "rounded-[4px]" : "rounded-full"} ${on ? "border-accent bg-accent" : "border-ink3"}`} aria-hidden="true">{on ? "✓" : ""}</span>
               <span className="flex min-w-0 flex-col gap-0.5 [overflow-wrap:anywhere]">

@@ -836,10 +836,8 @@ function Bubble(p: { faded?: boolean; refused?: boolean; offer?: () => void; chi
       onClick={p.offer && ((e) => {
         if (own(e)) p.offer!();
       })}
-      className={`edge max-w-[82%] self-end ${p.offer ? "cursor-pointer" : ""} rounded-[18px_18px_4px_18px] px-3.5 py-2 text-[15.5px] leading-snug whitespace-pre-wrap cards:rounded-[20px_20px_6px_20px] cards:py-[9px] native:text-base cockpit:rounded-[14px_14px_4px_14px] cockpit:px-3 cockpit:text-[15px] new:max-w-full new:self-stretch new:rounded-none new:border-l-2 new:py-px new:pr-0 new:pl-2.5 new:text-[15px] new:leading-[1.42] ${p.refused ? "ring-1 ring-block ring-inset cards:bg-block-wash new:border-block" : "bg-wash cards:bg-accent cards:text-on-accent new:border-accent new:bg-transparent new:text-ink2"} ${p.faded ? "opacity-50" : ""}`}>
+      className={`edge max-w-[82%] self-end ${p.offer ? "cursor-pointer" : ""} rounded-[18px_18px_4px_18px] px-3.5 py-2 text-[15.5px] leading-snug whitespace-pre-wrap cards:rounded-[20px_20px_6px_20px] cards:py-[9px] native:text-base cockpit:rounded-[14px_14px_4px_14px] cockpit:px-3 cockpit:text-[15px] new:text-[15px] new:leading-[1.42] ${p.refused ? "ring-1 ring-block ring-inset cards:bg-block-wash" : "bg-wash cards:bg-accent cards:text-on-accent new:bg-accent-soft new:text-ink"} ${p.faded ? "opacity-50" : ""}`}>
       <span className="sr-only select-none">You: </span>
-      {/* New: no bubble, one left edge, "YOU" over it. */}
-      <span className="hidden text-[11px] font-semibold tracking-[0.02em] text-accent new:block" aria-hidden="true">YOU</span>
       {p.children}
       {p.offer && (
         <button
