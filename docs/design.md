@@ -2886,20 +2886,29 @@ built; steps 14 and 15 are not finished.
           - **What the relay holds**: for a wait, the lookup, the
             connection, the attestation's result and the start; for a join,
             its ID, the lookup, the two connections and the two sides' keys,
-            the steps passed, a timer and the attestation's result; of a
-            step, only one meant for a side that is away, until it comes
-            back.
+            the steps passed, a timer and the attestation's result; of the
+            steps, those a side has not answered yet, and each side's last.
           - **A side that goes**: a join outlives the connection of either
-            side for two minutes, since on one phone the app left behind
-            loses its connection within seconds of the switch. Steps meant
-            for that side wait, at most the join's 8. The device takes its
-            place again by waiting under the same lookup with the same key
-            (`JoinPaired` again, with the same ID); the phone, by logging
-            in to the account with its key. A side that does not come back
-            ends the join; a device back after its join ended is sent
-            `JoinEnded`. Only the side's own key, proved at login, takes
-            its place, and the steps are as unreadable to the relay as
-            before.
+            side, or both, for two minutes, since on one phone the app left
+            behind loses its connection within seconds of the switch. The
+            device takes its place again by waiting under the same lookup
+            with the same key (`JoinPaired` again, with the same ID); the
+            phone, by logging in to the account with its key. A side that
+            does not come back ends the join; a device back after its join
+            ended is sent `JoinEnded`. Only the side's own key, proved at
+            login, takes its place, and the steps are as unreadable to the
+            relay as before.
+          - **Steps lost with a connection**: a step written to a
+            connection that is going may never arrive, and a side sends
+            nothing while it has no connection. The steps alternate, so a
+            side's next step says it has the ones before: the relay keeps
+            the steps a side has not answered and sends them again when it
+            comes back. The device sends its last step again on coming
+            back; the relay drops a step that repeats its sender's last
+            (Noise messages never repeat), and so does the device.
+          - **A new lookup** from the phone while it is in a join ends that
+            join (the device is sent `JoinEnded`): the phone put back in a
+            join it gave up would otherwise be held in it.
           - **Steps**: one Noise message each, at most 65,535 bytes (`TOO_LARGE`,
             not counted), and at most 8 per join; the ninth ends the join
             (`INVALID`).

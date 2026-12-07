@@ -87,8 +87,12 @@ func TestJoinSteps(t *testing.T) {
 	p.send(lookupFrame("p", "K7QMK7QM"))
 	id := p.until("JoinPaired", isPaired).GetJoinPaired().JoinId
 	d.until("JoinPaired", isPaired)
+	// Each step differs: the same step twice is taken for a side sending
+	// it again on coming back.
+	sent := byte(0)
 	step := func(n int) {
-		d.send(&pb.Frame{Body: &pb.Frame_JoinMessage{JoinMessage: &pb.JoinMessage{JoinId: id, Step: bytes.Repeat([]byte{1}, n)}}})
+		sent++
+		d.send(&pb.Frame{Body: &pb.Frame_JoinMessage{JoinMessage: &pb.JoinMessage{JoinId: id, Step: bytes.Repeat([]byte{sent}, n)}}})
 	}
 	step(65536)
 	if e := d.anError(); e.Code != pb1.ErrorCode_ERROR_CODE_TOO_LARGE {
@@ -329,4 +333,76 @@ func TestJoinBothSidesAway(t *testing.T) {
 	if m := p2.until("JoinMessage", func(f *pb.Frame) bool { return f.GetJoinMessage() != nil }).GetJoinMessage(); string(m.Step) != "two" {
 		t.Fatalf("the phone got %q", m.Step)
 	}
+}
+
+// A step written to a connection that was going may never arrive: a side
+// that comes back is sent again the steps it has not answered, and a step
+// it sends again is dropped.
+func TestJoinStepAgain(t *testing.T) {
+	h := newHarness(t, nil)
+	phone, device := newDev(1), newDev(5)
+	account := h.signUp(phone)
+	p, _ := h.login(phone, account)
+	d, _ := h.login(device, nil)
+	h.joinWait(d, "K7QMK7QM", nil)
+	p.send(lookupFrame("l", "K7QMK7QM"))
+	id := p.until("JoinPaired", isPaired).GetJoinPaired().JoinId
+	d.until("JoinPaired", isPaired)
+	step := func(c *client, s string) {
+		c.send(&pb.Frame{Body: &pb.Frame_JoinMessage{JoinMessage: &pb.JoinMessage{JoinId: id, Step: []byte(s)}}})
+	}
+	got := func(c *client) string {
+		return string(c.until("JoinMessage", func(f *pb.Frame) bool { return f.GetJoinMessage() != nil }).GetJoinMessage().Step)
+	}
+	isStep := func(f *pb.Frame) bool { return f.GetJoinMessage() != nil }
+
+	// m1 reaches the device's connection, which goes before it answers.
+	step(p, "m1")
+	time.Sleep(50 * time.Millisecond)
+	d.ws.Close(websocket.StatusNormalClosure, "")
+	time.Sleep(50 * time.Millisecond)
+	d2, _ := h.login(device, nil)
+	d2.send(&pb.Frame{Body: &pb.Frame_JoinWait{JoinWait: &pb.JoinWait{Lookup: "K7QMK7QM"}}})
+	d2.until("JoinPaired", isPaired)
+	if s := got(d2); s != "m1" {
+		t.Fatalf("the device came back to %q", s)
+	}
+	// It answers; the answer is lost with its connection, and it sends it
+	// again from the next: the phone has it once.
+	step(d2, "m2")
+	if s := got(p); s != "m2" {
+		t.Fatalf("the phone got %q", s)
+	}
+	d2.ws.Close(websocket.StatusNormalClosure, "")
+	time.Sleep(50 * time.Millisecond)
+	d3, _ := h.login(device, nil)
+	d3.send(&pb.Frame{Body: &pb.Frame_JoinWait{JoinWait: &pb.JoinWait{Lookup: "K7QMK7QM"}}})
+	d3.until("JoinPaired", isPaired)
+	d3.quiet("a step it answered", isStep)
+	step(d3, "m2")
+	p.quiet("the same step again", isStep)
+	step(p, "m3")
+	if s := got(d3); s != "m3" {
+		t.Fatalf("the device got %q", s)
+	}
+}
+
+// A lookup from the phone while it is in a join, as when it was put back
+// in one it gave up, ends that join and goes ahead.
+func TestJoinNewLookupEndsOld(t *testing.T) {
+	h := newHarness(t, nil)
+	phone := newDev(1)
+	p, _ := h.login(phone, h.signUp(phone))
+	d, _ := h.login(newDev(5), nil)
+	e, _ := h.login(newDev(6), nil)
+	h.joinWait(d, "K7QMK7QM", nil)
+	h.joinWait(e, "AB12AB12", nil)
+	p.send(lookupFrame("1", "K7QMK7QM"))
+	first := p.until("JoinPaired", isPaired).GetJoinPaired().JoinId
+	p.send(lookupFrame("2", "AB12AB12"))
+	if f := p.until("JoinPaired", isPaired).GetJoinPaired(); f.RequestId != "2" || f.JoinId == first {
+		t.Fatalf("the second lookup: %v", f)
+	}
+	d.until("JoinEnded", func(f *pb.Frame) bool { return f.GetJoinEnded().GetJoinId() == first })
+	e.until("JoinPaired", isPaired)
 }

@@ -46,12 +46,18 @@ type join struct {
 	// The phone's account, by ID: an account with no connection is
 	// unloaded, and loaded again as another value.
 	acctID []byte
-	// Steps for a side that is away, and the end of its absence.
-	pendingDevice, pendingClient []*pb.Frame
-	away                         *time.Timer
-	steps                        int
-	timer                        *time.Timer
-	att                          *Attested
+	// Steps sent toward each side that it has not answered yet: the
+	// steps alternate, so a side's next step says it has the ones before.
+	// A side that comes back is sent them again, since one written to a
+	// connection that was going may never have arrived.
+	unansweredDevice, unansweredClient []*pb.Frame
+	// Each side's last step, to drop one it sends again on coming back.
+	lastFromDevice, lastFromClient []byte
+	// The end of a side's absence.
+	away  *time.Timer
+	steps int
+	timer *time.Timer
+	att   *Attested
 }
 
 // counter counts lookups in the hour since `since`.
@@ -184,13 +190,15 @@ func (s *Server) joinLookup(c *conn, l *pb.JoinLookup) *frameError {
 	j := &s.joins
 	now := s.cfg.Now()
 	j.trimCounters(now)
-	if c.joinID != "" {
-		return invalid("already joining a device")
-	}
 	// Only the account's phone signs a device on; a refused lookup spends
 	// nothing and leaves the wait.
 	if c.role != pb.DeviceRole_DEVICE_ROLE_CLIENT || !bytes.Equal(c.key, c.acct.list.phoneKey) {
 		return denied("only the account's phone looks up a join")
+	}
+	// A new lookup from the phone gives up a join it was put back in.
+	if old := j.active[c.joinID]; old != nil {
+		s.log.Info("join given up for a new lookup", "account", c.accountName(), "lookup", shortLookup(old.lookup))
+		s.endJoinLocked(old, c)
 	}
 	if !count(j.lookupsByAcct, string(c.acct.id), s.cfg.MaxLookupsPerAccount, now) || !count(j.lookupsByAddr, c.addr, s.addrCap(c.addr, s.cfg.MaxLookupsPerAddr), now) {
 		return rateLimited("too many join lookups; try again in an hour")
@@ -260,21 +268,22 @@ func (jn *join) in(c *conn) bool {
 	return c != nil && (c == jn.device || c == jn.client)
 }
 
-// sendOtherLocked passes f to the side of jn that is not c, or keeps it
-// for that side while it is away. Under s.mu.
-func (s *Server) sendOtherLocked(jn *join, c *conn, f *pb.Frame) {
+// stepLocked passes c's step to the other side of jn, now or when it
+// comes back, and keeps it until that side answers. Under s.mu.
+func (s *Server) stepLocked(jn *join, c *conn, step []byte) {
+	f := &pb.Frame{Body: &pb.Frame_JoinMessage{JoinMessage: &pb.JoinMessage{JoinId: jn.id, Step: step}}}
 	if c == jn.device {
+		jn.lastFromDevice, jn.unansweredDevice = step, nil
+		jn.unansweredClient = append(jn.unansweredClient, f)
 		if jn.client != nil {
 			jn.client.queue(f)
-		} else {
-			jn.pendingClient = append(jn.pendingClient, f)
 		}
 		return
 	}
+	jn.lastFromClient, jn.unansweredClient = step, nil
+	jn.unansweredDevice = append(jn.unansweredDevice, f)
 	if jn.device != nil {
 		jn.device.queue(f)
-	} else {
-		jn.pendingDevice = append(jn.pendingDevice, f)
 	}
 }
 
@@ -307,10 +316,10 @@ func (s *Server) rejoinLocked(jn *join, c *conn, device bool) {
 	c.joinID = jn.id
 	var pending []*pb.Frame
 	if device {
-		jn.device, pending, jn.pendingDevice = c, jn.pendingDevice, nil
+		jn.device, pending = c, jn.unansweredDevice
 		c.queue(&pb.Frame{Body: &pb.Frame_JoinPaired{JoinPaired: &pb.JoinPaired{JoinId: jn.id}}})
 	} else {
-		jn.client, pending, jn.pendingClient = c, jn.pendingClient, nil
+		jn.client, pending = c, jn.unansweredClient
 	}
 	for _, f := range pending {
 		c.queue(f)
@@ -370,11 +379,14 @@ func (s *Server) joinMessage(c *conn, m *pb.JoinMessage) *frameError {
 	if len(m.GetStep()) > maxJoinStepBytes {
 		return &frameError{code: pb1.ErrorCode_ERROR_CODE_TOO_LARGE, msg: "join step too large"}
 	}
+	if c == jn.device && bytes.Equal(jn.lastFromDevice, m.GetStep()) || c == jn.client && bytes.Equal(jn.lastFromClient, m.GetStep()) {
+		return nil // the same step again, from a side back
+	}
 	if jn.steps++; jn.steps > maxJoinSteps {
 		s.endJoinLocked(jn, nil)
 		return invalid("too many join steps")
 	}
-	s.sendOtherLocked(jn, c, &pb.Frame{Body: &pb.Frame_JoinMessage{JoinMessage: &pb.JoinMessage{JoinId: jn.id, Step: m.GetStep()}}})
+	s.stepLocked(jn, c, m.GetStep())
 	return nil
 }
 

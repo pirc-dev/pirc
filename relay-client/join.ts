@@ -67,6 +67,10 @@ export class DeviceJoin {
   private handshake: Handshake | undefined;
   private transport: Transport | undefined;
   private step = 0;
+  // The last step sent and received: sent again on coming back, as it may
+  // have been lost with the connection; the relay drops it if not.
+  private lastSent: Uint8Array | undefined;
+  private lastReceived: Uint8Array | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private settle: { resolve(j: Joined): void; reject(e: Error): void } | undefined;
   private chain: Promise<void> = Promise.resolve();
@@ -129,6 +133,11 @@ export class DeviceJoin {
     this.conn.send(create(FrameSchema, { body }));
   }
 
+  private sendStep(step: Uint8Array): void {
+    this.lastSent = step;
+    this.send({ case: "joinMessage", value: { joinId: this.joinId, step } });
+  }
+
   private finish(): void {
     this.over = true;
     clearTimeout(this.timer);
@@ -150,7 +159,11 @@ export class DeviceJoin {
       case "error":
         return this.fail(`the relay: ${b.value.message || "refused the join"}`);
       case "joinPaired":
-        if (this.joinId === b.value.joinId) return; // back in the same join
+        if (this.joinId === b.value.joinId) {
+          // Back in the same join: the relay sends again what was not answered.
+          if (this.lastSent) this.send({ case: "joinMessage", value: { joinId: this.joinId, step: this.lastSent } });
+          return;
+        }
         if (this.joinId) return this.fail("the relay paired the join twice");
         this.joinId = b.value.joinId;
         this.handshake = this.d.noise.xxpsk3Responder({ staticKey: this.d.staticKey, prologue: joinPrologue(this.lookup), psk: this.secret });
@@ -158,6 +171,8 @@ export class DeviceJoin {
         return;
       case "joinMessage":
         if (b.value.joinId !== this.joinId || !this.joinId) return this.fail("a step of another join");
+        if (this.lastReceived && sameBytes(this.lastReceived, b.value.step)) return; // sent again
+        this.lastReceived = b.value.step;
         this.chain = this.chain.then(() => this.onStep(b.value.step)).catch((e) => this.fail((e as Error).message));
         return;
       case "joinEnded":
@@ -174,7 +189,7 @@ export class DeviceJoin {
       if (!r1.ok) return this.fail("the phone's first message did not check out");
       const r2 = await this.handshake!.writeMessage();
       if (!r2.ok) return this.fail("the handshake failed");
-      return this.send({ case: "joinMessage", value: { joinId: this.joinId, step: r2.message } });
+      return this.sendStep(r2.message);
     }
     if (n === 1) {
       // The secret proves itself here: a wrong one fails, and the code is spent.
@@ -187,7 +202,7 @@ export class DeviceJoin {
       if (this.over) return;
       const sent = transport.send(makeOffer(this.d.self, transport.handshakeHash, () => signature));
       if (!sent.ok) return this.fail("the handshake failed");
-      return this.send({ case: "joinMessage", value: { joinId: this.joinId, step: sent.message } });
+      return this.sendStep(sent.message);
     }
     if (n === 2) {
       const r = this.transport!.receive(step);
@@ -229,4 +244,8 @@ export class DeviceJoin {
       phoneName: name,
     };
   }
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
 }
