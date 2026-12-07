@@ -399,7 +399,7 @@ class _InlineState extends State<_Inline> {
         final uri = openable(n.attributes['href']);
         final t = uri == null ? null : (TapGestureRecognizer()..onTap = () => launchUrl(uri, mode: LaunchMode.externalApplication));
         if (t != null) _taps.add(t);
-        return TextSpan(children: kids(s.copyWith(color: look.ink), tap: t));
+        return TextSpan(children: kids(s.copyWith(color: look.ink, decoration: TextDecoration.underline, decorationColor: look.ink3), tap: t));
       case 'br':
         return _piece('\n', null);
       case 'img':
