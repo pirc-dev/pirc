@@ -418,6 +418,7 @@
 }
 
 @keyframes blink { 50% { opacity: 0; } }
+@keyframes busy { 0%, 100% { opacity: 0.3; } 40% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

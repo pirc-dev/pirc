@@ -299,8 +299,18 @@ not in `web/`, since they belong to neither client.
   new, nothing idle; its name and the time; its folder only on
   pointing at it), and a
   question adds what pi asks. Only "N asking" at the top, which filters
-  and then reads "Asking · Show all". On a phone, floating buttons at
-  the foot: Settings, Search and Filter, New agent. Beside the chat, as
+  and then reads "Asking · Show all". On a phone, as Rex's list: the
+  busiest host first, its name large; each folder's name small and grey
+  with + and a chevron, its sessions on one rounded card, each with pi's
+  mark on a tile (a dot on its corner: orange, it asks; green, something
+  new), its name and the time or three pulsing dots while pi works, and
+  under them what pi asks or the latest message. Folded, a host or folder
+  is its name and that dot alone (a host adds its count); a folder whose
+  sessions have all been quiet for a week starts folded, and a fold
+  chosen is kept. Search lists every session flat, the most recent
+  first, each saying its host and folder; what matched is underlined in
+  green. Floating buttons at the foot: Settings, Search and Filter, New
+  agent; the filter's menu also adds a host and shows one host's. Beside the chat, as
   desktop apps do: a search field ("/") and a small New at the top, the
   filter as a menu, denser rows that show the pointer, the + on a heading
   on hover, Settings in a footer (the shortcuts are listed in Settings).
