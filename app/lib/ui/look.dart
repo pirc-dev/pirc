@@ -2,7 +2,7 @@
 // colour from the logo, its green, only for the main thing to do on a
 // screen (New agent, Send, Answer, Allow); links, selections and success
 // marks are ink and grey, so that green never also means "it worked". The
-// orange is what needs the person. Surfaces and text greys are the web
+// sand, from the logo's cream, is what needs the person. Surfaces and text greys are the web
 // page's New look's (web/page/src/index.css, :root[data-new]). ink2 and ink3
 // are the lightest that read at 4.5:1 on every surface and on a wash over
 // it (test/contrast_test.dart). Every colour the screens use is here, so
@@ -114,8 +114,8 @@ class Look {
     accent: Color(0xFF196B49),
     onAccent: Color(0xFFFFFFFF),
     accentSoft: Color(0x1F196B49),
-    attn: Color(0xFFA8380A),
-    attnWash: Color(0x1AD9480F),
+    attn: Color(0xFF675E3A),
+    attnWash: Color(0x1A8A7A3C),
     add: Color(0xFF4E7A59),
     del: Color(0xFFA24F47),
     addWash: Color(0x123C8250),
@@ -145,8 +145,8 @@ class Look {
     accent: Color(0xFF56D7A1),
     onAccent: Color(0xFF0E0D12),
     accentSoft: Color(0x2456D7A1),
-    attn: Color(0xFFFF8A50),
-    attnWash: Color(0x24FF8A50),
+    attn: Color(0xFFCFC59F),
+    attnWash: Color(0x1FCFC59F),
     add: Color(0xFF86B391),
     del: Color(0xFFD39089),
     addWash: Color(0x1486B391),
@@ -252,7 +252,7 @@ Status statusOf(SessionView s, Set<String> news) {
 
 // A status's colour, its tint, its symbol and what it says, as the web
 // page's Status: ? asks, ◐ working, ✓ done, ○ idle. A question is pi
-// waiting for you, not something gone wrong: the orange that means pi
+// waiting for you, not something gone wrong: the sand that means pi
 // needs you, not red.
 (Color, Color, String, String) statusLook(Look look, Status status, {bool compacting = false}) => switch (status) {
       Status.asking => (look.attn, look.attnWash, '?', 'Asks a question'),

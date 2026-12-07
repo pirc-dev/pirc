@@ -68,7 +68,7 @@ String tokensText(int n) {
   return '${(n / 1000000).toStringAsFixed(n < 10000000 ? 1 : 0)}M'.replaceFirst('.0M', 'M');
 }
 
-// The context meter: grey, and the orange that means pi needs you above
+// The context meter: grey, and the sand that means pi needs you above
 // 90%; a little shows a sliver.
 class ContextMeter extends StatelessWidget {
   const ContextMeter(this.usage, {super.key, this.width = 16});

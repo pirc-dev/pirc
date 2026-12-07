@@ -890,7 +890,7 @@ class _RowState extends State<_Row> {
   }
 }
 
-// A session's state as a small mark: a dot in the orange when pi asks;
+// A session's state as a small mark: a dot in the sand when pi asks;
 // half a circle while it works; a tick when it finished since last opened;
 // nothing when it is idle. Said with the row.
 class _Mark extends StatelessWidget {
@@ -921,7 +921,7 @@ class _Asking extends StatelessWidget {
   Widget build(BuildContext context) {
     final look = Look.of(context);
     final shown = switch (filter) { Status.asking => 'Asking', Status.done => 'New', Status.working => 'Working', _ => null };
-    final orange = shown == null || shown == 'Asking';
+    final marked = shown == null || shown == 'Asking';
     return Semantics(
       button: true,
       label: shown != null ? 'Showing only $shown: show all' : '$count asking: show only these',
@@ -935,11 +935,11 @@ class _Asking extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
             child: Row(children: [
-              if (orange) ...[
+              if (marked) ...[
                 Container(width: 7, height: 7, decoration: BoxDecoration(color: look.attn, shape: BoxShape.circle)),
                 const SizedBox(width: 7),
               ],
-              Flexible(child: Text(shown ?? '$count asking', maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.footnote, weight: FontWeight.w600, color: orange ? look.attn : look.ink))),
+              Flexible(child: Text(shown ?? '$count asking', maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.footnote, weight: FontWeight.w600, color: marked ? look.attn : look.ink))),
               if (shown != null) Text('  ·  Show all', style: look.text(size: TextSize.footnote, color: look.ink3)),
             ]),
           ),
@@ -950,7 +950,7 @@ class _Asking extends StatelessWidget {
 }
 
 // The controls over the list's end: Settings, Search and Filter, and New
-// agent, the one in the accent. Filter has a dot in the orange while a
+// agent, the one in the accent. Filter has a dot in the sand while a
 // session asks.
 class _Foot extends StatelessWidget {
   const _Foot({this.settings, this.search, this.filter, this.newAgent, this.asking = false, this.filtered = false});
