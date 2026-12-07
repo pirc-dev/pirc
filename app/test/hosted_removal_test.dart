@@ -41,7 +41,7 @@ class _Devices implements HostedDevices {
   @override
   Set<String> get behind => const {};
   @override
-  void addDevice(BuildContext context) {}
+  void addDevice(BuildContext context, {String role = 'host'}) {}
   @override
   Future<String?> rename(String key, String name) async => null;
   final removed = <String>[];

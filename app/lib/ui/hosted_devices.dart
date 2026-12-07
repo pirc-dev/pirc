@@ -2,7 +2,7 @@
 // 6): the computers, then the phones and browsers, from the newest list,
 // each online or not, under the name the account's phone gave it (or a
 // computer's own); a computer not yet on the newest version says so. On the
-// account's phone, a device tapped is renamed, and "Add a device" opens the
+// account's phone, a device tapped is renamed, and "Add a computer" or "Add a phone or browser" opens the
 // join; another phone shows the list only.
 import 'package:flutter/cupertino.dart';
 
@@ -20,8 +20,9 @@ abstract interface class HostedDevices {
   /// The computers not yet on the newest list, by key as DeviceView has it.
   Set<String> get behind;
 
-  /// Opens the join of a new device.
-  void addDevice(BuildContext context);
+  /// Opens the join of a new device: a computer ('host') or a phone or
+  /// browser ('client'), whose screen says how that one shows its code.
+  void addDevice(BuildContext context, {String role = 'host'});
 
   /// Gives a device a name; why not, or null once done.
   Future<String?> rename(String key, String name);
@@ -78,7 +79,7 @@ class HostedDeviceList extends StatelessWidget {
           ],
           if (devices.isPhone) ...[
             if (shown.isNotEmpty) Container(height: 0.5, color: look.rule),
-            _Add('Add a device', onTap: () => devices.addDevice(context)),
+            _Add(role == 'host' ? 'Add a computer' : 'Add a phone or browser', onTap: () => devices.addDevice(context, role: role)),
           ],
         ]);
       },
@@ -149,7 +150,7 @@ class _Add extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(spacing: 12, children: [
             Icon(CupertinoIcons.plus, size: 18, color: look.ink),
-            Text(label, style: look.text(size: TextSize.callout, color: look.ink)),
+            Flexible(child: Text(label, style: look.text(size: TextSize.callout, color: look.ink))),
           ]),
         ),
       ),

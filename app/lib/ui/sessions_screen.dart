@@ -1135,7 +1135,7 @@ class _AddFirstComputer extends StatelessWidget {
       step(1, [const TextSpan(text: "Install PiRC's extension: "), code('pi install npm:pirc-extension')]),
       step(2, [const TextSpan(text: 'In pi, run '), code('/pirc join'), const TextSpan(text: '. It shows a code.')]),
       step(3, [
-        TextSpan(text: add != null ? 'Tap Add a computer, and scan the code.' : "On the account's phone, open Settings, tap Add a device, and scan the code."),
+        TextSpan(text: add != null ? 'Tap Add a computer, and scan the code.' : "On the account's phone, open Settings, tap Add a computer, and scan the code."),
       ]),
       if (add case final add?) ...[
         const SizedBox(height: 22),

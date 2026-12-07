@@ -48,7 +48,7 @@ class _Devices implements HostedDevices {
   var added = 0;
   final renamed = <(String, String)>[];
   @override
-  void addDevice(BuildContext context) => added++;
+  void addDevice(BuildContext context, {String role = 'host'}) => added++;
   @override
   Future<String?> rename(String key, String name) async {
     renamed.add((key, name));
@@ -103,8 +103,9 @@ void main() {
     await until(tester, () => find.byType(SessionsScreen).evaluate().isNotEmpty && model(tester).relay.state == 'ready');
 
     await tester.tap(find.bySemanticsLabel('Settings'));
-    await until(tester, () => find.text('Add a device').evaluate().isNotEmpty);
-    expect(find.text('Add a device'), findsNWidgets(2));
+    await until(tester, () => find.text('Add a phone or browser').evaluate().isNotEmpty);
+    expect(find.text('Add a computer'), findsNWidgets(2), reason: 'the empty list\'s, and Settings\' own');
+    expect(find.text('Add a phone or browser'), findsOneWidget);
     expect(find.text('Computers'), findsOneWidget, reason: shown(tester));
     expect(find.text('No computers yet.'), findsOneWidget);
     expect(find.text('This phone'), findsNWidgets(2), reason: 'the section, as written on Android, and its row');
@@ -114,7 +115,7 @@ void main() {
     final computer = (await tester.runAsync(() => TsComputer.start(relay.origin)))!;
     addTearDown(computer.kill);
     final text = (await tester.runAsync(() => computer.until((l) => l.startsWith('PIRC1'))))!;
-    await tester.tap(find.text('Add a device').first);
+    await tester.tap(find.text('Add a computer').last);
     await until(tester, () => find.byType(AddDeviceScreen).evaluate().isNotEmpty);
     await tester.enterText(find.byType(CupertinoTextField), text);
     await tester.tap(find.text('Use the text'));
@@ -158,7 +159,7 @@ void main() {
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    await tester.tap(find.text('Add a device').first);
+    await tester.tap(find.text('Add a computer').last);
     await until(tester, () => find.byType(AddDeviceScreen).evaluate().isNotEmpty);
     await tester.enterText(find.byType(CupertinoTextField), joining.text);
     await tester.tap(find.text('Use the text'));
@@ -217,9 +218,9 @@ void main() {
       final d = _Devices(isPhone: true, behind: {key});
       await listed(tester, d);
       expect(find.text('Has not yet confirmed the latest change to this account'), findsOneWidget);
-      await tester.tap(find.text('Add a device').first);
+      await tester.tap(find.text('Add a computer').last);
       expect(d.added, 1);
-      await tester.tap(find.text('Add a device').last);
+      await tester.tap(find.text('Add a phone or browser'));
       expect(d.added, 2);
       await tester.tap(find.text('build box'));
       await tester.pumpAndSettle();
@@ -232,7 +233,8 @@ void main() {
     testWidgets('another phone only sees them', (tester) async {
       final d = _Devices(isPhone: false);
       await listed(tester, d);
-      expect(find.text('Add a device'), findsNothing);
+      expect(find.text('Add a computer'), findsNothing);
+      expect(find.text('Add a phone or browser'), findsNothing);
       await tester.tap(find.text('build box'));
       await tester.pumpAndSettle();
       expect(find.text('Save'), findsNothing);

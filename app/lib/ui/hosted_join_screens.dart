@@ -58,7 +58,10 @@ String offeredText(Offered o, int computers) {
 enum _Step { code, checking, offered, adding, added, failed }
 
 class AddDeviceScreen extends StatefulWidget {
-  const AddDeviceScreen({super.key, required this.adder, required this.computers, required this.published, this.scan});
+  const AddDeviceScreen({super.key, required this.adder, required this.computers, required this.published, this.scan, this.role = 'host'});
+
+  /// What is added: a computer ('host'), or a phone or browser.
+  final String role;
 
   /// A version of the list the relay took: the account's newest from now
   /// on, whether or not the join then finished.
@@ -161,8 +164,12 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
     final busy = _step == _Step.checking || _step == _Step.adding;
     final children = switch (_step) {
       _Step.code || _Step.checking => [
-          _title(look, 'Add a device', 'On the computer, run /pirc join; in a browser or on another phone, open its join screen. '
-              'Then scan the code it shows, or paste its text below.'),
+          if (widget.role == 'host')
+            _title(look, 'Add a computer', 'On the computer, in pi, run /pirc join. Then scan the code it shows, or paste its text below.')
+          else
+            _title(look, 'Add a phone or browser',
+                'On the other phone, open PiRC and tap Add this phone to my account; in a browser, open app.pirc.dev and choose to join an account. '
+                'Then scan the code it shows, or paste its text below.'),
           if (widget.scan != null) ...[
             Press.filled(
               onPressed: busy
@@ -284,7 +291,7 @@ class _ShowCodeScreenState extends State<ShowCodeScreen> {
         : _error != null
             ? [_title(look, 'Not joined', _error!)]
             : [
-                _title(look, 'Join an account', "On the account's phone, open Settings, tap Add a device, and scan this code or paste its text. "
+                _title(look, 'Join an account', "On the account's phone, open Settings, tap Add a phone or browser, and scan this code or paste its text. "
                     'Keep it to yourself: whoever uses it first puts this phone on their account. It works once, for ten minutes.'),
                 Center(child: QrView(widget.text)),
                 const SizedBox(height: 16),

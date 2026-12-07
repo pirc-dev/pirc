@@ -205,12 +205,13 @@ class AppHostedDevices implements HostedDevices {
   }
 
   @override
-  void addDevice(BuildContext context) {
+  void addDevice(BuildContext context, {String role = 'host'}) {
     final computers = _account.newest.body.devices.where((d) => d.role == roleComputer).length;
     Navigator.of(context).push(pageRoute<void>(
       builder: (_) => AddDeviceScreen(
         adder: () => _Rereading(AddDevice(e2e: e2e, account: _phone(), frames: run.sessions.frames, send: (f) => run.sessions.sendRaw(f), loggedIn: run.sessions.welcomes), this),
         computers: computers,
+        role: role,
         // The relay took it: the newest from now on, whatever the join did;
         // and the names sealed again, so that a client added has them.
         published: (list) async {
