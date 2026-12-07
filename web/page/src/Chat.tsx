@@ -260,7 +260,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
               <SideToggle />
               <h1 className="max-w-[45%] min-w-0 flex-none truncate text-[15px] font-semibold tracking-[-0.01em]">{s ? title(s) : p.loading ? <Unknown /> : ended ? title(ended) : "Session ended"}</h1>
               {ended && <EndedMark />}
-              {s && <span className="min-w-0 truncate font-mono text-[12px] text-ink3 @max-[40rem]:hidden" title={s.cwd}>{[hostOf(s), s.cwd].filter(Boolean).join(" · ")}</span>}
+              {s && hostOf(s) && <span className="min-w-0 truncate text-[12.5px] text-ink3 @max-[40rem]:hidden" title={s.cwd}>{hostOf(s)}</span>}
               <span className="flex-1" />
               {changed.length > 0 && (
                 <button className={`flex h-7 flex-none items-center rounded-md px-2.5 text-[12.5px] hover:bg-wash ${showChanges ? "bg-wash text-ink" : "text-ink2"}`} onClick={toggleChanges} aria-pressed={showChanges}>
@@ -282,7 +282,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
                 <div className="flex min-w-0 items-baseline gap-1.5 whitespace-nowrap">
                   <h1 className="min-w-0 flex-none truncate text-[15px] font-medium tracking-[-0.015em] max-w-[70%]">{s ? title(s) : p.loading ? <Unknown /> : ended ? title(ended) : "Session ended"}</h1>
                   {ended && <EndedMark />}
-                  {s && <span className="min-w-0 truncate text-[13px] text-ink3" title={s.cwd}>{[hostOf(s), s.cwd].filter(Boolean).join(" · ")}</span>}
+                  {s && hostOf(s) && <span className="min-w-0 truncate text-[13px] text-ink3" title={s.cwd}>{hostOf(s)}</span>}
                 </div>
                 <div className="flex items-baseline gap-1.5 text-[11px]">
                   {spend && <Spend usage={spend} className="text-[11px] text-ink2" />}
@@ -456,7 +456,7 @@ function Ended(p: { was: SessionView | undefined; sessions: SessionView[]; open?
         {beside
           ? (
             <>
-              <button className="inline-flex h-10 items-center gap-1.5 self-start rounded-full bg-ink px-4 text-[14.5px] font-semibold text-paper cards:rounded-[12px] cards:bg-accent cards:text-on-accent native:rounded-xl cockpit:rounded-[10px] cockpit:bg-accent cockpit:text-on-accent cockpit:font-ui" onClick={() => {
+              <button className="inline-flex h-10 items-center gap-1.5 self-start rounded-full bg-ink px-4 text-[14.5px] font-semibold text-paper cards:rounded-[12px] cards:bg-accent cards:text-on-accent native:rounded-xl cockpit:rounded-[10px] cockpit:bg-accent cockpit:text-on-accent cockpit:font-ui new:bg-brand new:text-on-brand" onClick={() => {
                 layer.show();
                 setLaunching(true);
               }}>

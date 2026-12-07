@@ -400,7 +400,7 @@ function Send(p: { busy: boolean; empty: boolean; keys: boolean; send: (delivery
       )}
       <button
         ref={button}
-        className="hit relative h-11 flex-none touch-manipulation rounded-full bg-ink px-4.5 text-[15px] font-semibold text-paper select-none [-webkit-touch-callout:none] disabled:bg-wash2 disabled:text-ink3 cards:h-[46px] cards:bg-accent cards:text-on-accent native:h-[38px] native:w-[38px] native:px-0 native:text-xl cockpit:rounded-[10px] cockpit:bg-accent cockpit:text-on-accent disabled:cards:bg-wash2 disabled:cards:text-ink3 disabled:cockpit:bg-wash2 disabled:cockpit:text-ink3 new:h-9 new:w-9 new:text-lg disabled:new:bg-transparent"
+        className="hit relative h-11 flex-none touch-manipulation rounded-full bg-ink px-4.5 text-[15px] font-semibold text-paper select-none [-webkit-touch-callout:none] disabled:bg-wash2 disabled:text-ink3 cards:h-[46px] cards:bg-accent cards:text-on-accent native:h-[38px] native:w-[38px] native:px-0 native:text-xl cockpit:rounded-[10px] cockpit:bg-accent cockpit:text-on-accent disabled:cards:bg-wash2 disabled:cards:text-ink3 disabled:cockpit:bg-wash2 disabled:cockpit:text-ink3 new:h-9 new:w-9 new:text-lg new:bg-brand new:text-on-brand disabled:new:bg-transparent disabled:new:text-ink3"
         disabled={p.empty}
         aria-label="Send"
         aria-haspopup={offers ? "menu" : undefined}

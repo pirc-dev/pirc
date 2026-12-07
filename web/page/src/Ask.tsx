@@ -32,7 +32,7 @@ import { Answers, Sheet } from "./Sheet.tsx";
 // buttons are tinted, its own light tint.
 // New: one card for every question.
 const choice = "edge min-h-12 w-full rounded-[13px] bg-accent-soft px-4 text-[15.5px] font-semibold text-ink disabled:opacity-40 hover:bg-accent/25 cards:bg-wash cards:hover:bg-wash2 native:rounded-xl cockpit:rounded-[10px] cockpit:font-ui new:rounded-[13px] new:text-[15px]";
-const primary = "edge min-h-12 w-full rounded-[13px] bg-accent px-4 text-[15.5px] font-semibold text-on-accent disabled:opacity-40 native:rounded-xl cockpit:rounded-[10px] cockpit:font-ui new:rounded-[13px] new:text-[15px]";
+const primary = "edge min-h-12 w-full rounded-[13px] bg-accent px-4 text-[15.5px] font-semibold text-on-accent disabled:opacity-40 native:rounded-xl cockpit:rounded-[10px] cockpit:font-ui new:rounded-[13px] new:text-[15px] new:bg-brand new:text-on-brand";
 const field = "w-full min-w-0 rounded-[14px] border border-rule bg-paper px-3 py-2.5 text-base text-ink outline-none placeholder:text-ink3 focus:border-accent cards:bg-card native:rounded-xl cockpit:rounded-[10px] cockpit:text-[15px] touch:text-base! new:rounded-[13px] new:text-[15px]";
 
 export function Ask(p: { q: QuestionView; more: number; session: SessionView; run: Run }) {

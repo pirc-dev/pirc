@@ -480,7 +480,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
             <p className={`${pad} ${dense ? "pl-[38px] text-[12.5px]" : "pl-[38px] text-[13px]"} pb-1 text-ink3`}>
               {off(idle)
                 ? `Can't start one: ${unavailableWord(idle, now)}`
-                : <>No agents. <button className="text-accent hover:underline" onClick={() => launchFrom([], startOn(h))} aria-label={`Start an agent on ${h}`}>Start one</button></>}
+                : <>No agents. <button className="text-accent hover:underline new:font-medium new:underline new:decoration-ink3 new:underline-offset-[3px]" onClick={() => launchFrom([], startOn(h))} aria-label={`Start an agent on ${h}`}>Start one</button></>}
             </p>
           </section>
         );
@@ -569,7 +569,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
                   : <kbd className="flex-none rounded border border-rule bg-card px-1 font-mono text-[11px] leading-4 text-ink3" aria-hidden="true">/</kbd>}
               </label></div>
               {start && (
-                <button className="flex h-[30px] flex-none items-center gap-1 rounded-[7px] bg-accent px-2.5 text-[13px] font-semibold text-on-accent" onClick={start} aria-label="New agent" title="New agent">
+                <button className="flex h-[30px] flex-none items-center gap-1 rounded-[7px] bg-brand px-2.5 text-[13px] font-semibold text-on-brand" onClick={start} aria-label="New agent" title="New agent">
                   <Icon name="plus" className="size-3.5" />New
                 </button>
               )}
@@ -597,11 +597,6 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
             {p.settings && (
               <button ref={settingsButton} className="flex min-h-8 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-ink2 hover:bg-wash hover:text-ink aria-pressed:bg-wash aria-pressed:text-ink" onClick={p.settings} aria-pressed={p.inSettings ?? false}>
                 <Icon name="settings" className="size-4" />Settings
-              </button>
-            )}
-            {p.settings && (
-              <button className="ml-auto flex min-h-8 items-center gap-1 rounded-md px-2 text-[12px] text-ink3 hover:bg-wash hover:text-ink" onClick={p.settings} aria-label="Keyboard shortcuts, in Settings" aria-keyshortcuts="?">
-                <kbd className="rounded border border-rule bg-card px-1 font-mono text-[11px] leading-4">?</kbd>shortcuts
               </button>
             )}
           </div>
@@ -903,7 +898,7 @@ function NoAgents(p: { host: string; launcher: Launcher; now: number; start: () 
 
 // New's row: one line, its state a mark (the orange dot of a question,
 // ◐ working, ✓ new since last opened, nothing idle), the session's name,
-// its folder and how long ago; a question adds what pi asks. A new one is
+// how long ago (its folder only on pointing at it); a question adds what pi asks. A new one is
 // set heavier. Cost and context are the chat's.
 function FlatRow(p: { session: SessionView; news: boolean; matched?: Set<number>; time: string; dense?: boolean }) {
   const s = p.session;
@@ -913,8 +908,7 @@ function FlatRow(p: { session: SessionView; news: boolean; matched?: Set<number>
     <>
       <span className={`col-start-1 row-start-1 text-center text-[11px] ${q ? "text-attn" : "text-ink3"}`} aria-hidden="true">{mark}</span>
       <span className="col-start-2 row-start-1 flex min-w-0 items-baseline gap-2 whitespace-nowrap">
-        <span className={`max-w-[75%] min-w-0 flex-none truncate ${p.dense ? "text-[13.5px]" : "text-[15px] tracking-[-0.01em]"} ${p.news ? "font-semibold" : ""}`}>{p.matched ? <Marked text={title(s)} offset={0} positions={p.matched} /> : title(s)}</span>
-        {s.cwd && <span className={`min-w-0 truncate font-mono text-ink3 ${p.dense ? "text-[11.5px]" : "text-[12px]"}`}>{s.cwd}</span>}
+        <span title={s.cwd} className={`min-w-0 truncate ${p.dense ? "text-[13.5px]" : "text-[15px] tracking-[-0.01em]"} ${p.news ? "font-semibold" : ""}`}>{p.matched ? <Marked text={title(s)} offset={0} positions={p.matched} /> : title(s)}</span>
       </span>
       <span className="col-start-3 row-start-1 flex items-baseline gap-1.5 justify-self-end">
         {s.notificationsMuted && <span className="self-center text-ink3"><Icon name="muted" className="size-3" /></span>}
@@ -997,7 +991,7 @@ function Dock(p: { settings?: () => void; inSettings?: boolean; search: () => vo
         </FilterMenu>
       </div>
       {p.launch
-        ? <button className="pointer-events-auto flex h-12 items-center gap-1.5 rounded-full bg-accent px-[18px] text-[15px] font-semibold text-on-accent shadow-[0_2px_12px_rgb(20_20_40/0.18)]" onClick={p.launch}><Icon name="plus" className="size-4" />New agent</button>
+        ? <button className="pointer-events-auto flex h-12 items-center gap-1.5 rounded-full bg-brand px-[18px] text-[15px] font-semibold text-on-brand shadow-[0_2px_12px_rgb(20_20_40/0.18)]" onClick={p.launch}><Icon name="plus" className="size-4" />New agent</button>
         : <span />}
     </div>
   );

@@ -265,7 +265,7 @@ not in `web/`, since they belong to neither client.
   13, 11) and the work in one mono font; colour for status only where pi
   needs the person (an orange for asking) and as small marks. The chat:
   the person's messages
-  in a faint accent-tinted bubble on the right with Copy under it, tool
+  in a grey bubble on the right with Copy under it, tool
   calls as one mono line with a small state dot (an edit's "+6 −2" on
   it). Open, an edit is a diff: both line numbers (one in a narrow
   column), unchanged lines between hunks folded to a count, the changed
@@ -281,20 +281,28 @@ not in `web/`, since they belong to neither client.
   task under way heavier, those done struck through. On a phone the
   header is one line with round Back and actions and the box one pill
   with Stop inside while pi works. Beside the list, the header is one
-  line (the list's button, the title, host and folder, the changed
+  line (the list's button, the title, the host, the changed
   files, context and cost, actions) and the box a bordered one with
   Attach, the model and the thinking level under the text, then Send, or
   Stop while pi works. Questions and approvals: one floating
-  card, answers on grey, the picked one tinted. The list: flat, no title, count pills or cards;
+  card, answers on grey, the picked one darker. The list: flat, no title, count pills or cards;
   hosts and groups as plain headings that fold (folded, "· 3 hidden"),
   one line a session (a mark: the orange dot of a question, ◐ working, ✓
-  new, nothing idle; its name, its folder in mono, the time), and a
+  new, nothing idle; its name and the time; its folder only on
+  pointing at it), and a
   question adds what pi asks. Only "N asking" at the top, which filters
   and then reads "Asking · Show all". On a phone, floating buttons at
   the foot: Settings, Search and Filter, New agent. Beside the chat, as
   desktop apps do: a search field ("/") and a small New at the top, the
   filter as a menu, denser rows that show the pointer, the + on a heading
-  on hover, Settings and the shortcuts in a footer.
+  on hover, Settings in a footer (the shortcuts are listed in Settings).
+  Colour, as the apps: the logo's green (light #196b49, dark #56d7a1)
+  fills only the one main action on a screen (New agent, Send, an
+  answer, Start agent, a sheet's button); what was the accent elsewhere
+  (links, which are underlined, text buttons, icons, what is selected,
+  the person's bubble) is ink or grey, and a finished tool's dot grey,
+  so that green never says "it worked". Paths stay out of sight: the
+  list and the header name the host, the folder only on pointing at it.
   Reason: rich where the content has meaning, quiet everywhere else.
 - **How far Triage is dressed.** Every screen wears it: the list's rows
   and groups on cards, status tiles, the chat's blue bubbles and tool

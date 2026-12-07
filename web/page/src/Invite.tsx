@@ -106,7 +106,7 @@ function Token(p: { made: Made; close: () => void }) {
             <p className="text-[13px] text-ink3">Shown once: closing this forgets it. Anyone with it can join until it is used.</p>
           </>
         )}
-        <button className="h-12 rounded-full bg-ink text-[15.5px] font-semibold text-paper cards:h-13 cards:rounded-[14px] cards:bg-accent cards:text-on-accent cockpit:rounded-[10px] cockpit:bg-accent cockpit:text-on-accent" onClick={p.close}>
+        <button className="h-12 rounded-full bg-ink text-[15.5px] font-semibold text-paper cards:h-13 cards:rounded-[14px] cards:bg-accent cards:text-on-accent cockpit:rounded-[10px] cockpit:bg-accent cockpit:text-on-accent new:bg-brand new:text-on-brand" onClick={p.close}>
           Done
         </button>
       </div>

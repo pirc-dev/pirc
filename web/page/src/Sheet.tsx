@@ -128,7 +128,7 @@ export function Answers(p: { cancel: () => void; cancelLabel?: string; label: st
   return (
     <div className="flex gap-2.5">
       <button className="edge h-12 flex-1 rounded-full text-[15.5px] font-semibold ring-1 ring-ink3 ring-inset cards:h-13 cards:rounded-[14px] cards:bg-wash cards:ring-0 cockpit:rounded-[10px] cockpit:ring-rule" onClick={p.cancel}>{p.cancelLabel ?? "Cancel"}</button>
-      <button className={`edge h-12 flex-1 rounded-full text-[15.5px] font-semibold text-paper disabled:opacity-40 cards:h-13 cards:rounded-[14px] cockpit:rounded-[10px] ${p.danger ? "bg-block cards:bg-block-wash cards:text-block cockpit:bg-block-wash cockpit:text-block cockpit:ring-1 cockpit:ring-block cockpit:ring-inset" : "bg-ink cards:bg-accent cards:text-on-accent cockpit:bg-accent cockpit:text-on-accent"}`} disabled={p.disabled} onClick={p.go}>{p.label}</button>
+      <button className={`edge h-12 flex-1 rounded-full text-[15.5px] font-semibold text-paper disabled:opacity-40 cards:h-13 cards:rounded-[14px] cockpit:rounded-[10px] ${p.danger ? "bg-block cards:bg-block-wash cards:text-block cockpit:bg-block-wash cockpit:text-block cockpit:ring-1 cockpit:ring-block cockpit:ring-inset" : "bg-ink cards:bg-accent cards:text-on-accent cockpit:bg-accent cockpit:text-on-accent new:bg-brand new:text-on-brand"}`} disabled={p.disabled} onClick={p.go}>{p.label}</button>
     </div>
   );
 }

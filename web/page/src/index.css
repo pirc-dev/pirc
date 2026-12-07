@@ -71,6 +71,9 @@
   --accent: var(--ink);
   --on-accent: var(--paper);
   --accent-soft: var(--wash);
+  /* The one main action on a screen: the accent, but in New the logo's green. */
+  --brand: var(--accent);
+  --on-brand: var(--on-accent);
   --shadow: none;
   /* Status: herdr's, darkened to read on paper (4.5:1). */
   --done: #0f766e;
@@ -239,9 +242,14 @@
   --ink: #17181f;
   --ink2: #4b4d57;
   --ink3: #62646d;
-  --accent: #3f52d6;
-  --on-accent: #ffffff;
-  --accent-soft: rgb(75 95 224 / 0.12);
+  /* The logo's green fills only the one main action on a screen (New
+     agent, Send, an answer, Start agent, a sheet's button); what was the
+     accent elsewhere is ink, so green never says "it worked". */
+  --brand: #196b49;
+  --on-brand: #ffffff;
+  --accent: var(--ink);
+  --on-accent: var(--paper);
+  --accent-soft: var(--wash);
   --attn: #a8380a;
   --attn-wash: rgb(217 72 15 / 0.1);
   --done: #237a35;
@@ -274,9 +282,11 @@
   --ink: #f2f2f5;
   --ink2: #d0d1d8;
   --ink3: #a9abb5;
-  --accent: #8b9bff;
-  --on-accent: #0d1030;
-  --accent-soft: rgb(139 155 255 / 0.16);
+  --brand: #56d7a1;
+  --on-brand: #0e0d12;
+  --accent: var(--ink);
+  --on-accent: var(--paper);
+  --accent-soft: var(--wash);
   --attn: #ff8a50;
   --attn-wash: rgb(255 138 80 / 0.14);
   --done: #69db7c;
@@ -384,6 +394,8 @@
   --color-accent: var(--accent);
   --color-on-accent: var(--on-accent);
   --color-accent-soft: var(--accent-soft);
+  --color-brand: var(--brand);
+  --color-on-brand: var(--on-brand);
   --shadow-card: var(--shadow);
   --font-read: var(--read);
   --font-ui: var(--ui);
@@ -532,6 +544,8 @@
      line, code on the grouped grey. */
   [data-look="native"] .prose-chat { font-size: 16px; line-height: 1.5; }
   [data-look="native"] .prose-chat a { text-decoration: none; }
+  /* New: links in ink, so underlined to read as links. */
+  [data-new] .prose-chat a { text-decoration: underline; text-decoration-color: var(--ink3); text-underline-offset: 3px; }
   [data-look="native"] .prose-chat .code { background: var(--paper); border-width: 0.5px; }
 
   /* New's: one body size, 15, on the page's grey; code and tables on

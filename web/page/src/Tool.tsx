@@ -146,7 +146,7 @@ export function Tool(p: { item: ToolItem }) {
       {(wide) => (
     <details data-tool={t.id} open={open} onToggle={toggled} className={`font-mono text-[12.5px] cards:overflow-hidden cards:rounded-xl cards:border cards:bg-card native:bg-paper cockpit:overflow-hidden cockpit:rounded-lg cockpit:border new:overflow-visible new:rounded-none new:border-0 new:bg-transparent ${t.result?.isError ? "cards:border-block cockpit:border-block" : "cards:border-rule native:border-transparent cockpit:border-rule"}`}>
       <summary className="flex min-h-[30px] cursor-pointer list-none items-baseline gap-2.5 py-1 [&::-webkit-details-marker]:hidden cards:min-h-10 cards:items-center cards:gap-2 cards:px-3 cockpit:min-h-9 cockpit:items-center cockpit:gap-2 cockpit:px-2.5 new:min-h-8 new:items-baseline new:gap-2 new:px-0">
-        <span className={`w-3 flex-none text-center font-semibold ${t.result?.isError ? "text-block new:text-del" : waiting ? "text-attn" : running ? "animate-pulse text-work new:text-ink3" : "text-done new:text-add"} ${plain && !t.result?.isError ? "text-[10px]" : ""}`}>{t.result?.isError ? "✕" : running || plain ? "●" : "✓"}</span>
+        <span className={`w-3 flex-none text-center font-semibold ${t.result?.isError ? "text-block new:text-del" : waiting ? "text-attn" : running ? "animate-pulse text-work new:text-ink3" : "text-done new:text-ink3"} ${plain && !t.result?.isError ? "text-[10px]" : ""}`}>{t.result?.isError ? "✕" : running || plain ? "●" : "✓"}</span>
         <span className="flex-none font-semibold text-ink cards:font-ui cards:text-sm cockpit:font-bold new:font-mono new:text-[12.5px]">{t.name || "tool"}</span>
         <span className="min-w-0 flex-1 truncate text-ink2 new:flex-initial new:text-ink">{summary(t)}</span>
         {plain && diff && <span className="flex-none text-ink3 tabular-nums">{changed(diff)}</span>}
@@ -222,7 +222,7 @@ export const Folded = memo(function Folded(p: { tools: ToolItem[] }) {
   return (
     <details className="group" open={open} onToggle={toggled}>
       <summary className="flex min-h-[30px] cursor-pointer list-none items-baseline gap-2.5 py-1 font-mono text-[12.5px] text-ink2 [&::-webkit-details-marker]:hidden cards:items-center cards:gap-1.5 cards:font-ui cards:text-[13px] cards:text-ink3 new:gap-2 new:font-mono new:text-[12.5px]">
-        <span className="w-3 flex-none text-center font-semibold text-done new:text-[10px] new:text-add">{useLook() === "new" ? "●" : "✓"}</span>
+        <span className="w-3 flex-none text-center font-semibold text-done new:text-[10px] new:text-ink3">{useLook() === "new" ? "●" : "✓"}</span>
         <span className="min-w-0 truncate"><span className="font-semibold text-ink cards:font-normal cards:text-ink3 new:text-ink2">{p.tools.length} tools</span> {p.tools.map((t) => t.name || "tool").join(", ")}</span>
         <Icon name="chevron" className="size-3 self-center transition-transform group-open:rotate-90" />
       </summary>
