@@ -895,7 +895,7 @@ function Bubble(p: { faded?: boolean; refused?: boolean; offer?: () => void; chi
       onClick={p.offer && ((e) => {
         if (own(e)) p.offer!();
       })}
-      className={`edge max-w-[82%] self-end ${p.offer ? "cursor-pointer" : ""} rounded-[18px_18px_4px_18px] px-3.5 py-2 text-[15.5px] leading-snug whitespace-pre-wrap cards:rounded-[20px_20px_6px_20px] cards:py-[9px] native:text-base cockpit:rounded-[14px_14px_4px_14px] cockpit:px-3 cockpit:text-[15px] new:text-[15px] new:leading-[1.42] ${p.refused ? "ring-1 ring-block ring-inset cards:bg-block-wash" : "bg-wash cards:bg-accent cards:text-on-accent new:bg-accent-soft new:text-ink"} ${p.faded ? "opacity-50" : ""}`}>
+      className={`edge max-w-[82%] self-end ${p.offer ? "cursor-pointer" : ""} rounded-[18px_18px_4px_18px] px-3.5 py-2 text-[15.5px] leading-snug whitespace-pre-wrap cards:rounded-[20px_20px_6px_20px] cards:py-[9px] native:text-base cockpit:rounded-[14px_14px_4px_14px] cockpit:px-3 cockpit:text-[15px] new:text-[15px] new:leading-[1.42] ${p.refused ? "ring-1 ring-block ring-inset cards:bg-block-wash" : "bg-wash cards:bg-accent cards:text-on-accent new:bg-mine new:text-ink"} ${p.faded ? "opacity-50" : ""}`}>
       <span className="sr-only select-none">You: </span>
       {p.children}
       {p.offer && (

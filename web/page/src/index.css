@@ -250,6 +250,8 @@
   --accent: var(--ink);
   --on-accent: var(--paper);
   --accent-soft: var(--wash);
+  /* Your messages' bubble: a step further from the page than wash. */
+  --mine: #e4e4eb;
   --attn: #a8380a;
   --attn-wash: rgb(217 72 15 / 0.1);
   --done: #237a35;
@@ -287,6 +289,7 @@
   --accent: var(--ink);
   --on-accent: var(--paper);
   --accent-soft: var(--wash);
+  --mine: #33343f;
   --attn: #ff8a50;
   --attn-wash: rgb(255 138 80 / 0.14);
   --done: #69db7c;
@@ -394,6 +397,7 @@
   --color-accent: var(--accent);
   --color-on-accent: var(--on-accent);
   --color-accent-soft: var(--accent-soft);
+  --color-mine: var(--mine);
   --color-brand: var(--brand);
   --color-on-brand: var(--on-brand);
   --shadow-card: var(--shadow);
