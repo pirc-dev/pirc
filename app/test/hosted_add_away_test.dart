@@ -74,7 +74,7 @@ void main() {
     await tester.tap(find.text('Sign up'));
     await until(() => find.byType(SessionsScreen).evaluate().isNotEmpty && model(tester).relay.state == 'ready');
     await tester.tap(find.bySemanticsLabel('Settings'));
-    await until(() => find.text('Add a device').evaluate().isNotEmpty);
+    await until(() => find.text('Add a phone or browser').evaluate().isNotEmpty);
 
     Future<void> asked() async {
       final joining = (await tester.runAsync(() async {
@@ -82,7 +82,7 @@ void main() {
         return JoiningPhone.start(e2e: e2e, store: MemoryKeyStore(), values: MemoryPrefs(), origin: relay.origin, attest: testAttest, protect: false);
       }))!;
       addTearDown(() => joining.done.then((o) => o.dispose(), onError: (Object _) {}));
-      await tester.tap(find.text('Add a device').first);
+      await tester.tap(find.text('Add a phone or browser').first);
       await until(() => find.byType(AddDeviceScreen).evaluate().isNotEmpty);
       await tester.enterText(find.byType(CupertinoTextField), joining.text);
       await tester.tap(find.text('Use the text'));
