@@ -133,6 +133,7 @@ func (s *Server) joinWait(ctx context.Context, c *conn, w *pb.JoinWait) *frameEr
 	if c.wait == nil && c.joinID == "" {
 		if jn := j.endedAway[w.GetLookup()]; jn != nil && bytes.Equal(jn.deviceKey, c.key) {
 			delete(j.endedAway, w.GetLookup())
+			s.log.Info("join side back, but its join had ended", "key", shortKey(c.key), "lookup", shortLookup(jn.lookup))
 			c.queue(&pb.Frame{Body: &pb.Frame_JoinEnded{JoinEnded: &pb.JoinEnded{JoinId: jn.id}}})
 			return nil
 		}
@@ -212,6 +213,7 @@ func (s *Server) joinLookup(c *conn, l *pb.JoinLookup) *frameError {
 		}
 	})
 	j.active[jn.id] = jn
+	s.log.Info("join paired", "account", c.accountName(), "lookup", shortLookup(jn.lookup))
 	w.conn.joinID, c.joinID = jn.id, jn.id
 	c.queue(&pb.Frame{Body: &pb.Frame_JoinPaired{JoinPaired: &pb.JoinPaired{RequestId: l.GetRequestId(), JoinId: jn.id}}})
 	w.conn.queue(&pb.Frame{Body: &pb.Frame_JoinPaired{JoinPaired: &pb.JoinPaired{JoinId: jn.id}}})
@@ -276,19 +278,16 @@ func (s *Server) sendOtherLocked(jn *join, c *conn, f *pb.Frame) {
 	}
 }
 
-// leaveLocked holds jn for its side c, whose connection went: ended at
-// once when the other side is away too, else after RejoinTimeout unless c
-// comes back. Under s.mu.
+// leaveLocked holds jn for its side c, whose connection went, until
+// RejoinTimeout ends it unless every side is back. Both sides may be away
+// at once: on one phone, the app switched to has not reconnected yet when
+// the one switched from drops. Under s.mu.
 func (s *Server) leaveLocked(jn *join, c *conn) {
 	c.joinID = ""
 	if c == jn.device {
 		jn.device = nil
 	} else {
 		jn.client = nil
-	}
-	if jn.device == nil && jn.client == nil {
-		s.endJoinLocked(jn, nil)
-		return
 	}
 	if jn.away == nil {
 		jn.away = time.AfterFunc(s.cfg.RejoinTimeout, func() {

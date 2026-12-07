@@ -301,3 +301,32 @@ func TestJoinEndedWhileAway(t *testing.T) {
 		t.Error("the device waits again under a lookup whose join ended")
 	}
 }
+
+// Both sides away at once, as on one phone when the app switched from drops
+// before the one switched to is back: the join waits for both.
+func TestJoinBothSidesAway(t *testing.T) {
+	h := newHarness(t, nil)
+	phone, device := newDev(1), newDev(5)
+	account := h.signUp(phone)
+	p, _ := h.login(phone, account)
+	d, _ := h.login(device, nil)
+	h.joinWait(d, "K7QMK7QM", nil)
+	p.send(lookupFrame("l", "K7QMK7QM"))
+	id := p.until("JoinPaired", isPaired).GetJoinPaired().JoinId
+	d.until("JoinPaired", isPaired)
+	p.send(&pb.Frame{Body: &pb.Frame_JoinMessage{JoinMessage: &pb.JoinMessage{JoinId: id, Step: []byte("one")}}})
+	time.Sleep(50 * time.Millisecond)
+	d.ws.Close(websocket.StatusNormalClosure, "")
+	p.ws.Close(websocket.StatusNormalClosure, "")
+	time.Sleep(50 * time.Millisecond)
+	d2, _ := h.login(device, nil)
+	d2.send(&pb.Frame{Body: &pb.Frame_JoinWait{JoinWait: &pb.JoinWait{Lookup: "K7QMK7QM"}}})
+	if again := d2.until("JoinPaired", isPaired).GetJoinPaired().JoinId; again != id {
+		t.Fatalf("came back to %q, want %q", again, id)
+	}
+	d2.send(&pb.Frame{Body: &pb.Frame_JoinMessage{JoinMessage: &pb.JoinMessage{JoinId: id, Step: []byte("two")}}})
+	p2, _ := h.login(phone, account)
+	if m := p2.until("JoinMessage", func(f *pb.Frame) bool { return f.GetJoinMessage() != nil }).GetJoinMessage(); string(m.Step) != "two" {
+		t.Fatalf("the phone got %q", m.Step)
+	}
+}
