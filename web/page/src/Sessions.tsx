@@ -9,6 +9,7 @@ import { rank } from "../../core/fuzzy.ts";
 import type { PendingHostView, SessionUsageView, SessionView } from "../../core/view.ts";
 import { JoinRequests } from "./Hosts.tsx";
 import { useLayer } from "./layer.ts";
+import { screenKeyboard } from "./viewport.ts";
 import { launchable, LaunchSheet } from "./Launch.tsx";
 import { connected, type Launcher, launchPlaces, unavailable, unlaunchable } from "./beside.ts";
 import { Icon } from "./icons.tsx";
@@ -237,6 +238,33 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
   // (Dock), where Search shows the field.
   const plain = useLook() === "new";
   const [searching, setSearching] = useState(false);
+  // While searching with the screen's keyboard up, the buttons at the foot
+  // give the matches their room: Android's keyboard leaves them showing.
+  const [searchKeyboard, setSearchKeyboard] = useState(false);
+  useEffect(() => {
+    const v = window.visualViewport;
+    if (!searching || !v) return setSearchKeyboard(false);
+    const fit = () => setSearchKeyboard(screenKeyboard());
+    fit();
+    v.addEventListener("resize", fit);
+    return () => v.removeEventListener("resize", fit);
+  }, [searching]);
+  // Searching is a step in the history, so that the phone's back closes it.
+  const searchLayer = useLayer(searching, () => {
+    setSearching(false);
+    setQuery("");
+  });
+  const openSearch = () => {
+    if (!searching) {
+      searchLayer.show();
+      setSearching(true);
+    }
+    requestAnimationFrame(() => search.current?.querySelector("input")?.focus());
+  };
+  const closeSearch = () => {
+    setQuery("");
+    if (searching) searchLayer.close();
+  };
   const filter = only && { asking, done: fresh, working }[only] > 0 ? only : undefined;
   const listedHere = filter ? shown.filter((s) => counted(s, news.has(s.id)) === filter) : shown;
   // What is folded while a count shows, starting with nothing.
@@ -371,8 +399,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     const root = box.current;
     if (!root || root.offsetParent === null || shown.length === 0) return;
     e.preventDefault();
-    setSearching(true);
-    requestAnimationFrame(() => search.current?.querySelector("input")?.focus());
+    openSearch();
   });
   // ? opens Settings, which lists the keys; even with a chat over the list.
   useKey(keys, (e) => {
@@ -384,10 +411,13 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
   // Enter opens the best match; Escape clears the search, then hides it.
   const searchKeys = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && found[0]) p.open(found[0].item.id);
-    if (e.key === "Escape") {
-      if (!query) setSearching(false);
-      setQuery("");
-    }
+    if (e.key !== "Escape") return;
+    // The search's own step answers Escape once nothing is typed.
+    if (query) e.stopPropagation();
+    else if (!searching) return;
+    else e.preventDefault();
+    if (query) setQuery("");
+    else closeSearch();
   };
   // A count is a button: its wider target a margin of its own that moves
   // nothing; the one showing, ringed.
@@ -677,27 +707,23 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
               <Icon name="search" className="size-4 flex-none" />
               {field}
             </label></div>
-            <button className="min-h-11 text-[15px] text-ink" onClick={() => {
-              setQuery("");
-              setSearching(false);
-            }}>Cancel</button>
+            <button className="min-h-11 text-[15px] text-ink" onClick={closeSearch}>Cancel</button>
           </div>
         )}
         {none}
         <div ref={lines}>{query.trim() ? results : searching ? everyone : machines}</div>
-        <Dock
-          settings={p.settings}
-          inSettings={p.inSettings}
-          search={() => {
-            setSearching(true);
-            requestAnimationFrame(() => search.current?.querySelector("input")?.focus());
-          }}
-          counts={counts}
-          filter={filter}
-          choose={choose}
-          machines={machinesOf}
-          launch={start}
-        />
+        {!searchKeyboard && (
+          <Dock
+            settings={p.settings}
+            inSettings={p.inSettings}
+            search={openSearch}
+            counts={counts}
+            filter={filter}
+            choose={choose}
+            machines={machinesOf}
+            launch={start}
+          />
+        )}
         {overlays}
       </div>
     );
