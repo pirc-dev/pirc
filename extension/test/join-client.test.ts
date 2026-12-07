@@ -7,6 +7,9 @@ import { test } from "node:test";
 
 import { ROLE_CLIENT, ROLE_COMPUTER, type DeviceKeys } from "@pirc/e2e";
 import { webCryptoStaticKey } from "@pirc/e2e/noise";
+import { fromBinary } from "@bufbuild/protobuf";
+import { FrameSchema } from "@pirc/protocol/v1alpha2";
+import type { OpenSocket } from "@pirc/relay-client/hosted";
 import { wsSocket } from "@pirc/relay-client/hosted-ws";
 import { DeviceJoin } from "@pirc/relay-client/join";
 
@@ -16,7 +19,7 @@ import { computerJoin, e2e, nextCounter, noise, phoneJoins, relay, running } fro
 
 // A browser's keys as a page holds them: signing and channel keys in
 // WebCrypto, their private halves not exportable.
-async function browserJoin() {
+async function browserJoin(open: OpenSocket = wsSocket) {
   const subtle = globalThis.crypto.subtle;
   const signing = (await subtle.generateKey({ name: "Ed25519" }, false, ["sign", "verify"])) as CryptoKeyPair;
   const channel = (await subtle.generateKey({ name: "X25519" }, false, ["deriveBits"])) as CryptoKeyPair;
@@ -30,21 +33,68 @@ async function browserJoin() {
     notificationKey: new Uint8Array(0),
   };
   const sign = async (m: Uint8Array) => new Uint8Array(await subtle.sign("Ed25519", signing.privateKey, m as Uint8Array<ArrayBuffer>));
-  const j = new DeviceJoin({ origin: relay.origin, e2e, noise, open: wsSocket, random: (n) => new Uint8Array(randomBytes(n)), log: () => {}, self, staticKey, sign });
+  const j = new DeviceJoin({ origin: relay.origin, e2e, noise, open, random: (n) => new Uint8Array(randomBytes(n)), log: () => {}, self, staticKey, sign });
   running.push({ stop: () => j.cancel() });
   return { j, self };
 }
 
+// The version the relay holds, and the next built on it, adding c.
+let held: Uint8Array | undefined;
+const adding = (c: DeviceKeys) => (held = version(nextCounter(), [phone, c], undefined, held));
+
 test("a browser joins as a client: its keys in WebCrypto, the list holding it as a client", async () => {
   const { j, self } = await browserJoin();
   const done = j.start();
-  const offered = await phoneJoins(j.text, { role: ROLE_CLIENT, list: (c) => version(nextCounter(), [phone, c]) });
+  const offered = await phoneJoins(j.text, { role: ROLE_CLIENT, list: adding });
   assert.deepEqual(offered, self);
   const joined = await done;
   assert.deepEqual(joined.accountId, accountId);
   assert.deepEqual(joined.phoneKey, phone.signingKey);
   assert.equal(joined.phoneName, "Pixel 9");
 });
+
+// A socket that loses the connection once, at a step: the step that came
+// in (lose "in"), or the one going out (lose "out"), goes with it, as when
+// the page is put in the background on a phone.
+function losingOnce(lose: "in" | "out"): OpenSocket {
+  let lost = false;
+  const isStep = (d: Uint8Array) => fromBinary(FrameSchema, d).body.case === "joinMessage";
+  return (url, on) => {
+    let s: ReturnType<OpenSocket>;
+    const drop = () => {
+      lost = true;
+      s.close();
+      setTimeout(() => on.close(1006, ""), 10);
+    };
+    s = wsSocket(url, {
+      ...on,
+      message: (d) => {
+        if (!lost && lose === "in" && isStep(d)) return drop();
+        on.message(d);
+      },
+    });
+    return {
+      ...s,
+      send: (d) => {
+        if (!lost && lose === "out" && isStep(d)) return drop();
+        s.send(d);
+      },
+      get bufferedAmount() {
+        return s.bufferedAmount;
+      },
+    };
+  };
+}
+
+for (const lose of ["in", "out"] as const) {
+  test(`a browser joins though its connection goes with a step ${lose === "in" ? "coming in" : "going out"}: back in the join, the step is sent again`, async () => {
+    const { j, self } = await browserJoin(losingOnce(lose));
+    const done = j.start();
+    const offered = await phoneJoins(j.text, { role: ROLE_CLIENT, list: adding });
+    assert.deepEqual(offered, self);
+    assert.deepEqual((await done).accountId, accountId);
+  });
+}
 
 test("refused: a browser listed as a computer, a computer listed as a client", async () => {
   const b = await browserJoin();
