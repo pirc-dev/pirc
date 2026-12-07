@@ -22,7 +22,7 @@ class NotifyScreen extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 32),
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Icon(CupertinoIcons.bell, size: 56, color: look.accent),
+            Icon(CupertinoIcons.bell, size: 56, color: look.ink),
             const SizedBox(height: 20),
             Text('Notifications', textAlign: TextAlign.center, style: look.text(size: TextSize.title, weight: FontWeight.w700)),
             const SizedBox(height: 12),
@@ -35,7 +35,7 @@ class NotifyScreen extends StatelessWidget {
             const SizedBox(height: 28),
             Press.filled(onPressed: allow, child: Text('Continue', style: look.text(color: look.onAccent, weight: FontWeight.w600))),
             const SizedBox(height: 8),
-            Press(onPressed: later, child: Text('Not now', style: look.text(color: look.accent))),
+            Press(onPressed: later, child: Text('Not now', style: look.text(color: look.ink))),
           ]),
         ),
       ),

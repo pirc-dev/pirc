@@ -82,17 +82,17 @@ class _HostedStartScreenState extends State<HostedStartScreen> {
             if (widget.signUp != null && widget.signUpWithCode != null)
               Press(
                 onPressed: _busy ? null : () => _run(widget.signUpWithCode!),
-                child: Text('I have a code', style: look.text(size: TextSize.callout, color: look.accent)),
+                child: Text('I have a code', style: look.text(size: TextSize.callout, color: look.ink)),
               ),
             if (_error != null) Padding(padding: const EdgeInsets.only(top: 16), child: Text(_error!, textAlign: TextAlign.center, style: look.text(size: TextSize.callout, color: look.failed))),
             const SizedBox(height: 28),
             Press(
               onPressed: _busy ? null : () => _run(widget.joinPhone),
-              child: Text('Add this phone to my account', style: look.text(color: look.accent)),
+              child: Text('Add this phone to my account', style: look.text(color: look.ink)),
             ),
             Press(
               onPressed: _busy ? null : widget.ownRelay,
-              child: Text('Use my own relay', style: look.text(color: look.accent)),
+              child: Text('Use my own relay', style: look.text(color: look.ink)),
             ),
           ],
         ),

@@ -1,10 +1,12 @@
-// The look: tinted greys with white cards, one indigo, and the system's
-// own font. Its surfaces, text greys and accent are the web page's New look's
-// (web/page/src/index.css, :root[data-new]), so that the two read as one
-// product. ink2 and ink3 are the lightest that read at 4.5:1 on every
-// surface and on a wash over it (test/contrast_test.dart), set apart enough
-// to tell. Every colour the screens use is here, so that another look is a
-// second Look, not a rewrite.
+// The look: tinted greys with white cards, and the system's own font. One
+// colour from the logo, its green, only for the main thing to do on a
+// screen (New agent, Send, Answer, Allow); links, selections and success
+// marks are ink and grey, so that green never also means "it worked". The
+// orange is what needs the person. Surfaces and text greys are the web
+// page's New look's (web/page/src/index.css, :root[data-new]). ink2 and ink3
+// are the lightest that read at 4.5:1 on every surface and on a wash over
+// it (test/contrast_test.dart). Every colour the screens use is here, so
+// that another look is a second Look, not a rewrite.
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 
@@ -28,6 +30,10 @@ class Look {
     required this.accentSoft,
     required this.attn,
     required this.attnWash,
+    required this.add,
+    required this.del,
+    required this.addWash,
+    required this.delWash,
     required this.block,
     required this.done,
     required this.work,
@@ -63,6 +69,12 @@ class Look {
   // calls for attention; nothing else uses it.
   final Color attn;
   final Color attnWash;
+  // A diff's added and removed lines, and a command's exit: a quiet green
+  // and red, not the statuses', as the web page's.
+  final Color add;
+  final Color del;
+  final Color addWash;
+  final Color delWash;
   // The statuses, as herdr's: blocked (pi asks), done (finished since last
   // opened), working, idle; and each one's tint, for a badge or a pill.
   final Color block;
@@ -99,11 +111,15 @@ class Look {
     ink: Color(0xFF17181F),
     ink2: Color(0xFF4B4D57),
     ink3: Color(0xFF62646D),
-    accent: Color(0xFF3F52D6),
+    accent: Color(0xFF196B49),
     onAccent: Color(0xFFFFFFFF),
-    accentSoft: Color(0x1F3F52D6),
+    accentSoft: Color(0x1F196B49),
     attn: Color(0xFFA8380A),
     attnWash: Color(0x1AD9480F),
+    add: Color(0xFF4E7A59),
+    del: Color(0xFFA24F47),
+    addWash: Color(0x123C8250),
+    delWash: Color(0x0FAA463C),
     block: Color(0xFFB8221A),
     done: Color(0xFF0D6B63),
     work: Color(0xFF9C4806),
@@ -126,11 +142,15 @@ class Look {
     ink: Color(0xFFF2F2F5),
     ink2: Color(0xFFD0D1D8),
     ink3: Color(0xFFA9ABB5),
-    accent: Color(0xFF8B9BFF),
-    onAccent: Color(0xFF0D1030),
-    accentSoft: Color(0x2E8B9BFF),
+    accent: Color(0xFF56D7A1),
+    onAccent: Color(0xFF0E0D12),
+    accentSoft: Color(0x2456D7A1),
     attn: Color(0xFFFF8A50),
     attnWash: Color(0x24FF8A50),
+    add: Color(0xFF86B391),
+    del: Color(0xFFD39089),
+    addWash: Color(0x1486B391),
+    delWash: Color(0x12D39089),
     block: Color(0xFFFCA5A5),
     done: Color(0xFF5EEAD4),
     work: Color(0xFFFCD34D),
@@ -143,7 +163,7 @@ class Look {
 
   Look withFont(String? family, {String? mono}) => Look(
         page: page, card: card, sheetCard: sheetCard, sheet: sheet, scrim: scrim, wash: wash, wash2: wash2, rule: rule,
-        ink: ink, ink2: ink2, ink3: ink3, accent: accent, onAccent: onAccent, accentSoft: accentSoft, attn: attn, attnWash: attnWash,
+        ink: ink, ink2: ink2, ink3: ink3, accent: accent, onAccent: onAccent, accentSoft: accentSoft, attn: attn, attnWash: attnWash, add: add, del: del, addWash: addWash, delWash: delWash,
         block: block, done: done, work: work, idle: idle,
         blockWash: blockWash, doneWash: doneWash, workWash: workWash, idleWash: idleWash,
         fontFamily: family, monoFamily: mono,
@@ -377,7 +397,7 @@ Widget marked(Look look, String text, int offset, Set<int>? positions, TextStyle
     : Text.rich(markedSpan(look, text, offset, positions, style), maxLines: 1, overflow: TextOverflow.ellipsis);
 
 InlineSpan markedSpan(Look look, String text, int offset, Set<int> positions, TextStyle style) {
-  final hit = style.copyWith(fontWeight: FontWeight.w600, color: look.accent, backgroundColor: look.accentSoft);
+  final hit = style.copyWith(fontWeight: FontWeight.w600, color: look.ink, backgroundColor: look.wash2);
   // Runs of matched and unmatched characters, each one span.
   final runs = <TextSpan>[];
   var start = 0;

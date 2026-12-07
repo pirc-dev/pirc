@@ -347,7 +347,7 @@ class _LaunchSheetState extends State<LaunchSheet> {
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
           child: Semantics(liveRegion: live, child: Text(text, style: look.text(size: TextSize.footnote, color: bad ? look.block : look.ink2))),
         );
-    final change = Text('Change', style: look.text(size: TextSize.callout, color: look.accent));
+    final change = Text('Change', style: look.text(size: TextSize.callout, color: look.ink));
     Widget field(TextEditingController c, String placeholder, {bool autofocus = false, ValueChanged<String>? submitted, bool prose = false}) => CupertinoTextField(selectionControls: fieldHandles, contextMenuBuilder: fieldMenu, magnifierConfiguration: fieldMagnifier,
           controller: c,
           enabled: c != _name || !starting,

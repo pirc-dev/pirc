@@ -71,7 +71,7 @@ class SideToggle extends StatelessWidget {
         padding: EdgeInsets.zero,
         minimumSize: const Size(44, 44),
         onPressed: () => side.value = side.value.copyWith(hidden: !hidden),
-        child: Icon(icon, size: 22, color: look.accent),
+        child: Icon(icon, size: 22, color: look.ink),
       ),
     );
     // Android's icon buttons name themselves on a long press.
@@ -121,7 +121,7 @@ class _SideEdgeState extends State<SideEdge> {
           onHorizontalDragEnd: (_) => setState(() => _from = null),
           onHorizontalDragCancel: () => setState(() => _from = null),
           child: Center(
-            child: Container(width: _hover || _from != null ? 2 : 0.5, color: _hover || _from != null ? look.accent.withValues(alpha: 0.6) : look.rule),
+            child: Container(width: _hover || _from != null ? 2 : 0.5, color: _hover || _from != null ? look.ink.withValues(alpha: 0.4) : look.rule),
           ),
         ),
       ),

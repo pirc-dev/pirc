@@ -156,7 +156,7 @@ class _StepState extends State<_Step> {
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    final text = Text(widget.label, style: look.text(color: widget.filled ? look.onAccent : widget.danger ? look.failed : look.accent, weight: widget.filled ? FontWeight.w600 : FontWeight.w400));
+    final text = Text(widget.label, style: look.text(color: widget.filled ? look.onAccent : widget.danger ? look.failed : look.ink, weight: widget.filled ? FontWeight.w600 : FontWeight.w400));
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       widget.filled
           ? Press.filled(onPressed: _busy ? null : _go, child: _busy ? Spinner(color: look.onAccent) : text)

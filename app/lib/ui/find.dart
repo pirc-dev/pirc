@@ -211,7 +211,7 @@ class FindBar extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     minimumSize: const Size(44, 44),
                     onPressed: done,
-                    child: Text('Done', style: look.text(size: TextSize.callout, weight: FontWeight.w600, color: look.accent)),
+                    child: Text('Done', style: look.text(size: TextSize.callout, weight: FontWeight.w600, color: look.ink)),
                   ),
                 ]),
                 if (partial)

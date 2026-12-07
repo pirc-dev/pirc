@@ -55,7 +55,7 @@ class _ScanScreenState extends State<ScanScreen> {
     final cancel = Press(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       onPressed: () => Navigator.of(context).pop(),
-      child: Text('Cancel', style: look.text(color: _explained ? _white : look.accent)),
+      child: Text('Cancel', style: look.text(color: _explained ? _white : look.ink)),
     );
     if (!_explained) {
       return CupertinoPageScaffold(
@@ -67,7 +67,7 @@ class _ScanScreenState extends State<ScanScreen> {
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 32),
                 child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  Icon(CupertinoIcons.qrcode_viewfinder, size: 56, color: look.accent),
+                  Icon(CupertinoIcons.qrcode_viewfinder, size: 56, color: look.ink),
                   const SizedBox(height: 20),
                   Text('Scan the join code', textAlign: TextAlign.center, style: look.text(size: TextSize.title, weight: FontWeight.w700)),
                   const SizedBox(height: 12),

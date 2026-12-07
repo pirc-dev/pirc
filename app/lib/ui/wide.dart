@@ -110,7 +110,7 @@ class FullScreenButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    final color = small ? look.ink2 : look.accent;
+    final color = small ? look.ink2 : look.ink;
     return Semantics(
       button: true,
       label: 'Full screen',

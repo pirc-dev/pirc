@@ -120,8 +120,8 @@ class BackLink extends StatelessWidget {
       minimumSize: const Size(44, 44),
       onPressed: onPressed,
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(CupertinoIcons.chevron_back, size: 22, color: look.accent),
-        Text(label, style: look.text(color: look.accent)),
+        Icon(CupertinoIcons.chevron_back, size: 22, color: look.ink),
+        Text(label, style: look.text(color: look.ink)),
       ]),
     );
   }

@@ -230,9 +230,9 @@ class _ActionsState extends State<SessionActions> {
                         child: Container(
                           height: 36,
                           alignment: Alignment.center,
-                          decoration: BoxDecoration(color: s.thinking == l ? look.accent : null, borderRadius: BorderRadius.circular(7)),
+                          decoration: BoxDecoration(color: s.thinking == l ? look.ink : null, borderRadius: BorderRadius.circular(7)),
                           child: Text(_short[l] ?? l,
-                              style: look.text(size: TextSize.footnote, weight: s.thinking == l ? FontWeight.w600 : FontWeight.w400, color: s.thinking == l ? look.onAccent : look.ink2)),
+                              style: look.text(size: TextSize.footnote, weight: s.thinking == l ? FontWeight.w600 : FontWeight.w400, color: s.thinking == l ? look.page : look.ink2)),
                         ),
                       ),
                     ),
@@ -394,8 +394,8 @@ class _ResumeState extends State<_Resume> {
               child: Container(
                 height: 36,
                 alignment: Alignment.center,
-                decoration: BoxDecoration(color: _all == value ? look.accent : null, borderRadius: BorderRadius.circular(7)),
-                child: Text(label, style: look.text(size: TextSize.footnote, weight: _all == value ? FontWeight.w600 : FontWeight.w400, color: _all == value ? look.onAccent : look.ink2)),
+                decoration: BoxDecoration(color: _all == value ? look.ink : null, borderRadius: BorderRadius.circular(7)),
+                child: Text(label, style: look.text(size: TextSize.footnote, weight: _all == value ? FontWeight.w600 : FontWeight.w400, color: _all == value ? look.page : look.ink2)),
               ),
             ),
           ),
@@ -667,7 +667,7 @@ class _ModelPickerState extends State<ModelPicker> {
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: () => Navigator.of(context).pop(),
-                  child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Center(child: Text('Cancel', style: look.text(size: TextSize.body, color: look.accent)))),
+                  child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Center(child: Text('Cancel', style: look.text(size: TextSize.body, color: look.ink)))),
                 ),
               ),
             ]),
@@ -723,7 +723,7 @@ class _ModelPickerState extends State<ModelPicker> {
         decoration: BoxDecoration(border: Border(top: BorderSide(color: look.rule))),
         child: Row(crossAxisAlignment: CrossAxisAlignment.center, spacing: 8, children: [
           // The current model's check, before its name; every row keeps the place.
-          SizedBox(width: 18, child: mine ? Icon(CupertinoIcons.checkmark_alt, size: 17, color: look.accent, semanticLabel: 'Current') : null),
+          SizedBox(width: 18, child: mine ? Icon(CupertinoIcons.checkmark_alt, size: 17, color: look.ink, semanticLabel: 'Current') : null),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               marked(look, name, 0, positions, look.text(size: TextSize.callout)),

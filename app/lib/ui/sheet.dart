@@ -147,7 +147,7 @@ class _SheetState extends State<Sheet> with SingleTickerProviderStateMixin {
                               onTap: () => Navigator.of(context).pop(),
                               child: ConstrainedBox(
                                 constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-                                child: Align(alignment: Alignment.centerRight, widthFactor: 1, child: Text(w.done!, style: look.text(size: TextSize.body, weight: FontWeight.w600, color: look.accent))),
+                                child: Align(alignment: Alignment.centerRight, widthFactor: 1, child: Text(w.done!, style: look.text(size: TextSize.body, weight: FontWeight.w600, color: look.ink))),
                               ),
                             ),
                           ),
@@ -251,7 +251,7 @@ class _SheetRowState extends State<SheetRow> {
               if (w.value != null) ...[const SizedBox(width: 12), w.value!],
               if (w.checked != null) ...[
                 const SizedBox(width: 12),
-                SizedBox(width: 20, child: w.checked! ? Icon(onAndroid ? Icons.check : CupertinoIcons.checkmark_alt, size: 20, color: look.accent) : null),
+                SizedBox(width: 20, child: w.checked! ? Icon(onAndroid ? Icons.check : CupertinoIcons.checkmark_alt, size: 20, color: look.ink) : null),
               ],
             ]),
           ),

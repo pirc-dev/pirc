@@ -261,7 +261,7 @@ class _Blocks extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 4, 0),
             child: Row(children: [
-              if (f.lang != null) ...[Text(f.lang!, style: look.text(size: TextSize.footnote, weight: FontWeight.w600, color: look.accent)), const SizedBox(width: 8)],
+              if (f.lang != null) ...[Text(f.lang!, style: look.text(size: TextSize.footnote, weight: FontWeight.w600, color: look.ink)), const SizedBox(width: 8)],
               if (f.file != null)
                 Expanded(child: Text(f.file!, style: look.mono(size: TextSize.footnote, color: look.ink2), maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.left))
               else
@@ -399,7 +399,7 @@ class _InlineState extends State<_Inline> {
         final uri = openable(n.attributes['href']);
         final t = uri == null ? null : (TapGestureRecognizer()..onTap = () => launchUrl(uri, mode: LaunchMode.externalApplication));
         if (t != null) _taps.add(t);
-        return TextSpan(children: kids(s.copyWith(color: look.accent), tap: t));
+        return TextSpan(children: kids(s.copyWith(color: look.ink), tap: t));
       case 'br':
         return _piece('\n', null);
       case 'img':
@@ -681,9 +681,9 @@ class _TableViewState extends State<TableView> {
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(minHeight: 32, minWidth: 44),
                           child: Row(mainAxisSize: MainAxisSize.min, spacing: 5, children: [
-                            if (lead != null) Icon(lead, size: 15, color: look.accent),
-                            Text(label, style: look.text(size: TextSize.callout, weight: weight, color: look.accent)),
-                            if (trail != null) Icon(trail, size: 13, color: look.accent),
+                            if (lead != null) Icon(lead, size: 15, color: look.ink),
+                            Text(label, style: look.text(size: TextSize.callout, weight: weight, color: look.ink)),
+                            if (trail != null) Icon(trail, size: 13, color: look.ink),
                           ]),
                         ),
                       ),

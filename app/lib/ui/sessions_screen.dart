@@ -385,7 +385,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                         padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
                         child: Text(
                           onAndroid ? (found.isEmpty ? 'No session matches “$query”' : '${found.length} ${found.length == 1 ? 'match' : 'matches'}, best first') : (found.isEmpty ? 'No session matches “$query”' : '${found.length} ${found.length == 1 ? 'match' : 'matches'}, best first').toUpperCase(),
-                          style: onAndroid ? look.text(size: TextSize.callout, weight: FontWeight.w600, color: look.accent, spacing: 0.1) : look.text(size: TextSize.caption, weight: FontWeight.w600, color: look.ink2, spacing: 1.6),
+                          style: onAndroid ? look.text(size: TextSize.callout, weight: FontWeight.w600, color: look.ink, spacing: 0.1) : look.text(size: TextSize.caption, weight: FontWeight.w600, color: look.ink2, spacing: 1.6),
                         ),
                       ),
                     ),
@@ -478,7 +478,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
     }
     return RowSwipe(
       key: ValueKey('swipe ${s.id}'),
-      leading: mark == null ? null : (label: mark.act == RowAct.read ? 'Read' : 'Unread', color: look.accent, ink: look.onAccent, go: () => _rowAct(s, mark.act)),
+      leading: mark == null ? null : (label: mark.act == RowAct.read ? 'Read' : 'Unread', color: look.ink, ink: look.page, go: () => _rowAct(s, mark.act)),
       trailing: [
         if (stop != null) (label: 'Quit pi', color: look.block, ink: const Color(0xFFFFFFFF), go: () => _rowAct(s, RowAct.stop)),
         (label: 'More', color: look.ink3, ink: const Color(0xFFFFFFFF), go: () => _menuSheet(s, items)),
@@ -1050,7 +1050,7 @@ class _SearchBar extends StatelessWidget {
             padding: const EdgeInsets.only(left: 12),
             minimumSize: const Size(44, 44),
             onPressed: cancel,
-            child: Text('Cancel', style: look.text(size: TextSize.body, color: look.accent)),
+            child: Text('Cancel', style: look.text(size: TextSize.body, color: look.ink)),
           ),
         ]),
       );
@@ -1099,7 +1099,7 @@ class _NoAgentsState extends State<_NoAgents> {
           child: Text.rich(
             TextSpan(children: [
               TextSpan(text: 'No agents. ', style: look.text(size: TextSize.footnote, color: look.ink3)),
-              TextSpan(text: w.off ? _capital(w.state) : 'Start one', style: look.text(size: TextSize.footnote, color: w.off ? look.ink3 : look.accent)),
+              TextSpan(text: w.off ? _capital(w.state) : 'Start one', style: look.text(size: TextSize.footnote, color: w.off ? look.ink3 : look.ink)),
             ]),
           ),
         ),
@@ -1210,7 +1210,7 @@ class _UpdateNote extends StatelessWidget {
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: open,
-              child: Text("What's new", style: style.copyWith(color: look.accent, decoration: TextDecoration.underline, decorationColor: look.accent)),
+              child: Text("What's new", style: style.copyWith(color: look.ink, decoration: TextDecoration.underline, decorationColor: look.ink)),
             ),
           ),
         ),

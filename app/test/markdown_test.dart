@@ -45,7 +45,7 @@ void main() {
 
     walk(highlight('// sum\nconst n = 1 + "a";', 'ts', look, base)!, null);
     expect(colours['// sum'], look.ink3);
-    expect(colours['const'], look.accent);
+    expect(colours['const'], look.ink);
     expect(colours['"a"'], look.done);
     expect(colours['1'], look.work);
     expect(highlight('x', 'nosuchlanguage', look, base), isNull, reason: 'plain, as the web leaves it');

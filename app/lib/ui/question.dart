@@ -223,7 +223,7 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
           style: look.text(size: TextSize.callout),
           placeholderStyle: look.text(size: TextSize.callout, color: look.ink3),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(color: look.card, borderRadius: BorderRadius.circular(14), border: Border.all(color: c.text.isNotEmpty ? look.accent : look.rule)),
+          decoration: BoxDecoration(color: look.card, borderRadius: BorderRadius.circular(14), border: Border.all(color: c.text.isNotEmpty ? look.ink : look.rule)),
         );
 
     final eyebrow = Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
@@ -346,15 +346,15 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
                   child: Press(
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     minimumSize: const Size(0, 36),
-                    color: i == _at ? look.accent : look.wash2,
+                    color: i == _at ? look.ink : look.wash2,
                     borderRadius: BorderRadius.circular(10),
                     onPressed: () => setState(() => _at = i),
                     child: Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
                       if (_answered(i))
-                        Icon(CupertinoIcons.check_mark, size: 13, color: i == _at ? look.onAccent : look.ink2)
+                        Icon(CupertinoIcons.check_mark, size: 13, color: i == _at ? look.page : look.ink2)
                       else
-                        Text('${i + 1}', style: look.text(size: TextSize.footnote, color: (i == _at ? look.onAccent : look.ink2).withValues(alpha: 0.7))),
-                      Text(item.header.isNotEmpty ? item.header : 'Question ${i + 1}', style: look.text(size: TextSize.footnote, weight: FontWeight.w500, color: i == _at ? look.onAccent : look.ink2)),
+                        Text('${i + 1}', style: look.text(size: TextSize.footnote, color: (i == _at ? look.page : look.ink2).withValues(alpha: 0.7))),
+                      Text(item.header.isNotEmpty ? item.header : 'Question ${i + 1}', style: look.text(size: TextSize.footnote, weight: FontWeight.w500, color: i == _at ? look.page : look.ink2)),
                     ]),
                   ),
                 ),
@@ -430,7 +430,7 @@ class _Option extends StatelessWidget {
       child: Press(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         minimumSize: const Size(0, 46),
-        color: picked ? look.accentSoft : look.wash2,
+        color: picked ? look.wash : look.wash2,
         borderRadius: BorderRadius.circular(13),
         onPressed: onTap,
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 10, children: [
@@ -440,11 +440,11 @@ class _Option extends StatelessWidget {
               width: 18,
               height: 18,
               decoration: BoxDecoration(
-                color: picked ? look.accent : null,
-                border: Border.all(color: picked ? look.accent : look.ink3, width: 1.5),
+                color: picked ? look.ink : null,
+                border: Border.all(color: picked ? look.ink : look.ink3, width: 1.5),
                 borderRadius: BorderRadius.circular(multi ? 4 : 9),
               ),
-              child: picked ? Icon(CupertinoIcons.check_mark, size: 12, color: look.onAccent) : null,
+              child: picked ? Icon(CupertinoIcons.check_mark, size: 12, color: look.page) : null,
             ),
           ),
           Expanded(

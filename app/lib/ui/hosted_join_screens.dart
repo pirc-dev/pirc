@@ -189,7 +189,7 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
           const SizedBox(height: 10),
           Press(
             onPressed: busy ? null : () => _go(_text.text),
-            child: busy ? const Spinner() : Text('Use the text', style: look.text(color: look.accent)),
+            child: busy ? const Spinner() : Text('Use the text', style: look.text(color: look.ink)),
           ),
           if (_error != null) Text(_error!, textAlign: TextAlign.center, style: look.text(size: TextSize.callout, color: look.failed)),
         ],
@@ -207,18 +207,18 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
             child: busy ? Spinner(color: look.onAccent) : Text('It is mine: add it', style: look.text(color: look.onAccent, weight: FontWeight.w600)),
           ),
           const SizedBox(height: 10),
-          Press(onPressed: busy ? null : _decline, child: Text('Cancel', style: look.text(color: look.accent))),
+          Press(onPressed: busy ? null : _decline, child: Text('Cancel', style: look.text(color: look.ink))),
         ],
       _Step.added => [
           _title(look, 'Added', _offered!.isComputer ? 'The computer is on your account. Its sessions show here once pi runs there.' : 'The device is on your account.'),
-          Press(onPressed: () => Navigator.of(context).maybePop(), child: Text('Done', style: look.text(color: look.accent))),
+          Press(onPressed: () => Navigator.of(context).maybePop(), child: Text('Done', style: look.text(color: look.ink))),
         ],
       _Step.failed => [
           // Unanswered, the device may be on the list: not said to be off it.
           (_error ?? '').startsWith(uncertainPublish)
               ? _title(look, 'Perhaps added', '${_error!}. Look for it in Settings once PiRC has connected again; if it is there but did not join, remove it.')
               : _title(look, 'Not added', _error ?? ''),
-          Press(onPressed: () => Navigator.of(context).maybePop(), child: Text('Close', style: look.text(color: look.accent))),
+          Press(onPressed: () => Navigator.of(context).maybePop(), child: Text('Close', style: look.text(color: look.ink))),
         ],
     };
     return CupertinoPageScaffold(
@@ -291,7 +291,7 @@ class _ShowCodeScreenState extends State<ShowCodeScreen> {
                 Text(widget.text, textAlign: TextAlign.center, style: look.text(size: TextSize.footnote, color: look.secondary)),
                 Press(
                   onPressed: () => Clipboard.setData(ClipboardData(text: widget.text)),
-                  child: Text('Copy the text', style: look.text(color: look.accent)),
+                  child: Text('Copy the text', style: look.text(color: look.ink)),
                 ),
               ];
     return CupertinoPageScaffold(

@@ -148,8 +148,8 @@ class _Add extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 52),
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(spacing: 12, children: [
-            Icon(CupertinoIcons.plus, size: 18, color: look.accent),
-            Text(label, style: look.text(size: TextSize.callout, color: look.accent)),
+            Icon(CupertinoIcons.plus, size: 18, color: look.ink),
+            Text(label, style: look.text(size: TextSize.callout, color: look.ink)),
           ]),
         ),
       ),

@@ -1132,7 +1132,7 @@ class _Bubble extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
-            color: refused ? look.blockWash : look.accentSoft,
+            color: refused ? look.blockWash : look.wash,
             border: refused ? Border.all(color: look.block) : null,
             borderRadius: const BorderRadius.only(topLeft: Radius.circular(18), topRight: Radius.circular(18), bottomLeft: Radius.circular(18), bottomRight: Radius.circular(4)),
           ),
@@ -1445,7 +1445,7 @@ class _FromExtensionState extends State<_FromExtension> {
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 6),
                       child: Text(_all ? 'Show less' : 'Show all · ${folded.more} more ${folded.more == 1 ? 'line' : 'lines'}',
-                          style: look.text(size: TextSize.callout, weight: FontWeight.w500, color: look.accent)),
+                          style: look.text(size: TextSize.callout, weight: FontWeight.w500, color: look.ink)),
                     ),
                   ),
                 ),
@@ -1476,10 +1476,10 @@ class _Plan extends StatelessWidget {
           borderRadius: BorderRadius.circular(14),
           child: Container(
             padding: const EdgeInsets.fromLTRB(14, 11, 14, 12),
-            decoration: BoxDecoration(color: look.wash, border: Border(left: BorderSide(color: look.accent, width: 3))),
+            decoration: BoxDecoration(color: look.wash, border: Border(left: BorderSide(color: look.ink, width: 3))),
             child: Selectable(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
-                Text('PROPOSED PLAN', style: look.text(size: TextSize.footnote, weight: FontWeight.w600, color: look.accent, spacing: 0.5)),
+                Text('PROPOSED PLAN', style: look.text(size: TextSize.footnote, weight: FontWeight.w600, color: look.ink, spacing: 0.5)),
                 Markdown(item.result!.text, writing: false, source: 'plan ${item.id}'),
               ]),
             ),
@@ -1635,7 +1635,7 @@ class _Mark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    final color = switch (kind) { 'failed' => look.block, 'running' => look.work, 'waiting' => look.accent, _ => look.done };
+    final color = switch (kind) { 'failed' => look.del, 'running' => look.work, 'waiting' => look.attn, _ => look.ink3 };
     return SizedBox(width: 14, height: 14, child: CustomPaint(painter: _MarkPainter(kind, color)));
   }
 }
@@ -1768,10 +1768,10 @@ class _ToolState extends State<_Tool> with _Remembered {
                   block(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     for (final l in diffLines(diff))
                       Container(
-                        color: switch (l.kind) { 'add' => look.doneWash, 'del' => look.blockWash, _ => null },
+                        color: switch (l.kind) { 'add' => look.addWash, 'del' => look.delWash, _ => null },
                         padding: const EdgeInsets.symmetric(horizontal: 4),
                         child: Text(l.text.isEmpty ? ' ' : l.text,
-                            style: pre.copyWith(color: switch (l.kind) { 'add' => look.done, 'del' => look.block, 'hunk' => look.ink3, _ => look.ink2 }), softWrap: false),
+                            style: pre.copyWith(color: switch (l.kind) { 'add' => look.add, 'del' => look.del, 'hunk' => look.ink3, _ => look.ink2 }), softWrap: false),
                       ),
                   ])),
                 ] else ...[

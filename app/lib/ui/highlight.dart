@@ -111,14 +111,14 @@ TextSpan? highlight(String code, String? lang, Look look, TextStyle base) {
 }
 
 // highlight.js's scopes ("title.function", "meta"), by their first part as
-// its stylesheets name them (.hljs-title), in Native's colours. A scope
+// its stylesheets name them (.hljs-title): keywords heavier, the rest in the statuses' colours. A scope
 // not here takes the one around it, as CSS would.
 TextStyle? _style(String scope, Look look) => switch (scope.split(RegExp(r'[. ]')).first) {
       'comment' || 'quote' => TextStyle(color: look.ink3, fontStyle: FontStyle.italic),
-      'keyword' || 'selector-tag' || 'built_in' || 'type' || 'doctag' => TextStyle(color: look.accent),
+      'keyword' || 'selector-tag' || 'built_in' || 'type' || 'doctag' => TextStyle(color: look.ink, fontWeight: FontWeight.w600),
       'string' || 'regexp' || 'symbol' || 'char' || 'addition' => TextStyle(color: look.done),
       'number' || 'literal' => TextStyle(color: look.work),
-      'title' || 'section' || 'name' || 'attr' || 'attribute' => TextStyle(color: look.accent),
+      'title' || 'section' || 'name' || 'attr' || 'attribute' => TextStyle(color: look.ink),
       'meta' || 'variable' || 'template-variable' => TextStyle(color: look.ink2),
       'deletion' => TextStyle(color: look.block),
       _ => null,

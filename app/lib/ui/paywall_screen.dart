@@ -215,8 +215,8 @@ class _PaywallScreenState extends State<PaywallScreen> with WidgetsBindingObserv
                   child: Container(
                     width: 72,
                     height: 72,
-                    decoration: BoxDecoration(color: look.accentSoft, shape: BoxShape.circle),
-                    child: Icon(payment ? CupertinoIcons.creditcard : CupertinoIcons.device_phone_portrait, size: 34, color: look.accent),
+                    decoration: BoxDecoration(color: look.wash, shape: BoxShape.circle),
+                    child: Icon(payment ? CupertinoIcons.creditcard : CupertinoIcons.device_phone_portrait, size: 34, color: look.ink),
                   ),
                 ),
                 const SizedBox(height: 20),
@@ -249,14 +249,14 @@ class _PaywallScreenState extends State<PaywallScreen> with WidgetsBindingObserv
                   const SizedBox(height: 4),
                   Press(
                     onPressed: _busy ? null : () => _do(() async => widget.buy()),
-                    child: Text('Ask again', style: look.text(color: look.accent)),
+                    child: Text('Ask again', style: look.text(color: look.ink)),
                   ),
                 ],
                 if (widget.manageWhenEnded && widget.access == Access.ended && !widget.waiting) ...[
                   const SizedBox(height: 4),
                   Press(
                     onPressed: _busy ? null : () => _do(widget.manage),
-                    child: Text('Manage subscription', style: look.text(color: look.accent)),
+                    child: Text('Manage subscription', style: look.text(color: look.ink)),
                   ),
                 ],
                 if (_error != null || _note != null) ...[
@@ -268,17 +268,17 @@ class _PaywallScreenState extends State<PaywallScreen> with WidgetsBindingObserv
                   onPressed: _busy
                       ? null
                       : () => _do(widget.restore, done: 'No subscription to restore on this ${widget.accountName}.'),
-                  child: Text('Restore purchases', style: look.text(color: look.accent)),
+                  child: Text('Restore purchases', style: look.text(color: look.ink)),
                 ),
                 if (widget.join != null)
                   Press(
                     onPressed: _busy ? null : widget.join,
-                    child: Text('Join with a link', style: look.text(color: look.accent)),
+                    child: Text('Join with a link', style: look.text(color: look.ink)),
                   ),
                 if (widget.hosted != null)
                   Press(
                     onPressed: _busy ? null : widget.hosted,
-                    child: Text("Use PiRC's relay instead", style: look.text(color: look.accent)),
+                    child: Text("Use PiRC's relay instead", style: look.text(color: look.ink)),
                   ),
                 Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                   if (widget.showTerms) _Link(label: 'Terms of Use', url: termsUrl),
@@ -313,7 +313,7 @@ class _Link extends StatelessWidget {
     return Press(
       padding: const EdgeInsets.symmetric(horizontal: 10),
       onPressed: () => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
-      child: Text(label, style: look.text(size: TextSize.footnote, color: look.accent)),
+      child: Text(label, style: look.text(size: TextSize.footnote, color: look.ink)),
     );
   }
 }

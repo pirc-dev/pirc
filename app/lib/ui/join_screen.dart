@@ -102,8 +102,8 @@ class _JoinScreenState extends State<JoinScreen> {
                 child: Container(
                   width: 72,
                   height: 72,
-                  decoration: BoxDecoration(color: look.accentSoft, shape: BoxShape.circle),
-                  child: Icon(CupertinoIcons.link, size: 34, color: look.accent),
+                  decoration: BoxDecoration(color: look.wash, shape: BoxShape.circle),
+                  child: Icon(CupertinoIcons.link, size: 34, color: look.ink),
                 ),
               ),
               const SizedBox(height: 20),
@@ -122,7 +122,7 @@ class _JoinScreenState extends State<JoinScreen> {
               const SizedBox(height: 10),
               Press(
                 onPressed: _busy ? null : _cancel,
-                child: Text('Cancel', style: look.text(color: look.accent)),
+                child: Text('Cancel', style: look.text(color: look.ink)),
               ),
               if (_error != null) Text(_error!, textAlign: TextAlign.center, style: look.text(size: TextSize.callout, color: look.failed)),
             ],
@@ -165,8 +165,8 @@ class _JoinScreenState extends State<JoinScreen> {
               child: Container(
                 width: 72,
                 height: 72,
-                decoration: BoxDecoration(color: look.accentSoft, shape: BoxShape.circle),
-                child: Icon(CupertinoIcons.link, size: 34, color: look.accent),
+                decoration: BoxDecoration(color: look.wash, shape: BoxShape.circle),
+                child: Icon(CupertinoIcons.link, size: 34, color: look.ink),
               ),
             ),
             const SizedBox(height: 20),
@@ -204,7 +204,7 @@ class _JoinScreenState extends State<JoinScreen> {
             const SizedBox(height: 10),
             Press(
               onPressed: _busy ? null : () => _go(_link.text),
-              child: _busy ? const Spinner() : Text('Join with the link', style: look.text(color: look.accent)),
+              child: _busy ? const Spinner() : Text('Join with the link', style: look.text(color: look.ink)),
             ),
             if (_error != null) Text(_error!, textAlign: TextAlign.center, style: look.text(size: TextSize.callout, color: look.failed)),
           ],
