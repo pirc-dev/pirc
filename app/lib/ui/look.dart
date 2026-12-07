@@ -232,9 +232,10 @@ Status statusOf(SessionView s, Set<String> news) {
 
 // A status's colour, its tint, its symbol and what it says, as the web
 // page's Status: ? asks, ◐ working, ✓ done, ○ idle. A question is pi
-// waiting for you, not something gone wrong: the accent, not red.
+// waiting for you, not something gone wrong: the orange that means pi
+// needs you, not red.
 (Color, Color, String, String) statusLook(Look look, Status status, {bool compacting = false}) => switch (status) {
-      Status.asking => (look.accent, look.accentSoft, '?', 'Asks a question'),
+      Status.asking => (look.attn, look.attnWash, '?', 'Asks a question'),
       Status.working => (look.work, look.workWash, '◐', compacting ? 'Compacting' : 'Working'),
       Status.done => (look.done, look.doneWash, '✓', 'Finished since last opened'),
       Status.idle => (look.idle, look.idleWash, '○', 'Idle'),

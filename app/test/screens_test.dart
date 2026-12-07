@@ -301,11 +301,11 @@ void main() {
       await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, settings: () {}), brightness: b));
       await tester.pump();
       expect(find.text('release'), findsOneWidget);
-      expect(find.text('pirc'), findsOneWidget, reason: 'its window, above its name');
+      expect(find.text('pirc'), findsOneWidget, reason: 'its window, under its name');
       expect(find.text('fix the flaky tests'), findsOneWidget, reason: 'no name: its first message');
       expect(find.text(hostLine('laptop')), findsOneWidget);
       expect(find.text(hostLine('server')), findsOneWidget);
-      expect(find.descendant(of: find.byType(LaunchSheet), matching: find.text('work')), findsOneWidget, reason: 'the tmux session, as a group above the sessions in none');
+      expect(find.text('work'), findsOneWidget, reason: 'the tmux session, as a group above the sessions in none');
       await expectLater(find.byType(SessionsScreen), matchesGoldenFile(golden('sessions_${b.name}.png')));
     }, skip: !drawsGoldens, variant: both);
 
@@ -2913,13 +2913,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
     }
 
-    // The mark, on the muted row only, on the line over its title, at the
-    // end, with the cost: the title's line keeps only the time.
+    // The mark, on the muted row only, on the line under its title, at the
+    // end, with the cost: the title's line keeps only its state.
     final bell = find.byIcon(onAndroid ? Icons.notifications_off_outlined : CupertinoIcons.bell_slash);
     expect(bell, findsOneWidget);
     final row = tester.getRect(rowOf(muted));
-    expect(tester.getCenter(bell).dy, inInclusiveRange(row.top - 24, row.top), reason: 'on the line over its title');
-    expect(tester.getCenter(bell).dx, greaterThan(row.right));
+    expect(tester.getCenter(bell).dy, inInclusiveRange(row.bottom, row.bottom + 24), reason: 'on the line under its title');
+    expect(tester.getCenter(bell).dx, greaterThan(row.center.dx), reason: 'at its end');
     if (drawsGoldens) await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('row_muted_light.png')));
     final semantics = tester.ensureSemantics();
     expect(tester.getSemantics(rowOf(muted)).label, contains('Notifications muted'), reason: 'said with the row');

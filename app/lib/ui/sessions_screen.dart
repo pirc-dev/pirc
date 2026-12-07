@@ -345,7 +345,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
                         child: Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                          if (asking > 0) count(Status.asking, asking, 'asking', look.accent, look.accentSoft),
+                          if (asking > 0) count(Status.asking, asking, 'asking', look.attn, look.attnWash),
                           if (fresh > 0) count(Status.done, fresh, 'new', look.done, look.doneWash),
                           if (working > 0) count(Status.working, working, 'working', look.work, look.workWash),
                           count(null, all.length, 'in all', look.ink2, look.wash),
@@ -812,10 +812,9 @@ class _Counts extends StatelessWidget {
     final look = Look.of(context);
     final (:asking, :working, :fresh) = counts(sessions, news);
     return Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
-      if (asking > 0) Pill(count: asking, word: 'asking', color: look.accent, wash: look.accentSoft),
-      if (fresh > 0) Pill(count: fresh, word: 'new', color: look.done, wash: look.doneWash),
-      if (working > 0) Pill(count: working, word: 'working', color: look.work, wash: look.workWash),
-      Text('${sessions.length} ${sessions.length == 1 ? 'session' : 'sessions'}', style: look.text(size: TextSize.footnote, color: look.ink2)),
+      // Words, not pills: only what needs the person in a colour.
+      if (asking > 0) Text('$asking asking', style: look.text(size: TextSize.footnote, weight: FontWeight.w600, color: look.attn)),
+      Text([if (fresh > 0) '$fresh new', if (working > 0) '$working working', '${sessions.length} ${sessions.length == 1 ? 'session' : 'sessions'}'].join(' · '), style: look.text(size: TextSize.footnote, color: look.ink3)),
     ]);
   }
 }
@@ -911,31 +910,53 @@ class _RowState extends State<_Row> {
           color: _down ? look.wash : widget.selected ? look.accentSoft : null,
           foregroundDecoration: widget.selected ? BoxDecoration(border: Border(left: BorderSide(color: look.accent, width: 3))) : null,
           constraints: const BoxConstraints(minHeight: 56),
-          padding: const EdgeInsets.fromLTRB(14, 9, 16, 9),
-          child: Row(children: [
-            StatusBadge(status, compacting: s.compacting),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                // The cost, the context's meter and a mute go on the row's
-                // other line, by the window's name or where it runs, so that
-                // only the time shares the title's line and a phone's width
-                // leaves the title its room.
-                if (above != null)
-                  _Line(Text(above, style: look.text(size: TextSize.footnote, color: look.ink2, height: 1.4), maxLines: 1, overflow: TextOverflow.ellipsis), extra)
-                else if (widget.matched == null && extra.isNotEmpty)
-                  _Line(const SizedBox.shrink(), extra),
-                Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-                  Expanded(child: name),
-                  const SizedBox(width: 12),
-                  time,
-                ]),
-                if (widget.matched != null)
-                  _Line(marked(look, where(s), _whereAt(s), widget.matched, look.text(size: TextSize.footnote, color: look.ink3)), extra),
-              ]),
-            ),
+          padding: const EdgeInsets.fromLTRB(16, 9, 16, 9),
+          // Two lines on the row's one left edge: the title and its state
+          // in a word; under it the window's name or where it runs, the
+          // cost, the context's meter and a mute, and the time at the end.
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+              Expanded(child: name),
+              const SizedBox(width: 12),
+              _State(status, compacting: s.compacting),
+            ]),
+            if (widget.matched != null)
+              _Line(marked(look, where(s), _whereAt(s), widget.matched, look.text(size: TextSize.footnote, color: look.ink3)), [...extra, if (extra.isNotEmpty) const SizedBox(width: 10), time])
+            else
+              _Line(Text(above ?? '', style: look.text(size: TextSize.footnote, color: look.ink2, height: 1.4), maxLines: 1, overflow: TextOverflow.ellipsis), [...extra, if (extra.isNotEmpty) const SizedBox(width: 10), time]),
           ]),
         ),
+      ),
+    );
+  }
+}
+
+// A session's state as a word at the end of its title's line: Asking in
+// the orange that means pi needs you; Working with its dot; Done, finished
+// since last opened; nothing when it is idle.
+class _State extends StatelessWidget {
+  const _State(this.status, {this.compacting = false});
+  final Status status;
+  final bool compacting;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    if (status == Status.idle) return const SizedBox.shrink();
+    final asking = status == Status.asking;
+    final word = switch (status) {
+      Status.asking => 'Asking',
+      Status.working => compacting ? 'Compacting' : 'Working',
+      _ => 'Done',
+    };
+    return ExcludeSemantics(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+        decoration: BoxDecoration(color: asking ? look.attnWash : look.wash, borderRadius: BorderRadius.circular(5)),
+        child: Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
+          if (status == Status.working) Container(width: 6, height: 6, decoration: BoxDecoration(color: look.work, shape: BoxShape.circle)),
+          Text(word, style: look.text(size: TextSize.caption, weight: FontWeight.w600, color: asking ? look.attn : status == Status.done ? look.done : look.ink2)),
+        ]),
       ),
     );
   }
