@@ -32,6 +32,9 @@ const hostedScheme = 'pirc-e2e:';
 /// How many times a sign-up is sent before it is given up.
 const signUpAttempts = 3;
 
+/// PiRC's production hosted relay, the store app's.
+const productionRelay = 'wss://relay.pirc.dev';
+
 /// PiRC's hosted relay (docs/design.md, step 14, stage 6).
 const hostedRelay = String.fromEnvironment('PIRC_HOSTED_ORIGIN', defaultValue: 'wss://relay.pirc.dev');
 

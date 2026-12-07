@@ -908,7 +908,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
   // [askCode]: asks for an invite or review code even when the relay's
   // sign-ups are open, as a store's reviewer, given a review code, does.
   Future<void> _signUp({bool askCode = false}) async {
-    final origin = widget.hosted!;
+    final origin = _origin;
     final e2e = await E2e.load();
     // Who may sign up, asked before anything is bought.
     final check = await checkInvite(e2e: e2e, origin: origin);
@@ -941,13 +941,21 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
     await _hostedJoined(open);
   }
 
+  // The relay a sign-up or join goes to: the build's own, or in a test
+  // build, PiRC's production relay when chosen on the first screen. An
+  // account keeps the relay it was made on (its relay key), so the choice
+  // matters only until there is one.
+  var _production = false;
+  String get _origin => _production ? productionRelay : widget.hosted!;
+
   // Asks the hosted relay once who may sign up, for its first screen;
   // unanswered, the screen offers both ways.
   void _askMode() {
     if (_modeAsked) return;
     _modeAsked = true;
-    E2e.load().then((e2e) => checkInvite(e2e: e2e, origin: widget.hosted!)).then((c) {
-      if (mounted) setState(() => _signUpMode = c.mode);
+    final origin = _origin;
+    E2e.load().then((e2e) => checkInvite(e2e: e2e, origin: origin)).then((c) {
+      if (mounted && origin == _origin) setState(() => _signUpMode = c.mode);
     }, onError: (Object e) {
       debugPrint('hosted: sign-up mode not known: $e');
     });
@@ -1040,7 +1048,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
     final nav = _nav.currentState;
     if (nav == null) return;
     // A failure to reach the relay is said on the first screen.
-    final j = await JoiningPhone.start(e2e: await E2e.load(), store: widget.store, values: widget.prefs, origin: widget.hosted!, attest: widget.attest, protect: _settings!.lock);
+    final j = await JoiningPhone.start(e2e: await E2e.load(), store: widget.store, values: widget.prefs, origin: _origin, attest: widget.attest, protect: _settings!.lock);
     if (!mounted) return j.cancel();
     // Joined, the screen shows it a moment, then the account opens.
     final route = pageRoute<void>(
@@ -1401,6 +1409,14 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
         signUpWithCode: () => _signUp(askCode: true),
         joinPhone: _joinPhone,
         ownRelay: () => setState(() => _ownRelay = true),
+        relay: widget.hosted == productionRelay ? null : _origin.replaceFirst(RegExp('^wss://'), ''),
+        switchRelay: widget.hosted == productionRelay
+            ? null
+            : () => setState(() {
+                _production = !_production;
+                _signUpMode = null;
+                _modeAsked = false;
+              }),
       );
     } else if (!_allowed && _relay == null && _joinFirst) {
       home = JoinScreen(join: _join, incoming: _incoming, scan: widget.scan ?? (widget.camera ? _scan : null), back: () => setState(() => _joinFirst = false));

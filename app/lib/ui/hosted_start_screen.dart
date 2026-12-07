@@ -7,7 +7,7 @@ import 'look.dart';
 import 'adaptive.dart';
 
 class HostedStartScreen extends StatefulWidget {
-  const HostedStartScreen({super.key, this.signUp, required this.joinPhone, required this.ownRelay, this.signUpWithCode});
+  const HostedStartScreen({super.key, this.signUp, required this.joinPhone, required this.ownRelay, this.signUpWithCode, this.relay, this.switchRelay});
 
   /// Makes the account; throws with what to tell the person. Null while
   /// sign-ups need a code: the code's way is then the only one, and the
@@ -24,6 +24,11 @@ class HostedStartScreen extends StatefulWidget {
 
   /// The join screen of a self-hosted relay.
   final VoidCallback ownRelay;
+
+  /// A test build's relay, named at the foot, and the switch between it
+  /// and PiRC's production relay. Null in a store build.
+  final String? relay;
+  final VoidCallback? switchRelay;
 
   @override
   State<HostedStartScreen> createState() => _HostedStartScreenState();
@@ -94,6 +99,15 @@ class _HostedStartScreenState extends State<HostedStartScreen> {
               onPressed: _busy ? null : widget.ownRelay,
               child: Text('Use my own relay', style: look.text(color: look.ink)),
             ),
+            if (widget.relay case final relay?) ...[
+              const SizedBox(height: 20),
+              Text('Relay: $relay', textAlign: TextAlign.center, style: look.text(size: TextSize.footnote, color: look.ink3)),
+              if (widget.switchRelay case final go?)
+                Press(
+                  onPressed: _busy ? null : go,
+                  child: Text(relay == 'relay.pirc.dev' ? 'Use the test relay' : "Use PiRC's production relay", style: look.text(size: TextSize.footnote, color: look.ink)),
+                ),
+            ],
           ],
         ),
       ),
