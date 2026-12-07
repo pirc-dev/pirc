@@ -1,7 +1,11 @@
 // Joining: the relay pairs the device that shows a code with the account's
 // phone that types it, by the code's eight lookup characters, and passes
 // their steps along unread. Each lookup pairs once; a wait ends after the
-// code's ten minutes, and the join with it.
+// code's ten minutes, and the join with it. A side whose connection goes
+// mid-join (a phone that switches apps) is held for RejoinTimeout: the
+// steps meant for it wait, and it takes its place again when it comes back
+// with the same key, the device by waiting under the same lookup, the
+// phone by logging in to the account.
 
 package hosted
 
@@ -33,11 +37,21 @@ type joinWait struct {
 // until the account's phone publishes a list that has the device (see
 // storeAttestationsLocked), so that a join that fails stores nothing.
 type join struct {
-	id             string
-	device, client *conn
-	steps          int
-	timer          *time.Timer
-	att            *Attested
+	id     string
+	lookup string
+	// The sides, nil while one is away; their keys, and the phone's
+	// account, stay.
+	device, client       *conn
+	deviceKey, clientKey []byte
+	// The phone's account, by ID: an account with no connection is
+	// unloaded, and loaded again as another value.
+	acctID []byte
+	// Steps for a side that is away, and the end of its absence.
+	pendingDevice, pendingClient []*pb.Frame
+	away                         *time.Timer
+	steps                        int
+	timer                        *time.Timer
+	att                          *Attested
 }
 
 // counter counts lookups in the hour since `since`.
@@ -49,6 +63,9 @@ type counter struct {
 type joins struct {
 	waits  map[string]*joinWait
 	active map[string]*join
+	// Joins ended while their device was away, by lookup, for a while: a
+	// device coming back is told, rather than waiting again.
+	endedAway map[string]*join
 	// Waits by address, and lookups this hour by account and by address.
 	waitsByAddr     map[string]int
 	lookupsByAcct   map[string]*counter
@@ -60,6 +77,7 @@ func newJoins() joins {
 	return joins{
 		waits:         map[string]*joinWait{},
 		active:        map[string]*join{},
+		endedAway:     map[string]*join{},
 		waitsByAddr:   map[string]int{},
 		lookupsByAcct: map[string]*counter{},
 		lookupsByAddr: map[string]*counter{},
@@ -112,6 +130,19 @@ func (s *Server) joinWait(ctx context.Context, c *conn, w *pb.JoinWait) *frameEr
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	j := &s.joins
+	if c.wait == nil && c.joinID == "" {
+		if jn := j.endedAway[w.GetLookup()]; jn != nil && bytes.Equal(jn.deviceKey, c.key) {
+			delete(j.endedAway, w.GetLookup())
+			c.queue(&pb.Frame{Body: &pb.Frame_JoinEnded{JoinEnded: &pb.JoinEnded{JoinId: jn.id}}})
+			return nil
+		}
+		for _, jn := range j.active {
+			if jn.device == nil && jn.lookup == w.GetLookup() && bytes.Equal(jn.deviceKey, c.key) {
+				s.rejoinLocked(jn, c, true)
+				return nil
+			}
+		}
+	}
 	if c.wait != nil || c.joinID != "" {
 		return invalid("already waiting for a join")
 	}
@@ -171,7 +202,7 @@ func (s *Server) joinLookup(c *conn, l *pb.JoinLookup) *frameError {
 	s.unwaitLocked(w)
 	idb := make([]byte, 16)
 	rand.Read(idb)
-	jn := &join{id: hex.EncodeToString(idb), device: w.conn, client: c, att: w.att}
+	jn := &join{id: hex.EncodeToString(idb), lookup: w.lookup, device: w.conn, client: c, deviceKey: w.conn.key, clientKey: c.key, acctID: c.acct.id, att: w.att}
 	left := s.cfg.JoinTimeout - now.Sub(w.started)
 	jn.timer = time.AfterFunc(max(left, 0), func() {
 		s.mu.Lock()
@@ -191,13 +222,13 @@ func (s *Server) joinLookup(c *conn, l *pb.JoinLookup) *frameError {
 // whose device the list a now has lists, and forgets it. Under s.mu.
 func (s *Server) storeAttestationsLocked(a *account) {
 	for _, jn := range s.joins.active {
-		if jn.att == nil || jn.client.acct != a {
+		if jn.att == nil || !bytes.Equal(jn.acctID, a.id) {
 			continue
 		}
-		if _, role := a.list.deviceFor(jn.device.key); role != pb.DeviceRole_DEVICE_ROLE_CLIENT {
+		if _, role := a.list.deviceFor(jn.deviceKey); role != pb.DeviceRole_DEVICE_ROLE_CLIENT {
 			continue
 		}
-		if err := s.store.AddAttestation(a.id, jn.device.key, jn.att.Kind, jn.att.Ident); err != nil {
+		if err := s.store.AddAttestation(a.id, jn.deviceKey, jn.att.Kind, jn.att.Ident); err != nil {
 			s.log.Error("cannot store an attestation", "err", err)
 			continue
 		}
@@ -222,23 +253,109 @@ func (s *Server) armIdleLocked(c *conn) {
 	})
 }
 
-// other is the side of j that is not c; nil when c is not in it.
-func (jn *join) other(c *conn) *conn {
-	switch c {
-	case jn.device:
-		return jn.client
-	case jn.client:
-		return jn.device
+// in says whether c is a side of jn.
+func (jn *join) in(c *conn) bool {
+	return c != nil && (c == jn.device || c == jn.client)
+}
+
+// sendOtherLocked passes f to the side of jn that is not c, or keeps it
+// for that side while it is away. Under s.mu.
+func (s *Server) sendOtherLocked(jn *join, c *conn, f *pb.Frame) {
+	if c == jn.device {
+		if jn.client != nil {
+			jn.client.queue(f)
+		} else {
+			jn.pendingClient = append(jn.pendingClient, f)
+		}
+		return
 	}
-	return nil
+	if jn.device != nil {
+		jn.device.queue(f)
+	} else {
+		jn.pendingDevice = append(jn.pendingDevice, f)
+	}
+}
+
+// leaveLocked holds jn for its side c, whose connection went: ended at
+// once when the other side is away too, else after RejoinTimeout unless c
+// comes back. Under s.mu.
+func (s *Server) leaveLocked(jn *join, c *conn) {
+	c.joinID = ""
+	if c == jn.device {
+		jn.device = nil
+	} else {
+		jn.client = nil
+	}
+	if jn.device == nil && jn.client == nil {
+		s.endJoinLocked(jn, nil)
+		return
+	}
+	if jn.away == nil {
+		jn.away = time.AfterFunc(s.cfg.RejoinTimeout, func() {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if s.joins.active[jn.id] == jn && (jn.device == nil || jn.client == nil) {
+				s.log.Info("join ended: a side did not come back", "lookup", shortLookup(jn.lookup))
+				s.endJoinLocked(jn, nil)
+			}
+		})
+	}
+}
+
+// rejoinLocked puts c back as a side of jn, with the steps kept for it.
+// The device is told the join's ID again. Under s.mu.
+func (s *Server) rejoinLocked(jn *join, c *conn, device bool) {
+	c.joinID = jn.id
+	var pending []*pb.Frame
+	if device {
+		jn.device, pending, jn.pendingDevice = c, jn.pendingDevice, nil
+		c.queue(&pb.Frame{Body: &pb.Frame_JoinPaired{JoinPaired: &pb.JoinPaired{JoinId: jn.id}}})
+	} else {
+		jn.client, pending, jn.pendingClient = c, jn.pendingClient, nil
+	}
+	for _, f := range pending {
+		c.queue(f)
+	}
+	if jn.device != nil && jn.client != nil && jn.away != nil {
+		jn.away.Stop()
+		jn.away = nil
+	}
+	s.log.Info("join side back", "key", shortKey(c.key), "lookup", shortLookup(jn.lookup), "steps", len(pending))
+}
+
+// rejoinClientLocked puts c, the account's phone logged in again, back in
+// a join it left. Under s.mu.
+func (s *Server) rejoinClientLocked(c *conn) {
+	for _, jn := range s.joins.active {
+		if jn.client == nil && bytes.Equal(jn.acctID, c.acct.id) && bytes.Equal(jn.clientKey, c.key) && c.joinID == "" {
+			s.rejoinLocked(jn, c, false)
+		}
+	}
 }
 
 // endJoinLocked ends a join and tells its sides, but for `by`, which
 // ended it. Under s.mu.
 func (s *Server) endJoinLocked(jn *join, by *conn) {
 	jn.timer.Stop()
+	if jn.away != nil {
+		jn.away.Stop()
+	}
 	delete(s.joins.active, jn.id)
+	if jn.device == nil {
+		j := &s.joins
+		j.endedAway[jn.lookup] = jn
+		time.AfterFunc(s.cfg.RejoinTimeout, func() {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if j.endedAway[jn.lookup] == jn {
+				delete(j.endedAway, jn.lookup)
+			}
+		})
+	}
 	for _, side := range []*conn{jn.device, jn.client} {
+		if side == nil {
+			continue
+		}
 		side.joinID = ""
 		if side != by {
 			side.queue(&pb.Frame{Body: &pb.Frame_JoinEnded{JoinEnded: &pb.JoinEnded{JoinId: jn.id}}})
@@ -248,7 +365,7 @@ func (s *Server) endJoinLocked(jn *join, by *conn) {
 
 func (s *Server) joinMessage(c *conn, m *pb.JoinMessage) *frameError {
 	jn := s.joins.active[m.GetJoinId()]
-	if jn == nil || jn.other(c) == nil {
+	if jn == nil || !jn.in(c) {
 		return &frameError{code: pb1.ErrorCode_ERROR_CODE_SESSION_NOT_FOUND, msg: "no such join"}
 	}
 	if len(m.GetStep()) > maxJoinStepBytes {
@@ -258,12 +375,18 @@ func (s *Server) joinMessage(c *conn, m *pb.JoinMessage) *frameError {
 		s.endJoinLocked(jn, nil)
 		return invalid("too many join steps")
 	}
-	jn.other(c).queue(&pb.Frame{Body: &pb.Frame_JoinMessage{JoinMessage: &pb.JoinMessage{JoinId: jn.id, Step: m.GetStep()}}})
+	s.sendOtherLocked(jn, c, &pb.Frame{Body: &pb.Frame_JoinMessage{JoinMessage: &pb.JoinMessage{JoinId: jn.id, Step: m.GetStep()}}})
 	return nil
 }
 
 func (s *Server) joinEnded(c *conn, id string) {
-	if jn := s.joins.active[id]; jn != nil && jn.other(c) != nil {
+	jn := s.joins.active[id]
+	if jn == nil {
+		return
+	}
+	// A side away ends it from its new connection too.
+	away := jn.device == nil && bytes.Equal(jn.deviceKey, c.key) || jn.client == nil && bytes.Equal(jn.clientKey, c.key)
+	if jn.in(c) || away {
 		s.endJoinLocked(jn, c)
 	}
 }
@@ -275,8 +398,8 @@ func (j *joins) dropLocked(s *Server, c *conn) {
 		s.unwaitLocked(c.wait)
 	}
 	if jn := j.active[c.joinID]; jn != nil {
-		s.log.Info("join ended: a side's connection closed", "account", c.accountName(), "key", shortKey(c.key), "why", c.endedWhy())
-		s.endJoinLocked(jn, c)
+		s.log.Info("join side away: its connection closed", "account", c.accountName(), "key", shortKey(c.key), "lookup", shortLookup(jn.lookup), "why", c.endedWhy())
+		s.leaveLocked(jn, c)
 	}
 }
 

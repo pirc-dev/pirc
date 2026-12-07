@@ -138,6 +138,9 @@ type Config struct {
 	MaxChannelQueuedFrames int
 	// How long a join's wait lasts.
 	JoinTimeout time.Duration
+	// How long a join keeps a side whose connection went, for it to come
+	// back (2 minutes).
+	RejoinTimeout time.Duration
 	// How long an account stays locked before it is deleted (lock.go).
 	LockedFor time.Duration
 	// Join lookups per hour, per account and per address; and joins one
@@ -204,6 +207,7 @@ func (c *Config) defaults() error {
 	set(&c.HelloTimeout, 5*time.Second)
 	set(&c.PingInterval, 25*time.Second)
 	set(&c.JoinTimeout, 10*time.Minute)
+	set(&c.RejoinTimeout, 2*time.Minute)
 	set(&c.NoAccountIdle, 10*time.Minute)
 	set(&c.WakeWindow, 10*time.Second)
 	set(&c.LockedFor, 60*24*time.Hour)
@@ -687,6 +691,7 @@ func (s *Server) admitLocked(c *conn, a *account, w *pb.Welcome) {
 		s.log.Error("cannot record a device as seen", "err", err)
 	}
 	c.queue(&pb.Frame{Body: &pb.Frame_Welcome{Welcome: w}})
+	s.rejoinClientLocked(c)
 	s.pushDevicesLocked(a)
 	if c.role == pb.DeviceRole_DEVICE_ROLE_HOST {
 		s.releaseLocked(a, c)

@@ -88,8 +88,9 @@ export class DeviceJoin {
         if (this.over || this.expired()) return;
         if (s.kind === "refused") this.fail(`the relay refused: ${s.reason}`);
         else if (s.kind === "ready") {
-          // A connection lost after the phone paired loses the join.
-          if (this.joinId) return this.fail("the connection to the relay was lost; start the join again");
+          // Back after the connection went: waiting under the lookup again
+          // takes this device's place in a join the phone paired, which the
+          // relay holds for a while, with the steps sent meanwhile.
           this.send({ case: "joinWait", value: { lookup: this.lookup } });
           d.onWaiting?.();
         } else if (s.kind === "unsupported") this.fail(`the relay: ${s.reason}`);
@@ -149,6 +150,7 @@ export class DeviceJoin {
       case "error":
         return this.fail(`the relay: ${b.value.message || "refused the join"}`);
       case "joinPaired":
+        if (this.joinId === b.value.joinId) return; // back in the same join
         if (this.joinId) return this.fail("the relay paired the join twice");
         this.joinId = b.value.joinId;
         this.handshake = this.d.noise.xxpsk3Responder({ staticKey: this.d.staticKey, prologue: joinPrologue(this.lookup), psk: this.secret });

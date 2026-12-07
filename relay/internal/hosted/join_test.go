@@ -212,3 +212,92 @@ func TestSharedAddrCaps(t *testing.T) {
 		t.Error("addrCap")
 	}
 }
+
+// A side whose connection goes mid-join comes back to it: the device by
+// waiting under the same lookup with the same key, the phone by logging in
+// again; each gets the steps sent while it was away.
+func TestJoinSideComesBack(t *testing.T) {
+	h := newHarness(t, nil)
+	phone, device := newDev(1), newDev(5)
+	account := h.signUp(phone)
+	p, _ := h.login(phone, account)
+	d, _ := h.login(device, nil)
+	h.joinWait(d, "K7QMK7QM", nil)
+	p.send(lookupFrame("l", "K7QMK7QM"))
+	id := p.until("JoinPaired", isPaired).GetJoinPaired().JoinId
+	d.until("JoinPaired", isPaired)
+	step := func(c *client, s string) {
+		c.send(&pb.Frame{Body: &pb.Frame_JoinMessage{JoinMessage: &pb.JoinMessage{JoinId: id, Step: []byte(s)}}})
+	}
+	got := func(c *client) string {
+		return string(c.until("JoinMessage", func(f *pb.Frame) bool { return f.GetJoinMessage() != nil }).GetJoinMessage().Step)
+	}
+
+	// The device goes; the phone's step waits for it.
+	d.ws.Close(websocket.StatusNormalClosure, "")
+	time.Sleep(50 * time.Millisecond)
+	step(p, "one")
+	// Another key under the lookup does not take its place.
+	o, _ := h.login(newDev(6), nil)
+	o.send(&pb.Frame{Body: &pb.Frame_JoinWait{JoinWait: &pb.JoinWait{Lookup: "K7QMK7QM"}}})
+	o.quiet("JoinPaired", isPaired)
+	d2, _ := h.login(device, nil)
+	d2.send(&pb.Frame{Body: &pb.Frame_JoinWait{JoinWait: &pb.JoinWait{Lookup: "K7QMK7QM"}}})
+	if again := d2.until("JoinPaired", isPaired).GetJoinPaired().JoinId; again != id {
+		t.Fatalf("the device came back to join %q, want %q", again, id)
+	}
+	if s := got(d2); s != "one" {
+		t.Fatalf("the device got %q after coming back", s)
+	}
+
+	// The phone goes; the device's step waits for it.
+	p.ws.Close(websocket.StatusNormalClosure, "")
+	time.Sleep(50 * time.Millisecond)
+	step(d2, "two")
+	p2, _ := h.login(phone, account)
+	if s := got(p2); s != "two" {
+		t.Fatalf("the phone got %q after coming back", s)
+	}
+	step(p2, "three")
+	if s := got(d2); s != "three" {
+		t.Fatalf("the device got %q", s)
+	}
+}
+
+// A device that comes back only to end the join (an older one that gives
+// up when its connection goes) ends it for the phone at once.
+func TestJoinSideAwayEnds(t *testing.T) {
+	h := newHarness(t, nil)
+	phone, device := newDev(1), newDev(5)
+	p, _ := h.login(phone, h.signUp(phone))
+	d, _ := h.login(device, nil)
+	h.joinWait(d, "K7QMK7QM", nil)
+	p.send(lookupFrame("l", "K7QMK7QM"))
+	id := p.until("JoinPaired", isPaired).GetJoinPaired().JoinId
+	d.ws.Close(websocket.StatusNormalClosure, "")
+	time.Sleep(50 * time.Millisecond)
+	d2, _ := h.login(device, nil)
+	d2.send(&pb.Frame{Body: &pb.Frame_JoinEnded{JoinEnded: &pb.JoinEnded{JoinId: id}}})
+	p.until("JoinEnded", func(f *pb.Frame) bool { return f.GetJoinEnded().GetJoinId() == id })
+}
+
+// A device that comes back to a join the phone ended meanwhile is told so.
+func TestJoinEndedWhileAway(t *testing.T) {
+	h := newHarness(t, nil)
+	phone, device := newDev(1), newDev(5)
+	p, _ := h.login(phone, h.signUp(phone))
+	d, _ := h.login(device, nil)
+	h.joinWait(d, "K7QMK7QM", nil)
+	p.send(lookupFrame("l", "K7QMK7QM"))
+	id := p.until("JoinPaired", isPaired).GetJoinPaired().JoinId
+	d.ws.Close(websocket.StatusNormalClosure, "")
+	time.Sleep(50 * time.Millisecond)
+	p.send(&pb.Frame{Body: &pb.Frame_JoinEnded{JoinEnded: &pb.JoinEnded{JoinId: id}}})
+	time.Sleep(50 * time.Millisecond)
+	d2, _ := h.login(device, nil)
+	d2.send(&pb.Frame{Body: &pb.Frame_JoinWait{JoinWait: &pb.JoinWait{Lookup: "K7QMK7QM"}}})
+	d2.until("JoinEnded", func(f *pb.Frame) bool { return f.GetJoinEnded().GetJoinId() == id })
+	if h.waiting("K7QMK7QM") {
+		t.Error("the device waits again under a lookup whose join ended")
+	}
+}

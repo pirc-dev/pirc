@@ -607,7 +607,7 @@ func sealedTo(key []byte, text string) *pb.SealedCopy {
 }
 
 func TestJoin(t *testing.T) {
-	h := newHarness(t, func(c *Config) { c.MaxLookupsPerAccount = 4 })
+	h := newHarness(t, func(c *Config) { c.MaxLookupsPerAccount = 4; c.RejoinTimeout = 100 * time.Millisecond })
 	phone := newDev(1)
 	p, _ := h.login(phone, h.signUp(phone))
 	d, _ := h.login(newDev(5), nil)
@@ -670,7 +670,8 @@ func TestJoin(t *testing.T) {
 	if err := p.errorFor("l2"); err.Code != pb1.ErrorCode_ERROR_CODE_SESSION_NOT_FOUND {
 		t.Errorf("a lookup used: %v", err)
 	}
-	// A side that goes ends the join for the other.
+	// A side that goes and does not come back ends the join for the other,
+	// once RejoinTimeout is over.
 	wait(d, "AB12AB12")
 	lookup("l3", "AB12AB12")
 	p.until("JoinPaired", func(f *pb.Frame) bool { return f.GetJoinPaired() != nil })
