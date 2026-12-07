@@ -7,6 +7,7 @@ import { useNow } from "./time.ts";
 import { FullScreen, useFullScreen, Wide } from "./Wide.tsx";
 import { diffLines, took } from "../../core/chat.ts";
 import { useLook } from "./look.ts";
+import { DiffView } from "./DiffView.tsx";
 
 // A tool's time shows once it is a second or more: a quick tool's is noise.
 const SHOWN_MS = 1000;
@@ -54,6 +55,35 @@ function Diff(p: { diff: string }) {
   );
 }
 
+// New: a command's output, its last lines and the rest on asking; the
+// command first in full, which the line cut. Lines that read as a failure
+// or a pass in their (quiet) colours. pi's own last line on a failure,
+// "Command exited with code 1", is on the tool's line already.
+const TAIL = 8;
+const failing = /^(--- )?(FAIL|ERROR|Error|error|panic:|fatal:|FAILED)\b/;
+const passing = /^(ok|PASS|--- PASS)\b/;
+function Output(p: { text: string; command?: string }) {
+  const [all, setAll] = useState(false);
+  const lines = p.text.replace(/\n*Command exited with code \d+\s*$/, "").replace(/\n+$/, "").split("\n").filter((l, _, a) => a.length > 1 || l !== "");
+  const long = lines.length > TAIL;
+  const shown = long && !all ? lines.slice(-TAIL) : lines;
+  if (!p.command && lines.length === 0) return null;
+  return (
+    <div className="overflow-hidden rounded-[10px] border border-rule bg-card font-mono text-[12.5px] leading-[1.55]">
+      {long && (
+        <div className="flex min-h-8 items-center justify-between gap-3 border-b border-rule px-3 font-ui text-[12px] text-ink3">
+          <span>{all ? `${lines.length} lines` : `Last ${TAIL} of ${lines.length} lines`}</span>
+          <button className="hit relative font-medium text-accent hover:underline" onClick={() => setAll(!all)}>{all ? "Show the last lines" : "Show all"}</button>
+        </div>
+      )}
+      <pre className="max-h-[28rem] overflow-auto px-3 py-2 whitespace-pre">
+        {p.command && <div className="text-ink3 whitespace-pre-wrap [overflow-wrap:anywhere]">$ {p.command}</div>}
+        {shown.map((l, i) => <div key={i} className={failing.test(l.trim()) ? "text-del" : passing.test(l.trim()) ? "text-add" : "text-ink2"}>{l || " "}</div>)}
+      </pre>
+    </div>
+  );
+}
+
 // A one-line summary of a tool call's arguments.
 function summary(t: ToolItem): string {
   try {
@@ -96,6 +126,8 @@ export function Tool(p: { item: ToolItem }) {
   const waiting = useContext(Waiting) === t.id && running;
   const r = t.result;
   const out = r?.text ?? t.progress ?? "";
+  const failed = Boolean(r && (r.isError || (r.exitCode ?? 0) !== 0));
+  const bash = t.name === "bash";
   // An edit shows its changes; its output says only that it was made.
   const diff = r?.diff && !r.isError ? r.diff : undefined;
   const label = "font-ui text-[10.5px] font-semibold tracking-[0.14em] text-ink3 uppercase";
@@ -103,7 +135,8 @@ export function Tool(p: { item: ToolItem }) {
   const images = r?.images ?? [];
   // Open while it runs and shows output, unless the reader closed it; then
   // as the reader left it.
-  const [open, toggled] = useFold(t.id, running && Boolean(t.progress));
+  // In New, a failure opens too: its last lines are what matters.
+  const [open, toggled] = useFold(t.id, (running && Boolean(t.progress)) || (plain && failed && !r?.diff));
   const screen = useFullScreen();
   const shown = out.length > 20000 ? `${out.slice(0, 20000)}\n…` : out;
   // Wider than the column, it grows beside it on a big screen, then offers
@@ -111,16 +144,33 @@ export function Tool(p: { item: ToolItem }) {
   const tool = (
     <Wide scrollers={(el) => [...el.querySelectorAll<HTMLElement>("details[open] pre")]}>
       {(wide) => (
-    <details open={open} onToggle={toggled} className={`font-mono text-[12.5px] cards:overflow-hidden cards:rounded-xl cards:border cards:bg-card native:bg-paper cockpit:overflow-hidden cockpit:rounded-lg cockpit:border new:overflow-visible new:rounded-none new:border-0 new:bg-transparent ${t.result?.isError ? "cards:border-block cockpit:border-block" : "cards:border-rule native:border-transparent cockpit:border-rule"}`}>
+    <details data-tool={t.id} open={open} onToggle={toggled} className={`font-mono text-[12.5px] cards:overflow-hidden cards:rounded-xl cards:border cards:bg-card native:bg-paper cockpit:overflow-hidden cockpit:rounded-lg cockpit:border new:overflow-visible new:rounded-none new:border-0 new:bg-transparent ${t.result?.isError ? "cards:border-block cockpit:border-block" : "cards:border-rule native:border-transparent cockpit:border-rule"}`}>
       <summary className="flex min-h-[30px] cursor-pointer list-none items-baseline gap-2.5 py-1 [&::-webkit-details-marker]:hidden cards:min-h-10 cards:items-center cards:gap-2 cards:px-3 cockpit:min-h-9 cockpit:items-center cockpit:gap-2 cockpit:px-2.5 new:min-h-8 new:items-baseline new:gap-2 new:px-0">
-        <span className={`w-3 flex-none text-center font-semibold ${t.result?.isError ? "text-block" : waiting ? "text-attn" : running ? "animate-pulse text-work" : "text-done"}`}>{t.result?.isError ? "✕" : running || plain ? "●" : "✓"}</span>
+        <span className={`w-3 flex-none text-center font-semibold ${t.result?.isError ? "text-block new:text-del" : waiting ? "text-attn" : running ? "animate-pulse text-work new:text-ink3" : "text-done new:text-add"} ${plain && !t.result?.isError ? "text-[10px]" : ""}`}>{t.result?.isError ? "✕" : running || plain ? "●" : "✓"}</span>
         <span className="flex-none font-semibold text-ink cards:font-ui cards:text-sm cockpit:font-bold new:font-mono new:text-[12.5px]">{t.name || "tool"}</span>
         <span className="min-w-0 flex-1 truncate text-ink2 new:flex-initial new:text-ink">{summary(t)}</span>
         {plain && diff && <span className="flex-none text-ink3 tabular-nums">{changed(diff)}</span>}
         {plain && <span className="flex-1" />}
-        {r?.exitCode !== undefined && r.exitCode !== 0 && <span className="flex-none font-semibold text-block">exit {r.exitCode}</span>}
-        {waiting ? <span className="flex-none font-ui text-[12px] font-semibold text-accent new:text-attn">Waiting for you</span> : running ? <Running since={t.at} /> : r?.durationMs !== undefined && r.durationMs >= SHOWN_MS && <span className="flex-none text-ink3 tabular-nums">{took(r.durationMs)}</span>}
+        {!plain && r?.exitCode !== undefined && r.exitCode !== 0 && <span className="flex-none font-semibold text-block">exit {r.exitCode}</span>}
+        {plain && !waiting && !running && (bash || (r?.durationMs ?? 0) >= SHOWN_MS) && (
+          <span className={`flex-none font-ui text-[12px] tabular-nums ${failed ? "font-semibold text-del" : "text-ink3"}`}>
+            {[bash && r?.exitCode !== undefined && `exit ${r.exitCode}`, r?.durationMs !== undefined && r.durationMs >= SHOWN_MS && took(r.durationMs)].filter(Boolean).join(" · ")}
+          </span>
+        )}
+        {plain && !waiting && !running ? null : waiting ? <span className="flex-none font-ui text-[12px] font-semibold text-accent new:text-attn">Waiting for you</span> : running ? <Running since={t.at} /> : r?.durationMs !== undefined && r.durationMs >= SHOWN_MS && <span className="flex-none text-ink3 tabular-nums">{took(r.durationMs)}</span>}
       </summary>
+      {plain ? (
+        <div className="mt-1 mb-2.5 flex flex-col gap-1.5">
+          {diff
+            ? <DiffView diff={diff} path={summary(t)} />
+            : (
+              <>
+                {!bash && <pre className="overflow-auto rounded-[10px] bg-wash/60 px-3 py-2 leading-[1.55] whitespace-pre text-ink2">{argLines(t)}</pre>}
+                <Output text={out.length > 20000 ? `…\n${out.slice(-20000)}` : out} command={bash ? summary(t) : undefined} />
+              </>
+            )}
+        </div>
+      ) : (
       <div className="mt-0.5 mb-2 ml-1.5 flex flex-col gap-1.5 border-l border-rule py-1 pl-4 cards:m-0 cards:border-t cards:border-l-0 cards:bg-wash cards:px-3 cards:py-2 native:border-t-0 native:bg-transparent native:pt-0 cockpit:m-0 cockpit:border-t cockpit:border-l-0 cockpit:bg-card cockpit:px-2.5 cockpit:py-2 new:mt-0.5 new:mb-2 new:ml-1 new:border-l new:pl-3 new:py-1 new:pr-0">
         {diff
           ? (
@@ -148,6 +198,7 @@ export function Tool(p: { item: ToolItem }) {
           </FullScreen>
         )}
       </div>
+      )}
     </details>
       )}
     </Wide>
@@ -171,7 +222,7 @@ export const Folded = memo(function Folded(p: { tools: ToolItem[] }) {
   return (
     <details className="group" open={open} onToggle={toggled}>
       <summary className="flex min-h-[30px] cursor-pointer list-none items-baseline gap-2.5 py-1 font-mono text-[12.5px] text-ink2 [&::-webkit-details-marker]:hidden cards:items-center cards:gap-1.5 cards:font-ui cards:text-[13px] cards:text-ink3 new:gap-2 new:font-mono new:text-[12.5px]">
-        <span className="w-3 flex-none text-center font-semibold text-done">{useLook() === "new" ? "●" : "✓"}</span>
+        <span className="w-3 flex-none text-center font-semibold text-done new:text-[10px] new:text-add">{useLook() === "new" ? "●" : "✓"}</span>
         <span className="min-w-0 truncate"><span className="font-semibold text-ink cards:font-normal cards:text-ink3 new:text-ink2">{p.tools.length} tools</span> {p.tools.map((t) => t.name || "tool").join(", ")}</span>
         <Icon name="chevron" className="size-3 self-center transition-transform group-open:rotate-90" />
       </summary>

@@ -8,7 +8,8 @@ import Markdown from "react-markdown";
 import type { ExtensionItem, ExtensionUiView, ToolItem } from "../../core/view.ts";
 import { Thumbs } from "./Images.tsx";
 import { useMarkdown } from "./Markdown.tsx";
-import { readWidget, type Tone, type WidgetLine } from "./widgetlines.ts";
+import { plain as said, readWidget, type Tone, type WidgetLine } from "./widgetlines.ts";
+import { useLook } from "./look.ts";
 import { foldText } from "./fold.ts";
 
 // A message from an extension, in the chat: a card apart from pi's own
@@ -122,9 +123,11 @@ function WidgetCard(p: { id: string; lines: string[] }) {
     else folded.add(p.id);
     setShut(!shut);
   };
+  const look = useLook();
+  if (look === "new" && read.heading && read.lines.some(signOf)) return <Checklist heading={read.heading} lines={read.lines} shut={shut} toggle={toggle} />;
   const mono = "font-mono text-[11.5px] leading-[1.45] whitespace-pre";
   return (
-    <div className="overflow-hidden rounded-[10px] bg-wash cockpit:rounded-md">
+    <div className="overflow-hidden rounded-[10px] bg-wash cockpit:rounded-md new:rounded-xl new:border new:border-rule new:bg-card">
       {read.heading && (
         <button className={`flex min-h-9 w-full items-center gap-2 px-2.5 text-left font-semibold ${mono}`} aria-expanded={!shut} onClick={toggle}>
           <span className="min-w-0 flex-1 truncate"><Line line={read.heading} /></span>
@@ -137,6 +140,58 @@ function WidgetCard(p: { id: string; lines: string[] }) {
         <pre className={`max-h-[min(9.5rem,16vh)] overflow-auto px-2.5 ${read.heading ? "-mt-1 pb-2" : "py-1.5"} ${mono}`}>
           {read.lines.map((l, i) => <span key={i} className="block"><Line line={l} /></span>)}
         </pre>
+      )}
+    </div>
+  );
+}
+
+// A line's status sign, if it has one: a task's.
+const SIGNS: Tone[] = ["done", "work", "idle", "block", "accent"];
+const signOf = (l: WidgetLine): Tone | undefined => l.spans.find((x) => SIGNS.includes(x.tone))?.tone;
+
+function Box(p: { tone: Tone }) {
+  const box = "grid size-[13px] flex-none translate-y-[2px] place-items-center rounded-[4px] border-[1.5px] text-[9px] leading-none";
+  if (p.tone === "done") return <span className={`${box} border-ink3 bg-ink3 text-card`} aria-label="Done">✓</span>;
+  if (p.tone === "work") return <span className={`${box} border-ink`} aria-label="Doing"><span className="size-[5px] animate-pulse rounded-full bg-ink" /></span>;
+  if (p.tone === "block") return <span className={`${box} border-del text-del`} aria-label="Failed">✕</span>;
+  if (p.tone === "accent") return <span className={`${box} border-ink2`} aria-label="Active"><span className="size-[5px] rounded-full bg-ink2" /></span>;
+  return <span className={`${box} border-ink3`} aria-label="To do" />;
+}
+
+// New: a widget that is a list of tasks under a heading (rpiv-todo's, a
+// plan's steps, background agents) as a checklist above the message box:
+// its name, how many are done, and the tasks, the one under way heavier,
+// those done struck through; folded to its one line on asking.
+function Checklist(p: { heading: WidgetLine; lines: WidgetLine[]; shut: boolean; toggle: () => void }) {
+  const tasks = p.lines.filter(signOf);
+  const done = tasks.filter((l) => l.done).length;
+  const name = said(p.heading).replace(/^[●◉○◐✓✔]\s*/u, "").replace(/\s*\(\d+\s*\/\s*\d+\)\s*$/, "");
+  const all = done === tasks.length;
+  return (
+    <div className="overflow-hidden rounded-xl border border-rule bg-card shadow-[0_2px_10px_rgb(20_20_40/0.05)]">
+      <button className="flex min-h-9 w-full items-center gap-2.5 px-3 text-left text-[12.5px]" aria-expanded={!p.shut} onClick={p.toggle}>
+        <span className="min-w-0 truncate font-semibold text-ink">{name}</span>
+        <span className="flex-none text-ink3 tabular-nums">{all ? `${done} of ${tasks.length} done` : `${done} of ${tasks.length}`}</span>
+        <span className="h-[3px] w-20 flex-none overflow-hidden rounded-full bg-wash2" aria-hidden="true"><span className="block h-full rounded-full bg-ink3" style={{ width: `${(done / tasks.length) * 100}%` }} /></span>
+        <span className="ml-auto flex-none text-ink3">{p.shut ? "Show" : "Hide"}</span>
+      </button>
+      {!p.shut && (
+        <ul className="max-h-[min(11rem,22vh)] overflow-auto border-t border-rule px-3 py-1.5 text-[13px] leading-[1.5]">
+          {p.lines.map((l, i) => {
+            const tone = signOf(l);
+            const words = l.spans.filter((x) => x.tone === "text" || x.tone === "dim");
+            const aside = words.at(-1) && /^\s\(.*\)$/.test(words.at(-1)!.text) ? words.at(-1)!.text.trim() : "";
+            const body = (aside ? words.slice(0, -1) : words).map((x) => x.text).join("").trim();
+            if (!tone) return body ? <li key={i} className="truncate pl-[21px] text-[12px] text-ink3">{body}</li> : null;
+            return (
+              <li key={i} className="flex min-w-0 items-baseline gap-2">
+                <Box tone={tone} />
+                <span className={`min-w-0 truncate ${l.done ? "text-ink3 line-through decoration-ink3/60" : tone === "work" ? "font-semibold text-ink" : "text-ink"}`}>{body}</span>
+                {aside && <span className="min-w-0 flex-1 basis-0 truncate text-[12px] text-ink3">{aside}</span>}
+              </li>
+            );
+          })}
+        </ul>
       )}
     </div>
   );

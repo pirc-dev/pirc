@@ -264,10 +264,27 @@ not in `web/`, since they belong to neither client.
   with one palette of tinted greys, one accent, four text sizes (17, 15,
   13, 11) and the work in one mono font; colour for status only where pi
   needs the person (an orange for asking) and as small marks. The chat:
-  a one-line header with round Back and actions, the person's messages
-  in a faint accent-tinted bubble on the right, tool calls as one
-  mono line with a state dot (an edit's "+6 −2" on it), the box one pill
-  with Stop inside while pi works. Questions and approvals: one floating
+  the person's messages
+  in a faint accent-tinted bubble on the right with Copy under it, tool
+  calls as one mono line with a small state dot (an edit's "+6 −2" on
+  it). Open, an edit is a diff: both line numbers (one in a narrow
+  column), unchanged lines between hunks folded to a count, the changed
+  part of a line changed in place marked, Copy. A command shows "exit N
+  · took" on its line and opens to its last 8 lines (Show all), the
+  command first; a failure opens by itself and its exit is in the red.
+  Green and red, for diffs and results, are quieter than the status
+  colours. "N files changed" opens Changes: every file pi edited or wrote
+  in the loaded chat, its lines added and removed, and each edit as a
+  diff with Show in the chat; beside the chat on a computer, over it on
+  a phone. A widget that is a list of tasks (a to-do list, background
+  agents) is a checklist above the box: its name, "2 of 4" and a bar, the
+  task under way heavier, those done struck through. On a phone the
+  header is one line with round Back and actions and the box one pill
+  with Stop inside while pi works. Beside the list, the header is one
+  line (the list's button, the title, host and folder, the changed
+  files, context and cost, actions) and the box a bordered one with
+  Attach, the model and the thinking level under the text, then Send, or
+  Stop while pi works. Questions and approvals: one floating
   card, answers on grey, the picked one tinted. The list: flat, no title, count pills or cards;
   hosts and groups as plain headings that fold (folded, "· 3 hidden"),
   one line a session (a mark: the orange dot of a question, ◐ working, ✓

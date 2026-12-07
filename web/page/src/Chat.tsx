@@ -1,5 +1,5 @@
 // One session's chat: its items, the composer, and the session's actions.
-import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Markdown from "react-markdown";
 import type { AssistantItem, ChatItem, ChatView, SessionView, UserItem } from "../../core/view.ts";
 import { live } from "./live.ts";
@@ -36,6 +36,7 @@ import type { Scope } from "./Sessions.tsx";
 import { type Heard, said } from "./said.ts";
 import { Spend } from "./Usage.tsx";
 import { useLook } from "./look.ts";
+import { ChangesPanel, changesOf } from "./Changes.tsx";
 import type { UsageOf } from "./usage.ts";
 
 type Pending = SentPending<Attachment, PickedFile>;
@@ -218,6 +219,17 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
     if (notice) announce(notice.text, notice.bad);
   }, [notice]);
   const spend = useSpend(s, items?.findLast((x) => x.kind === "assistant")?.id);
+  // New: the files pi changed, from its edits and writes in the chat, a
+  // panel beside the chat or over it (Changes.tsx).
+  const changed = useMemo(() => (plain ? changesOf(items) : []), [plain, items]);
+  const [showChanges, setShowChanges] = useState(false);
+  const changesLayer = useLayer(showChanges, () => setShowChanges(false));
+  const toggleChanges = () => {
+    if (showChanges) return changesLayer.close();
+    changesLayer.show();
+    setShowChanges(true);
+  };
+  const filesSaid = `${changed.length} ${changed.length === 1 ? "file" : "files"} changed`;
   // Finding words in the chat (Find.tsx): from the actions, or ⌘F (Ctrl+F)
   // with a keyboard, in place of the browser's, which misses messages not
   // loaded and the highlights here.
@@ -236,9 +248,29 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
     </button>
   );
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1">
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       <div ref={over} className={p.wide ? "contents" : "absolute inset-x-0 top-0 z-10 bg-paper cards:bg-card native:bg-card/85 native:backdrop-blur-xl native:backdrop-saturate-[1.8] new:bg-paper/85"}>
-        <header className={`flex-none border-b border-rule ${p.wide ? "bg-paper pt-3 pb-2.5 cards:bg-card" : fold ? "pb-0" : "pb-2.5"} ${plain && !p.wide ? "border-b-0 pt-1" : ""}`}>
+        <header className={`flex-none border-b border-rule ${p.wide ? (plain ? "bg-card" : "bg-paper pt-3 pb-2.5 cards:bg-card") : fold ? "pb-0" : "pb-2.5"} ${plain && !p.wide ? "border-b-0 pt-1" : ""}`}>
+          {/* New, beside the list: one line, as a desktop app's: the
+              list's button, the title and where it runs, then what pi
+              changed, the context and cost, and the actions. */}
+          {plain && p.wide && (
+            <div className="@container flex min-h-12 items-center gap-2 pr-1 pl-1">
+              <SideToggle />
+              <h1 className="max-w-[45%] min-w-0 flex-none truncate text-[15px] font-semibold tracking-[-0.01em]">{s ? title(s) : p.loading ? <Unknown /> : ended ? title(ended) : "Session ended"}</h1>
+              {ended && <EndedMark />}
+              {s && <span className="min-w-0 truncate font-mono text-[12px] text-ink3 @max-[40rem]:hidden" title={s.cwd}>{[hostOf(s), s.cwd].filter(Boolean).join(" · ")}</span>}
+              <span className="flex-1" />
+              {changed.length > 0 && (
+                <button className={`flex h-7 flex-none items-center rounded-md px-2.5 text-[12.5px] hover:bg-wash ${showChanges ? "bg-wash text-ink" : "text-ink2"}`} onClick={toggleChanges} aria-pressed={showChanges}>
+                  {filesSaid}
+                </button>
+              )}
+              {spend && <Spend usage={spend} className="px-1.5 text-[12.5px]" />}
+              {actions}
+            </div>
+          )}
           {/* New, on a phone: one line, a round way back and actions either
               side of the title, where it runs, and its context and cost. */}
           {plain && !p.wide && (
@@ -252,7 +284,15 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
                   {ended && <EndedMark />}
                   {s && <span className="min-w-0 truncate text-[13px] text-ink3" title={s.cwd}>{[hostOf(s), s.cwd].filter(Boolean).join(" · ")}</span>}
                 </div>
-                {spend && <Spend usage={spend} className="text-[11px] text-ink2" />}
+                <div className="flex items-baseline gap-1.5 text-[11px]">
+                  {spend && <Spend usage={spend} className="text-[11px] text-ink2" />}
+                  {changed.length > 0 && (
+                    <>
+                      {spend && <span className="text-ink3" aria-hidden="true">·</span>}
+                      <button className="relative text-ink2 underline-offset-2 before:absolute before:-inset-x-1 before:-inset-y-3 before:content-[''] hover:underline" onClick={toggleChanges}>{filesSaid}</button>
+                    </>
+                  )}
+                </div>
               </div>
               {s && (
                 <button className="grid size-11 flex-none place-items-center rounded-full bg-card text-xl text-ink shadow-[0_2px_12px_rgb(20_20_40/0.12)]" aria-label="Session actions" onClick={() => {
@@ -291,7 +331,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
               {actions}
             </div>
           )}
-          {!fold && !(plain && !p.wide) && (
+          {!fold && !plain && (
             // Beside the list, the title and its lines in the messages'
             // column (40rem, in the middle), the list's button and the
             // actions in gutters of one width either side of it.
@@ -375,6 +415,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
           ready={ready}
           since={since}
           ui={p.chat?.ui}
+          wide={p.wide}
           send={(delivery) => {
             if ((!text.trim() && images.length === 0 && files.length === 0) || !ready) return;
             void send(text, images, files, delivery);
@@ -385,6 +426,8 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
         />
       )}
       {!s && !p.loading && <Ended was={seen.current} sessions={p.sessions ?? []} open={p.open} />}
+    </div>
+    {showChanges && changed.length > 0 && <ChangesPanel files={changed} wide={Boolean(p.wide)} close={changesLayer.close} />}
     </div>
   );
 }
@@ -812,12 +855,17 @@ function User(p: { item: UserItem }) {
       if (!window.getSelection()?.toString()) from(it);
     }
     : undefined;
+  // Copy, as a reply has: shown under it while pointed at or focused, and
+  // always on a touch screen.
   return (
+    <div className="group flex flex-col items-end">
     <Bubble offer={offer}>
       {it.images.length > 0 && <div className={it.text || it.attachments ? "pb-1.5" : ""}><Thumbs images={it.images} /></div>}
       {it.attachments && <div className={it.text ? "pb-1.5" : ""}><FileChips files={it.attachments} inBubble /></div>}
       <span data-find="">{it.text}</span>
     </Bubble>
+    {it.text && <CopyButton text={() => it.text} label="Copy your message" className="-mb-2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100" />}
+    </div>
   );
 }
 

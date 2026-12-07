@@ -16,6 +16,10 @@ import { screenKeyboard } from "./viewport.ts";
 import { live } from "./live.ts";
 import { SHORT, useMedia } from "./media.ts";
 import { FILES_BYTES_MAX, FILES_MAX, FILES_REQUEST, IMAGES_MAX } from "../../core/api.ts";
+import { THINKING_NAMES } from "@pirc/protocol";
+import type { ModelChoice } from "../../core/results.ts";
+import { useLayer } from "./layer.ts";
+import { ModelPicker } from "./ModelPicker.tsx";
 
 // An Apple keyboard, whose Alt key is Option (⌥).
 const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -91,6 +95,8 @@ export function Composer(p: {
   since: number | undefined;
   // Other extensions' widgets and status texts, shown over the box.
   ui?: ExtensionUiView;
+  // Beside the list: New's box is a computer's.
+  wide?: boolean;
   send: (delivery?: "steer" | "followUp") => void;
 }) {
   const { text, setText } = p;
@@ -200,6 +206,10 @@ export function Composer(p: {
   // New: the box one pill, Stop inside it while pi works and nothing is
   // written (the Stop turn button beside the status goes).
   const plain = useLook() === "new";
+  // On a computer, New's box is a plain bordered one, what it takes under
+  // the text: Attach, the model and the thinking level, then Send, or
+  // Stop while pi works.
+  const desk = plain && Boolean(p.wide);
   // While pi asks, the question is in the composer's place, "Dismiss and
   // stop" in Stop's; what was being written waits for it to go.
   const asked = p.session.questions?.[0];
@@ -240,23 +250,31 @@ export function Composer(p: {
           </div>
         )}
         {(problem || blind) && <p className="text-[13.5px] text-block" role="alert">{problem ?? "The current model does not take images; pi will leave them out or the model will refuse them."}</p>}
-        <div className="flex items-end gap-2.5 cards:gap-2">
+        <div className={desk ? "flex flex-wrap items-center gap-1 rounded-xl border border-rule bg-card p-1.5 shadow-[0_2px_10px_rgb(20_20_40/0.06)] focus-within:border-ink3/50" : "flex items-end gap-2.5 cards:gap-2"}>
           <input ref={picker} type="file" accept={takesFiles ? undefined : "image/*"} multiple hidden onChange={(e) => {
             void add([...(e.target.files ?? [])]);
             e.target.value = "";
           }} />
           {takesFiles
             ? (
-              <button className="hit relative -mr-1.5 grid size-11 flex-none place-items-center text-[22px] text-ink2 hover:text-ink cards:h-[46px] native:h-[38px] new:mr-0 new:size-12 new:rounded-full new:bg-card new:text-[20px] new:text-ink new:shadow-[0_2px_12px_rgb(20_20_40/0.12)]" aria-label="Attach an image or file" title="Attach an image or file" onClick={() => picker.current?.click()}>
-                <Icon name="clip" />
+              <button className={desk ? `${CHIP} order-2` : "hit relative -mr-1.5 grid size-11 flex-none place-items-center text-[22px] text-ink2 hover:text-ink cards:h-[46px] native:h-[38px] new:mr-0 new:size-12 new:rounded-full new:bg-card new:text-[20px] new:text-ink new:shadow-[0_2px_12px_rgb(20_20_40/0.12)]"} aria-label="Attach an image or file" title="Attach an image or file" onClick={() => picker.current?.click()}>
+                <Icon name="clip" className={desk ? "size-4" : undefined} />{desk && "Attach"}
               </button>
             )
             : (
-              <button className="hit relative -mr-1.5 grid size-11 flex-none place-items-center text-[22px] text-ink2 hover:text-ink disabled:opacity-40 cards:h-[46px] native:h-[38px] new:mr-0 new:size-12 new:rounded-full new:bg-card new:text-[20px] new:text-ink new:shadow-[0_2px_12px_rgb(20_20_40/0.12)]" aria-label="Add an image" disabled={p.images.length >= IMAGES_MAX} onClick={() => picker.current?.click()}>
-                <Icon name="image" />
+              <button className={desk ? `${CHIP} order-2 disabled:opacity-40` : "hit relative -mr-1.5 grid size-11 flex-none place-items-center text-[22px] text-ink2 hover:text-ink disabled:opacity-40 cards:h-[46px] native:h-[38px] new:mr-0 new:size-12 new:rounded-full new:bg-card new:text-[20px] new:text-ink new:shadow-[0_2px_12px_rgb(20_20_40/0.12)]"} aria-label="Add an image" disabled={p.images.length >= IMAGES_MAX} onClick={() => picker.current?.click()}>
+                <Icon name="image" className={desk ? "size-4" : undefined} />{desk && "Image"}
               </button>
             )}
-          <div className="contents new:flex new:min-h-12 new:min-w-0 new:flex-1 new:items-end new:gap-1 new:rounded-[24px] new:bg-card new:p-1.5 new:shadow-[0_2px_12px_rgb(20_20_40/0.12)]">
+          {desk && (
+            <>
+              <ModelChip session={p.session} run={p.run} />
+              {p.session.thinking && <ThinkingChip session={p.session} run={p.run} />}
+              <span className="order-4 flex-1" />
+              {keys && !busy && <span className="order-4 mr-1.5 text-[11.5px] text-ink3">↵ send · ⇧↵ new line</span>}
+            </>
+          )}
+          <div className={desk ? "contents" : "contents new:flex new:min-h-12 new:min-w-0 new:flex-1 new:items-end new:gap-1 new:rounded-[24px] new:bg-card new:p-1.5 new:shadow-[0_2px_12px_rgb(20_20_40/0.12)]"}>
           <textarea
             ref={area}
             rows={1}
@@ -291,17 +309,25 @@ export function Composer(p: {
               }
             }}
             enterKeyHint={keyboard ? "send" : "enter"}
-            placeholder={busy ? "Message pi now" : "Message"}
+            placeholder={desk ? (busy ? "Message pi: it reads it after the step it is on" : "Message pi") : busy ? "Message pi now" : "Message"}
             aria-label="Message"
-            className="min-h-11 min-w-0 flex-1 resize-none rounded-[22px] bg-wash px-4 py-[11px] text-base leading-[1.35] outline-none placeholder:text-ink3 focus:ring-[1.5px] focus:ring-accent native:focus:border-accent native:focus:ring-0 cockpit:focus:border-accent cockpit:focus:ring-0 cards:min-h-[46px] cards:rounded-[23px] cards:py-3 cards:text-[15.5px] native:min-h-[38px] native:rounded-[19px] native:border native:border-rule native:bg-card native:py-2 native:text-base cockpit:rounded-[10px] cockpit:border cockpit:border-rule cockpit:bg-card cockpit:px-3 cockpit:text-[15px] touch:text-base! new:min-h-9 new:rounded-none new:border-0 new:bg-transparent new:py-[7px] new:pr-1 new:pl-3 new:text-[15px] new:focus:ring-0"
+            className={desk ? "order-first min-h-10 min-w-0 basis-full resize-none bg-transparent px-2 pt-1 pb-0.5 text-[15px] leading-[1.4] outline-none placeholder:text-ink3" : "min-h-11 min-w-0 flex-1 resize-none rounded-[22px] bg-wash px-4 py-[11px] text-base leading-[1.35] outline-none placeholder:text-ink3 focus:ring-[1.5px] focus:ring-accent native:focus:border-accent native:focus:ring-0 cockpit:focus:border-accent cockpit:focus:ring-0 cards:min-h-[46px] cards:rounded-[23px] cards:py-3 cards:text-[15.5px] native:min-h-[38px] native:rounded-[19px] native:border native:border-rule native:bg-card native:py-2 native:text-base cockpit:rounded-[10px] cockpit:border cockpit:border-rule cockpit:bg-card cockpit:px-3 cockpit:text-[15px] touch:text-base! new:min-h-9 new:rounded-none new:border-0 new:bg-transparent new:py-[7px] new:pr-1 new:pl-3 new:text-[15px] new:focus:ring-0"}
           />
-          {plain && busy && empty
+          <div className={desk ? "order-5 flex items-center" : "contents"}>
+          {desk && busy && empty
+            ? (
+              <button className="flex h-8 items-center gap-1.5 rounded-lg bg-ink px-3 text-[12.5px] font-semibold text-paper" aria-label="Stop turn" aria-keyshortcuts="Escape" title="Stop turn (Esc)" onClick={() => p.run("abort", {})}>
+                <span className="size-[9px] rounded-[2px] bg-paper" aria-hidden="true" />Stop
+              </button>
+            )
+            : plain && busy && empty
             ? (
               <button className="hit relative grid size-9 flex-none place-items-center rounded-full bg-ink" aria-label="Stop turn" title="Stop turn" onClick={() => p.run("abort", {})}>
                 <span className="size-[11px] rounded-[2px] bg-paper" aria-hidden="true" />
               </button>
             )
             : <Send busy={busy} empty={empty} keys={keys} send={sendAs} />}
+          </div>
           </div>
         </div>
         <ExtensionWidgets ui={p.ui} below />
@@ -405,6 +431,103 @@ function Send(p: { busy: boolean; empty: boolean; keys: boolean; send: (delivery
       >
         <span className="native:hidden">Send</span><span className="hidden native:inline" aria-hidden="true">↑</span>
         {p.keys && <Key>⏎</Key>}
+      </button>
+    </div>
+  );
+}
+
+// New's controls under the text on a computer: small, quiet buttons.
+const CHIP = "flex h-8 flex-none items-center gap-1.5 rounded-lg px-2 text-[12.5px] text-ink2 hover:bg-wash hover:text-ink";
+
+function Chevron() {
+  return <svg viewBox="0 0 10 10" className="size-2.5 fill-none stroke-current stroke-[1.4]" aria-hidden="true"><path d="M2 4l3 3 3-3" /></svg>;
+}
+
+// The model, which opens pi's list of them to change it (as the session's
+// actions do).
+function ModelChip(p: { session: SessionView; run: Run }) {
+  const [models, setModels] = useState<ModelChoice[]>();
+  const [open, setOpen] = useState(false);
+  const layer = useLayer(open, () => setOpen(false));
+  const m = p.session.model;
+  return (
+    <>
+      <button
+        className={`${CHIP} order-3 max-w-[14rem]`}
+        aria-haspopup="dialog"
+        aria-label={`Model: ${m ? m.name || m.id : "unknown"}. Change it`}
+        onClick={() => {
+          layer.show();
+          setOpen(true);
+          void p.run("models", {}).then((r) => {
+            if (r?.ok && r.result.kind === "models") setModels(r.result.models);
+          });
+        }}
+      >
+        <span className="truncate">{m ? m.name || m.id : "Model"}</span><Chevron />
+      </button>
+      {open && (
+        <ModelPicker
+          models={models}
+          current={m}
+          close={layer.close}
+          pick={(x) => {
+            layer.close();
+            if (!m || x.provider !== m.provider || x.id !== m.id) void p.run("model", { provider: x.provider, id: x.id });
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+// The thinking level, a menu of pi's levels.
+function ThinkingChip(p: { session: SessionView; run: Run }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const now = p.session.thinking;
+  useEffect(() => {
+    if (!open) return;
+    box.current?.querySelector<HTMLButtonElement>("[aria-checked=true]")?.focus();
+    const away = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+      box.current?.querySelector<HTMLButtonElement>("[aria-haspopup]")?.focus();
+    };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", key, true);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", key, true);
+    };
+  }, [open]);
+  return (
+    <div ref={box} className="relative order-3">
+      {open && (
+        <div className="absolute bottom-full left-0 z-20 mb-1.5 w-44 rounded-xl bg-card p-1 shadow-[0_8px_30px_rgb(20_20_40/0.18)] ring-[0.5px] ring-rule" role="menu" aria-label="Thinking level">
+          {THINKING_NAMES.map((l) => (
+            <button
+              key={l}
+              role="menuitemradio"
+              aria-checked={now === l}
+              className="flex min-h-8 w-full items-center rounded-lg px-2.5 text-left text-[13px] text-ink hover:bg-wash focus-visible:bg-wash focus-visible:outline-none"
+              onClick={() => {
+                setOpen(false);
+                if (l !== now) void p.run("thinking", { level: l });
+              }}
+            >
+              {l}{now === l && <span className="ml-auto text-ink2" aria-hidden="true">✓</span>}
+            </button>
+          ))}
+        </div>
+      )}
+      <button className={CHIP} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        Thinking: {now}<Chevron />
       </button>
     </div>
   );

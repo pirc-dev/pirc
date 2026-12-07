@@ -81,6 +81,14 @@
   --block-wash: rgb(185 28 28 / 0.08);
   /* What needs the person: the accent, but in New its own orange. */
   --attn: var(--accent);
+  /* A diff's lines and counts, and a tool's that finished or failed: the
+     status colours, which New quietens. */
+  --add: var(--done);
+  --del: var(--block);
+  --add-wash: var(--done-wash);
+  --del-wash: var(--block-wash);
+  --add-mark: var(--done-wash);
+  --del-mark: var(--block-wash);
   --attn-wash: var(--accent-soft);
   --done-wash: rgb(15 118 110 / 0.09);
   --idle-wash: rgb(21 128 61 / 0.08);
@@ -244,6 +252,12 @@
   --work-wash: rgb(194 138 0 / 0.14);
   --idle-wash: #ececf1;
   --block-wash: rgb(180 35 24 / 0.1);
+  --add: #4e7a59;
+  --del: #a24f47;
+  --add-wash: rgb(60 130 80 / 0.07);
+  --del-wash: rgb(170 70 60 / 0.06);
+  --add-mark: rgb(60 130 80 / 0.16);
+  --del-mark: rgb(170 70 60 / 0.14);
   --scrim: rgb(15 16 30 / 0.3);
   --read: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --ui: var(--read);
@@ -273,6 +287,12 @@
   --work-wash: rgb(255 212 59 / 0.14);
   --idle-wash: #2b2c37;
   --block-wash: rgb(255 138 128 / 0.14);
+  --add: #86b391;
+  --del: #d39089;
+  --add-wash: rgb(134 179 145 / 0.08);
+  --del-wash: rgb(211 144 137 / 0.07);
+  --add-mark: rgb(134 179 145 / 0.2);
+  --del-mark: rgb(211 144 137 / 0.18);
   --scrim: rgb(0 0 0 / 0.55);
 }
 
@@ -348,6 +368,12 @@
   --color-block: var(--block);
   --color-attn: var(--attn);
   --color-attn-wash: var(--attn-wash);
+  --color-add: var(--add);
+  --color-del: var(--del);
+  --color-add-wash: var(--add-wash);
+  --color-del-wash: var(--del-wash);
+  --color-add-mark: var(--add-mark);
+  --color-del-mark: var(--del-mark);
   --color-work-wash: var(--work-wash);
   --color-block-wash: var(--block-wash);
   --color-done-wash: var(--done-wash);
