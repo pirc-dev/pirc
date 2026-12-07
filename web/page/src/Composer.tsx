@@ -20,6 +20,7 @@ import { THINKING_NAMES } from "@pirc/protocol";
 import type { ModelChoice } from "../../core/results.ts";
 import { useLayer } from "./layer.ts";
 import { ModelPicker } from "./ModelPicker.tsx";
+import { Sheet, SheetGroup, SheetRow } from "./Sheet.tsx";
 
 // An Apple keyboard, whose Alt key is Option (⌥).
 const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -210,6 +211,10 @@ export function Composer(p: {
   // the text: Attach, the model and the thinking level, then Send, or
   // Stop while pi works.
   const desk = plain && Boolean(p.wide);
+  // On a phone, New's box is a pill of two rows: the text, then Attach, the
+  // model and thinking level in one button, and Send or Stop.
+  const pocket = plain && !p.wide;
+  const two = desk || pocket;
   // While pi asks, the question is in the composer's place, "Dismiss and
   // stop" in Stop's; what was being written waits for it to go.
   const asked = p.session.questions?.[0];
@@ -226,7 +231,8 @@ export function Composer(p: {
     <div className={shell}>
       <div className="@container mx-auto flex max-w-[40rem] flex-col gap-2.5">
         <ExtensionWidgets ui={p.ui} />
-        {busy && (
+        {busy && pocket && text.trim() && <p className="px-1 text-[12.5px] text-ink3">Hold Send to queue it for when the whole task is done</p>}
+        {busy && !pocket && (
           <div className="flex items-center gap-2.5 text-[13.5px] text-ink2 cockpit:font-mono cockpit:text-xs">
             <span className="w-4 text-center font-mono font-semibold text-work" aria-hidden="true">◐</span>
             <Status since={p.since} compacting={Boolean(p.session.compacting)} />
@@ -250,22 +256,28 @@ export function Composer(p: {
           </div>
         )}
         {(problem || blind) && <p className="text-[13.5px] text-block" role="alert">{problem ?? "The current model does not take images; pi will leave them out or the model will refuse them."}</p>}
-        <div className={desk ? "flex flex-wrap items-center gap-1 rounded-xl border border-rule bg-card p-1.5 shadow-[0_2px_10px_rgb(20_20_40/0.06)] focus-within:border-ink3/50" : "flex items-end gap-2.5 cards:gap-2"}>
+        <div className={desk ? "flex flex-wrap items-center gap-1 rounded-xl border border-rule bg-card p-1.5 shadow-[0_2px_10px_rgb(20_20_40/0.06)] focus-within:border-ink3/50" : pocket ? "flex flex-wrap items-center gap-1 rounded-[24px] bg-card px-2 pt-1.5 pb-2 shadow-[0_2px_12px_rgb(20_20_40/0.12)]" : "flex items-end gap-2.5 cards:gap-2"}>
           <input ref={picker} type="file" accept={takesFiles ? undefined : "image/*"} multiple hidden onChange={(e) => {
             void add([...(e.target.files ?? [])]);
             e.target.value = "";
           }} />
           {takesFiles
             ? (
-              <button className={desk ? `${CHIP} order-2` : "hit relative -mr-1.5 grid size-11 flex-none place-items-center text-[22px] text-ink2 hover:text-ink cards:h-[46px] native:h-[38px] new:mr-0 new:size-12 new:rounded-full new:bg-card new:text-[20px] new:text-ink new:shadow-[0_2px_12px_rgb(20_20_40/0.12)]"} aria-label="Attach an image or file" title="Attach an image or file" onClick={() => picker.current?.click()}>
-                <Icon name="clip" className={desk ? "size-4" : undefined} />{desk && "Attach"}
+              <button className={desk ? `${CHIP} order-2` : pocket ? `${ROUND} order-2` : "hit relative -mr-1.5 grid size-11 flex-none place-items-center text-[22px] text-ink2 hover:text-ink cards:h-[46px] native:h-[38px] new:mr-0 new:size-12 new:rounded-full new:bg-card new:text-[20px] new:text-ink new:shadow-[0_2px_12px_rgb(20_20_40/0.12)]"} aria-label="Attach an image or file" title="Attach an image or file" onClick={() => picker.current?.click()}>
+                {pocket ? <span className="text-[24px] leading-none font-light" aria-hidden="true">+</span> : <Icon name="clip" className={desk ? "size-4" : undefined} />}{desk && "Attach"}
               </button>
             )
             : (
-              <button className={desk ? `${CHIP} order-2 disabled:opacity-40` : "hit relative -mr-1.5 grid size-11 flex-none place-items-center text-[22px] text-ink2 hover:text-ink disabled:opacity-40 cards:h-[46px] native:h-[38px] new:mr-0 new:size-12 new:rounded-full new:bg-card new:text-[20px] new:text-ink new:shadow-[0_2px_12px_rgb(20_20_40/0.12)]"} aria-label="Add an image" disabled={p.images.length >= IMAGES_MAX} onClick={() => picker.current?.click()}>
-                <Icon name="image" className={desk ? "size-4" : undefined} />{desk && "Image"}
+              <button className={desk ? `${CHIP} order-2 disabled:opacity-40` : pocket ? `${ROUND} order-2 disabled:opacity-40` : "hit relative -mr-1.5 grid size-11 flex-none place-items-center text-[22px] text-ink2 hover:text-ink disabled:opacity-40 cards:h-[46px] native:h-[38px] new:mr-0 new:size-12 new:rounded-full new:bg-card new:text-[20px] new:text-ink new:shadow-[0_2px_12px_rgb(20_20_40/0.12)]"} aria-label="Add an image" disabled={p.images.length >= IMAGES_MAX} onClick={() => picker.current?.click()}>
+                <Icon name="image" className={desk || pocket ? "size-[18px]" : undefined} />{desk && "Image"}
               </button>
             )}
+          {pocket && (
+            <>
+              <ModelSheetChip session={p.session} run={p.run} />
+              <span className="order-4 flex-1" />
+            </>
+          )}
           {desk && (
             <>
               <ModelChip session={p.session} run={p.run} />
@@ -274,7 +286,7 @@ export function Composer(p: {
               {keys && !busy && <span className="order-4 mr-1.5 text-[11.5px] text-ink3">↵ send · ⇧↵ new line</span>}
             </>
           )}
-          <div className={desk ? "contents" : "contents new:flex new:min-h-12 new:min-w-0 new:flex-1 new:items-end new:gap-1 new:rounded-[24px] new:bg-card new:p-1.5 new:shadow-[0_2px_12px_rgb(20_20_40/0.12)]"}>
+          <div className={two ? "contents" : "contents new:flex new:min-h-12 new:min-w-0 new:flex-1 new:items-end new:gap-1 new:rounded-[24px] new:bg-card new:p-1.5 new:shadow-[0_2px_12px_rgb(20_20_40/0.12)]"}>
           <textarea
             ref={area}
             rows={1}
@@ -311,9 +323,9 @@ export function Composer(p: {
             enterKeyHint={keyboard ? "send" : "enter"}
             placeholder={desk ? (busy ? "Message pi: it reads it after the step it is on" : "Message pi") : busy ? "Message pi now" : "Message"}
             aria-label="Message"
-            className={desk ? "order-first min-h-10 min-w-0 basis-full resize-none bg-transparent px-2 pt-1 pb-0.5 text-[15px] leading-[1.4] outline-none placeholder:text-ink3" : "min-h-11 min-w-0 flex-1 resize-none rounded-[22px] bg-wash px-4 py-[11px] text-base leading-[1.35] outline-none placeholder:text-ink3 focus:ring-[1.5px] focus:ring-accent native:focus:border-accent native:focus:ring-0 cockpit:focus:border-accent cockpit:focus:ring-0 cards:min-h-[46px] cards:rounded-[23px] cards:py-3 cards:text-[15.5px] native:min-h-[38px] native:rounded-[19px] native:border native:border-rule native:bg-card native:py-2 native:text-base cockpit:rounded-[10px] cockpit:border cockpit:border-rule cockpit:bg-card cockpit:px-3 cockpit:text-[15px] touch:text-base! new:min-h-9 new:rounded-none new:border-0 new:bg-transparent new:py-[7px] new:pr-1 new:pl-3 new:text-[15px] new:focus:ring-0"}
+            className={pocket ? "order-first min-h-10 min-w-0 basis-full resize-none bg-transparent px-2.5 pt-1.5 pb-1 text-base leading-[1.4] outline-none placeholder:text-ink3" : desk ? "order-first min-h-10 min-w-0 basis-full resize-none bg-transparent px-2 pt-1 pb-0.5 text-[15px] leading-[1.4] outline-none placeholder:text-ink3" : "min-h-11 min-w-0 flex-1 resize-none rounded-[22px] bg-wash px-4 py-[11px] text-base leading-[1.35] outline-none placeholder:text-ink3 focus:ring-[1.5px] focus:ring-accent native:focus:border-accent native:focus:ring-0 cockpit:focus:border-accent cockpit:focus:ring-0 cards:min-h-[46px] cards:rounded-[23px] cards:py-3 cards:text-[15.5px] native:min-h-[38px] native:rounded-[19px] native:border native:border-rule native:bg-card native:py-2 native:text-base cockpit:rounded-[10px] cockpit:border cockpit:border-rule cockpit:bg-card cockpit:px-3 cockpit:text-[15px] touch:text-base! new:min-h-9 new:rounded-none new:border-0 new:bg-transparent new:py-[7px] new:pr-1 new:pl-3 new:text-[15px] new:focus:ring-0"}
           />
-          <div className={desk ? "order-5 flex items-center" : "contents"}>
+          <div className={two ? "order-5 flex items-center" : "contents"}>
           {desk && busy && empty
             ? (
               <button className="flex h-8 items-center gap-1.5 rounded-lg bg-ink px-3 text-[12.5px] font-semibold text-paper" aria-label="Stop turn" aria-keyshortcuts="Escape" title="Stop turn (Esc)" onClick={() => p.run("abort", {})}>
@@ -530,5 +542,127 @@ function ThinkingChip(p: { session: SessionView; run: Run }) {
         Thinking: {now}<Chevron />
       </button>
     </div>
+  );
+}
+
+// New, on a phone: a round, quiet button in the box (Attach).
+const ROUND = "hit relative grid size-9 flex-none place-items-center rounded-full text-ink2 hover:text-ink";
+
+// The last models used here, newest first, for the phone's sheet.
+const RECENT = "pirc.recentModels";
+type Recent = { provider: string; id: string; name?: string };
+function recentModels(): Recent[] {
+  try {
+    return (JSON.parse(localStorage.getItem(RECENT) ?? "[]") as Recent[]).filter((m) => m && m.provider && m.id);
+  } catch {
+    return [];
+  }
+}
+function remember(m: Recent): Recent[] {
+  const list = [m, ...recentModels().filter((x) => x.provider !== m.provider || x.id !== m.id)].slice(0, 3);
+  try {
+    localStorage.setItem(RECENT, JSON.stringify(list));
+  } catch {
+    // Kept for this visit only.
+  }
+  return list;
+}
+
+const SHORT_LEVEL: Record<string, string> = { minimal: "min", medium: "med" };
+
+// New, on a phone: the model and thinking level in one button, which opens
+// a sheet: the thinking level first, then the last three models used here,
+// then all of them (the same list as the session's actions).
+function ModelSheetChip(p: { session: SessionView; run: Run }) {
+  const [open, setOpen] = useState(false);
+  const [all, setAll] = useState(false);
+  const [models, setModels] = useState<ModelChoice[]>();
+  const [recent, setRecent] = useState<Recent[]>([]);
+  const sheet = useLayer(open, () => setOpen(false));
+  const picker = useLayer(all, () => setAll(false));
+  const m = p.session.model;
+  const now = p.session.thinking;
+  const pick = (x: Recent) => {
+    setRecent(remember({ provider: x.provider, id: x.id, name: x.name }));
+    if (!m || x.provider !== m.provider || x.id !== m.id) void p.run("model", { provider: x.provider, id: x.id });
+  };
+  return (
+    <>
+      <button
+        className="order-3 flex h-8 max-w-[70%] min-w-0 items-center gap-1 rounded-full bg-wash px-3 text-[13.5px] text-ink2"
+        aria-haspopup="dialog"
+        aria-label={`Model: ${m ? m.name || m.id : "unknown"}${now ? `, thinking ${now}` : ""}. Change them`}
+        onClick={() => {
+          setRecent(m ? remember({ provider: m.provider, id: m.id, name: m.name }) : recentModels());
+          sheet.show();
+          setOpen(true);
+        }}
+      >
+        <span className="truncate">{m ? m.name || m.id : "Model"}</span>
+        {now && <span className="flex-none text-ink3">· {now}</span>}
+        <svg viewBox="0 0 10 10" className="size-2.5 flex-none fill-none stroke-current stroke-[1.4]" aria-hidden="true"><path d="M2 4l3 3 3-3" /></svg>
+      </button>
+      {open && (
+        <Sheet title="Model" done="Done" close={sheet.close}>
+          {now && (
+            <div className="flex flex-col gap-2 px-5 pb-3">
+              <span className="text-[13px] font-semibold text-ink3">Thinking</span>
+              <div className="grid grid-cols-7 gap-0.5 rounded-[10px] bg-wash p-[3px]" role="group" aria-label="Thinking level">
+                {THINKING_NAMES.map((l) => (
+                  <button
+                    key={l}
+                    aria-pressed={now === l}
+                    aria-label={l}
+                    className="min-h-8 rounded-[7px] text-[12.5px] text-ink2 aria-pressed:bg-ink aria-pressed:font-semibold aria-pressed:text-paper"
+                    onClick={() => {
+                      if (l !== now) void p.run("thinking", { level: l });
+                    }}
+                  >
+                    {SHORT_LEVEL[l] ?? l}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          <SheetGroup>
+            {recent.map((x) => (
+              <SheetRow
+                key={`${x.provider}/${x.id}`}
+                label={x.name || x.id}
+                sub={x.provider}
+                checked={Boolean(m && m.provider === x.provider && m.id === x.id)}
+                onClick={() => {
+                  sheet.close();
+                  pick(x);
+                }}
+              />
+            ))}
+            <SheetRow
+              label="All models"
+              value={<Icon name="chevron" />}
+              onClick={() => {
+                sheet.close();
+                picker.show();
+                setAll(true);
+                void p.run("models", {}).then((r) => {
+                  if (r?.ok && r.result.kind === "models") setModels(r.result.models);
+                });
+              }}
+            />
+          </SheetGroup>
+        </Sheet>
+      )}
+      {all && (
+        <ModelPicker
+          models={models}
+          current={m}
+          close={picker.close}
+          pick={(x) => {
+            picker.close();
+            pick({ provider: x.provider, id: x.id, name: x.name });
+          }}
+        />
+      )}
+    </>
   );
 }

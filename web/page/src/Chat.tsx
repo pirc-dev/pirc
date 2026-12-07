@@ -37,6 +37,8 @@ import { type Heard, said } from "./said.ts";
 import { Spend } from "./Usage.tsx";
 import { useLook } from "./look.ts";
 import { ChangesPanel, changesOf } from "./Changes.tsx";
+import { useSpendShown } from "./spendshown.ts";
+import { clockOf, useNow } from "./time.ts";
 import type { UsageOf } from "./usage.ts";
 
 type Pending = SentPending<Attachment, PickedFile>;
@@ -219,6 +221,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
     if (notice) announce(notice.text, notice.bad);
   }, [notice]);
   const spend = useSpend(s, items?.findLast((x) => x.kind === "assistant")?.id);
+  const spendShown = useSpendShown();
   // New: the files pi changed, from its edits and writes in the chat, a
   // panel beside the chat or over it (Changes.tsx).
   const changed = useMemo(() => (plain ? changesOf(items) : []), [plain, items]);
@@ -267,31 +270,31 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
                   {filesSaid}
                 </button>
               )}
-              {spend && <Spend usage={spend} className="px-1.5 text-[12.5px]" />}
+              {spend && spendShown && <Spend usage={spend} className="px-1.5 text-[12.5px]" />}
               {actions}
             </div>
           )}
-          {/* New, on a phone: one line, a round way back and actions either
-              side of the title, where it runs, and its context and cost. */}
+          {/* New, on a phone: a round way back and actions either side of
+              the title in a pill, what pi is doing under it (and, if
+              chosen in Settings, the context and cost). */}
           {plain && !p.wide && (
             <div className="flex items-center gap-2.5 px-3">
               <button className="grid size-11 flex-none place-items-center rounded-full bg-card text-ink shadow-[0_2px_12px_rgb(20_20_40/0.12)]" onClick={p.back} aria-label="Sessions">
                 <Icon name="back" className="size-5" />
               </button>
-              <div className="min-w-0 flex-1">
-                <div className="flex min-w-0 items-baseline gap-1.5 whitespace-nowrap">
-                  <h1 className="min-w-0 flex-none truncate text-[15px] font-medium tracking-[-0.015em] max-w-[70%]">{s ? title(s) : p.loading ? <Unknown /> : ended ? title(ended) : "Session ended"}</h1>
-                  {ended && <EndedMark />}
-                  {s && hostOf(s) && <span className="min-w-0 truncate text-[13px] text-ink3" title={s.cwd}>{hostOf(s)}</span>}
-                </div>
-                <div className="flex items-baseline gap-1.5 text-[11px]">
-                  {spend && <Spend usage={spend} className="text-[11px] text-ink2" />}
-                  {changed.length > 0 && (
-                    <>
-                      {spend && <span className="text-ink3" aria-hidden="true">·</span>}
-                      <button className="relative text-ink2 underline-offset-2 before:absolute before:-inset-x-1 before:-inset-y-3 before:content-[''] hover:underline" onClick={toggleChanges}>{filesSaid}</button>
-                    </>
-                  )}
+              <div className="flex min-w-0 flex-1 justify-center">
+                <div className="flex max-w-full min-w-0 flex-col items-center rounded-[22px] bg-card px-4 pt-1 pb-1.5 text-center leading-tight shadow-[0_2px_12px_rgb(20_20_40/0.08)]">
+                  <h1 className="flex max-w-full min-w-0 items-center gap-1.5 text-[15px] font-semibold tracking-[-0.015em]"><span className="truncate">{s ? title(s) : p.loading ? <Unknown /> : ended ? title(ended) : "Session ended"}</span>{ended && <EndedMark />}</h1>
+                  <div className="flex max-w-full min-w-0 items-baseline gap-1.5 text-[11.5px] whitespace-nowrap text-ink3">
+                    {s && <HeaderState session={s} since={since} />}
+                    {spend && spendShown && <><span aria-hidden="true">·</span><Spend usage={spend} className="text-[11.5px] text-ink3" /></>}
+                    {changed.length > 0 && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <button className="relative truncate text-ink2 underline-offset-2 before:absolute before:-inset-x-1 before:-inset-y-3 before:content-[''] hover:underline" onClick={toggleChanges}>{filesSaid}</button>
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
               {s && (
@@ -849,6 +852,7 @@ function Summary(p: { label: string; text: string }) {
 // its text does not.
 function User(p: { item: UserItem }) {
   const it = p.item;
+  const plain = useLook() === "new";
   const from = useContext(OfferFrom);
   const offer = from && it.entryId
     ? () => {
@@ -864,7 +868,14 @@ function User(p: { item: UserItem }) {
       {it.attachments && <div className={it.text ? "pb-1.5" : ""}><FileChips files={it.attachments} inBubble /></div>}
       <span data-find="">{it.text}</span>
     </Bubble>
-    {it.text && <CopyButton text={() => it.text} label="Copy your message" className="-mb-2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100" />}
+    {plain
+      ? (
+        <div className="-mb-1.5 flex items-center gap-2.5 text-[12px] text-ink3 tabular-nums">
+          {it.text && <CopyButton text={() => it.text} label="Copy your message" className="opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100" />}
+          <Sent at={it.at} read />
+        </div>
+      )
+      : it.text && <CopyButton text={() => it.text} label="Copy your message" className="-mb-2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100" />}
     </div>
   );
 }
@@ -918,6 +929,9 @@ function Dots(p: { label?: string }) {
 // before the run starts.
 function Unsent(p: { pending: Pending; asking: boolean; compacting: boolean; retry: () => void; edit: () => void; dismiss: () => void }) {
   const x = p.pending;
+  const plain = useLook() === "new";
+  // When it was sent from here: pi's own time comes with its copy.
+  const [at] = useState(Date.now);
   const trouble = x.state === "failed" || x.state === "lost";
   const [state, why] = x.state === "sending"
     ? (p.asking ? ["Waiting", "pi asks something first"] : ["Sending", ""])
@@ -946,6 +960,13 @@ function Unsent(p: { pending: Pending; asking: boolean; compacting: boolean; ret
               <button className={link} onClick={p.edit}>Edit</button>
               <button className={`${link} font-normal text-ink2`} onClick={p.dismiss}>Dismiss</button>
             </div>
+          </>
+        )
+        : plain
+        ? (
+          <>
+            <span className="-mt-0.5 text-[12px] text-ink3 tabular-nums"><Sent at={at} sending={x.state === "sending"} /></span>
+            {why && <span className="text-right text-[12.5px] leading-snug text-ink2">{why.startsWith("pi ") ? why : `${why.charAt(0).toUpperCase()}${why.slice(1)}`}</span>}
           </>
         )
         : (
@@ -995,4 +1016,34 @@ function Assistant(p: { item: AssistantItem }) {
       {done && <CopyButton text={() => text} label="Copy reply" className="-mt-2 -ml-1.5 self-start" />}
     </div>
   );
+}
+
+// New: when a message of yours was sent, and how far it got: a clock while
+// on its way, one tick once pi has it, two once it is in the conversation
+// pi works from.
+function Sent(p: { at: number; read?: boolean; sending?: boolean }) {
+  const now = useNow(60_000);
+  const mark = p.sending ? "◷" : p.read ? "✓✓" : "✓";
+  const said = p.sending ? "sending" : p.read ? "read by pi" : "pi has it";
+  return (
+    <span className="inline-flex items-center gap-1.5" title={new Date(p.at).toLocaleString()}>
+      <time dateTime={new Date(p.at).toISOString()}>{clockOf(p.at, now)}</time>
+      <span className={p.read ? "tracking-[-0.3em]" : ""} aria-label={said} role="img">{mark}</span>
+    </span>
+  );
+}
+
+// New, on a phone: what pi is doing, under the session's name: asking,
+// working and for how long, or when it last finished.
+function HeaderState(p: { session: SessionView; since: number | undefined }) {
+  const s = p.session;
+  const now = useNow(s.working || s.compacting ? 1000 : 60_000);
+  if (s.questions?.length) return <span className="font-semibold text-attn"><span aria-hidden="true">● </span>Asking you</span>;
+  if (s.working || s.compacting) {
+    const t = p.since === undefined ? -1 : Math.floor((now - p.since) / 1000);
+    const took = t < 0 || t > 24 * 3600 ? "" : t >= 3600 ? ` · ${Math.floor(t / 3600)}h ${Math.floor(t / 60) % 60}m` : t >= 60 ? ` · ${Math.floor(t / 60)}m` : ` · ${t}s`;
+    return <span className="text-ink2 tabular-nums"><span aria-hidden="true">◐ </span>{s.compacting ? "Compacting" : "Working"}{took}</span>;
+  }
+  const at = s.last?.at;
+  return <span className="tabular-nums">{at ? `Done · ${clockOf(at, now)}` : hostOf(s) ?? "Idle"}</span>;
 }

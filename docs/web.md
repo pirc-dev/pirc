@@ -278,13 +278,21 @@ not in `web/`, since they belong to neither client.
   diff with Show in the chat; beside the chat on a computer, over it on
   a phone. A widget that is a list of tasks (a to-do list, background
   agents) is a checklist above the box: its name, "2 of 4" and a bar, the
-  task under way heavier, those done struck through. On a phone the
-  header is one line with round Back and actions and the box one pill
-  with Stop inside while pi works. Beside the list, the header is one
-  line (the list's button, the title, the host, the changed
-  files, context and cost, actions) and the box a bordered one with
-  Attach, the model and the thinking level under the text, then Send, or
-  Stop while pi works. Questions and approvals: one floating
+  task under way heavier, those done struck through. On a phone, round
+  Back and actions either side of the title in a pill, what pi is doing
+  under it ("◐ Working · 2m", "● Asking you", "Done · 9:52") and the
+  changed files; the working line above the box goes. The box is a pill
+  of two rows: the text, then +, the model and thinking level in one
+  button (a sheet: the thinking level, the last three models used here,
+  All models) and Send, or Stop while pi works. Beside the list, the
+  header is one line (the list's button, the title, the host, the
+  changed files, actions) and the box a bordered one with Attach, the
+  model and the thinking level under the text, then Send, or Stop while
+  pi works. Context and cost show in the header only if turned on in
+  Settings (off by default); they are always in the session's actions.
+  Under each of the person's messages, Copy, its time and two ticks (in
+  the conversation pi works from); one still on its way has a clock, then
+  one tick once pi has it, with what it waits for on a line of its own. Questions and approvals: one floating
   card, answers on grey, the picked one darker. The list: flat, no title, count pills or cards;
   hosts and groups as plain headings that fold (folded, "· 3 hidden"),
   one line a session (a mark: the orange dot of a question, ◐ working, ✓
