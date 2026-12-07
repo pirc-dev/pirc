@@ -229,12 +229,12 @@
   --wash2: #e2e2e9;
   --rule: rgb(40 42 60 / 0.12);
   --ink: #17181f;
-  --ink2: #5f6170;
-  --ink3: #6b6d7a;
-  --accent: #4b5fe0;
+  --ink2: #4b4d57;
+  --ink3: #62646d;
+  --accent: #3f52d6;
   --on-accent: #ffffff;
   --accent-soft: rgb(75 95 224 / 0.12);
-  --attn: #b93f0c;
+  --attn: #a8380a;
   --attn-wash: rgb(217 72 15 / 0.1);
   --done: #237a35;
   --work: #8a5f00;
@@ -258,8 +258,8 @@
   --wash2: #343542;
   --rule: rgb(230 232 255 / 0.1);
   --ink: #f2f2f5;
-  --ink2: #9a9cab;
-  --ink3: #8b8d9c;
+  --ink2: #d0d1d8;
+  --ink3: #a9abb5;
   --accent: #8b9bff;
   --on-accent: #0d1030;
   --accent-soft: rgb(139 155 255 / 0.16);
