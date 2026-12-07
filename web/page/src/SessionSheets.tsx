@@ -10,7 +10,7 @@ import { useLayer } from "./layer.ts";
 import { ModelPicker } from "./ModelPicker.tsx";
 import { ago, title, where } from "./names.ts";
 import { useNow } from "./time.ts";
-import { Answers, Sheet, SheetGroup, SheetRow } from "./Sheet.tsx";
+import { Answers, selected, Sheet, SheetGroup, SheetRow } from "./Sheet.tsx";
 import { type Run } from "./chat.ts";
 import { besideWhere, LaunchSheet } from "./Launch.tsx";
 
@@ -68,7 +68,7 @@ export function Actions(p: {
   const picker = useLayer(picking, () => setPicking(false));
   const [mode, setMode] = useState<"menu" | "new" | "rename" | "resume" | "branches" | "stop" | "launch">(p.start ?? "menu");
   const back = () => (p.start ? p.close() : setMode("menu"));
-  const [name, setName] = useState(p.session.name);
+  const [name, setName] = useState(p.session.name || title(p.session));
   const s = p.session;
   useEffect(() => {
     // From the list, none of the menu is shown.
@@ -152,6 +152,7 @@ export function Actions(p: {
           if (name.trim()) void act("rename", { name });
         }}>
           <input
+            ref={selected}
             value={name}
             onChange={(e) => setName(e.target.value)}
             aria-label="Session name"
@@ -159,7 +160,7 @@ export function Actions(p: {
             enterKeyHint="done"
             className="border-b-[1.5px] border-ink bg-transparent py-2 font-read text-xl outline-none placeholder:text-ink3 cockpit:min-h-11 cockpit:rounded-lg cockpit:border cockpit:border-rule cockpit:bg-card cockpit:px-3 cockpit:py-0 cockpit:font-mono cockpit:text-base cockpit:focus:border-accent cards:min-h-12 cards:rounded-xl cards:border cards:border-rule cards:bg-card cards:px-3.5 cards:py-0 cards:text-base cards:focus:border-accent"
           />
-          <Answers cancel={back} label="Rename" disabled={!name.trim()} go={() => void act("rename", { name })} />
+          <Answers cancel={back} label="Rename" disabled={!name.trim()} go={() => void act("rename", { name })} submit />
         </form>
       </Sheet>
     );

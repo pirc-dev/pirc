@@ -10,7 +10,7 @@ import { Invite } from "./Invite.tsx";
 import { useLayer } from "./layer.ts";
 import { live } from "./live.ts";
 import { hostedMode } from "./mode.ts";
-import { Answers, Sheet, SheetRow } from "./Sheet.tsx";
+import { Answers, selected, Sheet, SheetRow } from "./Sheet.tsx";
 
 export function Devices(p: { role: "host" | "client"; devices: DeviceView[]; connected: boolean; readOnly?: boolean }) {
   const [key, setKey] = useState<string>();
@@ -145,6 +145,7 @@ function Rename(p: { device: DeviceView; close: () => void }) {
       <label className="flex flex-col gap-1 text-[13px] text-ink2">
         Name
         <input
+          ref={selected}
           value={label}
           onChange={(e) => setLabel(e.target.value)}
           maxLength={128}
@@ -157,7 +158,7 @@ function Rename(p: { device: DeviceView; close: () => void }) {
       </label>
       <code className="rounded-[10px] bg-wash px-3.5 py-2.5 font-mono text-[13px] leading-relaxed break-all text-ink2 select-all">{d.key}</code>
       {error && <p className="text-[14px] text-block" role="alert">{error}</p>}
-      <Answers cancel={p.close} label={busy ? "…" : "Save"} disabled={busy || !name} go={() => void save()} />
+      <Answers cancel={p.close} label={busy ? "…" : "Save"} disabled={busy || !name} go={() => void save()} submit />
     </form>
   );
 }

@@ -124,11 +124,20 @@ export function SheetRow(p: { label: string; sub?: string; value?: React.ReactNo
 
 // Two answers side by side: Cancel, or another word for not doing it, and
 // the action.
-export function Answers(p: { cancel: () => void; cancelLabel?: string; label: string; danger?: boolean; disabled?: boolean; go: () => void }) {
+// A field's ref that focuses it with its text selected once it is shown,
+// so typing replaces the name it was given.
+export const selected = (el: HTMLInputElement | null) => {
+  el?.focus();
+  el?.select();
+};
+
+// Cancel and the main action. In a form, `submit` makes the main action
+// its submit button, so Enter in a field does it rather than Cancel.
+export function Answers(p: { cancel: () => void; cancelLabel?: string; label: string; danger?: boolean; disabled?: boolean; go: () => void; submit?: boolean }) {
   return (
     <div className="flex gap-2.5">
-      <button className="edge h-12 flex-1 rounded-full text-[15.5px] font-semibold ring-1 ring-ink3 ring-inset cards:h-13 cards:rounded-[14px] cards:bg-wash cards:ring-0 cockpit:rounded-[10px] cockpit:ring-rule" onClick={p.cancel}>{p.cancelLabel ?? "Cancel"}</button>
-      <button className={`edge h-12 flex-1 rounded-full text-[15.5px] font-semibold text-paper disabled:opacity-40 cards:h-13 cards:rounded-[14px] cockpit:rounded-[10px] ${p.danger ? "bg-block cards:bg-block-wash cards:text-block cockpit:bg-block-wash cockpit:text-block cockpit:ring-1 cockpit:ring-block cockpit:ring-inset" : "bg-ink cards:bg-accent cards:text-on-accent cockpit:bg-accent cockpit:text-on-accent new:bg-brand new:text-on-brand"}`} disabled={p.disabled} onClick={p.go}>{p.label}</button>
+      <button className="edge h-12 flex-1 rounded-full text-[15.5px] font-semibold ring-1 ring-ink3 ring-inset cards:h-13 cards:rounded-[14px] cards:bg-wash cards:ring-0 cockpit:rounded-[10px] cockpit:ring-rule" type="button" onClick={p.cancel}>{p.cancelLabel ?? "Cancel"}</button>
+      <button className={`edge h-12 flex-1 rounded-full text-[15.5px] font-semibold text-paper disabled:opacity-40 cards:h-13 cards:rounded-[14px] cockpit:rounded-[10px] ${p.danger ? "bg-block cards:bg-block-wash cards:text-block cockpit:bg-block-wash cockpit:text-block cockpit:ring-1 cockpit:ring-block cockpit:ring-inset" : "bg-ink cards:bg-accent cards:text-on-accent cockpit:bg-accent cockpit:text-on-accent new:bg-brand new:text-on-brand"}`} disabled={p.disabled} type={p.submit ? "submit" : "button"} onClick={p.submit ? undefined : p.go}>{p.label}</button>
     </div>
   );
 }

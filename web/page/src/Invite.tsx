@@ -70,7 +70,7 @@ function Ask(p: { role: Role; made: (m: Made) => void; close: () => void }) {
           />
         </label>
         {error && <p className="text-[14px] text-block" role="alert">{error}</p>}
-        <Answers cancel={p.close} label={busy ? "…" : "Make a token"} disabled={busy} go={() => void make()} />
+        <Answers cancel={p.close} label={busy ? "…" : "Make a token"} disabled={busy} go={() => void make()} submit />
       </form>
     </Sheet>
   );
