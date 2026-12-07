@@ -1115,7 +1115,7 @@ class _Bubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    final style = look.text(size: TextSize.callout, height: 1.4, color: look.ink2);
+    final style = look.text(size: TextSize.callout, height: 1.4, color: look.ink);
     final source = this.source;
     final finding = source == null ? null : Finding.of(context);
     final hits = finding == null ? const <Hit>[] : hitsIn(text, finding.needle);
@@ -1123,28 +1123,34 @@ class _Bubble extends StatelessWidget {
     final shownHit = hits.where((h) => h.n == shown).firstOrNull;
     Widget words = hits.isEmpty ? Text(text, style: style) : Text.rich(markSpan(look, TextSpan(text: text), hits, shown), style: style);
     if (shownHit != null) words = FoundMark(at: (source: source!, n: shownHit.n), range: TextRange(start: shownHit.start, end: shownHit.end), child: words);
-    // On the chat's one left edge, as pi's words are: a bar in the accent
-    // and a small label say whose they are; a refused one's in red.
-    final edge = refused ? look.block : look.accent;
-    final bubble = Opacity(
-      opacity: faded ? 0.5 : 1,
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.only(left: 10, top: 1, bottom: 1),
-        decoration: BoxDecoration(border: Border(left: BorderSide(color: edge, width: 2))),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          ExcludeSemantics(child: Text('YOU', style: look.text(size: TextSize.caption, weight: FontWeight.w600, color: edge, spacing: 0.2))),
-          const SizedBox(height: 2),
-          if (images.isNotEmpty) Padding(padding: EdgeInsets.only(bottom: text.isEmpty && files.isEmpty ? 0 : 6), child: Thumbs(images: images)),
-          if (files.isNotEmpty) Padding(padding: EdgeInsets.only(bottom: text.isEmpty ? 0 : 6), child: FileChips(files: files, onAccent: false)),
-          if (text.isNotEmpty) words,
-        ]),
+    // On the right, in a faint wash of the accent: it says whose the words
+    // are without drawing the eye from pi's. A refused one's in red.
+    final bubble = ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.82),
+      child: Opacity(
+        opacity: faded ? 0.5 : 1,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: refused ? look.blockWash : look.accentSoft,
+            border: refused ? Border.all(color: look.block) : null,
+            borderRadius: const BorderRadius.only(topLeft: Radius.circular(18), topRight: Radius.circular(18), bottomLeft: Radius.circular(18), bottomRight: Radius.circular(4)),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            if (images.isNotEmpty) Padding(padding: EdgeInsets.only(bottom: text.isEmpty && files.isEmpty ? 0 : 6), child: Thumbs(images: images)),
+            if (files.isNotEmpty) Padding(padding: EdgeInsets.only(bottom: text.isEmpty ? 0 : 6), child: FileChips(files: files, onAccent: false)),
+            if (text.isNotEmpty) words,
+          ]),
+        ),
       ),
     );
     // To a screen reader, said as the user's.
-    return offer == null
-        ? Semantics(container: true, label: 'You', child: Selectable(child: bubble))
-        : Semantics(container: true, label: 'You', button: true, hint: 'Go back or fork from here', child: Selectable(onTap: offer, child: bubble));
+    return Align(
+      alignment: Alignment.centerRight,
+      child: offer == null
+          ? Semantics(container: true, label: 'You', child: Selectable(child: bubble))
+          : Semantics(container: true, label: 'You', button: true, hint: 'Go back or fork from here', child: Selectable(onTap: offer, child: bubble)),
+    );
   }
 }
 
@@ -1235,7 +1241,7 @@ class _Unsent extends StatelessWidget {
           onPressed: f,
           child: Text(label, style: look.text(size: TextSize.callout, weight: quiet ? FontWeight.w400 : FontWeight.w600, color: quiet ? look.ink2 : look.ink).copyWith(decoration: TextDecoration.underline, decorationColor: look.ink3)),
         );
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [
+    return Column(crossAxisAlignment: CrossAxisAlignment.end, spacing: 6, children: [
       _Bubble(
         text: p.text,
         images: [for (final i in p.images ?? const <StoredImage>[]) i.data],
@@ -1244,7 +1250,7 @@ class _Unsent extends StatelessWidget {
         refused: trouble,
       ),
       if (trouble) ...[
-        Padding(padding: const EdgeInsets.only(left: 12), child: Text(why, style: look.text(size: TextSize.footnote, color: look.block))),
+        Text(why, textAlign: TextAlign.right, style: look.text(size: TextSize.footnote, color: look.block)),
         Row(mainAxisSize: MainAxisSize.min, children: [
           link('Retry', () => model.retry(id, p)),
           link('Edit', edit),
@@ -1252,7 +1258,6 @@ class _Unsent extends StatelessWidget {
         ]),
       ] else
         Row(mainAxisSize: MainAxisSize.min, children: [
-          const SizedBox(width: 12),
           if (p.state == 'sending') ...[const Spinner(radius: 5), const SizedBox(width: 6)],
           Text.rich(TextSpan(children: [
             TextSpan(text: state, style: look.text(size: TextSize.footnote, weight: FontWeight.w500, color: look.ink3)),
