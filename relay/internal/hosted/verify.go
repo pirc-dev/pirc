@@ -32,6 +32,9 @@ func (s *Server) attestData(c *conn) []byte {
 type Attested struct {
 	Kind  string
 	Ident []byte
+	// JoinOnly: by an app that may add a device but not sign up
+	// (StoresConfig's JoinAppleAppIDs and JoinAndroidPackages).
+	JoinOnly bool
 }
 
 type Verifier interface {

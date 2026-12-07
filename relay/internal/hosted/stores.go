@@ -29,6 +29,11 @@ type StoresConfig struct {
 	AppleKey                  []byte
 	// The Android package name.
 	AndroidPackage string
+	// Other apps whose attestations add a device to an account, such as a
+	// test build installed beside the store app. They never sign up and
+	// carry no subscription.
+	JoinAppleAppIDs     []string
+	JoinAndroidPackages []string
 	// A Google service account's JSON key, with access to the Play
 	// Integrity API of the project linked in Play Console and to the
 	// app's financial data there (for the purchases API).
@@ -82,12 +87,32 @@ func (s *Stores) Attest(ctx context.Context, a *pb.Attestation, data []byte) (At
 		if s.cfg.AppleAppID == "" {
 			return Attested{}, errors.New("this relay takes no App Attest")
 		}
-		return verifyAppAttest(k.AppAttest, data, s.cfg.AppleAppID, s.cfg.Sandbox, s.cfg.Now())
+		att, err := verifyAppAttest(k.AppAttest, data, s.cfg.AppleAppID, s.cfg.Sandbox, s.cfg.Now())
+		for _, id := range s.cfg.JoinAppleAppIDs {
+			if err == nil {
+				break
+			}
+			if a, e := verifyAppAttest(k.AppAttest, data, id, s.cfg.Sandbox, s.cfg.Now()); e == nil {
+				a.JoinOnly = true
+				return a, nil
+			}
+		}
+		return att, err
 	case *pb.Attestation_PlayIntegrity:
 		if s.google == nil || s.cfg.AndroidPackage == "" {
 			return Attested{}, errors.New("this relay takes no Play Integrity")
 		}
-		return s.verifyPlayIntegrity(ctx, k.PlayIntegrity.GetToken(), data)
+		att, err := s.verifyPlayIntegrity(ctx, k.PlayIntegrity.GetToken(), data, s.cfg.AndroidPackage)
+		for _, pkg := range s.cfg.JoinAndroidPackages {
+			if err == nil {
+				break
+			}
+			if a, e := s.verifyPlayIntegrity(ctx, k.PlayIntegrity.GetToken(), data, pkg); e == nil {
+				a.JoinOnly = true
+				return a, nil
+			}
+		}
+		return att, err
 	}
 	return Attested{}, errors.New("no attestation of a kind this relay takes")
 }

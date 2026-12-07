@@ -257,11 +257,11 @@ func serveHosted(args []string) error {
 		return err
 	}
 	testAtt := fs.Bool("test-attestation", testDefault, "take test attestations and count their accounts' subscriptions live, so that anyone can sign up: for local runs, or beside the stores' checks on a relay with --store-sandbox (PIRC_RELAY_TEST_ATTESTATION)")
-	appleApp := fs.String("apple-app-id", envString("PIRC_RELAY_APPLE_APP_ID", ""), "TEAMID.bundle-id: take App Attest and App Store subscriptions of this app (PIRC_RELAY_APPLE_APP_ID)")
+	appleApp := fs.String("apple-app-id", envString("PIRC_RELAY_APPLE_APP_ID", ""), "TEAMID.bundle-id: take App Attest and App Store subscriptions of this app; more, after commas, are apps that only add devices to accounts (PIRC_RELAY_APPLE_APP_ID)")
 	appleKeyID := fs.String("apple-iap-key-id", envString("PIRC_RELAY_APPLE_IAP_KEY_ID", ""), "the App Store Server API's In-App Purchase key ID (PIRC_RELAY_APPLE_IAP_KEY_ID)")
 	appleIssuer := fs.String("apple-issuer-id", envString("PIRC_RELAY_APPLE_ISSUER_ID", ""), "the App Store Connect issuer ID (PIRC_RELAY_APPLE_ISSUER_ID)")
 	appleKey := fs.String("apple-iap-key", envString("PIRC_RELAY_APPLE_IAP_KEY", ""), "a file with the In-App Purchase key, PKCS #8 PEM (PIRC_RELAY_APPLE_IAP_KEY)")
-	android := fs.String("android-package", envString("PIRC_RELAY_ANDROID_PACKAGE", ""), "take Play Integrity and Google Play subscriptions of this package (PIRC_RELAY_ANDROID_PACKAGE)")
+	android := fs.String("android-package", envString("PIRC_RELAY_ANDROID_PACKAGE", ""), "take Play Integrity and Google Play subscriptions of this package; more, after commas, are apps that only add devices to accounts (PIRC_RELAY_ANDROID_PACKAGE)")
 	google := fs.String("google-credentials", envString("PIRC_RELAY_GOOGLE_CREDENTIALS", ""), "a file with a Google service account's JSON key, for Play Integrity and the Play Developer API (PIRC_RELAY_GOOGLE_CREDENTIALS)")
 	product := fs.String("product", envString("PIRC_RELAY_PRODUCT", "dev.pirc.app.yearly"), "the subscription's product ID on both stores (PIRC_RELAY_PRODUCT)")
 	sandboxDefault, err := envBool("PIRC_RELAY_STORE_SANDBOX")
@@ -316,13 +316,20 @@ func serveHosted(args []string) error {
 		verifier = hosted.TestVerifier{}
 		log.Warn("test attestations taken: anyone can sign up (--test-attestation)")
 	case stores:
-		cfg := hosted.StoresConfig{AppleAppID: *appleApp, AppleKeyID: *appleKeyID, AppleIssuerID: *appleIssuer, AndroidPackage: *android, Product: *product, Sandbox: *sandbox}
-		if *appleApp != "" {
-			_, bundle, ok := strings.Cut(*appleApp, ".")
-			if !ok || bundle == "" {
-				return fmt.Errorf("--apple-app-id %q: TEAMID.bundle-id is needed", *appleApp)
+		apple, joinApple := appList(*appleApp)
+		android, joinAndroid := appList(*android)
+		cfg := hosted.StoresConfig{AppleAppID: apple, JoinAppleAppIDs: joinApple, AppleKeyID: *appleKeyID, AppleIssuerID: *appleIssuer, AndroidPackage: android, JoinAndroidPackages: joinAndroid, Product: *product, Sandbox: *sandbox}
+		for i, id := range append([]string{apple}, joinApple...) {
+			if id == "" && i == 0 {
+				continue
 			}
-			cfg.AppleBundleID = bundle
+			_, bundle, ok := strings.Cut(id, ".")
+			if !ok || bundle == "" {
+				return fmt.Errorf("--apple-app-id %q: TEAMID.bundle-id is needed", id)
+			}
+			if i == 0 {
+				cfg.AppleBundleID = bundle
+			}
 		}
 		for _, f := range []struct {
 			path string
@@ -346,7 +353,7 @@ func serveHosted(args []string) error {
 			verifier = hosted.TestAndStores{Stores: v}
 			log.Warn("test attestations taken beside the stores': anyone can sign up (--test-attestation)")
 		}
-		log.Info("the stores' checks", "apple_app", *appleApp, "app_store_api", len(cfg.AppleKey) > 0, "android_package", *android, "google", len(cfg.GoogleCredentials) > 0, "sandbox", *sandbox)
+		log.Info("the stores' checks", "apple_app", apple, "apple_join_only", joinApple, "android_join_only", joinAndroid, "app_store_api", len(cfg.AppleKey) > 0, "android_package", android, "google", len(cfg.GoogleCredentials) > 0, "sandbox", *sandbox)
 		if *sandbox {
 			log.Warn("sandbox purchases and App Attest's development environment taken (--store-sandbox)")
 		}
@@ -445,4 +452,19 @@ func parseSharedAddrs(s string) ([]string, error) {
 		out = append(out, a.String())
 	}
 	return out, nil
+}
+
+// appList splits a comma list of apps: the first is the store app, the
+// rest apps that only add devices.
+func appList(s string) (string, []string) {
+	var all []string
+	for _, a := range strings.Split(s, ",") {
+		if a = strings.TrimSpace(a); a != "" {
+			all = append(all, a)
+		}
+	}
+	if len(all) == 0 {
+		return "", nil
+	}
+	return all[0], all[1:]
 }

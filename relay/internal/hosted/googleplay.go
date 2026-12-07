@@ -46,9 +46,9 @@ func PlayNonce(data []byte) string {
 	return base64.RawURLEncoding.EncodeToString(h[:])
 }
 
-func (s *Stores) verifyPlayIntegrity(ctx context.Context, token string, data []byte) (Attested, error) {
+func (s *Stores) verifyPlayIntegrity(ctx context.Context, token string, data []byte, pkg string) (Attested, error) {
 	body, _ := json.Marshal(map[string]string{"integrityToken": token})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, playIntegrityAPI+url.PathEscape(s.cfg.AndroidPackage)+":decodeIntegrityToken", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, playIntegrityAPI+url.PathEscape(pkg)+":decodeIntegrityToken", bytes.NewReader(body))
 	if err != nil {
 		return Attested{}, err
 	}
@@ -76,7 +76,7 @@ func (s *Stores) verifyPlayIntegrity(ctx context.Context, token string, data []b
 		return Attested{}, fmt.Errorf("decoding the integrity token: %w", err)
 	}
 	p := res.TokenPayloadExternal
-	if p.RequestDetails.RequestPackageName != s.cfg.AndroidPackage {
+	if p.RequestDetails.RequestPackageName != pkg {
 		return Attested{}, errors.New("the integrity token is for another app")
 	}
 	// Play gives back the nonce as the phone sent it, padded or not.
@@ -90,7 +90,7 @@ func (s *Stores) verifyPlayIntegrity(ctx context.Context, token string, data []b
 	if age := s.cfg.Now().Sub(time.UnixMilli(ms)); age > playTokenMaxAge || age < -playTokenMaxAge {
 		return Attested{}, fmt.Errorf("the integrity token is %s old", age.Round(time.Second))
 	}
-	if p.AppIntegrity.AppRecognitionVerdict != "PLAY_RECOGNIZED" || p.AppIntegrity.PackageName != s.cfg.AndroidPackage {
+	if p.AppIntegrity.AppRecognitionVerdict != "PLAY_RECOGNIZED" || p.AppIntegrity.PackageName != pkg {
 		return Attested{}, fmt.Errorf("Play does not recognise this app (%s)", p.AppIntegrity.AppRecognitionVerdict)
 	}
 	if !slices.Contains(p.DeviceIntegrity.DeviceRecognitionVerdict, "MEETS_DEVICE_INTEGRITY") {

@@ -78,6 +78,10 @@ func (s *Server) signUpNew(ctx context.Context, c *conn, su *pb.SignUp) *frameEr
 		s.log.Info("sign-up refused", "key", shortKey(c.key), "kind", attestationKind(su.GetAttestation()), "err", err)
 		return denied("attestation refused: " + err.Error())
 	}
+	if att.JoinOnly {
+		s.log.Info("sign-up refused", "key", shortKey(c.key), "kind", attestationKind(su.GetAttestation()), "err", "an app that only joins")
+		return denied("this app joins an account but cannot make one; sign up in the store's app")
+	}
 	kind := InvitePlain
 	if code != "" {
 		if !s.inviteTriesLeft(c) {
