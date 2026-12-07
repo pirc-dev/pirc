@@ -1,10 +1,10 @@
-// The Native look (docs/web.md, section 5): the system's grouped grey with
-// white cards, a round tinted badge for each status, one blue, and the
-// system's own font. Its colours are the web page's Native look's
-// (web/page/src/index.css, :root[data-look="native"]), token for token
-// but for ink2 and ink3, set further apart here, so that the two read as
-// one product; every colour the screens use is here,
-// so that another look is a second Look, not a rewrite.
+// The look: tinted greys with white cards, one indigo, and the system's
+// own font. Its surfaces, text greys and accent are the web page's New look's
+// (web/page/src/index.css, :root[data-new]), so that the two read as one
+// product. ink2 and ink3 are the lightest that read at 4.5:1 on every
+// surface and on a wash over it (test/contrast_test.dart), set apart enough
+// to tell. Every colour the screens use is here, so that another look is a
+// second Look, not a rewrite.
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 
@@ -82,20 +82,20 @@ class Look {
   Color get failed => block;
 
   static const light = Look(
-    page: Color(0xFFF2F2F7),
+    page: Color(0xFFF1F1F4),
     card: Color(0xFFFFFFFF),
     sheetCard: Color(0xFFFFFFFF),
-    sheet: Color(0xFFF2F2F7),
+    sheet: Color(0xFFF1F1F4),
     scrim: Color(0x520A0A14),
     wash: Color(0x1F767680),
     wash2: Color(0x33767680),
     rule: Color(0x2B3C3C43),
-    ink: Color(0xFF121216),
-    ink2: Color(0xFF4A4A55),
-    ink3: Color(0xFF64646F),
-    accent: Color(0xFF1F62E0),
+    ink: Color(0xFF17181F),
+    ink2: Color(0xFF4B4D57),
+    ink3: Color(0xFF62646D),
+    accent: Color(0xFF3F52D6),
     onAccent: Color(0xFFFFFFFF),
-    accentSoft: Color(0x1F1F62E0),
+    accentSoft: Color(0x1F3F52D6),
     block: Color(0xFFB8221A),
     done: Color(0xFF0D6B63),
     work: Color(0xFF9C4806),
@@ -107,20 +107,20 @@ class Look {
   );
 
   static const dark = Look(
-    page: Color(0xFF000000),
-    card: Color(0xFF1C1C1E),
-    sheetCard: Color(0xFF2C2C2E),
-    sheet: Color(0xFF1C1C1E),
+    page: Color(0xFF16171D),
+    card: Color(0xFF20212A),
+    sheetCard: Color(0xFF2B2C37),
+    sheet: Color(0xFF20212A),
     scrim: Color(0x8C000000),
     wash: Color(0x3D767680),
     wash2: Color(0x57767680),
     rule: Color(0x8C545458),
-    ink: Color(0xFFF5F5F7),
-    ink2: Color(0xFFD1D1D8),
-    ink3: Color(0xFFA9A9B2),
-    accent: Color(0xFF5E9BFF),
-    onAccent: Color(0xFF06122B),
-    accentSoft: Color(0x2E5E9BFF),
+    ink: Color(0xFFF2F2F5),
+    ink2: Color(0xFFD0D1D8),
+    ink3: Color(0xFFA9ABB5),
+    accent: Color(0xFF8B9BFF),
+    onAccent: Color(0xFF0D1030),
+    accentSoft: Color(0x2E8B9BFF),
     block: Color(0xFFFCA5A5),
     done: Color(0xFF5EEAD4),
     work: Color(0xFFFCD34D),
