@@ -214,7 +214,9 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
             child: busy ? Spinner(color: look.onAccent) : Text('It is mine: add it', style: look.text(color: look.onAccent, weight: FontWeight.w600)),
           ),
           const SizedBox(height: 10),
-          Press(onPressed: busy ? null : _decline, child: Text('Cancel', style: look.text(color: look.ink))),
+          // Cancel stays live while adding: a relay that does not answer
+          // would otherwise hold the screen.
+          Press(onPressed: _decline, child: Text('Cancel', style: look.text(color: look.ink))),
         ],
       _Step.added => [
           _title(look, 'Added', _offered!.isComputer ? 'The computer is on your account. Its sessions show here once pi runs there.' : 'The device is on your account.'),
