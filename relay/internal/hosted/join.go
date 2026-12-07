@@ -133,6 +133,7 @@ func (s *Server) joinWait(ctx context.Context, c *conn, w *pb.JoinWait) *frameEr
 	j.waits[wait.lookup] = wait
 	j.waitsByAddr[c.addr]++
 	c.wait = wait
+	s.log.Info("join waits", "key", shortKey(c.key), "lookup", shortLookup(wait.lookup))
 	return nil
 }
 
@@ -164,6 +165,7 @@ func (s *Server) joinLookup(c *conn, l *pb.JoinLookup) *frameError {
 	}
 	w := j.waits[l.GetLookup()]
 	if w == nil || w.conn == c {
+		s.log.Info("join lookup found no wait", "account", c.accountName(), "lookup", shortLookup(l.GetLookup()))
 		return &frameError{code: pb1.ErrorCode_ERROR_CODE_SESSION_NOT_FOUND, msg: "no device waits with that code"}
 	}
 	s.unwaitLocked(w)
@@ -269,9 +271,19 @@ func (s *Server) joinEnded(c *conn, id string) {
 // dropLocked ends c's wait or join, when it goes. Under s.mu.
 func (j *joins) dropLocked(s *Server, c *conn) {
 	if c.wait != nil {
+		s.log.Info("join wait ended: its connection closed", "key", shortKey(c.key), "lookup", shortLookup(c.wait.lookup), "after", s.cfg.Now().Sub(c.wait.started).Round(time.Second))
 		s.unwaitLocked(c.wait)
 	}
 	if jn := j.active[c.joinID]; jn != nil {
 		s.endJoinLocked(jn, c)
 	}
+}
+
+// shortLookup is enough of a join's lookup to match its wait to a phone's
+// lookup in the log.
+func shortLookup(l string) string {
+	if len(l) > 6 {
+		return l[:6]
+	}
+	return l
 }
