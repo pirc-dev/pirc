@@ -271,10 +271,11 @@ func (s *Server) joinEnded(c *conn, id string) {
 // dropLocked ends c's wait or join, when it goes. Under s.mu.
 func (j *joins) dropLocked(s *Server, c *conn) {
 	if c.wait != nil {
-		s.log.Info("join wait ended: its connection closed", "key", shortKey(c.key), "lookup", shortLookup(c.wait.lookup), "after", s.cfg.Now().Sub(c.wait.started).Round(time.Second))
+		s.log.Info("join wait ended: its connection closed", "key", shortKey(c.key), "lookup", shortLookup(c.wait.lookup), "after", s.cfg.Now().Sub(c.wait.started).Round(time.Second), "why", c.endedWhy())
 		s.unwaitLocked(c.wait)
 	}
 	if jn := j.active[c.joinID]; jn != nil {
+		s.log.Info("join ended: a side's connection closed", "account", c.accountName(), "key", shortKey(c.key), "why", c.endedWhy())
 		s.endJoinLocked(jn, c)
 	}
 }

@@ -87,12 +87,30 @@ type conn struct {
 	done      chan struct{}
 	closed    chan struct{}
 	closeOnce sync.Once
+	// Why it ended, the first reason given: the relay's, or the peer's.
+	why atomic.Pointer[string]
+}
+
+// ended records why the connection ends, unless a reason is already.
+func (c *conn) ended(why string) {
+	c.why.CompareAndSwap(nil, &why)
+}
+
+// endedWhy is the reason recorded, or "".
+func (c *conn) endedWhy() string {
+	if w := c.why.Load(); w != nil {
+		return *w
+	}
+	return ""
 }
 
 // close ends the connection. The close handshake runs in the background:
 // it can take seconds with a peer that has stopped reading, and callers
 // may hold the server's lock.
 func (c *conn) close(code websocket.StatusCode, reason string) {
+	if reason != "" {
+		c.ended("the relay closed it: " + reason)
+	}
 	c.closeOnce.Do(func() {
 		close(c.done)
 		go func() {

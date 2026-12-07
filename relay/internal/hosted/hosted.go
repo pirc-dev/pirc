@@ -727,13 +727,30 @@ func (s *Server) disconnect(c *conn) {
 	}
 	s.pushDevicesLocked(a)
 	s.unloadLocked(a)
-	s.log.Info("disconnected", "account", c.accountName(), "role", c.role, "key", shortKey(c.key))
+	s.log.Info("disconnected", "account", c.accountName(), "role", c.role, "key", shortKey(c.key), "why", c.endedWhy())
+}
+
+// readEnded says why reading a connection failed: the peer's close, or
+// the error.
+func readEnded(err error) string {
+	if code := websocket.CloseStatus(err); code != -1 {
+		return fmt.Sprintf("the peer closed it: %d %s", int(code), code)
+	}
+	if errors.Is(err, context.Canceled) {
+		return "the relay ended it"
+	}
+	msg := err.Error()
+	if len(msg) > 120 {
+		msg = msg[:120]
+	}
+	return "reading failed: " + msg
 }
 
 func (s *Server) readLoop(ctx context.Context, c *conn) {
 	for {
 		f, err := s.readFrame(ctx, c)
 		if err != nil {
+			c.ended(readEnded(err))
 			return
 		}
 		if err := s.handle(ctx, c, f); err != nil {
