@@ -21,6 +21,7 @@ public final class PircPlatformPlugin: NSObject, FlutterPlugin, FlutterSceneLife
     Clipboard.register(with: registrar.messenger())
     About.register(with: registrar.messenger())
     Attest.register(with: registrar.messenger())
+    Awake.register(with: registrar.messenger())
     let plugin = PircPlatformPlugin()
     plugin.screen = Screen.register(with: registrar.messenger())
     plugin.picker = Picker.register(with: registrar.messenger())

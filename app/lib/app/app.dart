@@ -21,6 +21,7 @@ import '../hosted/names.dart' show forgetNames;
 import '../ui/connection.dart';
 import '../ui/hosted_account_screens.dart';
 import '../hosted/setup.dart';
+import 'awake.dart';
 import '../hosted/try_stores.dart' show hostedBuild;
 import '../ui/hosted_join_screens.dart' show ShowCodeScreen;
 import '../ui/hosted_start_screen.dart';
@@ -1044,7 +1045,9 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
     unawaited(nav.push(route));
     final OpenAccount open;
     try {
-      open = await j.done;
+      // Awake in the background meanwhile: the account's phone app, to
+      // add this one, may be on this same phone.
+      open = await keptAwake(() => j.done);
     } on Object {
       // Said on the screen.
       return;
