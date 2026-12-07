@@ -4,7 +4,12 @@
 // host endpoint. The app opens one channel to pircd for both, watches the
 // session on screen, which streams, while the other streams only once
 // watched; a request reaches the pi that runs its session.
+//
+// PIRC_TEST_RELAY, an origin such as wss://relay.example, runs it against
+// that relay, which must take test attestations and open sign-ups, instead
+// of one built from the tree; the test prints the account's ID.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -30,13 +35,15 @@ import 'support/ts_computer.dart';
 Uint8List _seed() => Uint8List.fromList(List.generate(32, (i) => (i * 7 + DateTime.now().microsecond) & 0xff));
 
 void main() {
-  if (!hasGo || !hasNode) {
+  final remote = Platform.environment['PIRC_TEST_RELAY'];
+  if ((remote == null && !hasGo) || !hasNode) {
     test('host endpoints against the relay', () {}, skip: 'needs go and node on PATH');
     return;
   }
   late E2e e2e;
   late SodiumSumo sodium;
-  late HostedRelay relay;
+  HostedRelay? relay;
+  late String origin;
   late Directory dir;
   late MainKeys main;
   late ReadKeys read;
@@ -50,23 +57,26 @@ void main() {
     e2e = await E2e.load();
     sodium = e2e.sodium;
     dir = Directory.systemTemp.createTempSync('pirc-hosted-pircd-');
-    relay = await HostedRelay.start(dir);
+    if (remote == null) relay = await HostedRelay.start(dir);
+    origin = remote ?? relay!.origin;
     main = MainKeys.fromSeed(sodium, _seed());
     read = ReadKeys.fromSeed(sodium, Uint8List.fromList(_seed().reversed.toList()));
     final self = phoneDevice(main, read);
     final v1List = e2e.makeList(phone: main.signing, devices: [self], counter: Int64.ONE);
-    final signup = await HostedLink.connect(origin: relay.origin, publicKey: main.signing.publicKey, sign: (m) async => main.sign(m));
+    final signup = await HostedLink.connect(origin: origin, publicKey: main.signing.publicKey, sign: (m) async => main.sign(m));
     signup.send(Frame(signUp: SignUp(requestId: 's', attestation: Attestation(test: [1]), list: v1List)));
     final up = await signup.frames.firstWhere((f) => f.hasSignedUp() || f.hasError()).timeout(const Duration(seconds: 10));
     expect(up.hasSignedUp(), isTrue, reason: up.error.message);
     await signup.close();
+    // ignore: avoid_print
+    print('account ${base64Url.encode(up.signedUp.accountId)} on $origin');
     account = await HostedAccount.create(e2e, MemoryValues(),
-        origin: relay.origin, accountId: Uint8List.fromList(up.signedUp.accountId), phoneKey: main.signing.publicKey, self: self, first: v1List, newest: v1List);
+        origin: origin, accountId: Uint8List.fromList(up.signedUp.accountId), phoneKey: main.signing.publicKey, self: self, first: v1List, newest: v1List);
 
     // The computer joins: its code added by this phone, as part 7's screen does.
-    computer = await TsComputer.start(relay.origin, script: 'hosted-pircd.ts');
+    computer = await TsComputer.start(origin, script: 'hosted-pircd.ts');
     final text = await computer.until((l) => l.startsWith('PIRC1'));
-    final link = await HostedLink.connect(origin: relay.origin, publicKey: main.signing.publicKey, sign: (m) async => main.sign(m), accountId: account.accountId);
+    final link = await HostedLink.connect(origin: origin, publicKey: main.signing.publicKey, sign: (m) async => main.sign(m), accountId: account.accountId);
     final frames = link.frames.asBroadcastStream();
     final phone = PhoneAccount(
       accountId: account.accountId,
@@ -95,7 +105,7 @@ void main() {
 
   tearDownAll(() {
     computer.kill();
-    relay.kill();
+    relay?.kill();
     dir.deleteSync(recursive: true);
   });
 
