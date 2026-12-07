@@ -673,8 +673,8 @@ function NoAgents(p: { host: string; launcher: Launcher; now: number; start: () 
 
 // New's row: a small mark, the session's name with its window or folder,
 // what it is at as a word (Asking in the orange that means pi needs you,
-// Working with its dot), its last line and how long ago. Two lines; the
-// cost and the context meter are the chat's.
+// the rest grey, a new one marked by weight alone), its last line and how
+// long ago. Two lines; the cost and the context meter are the chat's.
 function NewRow(p: { session: SessionView; window?: string; news: boolean; matched?: Set<number>; time: string }) {
   const s = p.session;
   const asks = Boolean(s.questions?.length);
@@ -688,14 +688,13 @@ function NewRow(p: { session: SessionView; window?: string; news: boolean; match
         {where && <span className="min-w-0 truncate text-[13px] text-ink3">{where}</span>}
       </span>
       <span className={`col-start-3 row-start-1 inline-flex items-center gap-1 justify-self-end rounded-[5px] px-1.5 py-px text-[11px] font-semibold ${asks ? "bg-attn-wash text-attn" : "bg-wash text-ink2"}`}>
-        {(s.working || s.compacting) && !asks && <span className="size-[7px] animate-pulse rounded-full bg-work" aria-hidden="true" />}
         {state}
       </span>
       <span className="col-start-2 row-start-2 flex min-w-0 items-baseline gap-1.5">
         {s.notificationsMuted && <span className="text-ink3" role="img" aria-label="Notifications muted"><Icon name="muted" className="size-[13px]" /></span>}
         <span className="min-w-0 truncate text-[13px] text-ink2">{s.last?.text ?? ""}</span>
       </span>
-      <span className="col-start-3 row-start-2 justify-self-end text-[11px] text-ink3 tabular-nums">{p.time}</span>
+      <span className={`col-start-3 row-start-2 justify-self-end text-[11px] tabular-nums ${p.news ? "font-semibold text-ink2" : "text-ink3"}`}>{p.time}</span>
     </>
   );
 }
@@ -721,15 +720,16 @@ function Dock(p: { settings?: () => void; inSettings?: boolean; search: () => vo
               }}>
                 <span className={`flex-1 ${c === "asking" ? "text-attn" : ""}`}>{label}</span>
                 <span className="text-[13px] text-ink3 tabular-nums">{n}</span>
-                <span className={`w-4 text-accent ${p.filter === c ? "" : "invisible"}`} aria-hidden="true">✓</span>
+                <span className={`w-4 text-ink ${p.filter === c ? "" : "invisible"}`} aria-hidden="true">✓</span>
               </button>
             ))}
           </div>
         )}
         <div className={`${glass} gap-1 px-1.5`}>
           <button className="grid size-10 place-items-center rounded-full" onClick={p.search} aria-label="Search sessions"><Icon name="search" className="size-5" /></button>
-          <button className={`grid size-10 place-items-center rounded-full ${p.filter ? "text-accent" : ""}`} onClick={() => setMenu(!menu)} aria-label={p.filter ? `Showing ${items.find(([c]) => c === p.filter)?.[1]}: change` : "Show only some"} aria-haspopup="menu" aria-expanded={menu}>
+          <button className={`relative grid size-10 place-items-center rounded-full ${p.filter ? "bg-ink text-paper" : ""}`} onClick={() => setMenu(!menu)} aria-label={p.filter ? `Showing ${items.find(([c]) => c === p.filter)?.[1]}: change` : `Show only some${p.counts.asking ? `, ${p.counts.asking} asking` : ""}`} aria-haspopup="menu" aria-expanded={menu}>
             <svg viewBox="0 0 20 20" className="size-5 fill-none stroke-current stroke-[1.8]" aria-hidden="true"><path d="M3 6h14M6 10h8M8.5 14h3" strokeLinecap="round" /></svg>
+            {p.counts.asking > 0 && p.filter !== "asking" && <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-attn ring-2 ring-card" aria-hidden="true" />}
           </button>
         </div>
       </div>
