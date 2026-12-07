@@ -301,7 +301,6 @@ void main() {
       await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, settings: () {}), brightness: b));
       await tester.pump();
       expect(find.text('release'), findsOneWidget);
-      expect(find.text('~/src/pirc'), findsOneWidget, reason: 'its folder, beside its name');
       expect(find.text('fix the flaky tests'), findsOneWidget, reason: 'no name: its first message');
       expect(find.text(hostLine('laptop')), findsOneWidget);
       expect(find.text(hostLine('server')), findsOneWidget);
@@ -309,13 +308,14 @@ void main() {
       await expectLater(find.byType(SessionsScreen), matchesGoldenFile(golden('sessions_${b.name}.png')));
     }, skip: !drawsGoldens, variant: both);
 
-    testWidgets('a session list row says its folder, not its cost and context use, which are in the chat, ${b.name}', (tester) async {
+    testWidgets('a session list row says what pi asks or its latest message, not its folder, cost or context use, ${b.name}', (tester) async {
       await phone(tester);
       final model = await fixture(tester);
       await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, settings: () {}), brightness: b));
       await tester.pump();
-      expect(find.text('~/src/pirc'), findsOneWidget, reason: 'a home folder as ~');
-      expect(find.text('/srv/relay'), findsOneWidget);
+      expect(find.text('Overwrite tests/fixtures.json?', findRichText: true), findsOneWidget, reason: 'what pi asks, under its name');
+      expect(find.textContaining('~/src/pirc', findRichText: true), findsNothing, reason: 'its folder is in the chat');
+      expect(find.textContaining('/srv/relay', findRichText: true), findsNothing);
       expect(find.text('\$1.84'), findsNothing);
       expect(find.bySemanticsLabel(RegExp('so far')), findsNothing);
     });
@@ -352,15 +352,20 @@ void main() {
       await phone(tester);
       final model = await fixture(tester);
       final here = <String>[], top = <String>[];
-      await tester.pumpWidget(frame(SessionsScreen(model: model, open: top.add, openHere: here.add, folded: const {'h:server'}, settings: () {}), brightness: b));
+      final reveal = ValueNotifier<(String, String?)?>(null);
+      await tester.pumpWidget(frame(SessionsScreen(model: model, open: top.add, openHere: here.add, folded: const {'h:server'}, settings: () {}, reveal: reveal), brightness: b, still: true));
       await tester.pump();
-      await tester.tap(find.bySemanticsLabel('Open laptop'));
+      // A host's page from the filter's menu.
+      await tester.tap(find.bySemanticsLabel('Filter'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('laptop').last);
       await tester.pumpAndSettle();
       expect(find.text('laptop'), findsOneWidget, reason: 'its title');
       expect(find.bySemanticsLabel('Settings'), findsNothing, reason: 'only on the whole list');
       expect(find.text(hostLine('server')), findsNothing);
       await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('host_${b.name}.png')));
-      await tester.tap(find.bySemanticsLabel('Open work'));
+      // A group's page, from a chat's path.
+      reveal.value = ('laptop', 'work');
       await tester.pumpAndSettle();
       expect(find.text('work'), findsOneWidget, reason: 'its title');
       expect(find.bySemanticsLabel('New agent'), findsOneWidget, reason: 'its pi has a launcher');
@@ -381,10 +386,8 @@ void main() {
   testWidgets("a group's page: a new agent from its pill, and its last session gone", (tester) async {
     await phone(tester);
     final model = await fixture(tester);
-    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, folded: const {'h:server', 'g:laptop/work'})));
+    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, host: 'laptop', group: 'work'), still: true));
     await tester.pump();
-    await tester.tap(find.bySemanticsLabel('Open work'));
-    await tester.pumpAndSettle();
     await tester.tap(find.bySemanticsLabel('New agent'));
     await tester.pumpAndSettle();
     expect(find.byType(LaunchSheet), findsOneWidget);
@@ -768,10 +771,10 @@ void main() {
     await expectLater(find.byType(SessionsScreen), matchesGoldenFile(golden('sessions_search_light.png')));
   }, skip: !drawsGoldens, variant: ios);
 
-  testWidgets("a host's and a group's ··· at the line's end, a new agent there, a whole 44 points", (tester) async {
+  testWidgets("a host's and a group's + at the line's end, a new agent there, a whole 44 points", (tester) async {
     await phone(tester);
     final model = await fixture(tester);
-    // A host whose sessions are all in one group: its ··· on its own line.
+    // A host whose sessions are all in one group: its + on its own line.
     model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i5', 'box', SessionAnnouncement(name: 'deploy', cwd: '/srv', hostname: 'box', launcher: 'tmux', place: Place(kind: 'tmux', group: 'ops', window: 'deploy'))))));
     await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {})));
     await tester.pump();
@@ -792,7 +795,7 @@ void main() {
     await phone(tester);
     final model = await fixture(tester);
     final opened = <String>[];
-    await tester.pumpWidget(frame(SessionsScreen(model: model, open: opened.add)));
+    await tester.pumpWidget(frame(SessionsScreen(model: model, open: opened.add), still: true));
     await tester.pump();
     expect(find.bySemanticsLabel('New agent in work'), findsOneWidget, reason: 'release can open one');
     sent.clear();
@@ -855,7 +858,7 @@ void main() {
     await phone(tester);
     final model = await fixture(tester);
     model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i6', 'box', SessionAnnouncement(name: 'deploy', cwd: '/srv/deploy', hostname: 'box', launcher: 'tmux', startedAt: ts(DateTime.now().millisecondsSinceEpoch), place: Place(kind: 'tmux', group: 'ops', window: 'deploy'))))));
-    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, folded: const {'h:server'})));
+    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, folded: const {'h:server'}), still: true));
     await tester.pump();
     sent.clear();
     await tester.tap(find.bySemanticsLabel('New agent'));
@@ -951,7 +954,7 @@ void main() {
   testWidgets('a new agent refused, said why, and one typed in that never connects', (tester) async {
     await phone(tester);
     final model = await fixture(tester);
-    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, folded: const {'h:server'})));
+    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, folded: const {'h:server'}), still: true));
     await tester.pump();
     await tester.tap(find.bySemanticsLabel('New agent in work'));
     await tester.pumpAndSettle();
@@ -1006,7 +1009,7 @@ void main() {
     expect(sent.where((f) => f.hasRouted() && f.routed.session.instanceId == 'l1'), isEmpty, reason: 'no history asked of it');
     expect(model.sessions.where((s) => s.startsAgents == true), isEmpty);
     expect(model.launchers.single.session.hostLabel, 'nas');
-    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, folded: const {'h:server'})));
+    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, folded: const {'h:server'}), still: true));
     await tester.pump();
     expect(find.bySemanticsLabel('1 asking: show only these'), findsOneWidget, reason: 'not counted');
     expect(find.text(hostLine('nas')), findsOneWidget);
@@ -1014,7 +1017,7 @@ void main() {
     expect(row, findsOneWidget);
     expect(find.text('No agents. Start one', findRichText: true), findsOneWidget);
     expect(tester.getSize(row).height, greaterThanOrEqualTo(onAndroid ? 48 : 44));
-    expect(tester.getSize(row).width, 390, reason: "the list's width");
+    expect(tester.getSize(row).width, 390 - 2 * 14, reason: "its card's width");
     expect(find.text('launcher', findRichText: true), findsNothing);
     if (drawsGoldens) {
       await tester.ensureVisible(row);
@@ -1122,7 +1125,7 @@ void main() {
     // Away: still listed, its + dimmed but saying why.
     model.client.onFrame(Frame(sessionEnded: SessionEnded(session: ref)));
     await tester.pump(const Duration(milliseconds: endGraceMs));
-    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, folded: const {'h:server'})));
+    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, folded: const {'h:server'}), still: true));
     await tester.pump();
     expect(find.textContaining("No agents. Can't start one: offline since ", findRichText: true), findsOneWidget);
     final away = find.bySemanticsLabel(RegExp(r'^Start an agent on nas, unavailable: offline since '));
@@ -1269,6 +1272,151 @@ void main() {
       expect(size.width >= 44 && size.height >= 44, isTrue, reason: '$f: $size');
     }
     expect(tester.getSize(find.bySemanticsLabel(RegExp('^Add an image'))).height, greaterThanOrEqualTo(44));
+  });
+
+  group("the session list, as Rex's", () {
+    // Two groups on a third machine, last by name: ops busy now, old quiet for eight days.
+    Future<PircModel> withBox(WidgetTester tester) async {
+      final model = await fixture(tester);
+      final d = 24 * 3600 * 1000;
+      model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i5', 'yard', SessionAnnouncement(name: 'deploy', cwd: '/srv', hostname: 'yard', startedAt: ts(now - 60000), place: Place(kind: 'tmux', group: 'ops', window: 'deploy'))))));
+      model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i6', 'yard', SessionAnnouncement(name: 'archive', cwd: '/srv', hostname: 'yard', startedAt: ts(now - 8 * d), place: Place(kind: 'tmux', group: 'old', window: 'archive'))))));
+      return model;
+    }
+
+    Finder tileDots(Color c) => find.byWidgetPredicate((w) => w is Container && w.constraints?.maxWidth == 11 && (w.decoration as BoxDecoration?)?.color == c);
+    final busy = find.byWidgetPredicate((w) => w.runtimeType.toString() == '_Busy');
+
+    testWidgets('the busiest host first, then by when each last did anything', (tester) async {
+      await phone(tester);
+      final model = await withBox(tester);
+      await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}), still: true));
+      await tester.pump();
+      final y = [for (final h in ['yard', 'laptop', 'server']) tester.getTopLeft(find.text(h)).dy];
+      expect(y, [...y]..sort(), reason: 'yard started a minute ago, laptop asked three minutes ago, server three days ago');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(minutes: 31));
+    });
+
+    testWidgets("a row's dot: orange while pi asks, green when something is new, none else; pulsing dots while pi works", (tester) async {
+      await phone(tester);
+      final model = await fixture(tester);
+      model.markUnread(model.sessions.firstWhere((s) => s.hostLabel == 'server').id);
+      for (final look in [Look.light, Look.dark]) {
+        await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}), brightness: look == Look.dark ? Brightness.dark : Brightness.light, still: true));
+        await tester.pump();
+        expect(tileDots(look.asks), findsOneWidget, reason: 'fix the flaky tests asks');
+        expect(tileDots(look.fresh), findsNWidgets(2), reason: "docs finished, and server's session marked new");
+        expect(tileDots(look.attn), findsNothing, reason: 'not the sand, at this size');
+        expect(busy, findsOneWidget, reason: 'release works');
+      }
+      expect(Look.light.asks, const Color(0xFFA8380A));
+      expect(Look.dark.asks, const Color(0xFFFF8A50));
+      expect(Look.light.fresh, const Color(0xFF237A35));
+      expect(Look.dark.fresh, const Color(0xFF69DB7C));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(minutes: 31));
+    });
+
+    testWidgets('folding: a group quiet for a week starts folded, a fold chosen is kept, a folded host says its count and what needs you', (tester) async {
+      await phone(tester);
+      final model = await withBox(tester);
+      var kept = <String>{};
+      Widget list() => frame(SessionsScreen(model: model, open: (_) {}, folded: kept, onFold: (k) => kept = k), still: true);
+      await tester.pumpWidget(list());
+      await tester.pump();
+      expect(find.text('deploy'), findsOneWidget, reason: 'ops is busy');
+      expect(find.text('archive'), findsNothing, reason: 'old has been quiet for eight days');
+      await tester.tap(find.bySemanticsLabel('old, 1 session'));
+      await tester.pump();
+      expect(find.text('archive'), findsOneWidget);
+      expect(kept, {'+g:yard/old'}, reason: 'opened by choice, kept');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(list());
+      await tester.pump();
+      expect(find.text('archive'), findsOneWidget, reason: 'still open');
+      // A host folded: its count and an orange dot for its question.
+      await tester.tap(find.bySemanticsLabel('laptop, 1 asking, 1 new, 1 working, 3 sessions'));
+      await tester.pump();
+      expect(kept, {'+g:yard/old', 'h:laptop'});
+      expect(find.text('release'), findsNothing);
+      expect(find.text('3'), findsOneWidget, reason: "laptop's count");
+      expect(find.byWidgetPredicate((w) => w is Container && w.constraints?.maxWidth == 8 && (w.decoration as BoxDecoration?)?.color == Look.light.asks), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(list());
+      await tester.pump();
+      expect(find.text('release'), findsNothing, reason: 'still folded');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(minutes: 31));
+    });
+
+    testWidgets("search: every session flat, the most recent first, each saying its host and group; what matched in a name bold and underlined in green", (tester) async {
+      await phone(tester);
+      final model = await withBox(tester);
+      await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, folded: const {'h:laptop', 'h:yard'}), still: true));
+      await tester.pump();
+      await tester.tap(find.bySemanticsLabel('Search'));
+      await tester.pump();
+      expect(find.text('Most recent first'), findsOneWidget);
+      expect(find.text('archive'), findsOneWidget, reason: 'folded or quiet, every session is listed');
+      expect(find.text('release'), findsOneWidget);
+      final rows = [for (final n in ['deploy', 'fix the flaky tests', 'archive']) tester.getTopLeft(find.text(n)).dy];
+      expect(rows, [...rows]..sort(), reason: 'a minute ago, three minutes, eight days');
+      expect(find.textContaining('yard · ops', findRichText: true), findsOneWidget);
+      expect(find.textContaining('laptop · work', findRichText: true), findsOneWidget);
+      await tester.enterText(find.byType(CupertinoTextField), 'releas');
+      await tester.pump();
+      final name = tester.widget<RichText>(find.descendant(of: find.byType(SessionsScreen), matching: find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText() == 'release')));
+      final hits = <TextStyle>[];
+      name.text.visitChildren((span) {
+        if (span is TextSpan && (span.text ?? '').isNotEmpty && span.style?.decoration == TextDecoration.underline) hits.add(span.style!);
+        return true;
+      });
+      expect(hits, isNotEmpty, reason: 'the matched letters');
+      expect(hits.every((h) => h.fontWeight == FontWeight.w700 && h.decorationColor == Look.light.accent), isTrue, reason: 'bold, in green');
+      expect(find.textContaining('laptop · work', findRichText: true), findsOneWidget, reason: 'where it runs');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(minutes: 31));
+    });
+
+    testWidgets("the filter's menu: adding a host, every host or one's page, and which sessions show", (tester) async {
+      await phone(tester);
+      final model = await fixture(tester);
+      var added = 0;
+      await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, addHost: (_) => added++), still: true));
+      await tester.pump();
+      await tester.tap(find.bySemanticsLabel('Filter'));
+      await tester.pumpAndSettle();
+      final sheet = find.byType(Sheet);
+      for (final t in ['Add a host', 'Hosts', 'All hosts', 'Sessions', 'All', 'Asking', 'New', 'Working']) {
+        expect(find.descendant(of: sheet, matching: find.text(t)), findsOneWidget, reason: t);
+      }
+      expect(find.descendant(of: sheet, matching: find.text('laptop')), findsOneWidget);
+      expect(find.descendant(of: sheet, matching: find.text('server')), findsOneWidget);
+      expect(find.descendant(of: sheet, matching: find.textContaining('Online')), findsNothing);
+      final order = [for (final t in ['Add a host', 'All hosts', 'laptop', 'Asking']) tester.getTopLeft(find.descendant(of: sheet, matching: find.text(t))).dy];
+      expect(order, [...order]..sort());
+      await tester.tap(find.descendant(of: sheet, matching: find.text('Add a host')));
+      await tester.pumpAndSettle();
+      expect(added, 1);
+      // One host's: its page.
+      await tester.tap(find.bySemanticsLabel('Filter'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(of: find.byType(Sheet), matching: find.text('server')));
+      await tester.pumpAndSettle();
+      expect(find.byType(BackLink), findsOneWidget, reason: "server's page");
+      // A hosted account's are computers.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, noComputers: () => false, addComputer: (_) => added++), still: true));
+      await tester.pump();
+      await tester.tap(find.bySemanticsLabel('Filter'));
+      await tester.pumpAndSettle();
+      for (final t in ['Add a computer', 'Computers', 'All computers']) {
+        expect(find.descendant(of: find.byType(Sheet), matching: find.text(t)), findsOneWidget, reason: t);
+      }
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(minutes: 31));
+    });
   });
 
   testWidgets('what asks, tapped, shows only those, unfolded; tapped again, every one as it was; the filter shows the rest', (tester) async {
@@ -2949,7 +3097,7 @@ void main() {
     await tester.pumpWidget(frame(SessionsScreen(model: model, open: (id) {
       opened.add(id);
       selected.value = id;
-    }, settings: () => settings++, selected: selected)));
+    }, settings: () => settings++, selected: selected), still: true));
     await tester.pump();
     final waiting = [for (final s in model.sessions) if ((s.questions ?? const []).isNotEmpty || model.news.contains(s.id)) s.id];
     expect(waiting.length, greaterThanOrEqualTo(2));
@@ -3470,11 +3618,11 @@ void main() {
     await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, settings: () {})));
     await tester.pump();
     expect(deaf(tester), isEmpty, reason: 'the session list');
-    await tester.tap(find.bySemanticsLabel('Open laptop'));
-    await tester.pumpAndSettle();
+    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, host: 'laptop')));
+    await tester.pump();
     expect(deaf(tester), isEmpty, reason: "a host's page");
-    await tester.tap(find.bySemanticsLabel('Open work'));
-    await tester.pumpAndSettle();
+    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, host: 'laptop', group: 'work')));
+    await tester.pump();
     expect(deaf(tester), isEmpty, reason: "a group's page");
     // A new app, or the pages pushed above stay over what follows.
     await tester.pumpWidget(const SizedBox());
@@ -4011,7 +4159,7 @@ void main() {
         await phone(tester);
         final model = await fixture(tester);
         asking(model);
-        await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, folded: const {'h:server', 'g:laptop/work'}, settings: () {}), brightness: b));
+        await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, folded: const {'h:server', 'g:laptop/work'}, settings: () {}), brightness: b, still: true));
         await tester.pump();
         expect(find.text('build-box asks to join'), findsOneWidget);
         expect(find.text('A machine asks to join'), findsOneWidget, reason: 'one that gave no name');

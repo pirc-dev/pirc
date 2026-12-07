@@ -45,6 +45,8 @@ import '../ui/sessions_screen.dart';
 import '../ui/settings_screen.dart';
 import '../ui/side.dart';
 import '../ui/waiting.dart';
+import '../ui/invite.dart';
+import '../ui/sheet.dart';
 import 'chat_cache.dart';
 import 'drafts.dart';
 import 'hosted_devices.dart';
@@ -1479,6 +1481,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
         reveal: _reveal,
         noComputers: _hosted == null ? null : () => !_hosted!.open.account.newest.body.devices.any((d) => d.role == roleComputer),
         addComputer: _hostedDevices?.isPhone == true ? (context) => _hostedDevices!.addDevice(context) : null,
+        addHost: _isHosted || _settings?.relay == null ? null : (context) => showSheet<void>(context, (_) => InviteSheet(model: model, relay: _settings!.relay!, role: 'host')),
       );
       home = !wide
           ? list

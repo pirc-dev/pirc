@@ -30,6 +30,8 @@ class Look {
     required this.accentSoft,
     required this.attn,
     required this.attnWash,
+    required this.asks,
+    required this.fresh,
     required this.add,
     required this.del,
     required this.addWash,
@@ -69,6 +71,10 @@ class Look {
   // calls for attention; nothing else uses it.
   final Color attn;
   final Color attnWash;
+  // A session list's dots, small enough that sand would read as the
+  // green: orange, pi asks; green, something new.
+  final Color asks;
+  final Color fresh;
   // A diff's added and removed lines, and a command's exit: a quiet green
   // and red, not the statuses', as the web page's.
   final Color add;
@@ -116,6 +122,8 @@ class Look {
     accentSoft: Color(0x1F196B49),
     attn: Color(0xFF675E3A),
     attnWash: Color(0x1A8A7A3C),
+    asks: Color(0xFFA8380A),
+    fresh: Color(0xFF237A35),
     add: Color(0xFF4E7A59),
     del: Color(0xFFA24F47),
     addWash: Color(0x123C8250),
@@ -147,6 +155,8 @@ class Look {
     accentSoft: Color(0x2456D7A1),
     attn: Color(0xFFCFC59F),
     attnWash: Color(0x1FCFC59F),
+    asks: Color(0xFFFF8A50),
+    fresh: Color(0xFF69DB7C),
     add: Color(0xFF86B391),
     del: Color(0xFFD39089),
     addWash: Color(0x1486B391),
@@ -163,7 +173,7 @@ class Look {
 
   Look withFont(String? family, {String? mono}) => Look(
         page: page, card: card, sheetCard: sheetCard, sheet: sheet, scrim: scrim, wash: wash, wash2: wash2, rule: rule,
-        ink: ink, ink2: ink2, ink3: ink3, accent: accent, onAccent: onAccent, accentSoft: accentSoft, attn: attn, attnWash: attnWash, add: add, del: del, addWash: addWash, delWash: delWash,
+        ink: ink, ink2: ink2, ink3: ink3, accent: accent, onAccent: onAccent, accentSoft: accentSoft, attn: attn, attnWash: attnWash, asks: asks, fresh: fresh, add: add, del: del, addWash: addWash, delWash: delWash,
         block: block, done: done, work: work, idle: idle,
         blockWash: blockWash, doneWash: doneWash, workWash: workWash, idleWash: idleWash,
         fontFamily: family, monoFamily: mono,
@@ -390,14 +400,14 @@ class Pill extends StatelessWidget {
 }
 
 // Text with the characters a search matched marked, as the web page's
-// Native look marks them (Marked.tsx): in the accent, heavier, on its tint.
+// New look marks them (Marked.tsx): bold, underlined in the logo's green.
 // Positions index the searched text, of which this starts at offset.
 Widget marked(Look look, String text, int offset, Set<int>? positions, TextStyle style) => positions == null || positions.isEmpty
     ? Text(text, style: style, maxLines: 1, overflow: TextOverflow.ellipsis)
     : Text.rich(markedSpan(look, text, offset, positions, style), maxLines: 1, overflow: TextOverflow.ellipsis);
 
 InlineSpan markedSpan(Look look, String text, int offset, Set<int> positions, TextStyle style) {
-  final hit = style.copyWith(fontWeight: FontWeight.w600, color: look.ink, backgroundColor: look.wash2);
+  final hit = style.copyWith(fontWeight: FontWeight.w700, color: look.ink, decoration: TextDecoration.underline, decorationColor: look.accent, decorationThickness: 2);
   // Runs of matched and unmatched characters, each one span.
   final runs = <TextSpan>[];
   var start = 0;
