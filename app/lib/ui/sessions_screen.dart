@@ -28,7 +28,6 @@ import 'keys.dart';
 import 'launch.dart';
 import 'look.dart';
 import 'sheet.dart';
-import 'usage.dart';
 import 'adaptive.dart';
 import 'actions.dart' show ActionStart, SessionActions;
 import 'row_menu.dart';
@@ -151,6 +150,20 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
   late Set<String> _folded = {...widget.folded};
   final _query = TextEditingController();
   final _search = FocusNode();
+  // The search, open at the list's top from the foot's button (or / on a
+  // keyboard); closed again with Cancel.
+  var _searching = false;
+
+  void _openSearch() {
+    setState(() => _searching = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _search.requestFocus());
+  }
+
+  void _closeSearch() {
+    _query.clear();
+    _search.unfocus();
+    setState(() => _searching = false);
+  }
 
   // A hardware keyboard's keys (keys.dart): n opens the next session
   // waiting, / or ⌘F (Ctrl+F) goes to the search, and ⌘, (Ctrl+,) or ?
@@ -160,8 +173,8 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
     final ch = e.character;
     final key = e.logicalKey;
     if ((command && key == LogicalKeyboardKey.keyF) || (!anyModifier && ch == '/')) {
-      if (_search.context == null) return false;
-      _search.requestFocus();
+      if (widget.model.sessions.isEmpty) return false;
+      _openSearch();
       return true;
     }
     if ((command && key == LogicalKeyboardKey.comma) || (!anyModifier && ch == '?')) {
@@ -282,16 +295,9 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
         final mine = host == null ? null : launchers.where((l) => machineOf(l.session) == host).firstOrNull;
         final empty = _filter != null || query.isNotEmpty ? const <Launcher>[] : [for (final l in launchers) if (!hosts.containsKey(machineOf(l.session))) l];
         final found = query.isEmpty ? const <({SessionView item, FuzzyMatch match})>[] : rank(query, sessions, _searched);
-        // One grey for every count; a dot in the orange only on what asks.
-        Widget count(Status? kind, int n, String word, Color color, Color wash) => _Filter(
-              selected: _filter == kind,
-              label: kind == null ? '$n in all: show every session' : '$n $word: show only these',
-              onTap: () => _choose(kind),
-              child: Pill(count: n, word: word, color: look.ink2, wash: look.wash, big: true, ring: _filter == kind && kind != null, mark: kind == Status.asking ? look.attn : null),
-            );
         Widget row(SessionView s, {bool window = true, Set<int>? matched}) =>
             _actionable(s, news.contains(s.id), (actions) => _Row(s, news: news.contains(s.id), now: model.now(), window: window, matched: matched, open: _openChat, selected: widget.selected?.value == s.id, actions: actions));
-        return CupertinoPageScaffold(
+        final list = CupertinoPageScaffold(
           backgroundColor: look.page,
           // Clear of a phone's notch, on its side.
           child: SafeArea(
@@ -313,51 +319,26 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                         ),
                       ),
                     ),
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(20, host == null ? 12 : 0, 10, 6),
-                      child: Row(children: [
-                        Expanded(
-                          child: Semantics(
-                            header: true,
-                            child: Text(group ?? host ?? 'Sessions',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: look.text(size: TextSize.large, weight: FontWeight.w700, height: 1.25)),
-                          ),
-                        ),
-                        if (widget.settings != null && host == null)
-                          Semantics(
-                            button: true,
-                            label: 'Settings',
-                            excludeSemantics: true,
-                            onTap: widget.settings,
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: widget.settings,
-                              child: SizedBox(width: 44, height: 44, child: Center(child: Icon(onAndroid ? Icons.settings_outlined : CupertinoIcons.gear_alt, size: 24, color: look.accent))),
-                            ),
-                          ),
-                      ]),
-                    ),
-                  ),
-                  if (all.isNotEmpty)
+                  // A host's or group's page says whose it is; the whole
+                  // list has no title, as Rex's has none.
+                  if (host != null)
                     SliverToBoxAdapter(
                       child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
-                        child: Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                          if (asking > 0) count(Status.asking, asking, 'asking', look.attn, look.attnWash),
-                          if (fresh > 0) count(Status.done, fresh, 'new', look.done, look.doneWash),
-                          if (working > 0) count(Status.working, working, 'working', look.work, look.workWash),
-                          count(null, all.length, 'in all', look.ink2, look.wash),
-                          if (launchable(sessions) != null || liveLaunchers.isNotEmpty) _NewAgentPill(onTap: () => _launchFrom(sessions, liveLaunchers)),
-                        ]),
+                        padding: const EdgeInsets.fromLTRB(20, 0, 10, 6),
+                        child: Semantics(
+                          header: true,
+                          child: Text(group ?? host, maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.title, weight: FontWeight.w700, height: 1.25)),
+                        ),
                       ),
                     ),
+                  // What needs the person, the one coloured line, which
+                  // shows only those and, tapped again, every one.
+                  if (asking > 0 || _filter != null)
+                    SliverToBoxAdapter(child: _Asking(count: asking, filter: _filter, onTap: () => _choose(_filter == null ? Status.asking : null))),
                   SliverToBoxAdapter(child: JoinRequests(model: model, day: day)),
                   if (mine?.session.updateAvailable case final v?) SliverToBoxAdapter(child: _UpdateNote(host: host!, version: v)),
-                  if (all.isNotEmpty)
-                    PinnedHeaderSliver(child: _SearchBar(look, _query, _search, sessions.length, kind: switch (_filter) { Status.asking => ' asking', Status.done => ' new', Status.working => ' working', _ => '' }, where: group != null ? ' in $group' : host != null ? ' on $host' : '')),
+                  if (all.isNotEmpty && _searching)
+                    PinnedHeaderSliver(child: _SearchBar(look, _query, _search, sessions.length, kind: switch (_filter) { Status.asking => ' asking', Status.done => ' new', Status.working => ' working', _ => '' }, where: group != null ? ' in $group' : host != null ? ' on $host' : '', cancel: _closeSearch)),
                   if (all.isEmpty && mine != null)
                     SliverFillRemaining(
                       hasScrollBody: false,
@@ -421,11 +402,28 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                             ? _none(look, host, empty.firstWhere((l) => machineOf(l.session) == host))
                             : _host(look, host, list, news, row),
                       ),
-                  const SliverToBoxAdapter(child: SizedBox(height: 32)),
+                  // Room for the foot's controls over the list's end.
+                  const SliverToBoxAdapter(child: SizedBox(height: 96)),
                 ],
               ),
           ),
         );
+        return Stack(children: [
+          list,
+          Positioned(
+            left: 16 + MediaQuery.paddingOf(context).left,
+            right: 16 + MediaQuery.paddingOf(context).right,
+            bottom: math.max(16, MediaQuery.paddingOf(context).bottom),
+            child: _Foot(
+              settings: host == null ? widget.settings : null,
+              search: all.isEmpty ? null : _openSearch,
+              filter: all.isEmpty ? null : () => _filterSheet(all.length, asking, fresh, working),
+              asking: asking > 0,
+              filtered: _filter != null,
+              newAgent: launchable(sessions) != null || liveLaunchers.isNotEmpty ? () => _launchFrom(sessions, liveLaunchers) : null,
+            ),
+          ),
+        ]);
       },
     );
   }
@@ -558,6 +556,27 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
     SemanticsService.sendAnnouncement(View.of(context), text, Directionality.of(context));
   }
 
+  // The list's filter, from the foot: every session, or only those that
+  // ask, finished since last opened, or work, with how many of each.
+  Future<void> _filterSheet(int all, int asking, int fresh, int working) async {
+    final picked = await showSheet<(Status?,)>(
+      context,
+      (context) => Sheet(title: 'Show', done: 'Cancel', children: [
+        SheetGroup(children: [
+          SheetRow(label: 'Every session', value: Text('$all'), checked: _filter == null, onTap: () => Navigator.of(context).pop((null,))),
+          if (asking > 0) SheetRow(label: 'Asking', value: Text('$asking'), checked: _filter == Status.asking, onTap: () => Navigator.of(context).pop((Status.asking,))),
+          if (fresh > 0) SheetRow(label: 'New', value: Text('$fresh'), checked: _filter == Status.done, onTap: () => Navigator.of(context).pop((Status.done,))),
+          if (working > 0) SheetRow(label: 'Working', value: Text('$working'), checked: _filter == Status.working, onTap: () => Navigator.of(context).pop((Status.working,))),
+        ]),
+      ]),
+    );
+    if (!mounted || picked == null) return;
+    setState(() {
+      _only = picked.$1;
+      _shut = {};
+    });
+  }
+
   // A new agent beside one of these: from a group's +, its newest that
   // can open one; from the counts, one of the list's, chosen in the sheet.
   // With launchers, also through those machines' launchers, after their
@@ -603,7 +622,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 44),
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(32, 18, 20, 4),
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
                   child: _hostName(look, host),
                 ),
               ),
@@ -636,9 +655,9 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
           label: _foldSaid(host, list, news),
           go: () => _go(host),
           goLabel: 'Open $host',
-          padding: const EdgeInsets.fromLTRB(32, 18, 20, 4),
+          padding: const EdgeInsets.fromLTRB(20, 14, 8, 0),
           name: _hostName(look, host),
-          counts: _Counts(list, news),
+          counts: open ? null : _Hidden(list.length),
           add: _oneGroup(list) == null ? null : _newAgent(list, _oneGroup(list)!, _startOn(host)),
         ),
         if (open) _body(look, host, list, news, row),
@@ -658,16 +677,15 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
           label: _foldSaid(g.name, g.sessions, news),
           go: () => _go(host, g.name),
           goLabel: 'Open ${g.name}',
-          padding: const EdgeInsets.fromLTRB(32, 0, 20, 0),
-          minHeight: 44,
-          rule: true,
-          name: Text(g.name, style: look.text(size: TextSize.callout, weight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis),
-          counts: _Counts(g.sessions, news),
+          padding: const EdgeInsets.fromLTRB(20, 0, 8, 0),
+          minHeight: 32,
+          name: Text(g.name, style: look.text(size: TextSize.footnote, color: look.ink3), maxLines: 1, overflow: TextOverflow.ellipsis),
+          counts: _isOpen('g:$host/${g.name}') ? null : _Hidden(g.sessions.length),
           add: _newAgent(g.sessions, g.name),
         ),
         if (_isOpen('g:$host/${g.name}')) _Card([for (final s in g.sessions) row(s)]),
       ],
-      if (loose.isNotEmpty) Padding(padding: EdgeInsets.only(top: groups.isEmpty ? 6 : 8), child: _Card([for (final s in loose) row(s)])),
+      if (loose.isNotEmpty) _Card([for (final s in loose) row(s)]),
     ]);
   }
 }
@@ -678,31 +696,11 @@ extension on Set<String> {
   }
 }
 
-// One of the list's counts, as a button that shows only its sessions (or,
-// "in all", every one): the count's size, centred in a whole 44 points.
-class _Filter extends StatelessWidget {
-  const _Filter({required this.selected, required this.label, required this.onTap, required this.child});
-  final bool selected;
-  final String label;
-  final VoidCallback onTap;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-        button: true,
-        selected: selected,
-        label: label,
-        excludeSemantics: true,
-        onTap: onTap,
-        child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 44), child: Center(widthFactor: 1, heightFactor: 1, child: child))),
-      );
-}
-
-// A host's or group's line: its name, what it holds, and a chevron that
-// turns when it is open. The name opens its page, as the web page's does;
-// the rest of the line folds or unfolds it.
+// A host's or group's line: its name, which opens its page, as the web
+// page's does; when folded, how many rows it hides; the rest of the line
+// folds or unfolds it. At its end a ··· with a new agent there.
 class _Header extends StatelessWidget {
-  const _Header({required this.open, required this.toggle, required this.label, required this.go, required this.goLabel, required this.padding, required this.name, required this.counts, this.minHeight = 0, this.rule = false, this.add});
+  const _Header({required this.open, required this.toggle, required this.label, required this.go, required this.goLabel, required this.padding, required this.name, this.counts, this.minHeight = 32, this.add});
   final bool open;
   final VoidCallback toggle;
   final String label;
@@ -710,12 +708,9 @@ class _Header extends StatelessWidget {
   final String goLabel;
   final EdgeInsets padding;
   final Widget name;
-  final Widget counts;
+  // What it hides, folded.
+  final Widget? counts;
   final double minHeight;
-  // A group's: a hairline between its counts and its chevron.
-  final bool rule;
-  // A + after the name, for a new agent there; without one, no room is
-  // left for it.
   final _NewAgent? add;
 
   @override
@@ -730,59 +725,44 @@ class _Header extends StatelessWidget {
           onTap: onTap,
           child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: child),
         );
-    // Each part of the line takes its share of the padding, so that all are
-    // as tall as the line and every part of it answers a tap; centred in
-    // the same padding, what each holds is level with the rest. With a +,
-    // at least as tall as its target.
-    Widget box(EdgeInsets p, Widget child) => ConstrainedBox(
-          constraints: BoxConstraints(minHeight: add == null ? minHeight : math.max(minHeight, 44)),
-          child: Padding(padding: p, child: Align(alignment: Alignment.centerLeft, widthFactor: 1, heightFactor: 1, child: child)),
+    Widget box(Widget child, {EdgeInsets? p}) => ConstrainedBox(
+          constraints: BoxConstraints(minHeight: math.max(minHeight, 44)),
+          child: Padding(padding: p ?? EdgeInsets.zero, child: Align(alignment: Alignment.centerLeft, widthFactor: 1, heightFactor: 1, child: child)),
         );
-    return LayoutBuilder(
-      builder: (context, c) => Row(children: [
-        // The name at most 60% of the line, as the web page's, so that a
-        // long one leaves the + in view. A group's counts follow, its rule
-        // taking the rest; a host's go to the right. The chevron is always
-        // at the end.
-        tap(goLabel, go, box(padding.copyWith(right: 0), ConstrainedBox(constraints: BoxConstraints(maxWidth: (c.maxWidth - padding.horizontal - (add == null ? 0 : 44)) * 0.6), child: name))),
-        if (add != null) tap(add.label, add.onTap, box(EdgeInsets.only(top: padding.top, bottom: padding.bottom), SizedBox(width: 44, child: Icon(CupertinoIcons.plus, size: 18, color: look.accent)))),
-        Expanded(
-          child: tap(
-            label,
-            toggle,
-            expanded: open,
-            box(
-              padding.copyWith(left: 0),
-              LayoutBuilder(builder: (context, line) {
-                // The counts in the room the line leaves them, made smaller
-                // only when they would not fit (a long name, large text).
-                final lead = add == null ? 10.0 : 0.0;
-                final room = math.max(0.0, line.maxWidth - lead - 10 - 14 - (rule ? 10 : 0));
-                final fitted = ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: room),
-                  child: FittedBox(fit: BoxFit.scaleDown, alignment: rule ? Alignment.centerLeft : Alignment.centerRight, child: counts),
-                );
-                return Row(children: [
-                  SizedBox(width: lead),
-                  if (rule) ...[fitted, const SizedBox(width: 10), Expanded(child: Container(height: 1, color: look.rule))] else ...[const Spacer(), fitted],
-                  const SizedBox(width: 10),
-                  AnimatedRotation(turns: open ? 0.25 : 0, duration: const Duration(milliseconds: 150), child: Icon(CupertinoIcons.chevron_forward, size: 14, color: look.ink3)),
-                ]);
-              }),
-            ),
+    return Padding(
+      padding: EdgeInsets.only(top: padding.top, bottom: padding.bottom),
+      child: LayoutBuilder(
+        builder: (context, c) => Row(children: [
+          tap(goLabel, go, box(ConstrainedBox(constraints: BoxConstraints(maxWidth: c.maxWidth * 0.6), child: name), p: EdgeInsets.only(left: padding.left))),
+          Expanded(
+            child: tap(label, toggle, expanded: open, box(Row(children: [
+              if (counts != null) ...[const SizedBox(width: 6), Flexible(child: counts!)],
+              const Spacer(),
+            ]))),
           ),
-        ),
-      ]),
+          if (add != null)
+            tap(add.label, add.onTap, SizedBox(width: 44, height: 44, child: Center(child: Text('···', style: look.text(size: TextSize.footnote, color: look.ink3, spacing: 1))))),
+          SizedBox(width: padding.right),
+        ]),
+      ),
     );
   }
 }
 
-// A host's name over its sessions: on Android a list section's title, as
-// written in the accent, as its own settings set one; on iOS a grouped
-// list's, in capitals.
-Widget _hostName(Look look, String host) => onAndroid
-    ? Text(host, style: look.text(size: TextSize.callout, weight: FontWeight.w600, color: look.accent, spacing: 0.1), maxLines: 1, overflow: TextOverflow.ellipsis)
-    : Text(host.toUpperCase(), style: look.text(size: TextSize.footnote, color: look.ink2, spacing: 0.4), maxLines: 1, overflow: TextOverflow.ellipsis);
+// How many rows a folded host or group hides.
+class _Hidden extends StatelessWidget {
+  const _Hidden(this.n);
+  final int n;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return Text('· $n hidden', maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.footnote, color: look.ink3));
+  }
+}
+
+// A host's name over its sessions: small, heavier, in grey.
+Widget _hostName(Look look, String host) => Text(host, style: look.text(size: TextSize.footnote, weight: FontWeight.w600, color: look.ink2), maxLines: 1, overflow: TextOverflow.ellipsis);
 
 // A host's or group's +: what it says, and the sheet it opens.
 typedef _NewAgent = ({String label, VoidCallback onTap});
@@ -800,42 +780,14 @@ String _foldSaid(String name, List<SessionView> sessions, Set<String> news) {
 // metres: "5 minutes ago", "1 hour ago"; "now", a day or a date as shown.
 String _agoSaid(String shown) => shown.replaceFirstMapped(RegExp(r'^(\d+)([mh])$'), (m) => '${m[1]} ${m[2] == 'm' ? 'minute' : 'hour'}${m[1] == '1' ? '' : 's'} ago');
 
-// What a host or group holds, so that a closed one still says it: how many
-// ask a question, how many finished since last opened, how many work, and
-// how many sessions in all ("2 sessions").
-class _Counts extends StatelessWidget {
-  const _Counts(this.sessions, this.news);
-  final List<SessionView> sessions;
-  final Set<String> news;
-
-  @override
-  Widget build(BuildContext context) {
-    final look = Look.of(context);
-    final (:asking, :working, :fresh) = counts(sessions, news);
-    return Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
-      // Words, not pills: only what needs the person in a colour.
-      if (asking > 0) Text('$asking asking', style: look.text(size: TextSize.footnote, weight: FontWeight.w600, color: look.attn)),
-      Text([if (fresh > 0) '$fresh new', if (working > 0) '$working working', '${sessions.length} ${sessions.length == 1 ? 'session' : 'sessions'}'].join(' · '), style: look.text(size: TextSize.footnote, color: look.ink3)),
-    ]);
-  }
-}
-
-// Rows on a card, with hairlines between them.
+// Rows on the page itself: no card, no hairlines, as Rex's list.
 class _Card extends StatelessWidget {
   const _Card(this.rows);
   final List<Widget> rows;
 
   @override
   Widget build(BuildContext context) {
-    final look = Look.of(context);
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(color: look.card, borderRadius: BorderRadius.circular(14)),
-      child: Column(children: [
-        for (final (i, r) in rows.indexed) ...[if (i > 0) Container(height: 0.5, color: look.rule), r],
-      ]),
-    );
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows);
   }
 }
 
@@ -870,30 +822,25 @@ class _RowState extends State<_Row> {
     final s = widget.s;
     final status = statusOf(s, widget.news ? {s.id} : const {});
     final at = s.last?.at;
-    final above = widget.matched != null ? null : (widget.window ? windowOf(s) : null);
-    final name = marked(look, title(s), 0, widget.matched, look.text(size: TextSize.callout, weight: widget.news ? FontWeight.w700 : FontWeight.w400, height: 1.35));
+    final name = marked(look, title(s), 0, widget.matched, look.text(size: TextSize.callout, weight: widget.news ? FontWeight.w600 : FontWeight.w400, height: 1.3));
+    // Where it runs: its folder, as a path; a search result says the host
+    // and place too, and marks what matched there.
+    final path = widget.matched != null
+        ? marked(look, where(s), _whereAt(s), widget.matched, look.text(size: TextSize.footnote, color: look.ink3))
+        : Text(shortPath(s.cwd), maxLines: 1, overflow: TextOverflow.ellipsis, style: look.mono(size: TextSize.caption, color: look.ink3));
     final time = Text(at == null ? '' : ago(at, widget.now, day),
-        style: look.text(size: TextSize.footnote, color: widget.news ? look.ink : look.ink2, weight: widget.news ? FontWeight.w600 : FontWeight.w400));
-    final extra = [
-      if (s.notificationsMuted == true)
-        Semantics(
-          label: 'Notifications muted',
-          child: Icon(onAndroid ? Icons.notifications_off_outlined : CupertinoIcons.bell_slash, size: 14, color: look.ink3),
-        ),
-      if (s.notificationsMuted == true && s.usage != null) const SizedBox(width: 8),
-      if (s.usage != null) _Usage(s.usage!),
-    ];
+        style: look.text(size: TextSize.footnote, color: widget.news ? look.ink : look.ink3, weight: widget.news ? FontWeight.w600 : FontWeight.w400).copyWith(fontFeatures: const [FontFeature.tabularFigures()]));
+    // pi's question, under an asking row's title.
+    final asks = status == Status.asking ? (s.questions ?? const []).firstOrNull?.title.split('\n').first : null;
     // To a screen reader, in the order that matters, not the row's: the
-    // title, its status and when, then where it is, a mute, its cost and
-    // context, as the web page's (listsaid.ts).
+    // title, its status and when, then where it is and a mute.
     final said = [
       title(s),
       statusLook(look, status, compacting: s.compacting).$4,
       if (at != null) _agoSaid(ago(at, widget.now, day)),
-      ?above,
-      if (widget.matched != null) where(s),
+      ?asks,
+      if (widget.matched != null) where(s) else if (s.cwd.isNotEmpty) shortPath(s.cwd),
       if (s.notificationsMuted == true) 'Notifications muted',
-      if (s.usage != null) _Usage.said(s.usage!),
     ].join(', ');
     return Semantics(
       button: true,
@@ -907,24 +854,35 @@ class _RowState extends State<_Row> {
         onTapCancel: () => setState(() => _down = false),
         onTapUp: (_) => setState(() => _down = false),
         onTap: () => widget.open(s.id),
+        // One line: its state as a small mark, the title, the folder and
+        // the time; the question under it when pi asks. The open one on a
+        // wash, with a bar in ink at its start.
         child: Container(
-          color: _down ? look.wash : widget.selected ? look.accentSoft : null,
-          foregroundDecoration: widget.selected ? BoxDecoration(border: Border(left: BorderSide(color: look.accent, width: 3))) : null,
-          constraints: const BoxConstraints(minHeight: 56),
-          padding: const EdgeInsets.fromLTRB(16, 9, 16, 9),
-          // Two lines on the row's one left edge: the title and its state
-          // in a word; under it the window's name or where it runs, the
-          // cost, the context's meter and a mute, and the time at the end.
+          color: _down || widget.selected ? look.wash : null,
+          foregroundDecoration: widget.selected ? BoxDecoration(border: Border(left: BorderSide(color: look.ink, width: 2))) : null,
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: EdgeInsets.fromLTRB(20, 8, 20, asks != null ? 10 : 8),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-              Expanded(child: name),
-              const SizedBox(width: 12),
-              _State(status, compacting: s.compacting),
-            ]),
-            if (widget.matched != null)
-              _Line(marked(look, where(s), _whereAt(s), widget.matched, look.text(size: TextSize.footnote, color: look.ink3)), [...extra, if (extra.isNotEmpty) const SizedBox(width: 10), time])
-            else
-              _Line(Text(above ?? '', style: look.text(size: TextSize.footnote, color: look.ink2, height: 1.4), maxLines: 1, overflow: TextOverflow.ellipsis), [...extra, if (extra.isNotEmpty) const SizedBox(width: 10), time]),
+            // The title takes what it needs, up to most of the line; the
+            // folder the rest, cut short; the time at the line's end.
+            LayoutBuilder(builder: (context, line) => Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+              SizedBox(width: 14, child: Center(child: _Mark(status))),
+              const SizedBox(width: 10),
+              ConstrainedBox(constraints: BoxConstraints(maxWidth: line.maxWidth * 0.62), child: name),
+              const SizedBox(width: 8),
+              Expanded(child: path),
+              if (s.notificationsMuted == true) ...[
+                const SizedBox(width: 6),
+                Icon(onAndroid ? Icons.notifications_off_outlined : CupertinoIcons.bell_slash, size: 13, color: look.ink3),
+              ],
+              const SizedBox(width: 10),
+              time,
+            ])),
+            if (asks != null)
+              Padding(
+                padding: const EdgeInsets.only(left: 24, top: 2),
+                child: Text(asks, maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.footnote, color: look.ink2)),
+              ),
           ]),
         ),
       ),
@@ -932,77 +890,147 @@ class _RowState extends State<_Row> {
   }
 }
 
-// A session's state as a word at the end of its title's line: Asking in
-// the orange that means pi needs you; Working and Done, finished since
-// last opened, in grey; nothing when it is idle.
-class _State extends StatelessWidget {
-  const _State(this.status, {this.compacting = false});
+// A session's state as a small mark: a dot in the orange when pi asks;
+// half a circle while it works; a tick when it finished since last opened;
+// nothing when it is idle. Said with the row.
+class _Mark extends StatelessWidget {
+  const _Mark(this.status);
   final Status status;
-  final bool compacting;
 
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    if (status == Status.idle) return const SizedBox.shrink();
-    final asking = status == Status.asking;
-    final word = switch (status) {
-      Status.asking => 'Asking',
-      Status.working => compacting ? 'Compacting' : 'Working',
-      _ => 'Done',
+    return switch (status) {
+      Status.asking => Container(width: 8, height: 8, decoration: BoxDecoration(color: look.attn, shape: BoxShape.circle)),
+      Status.working => Icon(CupertinoIcons.circle_lefthalf_fill, size: 11, color: look.ink3),
+      Status.done => Icon(CupertinoIcons.check_mark, size: 12, color: look.ink3),
+      Status.idle => const SizedBox.shrink(),
     };
-    return ExcludeSemantics(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-        decoration: BoxDecoration(color: asking ? look.attnWash : look.wash, borderRadius: BorderRadius.circular(5)),
-        child: Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
-          Text(word, style: look.text(size: TextSize.caption, weight: FontWeight.w600, color: asking ? look.attn : look.ink2)),
-        ]),
+  }
+}
+
+// The list's one coloured line: how many ask, which shows only those; while
+// a filter is on, what it shows and the way back to every one.
+class _Asking extends StatelessWidget {
+  const _Asking({required this.count, required this.filter, required this.onTap});
+  final int count;
+  final Status? filter;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    final shown = switch (filter) { Status.asking => 'Asking', Status.done => 'New', Status.working => 'Working', _ => null };
+    final orange = shown == null || shown == 'Asking';
+    return Semantics(
+      button: true,
+      label: shown != null ? 'Showing only $shown: show all' : '$count asking: show only these',
+      excludeSemantics: true,
+      onTap: onTap,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 36),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+            child: Row(children: [
+              if (orange) ...[
+                Container(width: 7, height: 7, decoration: BoxDecoration(color: look.attn, shape: BoxShape.circle)),
+                const SizedBox(width: 7),
+              ],
+              Flexible(child: Text(shown ?? '$count asking', maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.footnote, weight: FontWeight.w600, color: orange ? look.attn : look.ink))),
+              if (shown != null) Text('  ·  Show all', style: look.text(size: TextSize.footnote, color: look.ink3)),
+            ]),
+          ),
+        ),
       ),
     );
   }
 }
 
-// A row's other line: its words, and at its end what else the row says.
-class _Line extends StatelessWidget {
-  const _Line(this.words, this.end);
-  final Widget words;
-  final List<Widget> end;
-
-  @override
-  Widget build(BuildContext context) => end.isEmpty
-      ? words
-      : Row(children: [Expanded(child: words), const SizedBox(width: 12), ...end]);
-}
-
-// What a session has cost, its whole total as pi's footer shows it, and a
-// meter of its context (web/page/src/Sessions.tsx, Usage): grey, the working
-// colour above 70% and the asking colour above 90%; to a screen reader, the
-// figures in words.
-class _Usage extends StatelessWidget {
-  const _Usage(this.u);
-  final SessionUsageView u;
-
-  // The figures in words.
-  static String said(SessionUsageView u) => Spend.of(u).said;
+// The controls over the list's end: Settings, Search and Filter, and New
+// agent, the one in the accent. Filter has a dot in the orange while a
+// session asks.
+class _Foot extends StatelessWidget {
+  const _Foot({this.settings, this.search, this.filter, this.newAgent, this.asking = false, this.filtered = false});
+  final VoidCallback? settings;
+  final VoidCallback? search;
+  final VoidCallback? filter;
+  final VoidCallback? newAgent;
+  final bool asking;
+  final bool filtered;
 
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    final usage = Spend.of(u);
-    return Semantics(
-      label: usage.said,
-      excludeSemantics: true,
-      child: Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
-        Text(usage.costText, style: look.text(size: TextSize.footnote, color: look.ink3).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
-        ContextMeter(usage),
-      ]),
-    );
+    BoxDecoration glass(Color c) => BoxDecoration(
+          color: c,
+          borderRadius: BorderRadius.circular(23),
+          border: Border.all(color: look.rule, width: 0.5),
+          boxShadow: const [BoxShadow(color: Color(0x1F000000), blurRadius: 12, offset: Offset(0, 2))],
+        );
+    Widget icon(String label, IconData i, VoidCallback f, {bool dot = false}) => Semantics(
+          button: true,
+          label: label,
+          excludeSemantics: true,
+          onTap: f,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: f,
+            child: SizedBox(
+              width: 46,
+              height: 46,
+              child: Stack(alignment: Alignment.center, children: [
+                Icon(i, size: 20, color: look.ink),
+                if (dot) Positioned(top: 11, right: 10, child: Container(width: 7, height: 7, decoration: BoxDecoration(color: look.attn, shape: BoxShape.circle))),
+              ]),
+            ),
+          ),
+        );
+    final settings = this.settings, search = this.search, filter = this.filter, newAgent = this.newAgent;
+    // Spread across the line, New agent shrinking only when larger text
+    // leaves it no room.
+    return Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+      if (settings != null) DecoratedBox(decoration: glass(look.card), child: icon('Settings', onAndroid ? Icons.settings_outlined : CupertinoIcons.gear_alt, settings)),
+      if (search != null || filter != null)
+        DecoratedBox(
+          decoration: glass(look.card),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              if (search != null) icon('Search', CupertinoIcons.search, search),
+              if (filter != null) icon(filtered ? 'Filter, on' : 'Filter', CupertinoIcons.line_horizontal_3_decrease, filter, dot: asking),
+            ]),
+          ),
+        ),
+      if (newAgent != null)
+        Flexible(child: Semantics(
+          button: true,
+          label: 'New agent',
+          excludeSemantics: true,
+          onTap: newAgent,
+          child: GestureDetector(
+            onTap: newAgent,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 46),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+              decoration: glass(look.accent),
+              child: Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
+                Icon(CupertinoIcons.plus, size: 17, color: look.onAccent),
+                Flexible(child: Text('New agent', maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.callout, weight: FontWeight.w600, color: look.onAccent))),
+              ]),
+            ),
+          ),
+        )),
+    ]);
   }
 }
 
 // The search, held under the bar as the list scrolls.
 class _SearchBar extends StatelessWidget {
-  const _SearchBar(this.look, this.query, this.focus, this.count, {this.kind = '', this.where = ''});
+  const _SearchBar(this.look, this.query, this.focus, this.count, {this.kind = '', this.where = '', required this.cancel});
+  final VoidCallback cancel;
   final Look look;
   final TextEditingController query;
   final FocusNode focus;
@@ -1016,44 +1044,16 @@ class _SearchBar extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         color: look.page,
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
-        child: SearchField(controller: query, focusNode: focus, placeholder: 'Search $count$kind session${count == 1 ? '' : 's'}$where'),
-      );
-}
-
-
-// New agent, among a host's or group's counts on its own page: their size,
-// in a wider target that moves nothing beside it, the row centring them.
-class _NewAgentPill extends StatelessWidget {
-  const _NewAgentPill({required this.onTap});
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final look = Look.of(context);
-    return Semantics(
-      button: true,
-      label: 'New agent',
-      excludeSemantics: true,
-      onTap: onTap,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 7),
-          // A count pill's size (Pill), larger text included.
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 26),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-            decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(999)),
-            child: Row(mainAxisSize: MainAxisSize.min, spacing: 3, children: [
-              Icon(CupertinoIcons.plus, size: 13, color: look.accent),
-              Text('New agent', style: look.text(size: TextSize.footnote, color: look.accent)),
-            ]),
+        child: Row(children: [
+          Expanded(child: SearchField(controller: query, focusNode: focus, placeholder: 'Search $count$kind session${count == 1 ? '' : 's'}$where')),
+          Press(
+            padding: const EdgeInsets.only(left: 12),
+            minimumSize: const Size(44, 44),
+            onPressed: cancel,
+            child: Text('Cancel', style: look.text(size: TextSize.body, color: look.accent)),
           ),
-        ),
-      ),
-    );
-  }
+        ]),
+      );
 }
 
 
@@ -1089,21 +1089,19 @@ class _NoAgentsState extends State<_NoAgents> {
         onTapCancel: () => setState(() => _down = false),
         onTapUp: (_) => setState(() => _down = false),
         onTap: w.onTap,
+        // A plain grey line under the machine's name: no agents, and
+        // Start one, or why it can't.
         child: Container(
           color: _down ? look.wash : null,
           constraints: BoxConstraints(minHeight: onAndroid ? 48 : 44),
-          padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-          child: Row(children: [
-            Expanded(
-              child: Text.rich(
-                TextSpan(children: [
-                  TextSpan(text: 'No agents yet', style: look.text(size: TextSize.callout, height: 1.35)),
-                  TextSpan(text: ' · ${w.state}', style: look.text(size: TextSize.callout, color: w.off ? look.ink3 : look.ink2, height: 1.35)),
-                ]),
-              ),
-            ),
-            SizedBox(width: 36, child: Opacity(opacity: w.off ? 0.6 : 1, child: Icon(CupertinoIcons.plus, size: 18, color: w.off ? look.ink3 : look.accent))),
-          ]),
+          padding: const EdgeInsets.fromLTRB(44, 4, 20, 6),
+          alignment: Alignment.centerLeft,
+          child: Text.rich(
+            TextSpan(children: [
+              TextSpan(text: 'No agents. ', style: look.text(size: TextSize.footnote, color: look.ink3)),
+              TextSpan(text: w.off ? _capital(w.state) : 'Start one', style: look.text(size: TextSize.footnote, color: w.off ? look.ink3 : look.accent)),
+            ]),
+          ),
         ),
       ),
     );

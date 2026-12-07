@@ -286,7 +286,7 @@ String golden(String name) => 'goldens/${onAndroid ? 'android/' : ''}$name';
 
 // A host's line over its sessions: in capitals on iOS, as written on
 // Android (sessions_screen.dart, _hostName).
-String hostLine(String host) => onAndroid ? host : host.toUpperCase();
+String hostLine(String host) => host;
 
 void main() {
   setUpAll(() async {
@@ -301,7 +301,7 @@ void main() {
       await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, settings: () {}), brightness: b));
       await tester.pump();
       expect(find.text('release'), findsOneWidget);
-      expect(find.text('pirc'), findsOneWidget, reason: 'its window, under its name');
+      expect(find.text('~/src/pirc'), findsOneWidget, reason: 'its folder, beside its name');
       expect(find.text('fix the flaky tests'), findsOneWidget, reason: 'no name: its first message');
       expect(find.text(hostLine('laptop')), findsOneWidget);
       expect(find.text(hostLine('server')), findsOneWidget);
@@ -309,24 +309,15 @@ void main() {
       await expectLater(find.byType(SessionsScreen), matchesGoldenFile(golden('sessions_${b.name}.png')));
     }, skip: !drawsGoldens, variant: both);
 
-    testWidgets('a session list row says its cost and context use, ${b.name}', (tester) async {
+    testWidgets('a session list row says its folder, not its cost and context use, which are in the chat, ${b.name}', (tester) async {
       await phone(tester);
       final model = await fixture(tester);
       await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, settings: () {}), brightness: b));
       await tester.pump();
-      expect(find.text('\$1.84'), findsOneWidget);
-      expect(find.text('<\$0.01'), findsOneWidget, reason: 'above zero and under half a cent');
-      expect(find.text('\$12.50'), findsOneWidget);
-      expect(find.bySemanticsLabel(RegExp(r'Context 61% used · \$1\.84 so far')), findsOneWidget);
-      expect(find.bySemanticsLabel(RegExp(r'Context 95% used · \$12\.50 so far')), findsOneWidget);
-      // An older extension's session has neither.
-      expect(find.bySemanticsLabel(RegExp('so far')), findsNWidgets(3));
-      model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i4', 'server', SessionAnnouncement(cwd: '/srv/relay', hostname: 'server', cost: 0.2, contextWindow: Int64(200000))))));
-      await tester.pump();
-      expect(find.bySemanticsLabel(RegExp(r'Context unknown until the next reply · \$0\.20 so far')), findsOneWidget);
-      model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i4', 'server', SessionAnnouncement(cwd: '/srv/relay', hostname: 'server', cost: 0)))));
-      await tester.pump();
-      expect(find.bySemanticsLabel(RegExp(r'(^|, )Context unknown · \$0\.00 so far')), findsOneWidget, reason: 'no model, so no window');
+      expect(find.text('~/src/pirc'), findsOneWidget, reason: 'a home folder as ~');
+      expect(find.text('/srv/relay'), findsOneWidget);
+      expect(find.text('\$1.84'), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('so far')), findsNothing);
     });
 
     testWidgets('a screen reader hears a row title first, and a fold its counts, ${b.name}', (tester) async {
@@ -335,8 +326,8 @@ void main() {
       final semantics = tester.ensureSemantics();
       await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, settings: () {}), brightness: b));
       await tester.pump();
-      expect(find.bySemanticsLabel('release, Working, 9 minutes ago, pirc, Context 61% used · \$1.84 so far'), findsOneWidget);
-      expect(find.bySemanticsLabel('fix the flaky tests, Asks a question, 3 minutes ago, Context 75% used · <\$0.01 so far'), findsOneWidget);
+      expect(find.bySemanticsLabel('release, Working, 9 minutes ago, ~/src/pirc'), findsOneWidget);
+      expect(find.bySemanticsLabel('fix the flaky tests, Asks a question, 3 minutes ago, Overwrite tests/fixtures.json?, ~/src/api'), findsOneWidget);
       expect(find.bySemanticsLabel('laptop, 1 asking, 1 new, 1 working, 3 sessions'), findsOneWidget);
       expect(find.bySemanticsLabel('server, 1 session'), findsOneWidget);
       expect(find.bySemanticsLabel(RegExp('^(Fold|Unfold) ')), findsNothing);
@@ -366,14 +357,12 @@ void main() {
       await tester.tap(find.bySemanticsLabel('Open laptop'));
       await tester.pumpAndSettle();
       expect(find.text('laptop'), findsOneWidget, reason: 'its title');
-      expect(find.text(hostLine('laptop')), onAndroid ? findsOneWidget : findsNothing, reason: 'no line of its own on its page (on Android its title alone, the same words)');
       expect(find.bySemanticsLabel('Settings'), findsNothing, reason: 'only on the whole list');
-      expect(find.text('Search 3 sessions on laptop'), findsOneWidget);
       expect(find.text(hostLine('server')), findsNothing);
       await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('host_${b.name}.png')));
       await tester.tap(find.bySemanticsLabel('Open work'));
       await tester.pumpAndSettle();
-      expect(find.text('Search 1 session in work'), findsOneWidget);
+      expect(find.text('work'), findsOneWidget, reason: 'its title');
       expect(find.bySemanticsLabel('New agent'), findsOneWidget, reason: 'its pi has a launcher');
       expect(find.text('fix the flaky tests'), findsNothing, reason: 'in no group');
       await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('group_${b.name}.png')));
@@ -382,7 +371,7 @@ void main() {
       expect(top, isEmpty);
       await tester.tap(find.byType(BackLink));
       await tester.pumpAndSettle();
-      expect(find.text('Search 3 sessions on laptop'), findsOneWidget, reason: 'back to the host');
+      expect(find.text('laptop'), findsOneWidget, reason: 'back to the host');
       await tester.tap(find.byType(BackLink));
       await tester.pumpAndSettle();
       expect(find.text(hostLine('server')), findsOneWidget, reason: 'back to every session');
@@ -518,7 +507,7 @@ void main() {
         brightness: b,
       ));
       await tester.pump();
-      expect(find.text('Sessions'), findsOneWidget, reason: "the list's title, and no way back in the chat");
+      expect(find.text('1 asking'), findsOneWidget, reason: 'the list beside the chat');
       final marked = <String>[];
       void visit(SemanticsNode n) {
         final d = n.getSemanticsData();
@@ -771,32 +760,30 @@ void main() {
     final model = await fixture(tester);
     await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, folded: const {'h:laptop', 'h:server', 'h:box'})));
     await tester.pump();
+    await tester.tap(find.bySemanticsLabel('Search'));
+    await tester.pump();
     await tester.enterText(find.byType(SearchField), 'rel');
     await tester.pump();
     expect(find.textContaining('release'), findsWidgets);
     await expectLater(find.byType(SessionsScreen), matchesGoldenFile(golden('sessions_search_light.png')));
   }, skip: !drawsGoldens, variant: ios);
 
-  testWidgets("a host's and a group's + after its name, level with its chevron, which is always at the end", (tester) async {
+  testWidgets("a host's and a group's ··· at the line's end, a new agent there, a whole 44 points", (tester) async {
     await phone(tester);
     final model = await fixture(tester);
-    // A host whose sessions are all in one group: its + on its own line,
-    // whose padding above is more than below.
+    // A host whose sessions are all in one group: its ··· on its own line.
     model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i5', 'box', SessionAnnouncement(name: 'deploy', cwd: '/srv', hostname: 'box', launcher: 'tmux', place: Place(kind: 'tmux', group: 'ops', window: 'deploy'))))));
     await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {})));
     await tester.pump();
-    final chevrons = [for (final e in find.byIcon(CupertinoIcons.chevron_forward).evaluate()) tester.getCenter(find.byWidget(e.widget))];
-    expect(chevrons.length, greaterThanOrEqualTo(4), reason: 'the hosts and groups in view');
-    expect({for (final c in chevrons) c.dx.round()}, hasLength(1), reason: 'with a + or not');
-    for (final (where, name) in [('ops', hostLine('box')), ('work', 'work')]) {
+    final ends = <double>{};
+    for (final where in ['ops', 'work']) {
       final add = find.bySemanticsLabel('New agent in $where');
       expect(add, findsOneWidget);
-      final plus = tester.getCenter(find.descendant(of: add, matching: find.byIcon(CupertinoIcons.plus)));
-      expect(chevrons.where((c) => (c.dy - plus.dy).abs() < 0.5), hasLength(1), reason: '$where: level with its chevron');
-      final label = tester.getRect(find.text(name));
-      expect(plus.dx - label.right, inInclusiveRange(10, 30), reason: '$where: just after its name');
       expect(tester.getSize(add).height, greaterThanOrEqualTo(44));
+      expect(tester.getSize(add).width, greaterThanOrEqualTo(44));
+      ends.add(tester.getRect(add).right.roundToDouble());
     }
+    expect(ends, hasLength(1), reason: 'at the same end');
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 31));
   });
@@ -875,7 +862,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Opens in box › ops'), findsOneWidget, reason: 'the most recent');
     expect(find.text('A new window in tmux session ops'), findsOneWidget);
-    expect(find.text('/srv/deploy'), findsOneWidget, reason: "deploy's folder");
+    expect(find.descendant(of: find.byType(LaunchSheet), matching: find.text('/srv/deploy')), findsOneWidget, reason: "deploy's folder");
     expect(sent.where((f) => f.hasRouted()).last.routed.session.instanceId, 'i6', reason: 'its folders asked of it');
     // Change: the places by computer, and those where none can, saying why.
     await tester.tap(find.text('Change').last);
@@ -890,8 +877,8 @@ void main() {
     await tester.tap(find.descendant(of: find.byType(LaunchSheet), matching: find.text('work')));
     await tester.pumpAndSettle();
     expect(find.text('Opens in laptop › work'), findsOneWidget);
-    expect(find.text('/home/me/src/pirc'), findsOneWidget, reason: "pirc's folder");
-    expect(find.text('/srv/deploy'), findsNothing, reason: "the other machine's folders gone");
+    expect(find.descendant(of: find.byType(LaunchSheet), matching: find.text('/home/me/src/pirc')), findsOneWidget, reason: "pirc's folder");
+    expect(find.descendant(of: find.byType(LaunchSheet), matching: find.text('/srv/deploy')), findsNothing, reason: "the other machine's folders gone");
     expect(sent.where((f) => f.hasRouted()).last.routed.session.instanceId, 'i1', reason: 'its folders asked of it');
     sent.clear();
     await tester.ensureVisible(find.text('Start agent'));
@@ -1021,13 +1008,13 @@ void main() {
     expect(model.launchers.single.session.hostLabel, 'nas');
     await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, folded: const {'h:server'})));
     await tester.pump();
-    expect(find.bySemanticsLabel('4 in all: show every session'), findsOneWidget, reason: 'not counted');
+    expect(find.bySemanticsLabel('1 asking: show only these'), findsOneWidget, reason: 'not counted');
     expect(find.text(hostLine('nas')), findsOneWidget);
     final row = find.bySemanticsLabel('Start an agent on nas');
     expect(row, findsOneWidget);
-    expect(find.text('No agents yet · Start one', findRichText: true), findsOneWidget);
+    expect(find.text('No agents. Start one', findRichText: true), findsOneWidget);
     expect(tester.getSize(row).height, greaterThanOrEqualTo(onAndroid ? 48 : 44));
-    expect(tester.getSize(row).width, 390 - 32, reason: "the list's width");
+    expect(tester.getSize(row).width, 390, reason: "the list's width");
     expect(find.text('launcher', findRichText: true), findsNothing);
     if (drawsGoldens) {
       await tester.ensureVisible(row);
@@ -1137,7 +1124,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: endGraceMs));
     await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, folded: const {'h:server'})));
     await tester.pump();
-    expect(find.textContaining("No agents yet · Can't start one: offline since ", findRichText: true), findsOneWidget);
+    expect(find.textContaining("No agents. Can't start one: offline since ", findRichText: true), findsOneWidget);
     final away = find.bySemanticsLabel(RegExp(r'^Start an agent on nas, unavailable: offline since '));
     expect(away, findsOneWidget);
     await tester.tap(away);
@@ -1284,7 +1271,7 @@ void main() {
     expect(tester.getSize(find.bySemanticsLabel(RegExp('^Add an image'))).height, greaterThanOrEqualTo(44));
   });
 
-  testWidgets('a count tapped shows only its sessions, unfolded; tapped again, every one as it was', (tester) async {
+  testWidgets('what asks, tapped, shows only those, unfolded; tapped again, every one as it was; the filter shows the rest', (tester) async {
     await phone(tester);
     final model = await fixture(tester);
     // Everything folded.
@@ -1297,17 +1284,19 @@ void main() {
     expect(find.text('release'), findsNothing, reason: 'a working one, not shown');
     expect(find.text('docs'), findsNothing);
     expect(find.text(hostLine('server')), findsNothing, reason: 'a host with none of them');
-    expect(find.text('Search 1 asking session'), findsOneWidget);
-    // Folded under the filter, then the filter gone: the folding as before.
-    await tester.tap(find.bySemanticsLabel('1 asking: show only these'));
+    // The same line undoes it: the folding as before.
+    await tester.tap(find.bySemanticsLabel('Showing only Asking: show all'));
     await tester.pump();
     expect(find.text('fix the flaky tests'), findsNothing);
     expect(find.text(hostLine('server')), findsOneWidget);
-    expect(find.text('Search 4 sessions'), findsOneWidget);
-    // The finished ones, in the pill's word.
-    await tester.tap(find.bySemanticsLabel('1 new: show only these'));
-    await tester.pump();
-    expect(find.text('Search 1 new session'), findsOneWidget);
+    // The finished ones, from the filter.
+    await tester.tap(find.bySemanticsLabel('Filter'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New'));
+    await tester.pumpAndSettle();
+    expect(find.text('docs'), findsOneWidget);
+    expect(find.text('release'), findsNothing);
+    expect(find.bySemanticsLabel('Showing only New: show all'), findsOneWidget);
   });
 
   testWidgets("larger text: a host's and a group's counts fit their line", (tester) async {
@@ -1320,7 +1309,7 @@ void main() {
     }
   });
 
-  testWidgets("larger text: the list's pills hold their words, not cut at their edges", (tester) async {
+  testWidgets("larger text: New agent holds its words, not cut at its edges", (tester) async {
     await phone(tester);
     final model = await fixture(tester);
     for (final scale in [1.0, 2.0, 3.1]) {
@@ -1328,12 +1317,11 @@ void main() {
       for (final screen in [SessionsScreen(model: model, open: (_) {}, settings: () {}), SessionsScreen(model: model, open: (_) {}, host: 'laptop')]) {
         await tester.pumpWidget(frame(screen, text: scale));
         await tester.pump();
-        // Each pill's coloured box, and the words in it.
+        // New agent's box, and the words in it.
         final pills = [
-          for (final e in find.byType(Pill).evaluate()) find.byWidget(e.widget),
           if (find.text('New agent').evaluate().isNotEmpty) find.ancestor(of: find.text('New agent'), matching: find.byType(Container)).first,
         ];
-        expect(pills.length, greaterThan(1));
+        expect(pills, isNotEmpty);
         for (final pill in pills) {
           // A paragraph given less height than its lines need is cut, and
           // still sits within the pill: the height it needs is what tells.
@@ -1660,7 +1648,7 @@ void main() {
     // The list, as clear of it.
     await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, settings: () {}), size: size, padding: padding));
     await tester.pump();
-    expect(tester.getRect(find.text('Sessions')).left, greaterThanOrEqualTo(59));
+    expect(tester.getRect(find.text('1 asking')).left, greaterThanOrEqualTo(59));
     expect(tester.getRect(find.bySemanticsLabel('Settings')).right, lessThanOrEqualTo(932 - 59));
     // Upright again, the header in full.
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
@@ -2913,13 +2901,12 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
     }
 
-    // The mark, on the muted row only, on the line under its title, at the
-    // end, with the cost: the title's line keeps only its state.
+    // The mark, on the muted row only, on its one line, after the folder.
     final bell = find.byIcon(onAndroid ? Icons.notifications_off_outlined : CupertinoIcons.bell_slash);
     expect(bell, findsOneWidget);
     final row = tester.getRect(rowOf(muted));
-    expect(tester.getCenter(bell).dy, inInclusiveRange(row.bottom, row.bottom + 24), reason: 'on the line under its title');
-    expect(tester.getCenter(bell).dx, greaterThan(row.center.dx), reason: 'at its end');
+    expect((tester.getCenter(bell).dy - row.center.dy).abs(), lessThan(6), reason: 'on its line');
+    expect(tester.getCenter(bell).dx, greaterThan(row.right), reason: 'after its title');
     if (drawsGoldens) await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('row_muted_light.png')));
     final semantics = tester.ensureSemantics();
     expect(tester.getSemantics(rowOf(muted)).label, contains('Notifications muted'), reason: 'said with the row');

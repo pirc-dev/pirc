@@ -6,6 +6,9 @@ String folder(String cwd) {
   return parts.isNotEmpty ? parts.last : (cwd.isNotEmpty ? cwd : 'pi');
 }
 
+// A folder as a path, shortly: a home folder as ~ ("~/src/pirc").
+String shortPath(String cwd) => cwd.replaceFirstMapped(RegExp(r'^/(?:Users|home)/[^/]+(?=/|$)'), (_) => '~');
+
 // A session is called by pi's name for it, else by its first message, as
 // pi's own list does, else by its folder.
 String title(SessionView s) {
