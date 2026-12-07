@@ -310,6 +310,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    awake.addListener(_awakeChanged);
     widget.prefs.side().then((side) {
       if (!mounted) return;
       _side.value = side;
@@ -546,6 +547,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    awake.removeListener(_awakeChanged);
     _settings?.removeListener(_schemeChosen);
     _noModel.dispose();
     _conn?.stop();
@@ -561,6 +563,12 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  var _paused = false;
+
+  void _awakeChanged() {
+    if (_paused && awake.value == 0) _hosted?.stop();
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
@@ -568,9 +576,12 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
       if (back != null && !back.isCompleted) back.complete();
       _refresh();
     }
+    _paused = state == AppLifecycleState.paused;
     if (state == AppLifecycleState.paused) {
       _conn?.stop();
-      _hosted?.stop();
+      // An add under way keeps the account's connection while iOS gives it
+      // time; it stops once the add is done, if the app is still away.
+      if (awake.value == 0) _hosted?.stop();
       if (_model != null && _awaySince == null) {
         _awaySince = DateTime.now();
         _awayOutside = outside;

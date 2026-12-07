@@ -22,6 +22,7 @@ import '../gen/pirc/v1alpha1/common.pbenum.dart' show ErrorCode;
 import '../hosted/sessions.dart' show HostedRefusal;
 import '../ui/hosted_account_screens.dart';
 import '../ui/hosted_devices.dart';
+import 'awake.dart';
 import 'store.dart';
 import '../ui/hosted_join_screens.dart';
 import '../ui/adaptive.dart';
@@ -51,9 +52,13 @@ class _Rereading implements DeviceAdder {
   // The version the join was started from, and so would build on.
   final Int64 _base;
   @override
-  Future<Offered> start(String text) => _add.start(text);
+  // Kept awake while the relay is asked, so that leaving the app for a
+  // moment does not cut the add off.
+  Future<Offered> start(String text) => keptAwake(() => _add.start(text));
   @override
-  Future<Uint8List> confirm() => _devices._exclusive(() async {
+  Future<Uint8List> confirm() => keptAwake(() => _confirm());
+
+  Future<Uint8List> _confirm() => _devices._exclusive(() async {
         final blocked = _devices._blocked();
         if (blocked != null) {
           _add.cancel();
@@ -204,7 +209,7 @@ class AppHostedDevices implements HostedDevices {
     final computers = _account.newest.body.devices.where((d) => d.role == roleComputer).length;
     Navigator.of(context).push(pageRoute<void>(
       builder: (_) => AddDeviceScreen(
-        adder: () => _Rereading(AddDevice(e2e: e2e, account: _phone(), frames: run.sessions.frames, send: (f) => run.sessions.sendRaw(f)), this),
+        adder: () => _Rereading(AddDevice(e2e: e2e, account: _phone(), frames: run.sessions.frames, send: (f) => run.sessions.sendRaw(f), loggedIn: run.sessions.welcomes), this),
         computers: computers,
         // The relay took it: the newest from now on, whatever the join did;
         // and the names sealed again, so that a client added has them.

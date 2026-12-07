@@ -174,14 +174,31 @@ int _request = 0;
 String _requestId(String kind) => '$kind${++_request}';
 
 /// The account's phone adding a device: [start], then [confirm] or [cancel].
+/// How long the relay holds a join for a side whose connection went.
+const joinHeld = Duration(minutes: 2);
+
 class AddDevice {
   /// [frames] is listened to at once, so each AddDevice needs a stream of
   /// its own, or a broadcast one.
-  AddDevice({required this.e2e, required this.account, required Stream<Frame> frames, required this.send, @visibleForTesting this.listedAs}) {
+  ///
+  /// [loggedIn] says each time the phone has logged in again: what it sent
+  /// may not have reached the relay, or its answer not come back, so the
+  /// last step and a publish not yet answered are sent again. The relay
+  /// takes a step it had as nothing new, and the version it holds as done.
+  AddDevice({required this.e2e, required this.account, required Stream<Frame> frames, required this.send, Stream<void>? loggedIn, @visibleForTesting this.listedAs}) {
     _frames = _Frames(frames, (f) {
       if (_joinId.isNotEmpty && f.hasJoinEnded() && f.joinEnded.joinId == _joinId && !_ended.isCompleted) _ended.complete();
     });
+    _again = loggedIn?.listen((_) {
+      for (final f in [_lastStep, _publishing]) {
+        if (f != null) send(f);
+      }
+    });
   }
+
+  StreamSubscription<void>? _again;
+  Frame? _lastStep;
+  Frame? _publishing;
 
   /// For the tests: the device as the new version is to list it, in place
   /// of the one offered.
@@ -280,7 +297,8 @@ class AddDevice {
         counter: counter,
       );
       final id = _requestId('p');
-      send(Frame(publishList: PublishList(requestId: id, list: list)));
+      final publishing = _publishing = Frame(publishList: PublishList(requestId: id, list: list));
+      send(publishing);
       // The relay's answer, whatever the device does meanwhile: only it says
       // whether the device is now on the list.
       await _frames.next((f) {
@@ -288,6 +306,7 @@ class AddDevice {
         if (f.hasError() && f.error.requestId == id) throw JoinFailed('the relay did not take the new list: ${f.error.message}');
         return null;
       }, late: uncertainPublish);
+      _publishing = null;
       published = list;
       if (_ended.isCompleted) {
         throw JoinFailed('the device ended the join after it was put on the list: it is on the list but did not join; remove it', published: list);
@@ -304,6 +323,9 @@ class AddDevice {
       _over = true;
       t.close();
       await _frames.cancel();
+      // The accept sent again on a new login while the relay holds the
+      // join for a side away; the device ends it once it has the accept.
+      Timer(joinHeld, () => _again?.cancel());
       return list;
     } catch (e) {
       _end();
@@ -318,7 +340,7 @@ class AddDevice {
   /// The person declined, or left the screen: the join ends at both sides.
   void cancel() => _end();
 
-  void _step(Uint8List s) => send(Frame(joinMessage: JoinMessage(joinId: _joinId, step: s)));
+  void _step(Uint8List s) => send(_lastStep = Frame(joinMessage: JoinMessage(joinId: _joinId, step: s)));
 
   Future<Uint8List> _nextStep() => _frames.next((f) {
         if (f.hasJoinMessage() && f.joinMessage.joinId == _joinId) return Uint8List.fromList(f.joinMessage.step);
@@ -329,6 +351,7 @@ class AddDevice {
   void _end() {
     if (_over) return;
     _over = true;
+    unawaited(_again?.cancel());
     if (_joinId.isNotEmpty) send(Frame(joinEnded: JoinEnded(joinId: _joinId)));
     _transport?.close();
     unawaited(_frames.cancel());
