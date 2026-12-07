@@ -268,10 +268,16 @@ not in `web/`, since they belong to neither client.
   in a faint accent-tinted bubble on the right, tool calls as one
   mono line with a state dot (an edit's "+6 −2" on it), the box one pill
   with Stop inside while pi works. Questions and approvals: one floating
-  card, answers on grey, the picked one tinted. The list: no title or count pills;
-  computers and groups as plain headings, two-line rows (name and folder,
-  a state word, the last line and when), and floating buttons at its
-  foot: Settings, Search and Filter (the counts, as a menu), New agent.
+  card, answers on grey, the picked one tinted. The list: flat, no title, count pills or cards;
+  hosts and groups as plain headings that fold (folded, "· 3 hidden"),
+  one line a session (a mark: the orange dot of a question, ◐ working, ✓
+  new, nothing idle; its name, its folder in mono, the time), and a
+  question adds what pi asks. Only "N asking" at the top, which filters
+  and then reads "Asking · Show all". On a phone, floating buttons at
+  the foot: Settings, Search and Filter, New agent. Beside the chat, as
+  desktop apps do: a search field ("/") and a small New at the top, the
+  filter as a menu, denser rows that show the pointer, the + on a heading
+  on hover, Settings and the shortcuts in a footer.
   Reason: rich where the content has meaning, quiet everywhere else.
 - **How far Triage is dressed.** Every screen wears it: the list's rows
   and groups on cards, status tiles, the chat's blue bubbles and tool

@@ -124,7 +124,7 @@ const rows = "cards:mx-3 cards:divide-y cards:divide-rule cards:overflow-hidden 
 
 // Drawn again only when what it is given changes: not for each word of a
 // reply in the chat beside it.
-export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; launchers?: Launcher[]; listing?: Listing; pendingHosts?: PendingHostView[]; scope: Scope; open: (id: string) => void; go: (scope: Scope) => void; selected?: string; settings?: () => void; inSettings?: boolean }) {
+export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; launchers?: Launcher[]; listing?: Listing; pendingHosts?: PendingHostView[]; scope: Scope; open: (id: string) => void; go: (scope: Scope) => void; selected?: string; settings?: () => void; inSettings?: boolean; wide?: boolean }) {
   const { host, group } = p.scope;
   const [query, setQuery] = useState("");
   useHold(query !== "");
@@ -227,8 +227,9 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
   // the list is, and dropped when its count is down to none, so that the
   // list is never empty for it.
   const [only, setOnly] = useState<Counted>();
-  // New: the title and counts give way to buttons at the foot of the list,
-  // Search showing its field and Filter its menu (Dock).
+  // New: the title and counts give way to a line of what asks, a search and
+  // a filter: beside the chat at the top, on a phone floating at the foot
+  // (Dock), where Search shows the field.
   const plain = useLook() === "new";
   const [searching, setSearching] = useState(false);
   const filter = only && { asking, done: fresh, working }[only] > 0 ? only : undefined;
@@ -256,7 +257,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     // listedHere is derived from these.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [query, p.sessions, host, group, filter]);
-  const row = (s: SessionView, window?: string) => <Row key={s.id} session={s} window={window} open={p.open} menu={menuOf} news={news.has(s.id)} now={now} selected={s.id === p.selected} />;
+  const row = (s: SessionView, window?: string) => <Row key={s.id} session={s} window={window} open={p.open} menu={menuOf} news={news.has(s.id)} now={now} selected={s.id === p.selected} dense={p.wide} />;
   // Each with its window's name above its own, the most recent first.
   const listed = (sessions: SessionView[], className = "") => (
     <ul className={`${rows} ${className}`}>
@@ -274,7 +275,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
             <div key={g.name}>
               <div data-line className="flex min-h-11 items-center pr-5">
                 <button className="flex min-h-11 max-w-[60%] items-center gap-2.5 pl-5 text-left native:pl-8 cockpit:pl-[30px]" onClick={() => p.go({ host: h, group: g.name })} aria-label={`Open ${g.name}`}>
-                  <span className="truncate text-xs font-semibold tracking-[0.12em] text-ink2 uppercase underline-offset-4 hover:underline cards:font-mono cards:text-[13px] cards:font-medium cards:tracking-normal cards:normal-case native:font-ui native:text-[15px] native:font-semibold native:text-ink new:text-[13px] new:font-medium new:text-ink2 cockpit:font-mono cockpit:font-medium cockpit:tracking-normal cockpit:normal-case">{g.name}</span>
+                  <span className="truncate text-xs font-semibold tracking-[0.12em] text-ink2 uppercase underline-offset-4 hover:underline cards:font-mono cards:text-[13px] cards:font-medium cards:tracking-normal cards:normal-case native:font-ui native:text-[15px] native:font-semibold native:text-ink cockpit:font-mono cockpit:font-medium cockpit:tracking-normal cockpit:normal-case">{g.name}</span>
                 </button>
                 {/* Beside the name, so that the chevron is at the end whether or
                     not there is a plus. */}
@@ -348,6 +349,15 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     const to = from < 0 ? (e.key === "j" ? 0 : rows.length - 1) : Math.min(rows.length - 1, Math.max(0, from + (e.key === "j" ? 1 : -1)));
     rows[to].focus();
   });
+  // / goes to the search, shown first where it hides.
+  useKey(keys, (e) => {
+    if (e.key !== "/" || !free(e)) return;
+    const root = box.current;
+    if (!root || root.offsetParent === null || shown.length === 0) return;
+    e.preventDefault();
+    setSearching(true);
+    requestAnimationFrame(() => search.current?.querySelector("input")?.focus());
+  });
   // ? opens Settings, which lists the keys; even with a chat over the list.
   useKey(keys, (e) => {
     if (e.key !== "?" || !free(e) || !p.settings || p.inSettings) return;
@@ -355,47 +365,22 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     p.settings();
   });
   const up: Scope | undefined = group ? { host } : host ? {} : undefined;
+  // Enter opens the best match; Escape clears the search, then hides it.
+  const searchKeys = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter" && found[0]) p.open(found[0].item.id);
+    if (e.key === "Escape") {
+      if (!query) setSearching(false);
+      setQuery("");
+    }
+  };
   // A count is a button: its wider target a margin of its own that moves
   // nothing; the one showing, ringed.
   const chip = "relative forced-colors:aria-pressed:underline before:absolute before:-inset-x-1 before:-inset-y-2.5 before:content-[''] aria-pressed:underline aria-pressed:decoration-2 aria-pressed:underline-offset-4 cards:aria-pressed:no-underline cards:aria-pressed:ring-2 cards:aria-pressed:ring-current cards:aria-pressed:ring-inset";
   const pill = "cards:inline-flex cards:h-[26px] cards:items-center cards:rounded-full cards:border cards:border-rule cards:bg-card cards:px-2.5 cards:text-[13px] native:border-0";
-  return (
-    <div ref={box} className="flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)] new:pb-0">
-      {!plain && <Bar folded={folded} title={group ?? host ?? "Sessions"} asking={asking} fresh={fresh} working={working} top={() => box.current?.scrollTo({ top: 0, behavior: "smooth" })} />}
-      <header ref={heading} className="px-5 pt-3 cards:px-4 cockpit:px-3.5">
-        <div className={`flex min-h-8 items-center text-xs font-semibold tracking-[0.12em] text-ink2 uppercase ${up ? "" : "cards:hidden cockpit:hidden"}`}>
-          {up
-            ? (
-              <button className="-ml-1 flex min-h-11 items-center gap-0.5 text-[15px] font-normal tracking-normal normal-case cards:text-[16px] cards:text-accent cockpit:font-mono cockpit:text-sm" onClick={() => p.go(up)}>
-                <Icon name="back" className="size-5" />{group ? host : "Sessions"}
-              </button>
-            )
-            : new Date(now).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}
-        </div>
-        <div className="flex items-center gap-2">
-          <h1 className={`mt-0.5 mb-1.5 min-w-0 flex-1 truncate font-read text-[34px] new:sr-only leading-tight tracking-[-0.015em] cards:mb-2.5 cards:text-[28px] cards:font-[650] cards:tracking-[-0.03em] native:text-[34px] native:font-bold native:tracking-[0.01em] cockpit:mt-1 cockpit:mb-1 cockpit:font-mono cockpit:text-[22px] cockpit:font-bold cockpit:tracking-[-0.02em] ${host && !group ? "italic cards:not-italic cockpit:not-italic" : ""} ${group ? "cards:font-mono cards:text-[24px] cards:font-medium cards:tracking-normal native:font-ui native:text-[28px] native:font-bold cockpit:text-[20px]" : ""}`}>{group ?? host ?? "Sessions"}</h1>
-          {!host && p.settings && !plain && (
-            <button ref={settingsButton} className="-mr-2.5 flex min-h-11 min-w-11 flex-none items-center justify-center rounded-full text-ink2 hover:text-ink aria-pressed:bg-wash aria-pressed:text-ink cards:text-accent cockpit:rounded-md cockpit:text-link" onClick={p.settings} aria-label={p.inSettings ? "Close settings" : "Settings"} title={p.inSettings ? "Close settings" : "Settings"} aria-pressed={p.inSettings ?? false}>
-              <Icon name="settings" className="size-[22px]" />
-            </button>
-          )}
-        </div>
-        {shown.length > 0 && !plain && (
-          <p className="flex flex-wrap items-center gap-3 text-sm text-ink2 cards:gap-1.5 cockpit:font-mono cockpit:text-[13px]">
-            {asking > 0 && <button className={`${tone.asking} ${pill} ${chip} native:bg-accent-soft`} aria-pressed={filter === "asking"} title="Show only these" onClick={() => choose("asking")}><Sym>?</Sym><b className="font-mono font-semibold">{asking}</b>{"\u00a0"}asking</button>}
-            {fresh > 0 && <button className={`${tone.done} ${pill} ${chip} native:bg-done-wash`} aria-pressed={filter === "done"} title="Show only these" onClick={() => choose("done")}><Sym>✓</Sym><b className="font-mono font-semibold">{fresh}</b>{"\u00a0"}new</button>}
-            {working > 0 && <button className={`${tone.working} ${pill} ${chip} native:bg-work-wash`} aria-pressed={filter === "working"} title="Show only these" onClick={() => choose("working")}><Sym>◐</Sym><b className="font-mono font-semibold">{working}</b>{"\u00a0"}working</button>}
-            <button className={`${pill} ${chip} native:bg-wash`} aria-pressed={!filter} title="Show every session" onClick={() => choose(undefined)}><b className="font-mono font-semibold cockpit:font-medium">{shown.length}</b>{"\u00a0"}in all</button>
-            {(launchable(shown) || liveLaunchers.length > 0) && (
-              // The counts' size, its wider target a margin of its own
-              // that moves nothing.
-              <button className={`${pill} relative inline-flex items-center gap-1 text-ink before:absolute before:-inset-x-1.5 before:-inset-y-2.5 before:content-[''] cards:text-accent native:bg-wash cockpit:text-link`} onClick={() => launchFrom(shown, liveLaunchers)}>
-                <Icon name="plus" className="size-3.5" />New agent
-              </button>
-            )}
-          </p>
-        )}
-      </header>
+  // What both trees show: hosts asking to join and a launcher's update;
+  // the list while it comes, or none; the sheets and menus over it.
+  const joined = (
+    <>
       <JoinRequests hosts={p.pendingHosts ?? []} />
       {host && !group && launcherOf(host)?.session.updateAvailable && (
         <p className="mx-5 mb-1 rounded-xl bg-wash px-3.5 py-2.5 text-[14px] text-ink2 cards:mx-3 cockpit:mx-3.5 cockpit:font-mono cockpit:text-[13px]">
@@ -403,30 +388,10 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
           <a className="text-ink underline decoration-ink3 underline-offset-[3px]" href="https://github.com/pirc-dev/pirc/releases" target="_blank" rel="noopener noreferrer">What's new</a>
         </p>
       )}
-      {shown.length > 0 && (!plain || searching || query) && (
-        <div ref={search} className="sticky top-11 z-10 bg-paper new:top-0 px-5 pt-3 pb-1 cards:px-3 cards:pt-2 cards:pb-1.5 native:px-4 cockpit:px-3.5 cockpit:pt-2.5 cockpit:pb-1.5">
-          <label className="flex h-11 items-center gap-2.5 border-b border-rule text-ink3 focus-within:border-ink focus-within:text-ink cards:h-[46px] cards:gap-2 cards:rounded-full cards:border cards:bg-card cards:px-4 cards:focus-within:border-accent cards:focus-within:text-ink3 cards:focus-within:ring-3 cards:focus-within:ring-accent-soft native:h-[38px] native:rounded-[11px] native:border-0 native:bg-wash native:px-2.5 native:focus-within:ring-0 cockpit:h-10 cockpit:gap-2 cockpit:rounded-lg cockpit:border cockpit:bg-card cockpit:px-3 cockpit:focus-within:border-accent">
-            <Icon name="search" className="size-4" />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && found[0]) p.open(found[0].item.id);
-                if (e.key === "Escape") setQuery("");
-              }}
-              placeholder={`Search ${listedHere.length}${filter ? ` ${filter === "done" ? "new" : filter}` : ""} session${listedHere.length === 1 ? "" : "s"}${group ? ` in ${group}` : host ? ` on ${host}` : ""}`}
-              aria-label="Search sessions"
-              autoCapitalize="off"
-              autoCorrect="off"
-              spellCheck={false}
-              enterKeyHint="go"
-              className="min-w-0 flex-1 bg-transparent text-base text-ink outline-none placeholder:text-ink3 native:text-[17px] cockpit:font-mono cockpit:text-sm cockpit:touch:text-base!"
-            />
-            {query && <button className="min-h-11 text-[15px] text-ink cards:text-accent cockpit:font-mono cockpit:text-[13px] cockpit:text-link" onClick={() => setQuery("")}>Cancel</button>}
-          </label>
-        </div>
-      )}
+    </>
+  );
+  const none = (
+    <>
       {/* None yet is not none: grey rows while the list comes, and
           nothing while the relay is out of reach (the banner says why). */}
       {shown.length === 0 && p.listing === "loading" && <Pending />}
@@ -449,6 +414,298 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
           {!host && <p className="max-w-[30ch] font-read leading-relaxed text-ink2">Start pi with the PiRC extension on any of your machines and it appears here.</p>}
         </div>
       )}
+    </>
+  );
+  const overlays = (
+    <>
+      {beside && <LaunchSheet beside={beside.places[0]} places={beside.places} unable={beside.unable} why={beside.why} close={launching.close} open={p.open} />}
+      {rowMenu && rowSession && (rowMenu.mode
+        ? <Actions session={rowSession} run={run(rowSession.id)} close={rowLayer.close} say={(text) => setNotice({ text })} open={p.open} start={rowMenu.mode} />
+        : rowMenu.at
+        ? <RowMenu session={rowSession} items={rowItems(rowSession, news.has(rowSession.id), true)} at={rowMenu.at} pick={pick} close={(refocus) => {
+          setRowMenu(undefined);
+          if (refocus) document.querySelector<HTMLElement>(`[data-row="${CSS.escape(rowSession.id)}"]`)?.focus();
+        }} />
+        : <RowSheet session={rowSession} items={rowItems(rowSession, news.has(rowSession.id), true)} pick={pick} close={rowLayer.close} />)}
+      {notice && (
+        <div role="presentation" className={`edge fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 mx-auto max-w-md rounded-xl px-4 py-2.5 text-[14px] shadow-[0_8px_30px_rgb(0_0_0/0.18)] ring-1 ring-rule ${notice.bad ? "bg-card text-block" : "bg-card text-ink"}`} onClick={() => setNotice(undefined)}>
+          {notice.text}
+        </div>
+      )}
+    </>
+  );
+  if (plain) {
+    const dense = p.wide ?? false;
+    const label = { asking: "Asking", done: "New", working: "Working" };
+    const flat = (sessions: SessionView[]) => <ul className={dense ? "px-1.5" : ""}>{sessions.slice().sort(order).map((s) => row(s))}</ul>;
+    // A new agent from a heading: on a computer, shown while the heading is
+    // pointed at or has the focus; on a touch screen, always.
+    const plus = (sessions: SessionView[], at: string, from: SessionView[] = []) => (launchable(sessions) ?? from[0]) && (
+      <button
+        className={`grid flex-none place-items-center rounded-md text-ink3 hover:text-ink ${dense ? "mr-1 size-6 opacity-0 group-focus-within/h:opacity-100 group-hover/h:opacity-100 [@media(hover:none)]:opacity-100" : "mr-1 size-11"}`}
+        onClick={() => launchFrom(sessions, from)}
+        aria-label={`New agent in ${at}`}
+        title={`New agent in ${at}`}
+      >
+        <Icon name="plus" className={dense ? "size-3.5" : "size-4"} />
+      </button>
+    );
+    // A host's or group's name, which folds it; folded, how many it hides.
+    const fold = (key: string, name: string, list: SessionView[], host: boolean, add?: React.ReactNode) => {
+      const open = isOpen(key);
+      return (
+        <div data-line className={`group/h flex items-center ${dense ? "mx-1.5 rounded-md hover:bg-wash" : ""} ${host ? (dense ? "mt-2.5" : "mt-3") : ""}`}>
+          <button
+            className={`flex min-w-0 flex-1 items-center text-left ${dense ? "min-h-7 px-2.5 text-[12px]" : "min-h-10 px-4 text-[13px]"} ${host ? "font-semibold text-ink2" : "text-ink3"}`}
+            onClick={() => toggle(key)}
+            aria-expanded={open}
+            aria-label={foldSaid(name, { ...tally(list, news), sessions: list.length })}
+          >
+            <span className="flex min-w-0 items-baseline gap-1.5">
+              <span className="truncate">{name}</span>
+              {!open && <span className="flex-none font-normal text-ink3">· {list.length} hidden</span>}
+            </span>
+          </button>
+          {add}
+        </div>
+      );
+    };
+    const pad = dense ? "px-4" : "px-4";
+    const machines = [...hosts.entries(), ...empty.map((l) => [hostOf(l.session), [] as SessionView[]] as const)].sort(([a], [b]) => a.localeCompare(b)).map(([h, list]) => {
+      const idle = list.length === 0 && launcherOf(h);
+      if (idle) {
+        return (
+          <section key={h}>
+            <h2 className={`${dense ? "mt-2.5 px-4 text-[12px] leading-7" : "mt-3 px-4 text-[13px] leading-10"} font-semibold text-ink2`}>{h}</h2>
+            <p className={`${pad} ${dense ? "pl-[38px] text-[12.5px]" : "pl-[38px] text-[13px]"} pb-1 text-ink3`}>
+              {off(idle)
+                ? `Can't start one: ${unavailableWord(idle, now)}`
+                : <>No agents. <button className="text-accent hover:underline" onClick={() => launchFrom([], startOn(h))} aria-label={`Start an agent on ${h}`}>Start one</button></>}
+            </p>
+          </section>
+        );
+      }
+      const hostKey = `h:${h}`;
+      const { groups: gs, loose } = groups(list, order);
+      return (
+        <section key={h}>
+          {fold(hostKey, h, list, true, oneGroup(list) ? plus(list, oneGroup(list)!, startOn(h)) : undefined)}
+          {isOpen(hostKey) && (
+            <>
+              {gs.map((g) => {
+                const key = `g:${h}/${g.name}`;
+                return (
+                  <div key={g.name}>
+                    {fold(key, g.name, g.sessions, false, plus(g.sessions, g.name))}
+                    {isOpen(key) && flat(g.sessions)}
+                  </div>
+                );
+              })}
+              {loose.length > 0 && flat(loose)}
+            </>
+          )}
+        </section>
+      );
+    });
+    const results = (
+      <>
+        <p className="px-4 pt-2 pb-1 text-[12px] text-ink3">
+          {found.length === 0 ? `No session matches “${query.trim()}”` : `${found.length} ${found.length === 1 ? "match" : "matches"}, best first`}
+        </p>
+        <ul className={dense ? "px-1.5" : ""}>{found.map(({ item: s, match }) => <Row key={s.id} session={s} open={p.open} menu={menuOf} matched={new Set(match.positions)} news={news.has(s.id)} now={now} selected={s.id === p.selected} dense={dense} />)}</ul>
+      </>
+    );
+    // What asks, the one colour on the list; tapped, only those. While a
+    // filter shows, the same line says which and undoes it.
+    const ask = filter
+      ? (
+        <span className="flex items-baseline gap-1.5">
+          <span className={`font-semibold ${filter === "asking" ? "text-attn" : "text-ink"}`}>{label[filter]}</span>
+          <span className="text-ink3" aria-hidden="true">·</span>
+          <button className="text-ink2 hover:underline" onClick={() => choose(undefined)}>Show all</button>
+        </span>
+      )
+      : asking > 0
+      ? (
+        <button className="flex items-center gap-1.5 font-semibold text-attn hover:underline" onClick={() => choose("asking")} aria-label={`${asking} asking: show only these`}>
+          <span className="size-[7px] rounded-full bg-attn" aria-hidden="true" />{asking} asking
+        </button>
+      )
+      : undefined;
+    const back = up && (
+      <button className={`-ml-1 flex items-center gap-0.5 text-ink2 hover:text-ink ${dense ? "min-h-7 text-[12.5px]" : "min-h-11 text-[15px]"}`} onClick={() => p.go(up)}>
+        <Icon name="back" className={dense ? "size-4" : "size-5"} />{group ? host : "Sessions"}
+      </button>
+    );
+    const field = (
+      <input
+        type="search"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={searchKeys}
+        placeholder={dense ? "Search" : `Search ${listedHere.length} session${listedHere.length === 1 ? "" : "s"}`}
+        aria-label="Search sessions"
+        aria-keyshortcuts="/"
+        autoCapitalize="off"
+        autoCorrect="off"
+        spellCheck={false}
+        enterKeyHint="go"
+        className={`min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink3 [&::-webkit-search-cancel-button]:hidden ${dense ? "text-[13px]" : "text-base"}`}
+      />
+    );
+    const counts = { asking, done: fresh, working, all: shown.length };
+    const start = launchable(shown) || liveLaunchers.length > 0 ? () => launchFrom(shown, liveLaunchers) : undefined;
+    if (dense) {
+      return (
+        <div className="flex min-h-0 flex-1 flex-col bg-paper">
+          <div className="flex-none px-3 pt-3 pb-1">
+            {back}
+            <div className="flex items-center gap-1.5">
+              <div ref={search} className="flex min-w-0 flex-1"><label className="flex h-[30px] min-w-0 flex-1 items-center gap-1.5 rounded-[7px] bg-wash px-2 text-ink3 focus-within:ring-2 focus-within:ring-accent/40">
+                <Icon name="search" className="size-3.5 flex-none" />
+                {field}
+                {query
+                  ? <button className="grid size-5 flex-none place-items-center text-ink3 hover:text-ink" onClick={() => setQuery("")} aria-label="Clear the search"><Icon name="close" className="size-3.5" /></button>
+                  : <kbd className="flex-none rounded border border-rule bg-card px-1 font-mono text-[11px] leading-4 text-ink3" aria-hidden="true">/</kbd>}
+              </label></div>
+              {start && (
+                <button className="flex h-[30px] flex-none items-center gap-1 rounded-[7px] bg-accent px-2.5 text-[13px] font-semibold text-on-accent" onClick={start} aria-label="New agent" title="New agent">
+                  <Icon name="plus" className="size-3.5" />New
+                </button>
+              )}
+            </div>
+            {shown.length > 0 && (
+              <div className="flex min-h-8 items-center justify-between px-1 text-[12.5px]">
+                {ask ?? <span />}
+                <FilterMenu counts={counts} filter={filter} choose={choose} below>
+                  {(open, toggleMenu) => (
+                    <button className={`flex min-h-7 items-center gap-1 rounded-md px-1.5 hover:bg-wash ${open || filter ? "text-ink" : "text-ink3"}`} onClick={toggleMenu} aria-haspopup="menu" aria-expanded={open} aria-label={`Show: ${filter ? label[filter] : "all"}`}>
+                      {filter ? label[filter] : "All"}
+                      <svg viewBox="0 0 10 10" className="size-2.5 fill-none stroke-current stroke-[1.4]" aria-hidden="true"><path d="M2 4l3 3 3-3" /></svg>
+                    </button>
+                  )}
+                </FilterMenu>
+              </div>
+            )}
+          </div>
+          <div ref={box} className="min-h-0 flex-1 overflow-y-auto pb-3">
+            {joined}
+            {none}
+            <div ref={lines}>{query.trim() ? results : machines}</div>
+          </div>
+          <div className="flex flex-none items-center gap-2 border-t border-rule px-2 py-1">
+            {p.settings && (
+              <button ref={settingsButton} className="flex min-h-8 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-ink2 hover:bg-wash hover:text-ink aria-pressed:bg-wash aria-pressed:text-ink" onClick={p.settings} aria-pressed={p.inSettings ?? false}>
+                <Icon name="settings" className="size-4" />Settings
+              </button>
+            )}
+            {p.settings && (
+              <button className="ml-auto flex min-h-8 items-center gap-1 rounded-md px-2 text-[12px] text-ink3 hover:bg-wash hover:text-ink" onClick={p.settings} aria-label="Keyboard shortcuts, in Settings" aria-keyshortcuts="?">
+                <kbd className="rounded border border-rule bg-card px-1 font-mono text-[11px] leading-4">?</kbd>shortcuts
+              </button>
+            )}
+          </div>
+          {overlays}
+        </div>
+      );
+    }
+    return (
+      <div ref={box} className="flex flex-1 flex-col overflow-y-auto bg-paper">
+        <header ref={heading} className="px-4 pt-2">
+          {back}
+          {ask && <div className="flex min-h-9 items-center text-[13px]">{ask}</div>}
+        </header>
+        {joined}
+        {shown.length > 0 && (searching || query) && (
+          <div className="sticky top-0 z-10 flex items-center gap-2 bg-paper px-4 pt-1 pb-2">
+            <div ref={search} className="flex min-w-0 flex-1"><label className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-[11px] bg-wash px-2.5 text-ink3">
+              <Icon name="search" className="size-4 flex-none" />
+              {field}
+            </label></div>
+            <button className="min-h-11 text-[15px] text-ink" onClick={() => {
+              setQuery("");
+              setSearching(false);
+            }}>Cancel</button>
+          </div>
+        )}
+        {none}
+        <div ref={lines}>{query.trim() ? results : machines}</div>
+        <Dock
+          settings={p.settings}
+          inSettings={p.inSettings}
+          search={() => {
+            setSearching(true);
+            requestAnimationFrame(() => search.current?.querySelector("input")?.focus());
+          }}
+          counts={counts}
+          filter={filter}
+          choose={choose}
+          launch={start}
+        />
+        {overlays}
+      </div>
+    );
+  }
+  return (
+    <div ref={box} className="flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
+      <Bar folded={folded} title={group ?? host ?? "Sessions"} asking={asking} fresh={fresh} working={working} top={() => box.current?.scrollTo({ top: 0, behavior: "smooth" })} />
+      <header ref={heading} className="px-5 pt-3 cards:px-4 cockpit:px-3.5">
+        <div className={`flex min-h-8 items-center text-xs font-semibold tracking-[0.12em] text-ink2 uppercase ${up ? "" : "cards:hidden cockpit:hidden"}`}>
+          {up
+            ? (
+              <button className="-ml-1 flex min-h-11 items-center gap-0.5 text-[15px] font-normal tracking-normal normal-case cards:text-[16px] cards:text-accent cockpit:font-mono cockpit:text-sm" onClick={() => p.go(up)}>
+                <Icon name="back" className="size-5" />{group ? host : "Sessions"}
+              </button>
+            )
+            : new Date(now).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}
+        </div>
+        <div className="flex items-center gap-2">
+          <h1 className={`mt-0.5 mb-1.5 min-w-0 flex-1 truncate font-read text-[34px] leading-tight tracking-[-0.015em] cards:mb-2.5 cards:text-[28px] cards:font-[650] cards:tracking-[-0.03em] native:text-[34px] native:font-bold native:tracking-[0.01em] cockpit:mt-1 cockpit:mb-1 cockpit:font-mono cockpit:text-[22px] cockpit:font-bold cockpit:tracking-[-0.02em] ${host && !group ? "italic cards:not-italic cockpit:not-italic" : ""} ${group ? "cards:font-mono cards:text-[24px] cards:font-medium cards:tracking-normal native:font-ui native:text-[28px] native:font-bold cockpit:text-[20px]" : ""}`}>{group ?? host ?? "Sessions"}</h1>
+          {!host && p.settings && (
+            <button ref={settingsButton} className="-mr-2.5 flex min-h-11 min-w-11 flex-none items-center justify-center rounded-full text-ink2 hover:text-ink aria-pressed:bg-wash aria-pressed:text-ink cards:text-accent cockpit:rounded-md cockpit:text-link" onClick={p.settings} aria-label={p.inSettings ? "Close settings" : "Settings"} title={p.inSettings ? "Close settings" : "Settings"} aria-pressed={p.inSettings ?? false}>
+              <Icon name="settings" className="size-[22px]" />
+            </button>
+          )}
+        </div>
+        {shown.length > 0 && (
+          <p className="flex flex-wrap items-center gap-3 text-sm text-ink2 cards:gap-1.5 cockpit:font-mono cockpit:text-[13px]">
+            {asking > 0 && <button className={`${tone.asking} ${pill} ${chip} native:bg-accent-soft`} aria-pressed={filter === "asking"} title="Show only these" onClick={() => choose("asking")}><Sym>?</Sym><b className="font-mono font-semibold">{asking}</b>{"\u00a0"}asking</button>}
+            {fresh > 0 && <button className={`${tone.done} ${pill} ${chip} native:bg-done-wash`} aria-pressed={filter === "done"} title="Show only these" onClick={() => choose("done")}><Sym>✓</Sym><b className="font-mono font-semibold">{fresh}</b>{"\u00a0"}new</button>}
+            {working > 0 && <button className={`${tone.working} ${pill} ${chip} native:bg-work-wash`} aria-pressed={filter === "working"} title="Show only these" onClick={() => choose("working")}><Sym>◐</Sym><b className="font-mono font-semibold">{working}</b>{"\u00a0"}working</button>}
+            <button className={`${pill} ${chip} native:bg-wash`} aria-pressed={!filter} title="Show every session" onClick={() => choose(undefined)}><b className="font-mono font-semibold cockpit:font-medium">{shown.length}</b>{"\u00a0"}in all</button>
+            {(launchable(shown) || liveLaunchers.length > 0) && (
+              // The counts' size, its wider target a margin of its own
+              // that moves nothing.
+              <button className={`${pill} relative inline-flex items-center gap-1 text-ink before:absolute before:-inset-x-1.5 before:-inset-y-2.5 before:content-[''] cards:text-accent native:bg-wash cockpit:text-link`} onClick={() => launchFrom(shown, liveLaunchers)}>
+                <Icon name="plus" className="size-3.5" />New agent
+              </button>
+            )}
+          </p>
+        )}
+      </header>
+      {joined}
+      {shown.length > 0 && (
+        <div ref={search} className="sticky top-11 z-10 bg-paper px-5 pt-3 pb-1 cards:px-3 cards:pt-2 cards:pb-1.5 native:px-4 cockpit:px-3.5 cockpit:pt-2.5 cockpit:pb-1.5">
+          <label className="flex h-11 items-center gap-2.5 border-b border-rule text-ink3 focus-within:border-ink focus-within:text-ink cards:h-[46px] cards:gap-2 cards:rounded-full cards:border cards:bg-card cards:px-4 cards:focus-within:border-accent cards:focus-within:text-ink3 cards:focus-within:ring-3 cards:focus-within:ring-accent-soft native:h-[38px] native:rounded-[11px] native:border-0 native:bg-wash native:px-2.5 native:focus-within:ring-0 cockpit:h-10 cockpit:gap-2 cockpit:rounded-lg cockpit:border cockpit:bg-card cockpit:px-3 cockpit:focus-within:border-accent">
+            <Icon name="search" className="size-4" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={searchKeys}
+              placeholder={`Search ${listedHere.length}${filter ? ` ${filter === "done" ? "new" : filter}` : ""} session${listedHere.length === 1 ? "" : "s"}${group ? ` in ${group}` : host ? ` on ${host}` : ""}`}
+              aria-label="Search sessions"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+              enterKeyHint="go"
+              className="min-w-0 flex-1 bg-transparent text-base text-ink outline-none placeholder:text-ink3 native:text-[17px] cockpit:font-mono cockpit:text-sm cockpit:touch:text-base!"
+            />
+            {query && <button className="min-h-11 text-[15px] text-ink cards:text-accent cockpit:font-mono cockpit:text-[13px] cockpit:text-link" onClick={() => setQuery("")}>Cancel</button>}
+          </label>
+        </div>
+      )}
+      {none}
       {/* One stop of the Tab key, the arrows inside it (roving.ts). */}
       <div ref={lines}>
       {query.trim()
@@ -472,7 +729,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
               <section key={h} className="pb-1">
                 <div data-line className="flex items-baseline pr-5">
                   <button className="min-w-0 max-w-[60%] pt-4.5 pb-1 pl-5 text-left native:pl-8 cockpit:pl-3.5" onClick={() => p.go({ host: h })} aria-label={`Open ${h}`}>
-                    <h2 className="truncate font-read text-[21px] font-medium italic underline-offset-4 hover:underline cards:text-[17px] cards:font-[650] cards:tracking-[-0.01em] cards:not-italic native:text-[13px] native:font-normal native:tracking-[0.03em] native:text-ink2 native:uppercase new:text-[15px] new:font-semibold new:tracking-[-0.015em] new:text-ink new:normal-case cockpit:font-mono cockpit:text-[13px] cockpit:font-bold cockpit:tracking-[0.06em] cockpit:not-italic cockpit:uppercase">{h}</h2>
+                    <h2 className="truncate font-read text-[21px] font-medium italic underline-offset-4 hover:underline cards:text-[17px] cards:font-[650] cards:tracking-[-0.01em] cards:not-italic native:text-[13px] native:font-normal native:tracking-[0.03em] native:text-ink2 native:uppercase cockpit:font-mono cockpit:text-[13px] cockpit:font-bold cockpit:tracking-[0.06em] cockpit:not-italic cockpit:uppercase">{h}</h2>
                   </button>
                 </div>
                 <NoAgents host={h} launcher={none} now={now} start={() => launchFrom([], startOn(h))} why={() => why(h, none)} />
@@ -483,7 +740,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
             <section key={h} className="pb-1">
               <div data-line className="sticky top-(--held) z-[5] flex items-baseline bg-paper pr-5">
                 <button className="min-w-0 max-w-[60%] pt-4.5 pb-1 pl-5 text-left native:pl-8 cockpit:pl-3.5" onClick={() => p.go({ host: h })} aria-label={`Open ${h}`}>
-                  <h2 className="truncate font-read text-[21px] font-medium italic underline-offset-4 hover:underline cards:text-[17px] cards:font-[650] cards:tracking-[-0.01em] cards:not-italic native:text-[13px] native:font-normal native:tracking-[0.03em] native:text-ink2 native:uppercase new:text-[15px] new:font-semibold new:tracking-[-0.015em] new:text-ink new:normal-case cockpit:font-mono cockpit:text-[13px] cockpit:font-bold cockpit:tracking-[0.06em] cockpit:not-italic cockpit:uppercase">{h}</h2>
+                  <h2 className="truncate font-read text-[21px] font-medium italic underline-offset-4 hover:underline cards:text-[17px] cards:font-[650] cards:tracking-[-0.01em] cards:not-italic native:text-[13px] native:font-normal native:tracking-[0.03em] native:text-ink2 native:uppercase cockpit:font-mono cockpit:text-[13px] cockpit:font-bold cockpit:tracking-[0.06em] cockpit:not-italic cockpit:uppercase">{h}</h2>
                 </button>
                 {/* The plus beside the name, so that the chevron is at the end
                     whether or not there is one. The counts on the name's
@@ -502,34 +759,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
           );
         })}
       </div>
-      {plain && (
-        <Dock
-          settings={p.settings}
-          inSettings={p.inSettings}
-          search={() => {
-            setSearching(true);
-            requestAnimationFrame(() => search.current?.querySelector("input")?.focus());
-          }}
-          counts={{ asking, done: fresh, working, all: shown.length }}
-          filter={filter}
-          choose={choose}
-          launch={launchable(shown) || liveLaunchers.length > 0 ? () => launchFrom(shown, liveLaunchers) : undefined}
-        />
-      )}
-      {beside && <LaunchSheet beside={beside.places[0]} places={beside.places} unable={beside.unable} why={beside.why} close={launching.close} open={p.open} />}
-      {rowMenu && rowSession && (rowMenu.mode
-        ? <Actions session={rowSession} run={run(rowSession.id)} close={rowLayer.close} say={(text) => setNotice({ text })} open={p.open} start={rowMenu.mode} />
-        : rowMenu.at
-        ? <RowMenu session={rowSession} items={rowItems(rowSession, news.has(rowSession.id), true)} at={rowMenu.at} pick={pick} close={(refocus) => {
-          setRowMenu(undefined);
-          if (refocus) document.querySelector<HTMLElement>(`[data-row="${CSS.escape(rowSession.id)}"]`)?.focus();
-        }} />
-        : <RowSheet session={rowSession} items={rowItems(rowSession, news.has(rowSession.id), true)} pick={pick} close={rowLayer.close} />)}
-      {notice && (
-        <div role="presentation" className={`edge fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 mx-auto max-w-md rounded-xl px-4 py-2.5 text-[14px] shadow-[0_8px_30px_rgb(0_0_0/0.18)] ring-1 ring-rule ${notice.bad ? "bg-card text-block" : "bg-card text-ink"}`} onClick={() => setNotice(undefined)}>
-          {notice.text}
-        </div>
-      )}
+      {overlays}
     </div>
   );
 });
@@ -595,7 +825,7 @@ function Counts(p: { sessions: SessionView[]; news: Set<string> }) {
   const pill = "native:rounded-full native:px-[7px] native:py-0.5 native:text-xs";
   const said = [asking > 0 && `${asking} asking`, fresh > 0 && `${fresh} new`, working > 0 && `${working} working`, `${p.sessions.length} ${p.sessions.length === 1 ? "session" : "sessions"}`].filter(Boolean).join(" · ");
   return (
-    <span title={said} className="flex flex-none gap-2.5 text-[12.5px] font-normal tracking-normal text-ink2 normal-case not-italic tabular-nums native:gap-1.5 cockpit:font-mono cockpit:text-xs new:hidden">
+    <span title={said} className="flex flex-none gap-2.5 text-[12.5px] font-normal tracking-normal text-ink2 normal-case not-italic tabular-nums native:gap-1.5 cockpit:font-mono cockpit:text-xs">
       {asking > 0 && <span className={`font-semibold ${tone.asking} ${pill} native:bg-accent-soft cockpit:font-medium`}><Sym>?</Sym>{asking}<Word> asking</Word></span>}
       {fresh > 0 && <span className={`font-semibold ${tone.done} ${pill} native:bg-done-wash cockpit:font-medium`}><Sym>✓</Sym>{fresh}<Word> new</Word></span>}
       {working > 0 && <span className={`font-semibold ${tone.working} ${pill} native:bg-work-wash cockpit:font-medium`}><Sym>◐</Sym>{working}<Word> working</Word></span>}
@@ -671,67 +901,100 @@ function NoAgents(p: { host: string; launcher: Launcher; now: number; start: () 
   );
 }
 
-// New's row: a small mark, the session's name with its window or folder,
-// what it is at as a word (Asking in the orange that means pi needs you,
-// the rest grey, a new one marked by weight alone), its last line and how
-// long ago. Two lines; the cost and the context meter are the chat's.
-function NewRow(p: { session: SessionView; window?: string; news: boolean; matched?: Set<number>; time: string }) {
+// New's row: one line, its state a mark (the orange dot of a question,
+// ◐ working, ✓ new since last opened, nothing idle), the session's name,
+// its folder and how long ago; a question adds what pi asks. A new one is
+// set heavier. Cost and context are the chat's.
+function FlatRow(p: { session: SessionView; news: boolean; matched?: Set<number>; time: string; dense?: boolean }) {
   const s = p.session;
-  const asks = Boolean(s.questions?.length);
-  const state = asks ? "Asking" : s.compacting ? "Compacting" : s.working ? "Working" : p.news ? "New" : "Idle";
-  const where = p.window ?? s.cwd;
+  const q = s.questions?.[0];
+  const mark = q ? "●" : s.working || s.compacting ? "◐" : p.news ? "✓" : "";
   return (
     <>
-      <span className={`col-start-1 row-span-2 row-start-1 grid size-[22px] place-items-center rounded-[6px] font-mono text-[10px] font-semibold ${asks ? "bg-attn-wash text-attn" : "bg-wash text-ink2"}`} aria-hidden="true">{">_"}</span>
-      <span className="col-start-2 row-start-1 flex min-w-0 items-baseline gap-1.5 whitespace-nowrap">
-        <span className={`min-w-0 flex-none truncate text-[15px] tracking-[-0.015em] max-w-[75%] ${p.news ? "font-semibold" : "font-medium"}`}>{p.matched ? <Marked text={title(s)} offset={0} positions={p.matched} /> : title(s)}</span>
-        {where && <span className="min-w-0 truncate text-[13px] text-ink3">{where}</span>}
+      <span className={`col-start-1 row-start-1 text-center text-[11px] ${q ? "text-attn" : "text-ink3"}`} aria-hidden="true">{mark}</span>
+      <span className="col-start-2 row-start-1 flex min-w-0 items-baseline gap-2 whitespace-nowrap">
+        <span className={`max-w-[75%] min-w-0 flex-none truncate ${p.dense ? "text-[13.5px]" : "text-[15px] tracking-[-0.01em]"} ${p.news ? "font-semibold" : ""}`}>{p.matched ? <Marked text={title(s)} offset={0} positions={p.matched} /> : title(s)}</span>
+        {s.cwd && <span className={`min-w-0 truncate font-mono text-ink3 ${p.dense ? "text-[11.5px]" : "text-[12px]"}`}>{s.cwd}</span>}
       </span>
-      <span className={`col-start-3 row-start-1 inline-flex items-center gap-1 justify-self-end rounded-[5px] px-1.5 py-px text-[11px] font-semibold ${asks ? "bg-attn-wash text-attn" : "bg-wash text-ink2"}`}>
-        {state}
+      <span className="col-start-3 row-start-1 flex items-baseline gap-1.5 justify-self-end">
+        {s.notificationsMuted && <span className="self-center text-ink3"><Icon name="muted" className="size-3" /></span>}
+        <span className={`tabular-nums ${p.dense ? "text-[12px]" : "text-[13px]"} ${p.news ? "font-semibold text-ink2" : "text-ink3"}`}>{p.time}</span>
       </span>
-      <span className="col-start-2 row-start-2 flex min-w-0 items-baseline gap-1.5">
-        {s.notificationsMuted && <span className="text-ink3" role="img" aria-label="Notifications muted"><Icon name="muted" className="size-[13px]" /></span>}
-        <span className="min-w-0 truncate text-[13px] text-ink2">{s.last?.text ?? ""}</span>
-      </span>
-      <span className={`col-start-3 row-start-2 justify-self-end text-[11px] tabular-nums ${p.news ? "font-semibold text-ink2" : "text-ink3"}`}>{p.time}</span>
+      {q && <span className={`col-span-2 col-start-2 row-start-2 truncate text-ink2 ${p.dense ? "text-[12.5px]" : "text-[13px]"}`}>{q.title}</span>}
     </>
   );
 }
 
-// New's buttons at the foot of the list, floating over it: Settings,
-// Search and Filter (what the counts did, as a menu), and New agent.
-function Dock(p: { settings?: () => void; inSettings?: boolean; search: () => void; counts: { asking: number; done: number; working: number; all: number }; filter: Counted | undefined; choose: (c: Counted | undefined) => void; launch?: () => void }) {
-  const [menu, setMenu] = useState(false);
-  const glass = "pointer-events-auto flex h-12 items-center rounded-full bg-card/80 text-ink shadow-[0_2px_12px_rgb(20_20_40/0.12)] ring-[0.5px] ring-rule backdrop-blur-xl backdrop-saturate-[1.6]";
+// New's filter: All, Asking, New and Working with their counts, the ones
+// with any; a menu under the button beside the list, over it at the foot.
+function FilterMenu(p: { counts: { asking: number; done: number; working: number; all: number }; filter: Counted | undefined; choose: (c: Counted | undefined) => void; below?: boolean; children: (open: boolean, toggle: () => void) => React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const self = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const out = (e: PointerEvent) => {
+      if (!self.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      self.current?.querySelector<HTMLElement>("[aria-haspopup]")?.focus();
+    };
+    document.addEventListener("pointerdown", out);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("pointerdown", out);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
   const items: [Counted | undefined, string, number][] = [[undefined, "All", p.counts.all], ["asking", "Asking", p.counts.asking], ["done", "New", p.counts.done], ["working", "Working", p.counts.working]];
   return (
-    <div className="pointer-events-none sticky bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-20 mt-6 flex items-end justify-between gap-3 px-4 pb-2">
+    <div ref={self} className="pointer-events-auto relative">
+      {open && (
+        <div className={`absolute z-30 w-48 overflow-hidden rounded-xl bg-card p-1 shadow-[0_8px_30px_rgb(20_20_40/0.18)] ring-[0.5px] ring-rule ${p.below ? "top-full right-0 mt-1" : "bottom-full left-1/2 mb-2 -translate-x-1/2"}`} role="menu" aria-label="Show">
+          {items.filter(([c, , n]) => !c || n > 0).map(([c, label, n]) => (
+            <button
+              key={label}
+              role="menuitemradio"
+              aria-checked={p.filter === c}
+              className={`flex w-full items-center gap-2 rounded-lg px-2.5 text-left hover:bg-wash ${p.below ? "min-h-8 text-[13px]" : "min-h-11 text-[15px]"} ${p.filter === c ? "bg-wash" : ""}`}
+              onClick={() => {
+                setOpen(false);
+                p.choose(c);
+              }}
+            >
+              <span className={`flex-1 ${c === "asking" ? "text-attn" : ""}`}>{label}</span>
+              <span className="text-[12px] text-ink3 tabular-nums">{n}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {p.children(open, () => setOpen(!open))}
+    </div>
+  );
+}
+
+// New's buttons at the foot of the list on a phone, floating over it:
+// Settings, Search and Filter (an orange dot while something asks), and
+// New agent.
+function Dock(p: { settings?: () => void; inSettings?: boolean; search: () => void; counts: { asking: number; done: number; working: number; all: number }; filter: Counted | undefined; choose: (c: Counted | undefined) => void; launch?: () => void }) {
+  const glass = "pointer-events-auto flex h-12 items-center rounded-full bg-card/80 text-ink shadow-[0_2px_12px_rgb(20_20_40/0.12)] ring-[0.5px] ring-rule backdrop-blur-xl backdrop-saturate-[1.6]";
+  const shown = { asking: "Asking", done: "New", working: "Working" };
+  return (
+    <div className="pointer-events-none sticky bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-20 mt-auto flex pt-6 items-end justify-between gap-3 px-4 pb-2">
       {p.settings
         ? <button className={`${glass} w-12 justify-center`} onClick={p.settings} aria-label={p.inSettings ? "Close settings" : "Settings"} aria-pressed={p.inSettings ?? false}><Icon name="settings" className="size-5" /></button>
         : <span />}
-      <div className="relative">
-        {menu && (
-          <div className="pointer-events-auto absolute bottom-full left-1/2 mb-2 w-52 -translate-x-1/2 overflow-hidden rounded-2xl bg-card shadow-[0_8px_30px_rgb(20_20_40/0.18)] ring-[0.5px] ring-rule" role="menu" aria-label="Show">
-            {items.filter(([c, , n]) => !c || n > 0).map(([c, label, n]) => (
-              <button key={label} role="menuitemradio" aria-checked={p.filter === c} className="flex min-h-11 w-full items-center gap-2 border-b border-rule px-4 text-left text-[15px] last:border-0 hover:bg-wash" onClick={() => {
-                setMenu(false);
-                p.choose(c);
-              }}>
-                <span className={`flex-1 ${c === "asking" ? "text-attn" : ""}`}>{label}</span>
-                <span className="text-[13px] text-ink3 tabular-nums">{n}</span>
-                <span className={`w-4 text-ink ${p.filter === c ? "" : "invisible"}`} aria-hidden="true">✓</span>
-              </button>
-            ))}
-          </div>
-        )}
-        <div className={`${glass} gap-1 px-1.5`}>
-          <button className="grid size-10 place-items-center rounded-full" onClick={p.search} aria-label="Search sessions"><Icon name="search" className="size-5" /></button>
-          <button className={`relative grid size-10 place-items-center rounded-full ${p.filter ? "bg-ink text-paper" : ""}`} onClick={() => setMenu(!menu)} aria-label={p.filter ? `Showing ${items.find(([c]) => c === p.filter)?.[1]}: change` : `Show only some${p.counts.asking ? `, ${p.counts.asking} asking` : ""}`} aria-haspopup="menu" aria-expanded={menu}>
-            <svg viewBox="0 0 20 20" className="size-5 fill-none stroke-current stroke-[1.8]" aria-hidden="true"><path d="M3 6h14M6 10h8M8.5 14h3" strokeLinecap="round" /></svg>
-            {p.counts.asking > 0 && p.filter !== "asking" && <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-attn ring-2 ring-card" aria-hidden="true" />}
-          </button>
-        </div>
+      <div className={`${glass} gap-1 px-1.5`}>
+        <button className="grid size-10 place-items-center rounded-full" onClick={p.search} aria-label="Search sessions" aria-keyshortcuts="/"><Icon name="search" className="size-5" /></button>
+        <FilterMenu counts={p.counts} filter={p.filter} choose={p.choose}>
+          {(open, toggle) => (
+            <button className={`relative grid size-10 place-items-center rounded-full ${p.filter ? "bg-ink text-paper" : ""}`} onClick={toggle} aria-haspopup="menu" aria-expanded={open} aria-label={p.filter ? `Showing ${shown[p.filter]}: change` : `Show only some${p.counts.asking ? `, ${p.counts.asking} asking` : ""}`}>
+              <svg viewBox="0 0 20 20" className="size-5 fill-none stroke-current stroke-[1.8]" aria-hidden="true"><path d="M3 6h14M6 10h8M8.5 14h3" strokeLinecap="round" /></svg>
+              {p.counts.asking > 0 && p.filter !== "asking" && <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-attn ring-2 ring-card" aria-hidden="true" />}
+            </button>
+          )}
+        </FilterMenu>
       </div>
       {p.launch
         ? <button className="pointer-events-auto flex h-12 items-center gap-1.5 rounded-full bg-accent px-[18px] text-[15px] font-semibold text-on-accent shadow-[0_2px_12px_rgb(20_20_40/0.18)]" onClick={p.launch}><Icon name="plus" className="size-4" />New agent</button>
@@ -743,7 +1006,7 @@ function Dock(p: { settings?: () => void; inSettings?: boolean; search: () => vo
 // Held this long on a touch screen, a row opens its menu rather than its chat.
 const HOLD_MS = 450;
 
-function Row(p: { session: SessionView; window?: string; open: (id: string) => void; menu: (s: SessionView, at?: { x: number; y: number }) => void; matched?: Set<number>; news: boolean; now: number; selected?: boolean }) {
+function Row(p: { session: SessionView; window?: string; open: (id: string) => void; menu: (s: SessionView, at?: { x: number; y: number }) => void; matched?: Set<number>; news: boolean; now: number; selected?: boolean; dense?: boolean }) {
   const s = p.session;
   const hold = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number }>(undefined);
   // The click that ends a hold does nothing: not open the chat, nor close
@@ -757,7 +1020,7 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
   const last = s.last;
   const lines = p.window !== undefined || p.matched !== undefined;
   // Beside the chat, the session open in it is marked.
-  const selected = p.selected ? "bg-wash cards:bg-accent-soft cards:shadow-[inset_3px_0_0_var(--accent)] cockpit:shadow-[inset_2px_0_0_var(--accent)]" : "";
+  const selected = p.selected ? "bg-wash cards:bg-accent-soft cards:shadow-[inset_3px_0_0_var(--accent)] cockpit:shadow-[inset_2px_0_0_var(--accent)] new:bg-wash new:shadow-none new:before:absolute new:before:inset-y-1.5 new:before:left-0 new:before:w-0.5 new:before:rounded-full new:before:bg-ink" : "";
   const time = <span className={`text-[13px] tabular-nums cards:font-mono cards:text-[12.5px] native:font-ui native:text-[13px] cockpit:font-mono cockpit:text-xs ${p.news ? `font-bold ${tone.done} cards:font-semibold` : "text-ink2 cards:text-ink3 native:text-ink2 cockpit:text-ink3"}`}>{last ? ago(last.at, p.now) : ""}</span>;
   // The cost, the context's meter and a mute go on the row's other line,
   // by the window's name or where it runs, so that only the time shares the
@@ -784,7 +1047,7 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
   return (
     <li data-line className="group relative">
       <button
-        className={`grid min-h-11 select-none [-webkit-touch-callout:none] w-full scroll-mt-28 scroll-mb-2 grid-cols-[22px_minmax(0,1fr)_auto] focus-visible:-outline-offset-2 focus-visible:rounded-none cards:focus-visible:rounded-[inherit] items-baseline gap-x-2.5 py-1.5 pr-5 pl-4.5 text-left active:bg-wash cards:min-h-12 cards:items-center cards:gap-y-px cards:px-3 cards:py-[9px] native:min-h-14 native:grid-cols-[32px_minmax(0,1fr)_auto] native:gap-x-3 native:pr-4 native:pl-3.5 cockpit:pr-3.5 cockpit:pl-7 new:min-h-[58px] new:grid-cols-[22px_minmax(0,1fr)_auto] new:gap-x-[11px] new:gap-y-px new:py-[9px] new:pr-3 new:pl-3 ${selected}`}
+        className={`grid min-h-11 select-none [-webkit-touch-callout:none] w-full scroll-mt-28 scroll-mb-2 grid-cols-[22px_minmax(0,1fr)_auto] focus-visible:-outline-offset-2 focus-visible:rounded-none cards:focus-visible:rounded-[inherit] items-baseline gap-x-2.5 py-1.5 pr-5 pl-4.5 text-left active:bg-wash cards:min-h-12 cards:items-center cards:gap-y-px cards:px-3 cards:py-[9px] native:min-h-14 native:grid-cols-[32px_minmax(0,1fr)_auto] native:gap-x-3 native:pr-4 native:pl-3.5 cockpit:pr-3.5 cockpit:pl-7 new:relative new:grid-cols-[14px_minmax(0,1fr)_auto] new:items-baseline new:gap-x-2 new:gap-y-px ${p.dense ? "new:min-h-[30px] new:rounded-md new:py-[5px] new:pr-2.5 new:pl-2.5 new:hover:bg-wash" : "new:min-h-11 new:py-2.5 new:pr-4 new:pl-4"} ${selected}`}
         onClick={() => p.open(s.id)}
         // Right-clicked, or the menu key or Shift+F10: its menu, at the
         // pointer or under the row. Held on a touch screen, the timer opens
@@ -834,7 +1097,7 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
         aria-keyshortcuts="Shift+F10"
         data-row={s.id}
       >
-        {plain ? <NewRow session={s} window={p.window} news={p.news} matched={p.matched} time={last ? ago(last.at, p.now) : ""} /> : p.window !== undefined
+        {plain ? <FlatRow session={s} news={p.news} matched={p.matched} time={last ? ago(last.at, p.now) : ""} dense={p.dense} /> : p.window !== undefined
           ? <>
             {/* The status and the time go with the name, under the window's. */}
             <span className="col-span-2 col-start-2 row-start-1 flex min-w-0 items-baseline gap-3">
@@ -849,7 +1112,7 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
             <Status on={s.working} compacting={s.compacting} asks={Boolean(s.questions?.length)} news={p.news} className={`w-[22px] text-[15px] leading-[1.35] ${lines ? "row-span-2" : ""}`} />
             {name}{p.matched ? right : <span className="flex items-baseline gap-2">{extra}{right}</span>}
           </>}
-        {p.matched && (
+        {p.matched && !plain && (
           <span className="col-span-2 col-start-2 flex min-w-0 items-baseline gap-3">
             <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink3 cards:font-mono cards:text-xs native:font-ui native:text-[12.5px] cockpit:font-mono cockpit:text-[11.5px]"><Marked text={where(s)} offset={whereAt(s)} positions={p.matched} /></span>
             {extra}
@@ -865,7 +1128,7 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
         aria-label={`Actions for ${title(s)}`}
         aria-haspopup="menu"
         title="Actions"
-        className="edge absolute top-1/2 right-3 hidden size-8 -translate-y-1/2 items-center justify-center rounded-full bg-card text-ink2 shadow-[0_1px_4px_rgb(0_0_0/0.12)] ring-1 ring-rule hover:text-ink [@media(hover:hover)]:group-focus-within:flex [@media(hover:hover)]:group-hover:flex"
+        className="edge absolute top-1/2 right-3 hidden size-8 -translate-y-1/2 items-center justify-center rounded-full bg-card text-ink2 shadow-[0_1px_4px_rgb(0_0_0/0.12)] ring-1 ring-rule hover:text-ink new:right-2 new:size-6 [@media(hover:hover)]:group-focus-within:flex [@media(hover:hover)]:group-hover:flex"
         onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
           p.menu(s, { x: r.right - 240, y: r.bottom + 4 });

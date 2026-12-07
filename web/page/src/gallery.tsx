@@ -393,7 +393,7 @@ function Gallery() {
   if (screen === "pair") return <Pair done={() => {}} />;
   if (screen === "splash") return <Splash />;
   if (screen === "unreachable") return <Splash unreachable />;
-  const list = <Sessions key={scopePath(scope)} sessions={screen === "empty" || screen === "cold" ? [] : sessions} launchers={screen === "cold" ? [] : launchers} listing={screen === "cold" ? "loading" : "listed"} pendingHosts={pendingHosts} scope={scope} open={(id) => { setSettings(false); setOpen(id); }} go={setScope} selected={open} settings={() => setSettings(!settings)} inSettings={settings} />;
+  const list = <Sessions key={scopePath(scope)} sessions={screen === "empty" || screen === "cold" ? [] : sessions} launchers={screen === "cold" ? [] : launchers} listing={screen === "cold" ? "loading" : "listed"} pendingHosts={pendingHosts} scope={scope} open={(id) => { setSettings(false); setOpen(id); }} go={setScope} selected={open} settings={() => setSettings(!settings)} inSettings={settings} wide={wide} />;
   const back = () => setOpen(undefined);
   let chat: React.ReactNode;
   if (settings) chat = <Settings back={() => setSettings(false)} wide={wide} devices={shownDevices} connected />;
