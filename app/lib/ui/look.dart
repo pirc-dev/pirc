@@ -26,6 +26,8 @@ class Look {
     required this.accent,
     required this.onAccent,
     required this.accentSoft,
+    required this.attn,
+    required this.attnWash,
     required this.block,
     required this.done,
     required this.work,
@@ -57,6 +59,10 @@ class Look {
   final Color accent;
   final Color onAccent;
   final Color accentSoft;
+  // pi needs the person: it asks, or waits for a yes. The one colour that
+  // calls for attention; nothing else uses it.
+  final Color attn;
+  final Color attnWash;
   // The statuses, as herdr's: blocked (pi asks), done (finished since last
   // opened), working, idle; and each one's tint, for a badge or a pill.
   final Color block;
@@ -96,6 +102,8 @@ class Look {
     accent: Color(0xFF3F52D6),
     onAccent: Color(0xFFFFFFFF),
     accentSoft: Color(0x1F3F52D6),
+    attn: Color(0xFFA8380A),
+    attnWash: Color(0x1AD9480F),
     block: Color(0xFFB8221A),
     done: Color(0xFF0D6B63),
     work: Color(0xFF9C4806),
@@ -121,6 +129,8 @@ class Look {
     accent: Color(0xFF8B9BFF),
     onAccent: Color(0xFF0D1030),
     accentSoft: Color(0x2E8B9BFF),
+    attn: Color(0xFFFF8A50),
+    attnWash: Color(0x24FF8A50),
     block: Color(0xFFFCA5A5),
     done: Color(0xFF5EEAD4),
     work: Color(0xFFFCD34D),
@@ -133,7 +143,7 @@ class Look {
 
   Look withFont(String? family, {String? mono}) => Look(
         page: page, card: card, sheetCard: sheetCard, sheet: sheet, scrim: scrim, wash: wash, wash2: wash2, rule: rule,
-        ink: ink, ink2: ink2, ink3: ink3, accent: accent, onAccent: onAccent, accentSoft: accentSoft,
+        ink: ink, ink2: ink2, ink3: ink3, accent: accent, onAccent: onAccent, accentSoft: accentSoft, attn: attn, attnWash: attnWash,
         block: block, done: done, work: work, idle: idle,
         blockWash: blockWash, doneWash: doneWash, workWash: workWash, idleWash: idleWash,
         fontFamily: family, monoFamily: mono,

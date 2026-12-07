@@ -227,15 +227,15 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
         );
 
     final eyebrow = Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
-      Container(width: 7, height: 7, decoration: BoxDecoration(color: look.accent, shape: BoxShape.circle)),
-      Text(answerable ? 'PI ASKS' : 'PI ASKS IN ITS TERMINAL', style: look.text(size: TextSize.footnote, weight: FontWeight.w600, color: look.accent, spacing: 0.5)),
+      Container(width: 7, height: 7, decoration: BoxDecoration(color: look.attn, shape: BoxShape.circle)),
+      Text(answerable ? 'PI ASKS' : 'PI ASKS IN ITS TERMINAL', style: look.text(size: TextSize.footnote, weight: FontWeight.w600, color: look.attn, spacing: 0.5)),
     ]);
 
     // The question, scrolled within the dock when it is long, so that its
     // answers stay in view.
     final question = Selectable(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [
-        Text(lines.first.isNotEmpty ? lines.first : 'pi asks', style: look.text(size: TextSize.callout, weight: FontWeight.w600)),
+        Text(lines.first.isNotEmpty ? lines.first : 'pi asks', style: look.text(size: TextSize.body, weight: FontWeight.w600)),
         for (final b in blocks)
           switch (b) {
             QuestionText(:final text) => Text(text, style: look.text(size: TextSize.callout, color: look.ink2)),
@@ -286,7 +286,7 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
                   padding: const EdgeInsets.symmetric(horizontal: 4),
                   minimumSize: const Size(44, 44),
                   onPressed: _sending ? null : _dismiss,
-                  child: Text('Dismiss and stop turn', style: look.text(size: TextSize.callout, weight: FontWeight.w500, color: look.block)),
+                  child: Text('Dismiss and stop turn', style: look.text(size: TextSize.footnote, weight: FontWeight.w500, color: look.ink2)),
                 ),
             ]),
           ),
@@ -430,7 +430,7 @@ class _Option extends StatelessWidget {
       child: Press(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         minimumSize: const Size(0, 46),
-        color: picked ? look.accent.withValues(alpha: 0.12) : look.wash2,
+        color: picked ? look.accentSoft : look.wash2,
         borderRadius: BorderRadius.circular(13),
         onPressed: onTap,
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 10, children: [

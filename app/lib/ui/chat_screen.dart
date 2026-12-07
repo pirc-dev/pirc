@@ -1747,7 +1747,7 @@ class _ToolState extends State<_Tool> with _Remembered {
                 const SizedBox(width: 8),
                 Expanded(child: Text(toolSummary(t).split('\n').first, style: look.mono(size: TextSize.footnote, color: look.ink2), maxLines: 1, overflow: TextOverflow.ellipsis)),
                 if (r?.exitCode != null && r!.exitCode != 0) ...[const SizedBox(width: 8), Text('exit ${r.exitCode}', style: look.mono(size: TextSize.footnote, color: look.block, weight: FontWeight.w600))],
-                if (widget.waiting) ...[const SizedBox(width: 8), Text('Waiting for you', style: look.text(size: TextSize.footnote, weight: FontWeight.w600, color: look.accent))]
+                if (widget.waiting) ...[const SizedBox(width: 8), Text('Waiting for you', style: look.text(size: TextSize.footnote, weight: FontWeight.w600, color: look.attn))]
                 else if (ms != null && ms >= _shownMs) ...[const SizedBox(width: 8), Text(took(ms), style: look.mono(size: TextSize.footnote, color: look.ink3))],
               ]),
             ),
@@ -2147,12 +2147,23 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
       builder: (context, c) => Container(
         decoration: BoxDecoration(color: look.card),
         padding: EdgeInsets.fromLTRB(
-            widget.wide ? math.max(12, (c.maxWidth - 640) / 2) : 12 + pad.left, questions.isNotEmpty ? 2 : 10, widget.wide ? math.max(12, (c.maxWidth - 640) / 2) : 12 + pad.right, 10 + pad.bottom),
+            widget.wide ? math.max(12, (c.maxWidth - 640) / 2) : 12 + pad.left, questions.isNotEmpty ? 8 : 10, widget.wide ? math.max(12, (c.maxWidth - 640) / 2) : 12 + pad.right, 10 + pad.bottom),
         // While pi asks, the question in the composer's place: a message
         // could not reach pi until it is answered. The text written so far
         // waits in its controller.
         child: questions.isNotEmpty
-            ? QuestionDock(q: questions.first, key: ValueKey(questions.first.id), more: questions.length - 1, model: widget.model, session: s, room: widget.room)
+            // A card of its own, raised over the chat: the one place on the
+            // screen that waits for the person.
+            ? Container(
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                decoration: BoxDecoration(
+                  color: look.card,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: look.rule, width: 0.5),
+                  boxShadow: [BoxShadow(color: const Color(0x1F000000), blurRadius: 18, offset: const Offset(0, -2))],
+                ),
+                child: QuestionDock(q: questions.first, key: ValueKey(questions.first.id), more: questions.length - 1, model: widget.model, session: s, room: widget.room),
+              )
             : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 10, children: [
                 // Other extensions' widgets pi shows above its input, above
                 // the box; not while pi asks, whose question takes the room.
