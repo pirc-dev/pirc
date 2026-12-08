@@ -43,6 +43,8 @@ import 'package:pirc/ui/join_screen.dart';
 import 'package:pirc/ui/lock_screen.dart';
 import 'package:pirc/ui/scan_screen.dart';
 import 'package:pirc/ui/selectable.dart';
+import 'package:pirc/ui/spend_shown.dart';
+import 'package:pirc/ui/usage.dart' show ContextMeter;
 import 'package:pirc/ui/devices.dart';
 import 'package:pirc/ui/hosts.dart';
 import 'package:pirc/ui/files.dart';
@@ -272,6 +274,12 @@ Widget frame(Widget child, {Brightness brightness = Brightness.light, double key
   );
 }
 
+// Context and cost turned on in Settings, for this test.
+void showSpend() {
+  spendShown.value = true;
+  addTearDown(() => spendShown.value = false);
+}
+
 Future<void> phone(WidgetTester tester) async {
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
   tester.view.devicePixelRatio = 3;
@@ -318,6 +326,30 @@ void main() {
       expect(find.textContaining('/srv/relay', findRichText: true), findsNothing);
       expect(find.text('\$1.84'), findsNothing);
       expect(find.bySemanticsLabel(RegExp('so far')), findsNothing);
+    });
+
+    testWidgets('a session list row shows its cost and context only while turned on in Settings, ${b.name}', (tester) async {
+      await phone(tester);
+      final model = await fixture(tester);
+      addTearDown(() => spendShown.value = false);
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, settings: () {}), brightness: b));
+      await tester.pump();
+      expect(find.text('\$1.84'), findsNothing, reason: 'off, the default');
+      expect(find.byType(ContextMeter), findsNothing);
+      spendShown.value = true;
+      await tester.pump();
+      final cost = find.text('\$1.84');
+      expect(cost, findsOneWidget);
+      expect(find.byType(ContextMeter), findsWidgets);
+      final last = find.textContaining('bump the version', findRichText: true);
+      expect((tester.getRect(cost).center.dy - tester.getRect(last).center.dy).abs(), lessThan(3), reason: 'at the end of the second line');
+      expect(tester.getRect(cost).left, greaterThan(tester.getRect(last).right), reason: 'after the latest message');
+      expect(find.bySemanticsLabel(RegExp(r'\$1\.84 so far')), findsOneWidget, reason: 'and a screen reader hears it');
+      spendShown.value = false;
+      await tester.pump();
+      expect(find.text('\$1.84'), findsNothing, reason: 'turned off again');
+      semantics.dispose();
     });
 
     testWidgets('a screen reader hears a row title first, and a fold its counts, ${b.name}', (tester) async {
@@ -1766,6 +1798,7 @@ void main() {
   }
 
   testWidgets('a phone on its side: the header on one line, the box at three, everything clear of the notch', (tester) async {
+    showSpend();
     final model = await docs(tester);
     // An iPhone's notch on the left, its home bar under.
     const size = Size(932, 430);
@@ -2012,6 +2045,7 @@ void main() {
   }, skip: !drawsGoldens, variant: ios);
 
   testWidgets("beside the title, where it runs and the folder's last part; under it, the model with the context and cost", (tester) async {
+    showSpend();
     final model = await docs(tester);
     final long = '/home/me/x/worktrees/${'a-very-long-folder-name/' * 6}site';
     model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i3', 'laptop', SessionAnnouncement(
@@ -2036,7 +2070,21 @@ void main() {
     expect(find.text('laptop · $long'), findsOneWidget, reason: 'the whole folder, in the actions');
   });
 
+  testWidgets("the header's context and cost show only while turned on in Settings", (tester) async {
+    addTearDown(() => spendShown.value = false);
+    await docs(tester);
+    await tester.pump();
+    expect(find.text('61% context · \$1.84'), findsNothing, reason: 'off, the default');
+    spendShown.value = true;
+    await tester.pump();
+    expect(find.text('61% context · \$1.84'), findsOneWidget);
+    spendShown.value = false;
+    await tester.pump();
+    expect(find.text('61% context · \$1.84'), findsNothing);
+  });
+
   testWidgets("the header's context and cost, tapped, say what they are", (tester) async {
+    showSpend();
     await docs(tester);
     expect(find.bySemanticsLabel('Context 61% used · \$1.84 so far: what these mean'), findsOneWidget);
     await tester.tap(find.text('61% context · \$1.84'));
@@ -2052,6 +2100,7 @@ void main() {
   });
 
   testWidgets("the session's actions, and its thinking level changed from them", (tester) async {
+    showSpend();
     final model = await docs(tester);
     expect(find.text('61% context · \$1.84'), findsOneWidget, reason: "the header's figures");
     await openActions(tester);
@@ -4397,7 +4446,8 @@ void main() {
       await phone(tester);
       await open(tester);
       // The row, under the section of the same name (on Android as written).
-      await tester.ensureVisible(find.text('This phone').last);
+      await tester.scrollUntilVisible(find.text('This phone').last, 200);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('This phone').last);
       await tester.pumpAndSettle();
       expect(find.descendant(of: find.byType(DeviceSheet), matching: find.text('This phone')), findsOneWidget);
@@ -4754,6 +4804,31 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(minutes: 31));
     }, variant: both);
+
+    testWidgets('Context and cost turned on in Settings, and kept', (tester) async {
+      addTearDown(() => spendShown.value = false);
+      final store = await app(tester);
+      await openSettings(tester);
+      final toggle = find.descendant(of: find.ancestor(of: find.text('Context and cost'), matching: find.byType(Row)).first, matching: find.byType(Toggle));
+      expect(tester.widget<Toggle>(toggle).value, isFalse, reason: 'off, the default');
+      expect(find.text("Off: in the session's actions (•••)."), findsOneWidget);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Toggle>(toggle).value, isTrue);
+      expect(spendShown.value, isTrue);
+      expect(await prefs.spends(), isTrue);
+      // Opened again: on from the start.
+      spendShown.value = false;
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(PircApp(store: store, prefs: prefs, fontFamily: font));
+      for (var i = 0; i < 5 && find.byType(SessionsScreen).evaluate().isEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump();
+      }
+      expect(spendShown.value, isTrue);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(minutes: 31));
+    });
 
     testWidgets('Light chosen on a dark phone draws light; System follows the phone as it changes', (tester) async {
       tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;

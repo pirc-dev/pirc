@@ -9,6 +9,7 @@ import '../push/push.dart';
 import '../relay/keys.dart';
 import 'app.dart';
 import 'outside.dart';
+import '../ui/spend_shown.dart';
 
 // How long an unlocked key may be held, as the switch offers them.
 const holds = [Duration.zero, Duration(minutes: 5), Duration(minutes: 30), Duration(hours: 1), Duration(hours: 4)];
@@ -27,6 +28,7 @@ class PhoneSettings extends ChangeNotifier {
     } on Object {
       biometry = 'none';
     }
+    spendShown.value = await prefs.spends();
     return PhoneSettings._(store, prefs, push, resync ?? () {}, protect && await prefs.locks(), await prefs.hold(), await prefs.notifies(), await prefs.scheme(), biometry);
   }
 
@@ -116,6 +118,16 @@ class PhoneSettings extends ChangeNotifier {
     hold = d;
     notifyListeners();
     await prefs.setHold(d);
+  }
+
+  // Whether the list and the chat show a session's context and cost
+  // (spend_shown.dart).
+  bool get spend => spendShown.value;
+  Future<void> setSpend(bool on) async {
+    if (on == spendShown.value) return;
+    spendShown.value = on;
+    notifyListeners();
+    await prefs.setSpends(on);
   }
 
   Future<void> setScheme(Scheme s) async {

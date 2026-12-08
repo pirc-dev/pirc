@@ -32,6 +32,8 @@ import 'keys.dart';
 import 'launch.dart';
 import 'look.dart';
 import 'sheet.dart';
+import 'spend_shown.dart';
+import 'usage.dart';
 import 'adaptive.dart';
 import 'actions.dart' show ActionStart, SessionActions;
 import 'row_menu.dart';
@@ -941,6 +943,21 @@ class _Row extends StatefulWidget {
 class _RowState extends State<_Row> {
   var _down = false;
 
+  // A screen reader hears the cost too while it shows (spend_shown.dart).
+  @override
+  void initState() {
+    super.initState();
+    spendShown.addListener(_spendTurned);
+  }
+
+  @override
+  void dispose() {
+    spendShown.removeListener(_spendTurned);
+    super.dispose();
+  }
+
+  void _spendTurned() => setState(() {});
+
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
@@ -964,6 +981,7 @@ class _RowState extends State<_Row> {
       ?asks,
       if (widget.at case final where?) where else if (s.cwd.isNotEmpty) shortPath(s.cwd),
       if (s.notificationsMuted == true) 'Notifications muted',
+      if (s.usage != null && spendShown.value) Spend.of(s.usage!).said,
     ].join(', ');
     final where = widget.at;
     return Semantics(
@@ -996,10 +1014,10 @@ class _RowState extends State<_Row> {
                   const SizedBox(width: 10),
                   if (busy) const _Busy() else Text(shown, style: look.text(size: TextSize.footnote, color: look.ink3).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
                 ]),
-                if (where != null || said.isNotEmpty)
+                if (where != null || said.isNotEmpty || s.usage != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 1),
-                    child: Text.rich(
+                    child: _WithUsage(usage: s.usage, child: Text.rich(
                       TextSpan(children: [
                         if (where != null) TextSpan(text: where, style: look.text(size: TextSize.footnote, weight: FontWeight.w500, color: look.ink2)),
                         if (where != null && said.isNotEmpty) const TextSpan(text: ' · '),
@@ -1008,7 +1026,7 @@ class _RowState extends State<_Row> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: look.text(size: TextSize.footnote, color: asks != null ? look.ink2 : look.ink3),
-                    ),
+                    )),
                   ),
               ]),
             ),
@@ -1017,6 +1035,37 @@ class _RowState extends State<_Row> {
       ),
     );
   }
+}
+
+// A row's second line, and at its end, while turned on in Settings
+// (spend_shown.dart), what the session has cost, its whole total as pi's
+// footer shows it, and a meter of its context: grey, the working colour
+// above 70% and the asking colour above 90%.
+class _WithUsage extends StatelessWidget {
+  const _WithUsage({required this.usage, required this.child});
+  final SessionUsageView? usage;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+        valueListenable: spendShown,
+        builder: (context, on, _) {
+          final u = usage;
+          if (!on || u == null) return child;
+          final look = Look.of(context);
+          final spend = Spend.of(u);
+          return Row(children: [
+            Expanded(child: child),
+            const SizedBox(width: 10),
+            ExcludeSemantics(
+              child: Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
+                Text(spend.costText, style: look.text(size: TextSize.footnote, color: look.ink3).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+                ContextMeter(spend),
+              ]),
+            ),
+          ]);
+        },
+      );
 }
 
 // pi's mark, its pixel P and i, on a tile: dark on a light page, light on

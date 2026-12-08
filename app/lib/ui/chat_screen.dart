@@ -45,6 +45,7 @@ import 'wide.dart';
 import 'keys.dart';
 import 'launch.dart';
 import 'adaptive.dart';
+import 'spend_shown.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key, required this.model, required this.id, this.drafts, this.open, this.show, this.wide = false});
@@ -616,7 +617,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
                 target: _target,
                 child: Column(
                 children: [
-                  _Header(session: s, ended: ended ? _seen : null, news: model.news, spend: _spend, actions: s == null ? null : _actions, back: !widget.wide, show: widget.show),
+                  ValueListenableBuilder<bool>(valueListenable: spendShown, builder: (context, shown, _) => _Header(session: s, ended: ended ? _seen : null, news: model.news, spend: shown ? _spend : null, actions: s == null ? null : _actions, back: !widget.wide, show: widget.show)),
                   if (_notice != null) _Notice(_notice!, dismiss: () => setState(() => _notice = null)),
                   if (_finding)
                     FindBar(

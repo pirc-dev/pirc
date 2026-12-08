@@ -134,6 +134,11 @@ abstract class AppPrefs implements KeyValues {
 
   Future<void> setScheme(Scheme s) => set('scheme', s == Scheme.system ? null : s.name);
 
+  // Whether the list and the chat show a session's context and cost, off
+  // unless turned on.
+  Future<bool> spends() async => await get('spend') == 'on';
+  Future<void> setSpends(bool on) => set('spend', on ? 'on' : null);
+
   // A purchase waiting for approval (Ask to Buy, or the bank's own check),
   // which the store does not say, for the paywall to say across restarts.
   Future<bool> buyWaiting() async => await get('store.waiting') != null;
