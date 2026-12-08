@@ -511,8 +511,10 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
       const open = isOpen(key, still);
       const flip = () => toggle(key, still);
       if (!dense) {
+        // A host's name stays at the top while its sessions scroll under
+        // it, on the page's paper, until the next host's pushes it off.
         return (
-          <div data-line className={`flex items-center pr-2 ${host ? "mt-3 min-h-12 pl-6" : "min-h-11 pl-6"}`}>
+          <div data-line className={`flex items-center pr-2 ${host ? "sticky top-0 z-[5] mt-3 min-h-12 bg-paper pl-6" : "min-h-11 pl-6"}`}>
             <button
               className={`flex min-w-0 flex-1 items-center gap-2 self-stretch text-left ${host ? "text-[18px] font-semibold tracking-[-0.015em] text-ink" : "text-[14.5px] text-ink3"}`}
               onClick={flip}
@@ -570,6 +572,10 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
           {fold(hostKey, h, list, true, oneGroup(list) ? plus(list, oneGroup(list)!, startOn(h)) : undefined)}
           {isOpen(hostKey) && (
             <>
+              {/* Those in no folder first, straight under the host's name,
+                  so that they read as the host's own rather than the last
+                  folder's. */}
+              {loose.length > 0 && flat(loose)}
               {gs.map((g) => {
                 const key = `g:${h}/${g.name}`;
                 return (
@@ -579,7 +585,6 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
                   </div>
                 );
               })}
-              {loose.length > 0 && flat(loose)}
             </>
           )}
         </section>

@@ -305,7 +305,9 @@ not in `web/`, since they belong to neither client.
   pointing at it), and a
   question adds what pi asks. Only "N asking" at the top, which filters
   and then reads "Asking · Show all". On a phone, as Rex's list: the
-  busiest host first, its name large; each folder's name small and grey
+  busiest host first, its name large; straight under it, with no
+  heading, its sessions in no folder (no tmux session or herdr
+  workspace) on a card of their own, then each folder: its name small and grey
   with + and a chevron, its sessions on one rounded card, each with pi's
   mark on a tile (a dot on its corner: orange, it asks; green, something
   new), its name and the time or three pulsing dots while pi works, and
