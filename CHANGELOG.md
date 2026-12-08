@@ -8,6 +8,10 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Extension: a hosted computer's sessions say which requests they take,
+  as on a self-hosted relay, so a client leaves out what a session does
+  not do (a pi that only starts agents, or another kind of session)
+  instead of offering it and showing the refusal.
 - Extension: a session's announcement has its latest message, the
   person's or a finished reply, and when it was written, so the session
   lists show it under every session's name without fetching each one's

@@ -386,16 +386,16 @@ export class Hosted implements ChannelHost {
 
 /**
  * What a list shows of a session beyond its sealed text (the model's
- * provider, the place, the launcher, the latest message...): its
- * announcement without the fields sealed as text or too long for the
- * list. Without the latest message if that makes it longer than the
+ * provider, the place, the launcher, the requests it takes, the latest
+ * message...): its announcement without the fields sealed as text or too
+ * long for the list. Without the latest message if that makes it longer than the
  * details' cap, so the rest is not lost with it.
  */
 export function details(a: SessionAnnouncement): Uint8Array {
   const shown = (latestMessage: SessionAnnouncement["latestMessage"]) =>
     toBinary(
       SessionAnnouncementSchema,
-      create(SessionAnnouncementSchema, { ...a, name: "", cwd: "", hostname: "", firstPrompt: "", requests: [], questions: [], notice: undefined, latestMessage }),
+      create(SessionAnnouncementSchema, { ...a, name: "", cwd: "", hostname: "", firstPrompt: "", questions: [], notice: undefined, latestMessage }),
     );
   const whole = shown(a.latestMessage);
   return whole.length <= DETAILS_MAX_BYTES || !a.latestMessage ? whole : shown(undefined);

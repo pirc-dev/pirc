@@ -20,7 +20,7 @@ import { boxSecrets, notificationSecret, openNotice, readOnlyPair, signingPair }
 
 import { Harness, startHostedRelay } from "../../test/harness.ts";
 import { details, ENDED_FILE, Hosted, type HostedStatus } from "../src/hosted.ts";
-import type { Live } from "../src/live.ts";
+import { REQUESTS, type Live } from "../src/live.ts";
 import { removeAccount } from "../src/account.ts";
 import { accountFolder, accountId, alice, bob, channelSecret, computer, phone, v1, version } from "./account-fixture.ts";
 import { ChannelClient } from "./channel-client.ts";
@@ -101,7 +101,7 @@ test("a computer in an account: sealed announcements, a channel, a removal", asy
   const { dir } = accountFolder([{ counter: 1n, bytes: v1 }, { counter: 2n, bytes: v2 }], relay.origin);
   const statuses: HostedStatus[] = [];
   const requests: SessionMessage[] = [];
-  const announcement = create(SessionAnnouncementSchema, { name: "fix the build", cwd: "/work", model: { provider: "p", id: "m1", name: "Model One" }, notice: { number: BigInt(Date.now()), text: "May I run the tests?" }, latestMessage: { fromUser: false, text: "May I run the tests?" } });
+  const announcement = create(SessionAnnouncementSchema, { name: "fix the build", cwd: "/work", model: { provider: "p", id: "m1", name: "Model One" }, notice: { number: BigInt(Date.now()), text: "May I run the tests?" }, latestMessage: { fromUser: false, text: "May I run the tests?" }, requests: ["prompt", "abort"] });
   const live = { sessionId: SESSION, announcement: () => announcement } as unknown as Live;
   let hosted: Hosted | undefined;
   hosted = await Hosted.open(dir, {
@@ -145,6 +145,7 @@ test("a computer in an account: sealed announcements, a channel, a removal", asy
   const d = fromBinary(SessionAnnouncementSchema, details!);
   assert.deepEqual([d.model?.provider, d.model?.id, d.name, d.cwd, d.notice], ["p", "m1", "", "", undefined]);
   assert.deepEqual([d.latestMessage?.fromUser, d.latestMessage?.text], [false, "May I run the tests?"], "the latest message, for the list's second line");
+  assert.deepEqual(d.requests, ["prompt", "abort"], "the requests it takes, so a client leaves out what it does not");
 
   // The phone's notice, by its read-only key.
   const notification = notificationSecret("phone");
@@ -229,16 +230,18 @@ test("a computer in an account: sealed announcements, a channel, a removal", asy
   for (const d of [p, a, b]) d.conn.stop();
 });
 
-test("details carry the latest message, and leave it out rather than all of them when it would not fit", () => {
+test("details carry the requests and the latest message, and leave the message out rather than all of them when it would not fit", () => {
   const latestMessage = { fromUser: true, text: "x".repeat(160) };
-  const fits = fromBinary(SessionAnnouncementSchema, details(create(SessionAnnouncementSchema, { model: { id: "m1" }, latestMessage })));
+  const requests = Object.keys(REQUESTS).map((r) => r.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`));
+  const fits = fromBinary(SessionAnnouncementSchema, details(create(SessionAnnouncementSchema, { model: { id: "m1" }, requests, latestMessage })));
   assert.equal(fits.latestMessage?.text, latestMessage.text);
+  assert.deepEqual(fits.requests, requests);
   // A long launcher description leaves too little room.
-  const crowded = create(SessionAnnouncementSchema, { model: { id: "m1" }, launcherDescription: "d".repeat(DETAILS_MAX_BYTES - 120), latestMessage });
+  const crowded = create(SessionAnnouncementSchema, { model: { id: "m1" }, launcherDescription: "d".repeat(DETAILS_MAX_BYTES - 120), requests: ["prompt"], latestMessage });
   const bytes = details(crowded);
   assert.ok(bytes.length <= DETAILS_MAX_BYTES);
   const d = fromBinary(SessionAnnouncementSchema, bytes);
-  assert.deepEqual([d.model?.id, d.latestMessage], ["m1", undefined]);
+  assert.deepEqual([d.model?.id, d.requests, d.latestMessage], ["m1", ["prompt"], undefined]);
 });
 
 test("another process leaves the account: this one stops, left", async () => {
