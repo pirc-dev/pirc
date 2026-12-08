@@ -150,12 +150,16 @@ $linked"
     (cd claude-code/plugin && tar -cf - --exclude .claude-plugin/types --exclude bridge --exclude tsconfig.json .) | (cd "$out" && tar -xf -)
     mkdir -p "$out/bridge" "$out/third_party"
     claude-code/build.sh "$version" "$out/bridge/bridge.mjs"
+    # The plugin's own version, its major and minor from plugin.json and the
+    # commit count as the patch, so that every build is newer than the last
+    # and Claude Code offers it as an update.
     node -e '
-      const [version, file] = process.argv.slice(1);
+      const [count, file] = process.argv.slice(1);
       const fs = require("fs");
       const p = JSON.parse(fs.readFileSync(file, "utf8"));
-      fs.writeFileSync(file, JSON.stringify({ ...p, version }, null, 2) + "\n");
-    ' "$version" "$out/.claude-plugin/plugin.json"
+      const [major, minor] = p.version.split(".");
+      fs.writeFileSync(file, JSON.stringify({ ...p, version: `${major}.${minor}.${count}` }, null, 2) + "\n");
+    ' "$(git rev-list --count HEAD)" "$out/.claude-plugin/plugin.json"
     # Where it is published, for the README's install lines, when given.
     if [ -n "${PIRC_MARKETPLACE_URL:-}" ]; then
       sed -i.bak "s|<marketplace-url>|$PIRC_MARKETPLACE_URL|; s|^At the prompt of a Claude Code session, with the address of the git\$|At the prompt of a Claude Code session:|; /^repository this folder is published in:\$/d" "$out/README.md"
