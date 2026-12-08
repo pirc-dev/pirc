@@ -1330,6 +1330,19 @@ void main() {
       await tester.pump(const Duration(minutes: 31));
     });
 
+    testWidgets("a row's second line and time from the host's announcement alone, before any history", (tester) async {
+      await phone(tester);
+      final model = await withBox(tester);
+      model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i7', 'yard', SessionAnnouncement(name: 'build', cwd: '/srv', hostname: 'yard', startedAt: ts(now - 3 * 3600000), place: Place(kind: 'tmux', group: 'ops', window: 'build'), latestMessage: LatestMessage(fromUser: true, text: 'ship it', at: ts(now - 2 * 3600000)))))));
+      await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}), still: true));
+      await tester.pump();
+      expect(find.text('You: ship it'), findsOneWidget);
+      final row = find.ancestor(of: find.text('build'), matching: find.byType(Row)).first;
+      expect(find.descendant(of: row, matching: find.text('2h')), findsOneWidget, reason: 'when it was written, not when the session started');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(minutes: 31));
+    });
+
     testWidgets("a row's dot: orange while pi asks, green when something is new, none else; pulsing dots while pi works", (tester) async {
       await phone(tester);
       final model = await fixture(tester);

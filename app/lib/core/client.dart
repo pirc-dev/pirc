@@ -171,6 +171,13 @@ NoticeView? _noticeView(SessionAnnouncement a) {
   return kind == null ? null : NoticeView(number: a.notice.number.toInt(), kind: kind, text: a.notice.text);
 }
 
+// The latest message the host announced (session.proto, LatestMessage).
+LastView? _latestView(SessionAnnouncement a) {
+  if (!a.hasLatestMessage()) return null;
+  final l = a.latestMessage;
+  return LastView(who: l.fromUser ? 'user' : 'assistant', text: l.text, at: l.hasAt() ? _ms(l.at) : 0);
+}
+
 SessionView _sessionView(String id, SessionEntry e, SessionAnnouncement a) {
   final questions = _questionViews(a);
   return SessionView(
@@ -456,7 +463,11 @@ class Client {
     }
     final id = viewId(ref);
     final s = _sessions[id];
-    final last = s != null && s.ref.sessionId == ref.sessionId ? s.view.last : null;
+    final kept = s != null && s.ref.sessionId == ref.sessionId ? s.view.last : null;
+    final said = _latestView(a);
+    // The host's latest message, unless the chat here has a newer one; a
+    // host before 0.5.2 says none, and the chat's stays.
+    final last = said == null || (kept != null && kept.at > said.at) ? kept : said;
     final view = _sessionView(id, e, a).withLast(last);
     if (s == null) {
       final live = _Live(view, ref, _seeded(ref.sessionId));

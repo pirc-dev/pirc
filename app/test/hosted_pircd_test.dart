@@ -165,6 +165,10 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 500));
     expect(texts(c.events, b.id), isEmpty, reason: 's-b is not watched');
     expect(computer.lines.where((l) => l.startsWith('request pi-b')), isEmpty, reason: "s-b's history waits for a watch");
+    // Its latest message for the list all the same: the host announced it.
+    final listed = c.client.snapshot().sessions.firstWhere((s) => s.id == b.id);
+    expect([listed.last?.who, listed.last?.text, listed.last?.at], ['assistant', 'It builds.', 1800000000000]);
+    expect(c.client.snapshot().sessions.firstWhere((s) => s.id == a.id).last, isNull, reason: 'a host that says none: none until its history comes');
 
     // s-b on screen: watched on the same channel, its history asked, and it streams.
     c.sessions.view(c.client.refOf(b.id)!, true);
