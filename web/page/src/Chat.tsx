@@ -1,7 +1,7 @@
 // One session's chat: its items, the composer, and the session's actions.
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Markdown from "react-markdown";
-import type { AssistantItem, ChatItem, ChatView, SessionView, UserItem } from "../../core/view.ts";
+import type { AssistantItem, ChatItem, ChatView, SessionView, ToolItem, UserItem } from "../../core/view.ts";
 import { live } from "./live.ts";
 import { FILES_MAX, IMAGES_MAX } from "../../core/api.ts";
 import { Icon } from "./icons.tsx";
@@ -15,7 +15,8 @@ import { useHold } from "./update.ts";
 import { type Run } from "./chat.ts";
 import { type Part, partKey, runs, signature, isPlan } from "../../core/chat.ts";
 import { Block, blocksOf, useMarkdown } from "./Markdown.tsx";
-import { Folded, Opened, Tool, Waiting } from "./Tool.tsx";
+import { Called, Folded, Opened, Tool, Waiting } from "./Tool.tsx";
+import { useThinkingShown, useToolsShown } from "./shown.ts";
 import { Composer } from "./Composer.tsx";
 import { CopyButton } from "./Copy.tsx";
 import { loadDraft, saveDraft } from "./drafts.ts";
@@ -560,6 +561,8 @@ function Items(p: {
   top: number;
   fold: (folded: boolean) => void;
 }) {
+  const plain = useLook() === "new";
+  const toolsShown = useToolsShown();
   const box = useRef<HTMLDivElement>(null);
   const folded = useRef(false);
   // Follow the end while the reader is there, and after sending.
@@ -736,12 +739,15 @@ function Items(p: {
           {p.chat.loading && p.chat.items.length === 0 && <Loading />}
           {runs(p.chat.items).map((run) =>
             // A run of tool calls keeps its wrapper as it shrinks, so that a
-            // fold opened in it stays open when the last call finishes.
+            // fold opened in it stays open when the last call finishes. In
+            // New, the run is one line (Called), or not shown at all.
             run.length > 1 || "tools" in run[0] || (run[0].item.kind === "tool" && !isPlan(run[0].item))
-              ? <div key={partKey(run[0])} className="flex flex-col cards:gap-1.5 cockpit:gap-1.5">{run.map((x) => <PartView key={partKey(x)} part={x} />)}</div>
+              ? plain
+                ? toolsShown && <Called key={partKey(run[0])} tools={run.flatMap((x) => ("tools" in x ? x.tools : [x.item as ToolItem]))} />
+                : <div key={partKey(run[0])} className="flex flex-col cards:gap-1.5 cockpit:gap-1.5">{run.map((x) => <PartView key={partKey(x)} part={x} />)}</div>
               : <PartView key={partKey(run[0])} part={run[0]} />
           )}
-          {p.working && quiet(p.chat.items) && <Dots label={p.compacting ? "Compacting" : undefined} />}
+          {p.working && (quiet(p.chat.items) || (plain && !toolsShown && !streamingNow(p.chat.items))) && <Dots label={p.compacting ? "Compacting" : undefined} />}
           {p.pending.map((x) => <Unsent key={x.key} pending={x} asking={p.asking} compacting={p.compacting} retry={() => p.retry(x)} edit={() => p.edit(x)} dismiss={() => p.dismiss(x)} />)}
         </div>
       </div>
@@ -987,12 +993,14 @@ function Assistant(p: { item: AssistantItem }) {
   const markdown = useMarkdown();
   const text = it.blocks.filter((b) => b.kind === "text" && b.text).map((b) => b.text).join("\n\n");
   const done = !it.streaming && (it.stop === "stop" || it.stop === "length") && text.trim() !== "";
+  const thinkingHidden = !useThinkingShown() && useLook() === "new";
   return (
     <div className="flex flex-col gap-3">
       {it.blocks.some((b) => b.text) && <span className="sr-only select-none">pi: </span>}
       {it.blocks.map((b, i) => {
         if (!b.text) return null;
         if (b.kind === "thinking") {
+          if (thinkingHidden) return null;
           return (
             <details key={i} className="group">
               <summary className="hit relative inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 font-read text-[15px] text-ink2 italic [&::-webkit-details-marker]:hidden cards:min-h-[30px] cards:rounded-full cards:bg-wash cards:px-3 cards:text-[13.5px] cards:text-ink3 cards:not-italic native:text-sm native:font-medium cockpit:font-mono cockpit:text-[12.5px] cockpit:text-ink3 cockpit:not-italic">
@@ -1046,4 +1054,10 @@ function HeaderState(p: { session: SessionView; since: number | undefined }) {
   }
   const at = s.last?.at;
   return <span className="tabular-nums">{at ? `Done · ${clockOf(at, now)}` : hostOf(s) ?? "Idle"}</span>;
+}
+
+// Whether pi's reply is coming in now, at the chat's end.
+function streamingNow(items: ChatItem[]): boolean {
+  const last = items.at(-1);
+  return last?.kind === "assistant" && Boolean(last.streaming);
 }

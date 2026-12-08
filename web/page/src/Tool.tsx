@@ -230,3 +230,27 @@ export const Folded = memo(function Folded(p: { tools: ToolItem[] }) {
     </details>
   );
 }, (a, b) => a.tools.length === b.tools.length && a.tools.every((t, i) => t === b.tools[i]));
+
+// New: a run of tool calls as one line, "Called 3 tools", that opens to
+// each, itself a fold. While one runs, "Calling"; a failure counted on it,
+// and the call pi's question holds up.
+export const Called = memo(function Called(p: { tools: ToolItem[] }) {
+  const waitingOn = useContext(Waiting);
+  const [open, toggled] = useFold(`called ${p.tools[0].id}`, false);
+  const n = p.tools.length;
+  const running = p.tools.some((t) => !t.result);
+  const failed = p.tools.filter((t) => t.result && (t.result.isError || (t.result.exitCode ?? 0) !== 0)).length;
+  const waiting = p.tools.some((t) => t.id === waitingOn && !t.result);
+  return (
+    <details className="group" open={open} onToggle={toggled}>
+      <summary className="hit relative inline-flex min-h-[30px] cursor-pointer list-none items-center gap-1.5 rounded-full bg-wash px-3 text-[13.5px] text-ink3 [&::-webkit-details-marker]:hidden">
+        <Icon name="tool" className={`size-3.5 ${running && !waiting ? "animate-pulse" : ""}`} />
+        <span>{running ? "Calling" : "Called"} {n === 1 ? "a tool" : `${n} tools`}</span>
+        {failed > 0 && <span className="text-del">· {failed} failed</span>}
+        {waiting && <span className="font-semibold text-attn">· Waiting for you</span>}
+        <Icon name="chevron" className="size-3 transition-transform group-open:rotate-90" />
+      </summary>
+      <div className="mt-2 ml-4 flex flex-col border-l border-rule pl-3">{p.tools.map((t) => <Tool key={t.id} item={t} />)}</div>
+    </details>
+  );
+}, (a, b) => a.tools.length === b.tools.length && a.tools.every((t, i) => t === b.tools[i]));

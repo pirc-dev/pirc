@@ -13,6 +13,7 @@ import { SideToggle } from "./SideToggle.tsx";
 import { free, setKeys, useKey, useKeyboard, useKeys } from "./keys.ts";
 import { LOOKS, SCHEMES, setLook, setScheme, useChosenLook, useLook, useScheme } from "./look.ts";
 import { setSpendShown, useSpendShown } from "./spendshown.ts";
+import { setThinkingShown, setToolsShown, useThinkingShown, useToolsShown } from "./shown.ts";
 import { live } from "./live.ts";
 import { unblock, unsubscribe, useNotify } from "./Notify.tsx";
 
@@ -56,6 +57,8 @@ export function Settings(p: { back: () => void; wide: boolean; devices: DeviceVi
             <SchemeChoice />
             <Keys />
             <SpendShown />
+            <ToolsShown />
+            <ThinkingShown />
             {hosted.note && <Row label="Keep this browser" sub={hosted.note} />}
             <Leave leave={hosted.leave} />
           </Section>
@@ -66,6 +69,8 @@ export function Settings(p: { back: () => void; wide: boolean; devices: DeviceVi
             <SchemeChoice />
             <Keys />
             <SpendShown />
+            <ToolsShown />
+            <ThinkingShown />
             <SignOut />
           </Section>
         )}
@@ -295,6 +300,36 @@ function Keys() {
           <span>{k("?")} settings</span>
         </p>
       )}
+    />
+  );
+}
+
+// New's chat: pi's tool calls, one line a run that opens to them.
+function ToolsShown() {
+  const on = useToolsShown();
+  const label = useId();
+  if (useLook() !== "new") return null;
+  return (
+    <Row
+      label="Tool calls in the chat"
+      labelId={label}
+      sub={on ? "Folded: “Called 3 tools”, which opens to each." : "Off: only pi's replies show."}
+      end={<Switch on={on} labelledBy={label} set={setToolsShown} />}
+    />
+  );
+}
+
+// New's chat: pi's thinking, folded under "Thinking".
+function ThinkingShown() {
+  const on = useThinkingShown();
+  const label = useId();
+  if (useLook() !== "new") return null;
+  return (
+    <Row
+      label="Thinking in the chat"
+      labelId={label}
+      sub={on ? "Folded under “Thinking”." : "Off: pi's thinking does not show."}
+      end={<Switch on={on} labelledBy={label} set={setThinkingShown} />}
     />
   );
 }
