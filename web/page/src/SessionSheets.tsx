@@ -17,9 +17,9 @@ import { besideWhere, LaunchSheet } from "./Launch.tsx";
 // Short enough for all seven to fit one row on a phone.
 const SHORT: Record<string, string> = { minimal: "min", medium: "med" };
 
-// Whether the session's extension moves in pi's tree. The announcement
-// lists requests by their field names; one that lists none is asked
-// anyway, and says if it cannot.
+// Whether the session takes a request, so that its row shows. The
+// announcement lists requests by their field names; one that lists none
+// (an extension before the list) is asked anyway, and says if it cannot.
 export const takes = (s: SessionView, request: string) => !s.requests || s.requests.includes(request);
 const movesInTree = (s: SessionView) => takes(s, "navigate_tree");
 
@@ -223,21 +223,21 @@ export function Actions(p: {
             onClick={() => void act("mute", { muted: !s.notificationsMuted })}
           />
         )}
-        <SheetRow label="Reload" sub="Asks pi to reload (/reload)" disabled={busy} onClick={async () => {
+        {takes(s, "reload") && <SheetRow label="Reload" sub="Asks pi to reload (/reload)" disabled={busy} onClick={async () => {
           p.close();
           const r = await p.run("reload", {});
           if (r?.ok) p.say("pi is reloading");
-        }} />
+        }} />}
       </SheetGroup>
       <SheetGroup>
-        <SheetRow label="Clone" sub="Asks pi to clone the session (/clone)" disabled={busy} onClick={async () => {
+        {takes(s, "clone") && <SheetRow label="Clone" sub="Asks pi to clone the session (/clone)" disabled={busy} onClick={async () => {
           p.close();
           const r = await p.run("clone", {});
           if (r?.ok) p.say("pi cloned the session");
-        }} />
+        }} />}
         {movesInTree(s) && <SheetRow label="Branches" sub="The branches pi lists for /tree" disabled={busy} onClick={() => setMode("branches")} />}
-        <SheetRow label="Resume" sub="The sessions pi lists for /resume" disabled={busy} onClick={() => setMode("resume")} />
-        <SheetRow label="Clear conversation" sub="Asks pi for a new session (/new)" danger disabled={busy} onClick={() => setMode("new")} />
+        {takes(s, "list_past_sessions") && <SheetRow label="Resume" sub="The sessions pi lists for /resume" disabled={busy} onClick={() => setMode("resume")} />}
+        {takes(s, "new_session") && <SheetRow label="Clear conversation" sub="Asks pi for a new session (/new)" danger disabled={busy} onClick={() => setMode("new")} />}
       </SheetGroup>
       <SheetGroup>
         {s.launcher && p.open && <SheetRow label="New agent" sub={`Another pi beside this one, in ${besideWhere(s)}`} onClick={() => setMode("launch")} />}

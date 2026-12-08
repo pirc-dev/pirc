@@ -3,7 +3,7 @@
 // it. Its owner opens and closes it through useLayer (layer.ts), so that
 // going back closes it. From the bottom, a finger can drag it down to close
 // it (drag.ts).
-import { useEffect, useRef } from "react";
+import { Children, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
 import { SheetDrag } from "./drag.ts";
@@ -94,7 +94,9 @@ export function Sheet(p: { title: string; sub?: string; done?: string; top?: boo
 
 // Rows that belong together: in Quiet and Cockpit, only ruled apart; in
 // Triage and Native, on a card of their own.
+// A group with no rows shows nothing, not an empty card.
 export function SheetGroup(p: { children: React.ReactNode }) {
+  if (Children.toArray(p.children).length === 0) return null;
   return <div className="cards:mx-3 cards:mb-2.5 cards:overflow-hidden cards:rounded-[14px] cards:border cards:border-rule cards:bg-card native:mx-4 native:mb-4 native:border-0 native:bg-sheet-card">{p.children}</div>;
 }
 
