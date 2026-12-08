@@ -304,10 +304,25 @@ function toolResult(id: string, name: string, text: string, isError: boolean): v
 }
 
 // The conversation so far, when the session already had one (a resume).
+// What a person typed, from a user row of Claude Code's history: a slash
+// command is kept as they typed it (`/model opus`); its output and Claude
+// Code's own notes in user rows are not theirs, and are left out.
+function typed(text: string): string {
+  const command = /<command-name>([^<]*)<\/command-name>/.exec(text);
+  if (command) {
+    const args = /<command-args>([^<]*)<\/command-args>/.exec(text)?.[1].trim();
+    const name = command[1].trim();
+    return args ? `${name} ${args}` : name;
+  }
+  if (/^\s*<(local-command-stdout|local-command-stderr|local-command-caveat|system-reminder|bash-stdout|bash-stderr)>/.test(text)) return "";
+  return text;
+}
+
 function loadHistory(rows: { role: string; text: string; toolUses?: { tool_use_id: string; tool: string; input: unknown; text?: string; isError?: boolean }[] }[]): void {
   for (const r of rows) {
     if (r.role === "user") {
-      if (r.text) append({ type: "message", message: userMessage(r.text) });
+      const text = typed(r.text ?? "");
+      if (text) append({ type: "message", message: userMessage(text) });
       continue;
     }
     const content: Record<string, unknown>[] = r.text ? [{ type: "text", text: r.text }] : [];
@@ -428,25 +443,29 @@ function linkPircd(): PircdLink | undefined {
 
 let link: PircdLink | undefined;
 
-// The session's name, as `claude -n` or /rename set it: Claude Code keeps it
-// in the transcript, from the first message on and again every so often, and
-// plugins have no call for it. Its last megabyte is enough.
+// The session's name: the one `claude -n` or /rename set, else the title
+// Claude Code gives the conversation itself. Claude Code keeps both in the
+// transcript, again every so often, and plugins have no call for either. Its
+// last megabyte is enough.
 function titleOf(transcript: string): string | undefined {
   let name: string | undefined;
+  let made: string | undefined;
   try {
     const fd = openSync(transcript, "r");
     try {
       const size = fstatSync(fd).size;
       const buf = Buffer.alloc(Math.min(size, 1 << 20));
       readSync(fd, buf, 0, buf.length, size - buf.length);
-      for (const m of buf.toString("utf8").matchAll(/"type":"custom-title","customTitle":("(?:[^"\\]|\\.)*")/g)) name = JSON.parse(m[1]) as string;
+      const text = buf.toString("utf8");
+      for (const m of text.matchAll(/"type":"custom-title","customTitle":("(?:[^"\\]|\\.)*")/g)) name = JSON.parse(m[1]) as string;
+      for (const m of text.matchAll(/"type":"ai-title","aiTitle":("(?:[^"\\]|\\.)*")/g)) made = JSON.parse(m[1]) as string;
     } finally {
       closeSync(fd);
     }
   } catch {
     // No transcript yet: a new session has none until its first message.
   }
-  return name || undefined;
+  return name || made || undefined;
 }
 
 function rereadTitle(): void {
