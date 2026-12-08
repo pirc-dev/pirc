@@ -36,7 +36,7 @@ import {
 
 import { FILE_CHUNK, FILES_REQUEST, type RelayAnswer } from "./api.ts";
 import { ImageStore, type StoredImage } from "./images.ts";
-import { applyToChat, lastOf, type ChatItem, type ChatView, type DeviceView, type ExtensionUiView, type ModelView, type NoticeView, type PendingHostView, type PlaceView, type QuestionView, type RelayView, type SessionView, type Snapshot, type ViewEvent } from "./view.ts";
+import { applyToChat, lastOf, type ChatItem, type ChatView, type LastView, type DeviceView, type ExtensionUiView, type ModelView, type NoticeView, type PendingHostView, type PlaceView, type QuestionView, type RelayView, type SessionView, type Snapshot, type ViewEvent } from "./view.ts";
 
 // How long a process may be without a session before it is gone: a
 // session change ends one session and announces the next, and a process
@@ -106,6 +106,8 @@ interface Live {
   endTimer: unknown;
   // Numbers items that have no ID of their own yet, unique in the chat.
   unsaved: number;
+  // The latest message its host's announcement gave, if any.
+  said?: LastView;
 }
 
 interface Pending {
@@ -215,6 +217,10 @@ function sessionView(id: string, e: SessionEntry, a: SessionAnnouncement): Sessi
   const thinking = thinkingName(a.thinkingLevel);
   const model = modelView(a.model);
   const place = placeView(a.place);
+  // The latest message as the host says it (extensions from 0.5.2); before
+  // that, the client finds it in the history it loads (lastOf).
+  const said = a.latestMessage;
+  const last: LastView | undefined = said?.text ? { who: said.fromUser ? "user" : "assistant", text: said.text, at: ms(said.at) } : undefined;
   return {
     id,
     sessionId,
@@ -242,6 +248,7 @@ function sessionView(id: string, e: SessionEntry, a: SessionAnnouncement): Sessi
     ...(a.notificationsMuted ? { notificationsMuted: true as const } : {}),
     ...(questions.length ? { questions } : {}),
     ...(notice ? { notice } : {}),
+    ...(last ? { last } : {}),
     ...(a.cost !== undefined ? { usage: { cost: a.cost, ...(a.contextTokens !== undefined ? { contextTokens: Number(a.contextTokens) } : {}), contextWindow: Number(a.contextWindow) } } : {}),
   };
 }
@@ -473,10 +480,14 @@ export class Client {
     }
     const id = viewId(ref);
     const s = this.sessions.get(id);
-    const last = s && s.ref.sessionId === ref.sessionId ? s.view.last : undefined;
-    const view = { ...sessionView(id, e, a), ...(last ? { last } : {}) };
+    const announced = sessionView(id, e, a);
+    // The newer of the host's latest message and the one the history here
+    // holds.
+    const kept = s && s.ref.sessionId === ref.sessionId ? lastOf(s.chat.items) ?? s.view.last : undefined;
+    const last = newer(announced.last, kept);
+    const view = { ...announced, ...(last ? { last } : {}) };
     if (!s) {
-      const live: Live = { view, ref, chat: this.seeded(ref.sessionId), lastSeq: undefined, buffered: [], historyId: undefined, endTimer: undefined, unsaved: 0 };
+      const live: Live = { view, ref, chat: this.seeded(ref.sessionId), lastSeq: undefined, buffered: [], historyId: undefined, endTimer: undefined, unsaved: 0, said: announced.last };
       this.sessions.set(id, live);
       this.o.onEvent({ type: "session", session: view });
       if (live.chat.items.length > 0) this.o.onEvent({ type: "chatReset", id, chat: live.chat });
@@ -486,6 +497,7 @@ export class Client {
     // Back within the grace after ending: its host reconnected, and the
     // relay made the session again, with no client attached to it.
     const back = s.endTimer !== undefined;
+    s.said = announced.last;
     this.clock.clearTimeout(s.endTimer);
     s.endTimer = undefined;
     if (JSON.stringify(view) !== JSON.stringify(s.view)) {
@@ -766,7 +778,9 @@ export class Client {
 
   // The session's latest message, for the list, when it changed.
   private updateLast(s: Live): void {
-    const last = lastOf(s.chat.items);
+    // The history's, unless the host said a newer one (a history loaded
+    // only in part).
+    const last = newer(lastOf(s.chat.items), s.said);
     if (JSON.stringify(last) === JSON.stringify(s.view.last)) return;
     const { last: _, ...rest } = s.view;
     s.view = last ? { ...rest, last } : rest;
@@ -887,4 +901,11 @@ export class Client {
       p.resolve(errorReply(id, ErrorCode.SESSION_GONE, why));
     }
   }
+}
+
+// Of two latest messages, the newer; the first on a tie.
+function newer(a: LastView | undefined, b: LastView | undefined): LastView | undefined {
+  if (!a) return b;
+  if (!b) return a;
+  return b.at > a.at ? b : a;
 }
