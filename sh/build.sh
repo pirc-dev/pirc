@@ -130,7 +130,8 @@ $linked"
         // from, with provenance (.github/workflows/npm.yml).
         repository: { type: "git", url: "git+https://github.com/pirc-dev/pirc.git", directory: "extension" },
         type: "module",
-        keywords: ["pi-package"],
+        // pi-package lists it in the pi package gallery (pi.dev/packages).
+        keywords: src.keywords,
         // The picture the pi package gallery shows (pi.dev/packages).
         pi: { extensions: ["./pi-parts.js", "./loader.js"], image: "https://pirc.dev/shots/web-dark.webp" },
         peerDependencies: src.peerDependencies,
