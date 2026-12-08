@@ -2,7 +2,7 @@
 # Builds one part of PiRC at HEAD into a directory, ready to install
 # (docs/design.md, section 12, step 9; docs/self-hosting.md).
 #
-#   sh/build.sh relay|gateway|web|web-hosted|extension <out-dir>
+#   sh/build.sh relay|gateway|web|web-hosted|extension|claude-code <out-dir>
 #   sh/build.sh version      prints the version a build would have
 #
 # The relay and the gateway are built for this machine (or for GOOS and GOARCH, when set).
@@ -19,7 +19,7 @@ cd "$(dirname "$0")/.."
 
 die() { echo "build: $*" >&2; exit 1; }
 
-usage="usage: sh/build.sh relay|gateway|web|web-hosted|extension <out-dir>, or sh/build.sh version"
+usage="usage: sh/build.sh relay|gateway|web|web-hosted|extension|claude-code <out-dir>, or sh/build.sh version"
 [ $# -ge 1 ] || die "$usage"
 what=$1
 
@@ -140,6 +140,30 @@ $linked"
     ' "$version" "$out/package.json"
     mit "$out/LICENSE"
     cp NOTICE extension/README.md "$out/"
+    for d in "${js_dirs[@]}"; do cp -R "third_party/$d" "$out/third_party/"; done
+    ;;
+
+  claude-code)
+    # The Claude Code plugin, as its marketplace serves it: the folder is the
+    # plugin and the marketplace both (claude-code/plugin/README.md), its
+    # bridge built in, with the version, licences and third-party notices.
+    (cd claude-code/plugin && tar -cf - --exclude .claude-plugin/types --exclude bridge --exclude tsconfig.json .) | (cd "$out" && tar -xf -)
+    mkdir -p "$out/bridge" "$out/third_party"
+    claude-code/build.sh "$version" "$out/bridge/bridge.mjs"
+    node -e '
+      const [version, file] = process.argv.slice(1);
+      const fs = require("fs");
+      const p = JSON.parse(fs.readFileSync(file, "utf8"));
+      fs.writeFileSync(file, JSON.stringify({ ...p, version }, null, 2) + "\n");
+    ' "$version" "$out/.claude-plugin/plugin.json"
+    # Where it is published, for the README's install lines, when given.
+    if [ -n "${PIRC_MARKETPLACE_URL:-}" ]; then
+      sed -i.bak "s|<marketplace-url>|$PIRC_MARKETPLACE_URL|; s|^At the prompt of a Claude Code session, with the address of the git\$|At the prompt of a Claude Code session:|; /^repository this folder is published in:\$/d" "$out/README.md"
+      rm "$out/README.md.bak"
+      ! grep -q '<marketplace-url>' "$out/README.md" || die "the marketplace address was not put in the README"
+    fi
+    mit "$out/LICENSE"
+    cp NOTICE "$out/"
     for d in "${js_dirs[@]}"; do cp -R "third_party/$d" "$out/third_party/"; done
     ;;
 

@@ -1,4 +1,4 @@
-// Puts this Claude Code session on PiRC (claude-code/README.md): it starts the
+// Puts this Claude Code session on PiRC (claude-code/plugin/README.md): it starts the
 // bridge (bridge/bridge.mjs), tells it what the session does, one JSON line
 // at a time, and carries out what PiRC's clients ask, which the bridge sends
 // back the same way.
@@ -47,15 +47,11 @@ async function handle($: any, c: any) {
         break
       case 'compact':
         await $.session.compact(c.instructions ? { instructions: c.instructions } : undefined)
+        void reportUsage($)
         break
       case 'answer':
         S.answers.set(c.id, c.decision)
         break
-      case 'usage': {
-        const u = await $.session.usage()
-        text = JSON.stringify({ context: u.context, cost: u.cost })
-        break
-      }
       default:
         ok = false
         text = `unknown command ${c.c}`
@@ -67,12 +63,19 @@ async function handle($: any, c: any) {
   if (c.rid !== undefined) send($, { t: 'reply', rid: c.rid, ok, text })
 }
 
+// Cost and context, from Claude Code's own figures: after each turn, a
+// compaction and the start.
+async function reportUsage($: any) {
+  const u = await $.session.usage().catch(() => undefined)
+  if (u) send($, { t: 'usage', usd: u.cost?.usd, tokens: u.context?.tokens, window: u.context?.window })
+}
+
 async function loop($: any) {
   let buf = ''
   for (;;) {
     const piece = await $.process.read({ token: S.token })
     if ('exit' in piece) {
-      $.ui.status('pirc: the bridge stopped')
+      $.ui.status('the PiRC bridge stopped')
       return
     }
     if (!('text' in piece)) continue
@@ -118,7 +121,8 @@ export const register: Register = on => {
       model: await $.session.model(),
       history,
     })
-    $.ui.status('pirc: on')
+    void reportUsage($)
+    $.ui.status('shared on PiRC')
     return r
   })
 
@@ -181,6 +185,7 @@ export const register: Register = on => {
     if (x.agentId === undefined) {
       send($, { t: 'turn_end', aborted: x.isAborted === true })
       S.turnId = undefined
+      void reportUsage($)
     }
     return next(e)
   })

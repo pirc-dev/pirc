@@ -1,4 +1,4 @@
-// The bridge between one Claude Code session and PiRC (claude-code/README.md).
+// The bridge between one Claude Code session and PiRC (claude-code/plugin/README.md).
 //
 // The PiRC plugin for Claude Code starts this process and tells it what the
 // session does, one JSON line at a time on standard input; what PiRC's
@@ -11,7 +11,7 @@
 // It only ever joins a running pircd's account; it never joins or leaves an
 // account, enrols, starts a launcher or connects to a relay by itself.
 import { randomBytes } from "node:crypto";
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -428,12 +428,57 @@ function linkPircd(): PircdLink | undefined {
 
 let link: PircdLink | undefined;
 
+// The session's name, as `claude -n` or /rename set it: Claude Code keeps it
+// in the transcript, from the first message on and again every so often, and
+// plugins have no call for it. Its last megabyte is enough.
+function titleOf(transcript: string): string | undefined {
+  let name: string | undefined;
+  try {
+    const fd = openSync(transcript, "r");
+    try {
+      const size = fstatSync(fd).size;
+      const buf = Buffer.alloc(Math.min(size, 1 << 20));
+      readSync(fd, buf, 0, buf.length, size - buf.length);
+      for (const m of buf.toString("utf8").matchAll(/"type":"custom-title","customTitle":("(?:[^"\\]|\\.)*")/g)) name = JSON.parse(m[1]) as string;
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    // No transcript yet: a new session has none until its first message.
+  }
+  return name || undefined;
+}
+
+function rereadTitle(): void {
+  const name = titleOf(state.file);
+  if (name && name !== state.name) {
+    state.name = name;
+    live()?.onAnnouncementChanged();
+  }
+}
+
+// What the session has cost, from Claude Code's own ledger, kept as pi keeps
+// spending outside its messages (a usage entry), and how full the context is.
+let costSoFar = 0;
+function usage(e: { usd?: number; tokens?: number; window?: number }): void {
+  if (e.usd !== undefined) {
+    if (e.usd < costSoFar) costSoFar = 0; // /clear starts the ledger over
+    const more = e.usd - costSoFar;
+    if (more > 0) append({ type: "usage", usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: more } } });
+    costSoFar = e.usd;
+  }
+  if (e.tokens !== undefined) state.context = e.tokens;
+  if (e.window) state.model = { ...state.model, contextWindow: e.window };
+  live()?.onAnnouncementChanged();
+}
+
 function start(h: { sessionId: string; cwd: string; transcript: string; model: unknown; history: never[] }): void {
   state.sessionId = h.sessionId;
   state.cwd = h.cwd;
   state.file = h.transcript;
   const id = typeof h.model === "string" ? h.model : String((h.model as { id?: string })?.id ?? "");
   state.model = MODELS.find((m) => m.id === id || id.includes(m.name.split(" ")[0].toLowerCase())) ?? state.model;
+  state.name = titleOf(h.transcript);
   loadHistory(h.history ?? []);
   link = linkPircd();
   host.dialogs.install(ui as never, () => host.dialogs);
@@ -493,7 +538,10 @@ function onLine(e: Record<string, any>): void {
       if (id === undefined) return;
       return toolResult(id, e.name, e.text, e.isError);
     }
+    case "usage":
+      return usage(e);
     case "turn_end":
+      rereadTitle();
       state.working = false;
       assistant = undefined;
       return l?.onWorking(false);
