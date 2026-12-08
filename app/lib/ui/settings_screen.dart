@@ -137,7 +137,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     if (s.permission == Permission.denied) _Link(label: "Open the phone's Settings", onTap: s.openPhoneSettings),
                   ],
                   _Row(
-                    label: 'Appearance',
+                    label: 'Light or dark',
                     below: _Choice(values: Scheme.values, chosen: s.scheme, set: s.setScheme, name: (x) => '${x.name[0].toUpperCase()}${x.name.substring(1)}'),
                   ),
                   _Row(
@@ -387,7 +387,7 @@ class _Choice<T> extends StatelessWidget {
     }
     return Container(
       padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(99)),
       child: Row(spacing: 3, children: [
         for (final v in values)
           Expanded(
@@ -404,7 +404,7 @@ class _Choice<T> extends StatelessWidget {
                   height: 36,
                   alignment: Alignment.center,
                   decoration: v == chosen
-                      ? BoxDecoration(color: look.page, borderRadius: BorderRadius.circular(9), boxShadow: const [BoxShadow(color: Color(0x1f000000), blurRadius: 3, offset: Offset(0, 1))])
+                      ? BoxDecoration(color: look.page, borderRadius: BorderRadius.circular(99), boxShadow: const [BoxShadow(color: Color(0x1f000000), blurRadius: 3, offset: Offset(0, 1))])
                       : null,
                   child: Text(name(v),
                       maxLines: 1,

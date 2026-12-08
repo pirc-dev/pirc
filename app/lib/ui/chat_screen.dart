@@ -1118,7 +1118,7 @@ class _Ended extends StatelessWidget {
     final host = was == null ? '' : (was.hostLabel.isNotEmpty ? was.hostLabel : was.hostname);
     return LayoutBuilder(
       builder: (context, c) => Container(
-        decoration: BoxDecoration(color: look.card),
+        decoration: BoxDecoration(color: look.page, border: Border(top: BorderSide(color: look.rule, width: 0.5))),
         padding: EdgeInsets.fromLTRB(wide ? math.max(16, (c.maxWidth - 640) / 2) : 16 + pad.left, 12, wide ? math.max(16, (c.maxWidth - 640) / 2) : 16 + pad.right, 12 + pad.bottom),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
           Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 2, children: [
@@ -1130,7 +1130,7 @@ class _Ended extends StatelessWidget {
             Press.filled(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               minimumSize: const Size(44, 44),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(99),
               color: look.accent,
               onPressed: () => showSheet<void>(context, (_) => LaunchSheet(model: model, beside: beside, cwd: was!.cwd, resume: was, open: open!)),
               child: Text('Resume in a new agent', style: look.text(size: TextSize.callout, weight: FontWeight.w600, color: look.onAccent)),
@@ -1150,7 +1150,7 @@ class _EndedMark extends StatelessWidget {
     final look = Look.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(10)),
+      decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(99)),
       child: Text('Ended', style: look.text(size: TextSize.footnote, weight: FontWeight.w600, color: look.ink2)),
     );
   }
@@ -2301,12 +2301,12 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
             // A card of its own, raised over the chat: the one place on the
             // screen that waits for the person.
             ? Container(
-                padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                 decoration: BoxDecoration(
                   color: look.card,
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(22),
                   border: Border.all(color: look.rule, width: 0.5),
-                  boxShadow: [BoxShadow(color: const Color(0x1F000000), blurRadius: 18, offset: const Offset(0, -2))],
+                  boxShadow: const [BoxShadow(color: Color(0x24141428), blurRadius: 30, offset: Offset(0, 8))],
                 ),
                 child: QuestionDock(q: questions.first, key: ValueKey(questions.first.id), more: questions.length - 1, model: widget.model, session: s, room: widget.room),
               )

@@ -217,13 +217,13 @@ class _Blocks extends StatelessWidget {
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           SizedBox(
             width: ordered ? 22 : 18,
-            // A disc as the browser's: 6 across, in the text's colour,
+            // A disc 6 across, in ink3 as the web page's li::marker,
             // centred on the first line.
             child: ordered
                 ? Text('${start + i}.', style: _prose.copyWith(color: look.ink3))
                 : SizedBox(
                     height: MediaQuery.textScalerOf(context).scale(_prose.fontSize ?? 15) * (_prose.height ?? 1.42),
-                    child: Align(alignment: const Alignment(-0.6, 0), child: Container(width: 6, height: 6, decoration: BoxDecoration(color: color ?? look.ink, shape: BoxShape.circle))),
+                    child: Align(alignment: const Alignment(-0.6, 0), child: Container(width: 6, height: 6, decoration: BoxDecoration(color: look.ink3, shape: BoxShape.circle))),
                   ),
           ),
           Expanded(

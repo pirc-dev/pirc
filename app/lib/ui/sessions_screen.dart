@@ -441,8 +441,10 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                             ? _none(look, host, empty.firstWhere((l) => machineOf(l.session) == host))
                             : _host(look, host, list, news, row),
                       ),
-                  // Room for the foot's controls over the list's end.
-                  const SliverToBoxAdapter(child: SizedBox(height: 96)),
+                  // The list's end clears the foot's controls, as the web
+                  // page's bar sits after the list: their height, however
+                  // large the text, where they stand, and 24 between.
+                  SliverToBoxAdapter(child: SizedBox(height: footRoom(context))),
                 ],
               ),
           ),
@@ -1212,6 +1214,15 @@ class _Asking extends StatelessWidget {
 // The controls over the list's end: Settings, Search and Filter, and New
 // agent, the one in the accent. Filter has an orange dot while a
 // session asks.
+// How much the list's end leaves for the foot's controls: where they
+// stand over the bottom, their height (46, or the New agent button's as
+// its text grows), and 24 between.
+@visibleForTesting
+double footRoom(BuildContext context) {
+  final line = MediaQuery.textScalerOf(context).scale(TextSize.callout) * 1.25;
+  return math.max(16.0, MediaQuery.paddingOf(context).bottom) + math.max(46.0, line + 8) + 24;
+}
+
 class _Foot extends StatelessWidget {
   const _Foot({this.settings, this.search, this.filter, this.newAgent, this.asking = false, this.filtered = false});
   final VoidCallback? settings;

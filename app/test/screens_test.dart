@@ -303,6 +303,21 @@ void main() {
     await loadFonts();
   });
 
+  testWidgets("the list's end clears the foot's controls, as the web page's bar comes after the list, even with large text", (tester) async {
+    tester.view.physicalSize = const Size(390 * 3, 520 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final model = await fixture(tester);
+    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, settings: () {}), text: 1.6, size: const Size(390, 520), still: true));
+    await tester.pump();
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -3000));
+    await tester.pumpAndSettle();
+    // The last card's bottom, and the top of the New agent button.
+    final last = tester.getRect(find.ancestor(of: find.text('relay'), matching: find.byWidgetPredicate((w) => w is Container && w.decoration is BoxDecoration && (w.decoration as BoxDecoration).borderRadius == BorderRadius.circular(22))).first).bottom;
+    final foot = tester.getRect(find.ancestor(of: find.text('New agent'), matching: find.byType(Container)).first).top;
+    expect(last, lessThanOrEqualTo(foot - 24), reason: "the last card above the controls, 24 between, as the web's pt-6");
+  });
+
   for (final b in Brightness.values) {
     testWidgets('the session list, ${b.name}', (tester) async {
       await phone(tester);
@@ -2777,6 +2792,12 @@ void main() {
       testWidgets('a confirm: its text as written, the tool waiting on it, Yes with a note, ${b.name}', (tester) async {
         await asked(tester, confirm(), brightness: b);
         expect(find.text('PI ASKS'), findsOneWidget);
+        // As the web page's New: the eyebrow in the asking orange, Dismiss in
+        // the stopping red, on a card 22 round.
+        final look = b == Brightness.dark ? Look.dark : Look.light;
+        expect(tester.widget<Text>(find.text('PI ASKS')).style?.color, look.asks);
+        expect(tester.widget<Text>(find.text('Dismiss and stop turn')).style?.color, look.block);
+        expect(find.ancestor(of: find.text('PI ASKS'), matching: find.byWidgetPredicate((w) => w is Container && (w.decoration as BoxDecoration?)?.borderRadius == BorderRadius.circular(22))), findsOneWidget);
         expect(find.text('Auto mode permission ask'), findsOneWidget);
         expect(find.textContaining('git push nowhere main'), findsWidgets);
         expect(find.text(' · Waiting for you'), findsOneWidget, reason: 'on the run with the check it is about');
@@ -3691,7 +3712,7 @@ void main() {
     expect(find.textContaining('path  package.json'), findsOneWidget, reason: 'the read still open');
   });
 
-  testWidgets("as the web page's New: what pi is doing under the title, a long tool line scrolls sideways, a list's discs in the text's colour", (tester) async {
+  testWidgets("as the web page's New: what pi is doing under the title, a long tool line scrolls sideways, a list's discs in ink3 as the web's markers", (tester) async {
     await phone(tester);
     final model = await fixture(tester);
     await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1'), still: true));
@@ -3706,12 +3727,12 @@ void main() {
     for (final e in sideways.evaluate()) {
       expect(((e.widget as SingleChildScrollView).child as Text).overflow, isNot(TextOverflow.ellipsis));
     }
-    // A list: a disc 6 across, in the text's colour.
+    // A list: a disc 6 across, in ink3 as the web's li::marker.
     await tester.pumpWidget(frame(const Markdown('- one\n- two')));
     await tester.pump();
     final discs = find.byWidgetPredicate((w) => w is Container && w.constraints?.maxWidth == 6 && (w.decoration as BoxDecoration?)?.shape == BoxShape.circle);
     expect(discs, findsNWidgets(2));
-    expect((tester.widget<Container>(discs.first).decoration as BoxDecoration).color, Look.light.ink);
+    expect((tester.widget<Container>(discs.first).decoration as BoxDecoration).color, Look.light.ink3);
   });
 
   testWidgets('a run of tool calls is one pill: calling, called, failed, waiting for you; opened, each call', (tester) async {
@@ -4873,7 +4894,7 @@ void main() {
     Future<void> openSettings(WidgetTester tester) async {
       await tester.tap(find.bySemanticsLabel('Settings'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Appearance'));
+      await tester.ensureVisible(find.text('Light or dark'));
       await tester.pumpAndSettle();
     }
 

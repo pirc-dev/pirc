@@ -198,7 +198,7 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
     Widget button(String label, VoidCallback f, {bool primary = false, Widget? lead, bool enabled = true}) => Press(
           padding: const EdgeInsets.symmetric(horizontal: 14),
           minimumSize: const Size(0, 46),
-          color: primary ? look.accent : look.wash2,
+          color: primary ? look.accent : look.wash,
           borderRadius: BorderRadius.circular(13),
           onPressed: _sending || !enabled ? null : f,
           child: Align(
@@ -206,7 +206,7 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
             widthFactor: lead != null ? null : 1,
             child: Row(mainAxisSize: lead != null ? MainAxisSize.max : MainAxisSize.min, children: [
               ?lead,
-              Flexible(child: Text(label, style: look.text(size: TextSize.callout, weight: lead != null ? FontWeight.w500 : FontWeight.w600, color: primary ? look.onAccent : look.ink))),
+              Flexible(child: Text(label, style: look.text(size: TextSize.callout, weight: lead != null ? FontWeight.w400 : FontWeight.w600, color: primary ? look.onAccent : look.ink))),
             ]),
           ),
         );
@@ -227,8 +227,8 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
         );
 
     final eyebrow = Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
-      Container(width: 7, height: 7, decoration: BoxDecoration(color: look.attn, shape: BoxShape.circle)),
-      Text(answerable ? 'PI ASKS' : 'PI ASKS IN ITS TERMINAL', style: look.text(size: TextSize.footnote, weight: FontWeight.w600, color: look.attn, spacing: 0.5)),
+      Container(width: 7, height: 7, decoration: BoxDecoration(color: look.asks, shape: BoxShape.circle)),
+      Text(answerable ? 'PI ASKS' : 'PI ASKS IN ITS TERMINAL', style: look.text(size: TextSize.caption, weight: FontWeight.w600, color: look.asks, spacing: 0.5)),
     ]);
 
     // The question, scrolled within the dock when it is long, so that its
@@ -286,7 +286,7 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
                   padding: const EdgeInsets.symmetric(horizontal: 4),
                   minimumSize: const Size(44, 44),
                   onPressed: _sending ? null : _dismiss,
-                  child: Text('Dismiss and stop turn', style: look.text(size: TextSize.footnote, weight: FontWeight.w500, color: look.ink2)),
+                  child: Text('Dismiss and stop turn', style: look.text(size: TextSize.footnote, weight: FontWeight.w500, color: look.block)),
                 ),
             ]),
           ),
@@ -327,7 +327,7 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
         if (answerable && q.kind == 'select')
           Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 8, children: [
             for (final (i, o) in (q.options ?? const <String>[]).indexed)
-              button(o, () => _answer(option: i), lead: SizedBox(width: 22, child: Text('${i + 1}', style: look.text(size: TextSize.callout, color: look.ink3).copyWith(fontFeatures: const [FontFeature.tabularFigures()])))),
+              button(o, () => _answer(option: i), lead: SizedBox(width: 22, child: Text('${i + 1}', style: look.mono(size: TextSize.footnote, weight: FontWeight.w600, color: look.ink3)))),
           ]),
         // A questionnaire, a question at a time: a step for each, by its
         // label, marked once answered and chosen with a tap; the question,
@@ -346,8 +346,8 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
                   child: Press(
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     minimumSize: const Size(0, 36),
-                    color: i == _at ? look.ink : look.wash2,
-                    borderRadius: BorderRadius.circular(10),
+                    color: i == _at ? look.ink : look.wash,
+                    borderRadius: BorderRadius.circular(99),
                     onPressed: () => setState(() => _at = i),
                     child: Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
                       if (_answered(i))
@@ -362,7 +362,7 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
           ),
         if (answerable && items.isNotEmpty && _at < items.length)
           Column(key: ValueKey('step $_at'), crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 8, children: [
-            Text(items[_at].question, style: look.text(size: TextSize.callout, weight: FontWeight.w600)),
+            Text(items[_at].question, style: look.text(size: TextSize.body, weight: FontWeight.w600)),
             Transform.translate(offset: const Offset(0, -4), child: Text(items[_at].multiSelect ? 'Pick any' : 'Pick one', style: look.text(size: TextSize.footnote, color: look.ink3))),
             for (final (j, o) in items[_at].options.indexed)
               _Option(
@@ -430,7 +430,7 @@ class _Option extends StatelessWidget {
       child: Press(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         minimumSize: const Size(0, 46),
-        color: picked ? look.wash : look.wash2,
+        color: look.wash,
         borderRadius: BorderRadius.circular(13),
         onPressed: onTap,
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 10, children: [
