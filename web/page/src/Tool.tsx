@@ -4,7 +4,7 @@ import type { ToolItem } from "../../core/view.ts";
 import { Icon } from "./icons.tsx";
 import { Thumbs } from "./Images.tsx";
 import { useNow } from "./time.ts";
-import { FullScreen, useFullScreen, Wide } from "./Wide.tsx";
+import { FullScreen, Room, useFullScreen, Wide } from "./Wide.tsx";
 import { diffLines, took } from "../../core/chat.ts";
 import { useLook } from "./look.ts";
 import { DiffView } from "./DiffView.tsx";
@@ -250,7 +250,11 @@ export const Called = memo(function Called(p: { tools: ToolItem[] }) {
         {waiting && <span className="font-semibold text-attn">· Waiting for you</span>}
         <Icon name="chevron" className="size-3 transition-transform group-open:rotate-90" />
       </summary>
-      <div className="mt-2 ml-4 flex flex-col border-l border-rule pl-3">{p.tools.map((t) => <Tool key={t.id} item={t} />)}</div>
+      {/* Each call stays on the list's line: what is wider scrolls, and
+          offers full screen, rather than growing over the indent. */}
+      <Room.Provider value={undefined}>
+        <div className="mt-2 ml-4 flex flex-col border-l border-rule pl-3">{p.tools.map((t) => <Tool key={t.id} item={t} />)}</div>
+      </Room.Provider>
     </details>
   );
 }, (a, b) => a.tools.length === b.tools.length && a.tools.every((t, i) => t === b.tools[i]));
