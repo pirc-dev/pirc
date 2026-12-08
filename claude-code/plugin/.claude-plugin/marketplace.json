@@ -1,5 +1,5 @@
 {
-  "name": "pirc-bridge",
+  "name": "pirc-claude",
   "owner": { "name": "Justino Ltd", "url": "https://pirc.dev" },
   "description": "PiRC's plugin for Claude Code sessions: follow and drive them from PiRC's apps. Experimental.",
   "plugins": [{ "name": "pirc", "source": "./", "description": "Your Claude Code sessions in PiRC, beside your pi sessions: follow and drive them from your phone or a browser. Experimental." }]

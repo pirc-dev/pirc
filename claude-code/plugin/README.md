@@ -1,4 +1,4 @@
-# pirc-bridge (experimental)
+# pirc-claude (experimental)
 
 A plugin that works with Claude Code: it puts your Claude Code sessions on
 [PiRC](https://pirc.dev), beside your pi sessions: follow one from your
@@ -28,7 +28,7 @@ repository this folder is published in:
 
 ```
 /plugin marketplace add <marketplace-url>
-/plugin install pirc@pirc-bridge
+/plugin install pirc@pirc-claude
 ```
 
 Installed for your user, every Claude Code session you start appears in
