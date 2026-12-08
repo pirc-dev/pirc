@@ -14,6 +14,7 @@ const paths = {
   side: <><rect x="3.5" y="5" width="17" height="14" rx="2.5" /><path d="M9.5 5v14M5.8 8.5h1.6M5.8 11h1.6" /></>,
   muted: <><path d="M18 15.5V11a6 6 0 00-9.2-5.1M6.3 8.6A6 6 0 006 11v4.5L4.5 17h11.8M10 20h4M4 4l16 16" /></>,
   tool: <path d="M14.5 4a4.5 4.5 0 00-4.2 6.1l-5.6 5.6a2 2 0 002.8 2.8l5.6-5.6A4.5 4.5 0 0019.5 8.5l-2.6 2.6-2.6-.6-.6-2.6z" />,
+  think: <path d="M9.5 18h5M10.5 21h3M12 3a6 6 0 00-3.6 10.8c.6.5 1 1.2 1 2v.2h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0012 3z" />,
   more: <><circle cx="5.5" cy="12" r="1.2" fill="currentColor" /><circle cx="12" cy="12" r="1.2" fill="currentColor" /><circle cx="18.5" cy="12" r="1.2" fill="currentColor" /></>,
 };
 

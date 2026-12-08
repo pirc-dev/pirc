@@ -293,8 +293,8 @@ not in `web/`, since they belong to neither client.
   pi's tool calls in a row are one grey pill, a wrench and "Called 3
   tools" ("Calling" while one runs, failures counted, "Waiting for you"
   on the call pi's question holds up), which opens to each call, itself
-  a fold; pi's thinking is the "Thinking" pill. Settings turns either
-  off (both on by default), and the chat then leaves it out.
+  a fold; pi's thinking is the same pill, a lightbulb and
+  "Thinking".
   Under each of the person's messages, Copy, its time and two ticks (in
   the conversation pi works from); one still on its way has a clock, then
   one tick once pi has it, with what it waits for on a line of its own. Questions and approvals: one floating

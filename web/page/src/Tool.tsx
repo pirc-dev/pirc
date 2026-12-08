@@ -243,7 +243,7 @@ export const Called = memo(function Called(p: { tools: ToolItem[] }) {
   const waiting = p.tools.some((t) => t.id === waitingOn && !t.result);
   return (
     <details className="group" open={open} onToggle={toggled}>
-      <summary className="hit relative inline-flex min-h-[30px] cursor-pointer list-none items-center gap-1.5 rounded-full bg-wash px-3 text-[13.5px] text-ink3 [&::-webkit-details-marker]:hidden">
+      <summary className="hit relative inline-flex min-h-[30px] cursor-pointer list-none items-center gap-1.5 rounded-full bg-wash px-3 text-sm font-medium text-ink3 [&::-webkit-details-marker]:hidden">
         <Icon name="tool" className={`size-3.5 ${running && !waiting ? "animate-pulse" : ""}`} />
         <span>{running ? "Calling" : "Called"} {n === 1 ? "a tool" : `${n} tools`}</span>
         {failed > 0 && <span className="text-del">· {failed} failed</span>}
