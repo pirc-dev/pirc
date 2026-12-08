@@ -67,6 +67,7 @@ pi's resources, check cost.
 | Relay language | decided | Go (section 9) |
 | Schema and encoding | decided | Protocol Buffers, binary frames, with the Buf toolchain (section 7) |
 | Images in pi's terminal | decided | a client's images are shown in pi's own chat, after their message, as pi draws a tool's images, by a custom entry that does not reach the model or clients (section 8) |
+| Claude Code sessions | open | experimental, opt-in: a Claude Code plugin (`claude-code/`) that appears to pircd as one more pi, so relay, clients and protocol are unchanged; each person runs their own unmodified Claude Code with their own account, and PiRC never handles Claude credentials. Whether it ships, and how the clients present a session that refuses pi-only actions, is not decided |
 | Model persistence | decided | a model chosen remotely is the session's: resuming the session brings it back, but pi's default for new sessions is unchanged, since the extension API cannot change it (section 8) |
 | Session model for every agent | decided | one agent-neutral session model, `pirc.v2alpha1` (`session.proto`), that every agent's adapter fills and every client draws, so a new agent needs only its adapter: the agent's own options, settings and requests carried as it words them, what only the person at the computer can do marked so, pircd the host that keeps each session's state, and version 4 of the local link carrying it (section 7, "The session model") |
 

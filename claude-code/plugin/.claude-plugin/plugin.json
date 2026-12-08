@@ -1,0 +1,6 @@
+{
+  "name": "pirc",
+  "version": "0.1.0",
+  "description": "Puts this Claude Code session on PiRC beside your pi sessions, to follow and drive it from the PiRC app. Experimental.",
+  "license": "MIT"
+}
