@@ -894,6 +894,42 @@ test("the announcement has the session's cost and context use, and a reply annou
   live.dispose();
 });
 
+test("the announcement has the latest message: from the session's file at start, then each message and reply, announced as it comes", () => {
+  const pi = new FakePi();
+  pi.entries = [
+    { type: "message", id: "u0", parentId: null, timestamp: "2026-10-22T00:00:00.000Z", message: user("earlier") },
+    { type: "message", id: "a0", parentId: "u0", timestamp: "2026-10-22T00:00:05.000Z", message: assistant("**Done**: it builds") },
+  ] as SessionEntry[];
+  const sink = new FakeSink();
+  const live = new Live(pi.api(), pi.ctx(), sink, () => new Uint8Array(32), "i1", "resume", "", { pi: "t", extension: "t" });
+  const latest = () => {
+    const l = live.announcement().latestMessage;
+    return l && [l.fromUser, l.text];
+  };
+  assert.deepEqual(latest(), [false, "Done: it builds"]);
+  const u = { ...user("deploy it\nnow"), timestamp: 1_000 } as AgentMessage;
+  live.onMessageStart(u);
+  live.onMessageEnd(u);
+  pi.persist(u);
+  const before = announcements(sink).length;
+  const a = assistant("Deployed.");
+  // The next event finds it persisted, and announces it by itself.
+  live.onMessageStart(a);
+  assert.ok(announcements(sink).length > before, "announced once the person's message was persisted");
+  assert.deepEqual(announcements(sink).at(-1)?.latestMessage?.text, "deploy it");
+  assert.deepEqual(latest(), [true, "deploy it"]);
+  assert.equal(live.announcement().latestMessage?.at?.seconds, 1n);
+  live.onMessageEnd(a);
+  pi.persist(a);
+  live.onWorking(false);
+  assert.deepEqual(announcements(sink).at(-1)?.latestMessage?.text, "Deployed.");
+  // Another branch has its own.
+  pi.entries = pi.entries.slice(0, 1);
+  live.onTree("u0");
+  assert.deepEqual(latest(), [true, "earlier"]);
+  live.dispose();
+});
+
 test("commands: PiRC's own are neither listed nor run as prompt text, nor are pi's built-ins", () => {
   const { pi, live } = setup();
   pi.commands = [{ name: "pirc", source: "extension" }, { name: "pirc:new", source: "extension" }, { name: "review", source: "prompt", description: "Review" }, { name: "deploy", source: "extension" }];

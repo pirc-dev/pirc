@@ -87,7 +87,7 @@ async function fakePi(instanceId: string, sessionId: string, name: string): Prom
         return pi.send({ case: "pong", value: { id: f.kind.value.id } });
       case "welcome":
         pircdInstance = f.kind.value.instanceId;
-        return pi.send({ case: "announce", value: { sessionId, announcement: toBinary(SessionAnnouncementSchema, create(SessionAnnouncementSchema, { name, cwd: "/work", hostname: "build-box", working: true })), pushed: 0n } });
+        return pi.send({ case: "announce", value: { sessionId, announcement: toBinary(SessionAnnouncementSchema, create(SessionAnnouncementSchema, { name, cwd: "/work", hostname: "build-box", working: true, ...(sessionId === "s-b" ? { latestMessage: { fromUser: false, text: "It builds.", at: { seconds: 1_800_000_000n, nanos: 0 } } } : {}) })), pushed: 0n } });
       case "relay":
         if (instanceId === "pi-a" && f.kind.value.mode === RelayMode.CARRIED && f.kind.value.state === "ready") out(`carried ${pircdInstance}`);
         return;

@@ -259,6 +259,12 @@ Within this:
     terminal's order, which reads as naming only the first; pi's name on
     a line under the window's (the window would still look like the
     session's name).
+  - **The latest message.** Under its name a list shows the session's
+    latest message, the person's or a finished reply, and when it was
+    written. The extension announces it (`latest_message`), so that a
+    client lists every session with it without fetching each one's
+    history, which a list of many would have to do over as many channels;
+    a client keeps finding it in the history of a host that does not.
   Rejected: a display string only (clients could not group), a setting in
   `host.json` for a custom command (customisation belongs in extensions),
   polling every few seconds (a loop in every pi process for a rare case),

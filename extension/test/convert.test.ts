@@ -6,7 +6,7 @@ import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { create } from "@bufbuild/protobuf";
 import { ConversationItemSchema, NotificationLevel, StopReason, thinkingLevel, ThinkingLevel } from "@pirc/protocol";
 
-import { atMs, branches, clip, firstLine, firstPrompt, historyItems, lastTurnId, messageItems, promptText, resultFacts, withNotes } from "../src/convert.ts";
+import { atMs, branches, clip, firstLine, firstPrompt, historyItems, lastTurnId, latestMessage, latestOf, messageItems, promptText, resultFacts, withNotes } from "../src/convert.ts";
 
 const at = atMs(0);
 const usage = { input: 3, output: 4, cacheRead: 1, cacheWrite: 2, totalTokens: 7, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.25 } };
@@ -98,6 +98,43 @@ test("a session's first message, as its name: the first line, cut short", () => 
   // A first message with no text (an image alone) does not name it.
   const msg = (id: string, content: unknown) => ({ type: "message", id, parentId: null, timestamp: "2026-10-22T00:00:00.000Z", message: { role: "user", content, timestamp: 0 } } as SessionEntry);
   assert.equal(firstPrompt([msg("u1", [{ type: "image", data: "", mimeType: "image/png" }]), msg("u2", "why is this red?")]), "why is this red?");
+});
+
+test("the latest message, as a list shows it: the person's or a finished reply, its first line, its marks gone, cut short", () => {
+  const entry = (id: string, message: object, timestamp = "2026-10-22T00:00:00.000Z"): SessionEntry => ({ type: "message", id, parentId: null, timestamp, message } as SessionEntry);
+  const reply = (content: object[], extra: object = {}) => ({ role: "assistant", content, api: "x", provider: "p", model: "m", usage, stopReason: "stop", timestamp: 0, ...extra });
+  const shown = (m: object) => {
+    const l = latestMessage(m as never, at);
+    return l && [l.fromUser, l.text];
+  };
+  assert.equal(latestOf([]), undefined);
+  // The reply's last text, after tool calls and thinking; a reply of tool
+  // calls alone and a tool's result are passed over.
+  const branch = [
+    entry("u1", { role: "user", content: "**fix** the build\nplease", timestamp: 0 }),
+    entry("a1", reply([{ type: "thinking", thinking: "hm" }, { type: "text", text: "## Done\n\nIt builds." }, { type: "text", text: "  \n- `make` passes" }]), "2026-10-22T00:01:00.000Z"),
+    entry("a2", reply([{ type: "toolCall", id: "c", name: "bash", arguments: {} }])),
+    entry("r2", { role: "toolResult", toolCallId: "c", toolName: "bash", content: [{ type: "text", text: "out" }], isError: false, timestamp: 0 }),
+  ];
+  const l = latestOf(branch);
+  assert.deepEqual([l?.fromUser, l?.text, l?.at?.seconds], [false, "make passes", BigInt(Date.parse("2026-10-22T00:01:00.000Z") / 1000)]);
+  assert.deepEqual(shown({ role: "user", content: "**fix** the build\nplease", timestamp: 0 }), [true, "fix the build"]);
+  assert.deepEqual(shown({ role: "user", content: "# heading\n", timestamp: 0 }), [true, "heading"]);
+  // Images alone say so; a skill run is its words.
+  const png = { type: "image", data: "AA==", mimeType: "image/png" };
+  assert.deepEqual(shown({ role: "user", content: [png], timestamp: 0 }), [true, "An image"]);
+  assert.deepEqual(shown({ role: "user", content: [png, png], timestamp: 0 }), [true, "2 images"]);
+  assert.deepEqual(shown({ role: "user", content: '<skill name="review" location="/s/SKILL.md">\nReview.\n</skill>', timestamp: 0 }), [true, "/skill:review"]);
+  // A reply that failed or was stopped, with no text.
+  assert.deepEqual(shown(reply([], { stopReason: "error", errorMessage: "rate limited" })), [false, "⚠ rate limited"]);
+  assert.deepEqual(shown(reply([], { stopReason: "error" })), [false, "⚠ the model failed"]);
+  assert.deepEqual(shown(reply([], { stopReason: "aborted" })), [false, "Stopped."]);
+  assert.equal(shown(reply([{ type: "toolCall", id: "c", name: "bash", arguments: {} }])), undefined);
+  // Cut at 160 code points, "…" included, never inside a character.
+  const long = latestMessage({ role: "user", content: "😀".repeat(200), timestamp: 0 } as never, at)!.text;
+  assert.equal(Array.from(long).length, 160);
+  assert.ok(long.endsWith("😀…"));
+  assert.equal(latestMessage({ role: "user", content: "x".repeat(160), timestamp: 0 } as never, at)!.text, "x".repeat(160));
 });
 
 test("thinking levels and clipping", () => {

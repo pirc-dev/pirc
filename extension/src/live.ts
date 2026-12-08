@@ -36,6 +36,7 @@ import {
   requestName,
   type SessionEventSchema,
   type ConversationItem,
+  type LatestMessage,
   type SessionAnnouncement,
   type SessionMessage,
   type Place,
@@ -58,6 +59,8 @@ import {
   branches,
   historyItems,
   lastTurnId,
+  latestMessage,
+  latestOf,
   withNotes,
   type KeptNote,
   messageItems,
@@ -438,6 +441,8 @@ export class Live {
   private replacement: { respond: Respond; timer: NodeJS.Timeout; which: CommandName; summarizing: boolean } | undefined;
   private turnId: string;
   private firstPrompt: string;
+  // The latest message, for the list (session.proto, LatestMessage).
+  private latest: LatestMessage | undefined;
   private pending: Pending[] = [];
   private pendingTimer: NodeJS.Timeout | undefined;
   private assistantId = "";
@@ -483,6 +488,7 @@ export class Live {
     const branch = ctx.sessionManager.getBranch();
     this.turnId = lastTurnId(branch);
     this.firstPrompt = firstPrompt(branch);
+    this.latest = latestOf(branch);
     this.working = !ctx.isIdle();
   }
 
@@ -521,6 +527,7 @@ export class Live {
       extensionVersion: this.versions.extension,
       place,
       firstPrompt: this.firstPrompt,
+      latestMessage: this.latest,
       requests: (this.sink.startsAgents ? LAUNCHER_REQUESTS : Object.keys(REQUESTS)).map(requestName),
       startsAgents: this.sink.startsAgents,
       launcher: launcher && !launcher.unavailable ? launcher.name : "",
@@ -623,7 +630,9 @@ export class Live {
   // terminal: clients ask for the conversation again.
   onTree(leafId: string | null): void {
     this.catchUp();
-    this.turnId = lastTurnId(this.ctx.sessionManager.getBranch());
+    const branch = this.ctx.sessionManager.getBranch();
+    this.turnId = lastTurnId(branch);
+    this.latest = latestOf(branch);
     this.emit({ case: "branchChanged", value: { leafId: leafId ?? "" } });
     // Another branch has its own context use, and a summary its cost; a
     // move that summarised announces as its summary ends.
@@ -678,6 +687,7 @@ export class Live {
   private resolvePending(): void {
     const now = Date.now();
     let replied = false;
+    let wrote = false;
     while (this.pending.length > 0) {
       const p = this.pending[0];
       const entryId = this.findEntry(p.message);
@@ -686,13 +696,20 @@ export class Live {
       if (p.shrinking && !shrinkingDone(p.shrinking) && now - p.since < SHRINK_WAIT_MS) break;
       this.pending.shift();
       if (p.message.role === "assistant") replied = true;
+      const at = atMs((p.message as { timestamp?: number }).timestamp);
+      // The list's latest message: a user's message announces it, a
+      // reply with the reply's cost below.
+      const latest = latestMessage(p.message, at);
+      if (latest) {
+        this.latest = latest;
+        if (p.message.role === "user") wrote = true;
+      }
       if (p.message.role === "user" && entryId) this.turnId = entryId;
       // The session's first message names it until pi has a name.
       if (p.message.role === "user" && !this.firstPrompt) {
         this.firstPrompt = firstLine(promptText(textOf(p.message.content)));
         if (this.firstPrompt) this.onAnnouncementChanged();
       }
-      const at = atMs((p.message as { timestamp?: number }).timestamp);
       // Timed here, for a pi that does not record it on the result.
       const m = p.took !== undefined && (p.message as { durationMs?: number }).durationMs === undefined ? ({ ...p.message, durationMs: p.took } as AgentMessage) : p.message;
       for (const item of messageItems(m, { entryId: entryId ?? "", turnId: this.turnId, at }, p)) {
@@ -709,7 +726,7 @@ export class Live {
     this.pendingTimer = undefined;
     // A reply changes the cost and the context use the announcement has:
     // each assistant message, a run's every step.
-    if (replied && !this.disposed) this.onAnnouncementChanged();
+    if ((replied || wrote) && !this.disposed) this.onAnnouncementChanged();
     // Notifications shown after the messages just sent follow them.
     if (this.pending.length === 0) for (const w of this.waiting.splice(0)) (w.note ? this.sendNote(w.item) : this.emitItem(w.item));
     if (this.pending.length > 0 && !this.disposed) this.waitForPending();

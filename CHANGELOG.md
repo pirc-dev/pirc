@@ -8,6 +8,11 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Extension: a session's announcement has its latest message, the
+  person's or a finished reply, and when it was written, so the session
+  lists show it under every session's name without fetching each one's
+  history. The app reads it; a computer on an older release still shows
+  it only for the sessions whose history a client has fetched.
 - Web and apps: New agent asks the name first, which becomes the
   session's name in the list as well as its window's; its folder is one
   line, whose Change searches the computer's folders (the five used last

@@ -72,7 +72,7 @@ async function fakePi(instanceId: string) {
   send({ case: "hello", value: { minVersion: 1, maxVersion: 2, instanceId, extensionVersion: "test", pid: process.pid } });
   const welcome = await until(`${instanceId} welcomed`, () => got.find((f) => f.kind.case === "welcome"));
   assert.equal(welcome.kind.case === "welcome" && welcome.kind.value.version, 2);
-  const announce = (sessionId: string, name: string, extra: Partial<{ notice: { number: bigint; text: string } }> = {}, pushed = 0n) =>
+  const announce = (sessionId: string, name: string, extra: Partial<{ notice: { number: bigint; text: string }; latestMessage: { fromUser: boolean; text: string } }> = {}, pushed = 0n) =>
     send({ case: "announce", value: { sessionId, announcement: toBinary(SessionAnnouncementSchema, create(SessionAnnouncementSchema, { name, cwd: "/work", ...extra })), pushed } });
   const broadcast = (sessionId: string, text: string) =>
     send({ case: "broadcast", value: { sessionId, message: toBinary(SessionMessageSchema, create(SessionMessageSchema, { body: { case: "event", value: { seq: 1n, body: { case: "assistantDelta", value: { body: { case: "text", value: text } } } } } })) } });
@@ -104,7 +104,7 @@ test("pircd carries several pis in one channel per client, with watches, scoped 
   const b = await fakePi("pi-b");
   const host = a.welcome.instanceId;
   await until("carried", () => a.got.some((f) => f.kind.case === "relay" && f.kind.value.mode === RelayMode.CARRIED && f.kind.value.state === "ready"));
-  a.announce("s-a", "first", { notice: { number: 5n, text: "done" } });
+  a.announce("s-a", "first", { notice: { number: 5n, text: "done" }, latestMessage: { fromUser: false, text: "done" } });
   b.announce("s-b", "second");
 
   // The list: both sessions, each under its pi's instance, announced by the host endpoint.
@@ -117,7 +117,7 @@ test("pircd carries several pis in one channel per client, with watches, scoped 
   // The notice was pushed once, and the pi told.
   await until("pushed told", () => a.got.some((f) => f.kind.case === "pushed" && f.kind.value.number === 5n));
   // The same notice announced again is not pushed again.
-  a.announce("s-a", "first", { notice: { number: 5n, text: "done" } });
+  a.announce("s-a", "first", { notice: { number: 5n, text: "done" }, latestMessage: { fromUser: false, text: "done" } });
   const updates = () => alicedev.frames.filter((f) => f.body.case === "sessionUpdated" && f.body.value.entry?.session?.sessionId === "s-a").length;
   const seen = updates();
   await until("the second announcement", () => updates() > seen);
@@ -127,6 +127,9 @@ test("pircd carries several pis in one channel per client, with watches, scoped 
   const ch = await channel(alicedev, host);
   await ch.wait("both announcements", () => ch.client.sessions().filter((s) => "announcement" in s).length >= 2);
   assert.deepEqual(new Set(ch.client.sessions().filter((s) => "announcement" in s).map((s) => `${s.instanceId}/${s.sessionId}`)), new Set(["pi-a/s-a", "pi-b/s-b"]));
+  // Passed on as the pi sent it, its latest message too.
+  const first = ch.client.sessions().find((s) => "announcement" in s && s.sessionId === "s-a");
+  assert.equal(first && "announcement" in first ? first.announcement.latestMessage?.text : undefined, "done");
   a.broadcast("s-a", "unwatched");
   ch.client.watch("pi-a", "s-a");
   await new Promise((r) => setTimeout(r, 200));

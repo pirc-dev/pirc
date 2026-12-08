@@ -8,6 +8,7 @@ import {
   ContentBlockSchema,
   ConversationItemSchema,
   ImageSchema,
+  LatestMessageSchema,
   ModelInfoSchema,
   ModelSchema,
   StopReason,
@@ -16,6 +17,7 @@ import {
   type ConversationItem,
   type ContentBlock,
   type Image,
+  type LatestMessage,
   type Model,
   type ModelInfo,
   type Usage,
@@ -355,6 +357,49 @@ export function firstPrompt(branch: readonly SessionEntry[]): string {
     if (line) return line;
   }
   return "";
+}
+
+// The latest message on a branch, the person's or a finished reply, as a
+// list shows it (session.proto, LatestMessage); undefined before one.
+export function latestOf(branch: readonly SessionEntry[]): LatestMessage | undefined {
+  for (let i = branch.length - 1; i >= 0; i--) {
+    const e = branch[i];
+    if (e.type !== "message") continue;
+    const l = latestMessage(e.message, atIso(e.timestamp));
+    if (l) return l;
+  }
+  return undefined;
+}
+
+const LATEST_CHARS = 160;
+const LINE_MARK = /^\s*(#+|>|[-*]|\d+\.)\s+/;
+const INLINE_MARK = /\*\*|__|`/g;
+
+// One message as a list shows it, or undefined for one a list does not
+// show (a tool's result, a reply of tool calls alone).
+export function latestMessage(m: AgentMessage, at: Timestamp): LatestMessage | undefined {
+  let text: string | undefined;
+  if (m.role === "user") {
+    const split = splitAttachments(textOf(m.content));
+    const words = promptText(split.text);
+    const images = typeof m.content === "string" ? 0 : m.content.filter((c) => c.type === "image").length;
+    const files = split.attachments;
+    text = words.trim() ? words : images ? (images > 1 ? `${images} images` : "An image") : files.length ? (files.length > 1 ? `${files.length} files` : files[0]!.name) : words;
+  } else if (m.role === "assistant") {
+    const texts = m.content.filter((b) => b.type === "text" && b.text.trim()) as { text: string }[];
+    text = texts.length
+      ? texts[texts.length - 1]!.text
+      : m.stopReason === "error"
+        ? `⚠ ${m.errorMessage || "the model failed"}`
+        : m.stopReason === "aborted"
+          ? "Stopped."
+          : undefined;
+  }
+  if (text === undefined) return undefined;
+  const line = (text.split("\n").find((l) => l.trim()) ?? "").replace(LINE_MARK, "").replace(INLINE_MARK, "").trim();
+  const points = Array.from(line);
+  const cut = points.length > LATEST_CHARS ? `${points.slice(0, LATEST_CHARS - 1).join("")}…` : line;
+  return create(LatestMessageSchema, { fromUser: m.role === "user", text: cut, at });
 }
 
 // What the user wrote. pi sends a skill run as the skill's text in a

@@ -93,6 +93,26 @@ message SessionAnnouncement {
   // launch in host.json"), so that a client shows New agent unavailable
   // with it rather than not at all. Empty otherwise.
   string launcher_unavailable = 28;
+  // The session's latest message, the person's or a finished reply, as a
+  // list of sessions shows it under the session's name, so that a client
+  // need not fetch the conversation for it. Unset before the first, and
+  // from extensions before 0.5.2: a client then finds it in the history.
+  LatestMessage latest_message = 29;
+}
+
+// A message as a list of sessions shows it: its first line with text in
+// it, without Markdown's commonest marks (a heading's #, a quote's >, a
+// list's marker, ** __ and `), cut to 160 Unicode code points, "…"
+// included when cut. A message of images alone is "An image" or "N
+// images", of files alone the file's name or "N files"; a reply that
+// failed is "⚠ " and the error, one stopped "Stopped.". A reply with
+// neither text nor an error (tool calls alone) is not one.
+message LatestMessage {
+  // Whether the person wrote it; otherwise it is pi's reply.
+  bool from_user = 1;
+  string text = 2;
+  // When pi recorded it.
+  google.protobuf.Timestamp at = 3;
 }
 
 // Something a session did worth telling the person of: a client that shows

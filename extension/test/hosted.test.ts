@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 
 import { create, fromBinary } from "@bufbuild/protobuf";
-import { load as loadE2e } from "@pirc/e2e";
+import { DETAILS_MAX_BYTES, load as loadE2e } from "@pirc/e2e";
 import { load as loadNoise } from "@pirc/e2e/noise";
 import { ErrorCode, SessionAnnouncementSchema, SessionMessageSchema, type SessionMessage } from "@pirc/protocol";
 import { DeviceRole, FrameSchema, type Frame } from "@pirc/protocol/v1alpha2";
@@ -19,7 +19,7 @@ import { wsSocket } from "@pirc/relay-client/hosted-ws";
 import { boxSecrets, notificationSecret, openNotice, readOnlyPair, signingPair } from "../../e2e/test/make.ts";
 
 import { Harness, startHostedRelay } from "../../test/harness.ts";
-import { ENDED_FILE, Hosted, type HostedStatus } from "../src/hosted.ts";
+import { details, ENDED_FILE, Hosted, type HostedStatus } from "../src/hosted.ts";
 import type { Live } from "../src/live.ts";
 import { removeAccount } from "../src/account.ts";
 import { accountFolder, accountId, alice, bob, channelSecret, computer, phone, v1, version } from "./account-fixture.ts";
@@ -101,7 +101,7 @@ test("a computer in an account: sealed announcements, a channel, a removal", asy
   const { dir } = accountFolder([{ counter: 1n, bytes: v1 }, { counter: 2n, bytes: v2 }], relay.origin);
   const statuses: HostedStatus[] = [];
   const requests: SessionMessage[] = [];
-  const announcement = create(SessionAnnouncementSchema, { name: "fix the build", cwd: "/work", model: { provider: "p", id: "m1", name: "Model One" }, notice: { number: BigInt(Date.now()), text: "May I run the tests?" } });
+  const announcement = create(SessionAnnouncementSchema, { name: "fix the build", cwd: "/work", model: { provider: "p", id: "m1", name: "Model One" }, notice: { number: BigInt(Date.now()), text: "May I run the tests?" }, latestMessage: { fromUser: false, text: "May I run the tests?" } });
   const live = { sessionId: SESSION, announcement: () => announcement } as unknown as Live;
   let hosted: Hosted | undefined;
   hosted = await Hosted.open(dir, {
@@ -144,6 +144,7 @@ test("a computer in an account: sealed announcements, a channel, a removal", asy
   // The rest a list shows, with the model's provider, and not the text again.
   const d = fromBinary(SessionAnnouncementSchema, details!);
   assert.deepEqual([d.model?.provider, d.model?.id, d.name, d.cwd, d.notice], ["p", "m1", "", "", undefined]);
+  assert.deepEqual([d.latestMessage?.fromUser, d.latestMessage?.text], [false, "May I run the tests?"], "the latest message, for the list's second line");
 
   // The phone's notice, by its read-only key.
   const notification = notificationSecret("phone");
@@ -226,6 +227,18 @@ test("a computer in an account: sealed announcements, a channel, a removal", asy
   assert.equal(readFileSync(join(dir, ENDED_FILE), "utf8"), "removed\n");
   hosted.stop();
   for (const d of [p, a, b]) d.conn.stop();
+});
+
+test("details carry the latest message, and leave it out rather than all of them when it would not fit", () => {
+  const latestMessage = { fromUser: true, text: "x".repeat(160) };
+  const fits = fromBinary(SessionAnnouncementSchema, details(create(SessionAnnouncementSchema, { model: { id: "m1" }, latestMessage })));
+  assert.equal(fits.latestMessage?.text, latestMessage.text);
+  // A long launcher description leaves too little room.
+  const crowded = create(SessionAnnouncementSchema, { model: { id: "m1" }, launcherDescription: "d".repeat(DETAILS_MAX_BYTES - 120), latestMessage });
+  const bytes = details(crowded);
+  assert.ok(bytes.length <= DETAILS_MAX_BYTES);
+  const d = fromBinary(SessionAnnouncementSchema, bytes);
+  assert.deepEqual([d.model?.id, d.latestMessage], ["m1", undefined]);
 });
 
 test("another process leaves the account: this one stops, left", async () => {
