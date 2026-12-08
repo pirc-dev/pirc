@@ -175,7 +175,7 @@ class _Blocks extends StatelessWidget {
     ]);
   }
 
-  TextStyle get _prose => look.text(size: TextSize.callout, height: 1.5, color: color);
+  TextStyle get _prose => look.text(size: TextSize.callout, height: 1.42, color: color);
 
   // A block the cursor can follow the last word of.
   static bool _inline(md.Node n) => n is md.Text || (n is md.Element && !const {'pre', 'table', 'blockquote', 'hr'}.contains(n.tag));
@@ -217,7 +217,14 @@ class _Blocks extends StatelessWidget {
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           SizedBox(
             width: ordered ? 22 : 18,
-            child: Text(ordered ? '${start + i}.' : '•', style: _prose.copyWith(color: look.ink3)),
+            // A disc as the browser's: 6 across, in the text's colour,
+            // centred on the first line.
+            child: ordered
+                ? Text('${start + i}.', style: _prose.copyWith(color: look.ink3))
+                : SizedBox(
+                    height: MediaQuery.textScalerOf(context).scale(_prose.fontSize ?? 15) * (_prose.height ?? 1.42),
+                    child: Align(alignment: const Alignment(-0.6, 0), child: Container(width: 6, height: 6, decoration: BoxDecoration(color: color ?? look.ink, shape: BoxShape.circle))),
+                  ),
           ),
           Expanded(
             child: (li.children ?? const []).any((c) => c is md.Element && const {'p', 'ul', 'ol', 'pre', 'blockquote', 'table'}.contains(c.tag))
@@ -252,7 +259,7 @@ class _Blocks extends StatelessWidget {
     }
 
     return WideBlock(builder: (context, wide) => Container(
-      decoration: BoxDecoration(color: look.page, borderRadius: BorderRadius.circular(12), border: Border.all(color: look.rule, width: 0.5)),
+      decoration: BoxDecoration(color: look.card, borderRadius: BorderRadius.circular(12), border: Border.all(color: look.rule, width: 0.5)),
       clipBehavior: Clip.antiAlias,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         // Its language, file and Copy are not the code: left out of a

@@ -98,6 +98,9 @@ class Look {
   final String? monoFamily;
 
   // What the screens called these before the web's tokens.
+  // The person's own message, as the web page's New (--mine): the light
+  // page's or the dark one's.
+  Color get mine => page == Look.light.page ? const Color(0xFFE4E4EB) : const Color(0xFF33343F);
   Color get secondary => ink2;
   Color get separator => rule;
   Color get toolCard => wash;

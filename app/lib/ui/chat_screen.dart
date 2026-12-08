@@ -28,6 +28,8 @@ import '../core/protocol.dart';
 import '../core/results.dart';
 import '../core/view.dart';
 import 'actions.dart';
+import 'line_icons.dart';
+import 'sessions_screen.dart' show day;
 import 'look.dart';
 import 'extension_ui.dart';
 import 'fold.dart';
@@ -411,6 +413,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
   }
 
   void _actions() => showSheet<void>(context, (_) => SessionActions(model: widget.model, id: widget.id, run: _run, say: _say, open: widget.open, find: _find));
+  void _pickModel() => showSheet<void>(context, (_) => SessionActions(model: widget.model, id: widget.id, run: _run, say: _say, start: ActionStart.model));
 
   static const _done = {
     FromMessage.back: 'Went back to before the message; it is back in the box below',
@@ -607,7 +610,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
         // for the keyboard and takes it out of what it passes down.
         final room = MediaQuery.sizeOf(context).height - MediaQuery.viewInsetsOf(context).bottom - MediaQuery.paddingOf(context).top;
         return CupertinoPageScaffold(
-          backgroundColor: look.card,
+          backgroundColor: look.page,
           child: Herald(
             key: _herald,
             child: _Opened(
@@ -618,7 +621,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
                 target: _target,
                 child: Column(
                 children: [
-                  ValueListenableBuilder<bool>(valueListenable: spendShown, builder: (context, shown, _) => _Header(session: s, ended: ended ? _seen : null, news: model.news, spend: shown ? _spend : null, actions: s == null ? null : _actions, back: !widget.wide, show: widget.show)),
+                  ValueListenableBuilder<bool>(valueListenable: spendShown, builder: (context, shown, _) => _Header(session: s, ended: ended ? _seen : null, news: model.news, spend: shown ? _spend : null, actions: s == null ? null : _actions, back: !widget.wide, show: widget.show, pirc: model)),
                   if (_notice != null) _Notice(_notice!, dismiss: () => setState(() => _notice = null)),
                   if (_finding)
                     FindBar(
@@ -691,7 +694,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
                       if (!_atEnd) Positioned(right: 16 + MediaQuery.paddingOf(context).right, bottom: 12, child: _ToEnd(more: _more, onTap: _toEnd)),
                     ]),
                   ),
-                  if (s != null) _KeyboardAway(child: _Composer(model: model, session: s, text: _text, images: _images, files: _files, wide: widget.wide, room: room, ui: chat?.ui)),
+                  if (s != null) _KeyboardAway(child: _Composer(model: model, session: s, text: _text, images: _images, files: _files, wide: widget.wide, room: room, ui: chat?.ui, pickModel: _pickModel)),
                   if (ended) _Ended(model: model, was: _seen, wide: widget.wide, open: widget.open),
                 ],
               ),
@@ -795,7 +798,9 @@ class _ToEnd extends StatelessWidget {
 // Back, the status and the title; under it, where it runs, then the model
 // with the context and cost at the right.
 class _Header extends StatelessWidget {
-  const _Header({required this.session, this.ended, required this.news, this.spend, this.actions, this.back = true, this.show});
+  const _Header({required this.session, this.ended, required this.news, this.spend, this.actions, this.back = true, this.show, this.pirc});
+  // For the turn's start and the clock, in the state under the title.
+  final PircModel? pirc;
   final SessionView? session;
   // The session as last seen, once it has ended: its name kept, marked
   // Ended.
@@ -896,29 +901,116 @@ class _Header extends StatelessWidget {
         );
       }));
     }
-    // On a phone: the way back and the actions, then the title with where
-    // it runs beside it, then the model, context and cost. Its state is
-    // the chat's own to say, at its foot.
-    return MediaQuery.withClampedTextScaling(maxScaleFactor: 1.5, child: Container(
-      color: look.card,
-      padding: EdgeInsets.only(top: pad.top, bottom: 8, left: pad.left, right: pad.right),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        SizedBox(
-          height: 44,
-          child: Row(children: [const SizedBox(width: 4), _Back(), const Spacer(), ?more, const SizedBox(width: 8)]),
+    // On a phone, as the web page's New: a round way back and actions
+    // either side of the title on a pill, what pi is doing under it (and,
+    // when chosen in Settings, the context and cost).
+    final round = BoxDecoration(color: look.card, shape: BoxShape.circle, boxShadow: const [BoxShadow(color: Color(0x1F141428), blurRadius: 12, offset: Offset(0, 2))]);
+    Widget button(String label, Widget icon, VoidCallback onTap) => Semantics(
+          button: true,
+          label: label,
+          excludeSemantics: true,
+          onTap: onTap,
+          child: GestureDetector(onTap: onTap, child: Container(width: 44, height: 44, alignment: Alignment.center, decoration: round, child: icon)),
+        );
+    final stateLine = s == null ? null : _HeaderState(session: s, model: pirc, spend: spend);
+    return MediaQuery.withClampedTextScaling(maxScaleFactor: 1.3, child: Container(
+      color: look.page,
+      padding: EdgeInsets.fromLTRB(pad.left + 12, pad.top + 4, pad.right + 12, 8),
+      child: Row(children: [
+        button('Sessions', LineIcon('back', size: 20, color: look.ink), () => Navigator.of(context).maybePop()),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Center(
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+              decoration: BoxDecoration(color: look.card, borderRadius: BorderRadius.circular(22), boxShadow: const [BoxShadow(color: Color(0x14141428), blurRadius: 12, offset: Offset(0, 2))]),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Flexible(child: Text(s != null ? title(s) : ended != null ? title(ended!) : 'Session ended', style: look.text(size: TextSize.callout, weight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  if (s == null && ended != null) ...[const SizedBox(width: 6), _EndedMark()],
+                ]),
+                ?stateLine,
+              ]),
+            ),
+          ),
         ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(children: [
-            Flexible(child: name),
-            if (placeLine != null) ...[const SizedBox(width: 8), Flexible(flex: 2, child: placeLine)],
-          ]),
-        ),
-        // Each line cut at its end, the context and cost never.
-        if (modelLine != null) Padding(padding: const EdgeInsets.fromLTRB(16, 1, 16, 0), child: modelLine),
+        const SizedBox(width: 10),
+        if (actions != null) button('Session actions', LineIcon('more', size: 22, color: look.ink), actions!) else const SizedBox(width: 44),
       ]),
     ));
   }
+}
+
+// Under the title on a phone, what pi is doing, as the web page's
+// HeaderState: asking you, working and for how long, or done and when;
+// then the context and cost when shown.
+class _HeaderState extends StatefulWidget {
+  const _HeaderState({required this.session, required this.model, this.spend});
+  final SessionView session;
+  final PircModel? model;
+  final Spend? spend;
+
+  @override
+  State<_HeaderState> createState() => _HeaderStateState();
+}
+
+class _HeaderStateState extends State<_HeaderState> {
+  Timer? _tick;
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    final s = widget.session;
+    final busy = s.working || s.compacting;
+    _tick?.cancel();
+    _tick = Timer(Duration(seconds: busy ? 1 : 60), () {
+      if (mounted) setState(() {});
+    });
+    final now = widget.model?.now() ?? DateTime.now().millisecondsSinceEpoch;
+    final small = look.text(size: TextSize.caption, color: look.ink3).copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
+    final Widget state;
+    if ((s.questions ?? const []).isNotEmpty) {
+      state = Row(mainAxisSize: MainAxisSize.min, children: [
+        Container(width: 6, height: 6, decoration: BoxDecoration(color: look.asks, shape: BoxShape.circle)),
+        const SizedBox(width: 4),
+        Flexible(child: Text('Asking you', style: small.copyWith(color: look.asks, fontWeight: FontWeight.w600))),
+      ]);
+    } else if (busy) {
+      final start = widget.model?.turnStart(s.id);
+      final t = start == null ? -1 : (now - start) ~/ 1000;
+      final took = t < 0 || t > 24 * 3600 ? '' : t >= 3600 ? ' · ${t ~/ 3600}h ${(t ~/ 60) % 60}m' : t >= 60 ? ' · ${t ~/ 60}m' : ' · ${t}s';
+      state = Row(mainAxisSize: MainAxisSize.min, children: [
+        StatusGlyph(Status.working, size: 8),
+        const SizedBox(width: 4),
+        Flexible(child: Text('${s.compacting ? 'Compacting' : 'Working'}$took', style: small.copyWith(color: look.ink2))),
+      ]);
+    } else {
+      final at = s.last?.at;
+      state = Text(at != null ? 'Done · ${clockOf(context, at, now)}' : (where(s).isNotEmpty ? where(s) : 'Idle'), style: small);
+    }
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      Flexible(child: DefaultTextStyle.merge(maxLines: 1, overflow: TextOverflow.ellipsis, child: state)),
+      if (widget.spend case final spend?) ...[Text(' · ', style: small), SpendButton(spend, style: small)],
+    ]);
+  }
+}
+
+// When something happened, as the web page's clockOf: the time today, the
+// weekday and time this past week, else the date and time.
+String clockOf(BuildContext context, int at, int now) {
+  final d = DateTime.fromMillisecondsSinceEpoch(at);
+  final n = DateTime.fromMillisecondsSinceEpoch(now);
+  final mm = d.minute.toString().padLeft(2, '0');
+  final time = MediaQuery.alwaysUse24HourFormatOf(context) ? '${d.hour.toString().padLeft(2, '0')}:$mm' : '${(d.hour + 11) % 12 + 1}:$mm ${d.hour < 12 ? 'AM' : 'PM'}';
+  if (d.year == n.year && d.month == n.month && d.day == n.day) return time;
+  if (now - at < 6 * 24 * 3600 * 1000) return '${day(at, true)} $time';
+  return '${day(at, false)} $time';
 }
 
 // Where a session runs, under its title: the host and its group as a path
@@ -1117,7 +1209,7 @@ class _Bubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    final style = look.text(size: TextSize.callout, height: 1.4, color: look.ink);
+    final style = look.text(size: TextSize.callout, height: 1.42, color: look.ink);
     final source = this.source;
     final finding = source == null ? null : Finding.of(context);
     final hits = finding == null ? const <Hit>[] : hitsIn(text, finding.needle);
@@ -1132,9 +1224,9 @@ class _Bubble extends StatelessWidget {
       child: Opacity(
         opacity: faded ? 0.5 : 1,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: BoxDecoration(
-            color: refused ? look.blockWash : look.wash,
+            color: refused ? look.blockWash : look.mine,
             border: refused ? Border.all(color: look.block) : null,
             borderRadius: const BorderRadius.only(topLeft: Radius.circular(18), topRight: Radius.circular(18), bottomLeft: Radius.circular(18), bottomRight: Radius.circular(4)),
           ),
@@ -1329,7 +1421,7 @@ class _Pill extends StatelessWidget {
           for (final (text, color) in words)
             Flexible(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.footnote, weight: color == look.asks ? FontWeight.w600 : FontWeight.w500, color: color ?? look.ink3))),
           const SizedBox(width: 6),
-          AnimatedRotation(turns: open ? 0.25 : 0, duration: const Duration(milliseconds: 150), child: Icon(CupertinoIcons.chevron_forward, size: 12, color: look.ink3)),
+          AnimatedRotation(turns: open ? 0.25 : 0, duration: const Duration(milliseconds: 150), child: LineIcon('chevron', size: 12, color: look.ink3)),
         ]),
       ),
     );
@@ -1394,13 +1486,14 @@ class _ThinkingState extends State<_Thinking> with _Remembered {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       _Fold(
         open: _open,
-        child: Reach(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
           onTap: () {
             const _Unfolding().dispatch(context);
             setState(() => _open = !_open);
           },
           // A control, not text: the reply around it selects.
-          child: _Pill(icon: Icon(CupertinoIcons.lightbulb, size: 14, color: look.ink3), open: _open, words: const [('Thinking', null)]),
+          child: _Pill(icon: LineIcon('think', size: 14, color: look.ink3), open: _open, words: const [('Thinking', null)]),
         ),
       ),
       if (_open)
@@ -1768,7 +1861,9 @@ class _ToolState extends State<_Tool> with _Remembered {
                 const SizedBox(width: 6),
                 Text(t.name.isEmpty ? 'tool' : t.name, style: look.mono(size: TextSize.footnote, weight: FontWeight.w600)),
                 const SizedBox(width: 8),
-                Expanded(child: Text(toolSummary(t).split('\n').first, style: look.mono(size: TextSize.footnote, color: look.ink2), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                // A line longer than the row scrolls sideways, so all of it
+                // can be read without opening the call.
+                Expanded(child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Text(toolSummary(t).split('\n').first, style: look.mono(size: TextSize.footnote, color: look.ink2), maxLines: 1, softWrap: false))),
                 if (r?.exitCode != null && r!.exitCode != 0) ...[const SizedBox(width: 8), Text('exit ${r.exitCode}', style: look.mono(size: TextSize.footnote, color: look.block, weight: FontWeight.w600))],
                 if (widget.waiting) ...[const SizedBox(width: 8), Text('Waiting for you', style: look.text(size: TextSize.footnote, weight: FontWeight.w600, color: look.attn))]
                 else if (ms != null && ms >= _shownMs) ...[const SizedBox(width: 8), Text(took(ms), style: look.mono(size: TextSize.footnote, color: look.ink3))],
@@ -1874,13 +1969,14 @@ class _CalledState extends State<_Called> with _Remembered, SingleTickerProvider
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         _Fold(
           open: _open,
-          child: Reach(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
             onTap: () {
               const _Unfolding().dispatch(context);
               setState(() => _open = !_open);
             },
             child: _Pill(
-              icon: FadeTransition(opacity: Tween(begin: 1.0, end: 0.4).animate(_pulse), child: Icon(CupertinoIcons.wrench, size: 14, color: look.ink3)),
+              icon: FadeTransition(opacity: Tween(begin: 1.0, end: 0.4).animate(_pulse), child: LineIcon('tool', size: 14, color: look.ink3)),
               open: _open,
               words: [
                 ('${running ? 'Calling' : 'Called'} ${n == 1 ? 'a tool' : '$n tools'}', null),
@@ -1952,7 +2048,9 @@ class _TurnTimeState extends State<_TurnTime> {
 // whole task is done (Queue, as Alt+Enter in pi), and Stop, the only one
 // that interrupts pi; the send button says which.
 class _Composer extends StatefulWidget {
-  const _Composer({required this.model, required this.session, required this.text, required this.images, required this.files, this.wide = false, this.room, this.ui});
+  const _Composer({required this.model, required this.session, required this.text, required this.images, required this.files, this.wide = false, this.room, this.ui, this.pickModel});
+  // Opens the sheet of the model and thinking level.
+  final VoidCallback? pickModel;
   // Other extensions' widgets, around the box as pi's terminal has them
   // around its input, and their status texts under it (extension_ui.dart).
   final ExtensionUiView? ui;
@@ -2193,7 +2291,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
     final short = isShort(MediaQuery.sizeOf(context));
     return LayoutBuilder(
       builder: (context, c) => Container(
-        decoration: BoxDecoration(color: look.card),
+        decoration: BoxDecoration(color: look.page),
         padding: EdgeInsets.fromLTRB(
             widget.wide ? math.max(12, (c.maxWidth - 640) / 2) : 12 + pad.left, questions.isNotEmpty ? 8 : 10, widget.wide ? math.max(12, (c.maxWidth - 640) / 2) : 12 + pad.right, 10 + pad.bottom),
         // While pi asks, the question in the composer's place: a message
@@ -2216,24 +2314,10 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
                 // Other extensions' widgets pi shows above its input, above
                 // the box; not while pi asks, whose question takes the room.
                 if (widget.ui case final ui?) ExtensionWidgets(ui),
-                // The status; Stop is in the box, at its end.
-                if (busy)
-                  Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    runSpacing: 8,
-                    children: [
-                      Row(mainAxisSize: MainAxisSize.min, children: [
-                        StatusGlyph(Status.working, size: 9),
-                        const SizedBox(width: 10),
-                        _TurnTime(model: widget.model, id: s.id, compacting: s.compacting),
-                      ]),
-                      // How to queue instead, once there is something to
-                      // send: Send held (Option or Alt with Return, too, on
-                      // a hardware keyboard).
-                      if (widget.text.text.trim().isNotEmpty) Text('Hold Send to queue', style: look.text(size: TextSize.footnote, color: look.ink3)),
-                    ],
-                  ),
+                // What pi is doing is under the title; here, once there is
+                // something to send while it works, how to queue it.
+                if (busy && widget.text.text.trim().isNotEmpty)
+                  Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Text('Hold Send to queue it for when the whole task is done', style: look.text(size: TextSize.footnote, color: look.ink3))),
                 if (images.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 8, right: 8),
@@ -2249,23 +2333,15 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
                     liveRegion: true,
                     child: Text(_problem ?? 'The current model does not take images; pi will leave them out or the model will refuse them.', style: look.text(size: TextSize.footnote, color: look.block)),
                   ),
-                Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  Semantics(
-                    button: true,
-                    label: widget.model.client.takes(s.id, takesFiles) ? 'Add an image or a file' : 'Add an image',
-                    excludeSemantics: true,
-                    enabled: canAdd,
-                    onTap: canAdd ? _add : null,
-                    child: Press(
-                      padding: EdgeInsets.zero,
-                      minimumSize: const Size(44, 44),
-                      onPressed: canAdd ? _add : null,
-                      child: Icon(widget.model.client.takes(s.id, takesFiles) ? CupertinoIcons.paperclip : CupertinoIcons.photo, size: 24, color: canAdd ? look.ink2 : look.ink3),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: LayoutBuilder(builder: (context, field) => CupertinoTextField(selectionControls: fieldHandles, magnifierConfiguration: fieldMagnifier, 
+                // As the web page's New on a phone: one rounded box of two
+                // rows, the message, then Attach, the model and thinking
+                // level in one button, and Send, or Stop while pi works and
+                // nothing is written.
+                Container(
+                  padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+                  decoration: BoxDecoration(color: look.card, borderRadius: BorderRadius.circular(24), boxShadow: const [BoxShadow(color: Color(0x1F141428), blurRadius: 12, offset: Offset(0, 2))]),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    LayoutBuilder(builder: (context, field) => CupertinoTextField(selectionControls: fieldHandles, magnifierConfiguration: fieldMagnifier,
                       controller: widget.text,
                       focusNode: _focus,
                       contextMenuBuilder: _menu,
@@ -2278,9 +2354,9 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
                         },
                       ),
                       // The longest that fits on its one line, or none.
-                      placeholder: [if (busy) 'Message pi now', 'Message'].where((p) => _fits(context, p, look.text(size: TextSize.callout), field.maxWidth - 32)).firstOrNull,
+                      placeholder: [if (busy) 'Message pi now', 'Message'].where((p) => _fits(context, p, look.text(size: TextSize.callout), field.maxWidth - 20)).firstOrNull,
                       placeholderStyle: look.text(size: TextSize.callout, color: look.ink3),
-                      style: look.text(size: TextSize.callout, height: 1.35),
+                      style: look.text(size: TextSize.callout, height: 1.4),
                       minLines: 1,
                       // It grows with what is written, up to two fifths
                       // of the screen above the keyboard and never fewer
@@ -2290,57 +2366,116 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
                       // As a phone's own message boxes: each sentence starts
                       // with a capital.
                       textCapitalization: TextCapitalization.sentences,
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                      decoration: BoxDecoration(color: look.page, borderRadius: BorderRadius.circular(19)),
-                      // While pi works, Stop at the box's end: one place for
-                      // what ends the turn.
-                      suffix: busy ? _compact(Padding(padding: const EdgeInsets.all(3), child: Reach(
-                          onTap: () => _stop(s.id),
-                          child: Press(
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          minimumSize: const Size(0, 32),
-                          color: look.blockWash,
-                          borderRadius: BorderRadius.circular(16),
-                          onPressed: () => _stop(s.id),
-                          child: Semantics(label: 'Stop turn', excludeSemantics: true, child: Row(mainAxisSize: MainAxisSize.min, children: [
-                            Container(width: 9, height: 9, decoration: BoxDecoration(color: look.block, borderRadius: BorderRadius.circular(1.5))),
-                            const SizedBox(width: 6),
-                            Text('Stop', style: look.text(size: TextSize.callout, weight: FontWeight.w600, color: look.block)),
-                          ])),
-                        )))) : null,
+                      padding: const EdgeInsets.fromLTRB(10, 6, 10, 4),
+                      decoration: null,
                     )),
-                  ),
-                  const SizedBox(width: 10),
-                  // Send, idle or working, the same: working, it steers, and
-                  // held (or a secondary click) asks whether to queue.
-                  _compact(Semantics(
-                    key: const ValueKey('send'),
-                    button: true,
-                    label: 'Send',
-                    hint: busy && !empty ? 'pi reads it after the step it is on' : null,
-                    onLongPressHint: busy && !empty ? 'Queue it instead' : null,
-                    enabled: !empty,
-                    excludeSemantics: true,
-                    onTap: empty ? null : send,
-                    onLongPress: busy && !empty ? _sendHow : null,
-                    child: GestureDetector(
-                      onLongPress: busy && !empty ? _sendHow : null,
-                      onSecondaryTap: busy && !empty ? _sendHow : null,
-                      child: Reach(
-                        onTap: empty ? null : send,
-                        child: Container(
-                          height: 38,
-                          width: 38,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(color: empty ? look.wash2 : look.accent, borderRadius: BorderRadius.circular(19)),
-                          child: Icon(CupertinoIcons.arrow_up, size: 20, color: empty ? look.ink3 : look.onAccent),
+                    const SizedBox(height: 4),
+                    Row(children: [
+                      Semantics(
+                        button: true,
+                        label: widget.model.client.takes(s.id, takesFiles) ? 'Add an image or a file' : 'Add an image',
+                        excludeSemantics: true,
+                        enabled: canAdd,
+                        onTap: canAdd ? _add : null,
+                        child: GestureDetector(
+                          onTap: canAdd ? _add : null,
+                          child: SizedBox.square(
+                            dimension: 36,
+                            child: Center(
+                              child: widget.model.client.takes(s.id, takesFiles)
+                                  ? LineIcon('plus', size: 22, color: canAdd ? look.ink2 : look.ink3)
+                                  : Icon(CupertinoIcons.photo, size: 18, color: canAdd ? look.ink2 : look.ink3),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  )),
-                ]),
+                      const SizedBox(width: 4),
+                      Expanded(child: Align(alignment: AlignmentDirectional.centerStart, child: _compact(_ModelChip(session: s, onTap: widget.pickModel)))),
+                      const SizedBox(width: 8),
+                      if (busy && empty)
+                        _compact(Semantics(
+                          button: true,
+                          label: 'Stop turn',
+                          excludeSemantics: true,
+                          onTap: () => _stop(s.id),
+                          child: GestureDetector(
+                            onTap: () => _stop(s.id),
+                            child: Container(
+                              width: 36,
+                              height: 36,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(color: look.ink, shape: BoxShape.circle),
+                              child: Container(width: 11, height: 11, decoration: BoxDecoration(color: look.page, borderRadius: BorderRadius.circular(2))),
+                            ),
+                          ),
+                        ))
+                      else
+                        // Send, idle or working, the same: working, it steers,
+                        // and held (or a secondary click) asks whether to queue.
+                        _compact(Semantics(
+                          key: const ValueKey('send'),
+                          button: true,
+                          label: 'Send',
+                          hint: busy && !empty ? 'pi reads it after the step it is on' : null,
+                          onLongPressHint: busy && !empty ? 'Queue it instead' : null,
+                          enabled: !empty,
+                          excludeSemantics: true,
+                          onTap: empty ? null : send,
+                          onLongPress: busy && !empty ? _sendHow : null,
+                          child: GestureDetector(
+                            onLongPress: busy && !empty ? _sendHow : null,
+                            onSecondaryTap: busy && !empty ? _sendHow : null,
+                            onTap: empty ? null : send,
+                            child: Container(
+                              height: 36,
+                              width: 36,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(color: empty ? null : look.accent, shape: BoxShape.circle),
+                              child: Icon(CupertinoIcons.arrow_up, size: 18, color: empty ? look.ink3 : look.onAccent),
+                            ),
+                          ),
+                        )),
+                    ]),
+                  ]),
+                ),
                 if (widget.ui case final ui?) ...[ExtensionWidgets(ui, below: true), ExtensionStatuses(ui)],
               ]),
+      ),
+    );
+  }
+}
+
+// The model and thinking level in one button, as the web page's New on a
+// phone: it opens the sheet that changes them.
+class _ModelChip extends StatelessWidget {
+  const _ModelChip({required this.session, this.onTap});
+  final SessionView session;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    final m = session.model;
+    final now = session.thinking;
+    final name = m == null ? 'Model' : (m.name.isNotEmpty ? m.name : m.id);
+    return Semantics(
+      button: true,
+      label: 'Model: ${m == null ? 'unknown' : name}${now != null ? ', thinking $now' : ''}. Change them',
+      excludeSemantics: true,
+      onTap: onTap,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          height: 32,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(16)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Flexible(child: Text(name, style: look.text(size: TextSize.footnote, color: look.ink2), maxLines: 1, overflow: TextOverflow.ellipsis)),
+            if (now != null) Text(' · $now', style: look.text(size: TextSize.footnote, color: look.ink3), maxLines: 1),
+            const SizedBox(width: 4),
+            Transform.rotate(angle: math.pi / 2, child: LineIcon('chevron', size: 10, color: look.ink2)),
+          ]),
+        ),
       ),
     );
   }

@@ -61,6 +61,7 @@ import 'package:pirc/ui/settings_screen.dart';
 import 'package:pirc/ui/sheet.dart';
 import 'package:pirc/ui/side.dart';
 import 'package:pirc/ui/adaptive.dart';
+import 'package:pirc/ui/line_icons.dart';
 
 const font = 'Roboto';
 // Code and tool output: SF Mono, the web page's ui-monospace on Apple's,
@@ -372,7 +373,7 @@ void main() {
       await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1'), brightness: b));
       await tester.pump();
       expect(find.text('Calling 3 tools'), findsOneWidget, reason: 'the run of tools, one line');
-      expect(find.text('Stop'), findsOneWidget);
+      expect(find.bySemanticsLabel('Stop turn'), findsOneWidget);
       expect(find.text('Steer'), findsNothing, reason: 'no switch: Send steers, and held offers to queue');
       expect(find.text('Message pi now'), findsOneWidget);
       await expectLater(find.byType(ChatScreen), matchesGoldenFile(golden('chat_${b.name}.png')));
@@ -927,11 +928,13 @@ void main() {
     await tester.pump(const Duration(milliseconds: connectMs));
   });
 
-  testWidgets("a chat's path: its host and group are links to their lists, its window and folder not", (tester) async {
-    await phone(tester);
+  testWidgets("a chat's path, beside the list: its host and group are links to their lists, its window and folder not", (tester) async {
+    tester.view.devicePixelRatio = 2;
+    tester.view.physicalSize = const Size(1366 * 2, 1024 * 2);
+    addTearDown(tester.view.reset);
     final model = await fixture(tester);
     final shown = <(String, String?)>[];
-    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1', show: (h, g) => shown.add((h, g)))));
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1', wide: true, show: (h, g) => shown.add((h, g))), size: const Size(1366, 1024)));
     await tester.pump();
     await tester.tap(find.bySemanticsLabel('Sessions in work'));
     await tester.tap(find.bySemanticsLabel('Sessions on laptop'));
@@ -1298,12 +1301,11 @@ void main() {
     final model = await fixture(tester);
     await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1')));
     await tester.pump();
-    Size reach(Finder f) => tester.getSize(find.ancestor(of: f, matching: find.byType(Reach)).first);
-    for (final f in [find.text('Stop'), find.byKey(const ValueKey('send')).first]) {
-      final size = f.evaluate().first.widget is Text ? reach(f) : tester.getSize(f);
-      expect(size.width >= 44 && size.height >= 44, isTrue, reason: '$f: $size');
+    // As the web page's New on a phone: 36 round, in the box's second row.
+    for (final f in [find.bySemanticsLabel('Stop turn'), find.bySemanticsLabel(RegExp('^Add an image'))]) {
+      final size = tester.getSize(f);
+      expect(size.width >= 36 && size.height >= 36, isTrue, reason: '$f: $size');
     }
-    expect(tester.getSize(find.bySemanticsLabel(RegExp('^Add an image'))).height, greaterThanOrEqualTo(44));
   });
 
   group("the session list, as Rex's", () {
@@ -1535,12 +1537,13 @@ void main() {
       await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1'), text: scale));
       await tester.pump();
       expect(tester.takeException(), isNull, reason: 'nothing overflows at $scale');
-      final stop = tester.getRect(find.text('Stop'));
-      final box = tester.getRect(find.byType(CupertinoTextField));
+      final stop = tester.getRect(find.bySemanticsLabel('Stop turn'));
+      final field = tester.getRect(find.byType(CupertinoTextField));
       expect(stop.right, lessThanOrEqualTo(390), reason: 'Stop on the screen at $scale');
-      expect(box.contains(stop.center), isTrue, reason: 'in the box at $scale');
+      expect(stop.top, greaterThanOrEqualTo(field.bottom), reason: "in the box's second row at $scale");
+      expect(stop.bottom, lessThanOrEqualTo(844), reason: 'above the bottom at $scale');
       // The header's way back is not cut: its words stop growing.
-      expect(tester.getRect(find.byType(BackLink)).top, greaterThanOrEqualTo(47), reason: 'under the status bar at $scale');
+      expect(tester.getRect(find.bySemanticsLabel('Sessions')).top, greaterThanOrEqualTo(47), reason: 'under the status bar at $scale');
     }
   });
 
@@ -1848,7 +1851,8 @@ void main() {
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
     await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i3')));
     await tester.pump();
-    expect(find.text(' · site'), findsOneWidget);
+    expect(find.byType(BackLink), findsNothing, reason: 'a round way back');
+    expect(find.bySemanticsLabel('Sessions'), findsOneWidget);
   }, variant: both);
 
   // The request the chat sent last, and its answer from pi.
@@ -2057,7 +2061,7 @@ void main() {
     await expectLater(find.byType(ChatScreen), matchesGoldenFile(golden('find_light.png')));
   }, skip: !drawsGoldens, variant: ios);
 
-  testWidgets("beside the title, where it runs and the folder's last part; under it, the model with the context and cost", (tester) async {
+  testWidgets("the header, as the web page's New on a phone: a round way back and actions, the title on a pill, what pi is doing and the context and cost under it; the model in the box", (tester) async {
     showSpend();
     final model = await docs(tester);
     final long = '/home/me/x/worktrees/${'a-very-long-folder-name/' * 6}site';
@@ -2066,18 +2070,28 @@ void main() {
       model: Model(provider: 'openrouter', id: 'x/y', name: 'A model with a name far too long to fit on one line beside the cost'), thinkingLevel: ThinkingLevel.THINKING_LEVEL_MEDIUM,
     )))));
     await tester.pump();
-    expect(find.text('laptop'), findsOneWidget);
-    expect(find.text(' · site'), findsOneWidget, reason: 'the last part of the folder only');
+    final name = tester.getRect(find.text('docs'));
+    final back = tester.getRect(find.bySemanticsLabel('Sessions'));
+    final actions = tester.getRect(find.bySemanticsLabel('Session actions'));
+    expect(back.size, const Size(44, 44));
+    expect(actions.size, const Size(44, 44));
+    expect((name.center.dx - 195).abs(), lessThan(2), reason: 'the title in the middle');
     expect(find.textContaining(long), findsNothing);
-    final line = find.text('A model with a name far too long to fit on one line beside the cost · openrouter · medium');
-    expect(line, findsOneWidget);
     final cost = find.text('61% context · \$1.84');
-    expect(cost, findsOneWidget);
-    expect(tester.getRect(cost).right, lessThanOrEqualTo(tester.getSize(find.byType(ChatScreen)).width - 16), reason: 'the cost is whole, at the right');
-    expect(tester.getRect(line).right, lessThan(tester.getRect(cost).left), reason: 'the model is cut before it');
-    expect((tester.getRect(find.text('laptop')).center.dy - tester.getRect(find.text('docs')).center.dy).abs(), lessThan(3), reason: 'where it runs beside the title');
-    expect(tester.getRect(line).left, tester.getRect(find.text('docs')).left, reason: 'in line with the title');
-    expect(tester.getRect(cost).top, greaterThan(tester.getRect(find.text('docs')).bottom), reason: 'not on the title row');
+    expect(cost, findsOneWidget, reason: 'under the title, as chosen in Settings');
+    expect(tester.getRect(cost).top, greaterThan(name.bottom));
+    expect(tester.getRect(cost).right, lessThan(actions.left), reason: 'whole, inside the pill');
+    // The model and thinking level, one button in the box.
+    final chip = find.bySemanticsLabel(RegExp('^Model: A model'));
+    expect(chip, findsOneWidget);
+    expect(find.text(' · medium'), findsOneWidget);
+    expect(tester.getRect(chip).top, greaterThan(tester.getRect(find.byType(CupertinoTextField)).bottom), reason: 'under the message');
+    await tester.tap(chip);
+    await tester.pumpAndSettle();
+    expect(find.text('Thinking level'), findsOneWidget);
+    expect(find.text('All models'), findsOneWidget);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
 
     await openActions(tester);
     expect(find.text('laptop · $long'), findsOneWidget, reason: 'the whole folder, in the actions');
@@ -2117,7 +2131,7 @@ void main() {
     final model = await docs(tester);
     expect(find.text('61% context · \$1.84'), findsOneWidget, reason: "the header's figures");
     await openActions(tester);
-    expect(find.text('Sonnet 5.5'), findsOneWidget);
+    expect(find.text('Sonnet 5.5'), findsNWidgets(2), reason: 'in the actions, and the box behind them');
     expect(find.text('61% context · \$1.84'), findsNWidgets(2), reason: 'in the actions, and the header behind them');
     expect(find.text('Quit pi'), findsOneWidget);
     await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('actions_light.png')));
@@ -2994,9 +3008,9 @@ void main() {
     expect(inBox(), isFalse, reason: 'the chat dragged hides the keyboard');
     // So does a tap in the chat, but not one on the box's own buttons.
     await tester.showKeyboard(find.byType(CupertinoTextField));
-    await tester.tap(find.byKey(const ValueKey('send')), warnIfMissed: false);
+    await tester.tap(find.bySemanticsLabel('Stop turn'), warnIfMissed: false);
     await tester.pump();
-    expect(inBox(), isTrue, reason: 'Send is part of the box');
+    expect(inBox(), isTrue, reason: 'Stop is part of the box');
     // Beside the messages, where nothing else takes the tap: on a message's
     // words it would start a selection, which takes the focus by itself.
     final beside = tester.getTopLeft(find.byType(CustomScrollView).first) + Offset(4, tester.getSize(find.byType(CustomScrollView).first).height / 2);
@@ -3207,11 +3221,11 @@ void main() {
     await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1'), still: true));
     await tester.pump();
     expect(find.text('Message pi now'), findsOneWidget);
-    expect(find.text('Hold Send to queue'), findsNothing, reason: 'nothing to send yet');
+    expect(find.text('Hold Send to queue it for when the whole task is done'), findsNothing, reason: 'nothing to send yet');
     // Tapped, it steers.
     await tester.enterText(find.byType(CupertinoTextField), 'use the staging relay');
     await tester.pump();
-    expect(find.text('Hold Send to queue'), findsOneWidget, reason: 'how to queue it instead');
+    expect(find.text('Hold Send to queue it for when the whole task is done'), findsOneWidget, reason: 'how to queue it instead');
     await tester.tap(find.byKey(const ValueKey('send')));
     await tester.pump();
     expect(model.pending('0101010101010101-i1').single.delivery, 'steer');
@@ -3677,6 +3691,29 @@ void main() {
     expect(find.textContaining('path  package.json'), findsOneWidget, reason: 'the read still open');
   });
 
+  testWidgets("as the web page's New: what pi is doing under the title, a long tool line scrolls sideways, a list's discs in the text's colour", (tester) async {
+    await phone(tester);
+    final model = await fixture(tester);
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1'), still: true));
+    await tester.pump();
+    expect(find.textContaining(RegExp(r'^Working')), findsOneWidget, reason: 'under the title, while pi works');
+    expect(find.text('Hold Send to queue it for when the whole task is done'), findsNothing);
+    // Each call's line in an opened run scrolls sideways, cut at nothing.
+    await tester.tap(find.text('Calling 3 tools'));
+    await tester.pump();
+    final sideways = find.byWidgetPredicate((w) => w is SingleChildScrollView && w.scrollDirection == Axis.horizontal && w.child is Text);
+    expect(sideways, findsNWidgets(3));
+    for (final e in sideways.evaluate()) {
+      expect(((e.widget as SingleChildScrollView).child as Text).overflow, isNot(TextOverflow.ellipsis));
+    }
+    // A list: a disc 6 across, in the text's colour.
+    await tester.pumpWidget(frame(const Markdown('- one\n- two')));
+    await tester.pump();
+    final discs = find.byWidgetPredicate((w) => w is Container && w.constraints?.maxWidth == 6 && (w.decoration as BoxDecoration?)?.shape == BoxShape.circle);
+    expect(discs, findsNWidgets(2));
+    expect((tester.widget<Container>(discs.first).decoration as BoxDecoration).color, Look.light.ink);
+  });
+
   testWidgets('a run of tool calls is one pill: calling, called, failed, waiting for you; opened, each call', (tester) async {
     await phone(tester);
     final model = await fixture(tester);
@@ -3687,13 +3724,13 @@ void main() {
           session: SessionRef(hostKey: hostKey, sessionId: 's-i1', instanceId: 'i1'),
           payload: SessionMessage(event: e..seq = Int64(++n)..at = ts(now)).writeToBuffer(),
         )));
-    Animation<double> wrench() => tester.widget<FadeTransition>(find.ancestor(of: find.byIcon(CupertinoIcons.wrench), matching: find.byType(FadeTransition)).first).opacity;
+    Animation<double> wrench() => tester.widget<FadeTransition>(find.ancestor(of: find.byWidgetPredicate((w) => w is LineIcon && w.name == 'tool'), matching: find.byType(FadeTransition)).first).opacity;
     // Two read and edit, the check still running: one line, closed.
     expect(find.text('Calling 3 tools'), findsOneWidget);
     expect(find.text('read'), findsNothing);
     expect(find.text('bash'), findsNothing);
     expect(wrench().status.isAnimating, isTrue, reason: 'the wrench pulses while one runs');
-    expect(find.byIcon(CupertinoIcons.lightbulb), findsOneWidget, reason: 'the Thinking pill, its own mark');
+    expect(find.byWidgetPredicate((w) => w is LineIcon && w.name == 'think'), findsOneWidget, reason: 'the Thinking pill, its own mark');
     expect(tester.getSize(find.ancestor(of: find.text('Calling 3 tools'), matching: find.byType(Container)).first).height, tester.getSize(find.ancestor(of: find.text('Thinking'), matching: find.byType(Container)).first).height, reason: 'the two pills match');
     // The check fails: counted on the line.
     event(SessionEvent(item: result('c3', now, error: true, text: 'FAIL')));

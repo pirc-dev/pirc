@@ -78,9 +78,9 @@ class SessionActions extends StatefulWidget {
   State<SessionActions> createState() => _ActionsState();
 }
 
-enum ActionStart { rename, stop, launch }
+enum ActionStart { rename, stop, launch, model }
 
-enum _Mode { menu, rename, resume, branches, fresh, launch, stop }
+enum _Mode { menu, rename, resume, branches, fresh, launch, stop, model }
 
 class _ActionsState extends State<SessionActions> {
   late var _mode = switch (widget.start) {
@@ -88,6 +88,7 @@ class _ActionsState extends State<SessionActions> {
     ActionStart.rename => _Mode.rename,
     ActionStart.stop => _Mode.stop,
     ActionStart.launch => _Mode.launch,
+    ActionStart.model => _Mode.model,
   };
 
   void _back() => widget.start != null ? _close() : setState(() => _mode = _Mode.menu);
@@ -99,8 +100,9 @@ class _ActionsState extends State<SessionActions> {
   void initState() {
     super.initState();
     _name.text = widget.model.session(widget.id)?.name ?? '';
-    // From the list, none of the menu is shown.
-    if (widget.start != null) return;
+    // From the list, none of the menu is shown; from the model button, the
+    // models only.
+    if (widget.start != null && widget.start != ActionStart.model) return;
     // Quietly: the sheet works without either.
     widget.model.act(widget.id, (r) => SessionMessage(listModels: ListModels(requestId: r))).then((o) {
       if (mounted && o.ok && o.result?['kind'] == 'models') setState(() => _models = (o.result!['models'] as List).cast<Json>());
@@ -115,6 +117,82 @@ class _ActionsState extends State<SessionActions> {
   void dispose() {
     _name.dispose();
     super.dispose();
+  }
+
+
+  // The thinking levels, one tapped to set it.
+  Widget _thinking(Look look, SessionView s) =>
+    Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 8, children: [
+          Text('Thinking level', style: look.text(size: TextSize.callout)),
+          Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(10)),
+            child: Row(spacing: 2, children: [
+              for (final (i, l) in thinkingNames.indexed)
+                Expanded(
+                  child: Semantics(
+                    button: true,
+                    selected: s.thinking == l,
+                    label: l,
+                    excludeSemantics: true,
+                    onTap: () => _think(s, l, i),
+                    child: GestureDetector(
+                      onTap: () => _think(s, l, i),
+                      child: Container(
+                        height: 36,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(color: s.thinking == l ? look.ink : null, borderRadius: BorderRadius.circular(7)),
+                        child: Text(_short[l] ?? l,
+                            style: look.text(size: TextSize.footnote, weight: s.thinking == l ? FontWeight.w600 : FontWeight.w400, color: s.thinking == l ? look.page : look.ink2)),
+                      ),
+                    ),
+                  ),
+                ),
+            ]),
+          ),
+        ]),
+      );
+
+  // The last models picked here, newest first, for the model sheet: kept
+  // while the app runs.
+  static final _recent = <ModelView>[];
+
+  void _remember(ModelView m) {
+    _recent.removeWhere((x) => x.provider == m.provider && x.id == m.id);
+    _recent.insert(0, m);
+    if (_recent.length > 3) _recent.removeLast();
+  }
+
+  // From the message box's model button, as the web page's on a phone: the
+  // thinking level, the last three models used here, then all of them.
+  Widget _modelSheet(BuildContext context, SessionView s) {
+    final look = Look.of(context);
+    final m = s.model;
+    if (m != null && !_recent.any((x) => x.provider == m.provider && x.id == m.id)) _remember(m);
+    void pick(ModelView x) {
+      _remember(x);
+      if (x.provider == m?.provider && x.id == m?.id) return _close();
+      _act((r) => SessionMessage(setModel: SetModel(requestId: r, model: Model(provider: x.provider, id: x.id))));
+    }
+
+    return Sheet(title: 'Model', done: 'Done', children: [
+      if (s.thinking != null) SheetGroup(children: [_thinking(look, s)]),
+      SheetGroup(children: [
+        for (final x in _recent)
+          SheetRow(label: x.name.isNotEmpty ? x.name : x.id, sub: x.provider, checked: m != null && x.provider == m.provider && x.id == m.id, onTap: () => pick(x)),
+        SheetRow(
+          label: 'All models',
+          value: Icon(CupertinoIcons.chevron_forward, size: 14, color: look.ink3),
+          onTap: () async {
+            final picked = await Navigator.of(context).push(pageRoute<ModelView>(fullscreenDialog: true, builder: (_) => ModelPicker(models: _models, current: m)));
+            if (!mounted || picked == null) return;
+            pick(picked);
+          },
+        ),
+      ]),
+    ]);
   }
 
   void _close() => Navigator.of(context).pop();
@@ -141,6 +219,7 @@ class _ActionsState extends State<SessionActions> {
           }
           return switch (_mode) {
             _Mode.menu => _menu(context, s),
+            _Mode.model => _modelSheet(context, s),
             _Mode.rename => _rename(context, s),
             _Mode.resume => _Resume(model: widget.model, session: s, go: (x) {
                 final name = pastTitle(x);
@@ -209,38 +288,7 @@ class _ActionsState extends State<SessionActions> {
             _act((r) => SessionMessage(setModel: SetModel(requestId: r, model: Model(provider: picked.provider, id: picked.id))));
           },
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 8, children: [
-            Text('Thinking level', style: look.text(size: TextSize.callout)),
-            Container(
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(10)),
-              child: Row(spacing: 2, children: [
-                for (final (i, l) in thinkingNames.indexed)
-                  Expanded(
-                    child: Semantics(
-                      button: true,
-                      selected: s.thinking == l,
-                      label: l,
-                      excludeSemantics: true,
-                      onTap: () => _think(s, l, i),
-                      child: GestureDetector(
-                        onTap: () => _think(s, l, i),
-                        child: Container(
-                          height: 36,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(color: s.thinking == l ? look.ink : null, borderRadius: BorderRadius.circular(7)),
-                          child: Text(_short[l] ?? l,
-                              style: look.text(size: TextSize.footnote, weight: s.thinking == l ? FontWeight.w600 : FontWeight.w400, color: s.thinking == l ? look.page : look.ink2)),
-                        ),
-                      ),
-                    ),
-                  ),
-              ]),
-            ),
-          ]),
-        ),
+        _thinking(look, s),
       ]),
       SheetGroup(children: [
         SheetRow(
