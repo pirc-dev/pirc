@@ -559,8 +559,9 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
           if (chat?.truncated ?? false) ('note', const InColumn(child: _Note('Earlier messages are not shown'))),
           if (!ended && (chat == null || (chat.loading && items.isEmpty))) ('loading', const InColumn(child: _Loading())),
           for (final run in chatRuns)
+            // A run of tool calls is one line, "Called 3 tools".
             if (run.length > 1 || run.first is ToolsPart || ((run.first as ItemPart).item is ToolItem && !isPlan((run.first as ItemPart).item)))
-              (run.first.key, Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 6, children: [for (final p in run) _part(p)]))
+              (run.first.key, _Called([for (final p in run) ...switch (p) { ToolsPart(:final tools) => tools, ItemPart(:final item) => [item as ToolItem] }], now: widget.model.now, waiting: _waiting, image: _image))
             else
               (run.first.key, _part(run.first)),
           if (working && quiet(items)) ('dots', InColumn(child: _Dots(s.compacting ? 'Compacting' : null))),
@@ -715,7 +716,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
   Uint8List? _image(String? key) => key == null ? null : widget.model.client.image(key)?.data;
 
   Widget _part(Part p) => switch (p) {
-        ToolsPart(:final tools) => _Folded(tools, now: widget.model.now, image: _image),
+        ToolsPart(:final tools) => _Called(tools, now: widget.model.now, waiting: _waiting, image: _image),
         ItemPart(item: UserItem item) => InColumn(child: _Bubble(
             text: item.text,
             source: 'user ${item.id}',
@@ -1305,6 +1306,36 @@ class _Reply extends StatelessWidget {
   }
 }
 
+// A fold's line as a grey pill: an icon, its words (each in its colour,
+// or grey), and a chevron that turns as it opens. A control, not text: the
+// reply around it selects.
+class _Pill extends StatelessWidget {
+  const _Pill({required this.icon, required this.open, required this.words});
+  final Widget icon;
+  final bool open;
+  final List<(String, Color?)> words;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return SelectionContainer.disabled(
+      child: Container(
+        height: 30,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(15)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          icon,
+          const SizedBox(width: 6),
+          for (final (text, color) in words)
+            Flexible(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.footnote, weight: color == look.asks ? FontWeight.w600 : FontWeight.w500, color: color ?? look.ink3))),
+          const SizedBox(width: 6),
+          AnimatedRotation(turns: open ? 0.25 : 0, duration: const Duration(milliseconds: 150), child: Icon(CupertinoIcons.chevron_forward, size: 12, color: look.ink3)),
+        ]),
+      ),
+    );
+  }
+}
+
 // pi's thoughts, on a grey pill that opens to them.
 // The folds the reader opened or closed, by key, for as long as the chat
 // is open: the chat's rows are made again as they scroll back into view,
@@ -1369,16 +1400,7 @@ class _ThinkingState extends State<_Thinking> with _Remembered {
             setState(() => _open = !_open);
           },
           // A control, not text: the reply around it selects.
-          child: SelectionContainer.disabled(
-            child: SizedBox(
-              height: 30,
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Text('Thinking', style: look.text(size: TextSize.footnote, color: look.ink3)),
-                const SizedBox(width: 6),
-                AnimatedRotation(turns: _open ? 0.25 : 0, duration: const Duration(milliseconds: 150), child: Icon(CupertinoIcons.chevron_forward, size: 12, color: look.ink3)),
-              ]),
-            ),
-          ),
+          child: _Pill(icon: Icon(CupertinoIcons.lightbulb, size: 14, color: look.ink3), open: _open, words: const [('Thinking', null)]),
         ),
       ),
       if (_open)
@@ -1808,52 +1830,77 @@ class _ToolState extends State<_Tool> with _Remembered {
   }
 }
 
-// Tool calls one after another, all finished well: one line, "✓ 3 tools
-// grep, read, edit", that opens to them.
-class _Folded extends StatefulWidget {
-  const _Folded(this.tools, {required this.now, required this.image});
+// A run of tool calls (chat.dart, runs) as one line, "Called 3 tools",
+// that opens to each, itself a fold (web/page/src/Tool.tsx, Called). While
+// one runs, "Calling", its wrench pulsing; a failure counted on it, and the
+// call pi's question holds up.
+class _Called extends StatefulWidget {
+  const _Called(this.tools, {required this.now, required this.waiting, required this.image});
   final List<ToolItem> tools;
-  final Uint8List? Function(String? key) image;
   final int Function() now;
+  final bool Function(ToolItem) waiting;
+  final Uint8List? Function(String? key) image;
 
   @override
-  State<_Folded> createState() => _FoldedState();
+  State<_Called> createState() => _CalledState();
 }
 
-class _FoldedState extends State<_Folded> with _Remembered {
+class _CalledState extends State<_Called> with _Remembered, SingleTickerProviderStateMixin {
   @override
-  String get fold => 'tools ${widget.tools.first.id}';
-  // Open when the reader opened one of them while it ran.
+  String get fold => 'called ${widget.tools.first.id}';
+  late final _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 2000));
+
   @override
-  bool get auto => widget.tools.any((t) => _Opened.of(context)[t.id] ?? false);
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    final style = look.text(size: TextSize.footnote, color: look.ink3);
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 6, children: [
-      InColumn(child: _Fold(
-        open: _open,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () {
-            const _Unfolding().dispatch(context);
-            setState(() => _open = !_open);
-          },
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 44),
-            child: Row(children: [
-              const _Mark('done'),
-              const SizedBox(width: 6),
-              Flexible(child: Text('${widget.tools.length} tools · ${widget.tools.map((t) => t.name.isEmpty ? 'tool' : t.name).join(', ')}', style: style, maxLines: 1, overflow: TextOverflow.ellipsis)),
-              const SizedBox(width: 6),
-              AnimatedRotation(turns: _open ? 0.25 : 0, duration: const Duration(milliseconds: 150), child: Icon(CupertinoIcons.chevron_forward, size: 12, color: look.ink3)),
-            ]),
+    final tools = widget.tools;
+    final n = tools.length;
+    final running = tools.any((t) => t.result == null);
+    final failed = tools.where((t) => t.result != null && (t.result!.isError || (t.result!.exitCode ?? 0) != 0)).length;
+    final waiting = tools.any(widget.waiting);
+    final pulse = running && !waiting && !MediaQuery.disableAnimationsOf(context);
+    if (pulse && !_pulse.isAnimating) {
+      _pulse.repeat(reverse: true);
+    } else if (!pulse && _pulse.isAnimating) {
+      _pulse.reset();
+    }
+    return InColumn(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        _Fold(
+          open: _open,
+          child: Reach(
+            onTap: () {
+              const _Unfolding().dispatch(context);
+              setState(() => _open = !_open);
+            },
+            child: _Pill(
+              icon: FadeTransition(opacity: Tween(begin: 1.0, end: 0.4).animate(_pulse), child: Icon(CupertinoIcons.wrench, size: 14, color: look.ink3)),
+              open: _open,
+              words: [
+                ('${running ? 'Calling' : 'Called'} ${n == 1 ? 'a tool' : '$n tools'}', null),
+                if (failed > 0) (' · $failed failed', look.del),
+                if (waiting) (' · Waiting for you', look.asks),
+              ],
+            ),
           ),
         ),
-      )),
-      if (_open) for (final t in widget.tools) _Tool(t, now: widget.now, image: widget.image),
-    ]);
+        if (_open)
+          Container(
+            margin: const EdgeInsets.only(top: 8, left: 16),
+            padding: const EdgeInsets.only(left: 12),
+            decoration: BoxDecoration(border: Border(left: BorderSide(color: look.wash2, width: 2))),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 6, children: [
+              for (final t in tools) _Tool(t, now: widget.now, waiting: widget.waiting(t), image: widget.image),
+            ]),
+          ),
+      ]),
+    );
   }
 }
 

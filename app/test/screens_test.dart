@@ -371,7 +371,7 @@ void main() {
       final model = await fixture(tester);
       await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1'), brightness: b));
       await tester.pump();
-      expect(find.text('2 tools · read, edit'), findsOneWidget, reason: 'two that finished well fold');
+      expect(find.text('Calling 3 tools'), findsOneWidget, reason: 'the run of tools, one line');
       expect(find.text('Stop'), findsOneWidget);
       expect(find.text('Steer'), findsNothing, reason: 'no switch: Send steers, and held offers to queue');
       expect(find.text('Message pi now'), findsOneWidget);
@@ -948,7 +948,7 @@ void main() {
     await phone(tester);
     final model = await fixture(tester);
     final opened = <String>[];
-    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1', open: opened.add)));
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1', open: opened.add), still: true));
     await tester.pump();
     await tester.tap(find.bySemanticsLabel('Session actions'));
     await tester.pumpAndSettle();
@@ -1534,7 +1534,7 @@ void main() {
   testWidgets("other extensions: a message in the chat under its kind; widgets and status texts above the box, as they stand", (tester) async {
     await phone(tester);
     final model = await fixture(tester);
-    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1')));
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1'), still: true));
     await tester.pump();
     seq = 2;
     await event(tester, model, SessionEvent(item: ConversationItem(entryId: 'x1', turnId: 't', at: ts(now),
@@ -1729,7 +1729,7 @@ void main() {
   testWidgets('scrolled up into a reply as it grows, what is read stays where it is', (tester) async {
     await phone(tester);
     final model = await fixture(tester);
-    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1')));
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1'), still: true));
     seq = 2;
     await delta(tester, model, steps);
     await tester.drag(find.byType(CustomScrollView), const Offset(0, 300));
@@ -1758,7 +1758,7 @@ void main() {
   testWidgets('scrolled up, a fold above the centre opens and closes downward, nothing above it moving', (tester) async {
     await phone(tester);
     final model = await fixture(tester);
-    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1')));
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1'), still: true));
     seq = 2;
     // A new turn at the end, so that the first is above the centre.
     await event(tester, model, SessionEvent(item: user('and tag it', now, entry: 'e9')..turnId = 't2'));
@@ -1855,7 +1855,7 @@ void main() {
     addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
     await phone(tester);
     final model = await fixture(tester);
-    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1')));
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1'), still: true));
     await tester.pump();
     await tester.enterText(find.byType(CupertinoTextField), 'and the docs');
     await tester.pump();
@@ -1955,7 +1955,7 @@ void main() {
     // In release (i1): its thoughts and its tools' arguments are not
     // searched.
     await tester.pumpWidget(const SizedBox());
-    await tester.pumpWidget(frame(ChatScreen(model: await fixture(tester), id: '0101010101010101-i1')));
+    await tester.pumpWidget(frame(ChatScreen(model: await fixture(tester), id: '0101010101010101-i1'), still: true));
     await tester.pump();
     await openFind(tester);
     await look(tester, 'version');
@@ -2392,8 +2392,10 @@ void main() {
   testWidgets("a tool's output, opened, selected with a long press", (tester) async {
     await phone(tester);
     final model = await fixture(tester);
-    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1')));
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1'), still: true));
     await known(tester);
+    await tester.tap(find.text('Calling 3 tools'));
+    await tester.pumpAndSettle();
     final copied = clipboard(tester);
     await tester.longPressAt(tester.getTopLeft(find.textContaining('go vet')) + const Offset(10, 8));
     await tester.pumpAndSettle();
@@ -2750,7 +2752,7 @@ void main() {
         expect(find.text('PI ASKS'), findsOneWidget);
         expect(find.text('Auto mode permission ask'), findsOneWidget);
         expect(find.textContaining('git push nowhere main'), findsWidgets);
-        expect(find.text('Waiting for you'), findsOneWidget, reason: 'the check it is about');
+        expect(find.text(' · Waiting for you'), findsOneWidget, reason: 'on the run with the check it is about');
         expect(find.text('Message pi now'), findsNothing, reason: 'no message box while pi asks');
         expect(find.text('Stop turn'), findsNothing);
         await expectLater(find.byType(ChatScreen), matchesGoldenFile(golden('question_${b.name}.png')));
@@ -2923,7 +2925,7 @@ void main() {
     final model = await fixture(tester);
     const id = '0101010101010101-i1';
     Future<void> show({double keyboard = 0}) async {
-      await tester.pumpWidget(frame(ChatScreen(model: model, id: id), keyboard: keyboard));
+      await tester.pumpWidget(frame(ChatScreen(model: model, id: id), keyboard: keyboard, still: true));
       await tester.pump();
     }
 
@@ -2969,7 +2971,9 @@ void main() {
     await tester.pump();
     expect(sent.where((f) => f.hasRouted() && SessionMessage.fromBuffer(f.routed.payload).hasAbort()), hasLength(1));
     // The chat dragged puts the screen's keyboard away: an iPhone's has no
-    // key for it.
+    // key for it. Its run of tools opened, for a chat long enough to drag.
+    await tester.tap(find.text('Calling 3 tools'));
+    await tester.pump();
     await tester.showKeyboard(find.byType(CupertinoTextField));
     expect(inBox(), isTrue);
     await tester.drag(find.byType(CustomScrollView).first, const Offset(0, 120));
@@ -3187,7 +3191,7 @@ void main() {
   testWidgets('while pi works Send steers; held, it offers to queue instead, and the message shows until pi has it', (tester) async {
     await phone(tester);
     final model = await fixture(tester);
-    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1')));
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1'), still: true));
     await tester.pump();
     expect(find.text('Message pi now'), findsOneWidget);
     expect(find.text('Hold Send to queue'), findsNothing, reason: 'nothing to send yet');
@@ -3601,9 +3605,9 @@ void main() {
     await phone(tester);
     final semantics = tester.ensureSemantics();
     final model = await fixture(tester);
-    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1')));
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1'), still: true));
     await tester.pump();
-    for (final label in ['Thinking', 'bash']) {
+    for (final label in ['Thinking', 'Calling 3 tools', 'bash']) {
       final row = find.semantics.byPredicate((n) => n.label.startsWith(label) && n.getSemanticsData().flagsCollection.isButton);
       expect(row, findsOne, reason: label);
       final open = row.evaluate().single.getSemanticsData().flagsCollection.isExpanded;
@@ -3619,8 +3623,12 @@ void main() {
     final model = await fixture(tester);
     await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1')));
     await tester.pump();
-    // The running check is open on its output; closed, it stays closed as
-    // more comes.
+    // The run is one line, closed; opened, the running check is open on
+    // its output; closed, it stays closed as more comes.
+    expect(find.text('Calling 3 tools'), findsOneWidget);
+    expect(find.text('bash'), findsNothing);
+    await tester.tap(find.text('Calling 3 tools'));
+    await tester.pump();
     expect(find.textContaining('unit tests'), findsOneWidget);
     await tester.tap(find.text('bash'));
     await tester.pump();
@@ -3632,17 +3640,14 @@ void main() {
     event(3, SessionEvent(toolProgress: ToolProgress(toolCallId: 'c3', text: 'go vet, test\nok  pirc.dev/relay  2.1s\nunit tests\nmore')));
     await tester.pump();
     expect(find.textContaining('unit tests'), findsNothing);
-    // The finished read, opened from the line the two before the check
-    // fold into, stays open when the check finishes and joins them.
-    await tester.tap(find.textContaining('2 tools'));
-    await tester.pump();
+    // The finished read, opened, stays open when the check finishes.
     await tester.tap(find.text('read'));
     await tester.pump();
     expect(find.textContaining('package.json'), findsWidgets);
     event(4, SessionEvent(item: result('c3', now, text: 'all checks pass')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.textContaining('3 tools'), findsOneWidget, reason: 'the run folded, still open');
+    expect(find.text('Called 3 tools'), findsOneWidget, reason: 'the run, still open');
     expect(find.text('read'), findsOneWidget);
     expect(find.textContaining('path  package.json'), findsOneWidget, reason: 'the read still open');
     expect(find.textContaining('all checks pass'), findsNothing, reason: 'the check still closed');
@@ -3657,6 +3662,59 @@ void main() {
     await tester.scrollUntilVisible(find.textContaining('3 tools'), -300, scrollable: find.byType(Scrollable).first);
     await tester.pump();
     expect(find.textContaining('path  package.json'), findsOneWidget, reason: 'the read still open');
+  });
+
+  testWidgets('a run of tool calls is one pill: calling, called, failed, waiting for you; opened, each call', (tester) async {
+    await phone(tester);
+    final model = await fixture(tester);
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1')));
+    await tester.pump();
+    var n = 2;
+    void event(SessionEvent e) => model.client.onFrame(Frame(routed: Routed(
+          session: SessionRef(hostKey: hostKey, sessionId: 's-i1', instanceId: 'i1'),
+          payload: SessionMessage(event: e..seq = Int64(++n)..at = ts(now)).writeToBuffer(),
+        )));
+    Animation<double> wrench() => tester.widget<FadeTransition>(find.ancestor(of: find.byIcon(CupertinoIcons.wrench), matching: find.byType(FadeTransition)).first).opacity;
+    // Two read and edit, the check still running: one line, closed.
+    expect(find.text('Calling 3 tools'), findsOneWidget);
+    expect(find.text('read'), findsNothing);
+    expect(find.text('bash'), findsNothing);
+    expect(wrench().status.isAnimating, isTrue, reason: 'the wrench pulses while one runs');
+    expect(find.byIcon(CupertinoIcons.lightbulb), findsOneWidget, reason: 'the Thinking pill, its own mark');
+    expect(tester.getSize(find.ancestor(of: find.text('Calling 3 tools'), matching: find.byType(Container)).first).height, tester.getSize(find.ancestor(of: find.text('Thinking'), matching: find.byType(Container)).first).height, reason: 'the two pills match');
+    // The check fails: counted on the line.
+    event(SessionEvent(item: result('c3', now, error: true, text: 'FAIL')));
+    await tester.pump();
+    expect(find.text('Called 3 tools'), findsOneWidget);
+    expect(find.text(' · 1 failed'), findsOneWidget);
+    expect(wrench().status.isAnimating, isFalse, reason: 'still once all are done');
+    // Opened: each, its own fold as before.
+    await tester.tap(find.text('Called 3 tools'));
+    await tester.pump();
+    for (final t in ['read', 'edit', 'bash']) {
+      expect(find.text(t), findsOneWidget, reason: t);
+    }
+    // After a note, a run of one, which pi's question holds up.
+    event(SessionEvent(item: ConversationItem(turnId: 't', at: ts(now), notification: pb.Notification(id: 'n1', level: NotificationLevel.NOTIFICATION_LEVEL_INFO, text: 'Next'))));
+    event(SessionEvent(item: call('c4', 'write', '{"path":"a.txt"}', now)));
+    await tester.pump();
+    expect(find.text('Calling a tool'), findsOneWidget);
+    expect(find.text(' · Waiting for you'), findsNothing);
+    model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i1', 'laptop', SessionAnnouncement(
+      name: 'release', cwd: '/home/me/src/pirc', hostname: 'laptop.local', working: true, launcher: 'tmux',
+      place: Place(kind: 'tmux', group: 'work', window: 'pirc'),
+      questions: [Question(id: 'q9', kind: QuestionKind.QUESTION_KIND_CONFIRM, title: 'Write a.txt?', answerable: true, askedAt: ts(now))],
+    )))));
+    await tester.pump();
+    expect(find.text(' · Waiting for you'), findsOneWidget);
+    expect(wrench().status.isAnimating, isFalse, reason: 'waiting, not working: still');
+    // With less motion, the wrench is still while one runs.
+    await tester.pumpWidget(const SizedBox());
+    final quiet = await fixture(tester);
+    await tester.pumpWidget(frame(ChatScreen(model: quiet, id: '0101010101010101-i1'), still: true));
+    await tester.pump();
+    expect(find.text('Calling 3 tools'), findsOneWidget);
+    expect(wrench().status.isAnimating, isFalse);
   });
 
   testWidgets('every button answers a screen reader', (tester) async {
