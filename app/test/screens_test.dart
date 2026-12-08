@@ -1360,6 +1360,53 @@ void main() {
       await tester.pump(const Duration(minutes: 31));
     });
 
+    testWidgets("a host's sessions in no group come first, on a card of their own under its name, then its groups", (tester) async {
+      await phone(tester);
+      final model = await fixture(tester);
+      await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}), still: true));
+      await tester.pump();
+      final host = tester.getTopLeft(find.text('laptop')).dy;
+      final loose = [for (final n in ['fix the flaky tests', 'docs']) tester.getTopLeft(find.text(n)).dy];
+      final group = tester.getTopLeft(find.text('work')).dy;
+      final grouped = tester.getTopLeft(find.text('release')).dy;
+      expect(loose.every((y) => y > host && y < group), isTrue, reason: 'laptop $host, loose $loose, work $group');
+      expect(grouped, greaterThan(group));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(minutes: 31));
+    });
+
+    testWidgets("a host's name stays at the top while its sessions scroll under it, until the next host's pushes it off", (tester) async {
+      await phone(tester);
+      final model = await withBox(tester);
+      // yard first, with enough sessions to scroll under its name.
+      for (var i = 0; i < 14; i++) {
+        model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('y$i', 'yard', SessionAnnouncement(name: 'job $i', cwd: '/srv', hostname: 'yard', startedAt: ts(now - 120000 - i * 1000))))));
+      }
+      await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}), still: true));
+      await tester.pump();
+      final top = MediaQuery.paddingOf(tester.element(find.byType(SessionsScreen))).top;
+      final yard = find.text('yard');
+      final start = tester.getTopLeft(yard).dy;
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -500));
+      await tester.pump();
+      final held = tester.getTopLeft(yard).dy;
+      expect(find.text('job 0').hitTestable(), findsNothing, reason: 'scrolled away');
+      expect(held, lessThan(start));
+      expect(held, greaterThanOrEqualTo(top), reason: 'under the status bar, held at the top');
+      expect(held, lessThan(top + 48));
+      expect(yard.hitTestable(), findsOneWidget, reason: 'on top of the rows passing under it');
+      // On to laptop, whose name takes the top.
+      await tester.dragUntilVisible(find.text('laptop'), find.byType(CustomScrollView), const Offset(0, -200));
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -400));
+      await tester.pump();
+      final laptop = tester.getTopLeft(find.text('laptop')).dy;
+      expect(laptop, greaterThanOrEqualTo(top));
+      expect(laptop, lessThan(top + 48));
+      expect(yard.hitTestable(), findsNothing, reason: "pushed off by laptop's");
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(minutes: 31));
+    });
+
     testWidgets("a row's dot: orange while pi asks, green when something is new, none else; pulsing dots while pi works", (tester) async {
       await phone(tester);
       final model = await fixture(tester);

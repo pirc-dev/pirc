@@ -436,11 +436,9 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                     // The busiest host first.
                     for (final MapEntry(key: host, value: list) in ([...hosts.entries, for (final l in empty) MapEntry(machineOf(l.session), const <SessionView>[])]
                       ..sort((a, b) => _latest(b.value) - _latest(a.value) != 0 ? _latest(b.value) - _latest(a.value) : a.key.compareTo(b.key))))
-                      SliverToBoxAdapter(
-                        child: list.isEmpty
-                            ? _none(look, host, empty.firstWhere((l) => machineOf(l.session) == host))
-                            : _host(look, host, list, news, row),
-                      ),
+                      list.isEmpty
+                          ? SliverToBoxAdapter(child: _none(look, host, empty.firstWhere((l) => machineOf(l.session) == host)))
+                          : _host(look, host, list, news, row),
                   // The list's end clears the foot's controls, as the web
                   // page's bar sits after the list: their height, however
                   // large the text, where they stand, and 24 between.
@@ -711,32 +709,39 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
     );
   }
 
-  // A host: its name, its counts, and when open its groups, each folding,
-  // and the sessions in none.
+  // A host: its name, its counts, and when open the sessions in no group,
+  // then its groups, each folding. Its name stays at the top while its
+  // sessions scroll under it, until the next host's pushes it off.
   Widget _host(Look look, String host, List<SessionView> list, Set<String> news, Widget Function(SessionView) row) {
     final key = 'h:$host';
     final open = _isOpen(key);
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      _Fold(
-        name: host,
-        host: true,
-        open: open,
-        toggle: () => _toggle(key),
-        label: _foldSaid(host, list, news),
-        sessions: list,
-        news: news,
-        add: _oneGroup(list) == null ? null : _newAgent(list, _oneGroup(list)!, _startOn(host)),
+    return SliverMainAxisGroup(slivers: [
+      PinnedHeaderSliver(
+        child: ColoredBox(
+          color: look.page,
+          child: _Fold(
+            name: host,
+            host: true,
+            open: open,
+            toggle: () => _toggle(key),
+            label: _foldSaid(host, list, news),
+            sessions: list,
+            news: news,
+            add: _oneGroup(list) == null ? null : _newAgent(list, _oneGroup(list)!, _startOn(host)),
+          ),
+        ),
       ),
-      if (open) _body(look, host, list, news, row),
+      if (open) SliverToBoxAdapter(child: _body(look, host, list, news, row)),
     ]);
   }
 
-  // A host's groups, each folding, and the sessions in none: under its
-  // line in the whole list, and on its own page.
+  // The sessions in no group, first, as the host's own, then its groups,
+  // each folding: under its line in the whole list, and on its own page.
   Widget _body(Look look, String host, List<SessionView> list, Set<String> news, Widget Function(SessionView) row) {
     final (:groups, :loose) = _groups(list);
     final now = widget.model.now();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (loose.isNotEmpty) _Card([for (final s in loose) row(s)]),
       for (final g in groups) ...[
         if (_quiet(g.sessions, news, now) case final quiet) ...[
           _Fold(
@@ -751,7 +756,6 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
           if (_isOpen('g:$host/${g.name}', quiet)) _Card([for (final s in g.sessions) row(s)]),
         ],
       ],
-      if (loose.isNotEmpty) _Card([for (final s in loose) row(s)]),
     ]);
   }
 }
