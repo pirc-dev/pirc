@@ -219,7 +219,7 @@ not in `web/`, since they belong to neither client.
 - **Page**: React, TypeScript, Vite and Tailwind, with our own components,
   using Radix's unstyled parts only where accessibility is hard to get right
   (menus, dialogs).
-- **Four looks, chosen in the app: "Native" (the default), "Quiet",
+- **Looks, chosen in the app: "New" (the default, section below), "Native", "Quiet",
   "Triage" and "Cockpit"**, each from a mock-up of its own. Quiet is
   type and hairlines, colour kept for status: the agent's replies in
   Literata, a serif drawn for long reading on screens; the interface in
@@ -360,8 +360,7 @@ not in `web/`, since they belong to neither client.
   folding title, both below.
 - **The choice is kept in the browser**, per device, as which hosts are
   open is; it is set in Settings (below).
-  Native is the default and first in the picker, as the phone apps' look.
-  A browser that chose a look keeps it.
+  New is the default. A browser that chose a look keeps it.
 - **The session's actions are a sheet** from the bottom: model, thinking
   level as one row of seven ("min" and "med" shortened, so that it fits a
   phone), cost and context (what it has cost and how full the context is,

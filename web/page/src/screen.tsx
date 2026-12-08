@@ -6,11 +6,11 @@ import { pinLook } from "./look.ts";
 
 // One centred column: the mark, a title, a sentence and the action under
 // them, with what went wrong just above it; on a phone the action sits low
-// enough for a thumb. Always in Native, the default, as most who see these
+// enough for a thumb. Always in New, the default, as most who see these
 // pages have chosen no look yet, so that PiRC looks the same before
 // signing in whatever a browser kept.
 export function Screen(p: { title: string; lead?: React.ReactNode; error?: string; children: React.ReactNode }) {
-  useLayoutEffect(() => pinLook("native"), []);
+  useLayoutEffect(() => pinLook("new"), []);
   return (
     <div className="flex h-app flex-col items-center bg-paper px-7 pt-[max(3rem,env(safe-area-inset-top))] pb-[max(4rem,calc(env(safe-area-inset-bottom)+2rem))] sm:justify-center">
       <div className="flex w-full max-w-sm flex-1 flex-col items-center justify-center gap-3.5 text-center sm:flex-none">

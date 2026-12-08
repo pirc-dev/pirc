@@ -1,8 +1,8 @@
 // The page's look: Native (the phone's own system: grouped cards, round
-// status badges, the system font; the default, as the phone apps' look),
+// status badges, the system font),
 // Quiet (type and hairlines), Triage (cards on grey, one blue accent) or
 // Cockpit (a terminal's pane: Catppuccin,
-// monospace for names), or New, the redesign on trial: Native's layout
+// monospace for names), or New, the default: Native's layout
 // with one palette of tinted greys, four text sizes, colour only where pi
 // needs the person, and the work in one mono font (docs/web.md, "New"). All are the same screens with the same behaviour;
 // the look is the palette, the fonts and the shape of things, chosen by
@@ -38,9 +38,9 @@ export function isLook(v: unknown): v is Look {
 function load(): Look {
   try {
     const v = localStorage.getItem(KEY);
-    return isLook(v) ? v : "native";
+    return isLook(v) ? v : "new";
   } catch {
-    return "native";
+    return "new";
   }
 }
 
