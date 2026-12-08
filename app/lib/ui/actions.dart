@@ -308,23 +308,25 @@ class _ActionsState extends State<SessionActions> {
             sub: s.notificationsMuted == true ? 'None are shown for this session, on any device' : 'On every device, until unmuted',
             onTap: () => _act((r) => SessionMessage(setMuted: SetMuted(requestId: r, muted: s.notificationsMuted != true))),
           ),
-        SheetRow(
-          label: 'Reload',
-          sub: "Asks pi to reload (/reload)",
-          disabled: busy,
-          onTap: () => _act((r) => SessionMessage(reload: Reload(requestId: r)), done: 'pi is reloading'),
-        ),
+        if (takes(s, 'reload'))
+          SheetRow(
+            label: 'Reload',
+            sub: "Asks pi to reload (/reload)",
+            disabled: busy,
+            onTap: () => _act((r) => SessionMessage(reload: Reload(requestId: r)), done: 'pi is reloading'),
+          ),
       ]),
       SheetGroup(children: [
-        SheetRow(
-          label: 'Clone',
-          sub: "Asks pi to clone the session (/clone)",
-          disabled: busy,
-          onTap: () => _act((r) => SessionMessage(clone_20: Clone(requestId: r)), done: "pi cloned the session"),
-        ),
+        if (takes(s, 'clone'))
+          SheetRow(
+            label: 'Clone',
+            sub: "Asks pi to clone the session (/clone)",
+            disabled: busy,
+            onTap: () => _act((r) => SessionMessage(clone_20: Clone(requestId: r)), done: "pi cloned the session"),
+          ),
         if (movesInTree(s)) SheetRow(label: 'Branches', sub: 'The branches pi lists for /tree', disabled: busy, onTap: () => setState(() => _mode = _Mode.branches)),
-        SheetRow(label: 'Resume', sub: 'The sessions pi lists for /resume', disabled: busy, onTap: () => setState(() => _mode = _Mode.resume)),
-        SheetRow(label: 'Clear conversation', sub: 'Asks pi for a new session (/new)', danger: true, disabled: busy, onTap: () => setState(() => _mode = _Mode.fresh)),
+        if (takes(s, 'list_past_sessions')) SheetRow(label: 'Resume', sub: 'The sessions pi lists for /resume', disabled: busy, onTap: () => setState(() => _mode = _Mode.resume)),
+        if (takes(s, 'new_session')) SheetRow(label: 'Clear conversation', sub: 'Asks pi for a new session (/new)', danger: true, disabled: busy, onTap: () => setState(() => _mode = _Mode.fresh)),
       ]),
       if (takes(s, 'stop') || (s.launcher != null && widget.open != null))
         SheetGroup(children: [

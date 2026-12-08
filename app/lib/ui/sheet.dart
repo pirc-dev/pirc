@@ -175,13 +175,15 @@ class _SheetState extends State<Sheet> with SingleTickerProviderStateMixin {
   }
 }
 
-// Rows that belong together, on a card of their own, ruled apart.
+// Rows that belong together, on a card of their own, ruled apart. A group
+// with no rows shows nothing, not an empty card.
 class SheetGroup extends StatelessWidget {
   const SheetGroup({super.key, required this.children});
   final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
+    if (children.isEmpty) return const SizedBox.shrink();
     final look = Look.of(context);
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),

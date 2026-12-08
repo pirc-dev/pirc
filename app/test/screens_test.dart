@@ -2290,6 +2290,31 @@ void main() {
     await answer(tester, model, SessionMessage(accepted: Accepted(requestId: asked().setMuted.requestId)));
   }, variant: both);
 
+  testWidgets("the chat's actions offer Reload, Clone, Resume and Clear only where pi takes them; a group left empty shows nothing", (tester) async {
+    final model = await docs(tester);
+    SessionAnnouncement docsTaking(List<String> requests) => SessionAnnouncement(name: 'docs', cwd: '/home/me/src/site', hostname: 'laptop.local', requests: requests);
+    int cards() => find.byType(SheetGroup).evaluate().where((e) => (e.widget as SheetGroup).children.isNotEmpty).length;
+    model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i3', 'laptop', docsTaking(['prompt', 'reload', 'clone', 'list_past_sessions', 'new_session'])))));
+    await tester.pump();
+    await openActions(tester);
+    for (final row in ['Reload', 'Clone', 'Resume', 'Clear conversation']) {
+      expect(find.text(row), findsOneWidget, reason: '$row, which it takes');
+    }
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i3', 'laptop', docsTaking(['prompt', 'reload'])))));
+    await tester.pump();
+    await openActions(tester);
+    expect(find.text('Reload'), findsOneWidget);
+    for (final row in ['Clone', 'Resume', 'Clear conversation', 'Branches']) {
+      expect(find.text(row), findsNothing, reason: '$row, which it does not take');
+    }
+    final empty = find.byWidgetPredicate((w) => w is SheetGroup && w.children.isEmpty);
+    expect(empty, findsOneWidget, reason: "Clone's group, left with no rows");
+    expect(tester.getSize(empty).height, 0, reason: 'shows no card');
+    expect(cards(), find.byType(SheetGroup).evaluate().length - 1);
+  }, variant: both);
+
   testWidgets('a screen reader hears who said what: You, then pi', (tester) async {
     await docs(tester);
     final semantics = tester.ensureSemantics();
