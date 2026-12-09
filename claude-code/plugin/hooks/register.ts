@@ -102,14 +102,14 @@ async function loop($: any) {
 }
 
 // `/pirc join`: joins this computer to a PiRC account with no pi, through
-// the extension's own join (bridge/join.mjs), and turns pircd on. The join
+// the extension's own join (bridge/join.mjs). The join
 // text and its QR code are the command's output; the rest comes as toasts.
 // Every session sharing this computer then joins within seconds.
 const ESC = String.fromCharCode(27)
 const ANSI = new RegExp(`${ESC}\\[[0-9;]*m`, 'g')
 
 async function join($: any, args: string[]): Promise<string> {
-  const opened = await $.process.open({ argv: ['/usr/bin/env', 'node', `${$.plugin.root}/bridge/join.mjs`, ...args, '--pircd'] })
+  const opened = await $.process.open({ argv: ['/usr/bin/env', 'node', `${$.plugin.root}/bridge/join.mjs`, ...args] })
   const token = opened.token
   let out = ''
   let err = ''

@@ -386,7 +386,7 @@ function linkPircd(): PircdLink {
   const dir = accountDir(config);
   // Why nothing is shared, while pircd is off or there is no account; the
   // link looks again every so often, so that /pirc join shares the session.
-  const why = () => (!hasAccount(dir) ? "PiRC: not joined (/pirc join)" : "PiRC: pircd is off (\"pircd\": true in host.json)");
+  const why = () => (!hasAccount(dir) ? "PiRC: not joined (/pirc join)" : "PiRC: pircd is off (\"pircd\": false in host.json, or PIRC_PIRCD=0)");
   const carried = (w: PircdWelcome) => ({ kind: "carried" as const, send: (k: PiFrameKind) => link.sendFrame(k), signingKey: w.signingKey });
   let mode = RelayMode.UNSPECIFIED;
   const link: PircdLink = new PircdLink({

@@ -67,7 +67,11 @@ title Claude Code gives the conversation.
   does; it stops a minute after the last session or pi has gone.
 - `bridge/join.mjs` is the extension's join, which `/pirc join` runs. It
   writes the account beside `~/.config/pirc/host.json`, where pi's PiRC
-  extension reads it too, and turns pircd on there.
+  extension reads it too.
+- A computer runs one pircd, which serves its pi sessions and Claude Code
+  sessions alike: whichever starts first. The plugin's copies are built
+  from the PiRC release in its version, so keep it as current as pi's
+  extension: `/plugin update pirc@pirc-claude`.
 - A permission prompt or question shows in the terminal and in PiRC at
   once; whichever is answered first wins, and the other closes.
 - A photo from PiRC is saved under the system's temporary folder and named

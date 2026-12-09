@@ -70,15 +70,14 @@ test("joined from the command line: the text first, then the account where the e
   assert.match(again.err(), /on an account already/);
   assert.deepEqual(readSecrets(accountDir(config)).signing, before);
   // Replaced once a phone completes the join; until then, kept.
-  // --pircd: pircd turned on too, for the Claude Code plugin's computers.
-  const replaced = run(config, relay.origin, "--replace", "--pircd");
+  const replaced = run(config, relay.origin, "--replace");
   const text2 = await firstLine(replaced.lines);
   await lineThat(replaced.lines, (l) => l === "waiting");
   assert.deepEqual(readSecrets(accountDir(config)).signing, before);
   await phoneJoins(text2, chained);
   assert.equal(await replaced.exit, 0, replaced.err());
   assert.notDeepEqual(readSecrets(accountDir(config)).signing, before);
-  assert.equal(JSON.parse(readFileSync(config, "utf8")).pircd, true);
+  assert.equal(JSON.parse(readFileSync(config, "utf8")).pircd, undefined, "pircd still left as it was");
 });
 
 test("refused: no origin, or not a relay's, or on a relay of its own", async () => {
