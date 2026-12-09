@@ -265,3 +265,20 @@ test("another process leaves the account: this one stops, left", async () => {
   await until("two left", () => (two.current.kind === "left" ? true : undefined));
   p.conn.stop();
 });
+
+test("messages of ours that reach a channel the relay closed are logged as one line saying so", async () => {
+  // The account of the tests before, the computer on its list.
+  const { dir } = accountFolder([{ counter: 1n, bytes: v1 }, { counter: 5n, bytes: v5 }], relay.origin);
+  const lines: string[] = [];
+  const one = await Hosted.open(dir, { instanceId: "late", computerName: "c", lives: () => [], announce: () => {}, request: () => {}, onStatus: () => {}, log: (m) => lines.push(m), fail: () => {} });
+  running.push(one);
+  one.start();
+  await until("ready", () => (one.current.kind === "ready" ? true : undefined));
+  // As a channel's pieces still on their way when its client went: the
+  // relay has no such channel.
+  for (let i = 0; i < 3; i++) one.sendFrame(create(FrameSchema, { body: { case: "channelMessage", value: { channelId: 99n, message: new Uint8Array(16) } } }));
+  await until("the line", () => lines.find((l) => l.startsWith("relay: ")), 3000);
+  await new Promise((r) => setTimeout(r, 1200));
+  assert.deepEqual(lines.filter((l) => l.startsWith("relay: ")), ["relay: 3 messages of ours reached a channel already closed, as when its client goes (no such channel)"]);
+  one.stop();
+});

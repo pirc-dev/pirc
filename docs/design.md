@@ -454,6 +454,11 @@ Within this:
   unless `"pircd": true` is in host.json
   (or `PIRC_PIRCD=1`); `"pircd": false` (or `PIRC_PIRCD=0`) keeps every pi
   connecting directly, which stays supported for good.
+  - **A message on a closed channel.** The relay closes a channel when
+    its client goes or it times out, and tells pircd; pieces pircd sent
+    before that reached it are answered "no such channel", naming none.
+    That is expected and loses nothing anyone waits for: pircd counts
+    them and logs one line a second at most, saying so.
   - **One per account folder and computer**: its files are named by a short
     hash of the account folder's real path, so two accounts never share one
     and a symlinked folder is not two. The socket is in

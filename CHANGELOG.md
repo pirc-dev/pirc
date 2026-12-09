@@ -8,6 +8,10 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Extension: pircd's messages that reached a channel the relay had just
+  closed, as when a client goes mid-stream, are logged as one line
+  saying so, rather than "relay: no such channel" for each.
+
 ## 0.5.2 (2026-12-09)
 
 - Extension: a hosted computer's sessions say which requests they take,

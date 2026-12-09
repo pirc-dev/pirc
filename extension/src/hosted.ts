@@ -25,6 +25,9 @@ import { Channel, Channels, FRAME_MAX, type ChannelHost } from "./channel.ts";
 // stored, and to stop soon after another process left the account or
 // joined another.
 const RESCAN_MS = 10_000;
+// Messages of ours that reached a channel the relay had already closed
+// are counted this long, then logged as one line.
+export const LATE_LOG_MS = 1_000;
 // What a session's message may take inside a channel's frame.
 export const HOSTED_PAYLOAD_BYTES = FRAME_MAX - 4096;
 
@@ -82,6 +85,9 @@ export class Hosted implements ChannelHost {
   private rescan: ReturnType<typeof setInterval> | undefined;
   private lastOrdering = 0n;
   private over = false;
+  // Late channel messages counted, and the timer that logs them.
+  private late = 0;
+  private lateTimer: ReturnType<typeof setTimeout> | undefined;
 
   private constructor(
     readonly e2e: E2e,
@@ -153,6 +159,7 @@ export class Hosted implements ChannelHost {
 
   stop(): void {
     clearInterval(this.rescan);
+    clearTimeout(this.lateTimer);
     this.channels.closeAll(ErrorCode.SESSION_GONE, true);
     this.conn.stop();
     this.staticKey.dispose();
@@ -215,7 +222,26 @@ export class Hosted implements ChannelHost {
     if (this.channels.onFrame(f)) return;
     const b = f.body;
     if (b.case === "list") return void this.take(this.lists.offer(b.value.list), false);
-    if (b.case === "error") return this.sink.log(`relay: ${b.value.message}`);
+    if (b.case === "error") {
+      if (b.value.code === ErrorCode.SESSION_NOT_FOUND && b.value.message === "no such channel") return this.lateMessage();
+      return this.sink.log(`relay: ${b.value.message}`);
+    }
+  }
+
+  // The relay closed a channel (its client went, or it timed out) while
+  // messages of ours on it were on their way: it answers each with "no
+  // such channel", naming no channel, and tells us of the close. Nothing
+  // is lost that anyone waits for: they are counted and logged as one line.
+  private lateMessage(): void {
+    this.late++;
+    if (this.lateTimer) return;
+    this.lateTimer = setTimeout(() => {
+      this.lateTimer = undefined;
+      const n = this.late;
+      this.late = 0;
+      this.sink.log(`relay: ${n} message${n === 1 ? "" : "s"} of ours reached a channel already closed, as when its client goes (no such channel)`);
+    }, LATE_LOG_MS);
+    this.lateTimer.unref?.();
   }
 
   // A version offered by the relay or a client, after the folder's check.
