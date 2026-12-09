@@ -22,7 +22,9 @@ const h = new Harness();
 let failure: unknown;
 try {
   const relay = await startRelay(h);
-  const pi = await startPi(h, relay, relay.cmd("add-host", "--label", "e2e-host"), "pi", [join(repo, "extension/test/give-place.ts"), join(repo, "extension/test/give-launcher.ts"), join(repo, "extension/test/ask-questions.ts"), join(repo, "extension/test/show-things.ts"), join(repo, "extension/test/ask-user-stand-in.ts")]);
+  // pircd off: another extension's launcher (give-launcher.ts) is taken only
+  // then; pircd's own launching is launching-e2e's and selfhosted-pircd-e2e's.
+  const pi = await startPi(h, relay, relay.cmd("add-host", "--label", "e2e-host"), "pi", [join(repo, "extension/test/give-place.ts"), join(repo, "extension/test/give-launcher.ts"), join(repo, "extension/test/ask-questions.ts"), join(repo, "extension/test/show-things.ts"), join(repo, "extension/test/ask-user-stand-in.ts")], { pircd: false });
 
   // A release's bundle (sh/release.sh), with its page, else the source,
   // with the page built here; as deployed, TLS, which browsers then use

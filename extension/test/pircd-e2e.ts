@@ -109,7 +109,16 @@ try {
     // One channel: both announcements; watch one, prompt both.
     const ch = await channel(noise, a, host, v2);
     await ch.wait("both announcements", () => new Set(ch.client.sessions().filter((s) => "announcement" in s).map((s) => s.instanceId)).size === 2);
-    const [s1, s2] = two.map((e) => ({ sessionId: e.session!.sessionId, instanceId: e.session!.instanceId }));
+    // Each pi's session by its instance, as pircd logs where it runs: the
+    // list's order is the order the two announced in, which varies.
+    const where = (pi: typeof pi1) => new RegExp(`pi ([0-9a-f]+) reports tmux session ${pi.tmuxSession}\\b`).exec(c.log())?.[1];
+    await until("pircd logged where each pi runs", () => where(pi1) && where(pi2), 15_000);
+    const instanceOf = (pi: typeof pi1) => where(pi)!;
+    const [s1, s2] = [pi1, pi2].map((pi) => {
+      const e = two.find((x) => x.session!.instanceId === instanceOf(pi));
+      assert.ok(e, `${pi.tmuxSession}'s session listed`);
+      return { sessionId: e.session!.sessionId, instanceId: e.session!.instanceId };
+    });
     ch.client.watch(s1.instanceId, s1.sessionId);
     const prompt = (s: typeof s1, id: string) =>
       ch.client.request(s.sessionId, create(SessionMessageSchema, { requestId: id, body: { case: "prompt", value: { requestId: id, text: `hello ${id}` } } }), s.instanceId);
