@@ -8,6 +8,8 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+## 0.5.3 (2026-12-09)
+
 - Extension: pircd is on by default: on a hosted relay the pis of a
   computer share one relay connection and one channel per client.
   `"pircd": false` in host.json (or `PIRC_PIRCD=0`) turns it off, and the
