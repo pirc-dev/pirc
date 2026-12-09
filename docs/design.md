@@ -28,13 +28,14 @@ pi's resources, check cost.
   similar. A client may stop a pi, and open a new one beside a running pi
   (section 4), but Rex, tmux, herdr or the person's own command owns the
   new window. Nothing
-  of PiRC's runs without a pi unless the person turns it on: pircd, the
-  computer's one endpoint on a hosted relay, a background process a pi
-  starts and that exits when the last pi has gone (section 4, "pircd"),
-  and the launcher, which the person turns on at the machine to start
-  agents with no pi running (section 4): with pircd on, a login item that
-  keeps pircd running; with pircd off, a pi kept in a tmux window. Both are
-  daemons, and so exceptions to this, off unless turned on.
+  of PiRC's runs without a pi unless the person turns it on. pircd, the
+  computer's one endpoint on a hosted relay, is on unless turned off, and
+  runs only with a pi: a background process a pi starts and that exits
+  when the last pi has gone (section 4, "pircd"). The launcher, which the
+  person turns on at the machine to start agents with no pi running
+  (section 4), is a daemon, and so the exception, off unless turned on:
+  with pircd on, a login item that keeps pircd running; with pircd off, a
+  pi kept in a tmux window.
 - Agents other than pi.
 
 ## 2. Decisions
@@ -50,7 +51,7 @@ pi's resources, check cost.
 | Session identity | proposed | section 4 |
 | Where a session runs | decided | the extension announces the terminal pi runs in (Rex session and tab, herdr workspace and tab, tmux session and window, in that order where several are present), detected built in or given by another pi extension through `pirc:place`; clients title a session by pi's name for it, else its first message, else its folder, and list them below the Rex session, tmux session or herdr workspace, the most recent first, each under its window's or tab's name; clients stop a pi, and open a new one beside a running pi through its Rex, herdr or tmux; with pircd on, pircd launches by the `launch` setting (Rex, herdr or tmux beside the group, a background session `pirc` in Rex when a Rex server answers, else in tmux, or a command of the person's own), and the `pirc:launcher` event, through which another extension gave code to launch with, is retired; with pircd off it still works as before (section 4) |
 | Starting agents with no pi running | decided | an opt-in launcher, turned on at the machine: with pircd on, `"launcher": true` in host.json, a login item per account folder that runs pircd from login, which never idles out and announces the computer's `starts_agents` session, and runs on only to launch if pircd is turned off after; with pircd off, a pi with no conversation kept in a tmux window; other methods are the person's own command (`launch`); no updates of its own unless the person asks (section 4) |
-| The endpoint on a hosted relay | decided | the computer, not each pi: its pis share the keys already, so a channel per pi isolates nothing and costs a handshake, a channel slot and a relay connection per pi. pircd, one process per account folder and computer, started by a pi, holds the computer's relay connection and one channel per client; pis talk to it over a Unix socket only the person's user can open, with no token or encryption of its own, since anything that can open it can read the keys. Being built, off unless turned on (section 4, "pircd") |
+| The endpoint on a hosted relay | decided | the computer, not each pi: its pis share the keys already, so a channel per pi isolates nothing and costs a handshake, a channel slot and a relay connection per pi. pircd, one process per account folder and computer, started by a pi, holds the computer's relay connection and one channel per client; pis talk to it over a Unix socket only the person's user can open, with no token or encryption of its own, since anything that can open it can read the keys. On unless turned off (section 4, "pircd") |
 | Account model | decided | one relay is one account; the relay registers clients and hosts, and every client sees every host (section 5) |
 | Relay visibility | decided | plaintext payloads in the first version; envelope and payload kept apart, the relay never reads or logs payloads; end-to-end encryption arrives with a hosted relay (section 5.1) |
 | Transport security | decided | TLS by default; plaintext only by an explicit relay setting, for networks that already encrypt (section 5.1) |
@@ -450,10 +451,14 @@ Within this:
     restarts into the newer install as any pircd does.
 - **pircd**, the computer's one endpoint on a hosted relay (section 2, "The
   endpoint on a hosted relay"). It holds the computer's relay connection
-  and channels, and does all launching, with the launcher on or off. Off
-  unless `"pircd": true` is in host.json
-  (or `PIRC_PIRCD=1`); `"pircd": false` (or `PIRC_PIRCD=0`) keeps every pi
-  connecting directly, which stays supported for good.
+  and channels, and does all launching, with the launcher on or off. On
+  unless `"pircd": false` is in host.json (or `PIRC_PIRCD=0`), which keeps
+  every pi connecting directly, as stays supported for good;
+  `PIRC_PIRCD=1` turns it on whatever host.json says. On by default
+  because one relay connection and one channel per client for the whole
+  computer cost less than one of each per pi, and it comes back from a
+  lost relay as pis connecting directly do; a relay without host
+  endpoints still gets the pis connecting directly.
   - **Losing the relay** (a laptop asleep, a network gone, the relay
     restarting) is pircd's alone: it logs in again, waiting longer between
     tries up to 30 seconds, and announces again every session it carries, while its

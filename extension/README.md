@@ -73,6 +73,17 @@ enrolled without the command; a relay URL without a token asks for approval.
 If the relay's certificate is self-signed or from a private CA, set
 `NODE_EXTRA_CA_CERTS` to the CA's PEM file in the environment pi starts in.
 
+## pircd
+
+On a hosted relay (`/pirc join`), the pis of a computer share one
+background process, pircd: it holds the computer's one connection to the
+relay and one channel per client, and carries every pi's sessions. A pi
+starts it, and it exits a minute after the last pi has gone. It is on by
+default; `"pircd": false` in host.json (or `PIRC_PIRCD=0`) turns it off,
+and each pi then connects by itself, as before. `/pirc status` shows it,
+and `/pirc pircd restart` replaces it. On a self-hosted relay, pircd runs
+only for the launcher (below).
+
 ## Where pi runs
 
 Clients name a session by the terminal it runs in. In
@@ -118,8 +129,17 @@ A client can stop a pi, and open a new one beside it: in Rex, a tab in
 pi's Rex session; in herdr, a tab in its workspace; in tmux, a window
 after pi's; each in the background, named as the client asks. The new pi
 runs in the folder the client chose, with this pi's `PI_*` and `PIRC_*`
-settings, and `REX_SERVER`. Elsewhere, or to open it your own way, another
-pi extension can give the launcher:
+settings, and `REX_SERVER`.
+
+`"launch"` in host.json says how: `"auto"` (the default) opens beside
+pi's Rex session, herdr workspace or tmux session, else in a background
+session `pirc`: in Rex when a Rex server answers, else in tmux; `"rex"`,
+`"tmux"` and `"herdr"` keep to one; or a command of your own
+(`docs/design.md`, section 4, "Launching"). On a hosted relay pircd
+opens every new agent this way.
+
+With `"pircd": false` in host.json, `"launch"` is not read, and another
+pi extension can give the launcher instead:
 
 ```ts
 pi.events.emit("pirc:launcher", {
@@ -132,13 +152,6 @@ pi.events.emit("pirc:launcher", false); // no launching from this pi
 pi.events.emit("pirc:launcher", null);  // back to PiRC's own
 ```
 
-With pircd on, pircd opens every new agent, and `"launch"` in host.json
-says how: `"auto"` (the default) opens beside pi's Rex session, herdr
-workspace or tmux session, else in a background session `pirc`: in Rex
-when a Rex server answers, else in tmux; `"rex"`, `"tmux"` and `"herdr"`
-keep to one; or a command of your own (`docs/design.md`, section 4,
-"Launching").
-
 ### With no pi running
 
 Off unless you turn it on. In pi, at the computer:
@@ -150,10 +163,11 @@ Off unless you turn it on. In pi, at the computer:
 ```
 
 `on` installs a launchd agent (macOS) or a systemd user unit (Linux) that
-keeps one pi in the window `launcher` of the tmux session `pirc`, with no
-conversation, so your devices can start an agent on this computer even
-when no other pi runs. New agents open beside it, so `tmux attach -t pirc`
-shows them. It installs nothing by itself unless you said yes, which runs
+keeps pircd running from login, so your devices can start an agent on this
+computer even when no pi runs, opened as `"launch"` says (above). With
+`"pircd": false`, it keeps one pi in the window `launcher` of the tmux
+session `pirc` instead, with no conversation; new agents open beside it,
+so `tmux attach -t pirc` shows them. It installs nothing by itself unless you said yes, which runs
 `pi update` for PiRC only, once a day; after any update it restarts on the
 new version. On Linux it runs while you are logged in, unless
 `loginctl enable-linger` is on. From a shell, `node launcher.js enable

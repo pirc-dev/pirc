@@ -184,7 +184,7 @@ export interface Pi {
 // o.extension: PiRC's extension to load, else PIRC_E2E_EXTENSION or the
 // tree's; o.config: another pi's host.json, for a second install on the
 // same machine.
-export async function startPi(h: Harness, relay: Relay | undefined, hostToken: string, name = "pi", extensions: string[] = [], o: { extension?: string; config?: string; asPackage?: boolean; env?: Record<string, string>; rex?: RexServer } = {}): Promise<Pi> {
+export async function startPi(h: Harness, relay: Relay | undefined, hostToken: string, name = "pi", extensions: string[] = [], o: { extension?: string; config?: string; asPackage?: boolean; env?: Record<string, string>; rex?: RexServer; pircd?: boolean } = {}): Promise<Pi> {
   const model = await startFakeModel();
   h.onCleanup(() => model.server.close());
   const agentDir = join(h.dir, `${name}-agent`);
@@ -210,8 +210,9 @@ export async function startPi(h: Harness, relay: Relay | undefined, hostToken: s
   const work = join(h.dir, `${name}-work`);
   mkdirSync(work);
   const config = o.config ?? join(h.dir, `${name}-host.json`);
-  // A key of its own, so that each pi is a host of its own.
-  if (!o.config) writeFileSync(config, JSON.stringify({ ...(relay && { relay: relay.url }), label: `e2e-${name}`, keyFile: join(h.dir, `${name}-host.key`) }));
+  // A key of its own, so that each pi is a host of its own; o.pircd, its
+  // "pircd" setting, else the default.
+  if (!o.config) writeFileSync(config, JSON.stringify({ ...(relay && { relay: relay.url }), label: `e2e-${name}`, keyFile: join(h.dir, `${name}-host.key`), ...(o.pircd !== undefined && { pircd: o.pircd }) }));
   const logFile = join(h.dir, `${name}-extension.log`);
   const env = {
     // A Rex server of the test's own, if any: never the person's default.

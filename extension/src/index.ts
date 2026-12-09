@@ -470,7 +470,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
         }
         case "pircd": {
           if (rest.length !== 1 || rest[0] !== "restart") return ctx.ui.notify(USAGE, "error");
-          if (!proc.pircd) return ctx.ui.notify("pirc: pircd is off here; \"pircd\": true in host.json turns it on", "error");
+          if (!proc.pircd) return ctx.ui.notify(pircdSettings(configPath()).enabled ? "pirc: pircd runs only for a computer in a hosted account" : "pirc: pircd is off here; without \"pircd\": false in host.json (and PIRC_PIRCD=0) it is on", "error");
           try {
             const config = configPath();
             const s = pircdSettings(config);

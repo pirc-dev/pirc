@@ -65,7 +65,8 @@ function memoryList(latest: { counter: bigint; bytes: Uint8Array }): HostedList 
 
 test("the browser's Client sees a hosted pi's session, prompts it and gets the reply; removed, it stops", { skip: hasPi ? false : "needs pi and tmux" }, async () => {
   // pi joins by its code; the phone adds it, and this browser beside it.
-  const pi = await startPi(h, undefined, "", "pi");
+  // pircd off: the pi connects directly (hosted-pircd.test.ts has pircd's).
+  const pi = await startPi(h, undefined, "", "pi", [], { pircd: false });
   await until("pi", () => (pi.screen().trim().length > 0 ? true : undefined), 20_000);
   await sleep(1000);
   pi.keys(`/pirc join ${relay.origin}`, "Enter");

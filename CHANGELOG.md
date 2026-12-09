@@ -8,6 +8,14 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Extension: pircd is on by default: on a hosted relay the pis of a
+  computer share one relay connection and one channel per client.
+  `"pircd": false` in host.json (or `PIRC_PIRCD=0`) turns it off, and the
+  pis connect by themselves as before. With it on, `"launch"` in
+  host.json says how new agents open, and the `pirc:launcher` event is
+  ignored; `/pirc launcher on` keeps pircd running from login, also on a
+  self-hosted relay, and a computer with the launcher from before pircd
+  is moved to it by its next pi.
 - Extension: pircd's messages that reached a channel the relay had just
   closed, as when a client goes mid-stream, are logged as one line
   saying so, rather than "relay: no such channel" for each.
