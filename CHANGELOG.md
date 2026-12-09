@@ -8,6 +8,8 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+## 0.5.2 (2026-12-09)
+
 - Extension: a hosted computer's sessions say which requests they take,
   as on a self-hosted relay, so a client leaves out what a session does
   not do (a pi that only starts agents, or another kind of session)
