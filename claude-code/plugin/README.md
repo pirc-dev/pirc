@@ -15,11 +15,11 @@ uses Claude Code's plugin interface only.
 
 ## What you need
 
-- PiRC on this computer: pi with the PiRC extension 0.5.1 or later
-  (`pi install npm:pirc-extension@0.5.1`), the computer joined to a PiRC
-  account on a hosted relay, and pircd turned on: `"pircd": true` in
-  `~/.config/pirc/host.json`, then a pi started once, which starts pircd.
+- A PiRC account: the PiRC app on your phone (pirc.dev).
 - Node 22 or later on your `PATH`.
+
+pi is not needed. If you use pi with PiRC on this computer already, the
+plugin shares its sessions through the same pircd, on the same account.
 
 ## Install
 
@@ -31,13 +31,23 @@ repository this folder is published in:
 /plugin install pirc@pirc-claude
 ```
 
+Then, once per computer, unless it is on your PiRC account already:
+
+```
+/pirc join
+```
+
+It shows a QR code and a line of text: in the PiRC app, add a computer and
+scan the code or paste the text. Within a few seconds of the phone's yes,
+every Claude Code session on this computer is shared. `/pirc join --replace`
+moves a computer to another account.
+
 Installed for your user, every Claude Code session you start appears in
 PiRC; installed for a project, only that project's. The status line says
-"shared on PiRC". `/plugin disable pirc` turns it off.
+"shared on PiRC", or why not. `/plugin disable pirc` turns it off.
 
-A session shows in PiRC under its name (`claude -n`, `/rename`), else its
-first message. If pircd is not running when the session starts, the
-session joins PiRC within a minute of a pi starting it.
+A session shows in PiRC under its name (`claude -n`, `/rename`), else the
+title Claude Code gives the conversation.
 
 ## How it works
 
@@ -50,8 +60,14 @@ session joins PiRC within a minute of a pi starting it.
   a rename, a compaction, an answer to a permission prompt or question.
 - `bridge/bridge.mjs` is one more pi to the computer's pircd: it reuses the
   PiRC extension's own code with a stand-in for pi, so the session is
-  announced, end-to-end encrypted and served as a pi's is. It never starts
-  pircd or connects to a relay itself.
+  announced, end-to-end encrypted and served as a pi's is. It never
+  connects to a relay itself: pircd does.
+- `bridge/pircd.mjs` is the PiRC extension's pircd, the computer's one
+  connection to the relay. A session starts it when none runs, as a pi
+  does; it stops a minute after the last session or pi has gone.
+- `bridge/join.mjs` is the extension's join, which `/pirc join` runs. It
+  writes the account beside `~/.config/pirc/host.json`, where pi's PiRC
+  extension reads it too, and turns pircd on there.
 - A permission prompt or question shows in the terminal and in PiRC at
   once; whichever is answered first wins, and the other closes.
 - A photo from PiRC is saved under the system's temporary folder and named

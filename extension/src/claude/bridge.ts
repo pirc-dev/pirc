@@ -11,9 +11,10 @@
 // It only ever joins a running pircd's account; it never joins or leaves an
 // account, enrols, starts a launcher or connects to a relay by itself.
 import { randomBytes } from "node:crypto";
-import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline";
 
 import { requestName } from "@pirc/protocol";
@@ -24,7 +25,7 @@ import { configPath, pircdSettings } from "../config.ts";
 import { Host } from "../host.ts";
 import type { AgentMessage } from "../convert.ts";
 import { pircdPaths } from "../pircd/files.ts";
-import { PircdLink } from "../pircd/link.ts";
+import { cleanEnv, PircdLink } from "../pircd/link.ts";
 import type { PiFrameKind } from "../pircd/wire.ts";
 
 declare const PIRC_VERSION: string;
@@ -371,18 +372,25 @@ function describe(input: Record<string, unknown>): string {
 
 const host = Host.succeeding(undefined, randomBytes(8).toString("hex"), { pi: "Claude Code", extension: `${VERSION} (Claude Code bridge)` });
 
-function linkPircd(): PircdLink | undefined {
+// pircd, as published beside the bridge (sh/build.sh claude-code): a
+// session starts it when none runs, as a pi does, so that no pi is needed.
+const PIRCD = join(dirname(fileURLToPath(import.meta.url)), "pircd.mjs");
+
+// The status line's words, as the module shows them.
+function status(text: string): void {
+  out({ c: "status", text });
+}
+
+function linkPircd(): PircdLink {
   const config = configPath();
-  const settings = pircdSettings(config);
   const dir = accountDir(config);
-  if (!settings.enabled || !hasAccount(dir)) {
-    process.stderr.write("pirc: pircd is off, or this computer is in no hosted account; nothing is shared\n");
-    return undefined;
-  }
+  // Why nothing is shared, while pircd is off or there is no account; the
+  // link looks again every so often, so that /pirc join shares the session.
+  const why = () => (!hasAccount(dir) ? "PiRC: not joined (/pirc join)" : "PiRC: pircd is off (\"pircd\": true in host.json)");
   const carried = (w: PircdWelcome) => ({ kind: "carried" as const, send: (k: PiFrameKind) => link.sendFrame(k), signingKey: w.signingKey });
   let mode = RelayMode.UNSPECIFIED;
   const link: PircdLink = new PircdLink({
-    paths: pircdPaths(config, settings),
+    paths: pircdPaths(config, pircdSettings(config)),
     uid: userInfo().uid,
     instanceId: host.instanceId,
     version: VERSION,
@@ -394,9 +402,9 @@ function linkPircd(): PircdLink | undefined {
       }
     },
     enabled: () => pircdSettings(config).enabled && hasAccount(dir),
-    // The bridge never starts pircd: a pi does, and keeps it running.
-    command: () => ["/usr/bin/false"],
-    env: {},
+    command: () => (existsSync(PIRCD) ? [process.execPath, PIRCD] : ["/usr/bin/false"]),
+    env: cleanEnv(process.env),
+    systemd: process.platform === "linux" && existsSync(`/run/user/${userInfo().uid}/systemd/private`),
     cwd: userInfo().homedir,
     log: (line) => host.log(line),
     say: (text) => process.stderr.write(`pirc: ${text}\n`),
@@ -404,16 +412,21 @@ function linkPircd(): PircdLink | undefined {
       switch (st.kind) {
         case "connected":
           mode = RelayMode.UNSPECIFIED;
-          if (st.welcome.version >= 2) return host.usePircd(carried(st.welcome));
-          process.stderr.write("pirc: this computer's pircd is too old to carry a Claude Code session\n");
+          if (st.welcome.version >= 2) {
+            status("shared on PiRC");
+            return host.usePircd(carried(st.welcome));
+          }
+          status("PiRC: this computer's pircd is too old");
           return;
         case "connecting":
+          status("PiRC: connecting");
           return host.usePircd({ kind: "waiting" });
         case "direct":
           // No connection of its own: the session waits for pircd.
-          process.stderr.write(`pirc: pircd is not running (${st.why}); start a pi to share this session\n`);
+          status(st.why === "pircd is turned off" ? why() : `PiRC: ${st.why}`);
           return host.usePircd({ kind: "waiting" });
         case "stopped":
+          status(`PiRC: ${st.why}`);
           return host.usePircd({ kind: "stopped", why: st.why });
       }
     },
@@ -424,8 +437,11 @@ function linkPircd(): PircdLink | undefined {
           host.pircdRelayState(k.value);
           if (k.value.mode === mode || link.state.kind !== "connected") return;
           mode = k.value.mode;
-          if (mode === RelayMode.DIRECT) process.stderr.write("pirc: pircd connects no host endpoints for this relay; this session is not shared\n");
-          else host.usePircd(carried(link.state.welcome));
+          if (mode === RelayMode.DIRECT) status("PiRC: not shared on this relay");
+          else {
+            status("shared on PiRC");
+            host.usePircd(carried(link.state.welcome));
+          }
           return;
         case "request":
           return host.carriedRequest(k.value.id, k.value.sessionId, k.value.clientKey, k.value.message);

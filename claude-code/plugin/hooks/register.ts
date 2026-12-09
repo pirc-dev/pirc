@@ -52,6 +52,9 @@ async function handle($: any, c: any) {
       case 'answer':
         S.answers.set(c.id, c.decision)
         break
+      case 'status':
+        $.ui.status(c.text)
+        break
       default:
         ok = false
         text = `unknown command ${c.c}`
@@ -98,6 +101,59 @@ async function loop($: any) {
   }
 }
 
+// `/pirc join`: joins this computer to a PiRC account with no pi, through
+// the extension's own join (bridge/join.mjs), and turns pircd on. The join
+// text and its QR code are the command's output; the rest comes as toasts.
+// Every session sharing this computer then joins within seconds.
+const ESC = String.fromCharCode(27)
+const ANSI = new RegExp(`${ESC}\\[[0-9;]*m`, 'g')
+
+async function join($: any, args: string[]): Promise<string> {
+  const opened = await $.process.open({ argv: ['/usr/bin/env', 'node', `${$.plugin.root}/bridge/join.mjs`, ...args, '--pircd'] })
+  const token = opened.token
+  let out = ''
+  let err = ''
+  // The join text and the code come in one write; anything else first is
+  // a refusal.
+  for (;;) {
+    const piece = await $.process.read({ token })
+    if ('exit' in piece) return `PiRC: ${(err || out).replace(ANSI, '').trim() || 'the join stopped'}`
+    if (!('text' in piece)) continue
+    if (piece.stream === 'stderr') err += piece.text
+    else out += piece.text
+    if (out.endsWith('\n') && out.split('\n').length > 3) break
+  }
+  void follow($, token).catch(e => $.ui.log(`pirc: ${String(e)}`))
+  const [text, ...qr] = out.replace(ANSI, '').trimEnd().split('\n')
+  return [
+    'Scan this with the PiRC app (Add a computer), or paste the text below into it. It waits ten minutes.',
+    '',
+    ...qr,
+    '',
+    text,
+  ].join('\n')
+}
+
+async function follow($: any, token: any) {
+  let err = ''
+  for (;;) {
+    const piece = await $.process.read({ token })
+    if ('exit' in piece) {
+      if (piece.exit.code !== 0) $.ui.toast(`PiRC: ${err.trim().split('\n').pop() || 'the join failed'}`)
+      return
+    }
+    if (!('text' in piece)) continue
+    if (piece.stream === 'stderr') {
+      err += piece.text
+      continue
+    }
+    for (const line of piece.text.split('\n')) {
+      if (line === 'pairing') $.ui.toast('PiRC: pairing with your phone')
+      else if (line.startsWith('joined ')) $.ui.toast(`PiRC: ${line}; sessions on this computer are shared in a few seconds`)
+    }
+  }
+}
+
 function summary(r: any): { text: string; isError: boolean } {
   if (r?.deny !== undefined) return { text: String(r.deny), isError: true }
   const text = typeof r?.text === 'string' ? r.text : typeof r?.result === 'string' ? r.result : JSON.stringify(r?.result ?? '')
@@ -122,8 +178,16 @@ export const register: Register = on => {
       history,
     })
     void reportUsage($)
-    $.ui.status('shared on PiRC')
+    $.ui.status('PiRC: starting')
+    await $.command.register({ name: 'pirc', description: 'PiRC: join this computer to your account', argumentHint: 'join [--replace]' }).catch(() => {})
     return r
+  })
+
+  on('command.run', { command: 'pirc' }, async ($, e) => {
+    const [what, ...rest] = e.args.trim().split(/\s+/)
+    if (what !== 'join') return { text: 'Usage: /pirc join [--replace]: joins this computer to your PiRC account, for every Claude Code session on it.', isTextDisplayOnly: true }
+    const replace = rest.includes('--replace') ? ['--replace'] : []
+    return { text: await join($, ['wss://relay.pirc.dev', ...replace]), isTextDisplayOnly: true }
   })
 
   on('session.end', async ($, e, next) => {

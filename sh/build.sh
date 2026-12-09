@@ -149,7 +149,7 @@ $linked"
     # bridge built in, with the version, licences and third-party notices.
     (cd claude-code/plugin && tar -cf - --exclude .claude-plugin/types --exclude bridge --exclude tsconfig.json .) | (cd "$out" && tar -xf -)
     mkdir -p "$out/bridge" "$out/third_party"
-    claude-code/build.sh "$version" "$out/bridge/bridge.mjs"
+    claude-code/build.sh "$version" "$out/bridge"
     # The plugin's own version, its major and minor from plugin.json and the
     # commit count as the patch, so that every build is newer than the last
     # and Claude Code offers it as an update.
