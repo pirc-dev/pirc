@@ -5,7 +5,7 @@ import { create } from "@bufbuild/protobuf";
 import type { Noise } from "@pirc/e2e/noise";
 import type { ErrorCode } from "@pirc/protocol";
 import { FrameSchema, type Frame } from "@pirc/protocol/v1alpha2";
-import { HostedConnection, type Signer } from "@pirc/relay-client/hosted";
+import { HostedConnection, type OpenSocket, type Signer } from "@pirc/relay-client/hosted";
 import { wsSocket } from "@pirc/relay-client/hosted-ws";
 import { signingPair } from "../../e2e/test/make.ts";
 
@@ -30,16 +30,17 @@ export function signer(name: string): Signer {
 export type Device = ReturnType<typeof device>;
 
 /** A device's connection, every frame it gets kept; stopped by the caller. */
-export function device(origin: string, name: string, account = accountId) {
+// `open` reaches the relay another way than its origin says (past a proxy in front of it).
+export function device(origin: string, name: string, account = accountId, open: OpenSocket = wsSocket) {
   const frames: Frame[] = [];
-  const conn = new HostedConnection({ origin, accountId: account, signer: signer(name), open: wsSocket, onFrame: (f) => frames.push(f), minBackoffMs: 50 });
+  const conn = new HostedConnection({ origin, accountId: account, signer: signer(name), open, onFrame: (f) => frames.push(f), minBackoffMs: 50 });
   conn.start();
   return { conn, frames, ready: () => until(`${name} ready`, () => conn.current.kind === "ready") };
 }
 
 /** The phone signs the account up with version 1, then publishes `list`. */
-export async function signUp(origin: string, list: Uint8Array): Promise<Device> {
-  const p = device(origin, "phone", new Uint8Array(0));
+export async function signUp(origin: string, list: Uint8Array, open?: OpenSocket): Promise<Device> {
+  const p = device(origin, "phone", new Uint8Array(0), open);
   await p.ready();
   p.conn.send(create(FrameSchema, { body: { case: "signUp", value: { requestId: "s", attestation: { kind: { case: "test", value: new Uint8Array([1]) } }, list: v1 } } }));
   await until("signed up", () => p.frames.some((f) => f.body.case === "signedUp"));

@@ -400,3 +400,26 @@ test("Noise XXpsk3 through a join: the account's phone looks up the new device's
   a.computer.conn.stop();
   joiner.conn.stop();
 });
+
+test("a relay whose name does not resolve for a while (ENOTFOUND): tried again until it does, then logged in", async () => {
+  const { port } = new URL(relay.origin);
+  let attempts = 0;
+  const frames: Frame[] = [];
+  const states: HostedState[] = [];
+  const conn = new HostedConnection({
+    origin: relay.origin,
+    accountId: EMPTY,
+    signer: await generate(),
+    // The first three, a name no resolver knows (RFC 6761).
+    open: (url, on) => wsSocket(++attempts <= 3 ? url.replace(relay.origin, `ws://pirc-test.invalid:${port}`) : url, on),
+    onFrame: (f) => frames.push(f),
+    onState: (s) => states.push(s),
+    minBackoffMs: 50,
+  });
+  conn.start();
+  const deadline = Date.now() + 15_000;
+  while (conn.current.kind !== "ready" && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+  conn.stop();
+  assert.equal(states.filter((s) => s.kind === "offline" && /ENOTFOUND|EAI_AGAIN/.test(s.reason)).length, 3, states.map((s) => ("reason" in s ? `${s.kind}: ${s.reason}` : s.kind)).join(", "));
+  assert.ok(states.some((s) => s.kind === "ready"));
+});

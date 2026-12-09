@@ -454,6 +454,11 @@ Within this:
   unless `"pircd": true` is in host.json
   (or `PIRC_PIRCD=1`); `"pircd": false` (or `PIRC_PIRCD=0`) keeps every pi
   connecting directly, which stays supported for good.
+  - **Losing the relay** (a laptop asleep, a network gone, the relay
+    restarting) is pircd's alone: it logs in again, waiting longer between
+    tries up to 30 seconds, and announces again every session it carries, while its
+    pis stay connected to it and do nothing. A relay that stops answering
+    is noticed by pircd's pings, every 25 seconds, within two of them.
   - **A message on a closed channel.** The relay closes a channel when
     its client goes or it times out, and tells pircd; pieces pircd sent
     before that reached it are answered "no such channel", naming none.
