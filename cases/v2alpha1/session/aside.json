@@ -1,0 +1,119 @@
+{
+  "about": "An undo takes the last prompt back: Truncate's composerText goes to the client's composer, not the state. A side question and its answer are items marked aside: kept in the list in order, shown apart.",
+  "steps": [
+    {
+      "event": {
+        "item": {
+          "id": "u1",
+          "user": {
+            "text": "one"
+          }
+        }
+      }
+    },
+    {
+      "event": {
+        "item": {
+          "id": "a1",
+          "agent": {
+            "blocks": [
+              {
+                "kind": 1,
+                "text": "one"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "event": {
+        "item": {
+          "id": "u2",
+          "user": {
+            "text": "two"
+          }
+        }
+      }
+    },
+    {
+      "event": {
+        "truncate": {
+          "afterItemId": "a1",
+          "composerText": "two"
+        }
+      }
+    },
+    {
+      "event": {
+        "item": {
+          "id": "b1",
+          "aside": true,
+          "user": {
+            "text": "what is a1?",
+            "delivery": 5
+          }
+        }
+      }
+    },
+    {
+      "event": {
+        "item": {
+          "id": "b2",
+          "aside": true,
+          "agent": {
+            "blocks": [
+              {
+                "kind": 1,
+                "text": "the first reply"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "state": {
+        "items": [
+          {
+            "id": "u1",
+            "user": {
+              "text": "one"
+            }
+          },
+          {
+            "id": "a1",
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 1,
+                  "text": "one"
+                }
+              ]
+            }
+          },
+          {
+            "id": "b1",
+            "aside": true,
+            "user": {
+              "text": "what is a1?",
+              "delivery": 5
+            }
+          },
+          {
+            "id": "b2",
+            "aside": true,
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 1,
+                  "text": "the first reply"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

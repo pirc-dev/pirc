@@ -100,6 +100,8 @@ message Truncate {
   // The last item kept; every item after it in the list goes, a child's
   // included. Empty keeps none. An id not in the list changes nothing.
   string after_item_id = 1;
+  // As Replace.composer_text: the prompt a rewind or an undo took back.
+  string composer_text = 2;
 }
 
 message Replace {
@@ -112,7 +114,8 @@ message Replace {
 message RequestClosed {
   string request_id = 1;
   // 1 answered here (by the client whose origin the answer carried),
-  // 2 answered at the computer, 3 expired, 4 withdrawn by the agent,
+  // 2 answered outside PiRC: at the computer, or in another app of the
+  // agent's own, 3 expired, 4 withdrawn by the agent,
   // 5 the agent refused the answer (its own policy overruled it),
   // 6 dismissed (closed and the turn stopped).
   uint32 outcome = 2;
@@ -128,7 +131,8 @@ message ChildRemoved {
 
 message Ended {
   // 1 the process quit, 2 cleared (Claude Code's /clear, pi's new
-  // session), 3 resumed another session in its place, 4 the agent failed.
+  // session), 3 resumed another session in its place, 4 the agent failed,
+  // 5 closed (archived or deleted while it ran).
   uint32 reason = 1;
   // The session that took its place, when one did.
   string replaced_by = 2;
@@ -261,6 +265,9 @@ message Item {
   // What to show when the client does not know the kind below.
   string title = 5;
   string text = 6;
+  // Not part of the conversation the agent keeps: a side question (/btw)
+  // and its answer. Shown apart, and gone from the agent's context.
+  bool aside = 7;
   oneof kind {
     UserMessage user = 10;
     AgentMessage agent = 11;
@@ -565,7 +572,8 @@ message Actions {
 
 // Something the session can be asked to do: "stop", "quit", "clear",
 // "compact", "fork", "clone", "resume", "rename", "mute", "branches",
-// "navigate", "rewind", or an agent's own, prefixed with its id
+// "navigate", "rewind", "undo", "redo", "background" (a running tool),
+// "archive", "move", or an agent's own, prefixed with its id
 // ("pi/reload"). A client offers only what is listed.
 message Action {
   string id = 1;
@@ -576,7 +584,7 @@ message Action {
   bool at_computer = 5;
   // What it takes: 1 an item (fork, rewind, navigate: before or at which),
   // 2 text (compact's instructions, rename's name), 3 a past session's
-  // reference (resume).
+  // reference (resume), 4 a folder (move).
   repeated uint32 takes = 6;
 }
 
@@ -741,10 +749,11 @@ message RunAction {
 message EditQueue {
   string entry_id = 1;
   // 1 change its text, 2 take it back, 3 send it now, 4 move it to
-  // `position`.
+  // `position`, 5 change its delivery to `delivery`.
   uint32 change = 2;
   string text = 3;
   uint32 position = 4;
+  uint32 delivery = 5;
 }
 
 message ChildCommand {
