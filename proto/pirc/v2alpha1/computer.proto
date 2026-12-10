@@ -35,6 +35,9 @@ message AgentInfo {
   string why = 3;
   // Whether its past sessions can be listed and resumed.
   bool past_sessions = 4;
+  // It runs with no terminal (Manifest.headless): pircd starts it itself,
+  // so a launch names no launcher and a client offers none for it.
+  bool headless = 5;
 }
 
 message Launcher {
@@ -72,7 +75,8 @@ message ComputerRequest {
 message Launch {
   string agent = 1;
   string folder = 2;
-  // A Launcher.id; empty for the computer's own.
+  // A Launcher.id; empty for the computer's own. Ignored for a headless
+  // agent.
   string launcher = 3;
   // The new tab's or window's name; empty leaves it to the launcher.
   string name = 4;
