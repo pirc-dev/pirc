@@ -4,17 +4,18 @@
 // back the same way.
 import type { Register } from 'claude-code'
 
-type Answer = { behavior: 'allow' | 'deny'; answers?: Record<string, string>; message?: string }
+type Answer = { behavior: 'allow' | 'deny'; answers?: Record<string, string>; message?: string; interrupt?: boolean; updatedPermissions?: any[] }
 
 const S: {
   token: any
   turnId: string | undefined
   model: string | undefined
   effort: string | undefined
+  planFile: string | undefined
   asks: Set<string>
   answers: Map<string, Answer | 'closed'>
   calls: number
-} = { token: undefined, turnId: undefined, model: undefined, effort: undefined, asks: new Set(), answers: new Map(), calls: 0 }
+} = { token: undefined, turnId: undefined, model: undefined, effort: undefined, planFile: undefined, asks: new Set(), answers: new Map(), calls: 0 }
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 
@@ -190,6 +191,23 @@ export const register: Register = on => {
     return { text: await join($, ['wss://relay.pirc.dev', ...replace]), isTextDisplayOnly: true }
   })
 
+  // A model or effort chosen in the terminal (or Claude Code's own remote)
+  // ends PiRC's choice for the session: the latest choice wins, wherever it
+  // was made.
+  on('command.run', async ($, e, next) => {
+    if (e.origin?.kind !== 'plugin') {
+      if (e.command === 'model') S.model = undefined
+      if (e.command === 'effort') S.effort = undefined
+    }
+    return next(e)
+  })
+
+  // Where the main loop's plan is written, for a plan's approval.
+  on('prompt.attachment', ($, e: any, next) => {
+    if (!e.agentId && typeof e.detail?.planFilePath === 'string') S.planFile = e.detail.planFilePath
+    return next(e)
+  })
+
   on('session.end', async ($, e, next) => {
     send($, { t: 'end', reason: e.reason })
     return next(e)
@@ -273,7 +291,14 @@ export const register: Register = on => {
     const id = Math.random().toString(36).slice(2, 10)
     const input: any = e.tool_input
     S.asks.add(id)
-    send($, { t: 'ask', id, tool: e.tool_name, input })
+    send($, {
+      t: 'ask',
+      id,
+      tool: e.tool_name,
+      input,
+      suggestions: e.permission_suggestions ?? [],
+      ...(e.tool_name === 'ExitPlanMode' && S.planFile ? { planFile: S.planFile } : {}),
+    })
     try {
       while (!next.signal.aborted) {
         const a = S.answers.get(id)
@@ -282,9 +307,9 @@ export const register: Register = on => {
           S.asks.delete(id)
           S.answers.delete(id)
           send($, { t: 'ask_closed', id })
-          if (a.behavior === 'deny') return { decision: { behavior: 'deny', message: a.message ?? 'Denied from PiRC.' } }
+          if (a.behavior === 'deny') return { decision: { behavior: 'deny', message: a.message ?? 'Denied from PiRC.', ...(a.interrupt ? { interrupt: true } : {}) } }
           if (a.answers) return { decision: { behavior: 'allow', updatedInput: { ...input, answers: a.answers } } }
-          return { decision: { behavior: 'allow' } }
+          return { decision: { behavior: 'allow', ...(a.updatedPermissions?.length ? { updatedPermissions: a.updatedPermissions } : {}) } }
         }
         await $.process.run(['/bin/sleep', '0.5'])
       }

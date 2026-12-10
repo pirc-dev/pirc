@@ -5,7 +5,7 @@
 // clients ask goes back the same way on standard output. In between, a
 // stand-in for pi (agent/standin.ts) carries the session to the computer's
 // pircd as a pi session is carried.
-import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -115,21 +115,115 @@ function loadHistory(rows: { role: string; text: string; toolUses?: { tool_use_i
 // --- Questions -------------------------------------------------------------
 
 // A permission prompt or an AskUserQuestion, asked of clients as pi's
-// dialogs are.
-async function ask(id: string, tool: string, input: Record<string, unknown>): Promise<void> {
-  if (tool === "AskUserQuestion" && Array.isArray(input.questions)) {
-    const answers: Record<string, string> = {};
-    for (const q of input.questions as { question: string; options: { label: string }[] }[]) {
-      const pick = await s.select(id, q.question, q.options.map((o) => o.label));
-      if (pick === undefined) return;
-      answers[q.question] = pick;
+// dialogs are, with Claude Code's own choices.
+type Suggestion = { type: string; destination?: string; rules?: { toolName: string; ruleContent?: string }[]; behavior?: string; mode?: string; directories?: string[] };
+type Ask = { id: string; tool: string; input: Record<string, unknown>; suggestions?: Suggestion[]; planFile?: string };
+
+const WHERE: Record<string, string> = { session: "for this session", localSettings: "in this project, for you", projectSettings: "in this project", userSettings: "everywhere", cliArg: "for this session" };
+const MODE: Record<string, string> = { acceptEdits: "accept edits", default: "ask before edits", plan: "plan", auto: "auto", dontAsk: "don't ask", bypassPermissions: "bypass permissions" };
+
+// A suggestion as the terminal words it, or undefined for one PiRC does not offer.
+function offer(u: Suggestion): string | undefined {
+  const where = WHERE[u.destination ?? "session"] ?? "";
+  switch (u.type) {
+    case "addRules":
+    case "replaceRules": {
+      const rules = (u.rules ?? []).map((r) => (r.ruleContent ? `${r.toolName}(${r.ruleContent})` : r.toolName)).join(", ");
+      return u.behavior === "allow" ? `Yes, and don't ask again for ${rules} ${where}` : undefined;
     }
-    out({ c: "answer", id, decision: { behavior: "allow", answers } });
+    case "setMode":
+      return `Yes, and switch to ${MODE[u.mode ?? ""] ?? u.mode} mode`;
+    case "addDirectories":
+      return `Yes, and allow access to ${(u.directories ?? []).join(", ")} ${where}`;
+    default:
+      return undefined;
+  }
+}
+
+// What Claude Code waits on that PiRC does not ask itself (a trust dialog,
+// an MCP form, a sandbox request): said, so a client does not show the
+// session as working, and answered at the computer.
+const asking = new Set<string>();
+let waitTimer: ReturnType<typeof setTimeout> | undefined;
+const WAIT = "waiting";
+function waiting(on: string | undefined): void {
+  clearTimeout(waitTimer);
+  if (on === undefined) return s.closeQuestion(WAIT);
+  // A prompt PiRC asks comes just before or after the state.
+  waitTimer = setTimeout(() => {
+    if (asking.size === 0) void s.select(WAIT, `Claude Code is waiting for ${on} at the computer.`, ["I'll answer it there"]);
+  }, 1500);
+}
+
+async function ask(a: Ask): Promise<void> {
+  asking.add(a.id);
+  try {
+    await askOne(a);
+  } finally {
+    asking.delete(a.id);
+  }
+}
+
+async function askOne(a: Ask): Promise<void> {
+  const { id, tool, input } = a;
+  if (tool === "AskUserQuestion" && Array.isArray(input.questions)) return questionnaire(id, input.questions as Q[]);
+  const no = "No";
+  const instead = tool === "ExitPlanMode" ? "Tell Claude what to change" : "No, and tell Claude what to do differently";
+  const choices: { label: string; decision: unknown }[] = [];
+  let title: string;
+  if (tool === "ExitPlanMode") {
+    // Claude Code takes a plugin's "change it" for a plan, never its
+    // approval, which only the person at the computer (or Claude Code's own
+    // remote) gives: the plan is shown, and the one answer that works offered.
+    let plan = typeof input.plan === "string" ? input.plan.trim() : "";
+    try {
+      if (!plan && a.planFile) plan = readFileSync(a.planFile, "utf8").trim();
+    } catch {
+      // No plan file: the question alone.
+    }
+    title = `Claude's plan is ready. Approve it at the computer, or tell Claude what to change.${plan ? `\n\n${plan.slice(0, 4000)}${plan.length > 4000 ? "\n…" : ""}` : ""}`;
+  } else {
+    title = `Allow ${tool}? ${describe(input)}`;
+    choices.push({ label: "Yes", decision: { behavior: "allow" } });
+    for (const u of a.suggestions ?? []) {
+      const label = offer(u);
+      if (label) choices.push({ label, decision: { behavior: "allow", updatedPermissions: [u] } });
+    }
+  }
+  const labels = [...choices.map((c) => c.label), ...(tool === "ExitPlanMode" ? [] : [no]), instead];
+  const pick = await s.select(id, title, labels);
+  if (pick === undefined) return;
+  if (pick === instead) {
+    const words = await s.input(`${id}:instead`, tool === "ExitPlanMode" ? "What should change in the plan?" : "What should Claude do instead?");
+    if (words === undefined) return;
+    out({ c: "answer", id, decision: { behavior: "deny", message: words.trim() || "Denied from PiRC.", ...(tool === "ExitPlanMode" ? {} : { interrupt: !words.trim() }) } });
     return;
   }
-  const pick = await s.select(id, `Allow ${tool}? ${describe(input)}`, ["Yes", "No"]);
-  if (pick === undefined) return;
-  out({ c: "answer", id, decision: pick === "Yes" ? { behavior: "allow" } : { behavior: "deny", message: "Denied from PiRC." } });
+  const c = choices.find((x) => x.label === pick);
+  out({ c: "answer", id, decision: c ? c.decision : { behavior: "deny", message: "Denied from PiRC." } });
+}
+
+// AskUserQuestion, asked whole: every question, options with their
+// descriptions, one or several picked, or the person's own words.
+type Q = { question: string; header?: string; multiSelect?: boolean; options: { label: string; description?: string }[] };
+async function questionnaire(id: string, qs: Q[]): Promise<void> {
+  const r = await s.questionnaire(
+    id,
+    qs.map((q) => ({ header: q.header ?? "", question: q.question, multiSelect: q.multiSelect === true, options: q.options.map((o) => ({ label: o.label, description: o.description ?? "" })) })),
+  );
+  if (!r) return;
+  const answers: Record<string, string> = {};
+  const last = r.answers.length - 1;
+  r.answers.forEach((a, n) => {
+    const q = qs[a.questionIndex];
+    if (!q) return;
+    const picked = [...(a.optionIndexes ?? []).map((i) => q.options[i]?.label).filter(Boolean), ...(a.text?.trim() ? [a.text.trim()] : [])].join(", ");
+    // Notes, and the questionnaire's own note with the last answer, as the
+    // terminal adds them.
+    const notes = [a.notes?.trim(), n === last ? r.globalNote?.trim() : ""].filter(Boolean).join(" ");
+    answers[q.question] = notes ? `${picked} (${notes})` : picked;
+  });
+  out({ c: "answer", id, decision: { behavior: "allow", answers } });
 }
 
 function describe(input: Record<string, unknown>): string {
@@ -232,12 +326,15 @@ function onLine(e: Record<string, any>): void {
     }
     case "usage":
       return usage(e);
+    case "state":
+      return waiting(e.status === "waiting" ? (e.waitingFor ?? "you") : undefined);
     case "turn_end":
       s.rename(titleOf(s.state.file));
       return s.working(false);
     case "ask":
-      return void ask(e.id, e.tool, e.input ?? {});
+      return void ask({ id: e.id, tool: e.tool, input: e.input ?? {}, suggestions: e.suggestions, planFile: e.planFile });
     case "ask_closed":
+      s.closeQuestion(`${e.id}:instead`);
       return s.closeQuestion(e.id);
     case "end":
       s.end();

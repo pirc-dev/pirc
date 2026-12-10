@@ -241,6 +241,7 @@ async function bridge(thread: string): Promise<void> {
   }
 
   function started(item: Item): void {
+    if (item.type === "fileChange") changing.set(item.id, (item.changes ?? []).map((c: Item) => c.path));
     if (item.type === "agentMessage" || item.type === "reasoning") return;
     const call = tool(item);
     if (call) s.toolCall(item.id, call.name, call.args);
@@ -267,13 +268,101 @@ async function bridge(thread: string): Promise<void> {
     }
   }
 
-  // Codex's approvals, asked of PiRC's clients; the first answer anywhere wins.
-  async function approval(id: number | string, method: string, p: Item): Promise<void> {
-    const what = method === "item/fileChange/requestApproval" ? `Allow Codex to change files?${p.reason ? ` ${p.reason}` : ""}` : `Allow Codex to run: ${p.command ?? "a command"}?${p.reason ? ` (${p.reason})` : ""}`;
-    const pick = await s.select(String(id), what.slice(0, 400), ["Yes", "Yes, for this session", "No"]);
-    if (pick === undefined) return;
-    const decision = pick === "Yes" ? "accept" : pick === "No" ? "decline" : "acceptForSession";
-    send({ id, result: { decision } });
+  // Codex's requests, asked of PiRC's clients with Codex's own choices; the
+  // first answer anywhere wins. A subagent's requests are asked too, marked
+  // as its, since only an answer lets its parent go on.
+  type Choice = { label: string; reply: unknown };
+  async function choose(id: number | string, title: string, choices: Choice[]): Promise<void> {
+    const pick = await s.select(String(id), title.slice(0, 400), choices.map((c) => c.label));
+    const c = choices.find((x) => x.label === pick);
+    if (c) send({ id, result: c.reply });
+  }
+
+  const who = (p: Item) => (p.threadId && p.threadId !== thread ? "A subagent of Codex" : "Codex");
+  const changing = new Map<string, string[]>();
+
+  function approval(id: number | string, method: string, p: Item): Promise<void> {
+    const decide = (decision: unknown) => ({ decision });
+    if (method === "item/fileChange/requestApproval") {
+      const paths = changing.get(p.itemId) ?? [];
+      const title = `Allow ${who(p)} to change ${paths.length ? paths.join(", ") : "files"}?${p.reason ? ` (${p.reason})` : ""}`;
+      return choose(id, title, [
+        { label: "Yes", reply: decide("accept") },
+        { label: "Yes, for this session", reply: decide("acceptForSession") },
+        { label: "No, and tell Codex what to do differently", reply: decide("cancel") },
+        { label: "No, carry on", reply: decide("decline") },
+      ]);
+    }
+    const kind = p.kind ?? "command";
+    const net = p.networkApprovalContext;
+    const title =
+      kind === "writeStdin"
+        ? `Allow ${who(p)} to type into: ${p.command ?? "a running command"}?`
+        : net
+          ? `Allow ${who(p)} to reach ${net.host} (${net.protocol})${p.command ? ` for: ${p.command}` : ""}?`
+          : `Allow ${who(p)} to run: ${p.command ?? "a command"}${p.cwd ? ` in ${p.cwd}` : ""}?`;
+    const choices: Choice[] = [{ label: "Yes", reply: decide("accept") }];
+    if (kind !== "humanCommand") {
+      choices.push({ label: "Yes, for this session", reply: decide("acceptForSession") });
+      const rule = p.proposedExecpolicyAmendment as string[] | undefined;
+      if (rule?.length) choices.push({ label: `Yes, and don't ask again for commands that start with: ${rule.join(" ")}`, reply: decide({ acceptWithExecpolicyAmendment: { execpolicy_amendment: rule } }) });
+      for (const a of (p.proposedNetworkPolicyAmendments ?? []) as { action: string; host: string }[]) {
+        choices.push({ label: `${a.action === "deny" ? "Always block" : "Always allow"} ${a.host}`, reply: decide({ applyNetworkPolicyAmendment: { network_policy_amendment: a } }) });
+      }
+    }
+    choices.push({ label: "No, and tell Codex what to do differently", reply: decide("cancel") }, { label: "No, carry on", reply: decide("decline") });
+    return choose(id, `${title}${p.reason ? ` (${p.reason})` : ""}`, choices);
+  }
+
+  // A grant of more file-system or network access, for the turn or the session.
+  function permissions(id: number | string, p: Item): Promise<void> {
+    const asked = p.permissions ?? {};
+    const what = [
+      ...((asked.fileSystem?.write ?? asked.fileSystem?.writableRoots ?? []) as string[]).map((r) => `write ${r}`),
+      ...((asked.fileSystem?.read ?? asked.fileSystem?.readableRoots ?? []) as string[]).map((r) => `read ${r}`),
+      ...(asked.network ? ["network access"] : []),
+    ];
+    const title = `${who(p)} asks for more access${what.length ? `: ${what.join(", ")}` : ""}${p.reason ? ` (${p.reason})` : ""}`;
+    return choose(id, title, [
+      { label: "Allow for this turn", reply: { permissions: asked, scope: "turn" } },
+      { label: "Allow for this session", reply: { permissions: asked, scope: "session" } },
+      { label: "No", reply: { permissions: {} } },
+    ]);
+  }
+
+  // Codex's questions to the person (request_user_input, as plan mode asks),
+  // one at a time; a secret is answered only at the computer.
+  async function questions(id: number | string, p: Item): Promise<void> {
+    const answers: Record<string, { answers: string[] }> = {};
+    const qs = (p.questions ?? []) as { id: string; header: string; question: string; isOther?: boolean; isSecret?: boolean; options?: { label: string; description: string }[] | null }[];
+    for (const [n, q] of qs.entries()) {
+      const qid = `${id}:${n}`;
+      const title = `${q.header ? `${q.header}: ` : ""}${q.question}`;
+      if (q.isSecret) {
+        await s.select(qid, `${title} (a secret: answer it at the computer)`, ["I'll answer it at the computer"]);
+        return;
+      }
+      let answer: string | undefined;
+      if (q.options?.length) {
+        const other = "Something else…";
+        const labels = q.options.map((o) => (o.description ? `${o.label}: ${o.description}` : o.label));
+        const pick = await s.select(qid, title, q.isOther ? [...labels, other] : labels);
+        if (pick === undefined) return;
+        answer = pick === other ? await s.input(`${qid}:other`, title) : q.options[labels.indexOf(pick)]?.label;
+      } else {
+        answer = await s.input(qid, title);
+      }
+      if (answer === undefined) return;
+      answers[q.id] = { answers: [answer] };
+    }
+    send({ id, result: { answers } });
+  }
+
+  // An MCP server's form: shown, so a client knows what the session waits on,
+  // and answered at the computer.
+  function elicitation(id: number | string, p: Item): Promise<void> {
+    const what = p.message ?? p.request?.message ?? "asks for input";
+    return choose(id, `MCP server ${p.serverName}: ${what} (answer it at the computer)`, [{ label: "Decline", reply: { action: "decline" } }]);
   }
 
   let closed = false;
@@ -284,6 +373,21 @@ async function bridge(thread: string): Promise<void> {
     release();
     ws.close();
     setTimeout(() => process.exit(0), 500).unref();
+  }
+
+  // This session's thread and its subagents' threads, which Codex names on
+  // the spawning call and when each starts.
+  const family = new Set<string>([thread]);
+  function noteChild(item: Item | undefined): void {
+    if (item?.type === "collabAgentToolCall") for (const t of (item.receiverThreadIds ?? []) as string[]) family.add(t);
+  }
+  // A request asked as several questions closes them all.
+  function closeAll(id: string): void {
+    s.closeQuestion(id);
+    for (let n = 0; n < 10; n++) {
+      s.closeQuestion(`${id}:${n}`);
+      s.closeQuestion(`${id}:${n}:other`);
+    }
   }
 
   ws.on("message", (data) => {
@@ -301,18 +405,47 @@ async function bridge(thread: string): Promise<void> {
       return;
     }
     const p = (m.params ?? {}) as Item;
-    if (p.threadId !== undefined && p.threadId !== thread) {
+    if (m.method === "thread/started" && p.thread?.parentThreadId && family.has(p.thread.parentThreadId)) family.add(p.thread.id);
+    if (p.threadId !== undefined && !family.has(p.threadId)) {
       // Another session's request is answered by its own bridge.
       return;
     }
     try {
+      if (p.threadId !== undefined && p.threadId !== thread) {
+        // A subagent's thread: only what waits on the person comes through.
+        noteChild(p.item);
+        switch (m.method) {
+          case "item/started":
+            if (p.item?.type === "fileChange") changing.set(p.item.id, (p.item.changes ?? []).map((c: Item) => c.path));
+            return;
+          case "item/commandExecution/requestApproval":
+          case "item/fileChange/requestApproval":
+            return void approval(m.id, m.method, p);
+          case "item/permissions/requestApproval":
+            return void permissions(m.id, p);
+          case "item/tool/requestUserInput":
+            return void questions(m.id, p);
+          case "mcpServer/elicitation/request":
+            return void elicitation(m.id, p);
+          case "serverRequest/resolved":
+            return closeAll(String(p.requestId));
+        }
+        return;
+      }
+      noteChild(p.item);
       switch (m.method) {
         case "turn/started":
           turn = p.turn?.id;
           return s.working(true);
-        case "turn/completed":
+        case "turn/completed": {
           turn = undefined;
+          // A turn that failed or was stopped says so, rather than ending as
+          // if it had finished.
+          const st = p.turn?.status;
+          if (st === "failed") s.stepEnd({ answer: `Codex: the turn failed${p.turn?.error?.message ? `: ${p.turn.error.message}` : ""}`, stopReason: "error" }, true);
+          else if (st === "interrupted") s.stepEnd({ stopReason: "aborted" });
           return s.working(false);
+        }
         case "item/started":
           return started(p.item);
         case "item/completed":
@@ -330,8 +463,14 @@ async function bridge(thread: string): Promise<void> {
         case "item/commandExecution/requestApproval":
         case "item/fileChange/requestApproval":
           return void approval(m.id, m.method, p);
+        case "item/permissions/requestApproval":
+          return void permissions(m.id, p);
+        case "item/tool/requestUserInput":
+          return void questions(m.id, p);
+        case "mcpServer/elicitation/request":
+          return void elicitation(m.id, p);
         case "serverRequest/resolved":
-          return s.closeQuestion(String(p.requestId));
+          return closeAll(String(p.requestId));
         case "thread/closed":
           return quit();
       }

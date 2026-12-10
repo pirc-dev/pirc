@@ -377,6 +377,46 @@ export function standIn(agent: Agent, first: Model) {
       closers.delete(id);
     }
   }
+  /** Asks clients for a line of text, as pi's input dialog does. */
+  async function input(id: string, title: string, placeholder = ""): Promise<string | undefined> {
+    const closing = new AbortController();
+    closers.set(id, () => closing.abort());
+    try {
+      return await (ui.input as (t: string, p: string, opts: object) => Promise<string | undefined>)(title, placeholder, { signal: closing.signal });
+    } finally {
+      closers.delete(id);
+    }
+  }
+  /** One question of a questionnaire, as pi's questionnaires ask it. */
+  type Ask = { header: string; question: string; multiSelect: boolean; options: { label: string; description: string }[] };
+  /** A questionnaire's answer: one per question, as clients give it. */
+  type Reply = { questionIndex: number; optionIndexes?: number[]; text?: string; notes?: string };
+  /**
+   * Asks clients several questions at once, with options described, picked
+   * one or several, or answered in the person's own words, as pi's own
+   * questionnaires are asked (questions.ts, through pi's event bus);
+   * undefined when it closed first or was dismissed.
+   */
+  function questionnaire(id: string, questions: Ask[]): Promise<{ answers: Reply[]; globalNote?: string } | undefined> {
+    return new Promise((resolve) => {
+      const done = (v: { answers: Reply[]; globalNote?: string } | undefined) => {
+        off();
+        closers.delete(id);
+        resolve(v);
+      };
+      const off = pi.events.on("rpiv:ask-user:answer", (d) => {
+        const a = d as { toolCallId?: string; requestId?: string; cancel?: boolean; answers?: Reply[]; globalNote?: string };
+        if (a.toolCallId !== id) return;
+        pi.events.emit("rpiv:ask-user:answer-result", { requestId: a.requestId, ok: true });
+        done(a.cancel ? undefined : { answers: a.answers ?? [], ...(a.globalNote ? { globalNote: a.globalNote } : {}) });
+      });
+      closers.set(id, () => {
+        pi.events.emit("rpiv:ask-user:blocked", { active: false, toolCallId: id });
+        done(undefined);
+      });
+      pi.events.emit("rpiv:ask-user:prompt", { toolCallId: id, questions });
+    });
+  }
   const closeQuestion = (id: string) => closers.get(id)?.();
 
   // --- pircd ----------------------------------------------------------------
@@ -463,6 +503,9 @@ export function standIn(agent: Agent, first: Model) {
     link = linkPircd();
     host.dialogs.install(ui as never, () => host.dialogs);
     host.widgets.install(ui as never, () => host.widgets);
+    // Questionnaires (questionnaire() above) go through pi's event bus, as
+    // another extension's do.
+    host.dialogs.listen(pi.events);
     host.bind(pi as never, ctx as never, { type: "session_start", reason: "startup" } as never);
     const l = live();
     if (l) {
@@ -503,6 +546,8 @@ export function standIn(agent: Agent, first: Model) {
     context,
     history,
     select,
+    input,
+    questionnaire,
     closeQuestion,
     announce: () => live()?.onAnnouncementChanged(),
   };
