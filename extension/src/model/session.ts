@@ -151,7 +151,9 @@ export class ModelSession {
   /** The info so far with these fields changed. */
   infoChange(ch: Partial<MessageInitShape<typeof SessionInfoSchema>>): void {
     const base = this.state.info ? clone(SessionInfoSchema, this.state.info) : create(SessionInfoSchema);
-    this.info({ ...base, ...ch } as MessageInitShape<typeof SessionInfoSchema>);
+    const changed = create(SessionInfoSchema, ch as MessageInitShape<typeof SessionInfoSchema>) as unknown as Record<string, unknown>;
+    for (const k of Object.keys(ch)) (base as unknown as Record<string, unknown>)[k] = changed[k];
+    this.info(base);
   }
 
   // The highest order sent in this run, across every list: a new item goes

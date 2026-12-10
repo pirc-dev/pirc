@@ -1,0 +1,536 @@
+// One Claude Code session on the session model (pirc.v2alpha1): the
+// plugin's lines (claude-code/plugin/hooks/register.ts) as ModelSession
+// calls, and clients' commands as the plugin's own commands. Pure of any
+// link or process: bridge.ts feeds it lines and carries its commands, and
+// tests do the same.
+import { create } from "@bufbuild/protobuf";
+import type { Item, Option, Request } from "@pirc/protocol/session";
+import { OptionSchema } from "@pirc/protocol/session";
+
+import { ANSWERED, ANSWERED_OUTSIDE, BUSY, INVALID, ModelSession, NOT_OFFERED, Refused, type Handler } from "../model/session.ts";
+
+export type Model = { provider: string; id: string; name: string; reasoning: boolean; contextWindow: number; input: string[] };
+
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+
+// Claude Code's stop reasons as AgentMessage.stop_reason.
+const STOP: Record<string, number> = { end_turn: 1, stop_sequence: 1, pause_turn: 1, tool_use: 2, max_tokens: 4, refusal: 5 };
+
+// Claude Code's tools as ToolCall.kind.
+const TOOL_KIND: Record<string, number> = {
+  Read: 1, Edit: 2, Write: 2, MultiEdit: 2, NotebookEdit: 2, Glob: 5, Grep: 5, Bash: 6, BashOutput: 6, KillShell: 6,
+  WebFetch: 8, WebSearch: 8, ExitPlanMode: 9, EnterPlanMode: 9, AskUserQuestion: 11, Agent: 12, Task: 12,
+};
+
+const WHERE: Record<string, string> = { session: "for this session", localSettings: "in this project, for you", projectSettings: "in this project", userSettings: "everywhere", cliArg: "for this session" };
+const MODE: Record<string, string> = { acceptEdits: "accept edits", default: "ask before edits", plan: "plan", auto: "auto", dontAsk: "don't ask", bypassPermissions: "bypass permissions" };
+
+type Suggestion = { type: string; destination?: string; rules?: { toolName: string; ruleContent?: string }[]; behavior?: string; mode?: string; directories?: string[] };
+type Decision = { behavior: "allow" | "deny"; message?: string; interrupt?: boolean; answers?: Record<string, string>; updatedPermissions?: Suggestion[] };
+type Q = { question: string; header?: string; multiSelect?: boolean; options: { label: string; description?: string }[] };
+
+/** What the session asks of the plugin: its commands, answered with a reply line. */
+export type PluginCommand = (c: Record<string, unknown>) => Promise<{ ok: boolean; text: string }>;
+
+export interface ClaudeOptions {
+  version: string;
+  models: Model[];
+  command: PluginCommand;
+  emit: ConstructorParameters<typeof ModelSession>[0]["emit"];
+  /** Saves a client's photo where Claude Code can read it; its path. */
+  savePhoto: (sessionId: string, data: Uint8Array, mediaType: string) => string;
+  /** The session's name from its transcript, as Claude Code titles it. */
+  title: (transcript: string) => string | undefined;
+  now?: () => number;
+}
+
+// A permission's choices, kept to give the plugin its decision.
+type Pending = { tool: string; decisions: Map<string, Decision>; questions?: Q[] };
+
+export class ClaudeSession {
+  model!: ModelSession;
+  private o: ClaudeOptions;
+  private transcript = "";
+  private current: Model;
+  private effort = "";
+  private working = false;
+  private aborted = false;
+  private waitingOn = "";
+  private turn = 0;
+  private step = 0;
+  private agentItem = "";
+  private stepModel = "";
+  // The step's content blocks by Claude's index, as our block numbers.
+  private blocks = new Map<number, number>();
+  private nextBlock = 0;
+  private calls = new Map<string, string>();
+  private pending = new Map<string, Pending>();
+  private costSoFar = 0;
+  private spent = 0;
+  private name = "";
+
+  constructor(o: ClaudeOptions) {
+    this.o = o;
+    this.current = o.models[0];
+  }
+
+  private now(): number {
+    return (this.o.now ?? Date.now)();
+  }
+
+  private turnId(): string {
+    return `t${this.turn}`;
+  }
+
+  // --- the plugin's lines ---------------------------------------------------
+
+  onLine(e: Record<string, any>): void {
+    switch (e.t) {
+      case "hello":
+        return this.hello(e);
+      case "user":
+        return this.user(String(e.text ?? ""), 1);
+      case "turn_start":
+        this.turn++;
+        this.aborted = false;
+        return this.setWorking(true);
+      case "step_start":
+        return this.stepStart(typeof e.model === "string" ? e.model : this.current.id);
+      case "delta":
+        return this.delta(e.kind === "thinking" ? 2 : 1, Number(e.block), String(e.text ?? ""));
+      case "step_end":
+        return this.stepEnd(e);
+      case "tool_block":
+        return this.toolItem(String(e.id), String(e.name), { status: 1 });
+      case "tool_start":
+        this.calls.set(String(e.key), String(e.id));
+        return this.toolItem(String(e.id), String(e.name), { status: 2, input: JSON.stringify(e.input ?? {}) });
+      case "tool_end": {
+        // Matched by the plugin's short key: Claude Code may scrub the id
+        // from a line that carries a tool's output.
+        const id = this.calls.get(String(e.key));
+        this.calls.delete(String(e.key));
+        if (id !== undefined) this.toolItem(id, String(e.name), { status: e.isError ? 4 : 3, output: String(e.text ?? "") });
+        return;
+      }
+      case "usage":
+        return this.usage(e);
+      case "state":
+        this.waitingOn = e.status === "waiting" ? String(e.waitingFor ?? "you") : "";
+        return this.state();
+      case "turn_end":
+        this.aborted = this.aborted || e.aborted === true;
+        this.rename();
+        return this.setWorking(false);
+      case "ask":
+        return this.ask(e);
+      case "ask_closed":
+        return this.model.closeRequest(String(e.id), ANSWERED_OUTSIDE);
+      case "end":
+        return this.model.ended(1);
+    }
+  }
+
+  private hello(h: Record<string, any>): void {
+    const id = typeof h.model === "string" ? h.model : String(h.model?.id ?? "");
+    this.current = this.o.models.find((m) => m.id === id || id.includes(m.name.split(" ")[0].toLowerCase())) ?? this.current;
+    this.transcript = String(h.transcript ?? "");
+    this.model = new ModelSession({ sessionId: String(h.sessionId), emit: this.o.emit, handler: this.handler(), now: this.o.now });
+    this.name = this.o.title(this.transcript) ?? "";
+    this.model.info({
+      agent: { id: "claude-code", name: "Claude Code", adapterVersion: this.o.version },
+      name: this.name,
+      folder: String(h.cwd ?? ""),
+      runsAt: 1,
+      startedAt: BigInt(this.now()),
+      state: { status: 1 },
+      modelLabel: this.current.name,
+      deliveries: [1, 2],
+      currency: "USD",
+    });
+    this.settings();
+    this.actions();
+    this.history(h.history ?? []);
+  }
+
+  private history(rows: { role: string; text: string; toolUses?: { tool_use_id: string; tool: string; input: unknown; text?: string; isError?: boolean }[] }[]): void {
+    let n = 0;
+    for (const r of rows) {
+      if (r.role === "user") {
+        const text = typed(r.text ?? "");
+        if (text) this.model.item({ id: `h${n++}`, kind: { case: "user", value: { text, from: 0 } } });
+        continue;
+      }
+      const uses = r.toolUses ?? [];
+      if (r.text) this.model.item({ id: `h${n++}`, kind: { case: "agent", value: { blocks: [{ kind: 1, text: r.text }], stopReason: uses.length ? 2 : 1 } } });
+      for (const u of uses) {
+        this.model.item({
+          id: u.tool_use_id,
+          kind: { case: "tool", value: { name: u.tool, kind: TOOL_KIND[u.tool] ?? 10, status: u.text === undefined ? 5 : u.isError ? 4 : 3, input: JSON.stringify(u.input ?? {}), output: u.text ?? "" } },
+        });
+      }
+    }
+  }
+
+  private user(text: string, from: number, client = ""): void {
+    if (!text) return;
+    this.model.item({ id: `u${this.now()}-${Math.random().toString(36).slice(2, 6)}`, turnId: this.turnId(), at: BigInt(this.now()), kind: { case: "user", value: { text, from, client } } });
+    this.model.infoChange({ latest: { from, text: text.slice(0, 300), at: BigInt(this.now()) } });
+  }
+
+  private stepStart(model: string): void {
+    this.step++;
+    this.stepModel = model;
+    this.agentItem = `a${this.turn}.${this.step}`;
+    this.blocks.clear();
+    this.nextBlock = 0;
+    this.model.item({ id: this.agentItem, turnId: this.turnId(), at: BigInt(this.now()), kind: { case: "agent", value: { model } } });
+  }
+
+  private delta(kind: number, index: number, text: string): void {
+    if (!this.agentItem || !text) return;
+    let b = this.blocks.get(index);
+    if (b === undefined) {
+      b = this.nextBlock++;
+      this.blocks.set(index, b);
+    }
+    this.model.append(this.agentItem, b, text, kind);
+  }
+
+  private held(id: string): Item | undefined {
+    for (const l of [this.model.state, ...Object.values(this.model.state.childItems)]) for (const it of l.items) if (it.id === id) return it;
+    return undefined;
+  }
+
+  private stepEnd(e: Record<string, any>): void {
+    if (!this.agentItem) return;
+    const it = this.held(this.agentItem);
+    const blocks = it?.kind.case === "agent" ? it.kind.value.blocks.map((b) => ({ kind: b.kind, text: b.text })) : [];
+    // A step that streamed nothing still says what it answered.
+    if (!blocks.length && typeof e.answer === "string" && e.answer) blocks.push({ kind: 1, text: e.answer });
+    const u = (e.usage ?? {}) as Record<string, number>;
+    const stopReason = e.stopReason === null ? 3 : (STOP[e.stopReason ?? ""] ?? 1);
+    if (blocks.length || (e.toolUses ?? []).length === 0) {
+      this.model.item({
+        id: this.agentItem,
+        turnId: this.turnId(),
+        cut: it?.cut ?? false,
+        kind: {
+          case: "agent",
+          value: {
+            blocks,
+            model: this.stepModel,
+            stopReason,
+            usage: { input: BigInt(u.input_tokens ?? 0), output: BigInt(u.output_tokens ?? 0), cacheRead: BigInt(u.cache_read_input_tokens ?? 0), cacheWrite: BigInt(u.cache_creation_input_tokens ?? 0) },
+          },
+        },
+      });
+      const text = blocks.filter((b) => b.kind === 1).map((b) => b.text).join("\n");
+      if (text) this.model.infoChange({ latest: { from: 0, text: text.slice(0, 300), at: BigInt(this.now()) } });
+    }
+    for (const t of e.toolUses ?? []) this.toolItem(String(t.id), String(t.name), { status: 1, input: JSON.stringify(t.input ?? {}) });
+    this.agentItem = "";
+  }
+
+  private toolItem(id: string, name: string, ch: { status: number; input?: string; output?: string }): void {
+    const it = this.held(id);
+    const was = it?.kind.case === "tool" ? it.kind.value : undefined;
+    // A finished call never goes back to pending or running.
+    if (was && was.status >= 3 && ch.status < 3) return;
+    this.model.item({
+      id,
+      turnId: it?.turnId || this.turnId(),
+      at: it?.at || BigInt(this.now()),
+      kind: {
+        case: "tool",
+        value: {
+          name,
+          kind: TOOL_KIND[name] ?? (name.startsWith("mcp__") ? 10 : 10),
+          status: ch.status,
+          summary: summarize(name, ch.input ?? was?.input ?? ""),
+          input: ch.input ?? was?.input ?? "",
+          output: ch.output ?? was?.output ?? "",
+          cancellable: ch.status === 2,
+        },
+      },
+    });
+  }
+
+  private usage(e: Record<string, any>): void {
+    if (typeof e.usd === "number") {
+      if (e.usd < this.costSoFar) this.costSoFar = 0; // /clear starts Claude Code's ledger over
+      this.spent += e.usd - this.costSoFar;
+      this.costSoFar = e.usd;
+    }
+    const tokens = Number(e.tokens ?? 0);
+    const window = Number(e.window ?? this.current.contextWindow);
+    this.model.usage({ contextTokens: BigInt(tokens), contextWindow: BigInt(window), cost: this.spent, currency: "USD", wholeSession: true });
+    this.model.infoChange({ cost: this.spent, contextPercent: window ? Math.min(100, Math.round((tokens / window) * 100)) : 0 });
+  }
+
+  private setWorking(on: boolean): void {
+    this.working = on;
+    if (!on) this.waitingOn = "";
+    this.state();
+    this.actions();
+  }
+
+  private state(): void {
+    const open = this.model.state.requests.filter((r) => r.blocking);
+    const state = open.length
+      ? { status: 3, waitingFor: 1, waitingText: open[0].title }
+      : this.waitingOn
+        ? { status: 3, waitingFor: 2, waitingText: this.waitingOn }
+        : this.working
+          ? { status: 2 }
+          : { status: 1, stopReason: this.turn ? (this.aborted ? 2 : 1) : 0 };
+    this.model.infoChange({ state, openRequests: this.model.state.requests.length });
+  }
+
+  private rename(): void {
+    const name = this.o.title(this.transcript);
+    if (name && name !== this.name) {
+      this.name = name;
+      this.model.infoChange({ name });
+    }
+  }
+
+  private settings(): void {
+    this.model.settings({
+      settings: [
+        {
+          id: "model", name: "Model", category: 1, scope: 1, kind: 1, known: true, current: this.current.id,
+          values: this.o.models.map((m) => ({ id: m.id, label: m.name, reasoning: m.reasoning, contextWindow: BigInt(m.contextWindow), images: m.input.includes("image") })),
+        },
+        { id: "effort", name: "Effort", category: 2, scope: 1, kind: 1, known: this.effort !== "", current: this.effort, values: EFFORTS.map((id) => ({ id, label: id })) },
+      ],
+    });
+  }
+
+  private actions(): void {
+    this.model.actions({
+      actions: [
+        { id: "stop", label: "Stop", available: this.working, unavailableReason: this.working ? "" : "nothing is running" },
+        { id: "compact", label: "Compact", available: !this.working, unavailableReason: this.working ? "stop the turn first" : "", takes: [2] },
+        { id: "rename", label: "Rename", available: true, takes: [2] },
+        { id: "mute", label: "Mute", available: !this.model.state.info?.muted },
+        { id: "unmute", label: "Unmute", available: !!this.model.state.info?.muted },
+      ],
+    });
+  }
+
+  // --- questions -----------------------------------------------------------
+
+  private ask(a: Record<string, any>): void {
+    const id = String(a.id);
+    const tool = String(a.tool);
+    const input = (a.input ?? {}) as Record<string, unknown>;
+    if (tool === "AskUserQuestion" && Array.isArray(input.questions)) return this.form(id, input.questions as Q[]);
+    if (tool === "ExitPlanMode") {
+      const plan = typeof input.plan === "string" ? input.plan.trim() : "";
+      // Claude Code takes a plugin's "change it" for a plan, never its
+      // approval: that is the person's at the computer.
+      this.pending.set(id, { tool, decisions: new Map([["change", { behavior: "deny" }]]) });
+      this.model.request({
+        id, title: "Claude's plan is ready", blocking: true,
+        kind: { case: "planReview", value: { plan, path: String(a.planFile ?? ""), takesReply: true, options: [opt("approve", "Approve", 1, { atComputer: true }), opt("change", "Tell Claude what to change", 4, { takesReply: true })] } },
+      });
+      return this.state();
+    }
+    const decisions = new Map<string, Decision>([["yes", { behavior: "allow" }]]);
+    const options = [opt("yes", "Yes", 1)];
+    (a.suggestions ?? []).forEach((u: Suggestion, i: number) => {
+      const o = offer(u);
+      if (!o) return;
+      decisions.set(`s${i}`, { behavior: "allow", updatedPermissions: [u] });
+      options.push(opt(`s${i}`, o.label, o.kind, { rule: o.rule, effect: o.effect }));
+    });
+    decisions.set("no", { behavior: "deny" });
+    options.push(opt("no", "No, and tell Claude what to do differently", 4, { takesReply: true }));
+    this.pending.set(id, { tool, decisions });
+    const target = describe(input);
+    this.model.request({
+      id, title: `Allow ${tool}?`, text: target, blocking: true,
+      kind: { case: "permission", value: { subject: subjectOf(tool), target, options } },
+    });
+    this.state();
+  }
+
+  private form(id: string, qs: Q[]): void {
+    this.pending.set(id, { tool: "AskUserQuestion", decisions: new Map(), questions: qs });
+    this.model.request({
+      id, title: qs[0]?.question ?? "Claude has a question", blocking: true,
+      kind: {
+        case: "form",
+        value: {
+          questions: qs.map((q, i) => ({
+            id: `q${i}`, header: q.header ?? "", text: q.question, kind: q.multiSelect ? 5 : 4, other: true, required: true,
+            options: q.options.map((o, j) => opt(`o${j}`, o.label, 0, { description: o.description ?? "" })),
+          })),
+        },
+      },
+    });
+    this.state();
+  }
+
+  private decide(r: Request, a: { optionId: string; reply: string; fields: { questionId: string; optionIds: string[]; text: string; note: string }[]; dismiss: boolean; note: string }): Decision {
+    const p = this.pending.get(r.id);
+    if (!p) throw new Refused(4, "that question is no longer open");
+    if (a.dismiss) return { behavior: "deny", message: "Dismissed from PiRC.", interrupt: true };
+    if (p.questions) {
+      const answers: Record<string, string> = {};
+      p.questions.forEach((q, i) => {
+        const f = a.fields.find((x) => x.questionId === `q${i}`);
+        if (!f) return;
+        const picked = [...f.optionIds.map((o) => q.options[Number(o.slice(1))]?.label).filter(Boolean), ...(f.text.trim() ? [f.text.trim()] : [])].join(", ");
+        answers[q.question] = f.note.trim() ? `${picked} (${f.note.trim()})` : picked;
+      });
+      if (a.note.trim() && p.questions.length) {
+        const last = p.questions[p.questions.length - 1].question;
+        if (answers[last] !== undefined) answers[last] += ` (${a.note.trim()})`;
+      }
+      return { behavior: "allow", answers };
+    }
+    const d = p.decisions.get(a.optionId);
+    if (!d) throw new Refused(INVALID, "no such choice");
+    if (d.behavior === "deny") {
+      const words = a.reply.trim();
+      return { behavior: "deny", message: words || "Denied from PiRC.", ...(p.tool === "ExitPlanMode" ? {} : { interrupt: !words }) };
+    }
+    return d;
+  }
+
+  // --- clients' commands ----------------------------------------------------
+
+  private handler(): Handler {
+    const plugin = this.o.command;
+    const must = async (c: Record<string, unknown>) => {
+      const r = await plugin(c);
+      if (!r.ok) throw new Error(r.text || "Claude Code refused it");
+      return r;
+    };
+    return {
+      prompt: async (p, client) => {
+        let text = p.text;
+        for (const at of p.attachments) {
+          if (!at.mediaType.startsWith("image/")) throw new Refused(NOT_OFFERED, "Claude Code takes photos only");
+          text += `\n\n[Photo from PiRC: ${this.o.savePhoto(this.model.sessionId, at.inline, at.mediaType)}]`;
+        }
+        text = text.trim();
+        if (!text) throw new Refused(INVALID, "an empty prompt");
+        if (p.delivery > 2) throw new Refused(NOT_OFFERED, "Claude Code takes a prompt now or into the turn under way");
+        const steer = p.delivery === 2;
+        if (this.working && !steer) throw new Refused(BUSY, "Claude is working: steer, or wait for the turn to end");
+        await must({ c: "prompt", text, wait: steer ? false : undefined });
+        // The plugin does not hear its own prompt back: the item is ours.
+        this.user(text, 2, client);
+        return this.model.state.items[this.model.state.items.length - 1]?.id;
+      },
+      answer: async (a, r) => {
+        const decision = this.decide(r, a);
+        this.pending.delete(r.id);
+        await must({ c: "answer", id: r.id, decision });
+        this.model.closeRequest(r.id, ANSWERED);
+        this.state();
+      },
+      setSetting: async (id, value) => {
+        if (id === "model") {
+          await must({ c: "model", id: value });
+          this.current = this.o.models.find((m) => m.id === value) ?? this.current;
+          this.model.infoChange({ modelLabel: this.current.name });
+        } else {
+          await must({ c: "effort", level: value });
+          this.effort = value;
+          this.model.infoChange({ effortLabel: value });
+        }
+        this.settings();
+      },
+      action: async (a) => {
+        switch (a.id) {
+          case "stop":
+            this.aborted = true;
+            await must({ c: "abort" });
+            return;
+          case "compact":
+            this.model.infoChange({ state: { status: 4 } });
+            await must({ c: "compact", instructions: a.text || undefined });
+            this.state();
+            return;
+          case "rename":
+            if (!a.text.trim()) throw new Refused(INVALID, "a name, please");
+            await must({ c: "rename", name: a.text.trim() });
+            this.name = a.text.trim();
+            this.model.infoChange({ name: this.name });
+            return;
+          case "mute":
+          case "unmute":
+            this.model.infoChange({ muted: a.id === "mute" });
+            this.actions();
+            return;
+        }
+      },
+      isCommandText: (text) => /^\/[a-z][\w:-]*(\s|$)/i.test(text.trim()),
+    };
+  }
+}
+
+function opt(id: string, label: string, kind: number, more: Partial<Omit<Option, "$typeName">> = {}): Option {
+  return create(OptionSchema, { id, label, kind, ...more });
+}
+
+// A suggestion as the terminal words it, or undefined for one PiRC does not offer.
+function offer(u: Suggestion): { label: string; kind: number; rule?: string; effect?: string } | undefined {
+  const where = WHERE[u.destination ?? "session"] ?? "";
+  const kind = u.destination === "session" || u.destination === "cliArg" || !u.destination ? 2 : 3;
+  switch (u.type) {
+    case "addRules":
+    case "replaceRules": {
+      if (u.behavior !== "allow") return undefined;
+      const rule = (u.rules ?? []).map((r) => (r.ruleContent ? `${r.toolName}(${r.ruleContent})` : r.toolName)).join(", ");
+      return { label: `Yes, and don't ask again for ${rule} ${where}`, kind, rule };
+    }
+    case "setMode":
+      return { label: `Yes, and switch to ${MODE[u.mode ?? ""] ?? u.mode} mode`, kind: 1, effect: `and switch to ${MODE[u.mode ?? ""] ?? u.mode} mode` };
+    case "addDirectories":
+      return { label: `Yes, and allow access to ${(u.directories ?? []).join(", ")} ${where}`, kind, effect: `and allow access to ${(u.directories ?? []).join(", ")}` };
+    default:
+      return undefined;
+  }
+}
+
+function subjectOf(tool: string): number {
+  if (tool === "Bash") return 1;
+  if (["Edit", "Write", "MultiEdit", "NotebookEdit"].includes(tool)) return 2;
+  if (tool === "WebFetch") return 3;
+  if (tool.startsWith("mcp__")) return 5;
+  return 6;
+}
+
+function describe(input: Record<string, unknown>): string {
+  const v = input.command ?? input.file_path ?? input.url ?? input.pattern ?? input.path;
+  return typeof v === "string" ? v.slice(0, 300) : JSON.stringify(input).slice(0, 300);
+}
+
+function summarize(name: string, input: string): string {
+  try {
+    const i = JSON.parse(input || "{}") as Record<string, unknown>;
+    const v = i.description ?? i.command ?? i.file_path ?? i.url ?? i.pattern ?? i.query ?? i.path;
+    return typeof v === "string" ? v.split("\n")[0].slice(0, 200) : name;
+  } catch {
+    return name;
+  }
+}
+
+// What a person typed, from a user row of Claude Code's history: a slash
+// command is kept as they typed it (`/model opus`); its output and Claude
+// Code's own notes in user rows are not theirs, and are left out.
+export function typed(text: string): string {
+  const command = /<command-name>([^<]*)<\/command-name>/.exec(text);
+  if (command) {
+    const args = /<command-args>([^<]*)<\/command-args>/.exec(text)?.[1].trim();
+    const name = command[1].trim();
+    return args ? `${name} ${args}` : name;
+  }
+  if (/^\s*<(local-command-stdout|local-command-stderr|local-command-caveat|system-reminder|bash-stdout|bash-stderr)>/.test(text)) return "";
+  return text;
+}
