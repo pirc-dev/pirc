@@ -22,9 +22,9 @@ the v1alpha1 messages out (and back).
 | compacting | `info.state.status` 4 |
 | started_at | `info.started_at` |
 | replaces_session_id | `info.replaces` |
-| origin | unset (*needs* the reason a session replaced another: `Ended.reason` of the one before, held by pircd) |
+| origin | from `Ended.reason` of the session it replaced, which pircd holds |
 | pi_version, extension_version | `info.agent.version`, `info.agent.adapter_version` |
-| place | *needs* `SessionInfo.place` (see "Missing" below) |
+| place | `info.place` |
 | first_prompt | `info.first_prompt` |
 | requests | what pircd can translate for this session, from its actions, settings and commands (the table below) |
 | launcher, launcher_label, launcher_description, launcher_unavailable | the computer's default launcher, as today's launcher pi says them |
@@ -34,8 +34,8 @@ the v1alpha1 messages out (and back).
 | cost, context_tokens, context_window | `usage.cost` (when `currency` is USD), `usage.context_tokens`, `usage.context_window` |
 | starts_agents | only pircd's own launcher session, which it announces to old clients as today |
 | update_available | the computer's parts: the adapter's status 2 or 3, with its version |
-| notifications_muted | *needs* the session's mute in the model |
-| latest_message | `info.latest`; `from_user` and `at` *need* fields (see "Missing") |
+| notifications_muted | `info.muted` |
+| latest_message | `info.latest`: `from_user` when its `from` is not 0, its text and time |
 | models | `[2]` |
 
 The sealed `details` on a hosted relay keep this shape for good; pircd
@@ -100,7 +100,7 @@ above, at the current seq; its `seq` and the events' are the model's.
 | fork, clone, resume | RunAction `fork` (the item), `clone`, `resume` |
 | reload | RunAction `pi/reload` |
 | navigate_tree | RunAction `navigate` (the item, summarize) |
-| list_tree | ListBranches, each branch as a Tree branch: **lossy**, today's whole tree is not in the model |
+| list_tree | ListBranches: each Branch as today's (`leaf_item_id` as `leaf_id`, `latest` as `last`, `items` as `message_count`, `modified_at` as a time) |
 | stop | RunAction `quit` |
 | launch, check_folder, list_past_sessions | the computer's Launch (the session's agent), CheckFolder, ListPastSessions |
 | answer | Answer, the option by the index shown (above) |
@@ -109,11 +109,10 @@ above, at the current seq; its `seq` and the events' are the model's.
 A request whose action is not listed, or not available, is answered
 INVALID with `unavailable_reason`, as today's "update it".
 
-## Missing from the model, for this mapping
+## Not carried
 
-- `SessionInfo.place`: where the agent runs in a terminal (Rex, tmux,
-  herdr), which old and new clients both show.
-- The session's mute, as state: today's `notifications_muted`.
-- `SessionInfo.latest`'s author and time (`LatestMessage.from_user`,
-  `at`), which today's list shows.
-- The whole tree for `list_tree`: kept lossy, or the model gains a tree.
+- `origin`: pircd holds why a session replaced another (`Ended.reason`
+  of the one before) and fills it from that.
+- Cost in another currency than US dollars: old clients show none.
+- A child's items, children and the queue: old clients have no place
+  for them.
