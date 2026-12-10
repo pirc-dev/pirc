@@ -21,7 +21,7 @@ import { randomBytes } from "node:crypto";
 import { RelayMode, type RelayState } from "@pirc/protocol/local";
 
 import { accountDir, hasAccount, removeAccount, writeAccount } from "./account.ts";
-import { configPath, HOSTED_MARKER, loadConfig, pircdSettings, saveRelay, saveRemoved, type HostConfig } from "./config.ts";
+import { configPath, HOSTED_MARKER, loadConfig, pircdSettings, saveRelay, saveRemoved, selfHostedPircd, type HostConfig } from "./config.ts";
 import type { PiFrameKind } from "./pircd/wire.ts";
 import { ComputerJoin, joinWidget, qrLines } from "./join.ts";
 import { Hosted, HOSTED_PAYLOAD_BYTES, type HostedStatus } from "./hosted.ts";
@@ -83,6 +83,9 @@ export class Host implements Sink {
   private config: HostConfig | undefined;
   private key: DeviceKey | undefined;
   private conn: RelayConnection | undefined;
+  // Enrolling with a token on a self-hosted relay that pircd serves: this
+  // pi's own connection registers the key, then hands over to pircd.
+  private enrolling = false;
   // In a hosted account (account.ts) instead of conn.
   private hosted: Hosted | undefined;
   private hostedStatus: HostedStatus | undefined;
@@ -346,7 +349,15 @@ export class Host implements Sink {
       }
       return this.connectHosted(n, config);
     }
-    this.pircd = undefined;
+    // A self-hosted relay with the session model: pircd holds this pi's
+    // sessions there too, unless it says to connect directly.
+    this.enrolling = !!token && selfHostedPircd(config);
+    if (selfHostedPircd(config) && this.pircd?.kind !== "direct" && !this.enrolling) {
+      if (!this.pircd || this.pircd.kind === "stopped") this.pircd = { kind: "waiting" };
+      if (carried) return this.usePircd(this.pircd);
+      return this.showStatus();
+    }
+    if (!selfHostedPircd(config)) this.pircd = undefined;
     // Left a hosted account: nothing to connect to.
     if (config.relay?.startsWith("pirc-e2e:")) return this.showStatus();
     if (!config.relay || config.removed) return this.showStatus();
@@ -491,13 +502,18 @@ export class Host implements Sink {
     // After a leave, pircd's stop says nothing new.
     if (u.kind === "stopped" && !this.inAccount()) {
       this.pircd = undefined;
+      // On a self-hosted relay: this pi's own connection again.
+      if (!this.conn && selfHostedPircd(this.config ?? loadConfig())) return this.connect();
       return this.showStatus();
     }
     const was = this.pircd;
     this.pircd = u;
+    if (this.enrolling) return this.showStatus();
     if (u.kind === "carried") {
       this.hosted?.stop();
       this.hosted = undefined;
+      this.conn?.stop();
+      this.conn = undefined;
       this.state = { kind: "ready", maxFrameBytes: HOSTED_PAYLOAD_BYTES + 512 };
       this.hostedStatus = this.relayStatus();
       if (this.live) this.announce(this.live);
@@ -507,6 +523,7 @@ export class Host implements Sink {
     }
     if (u.kind === "direct") {
       if (!this.hosted && this.inAccount()) this.connectHosted(++this.connects, this.config ?? loadConfig());
+      else if (!this.conn && !this.inAccount()) this.connect();
       return this.showStatus();
     }
     if (was?.kind === "carried" || u.kind === "stopped") this.state = { kind: "connecting" };
@@ -565,6 +582,14 @@ export class Host implements Sink {
     this.hostedStatus = s;
     this.log(`hosted ${s.kind}${"reason" in s ? `: ${s.reason}` : ""}`);
     this.state = s.kind === "ready" ? { kind: "ready", maxFrameBytes: HOSTED_PAYLOAD_BYTES + 512 } : s.kind === "connecting" ? { kind: "connecting" } : { kind: "offline", reason: s.kind };
+    if (s.kind === "ready" && this.enrolling) {
+      // Registered: pircd takes over, and its connection now gets in.
+      this.enrolling = false;
+      this.log("enrolled: pircd carries this pi's sessions");
+      this.connect();
+      this.onAccountChanged?.();
+      return;
+    }
     if (s.kind === "ready") {
       if (this.live) this.announce(this.live);
       if (this.suspended) this.announce(this.suspended);

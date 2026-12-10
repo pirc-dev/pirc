@@ -33,7 +33,11 @@ export interface PircdOptions {
   version: string;
   // How long it stays after the last pi; 0 exits at once.
   idleMs: number;
-  account: Served;
+  // None on a self-hosted relay: the welcome then names no account.
+  account?: Served;
+  // Why pircd should go now, checked every 10 seconds: on a self-hosted
+  // relay, host.json names another relay or none.
+  moved?: () => string | undefined;
   // The account folder, watched for a leave or a new join.
   accountDir: string;
   // Whether pircd is still turned on (host.json, read each time).
@@ -240,10 +244,10 @@ export class Pircd {
       }
       pi.version = v;
       pi.instanceId = k.value.instanceId;
-      this.send(pi, { case: "welcome", value: { version: v, accountId: this.o.account.accountId, signingKey: this.o.account.signingKey, pircdVersion: this.o.version, instanceId: this.instanceId, pid: process.pid, minor: v >= 4 ? MODEL_MINOR : 0 } });
+      this.send(pi, { case: "welcome", value: { version: v, accountId: this.o.account?.accountId ?? new Uint8Array(), signingKey: this.o.account?.signingKey ?? new Uint8Array(), pircdVersion: this.o.version, instanceId: this.instanceId, pid: process.pid, minor: v >= 4 ? MODEL_MINOR : 0 } });
       this.log(`pi ${pi.instanceId} (PiRC ${k.value.extensionVersion}, pid ${k.value.pid}) connected at version ${v} (${this.connected()} connected)`);
       if (v >= 2 && this.carry && pi.instanceId) {
-        pi.carried = { instanceId: pi.instanceId, send: (kind) => this.send(pi, kind), sessions: new Map(), at: 0 };
+        pi.carried = { instanceId: pi.instanceId, version: v, send: (kind) => this.send(pi, kind), sessions: new Map(), at: 0 };
         this.carry.add(pi.carried);
       }
       if (v >= 4 && this.carry && pi.instanceId) {
@@ -333,6 +337,8 @@ export class Pircd {
       if (folderIdentity(this.o.accountDir) !== this.identity) {
         return hasAccount(this.o.accountDir) ? this.stop(StopReason.RECONNECT, "this computer joined another account", this.o.service ? 75 : 0) : this.stop(StopReason.STOP, "this computer left its account", 0);
       }
+      const moved = this.o.moved?.();
+      if (moved) return this.stop(StopReason.RECONNECT, moved, 0);
       this.o.everyCheck?.();
       if (this.o.updated()) return this.stop(StopReason.RECONNECT, "a different PiRC was installed", 75);
       const pidPath = join(this.o.paths.stateDir, PID_FILE);

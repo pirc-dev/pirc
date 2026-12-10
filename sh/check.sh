@@ -94,6 +94,9 @@ if command -v pi >/dev/null && command -v tmux >/dev/null; then
   # What a release before the hosted relay does with host.json's
   # pirc-e2e: value, and answers kept across a /reload from it and back.
   node --experimental-transform-types --no-warnings extension/test/old-code.ts
+  # The session model on a self-hosted relay: pircd's connection per pi,
+  # today's clients and a v2 client.
+  node --experimental-transform-types --no-warnings extension/test/selfhosted-model-e2e.ts
 else
   echo "skipped: needs pi and tmux on PATH"
 fi

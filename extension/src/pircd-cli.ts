@@ -17,7 +17,7 @@ import { statSync } from "node:fs";
 import { userInfo } from "node:os";
 
 import { accountDir, hasAccount, readInfo, readSecrets, signingKeyOf } from "./account.ts";
-import { configPath, loadConfig, pircdSettings, updateConfigAsync } from "./config.ts";
+import { configPath, loadConfig, pircdSettings, selfHostedPircd, updateConfigAsync } from "./config.ts";
 import { HOSTED_PAYLOAD_BYTES } from "./hosted.ts";
 import { runnable } from "./launch.ts";
 import { exec, latestOnNpm, newerRelease, RELEASE_CHECK_MS } from "./launcher.ts";
@@ -121,6 +121,35 @@ function main(): void {
     })();
   };
   const dir = accountDir(config);
+  if (!hasAccount(dir) && selfHostedPircd(loadConfig())) {
+    // A self-hosted relay with the session model: the model's sessions,
+    // each instance on a connection of its own, and the computer's.
+    const host = loadConfig();
+    const pircd = new Pircd({
+      paths,
+      version: VERSION,
+      idleMs: settings.idleMs,
+      accountDir: dir,
+      enabled: () => pircdSettings(config).enabled,
+      moved: () => {
+        if (hasAccount(dir)) return "this computer joined a hosted account";
+        const now = loadConfig();
+        if (!selfHostedPircd(now)) return "the session model or the self-hosted relay was turned off";
+        if (now.relay !== host.relay) return "host.json names another relay";
+        return undefined;
+      },
+      updated: updatedCheck(buildsDir(paths.stateDir)),
+      uid,
+      log,
+      exit: (code) => process.exit(code),
+      service,
+      launcher: () => pircdSettings(config).launcher,
+      everyCheck,
+      carry: (instanceId, ended) => new Carry({ accountDir: dir, instanceId, computerName: host.label, log: stamp, ended, machine: machineFor(instanceId), version: VERSION, selfHosted: host }),
+    });
+    void pircd.start().catch(fail);
+    return;
+  }
   if (!hasAccount(dir)) {
     const host = loadConfig();
     // A self-hosted relay: only the launcher's session, and only with the launcher on.

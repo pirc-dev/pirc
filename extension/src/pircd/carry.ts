@@ -19,6 +19,8 @@ import { LAUNCH_ENV, launchName } from "../launch.ts";
 import { checkFolder, ComputerService, type AgentLaunch } from "./computer.ts";
 import { clientName, ModelHost, type SessionChange } from "./model.ts";
 import { Derivation } from "./derive.ts";
+import { SelfRelay } from "./selfrelay.ts";
+import type { HostConfig } from "../config.ts";
 import type { PircdFrameKind } from "./wire.ts";
 
 // How long a pi's sessions stay after its last connection closes: a
@@ -37,6 +39,9 @@ interface Kept {
 /** A pi connected over the local link at version 2 or later; at 3, it reports what launching needs. */
 export interface CarriedPi extends Reporter {
   readonly instanceId: string;
+  // Its local link version: on a self-hosted relay pircd carries only
+  // the model's (4), and the rest connect directly.
+  readonly version?: number;
   send(kind: PircdFrameKind): void;
   sessions: Map<string, Kept>;
   // When it last announced: of two connections of one instance (a reload),
@@ -58,10 +63,14 @@ export interface CarryOptions {
   machine?: Machine;
   // pircd's version, as v2 clients are told it.
   version?: string;
+  // A self-hosted relay instead of an account (selfrelay.ts): pircd
+  // carries the model's sessions there, each instance on a connection of
+  // its own, and the computer's session always.
+  selfHosted?: HostConfig;
 }
 
 export class Carry {
-  private hosted: Hosted | undefined;
+  private hosted: Hosted | SelfRelay | undefined;
   private status: HostedStatus = { kind: "connecting" };
   private mode = RelayMode.UNSPECIFIED;
   private readonly pis = new Set<CarriedPi>();
@@ -117,6 +126,21 @@ export class Carry {
   }
 
   async start(): Promise<void> {
+    if (this.o.selfHosted) {
+      const r = new SelfRelay(this.o.selfHosted, this.o.version ?? "dev", {
+        instanceId: this.o.instanceId,
+        computerSession: () => this.o.machine?.sessionId ?? "computer",
+        lives: () => this.lives(),
+        announce: (c) => this.announceOne(c.instanceId, c.sessionId),
+        request: (instanceId, sessionId, clientKey, m, deliver) => this.request(instanceId, sessionId, clientKey, m, deliver),
+        onStatus: (s) => this.onStatus(s),
+        model: this.model,
+        log: (m) => this.o.log(m),
+      });
+      this.hosted = r;
+      r.start();
+      return;
+    }
     const h = await Hosted.open(
       this.o.accountDir,
       {
@@ -284,7 +308,7 @@ export class Carry {
       clearTimeout(t);
       this.gone.delete(pi.instanceId);
     }
-    pi.send({ case: "relay", value: this.relayState() });
+    pi.send({ case: "relay", value: this.relayState(pi) });
   }
 
   /** A pi's connection closed: its sessions go once no connection of its instance is left. */
@@ -398,7 +422,7 @@ export class Carry {
   // The machine's own session, with the launcher on.
   private own(): Carried | undefined {
     const m = this.o.machine;
-    if (!m?.announcing) return undefined;
+    if (!m || !(m.announcing || this.o.selfHosted)) return undefined;
     return { sessionId: m.sessionId, announcement: () => m.announcement(this.newestReport()) };
   }
 
@@ -450,7 +474,7 @@ export class Carry {
     const machine = this.o.machine;
     const pi = this.holder(instanceId, sessionId);
     if (machine) {
-      const own = sessionId === machine.sessionId && (instanceId === "" || instanceId === this.o.instanceId) && machine.announcing;
+      const own = sessionId === machine.sessionId && (instanceId === "" || instanceId === this.o.instanceId) && (machine.announcing || !!this.o.selfHosted);
       const taken = machine.take({
         own,
         named: pi,
@@ -513,17 +537,16 @@ export class Carry {
       }
       this.mode = mode;
     }
-    const r = this.relayState();
-    for (const p of this.pis) p.send({ case: "relay", value: r });
+    for (const p of this.pis) p.send({ case: "relay", value: this.relayState(p) });
     if (s.kind !== "ready") return;
     if (this.mode === RelayMode.CARRIED) for (const c of this.lives()) this.announceOne(c.instanceId, c.sessionId);
     else this.announceOwn();
   }
 
-  private relayState(): RelayState {
+  private relayState(pi: CarriedPi): RelayState {
     const s = this.status;
     return create(RelayStateSchema, {
-      mode: this.mode,
+      mode: this.o.selfHosted && (pi.version ?? 0) < 4 ? RelayMode.DIRECT : this.mode,
       state: s.kind,
       reason: "reason" in s ? s.reason : "",
       origin: this.hosted?.info.origin ?? "",

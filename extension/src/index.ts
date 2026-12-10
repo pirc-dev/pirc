@@ -10,7 +10,7 @@ import { relayURL } from "@pirc/relay-client";
 import { hostedOrigin } from "@pirc/relay-client/hosted";
 
 import { accountDir, hasAccount, readInfo, readSecrets, signingKeyOf } from "./account.ts";
-import { configPath, pircdSettings, saveRelay, updateConfig } from "./config.ts";
+import { configPath, loadConfig, pircdSettings, saveRelay, selfHostedPircd, updateConfig } from "./config.ts";
 import { claimLoad, installOf, packageRoot } from "./copies.ts";
 import { Host } from "./host.ts";
 import { watchMessages } from "./extmessages.ts";
@@ -143,7 +143,9 @@ function linkPircd(root: string, again = false): void {
   if (proc.pircd && proc.pircdLoad === LOAD && !again) return;
   proc.pircd?.close();
   proc.pircd = undefined;
-  if (!settings.enabled || !hasAccount(dir)) return;
+  // On a self-hosted relay, only with the session model (host.ts, selfHostedPircd).
+  const served = () => hasAccount(dir) || selfHostedPircd(loadConfig());
+  if (!settings.enabled || !served()) return;
   let mode = RelayMode.UNSPECIFIED;
   let version = 0;
   // On the session model (local version 4), when opted in and pircd
@@ -175,12 +177,14 @@ function linkPircd(root: string, again = false): void {
     version: EXTENSION_VERSION,
     expected: () => {
       try {
+        // A self-hosted relay's pircd names no account.
+        if (!hasAccount(dir)) return selfHostedPircd(loadConfig()) ? { accountId: new Uint8Array(), signingKey: new Uint8Array() } : undefined;
         return { accountId: readInfo(dir).accountId, signingKey: signingKeyOf(readSecrets(dir).signing) };
       } catch {
         return undefined;
       }
     },
-    enabled: () => pircdSettings(config).enabled && hasAccount(dir),
+    enabled: () => pircdSettings(config).enabled && served(),
     command: () => pircdCommand(root, node),
     ...(settings.model ? { maxVersion: 4 } : {}),
     build: { version: EXTENSION_VERSION, file: join(root, "pircd.js") },
@@ -536,6 +540,8 @@ export default async function (pi: ExtensionAPI): Promise<void> {
             return ctx.ui.notify(`pirc: ${(err as Error).message}`, "error");
           }
           proc.host.connect(token);
+          // With the session model, pircd holds the sessions there: a link to it.
+          if (!token && selfHostedPircd(loadConfig()) && !proc.pircd) proc.host.onAccountChanged?.();
           ctx.ui.notify(`pirc: enrolling with ${url}; /pirc status shows the result`, "info");
           return;
         }

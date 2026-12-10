@@ -217,3 +217,12 @@ export function rewriteConfig(change: (f: FileConfig) => FileConfig, path = conf
   writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 });
   renameSync(tmp, path);
 }
+
+/**
+ * Whether pircd carries this computer's sessions on its self-hosted relay:
+ * with pircd and the session model on (host.json "model", PIRC_MODEL).
+ */
+export function selfHostedPircd(config: HostConfig): boolean {
+  const s = pircdSettings(configPath());
+  return !!config.relay && !config.removed && !config.relay.startsWith("pirc-e2e:") && s.enabled && s.model;
+}
