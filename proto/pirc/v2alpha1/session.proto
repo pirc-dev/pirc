@@ -40,16 +40,20 @@
 // the session and all its children, rising in the order the items
 // happened, below 2^53 (exact in JavaScript), so that a receiver holding
 // only the latest items (more_before) places an upsert, and cuts every list
-// at a Truncate, without holding the items around it. Orders need not be
-// unique: every holder sorts by order, then by id (bytewise). The recipe:
+// at a Truncate, without holding the items around it. Within one list
+// (the session's, or one child's) orders are unique; across lists two items
+// may share one, and every holder sorts by order, then by id (bytewise). A
+// page of items (a snapshot, an Older or History page, ChildItems) never
+// starts inside a tie: it starts at the tie's first item. The recipe:
 // the timestamp the agent writes for the entry in its file (pi's entries,
 // Claude Code's transcript lines and its subagents' own files, opencode's
 // log), in Unix milliseconds, times 1024, plus the entry's position among
 // that file's entries of the same millisecond (at most 1023). An item sent
-// before the agent has written its entry takes the time the adapter first
-// saw it. An item's order may change only across an adapter Snapshot
-// (when the adapter restarts and reads the files again), which every
-// holder takes whole. Item ids are unique for the session's whole life,
+// before the agent has written its entry takes the larger of the time the
+// adapter first saw it times 1024 and its list's last order plus one. An
+// item's order may change only in a new run of the adapter (it restarts
+// and reads the files again): SessionState.run changes with it, and a
+// holder keeps nothing of a run before (channel.proto, the keep rule). Item ids are unique for the session's whole life,
 // across restarts of the adapter.
 //
 // The floor. A holder that has not got the earliest items keeps
@@ -101,6 +105,9 @@ message SessionState {
   bool more_before = 12;
   // See "The floor" above.
   uint64 floor_order = 13;
+  // The adapter's run: random, new each time it starts. Item orders mean
+  // something only within one run.
+  string run = 14;
 }
 
 message ItemList {

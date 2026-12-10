@@ -378,7 +378,8 @@ message HistoryRequest {
 
 message HistoryPage {
   uint64 id = 1;
-  // Oldest first, ending just before HistoryRequest.before_order.
+  // Oldest first, ending just before HistoryRequest.before_order; never
+  // starting inside a tie of orders.
   repeated pirc.v2alpha1.Item items = 2;
   bool more_before = 3;
 }
