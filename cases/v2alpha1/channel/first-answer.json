@@ -1,5 +1,5 @@
 {
-  "about": "Two devices answer the same request: pircd passes the first to the adapter, naming its client; the second is rejected, 6, without reaching the adapter; every subscribed channel sees the request closed, answered by the first.",
+  "about": "Two devices answer the same request: pircd passes the first to the adapter, naming its client; the second, while the first is with the agent, is refused busy (2, retryable) without reaching the adapter; every subscribed channel sees the request closed, answered by the first; an answer after that is refused, 6.",
   "steps": [
     {"adapter": {"instance": "pi-a", "snapshot": {"session": "s1", "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "items": []}}}},
     {"computer": [{"listState": {"counter": "2", "models": [2]}}]},

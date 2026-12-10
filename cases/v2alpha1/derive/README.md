@@ -29,7 +29,7 @@ the v1alpha1 messages out (and back).
 | requests | what pircd can translate for this session, from its actions, settings and commands (the table below) |
 | launcher, launcher_label, launcher_description, launcher_unavailable | the computer's default launcher, as today's launcher pi says them |
 | launch_id | `info.launch_id` |
-| questions | `requests`, each as a Question (below) |
+| questions | `requests`, each as a Question (below), its id `<request id>#<revision>` |
 | notice | `info.notice`, kinds 1 and 2 as FINISHED and FAILED, 3, 4 and 5 as QUESTION |
 | cost, context_tokens, context_window | `usage.cost` (when `currency` is USD), `usage.context_tokens`, `usage.context_window` |
 | starts_agents | only pircd's own launcher session, which it announces to old clients as today |
@@ -119,7 +119,7 @@ numbers what it sends them itself, apart from the model's numbers:
 | list_tree | ListBranches: each Branch as today's (`leaf_item_id` as `leaf_id`, `latest` as `last`, `items` as `message_count`, `modified_at` as a time) |
 | stop | RunAction `quit` |
 | launch, check_folder, list_past_sessions | the computer's Launch (the session's agent), CheckFolder, ListPastSessions |
-| answer | Answer, the option by the index among those shown, and `revision` the request's revision when the announcement that showed it was made: pircd keeps, per session, the revision each Question was derived from, so an old client answering a request that changed since is refused (INVALID, "the question changed") rather than answering the new one |
+| answer | Answer, the option by the index among those shown, and the revision from the Question's id: a derived Question's id is the request's id and its revision (`r1#2`), so pircd checks the revision the old client was shown, not the latest. A request changed since is refused (INVALID, "the question changed") rather than answered |
 | set_muted | RunAction `mute` or `unmute`, by `muted` |
 
 A request whose action is not listed, or not available, is answered

@@ -122,9 +122,12 @@ message Listed {}
 // (ComputerRequest.idempotency_key) carries a random key the client keeps
 // with it: sent again under the same key by the same device, on any
 // channel, after a drop, it is not carried out again and gets the reply
-// the first had. pircd keeps each device's keys and replies for ten
-// minutes, and the adapter remembers a command's key beyond a restart of
-// pircd. Two senders under one device key (two tabs, the iOS notification
+// the first had. Only a reply after which something ran is kept: the
+// agent's (accepted, or refused by the agent), or a launch made. pircd's
+// own refusals (busy, too many, not offered, conflict, gone) and a timeout
+// are not kept, so the same key sent again is tried again. pircd keeps
+// each device's keys and replies for ten minutes, and the adapter
+// remembers a command's key and its reply beyond a restart of pircd. Two senders under one device key (two tabs, the iOS notification
 // extension) never share a key. Subscribe, Unsubscribe, Expand and Older
 // belong to their channel and are never deduplicated: sent again, they
 // are done again.
@@ -167,12 +170,16 @@ message Subscribe {
 message Unsubscribe {}
 
 message Older {
-  // The oldest item the client holds: the page ends before it.
+  // The oldest item the client holds: the page ends before it. Or, for a
+  // client that holds none (only the snapshot's floor), before_order.
   string before_item_id = 1;
   // At most this many; pircd may send fewer, to fit a frame.
   uint32 limit = 2;
   // An expanded child's older items, not the session's.
   string child_id = 3;
+  // The page ends before this order (Item.order); used when
+  // before_item_id is empty.
+  optional uint64 before_order = 4;
 }
 
 message Expand {
@@ -224,6 +231,14 @@ message OlderPage {
 // than the client's minor (ClientHello.minor) stood in place. A client
 // treats an unknown reason as 3.
 //
+// Reason 6 comes at most once every five seconds per session and channel:
+// events meanwhile wait, and the next snapshot covers them, so a stream of
+// newer events does not become a stream of snapshots.
+//
+// A snapshot's state carries child_items only for the children this
+// channel has expanded (Expand), each whole; for any other child, none.
+// So an expanded child stays current across a snapshot of any reason.
+//
 // A snapshot holds the session's latest items, not always all of them
 // (more_before). The client keeps the items it holds from before the
 // snapshot's first item only when it holds that item too; otherwise it
@@ -235,13 +250,14 @@ message Snapshot {
   // The seq this snapshot stands at: the next event is seq + 1.
   uint64 seq = 3;
   uint32 reason = 4;
+  // Whether older items exist is the state's own (more_before,
+  // floor_order).
   SessionState state = 5;
-  // Items before the first in state exist: an Older send fetches them.
-  bool more_before = 6;
+  reserved 6;
   // A snapshot over one frame (1 MiB) is cut into parts: this is not the
   // last. The first part's state is whole but for the items that did not
-  // fit; each later part's state holds only more items, in order, every
-  // other field empty and ignored. The parts follow each other on the
+  // fit; each later part's state holds only more items, in order, and
+  // more of child_items, every other field empty and ignored. The parts follow each other on the
   // channel with nothing between.
   bool more = 7;
 }

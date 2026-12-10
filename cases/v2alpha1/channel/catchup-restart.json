@@ -12,6 +12,6 @@
     {"client": {"v2": {"hello": {"models": [2]}}}, "on": "b"},
     {"computer": [{"v2": {"welcome": {"model": 2, "epoch": "e2", "pircdVersion": "0.6.0", "client": "dev-a"}}}, {"v2": {"computer": {"name": "laptop", "models": [2], "pircdVersion": "0.6.0"}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s1"}, "info": {"sessionId": "s1", "title": "fix the tests"}}}}, {"v2": {"listed": {}}}], "on": "b"},
     {"client": {"v2": {"send": {"clientSeq": "1", "ref": {"instance": "pi-a", "session": "s1"}, "subscribe": {"from": {"epoch": "e1", "seq": "7"}}}}}, "on": "b"},
-    {"computer": [{"v2": {"reply": {"clientSeq": "1", "done": {}}}}, {"v2": {"snapshot": {"ref": {"instance": "pi-a", "session": "s1"}, "epoch": "e2", "seq": "0", "reason": 2, "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "items": [{"id": "i2", "order": "2", "text": "on it"}, {"id": "i3", "order": "3", "text": "done"}]}, "moreBefore": true}}}], "on": "b"}
+    {"computer": [{"v2": {"reply": {"clientSeq": "1", "done": {}}}}, {"v2": {"snapshot": {"ref": {"instance": "pi-a", "session": "s1"}, "epoch": "e2", "seq": "0", "reason": 2, "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "items": [{"id": "i2", "order": "2", "text": "on it"}, {"id": "i3", "order": "3", "text": "done"}], "moreBefore": true}}}}], "on": "b"}
   ]
 }
