@@ -83,6 +83,16 @@ export const WINDOW = 3;
 export const SLOW = 4;
 export const ADAPTER = 5;
 
+export interface SessionChange {
+  kind: "new" | "resync" | "events" | "ended";
+  instance: string;
+  session: string;
+  state: SessionState;
+  events?: SessionEvent[];
+  reason?: number;
+  replacedBy?: string;
+}
+
 /** An adapter's connection to pircd at local version 4. */
 export interface AdapterLink {
   readonly instance: string;
@@ -111,6 +121,10 @@ export interface ModelOptions {
   // Starts an agent's catalogue (Manifest.catalogue_command) to list its
   // past sessions while none of its sessions runs; false if it has none.
   catalogue?: (agent: string) => boolean;
+  // What happens to a session, for today's clients (derive.ts): it came
+  // (new), the adapter sent it whole again (resync), its events (with the
+  // state after them), it ended.
+  onSession?: (e: SessionChange) => void;
   epoch?: string;
   now?: () => number;
   // The ErrorCode a channel is closed with for a frame out of place.
@@ -157,9 +171,15 @@ interface Client {
   subs: Map<string, Sub>;
 }
 
-interface Waiter {
-  c: Client;
-  clientSeq: bigint;
+// Where a command's reply goes: a SessionReply from the adapter, or
+// pircd's own Rejection.
+type Waiter = (r: SessionReply | Rejection) => void;
+
+/** Who sent a command: its device's signing key and name, and where the reply goes. */
+export interface Sender {
+  key: Uint8Array;
+  name: string;
+  done: Waiter;
 }
 
 interface Pending {
@@ -342,6 +362,7 @@ export class ModelHost {
       this.ended.delete(key);
       this.index(h);
       for (const c of this.live()) this.entry(c, h);
+      this.o.onSession?.({ kind: "new", instance: h.instance, session: h.session, state: h.state });
       return;
     }
     h.adapter = a;
@@ -359,6 +380,7 @@ export class ModelHost {
       const sub = c.subs.get(key);
       if (sub) for (const f of this.snapshotFrames(h, sub, ADAPTER)) c.ch.sendV2(key, f);
     }
+    this.o.onSession?.({ kind: "resync", instance: h.instance, session: h.session, state: h.state });
   }
 
   private index(h: Held): void {
@@ -397,12 +419,14 @@ export class ModelHost {
       if (sub) for (const f of this.changeFrames(h, sub, numbered)) c.ch.sendV2(h.key, f, true);
       if (info && !ended) this.entry(c, h);
     }
+    this.o.onSession?.({ kind: "events", instance: h.instance, session: h.session, state: h.state, events });
     if (ended?.case === "ended") this.end(h, ended.value.reason, ended.value.replacedBy);
   }
 
   // A session ends: every client is told, and sends to it are refused.
   private end(h: Held, reason: number, replacedBy: string): void {
     this.sessions.delete(h.key);
+    this.o.onSession?.({ kind: "ended", instance: h.instance, session: h.session, state: h.state, reason, replacedBy });
     this.ended.set(h.key, true);
     if (this.ended.size > ENDED_KEPT) this.ended.delete(this.ended.keys().next().value!);
     for (const c of this.live()) {
@@ -414,6 +438,16 @@ export class ModelHost {
       this.pending.delete(id);
       this.settle(p, create(SessionReplySchema, { body: { case: "rejection", value: rejection(GONE, "the session has ended") } }), false);
     }
+  }
+
+  /** A session's state as pircd holds it. */
+  state(instance: string, session: string): SessionState | undefined {
+    return this.sessions.get(keyOf(instance, session))?.state;
+  }
+
+  /** Every session held. */
+  held(): { instance: string; session: string; state: SessionState }[] {
+    return [...this.sessions.values()].map((h) => ({ instance: h.instance, session: h.session, state: h.state }));
   }
 
   /** The manifests of the adapters connected, each once. */
@@ -639,25 +673,51 @@ export class ModelHost {
   }
 
   private command(c: Client, clientSeq: bigint, h: Held, cmd: SessionCommand): void {
-    const dedupe = cmd.idempotencyKey ? `${c.keyHex}\n${cmd.idempotencyKey}` : undefined;
+    this.run(h, cmd, {
+      key: c.ch.client!.signingKey,
+      name: c.name,
+      done: (r) => {
+        if (c.ch.state === "closed") return;
+        if (r.$typeName === "pirc.v2alpha1.Rejection") this.reply(c, clientSeq, h.key, { case: "rejected", value: r });
+        else this.reply(c, clientSeq, h.key, { case: "command", value: r });
+      },
+    });
+  }
+
+  /**
+   * A command for a session from a client of either protocol (today's
+   * clients' through derive.ts): checked, run once per device and
+   * idempotency key, the first answer to a request winning; the reply goes
+   * to `from.done` once.
+   */
+  sessionCommand(instance: string, session: string, cmd: SessionCommand, from: Sender): void {
+    const h = this.sessions.get(keyOf(instance, session));
+    if (!h) return from.done(rejection(GONE, this.ended.has(keyOf(instance, session)) ? "the session has ended" : "no such session"));
+    this.run(h, cmd, from);
+  }
+
+  private run(h: Held, cmd: SessionCommand, from: Sender): void {
+    const keyHex = hex(from.key);
+    const dedupe = cmd.idempotencyKey ? `${keyHex}\n${cmd.idempotencyKey}` : undefined;
+    const no = (code: number, why: string) => from.done(rejection(code, why));
     this.expire();
     if (dedupe) {
       const done = this.replies.get(dedupe);
-      if (done) return this.reply(c, clientSeq, h.key, { case: "command", value: done.reply });
+      if (done) return from.done(done.reply);
       const p = this.waiting.get(dedupe);
-      if (p) return void p.waiters.push({ c, clientSeq });
+      if (p) return void p.waiters.push(from.done);
     }
     const b = cmd.body;
-    if (b.case === "upload") return this.upload(c, clientSeq, h, dedupe, b.value);
+    if (b.case === "upload") return this.upload(keyHex, dedupe, b.value, from.done);
     let answer: string | undefined;
     let uploads: string[] | undefined;
     if (b.case === "answer") {
       const a = b.value;
       const req = h.state.requests.find((r) => r.id === a.requestId);
-      if (!req) return this.reject(c, clientSeq, h.key, h.closed.has(a.requestId) ? CONFLICT : INVALID, h.closed.has(a.requestId) ? "already answered" : "no such request");
-      if (req.atComputer) return this.reject(c, clientSeq, h.key, NOT_OFFERED, "this request is answered at the computer");
-      if (a.revision !== req.revision) return this.reject(c, clientSeq, h.key, CONFLICT, "the request changed: answer its new revision");
-      if (h.answering.has(a.requestId)) return this.reject(c, clientSeq, h.key, BUSY, "another answer is with the agent: send yours again if the request stays open");
+      if (!req) return no(h.closed.has(a.requestId) ? CONFLICT : INVALID, h.closed.has(a.requestId) ? "already answered" : "no such request");
+      if (req.atComputer) return no(NOT_OFFERED, "this request is answered at the computer");
+      if (a.revision !== req.revision) return no(CONFLICT, "the request changed: answer its new revision");
+      if (h.answering.has(a.requestId)) return no(BUSY, "another answer is with the agent: send yours again if the request stays open");
       answer = a.requestId;
     }
     if (b.case === "prompt" && b.value.attachments.some((x) => x.ref)) {
@@ -668,20 +728,20 @@ export class ModelHost {
       uploads = [];
       for (const att of p.attachments) {
         if (!att.ref) continue;
-        const u = this.uploads.get(`${c.keyHex}\n${att.ref}`);
-        if (!u || !u.done) return this.reject(c, clientSeq, h.key, INVALID, `no such upload: ${att.ref}`);
+        const u = this.uploads.get(`${keyHex}\n${att.ref}`);
+        if (!u || !u.done) return no(INVALID, `no such upload: ${att.ref}`);
         total += u.size;
-        if (total > UPLOAD_MAX) return this.reject(c, clientSeq, h.key, INVALID, "a prompt's attachments are 20 MiB at most");
+        if (total > UPLOAD_MAX) return no(INVALID, "a prompt's attachments are 20 MiB at most");
         att.inline = Buffer.concat(u.parts);
-        uploads.push(`${c.keyHex}\n${att.ref}`);
+        uploads.push(`${keyHex}\n${att.ref}`);
       }
     }
     const id = ++this.nextId;
-    const p: Pending = { held: h, waiters: [{ c, clientSeq }], dedupe, answer, uploads };
+    const p: Pending = { held: h, waiters: [from.done], dedupe, answer, uploads };
     this.pending.set(id, p);
     if (dedupe) this.waiting.set(dedupe, p);
     if (answer) h.answering.set(answer, id);
-    h.adapter.send({ case: "command", value: { id, sessionId: h.session, clientKey: c.ch.client!.signingKey, client: c.name, command: cmd } });
+    h.adapter.send({ case: "command", value: { id, sessionId: h.session, clientKey: from.key, client: from.name, command: cmd } });
   }
 
   // A command's reply, to every send that waits on it; kept for a resend
@@ -692,12 +752,12 @@ export class ModelHost {
     if (p.answer && !ran) p.held.answering.delete(p.answer);
     if (ran && p.dedupe) this.replies.set(p.dedupe, { reply, at: this.now() });
     if (ran) for (const u of p.uploads ?? []) this.uploads.delete(u);
-    for (const w of p.waiters) if (w.c.ch.state !== "closed") this.reply(w.c, w.clientSeq, p.held.key, { case: "command", value: reply });
+    for (const w of p.waiters) w(reply);
   }
 
-  private upload(c: Client, clientSeq: bigint, h: Held, dedupe: string | undefined, u: { ref: string; offset: bigint; data: Uint8Array; last: boolean; size: bigint; name: string; mediaType: string }): void {
-    const key = `${c.keyHex}\n${u.ref}`;
-    const bad = (why: string) => this.reject(c, clientSeq, h.key, INVALID, why);
+  private upload(keyHex: string, dedupe: string | undefined, u: { ref: string; offset: bigint; data: Uint8Array; last: boolean; size: bigint; name: string; mediaType: string }, done: Waiter): void {
+    const key = `${keyHex}\n${u.ref}`;
+    const bad = (why: string) => done(rejection(INVALID, why));
     if (!u.ref || u.data.length > UPLOAD_PART_MAX) return bad(`an upload's parts are ${UPLOAD_PART_MAX / 1024} KiB at most`);
     let held = this.uploads.get(key);
     if (u.offset === 0n) {
@@ -716,7 +776,7 @@ export class ModelHost {
     }
     const reply = create(SessionReplySchema, { body: { case: "accepted", value: {} } });
     if (dedupe) this.replies.set(dedupe, { reply, at: this.now() });
-    this.reply(c, clientSeq, h.key, { case: "command", value: reply });
+    done(reply);
   }
 
   private expire(): void {

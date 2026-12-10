@@ -4,8 +4,10 @@
 // login and newer list, its broadcasts to the channels watching them, and
 // clients' requests to the pi that runs the session named.
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
-import { errorReply, ErrorCode, messageRequestId, SessionAnnouncementSchema, SessionMessageSchema, type SessionAnnouncement, type SessionMessage } from "@pirc/protocol";
+import { accepted, errorReply, ErrorCode, messageRequestId, SessionOrigin, SessionAnnouncementSchema, SessionMessageSchema, type SessionAnnouncement, type SessionMessage } from "@pirc/protocol";
 import { RelayMode, RelayStateSchema, type LaunchReport, type PiFrame, type RelayState } from "@pirc/protocol/local";
+import { SessionReplySchema, type ComputerReply, type Rejection } from "@pirc/protocol/v2";
+import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { hostname } from "node:os";
@@ -15,7 +17,8 @@ import type { Report } from "../launching.ts";
 import type { Machine, Reporter } from "./machine.ts";
 import { LAUNCH_ENV, launchName } from "../launch.ts";
 import { checkFolder, ComputerService, type AgentLaunch } from "./computer.ts";
-import { ModelHost } from "./model.ts";
+import { clientName, ModelHost, type SessionChange } from "./model.ts";
+import { Derivation } from "./derive.ts";
 import type { PircdFrameKind } from "./wire.ts";
 
 // How long a pi's sessions stay after its last connection closes: a
@@ -75,6 +78,15 @@ export class Carry {
 
   /** The session model the adapters at local version 4 send, served to v2 clients. */
   readonly model: ModelHost;
+  private readonly service: ComputerService;
+  // Each model session as today's clients see it (derive.ts), with the
+  // newest notice pushed; why a session took another's place; and old
+  // clients' attachments in pieces, by client and ID.
+  private readonly derived = new Map<string, { d: Derivation; pushed: bigint }>();
+  private readonly origins = new Map<string, SessionOrigin>();
+  private readonly chunks = new Map<string, { parts: Uint8Array[]; size: number; at: number }>();
+  // Today's event numbers start above everything an earlier pircd sent.
+  private readonly seqBase = BigInt(Date.now()) * 1024n;
 
   constructor(private readonly o: CarryOptions) {
     if (o.machine) o.machine.onChange = () => this.announceOwn();
@@ -87,10 +99,11 @@ export class Carry {
       computerRequest: (r, client) => service.request(r, client),
       agentsChanged: () => this.model.computerChanged(),
       catalogue: (agent) => this.catalogue(agent),
+      onSession: (e) => this.modelSession(e),
       log: o.log,
       invalidCode: ErrorCode.INVALID,
     });
-    service = new ComputerService({
+    this.service = service = new ComputerService({
       name: o.computerName,
       hostname: hostname(),
       pircdVersion: version,
@@ -139,6 +152,97 @@ export class Carry {
   }
 
   // --- Agents on the model -------------------------------------------------
+
+  // A model session for today's clients: announced, its events derived and
+  // broadcast, ended.
+  private modelSession(e: SessionChange): void {
+    const key = `${e.instance}\n${e.session}`;
+    const carried = this.mode === RelayMode.CARRIED;
+    if (e.kind === "new") {
+      const d = new Derivation(e.instance, e.session, { computer: () => this.service.computer() }, this.seqBase);
+      d.origin = this.origins.get(key) ?? (e.state.info?.replaces ? SessionOrigin.NEW : SessionOrigin.STARTUP);
+      this.origins.delete(key);
+      d.start(e.state);
+      this.derived.set(key, { d, pushed: e.state.info?.notice?.number ?? 0n });
+      d.changed(e.state);
+      return this.announceModel(e.instance, e.session);
+    }
+    const k = this.derived.get(key);
+    if (!k) return;
+    if (e.kind === "ended") {
+      this.derived.delete(key);
+      if (e.replacedBy) this.origins.set(`${e.instance}\n${e.replacedBy}`, e.reason === 3 ? SessionOrigin.RESUME : SessionOrigin.NEW);
+      if (carried) this.hosted?.end({ instanceId: e.instance, sessionId: e.session });
+      return;
+    }
+    const out = e.kind === "resync" ? k.d.resynced(e.state) : k.d.derive(e.state, e.events ?? []);
+    let announce = false;
+    for (const m of out) {
+      if (m.body.case === "event" && m.body.value.body.case === "announcement") announce = true;
+      if (carried) this.hosted?.broadcast(e.session, m, e.instance);
+    }
+    if (announce) this.announceModel(e.instance, e.session);
+  }
+
+  // Seals and announces a model session, asking a push for a newer notice
+  // unless its notifications are muted.
+  private announceModel(instance: string, session: string): void {
+    if (this.mode !== RelayMode.CARRIED || this.status.kind !== "ready" || !this.hosted) return;
+    const k = this.derived.get(`${instance}\n${session}`);
+    const state = this.model.state(instance, session);
+    if (!k || !state) return;
+    const a = k.d.announcement(state);
+    const number = a.notice?.number;
+    const fresh = number !== undefined && number > k.pushed;
+    const push = fresh && !a.notificationsMuted;
+    if (this.hosted.announce({ instanceId: instance, sessionId: session, announcement: () => a }, push) && fresh) k.pushed = number!;
+  }
+
+  // An old client's request for a model session.
+  private modelRequest(instance: string, session: string, clientKey: Uint8Array, m: SessionMessage, deliver: (m: SessionMessage) => void): void {
+    const key = `${instance}\n${session}`;
+    const k = this.derived.get(key);
+    const state = this.model.state(instance, session);
+    const id = messageRequestId(m);
+    if (!k || !state) return deliver(errorReply(id, ErrorCode.SESSION_GONE, "the session has ended"));
+    const who = Buffer.from(clientKey).toString("hex");
+    if (m.body.case === "attachmentChunk") {
+      // A piece of a file for a prompt to come: never answered.
+      const c = m.body.value;
+      const at = `${who}\n${c.id}`;
+      const old = Date.now() - 10 * 60_000;
+      for (const [x, v] of this.chunks) if (v.at < old) this.chunks.delete(x);
+      const had = this.chunks.get(at) ?? { parts: [], size: 0, at: Date.now() };
+      if (Number(c.offset) !== had.size || had.size + c.data.length > 20 << 20) return void this.chunks.delete(at);
+      had.parts.push(c.data);
+      had.size += c.data.length;
+      this.chunks.set(at, had);
+      return;
+    }
+    const t = k.d.translate(m, state);
+    if (t.kind === "reply") return deliver(t.reply);
+    if (t.kind === "none") return;
+    if (t.kind === "computer") {
+      void this.service.request(t.request, clientName(clientKey)).then((r) => deliver(computerReplyV1(id, r)));
+      return;
+    }
+    const cmd = t.command;
+    if (cmd.body.case === "prompt") {
+      for (const a of cmd.body.value.attachments) {
+        if (!a.ref) continue;
+        const c = this.chunks.get(`${who}\n${a.ref}`);
+        if (!c || c.size !== Number(a.size)) return deliver(errorReply(id, ErrorCode.INVALID, `the attachment ${a.name} did not arrive whole: send it again`));
+        a.inline = Buffer.concat(c.parts);
+        this.chunks.delete(`${who}\n${a.ref}`);
+        a.ref = "";
+      }
+    }
+    this.model.sessionCommand(instance, session, cmd, {
+      key: clientKey,
+      name: clientName(clientKey),
+      done: (r) => deliver(r.$typeName === "pirc.v2alpha1.Rejection" ? k.d.replyOf(m, create(SessionReplySchema, { body: { case: "rejection", value: r } })) : k.d.replyOf(m, r)),
+    });
+  }
 
   // An agent started by its manifest's recipe: a terminal agent through
   // the launcher, a headless one as pircd's own child.
@@ -281,6 +385,11 @@ export class Carry {
       const c = this.current(p.instanceId)!;
       for (const [sessionId, k] of c.sessions) out.push({ instanceId: c.instanceId, sessionId, announcement: () => k.announcement });
     }
+    for (const [key, k] of this.derived) {
+      const [instanceId, sessionId] = key.split("\n") as [string, string];
+      const state = this.model.state(instanceId, sessionId);
+      if (state) out.push({ instanceId, sessionId, announcement: () => k.d.announcement(state) });
+    }
     const own = this.own();
     if (own) out.push(own);
     return out;
@@ -319,6 +428,7 @@ export class Carry {
   // the last pushed, unless its notifications are muted; the pi is told
   // what was pushed.
   private announceOne(instanceId: string | undefined, sessionId: string): void {
+    if (instanceId !== undefined && this.derived.has(`${instanceId}\n${sessionId}`)) return this.announceModel(instanceId, sessionId);
     if (instanceId === undefined || (this.o.machine && sessionId === this.o.machine.sessionId && instanceId === this.o.instanceId)) return this.announceOwn();
     if (this.mode !== RelayMode.CARRIED || this.status.kind !== "ready") return;
     const pi = this.holder(instanceId, sessionId);
@@ -336,6 +446,7 @@ export class Carry {
   }
 
   private request(instanceId: string, sessionId: string, clientKey: Uint8Array, m: SessionMessage, deliver: (m: SessionMessage) => void): void {
+    if (this.derived.has(`${instanceId}\n${sessionId}`)) return this.modelRequest(instanceId, sessionId, clientKey, m, deliver);
     const machine = this.o.machine;
     const pi = this.holder(instanceId, sessionId);
     if (machine) {
@@ -434,4 +545,23 @@ export function toReport(r: LaunchReport): Report {
     tmuxTmpdir: r.tmuxTmpdir || undefined,
     rexServer: r.rexServer || undefined,
   };
+}
+
+/** A computer request's reply as today's answer to the request it came from. */
+export function computerReplyV1(requestId: string, r: ComputerReply | Rejection): SessionMessage {
+  if (r.$typeName === "pirc.v2alpha1.Rejection") return errorReply(requestId, r.code === 4 ? ErrorCode.SESSION_GONE : ErrorCode.INVALID, r.message);
+  if (r.body.case === "pastSessions") {
+    const at = (v: bigint) => (v ? timestampFromMs(Number(v)) : undefined);
+    return create(SessionMessageSchema, {
+      body: {
+        case: "pastSessions",
+        value: {
+          requestId,
+          sessions: r.body.value.sessions.map((p) => ({ path: p.id, sessionId: p.id, cwd: p.folder, name: p.title, firstPrompt: p.firstPrompt, createdAt: at(p.createdAt), modifiedAt: at(p.modifiedAt), messageCount: p.messages })),
+          truncated: r.body.value.next !== "",
+        },
+      },
+    });
+  }
+  return accepted(requestId);
 }
