@@ -170,16 +170,16 @@ message Subscribe {
 message Unsubscribe {}
 
 message Older {
-  // The oldest item the client holds: the page ends before it. Or, for a
-  // client that holds none (only the snapshot's floor), before_order.
-  string before_item_id = 1;
+  reserved 1;
   // At most this many; pircd may send fewer, to fit a frame.
   uint32 limit = 2;
   // An expanded child's older items, not the session's.
   string child_id = 3;
-  // The page ends before this order (Item.order); used when
-  // before_item_id is empty.
-  optional uint64 before_order = 4;
+  // The page ends before this order (Item.order): the order of the oldest
+  // item the client holds of that list, or the list's floor_order when it
+  // holds none. pircd passes it to the adapter as it is, so it works for
+  // items pircd itself no longer holds.
+  uint64 before_order = 4;
 }
 
 message Expand {
@@ -216,9 +216,12 @@ message Reply {
 message Done {}
 
 message OlderPage {
-  // Oldest first, ending just before Older.before_item_id.
+  // Oldest first, ending just before Older.before_order.
   repeated Item items = 1;
   bool more_before = 2;
+  // With more_before: the client's new floor for that list, the order of
+  // the first item here.
+  uint64 floor_order = 3;
 }
 
 // Open values: 1 NEW, the client gave no position; 2 EPOCH, pircd
@@ -232,8 +235,10 @@ message OlderPage {
 // treats an unknown reason as 3.
 //
 // Reason 6 comes at most once every five seconds per session and channel:
-// events meanwhile wait, and the next snapshot covers them, so a stream of
-// newer events does not become a stream of snapshots.
+// meanwhile every event of that session for that channel waits, the kinds
+// the client knows included, and the next snapshot covers them all, so a
+// stream of newer events does not become a stream of snapshots. Other
+// sessions on the channel are not held.
 //
 // A snapshot's state carries child_items only for the children this
 // channel has expanded (Expand), each whole; for any other child, none.
@@ -243,7 +248,11 @@ message OlderPage {
 // (more_before). The client keeps the items it holds from before the
 // snapshot's first item only when it holds that item too; otherwise it
 // drops them (a compaction, a rewind or a move in the tree replaced
-// them). A snapshot with no items keeps nothing.
+// them). A snapshot with no items keeps nothing. A client that keeps
+// older items sets its floor to the order of the oldest it kept, and its
+// more_before stays its own (what it knew of that list before); one that
+// keeps none takes the snapshot's floor_order and more_before. The same
+// holds for each child list a snapshot carries.
 message Snapshot {
   SessionRef ref = 1;
   string epoch = 2;
@@ -284,6 +293,8 @@ message ChildItems {
   SessionRef ref = 1;
   string child_id = 2;
   uint64 seq = 3;
-  repeated Item items = 4;
-  bool more_before = 5;
+  reserved 4, 5;
+  // The child's list as pircd holds it, with its more_before and
+  // floor_order: it replaces what the client holds of that child.
+  ItemList list = 6;
 }
