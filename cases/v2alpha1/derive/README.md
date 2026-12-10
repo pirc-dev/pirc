@@ -80,8 +80,24 @@ old and new clients alike.
 | `actions`, `commands` | the announcement again (`requests`) |
 | `ended` | SessionEnd, and the next session's announcement with `replaces_session_id` |
 
-`History` for a HistoryRequest is pircd's copy of the items mapped as
-above, at the current seq; its `seq` and the events' are the model's.
+## Sequence numbers
+
+Today's clients need each session's event `seq` to rise by exactly one,
+and drop an event whose seq is not above the last they hold. So pircd
+numbers what it sends them itself, apart from the model's numbers:
+
+- one counter per session, raised by one for each v1alpha1 event pircd
+  actually sends (a model event that derives to nothing, such as a
+  child's item or an unchanged announcement, raises nothing; one that
+  derives to two, such as a tool call that started and ended at once,
+  raises it twice);
+- `History.seq` is that counter's value when the history was made from
+  pircd's copy;
+- the counter starts each run of pircd at pircd's start time in
+  milliseconds times 1024, so that after a restart the first event a
+  client gets is above everything it held: it sees a gap and asks for
+  the history again, as it does today after a missed event. (A clock set
+  back past the previous run's start is not covered.)
 
 ## What old clients ask
 
@@ -90,8 +106,8 @@ above, at the current seq; its `seq` and the events' are the model's.
 | prompt | Prompt (delivery 1, or 2 and 3 by today's `deliver_as`); attachments as today's chunks |
 | abort | RunAction `stop` |
 | history_request | answered by pircd from its copy |
-| list_models, set_model | the model setting's values; SetSetting `model` |
-| set_thinking_level | SetSetting on the effort setting |
+| list_models, set_model | the values of the setting of category 1 and scope 1 (the session's); SetSetting on it. Never a saved default (scope 2): with no session-scope model setting, INVALID |
+| set_thinking_level | SetSetting on the setting of category 2 and scope 1, the same way |
 | compact | RunAction `compact` with the instructions as text |
 | new_session | RunAction `clear` |
 | rename | RunAction `rename` |
@@ -104,7 +120,7 @@ above, at the current seq; its `seq` and the events' are the model's.
 | stop | RunAction `quit` |
 | launch, check_folder, list_past_sessions | the computer's Launch (the session's agent), CheckFolder, ListPastSessions |
 | answer | Answer, the option by the index shown (above) |
-| set_muted | RunAction `mute` |
+| set_muted | RunAction `mute` or `unmute`, by `muted` |
 
 A request whose action is not listed, or not available, is answered
 INVALID with `unavailable_reason`, as today's "update it".

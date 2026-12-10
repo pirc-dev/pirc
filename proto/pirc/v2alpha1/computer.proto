@@ -60,6 +60,9 @@ message Part {
 // Rejected with Rejection's codes: 1 no such agent, folder or launcher;
 // 8 the agent cannot be launched here (AgentInfo.why).
 message ComputerRequest {
+  // Random, kept by the client with the request: sent again under the same
+  // key (after a drop), a launch is not made twice (channel.proto, Send).
+  string idempotency_key = 5;
   oneof body {
     Launch launch = 1;
     CheckFolder check_folder = 2;

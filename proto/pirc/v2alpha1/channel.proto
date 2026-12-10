@@ -66,6 +66,12 @@ message HostFrame {
 message ClientHello {
   // The model versions the client speaks. 2 for this one.
   repeated uint32 models = 1;
+  // The minor version of model 2 the client knows: which event kinds,
+  // items, requests and fields were added since 2.0 (0 for 2.0 itself).
+  // pircd never sends a client an event of a kind from a later minor: it
+  // sends the session whole instead (Snapshot reason 6), whose unknown
+  // parts the client shows by their fallback text.
+  uint32 minor = 2;
 }
 
 message HostWelcome {
@@ -75,6 +81,9 @@ message HostWelcome {
   // only within its epoch.
   string epoch = 2;
   string pircd_version = 3;
+  // The minor version pircd serves (ClientHello.minor). Adapters send
+  // pircd nothing of a later minor than it declared to them.
+  uint32 minor = 5;
   // The client as pircd names it in what it does (UserMessage.client,
   // RequestClosed.answered_by): its device's key ID on the account's list,
   // or on a self-hosted relay its key, in hex.
@@ -106,11 +115,22 @@ message SessionGone {
 
 message Listed {}
 
-// Everything a client asks, numbered by the client. client_seq rises
-// with each send from one device to one computer, across channels: a send
-// repeated with a seq pircd has already answered (after a dropped
-// channel) is not passed on again, and the same reply comes back. pircd
-// keeps each device's last 256 replies per session for ten minutes.
+// Everything a client asks. client_seq rises with each send on one
+// channel and only matches the reply to it.
+//
+// A command (SessionCommand.idempotency_key) or a computer request
+// (ComputerRequest.idempotency_key) carries a random key the client keeps
+// with it: sent again under the same key by the same device, on any
+// channel, after a drop, it is not carried out again and gets the reply
+// the first had. pircd keeps each device's keys and replies for ten
+// minutes, and the adapter remembers a command's key beyond a restart of
+// pircd. Two senders under one device key (two tabs, the iOS notification
+// extension) never share a key. Subscribe, Unsubscribe, Expand and Older
+// belong to their channel and are never deduplicated: sent again, they
+// are done again.
+//
+// pircd never logs what a send holds: commands carry prompts, answers and
+// secrets.
 message Send {
   uint64 client_seq = 1;
   // The session, or unset for the computer itself.
@@ -169,11 +189,19 @@ message Reply {
     SessionReply command = 3;
     OlderPage older = 4;
     ComputerReply computer = 5;
-    // Refused by pircd before reaching the agent: the codes are
-    // Rejection's. 4 the session is gone; 6 the request was answered
-    // first by another (RequestClosed says by whom); 7 too many
-    // (subscriptions, sends in flight); 8 not offered (an action the
-    // session does not list, one marked at_computer).
+    // Refused by pircd before reaching the agent, with Rejection's codes:
+    // 2 busy: another answer to the same request is with the agent now;
+    //   send it again once the request changes (retryable). If the agent
+    //   refuses that answer, the request is open again.
+    // 4 the session, or the request, is gone.
+    // 6 conflict: the request was answered first (RequestClosed says by
+    //   whom), or the answer names a revision the request no longer has
+    //   (Request.revision).
+    // 7 too many: subscriptions on the channel, sends in flight.
+    // 8 not offered: an action not listed or not available; a request,
+    //   an option, a setting or a command marked at_computer; a setting
+    //   value not among its values; a request kind the session does not
+    //   take.
     Rejection rejected = 6;
   }
 }
@@ -189,7 +217,12 @@ message OlderPage {
 // Open values: 1 NEW, the client gave no position; 2 EPOCH, pircd
 // restarted since the client's position; 3 WINDOW, the position is older
 // than pircd keeps; 4 SLOW, events were dropped for a client taking them
-// too slowly. A client treats an unknown reason as 3.
+// too slowly; 5 ADAPTER, the adapter sent the session whole again (it
+// reconnected, a reload) while pircd ran, so pircd's copy was replaced and
+// its window ends there: every subscriber gets this snapshot, and a
+// position from before it gets one too; 6 NEWER, an event of a kind newer
+// than the client's minor (ClientHello.minor) stood in place. A client
+// treats an unknown reason as 3.
 //
 // A snapshot holds the session's latest items, not always all of them
 // (more_before). The client keeps the items it holds from before the
