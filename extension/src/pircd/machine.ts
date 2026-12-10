@@ -14,7 +14,7 @@ import { pathToFileURL } from "node:url";
 
 import type { LauncherService } from "../config.ts";
 import { launchFolder, launchName, onPath, runnable } from "../launch.ts";
-import { Launching, type LaunchSetting, type Report } from "../launching.ts";
+import { Launching, type LaunchRequest, type LaunchSetting, type Report } from "../launching.ts";
 import { LAUNCHER_REQUESTS, pastSessionsReply } from "../live.ts";
 
 // Answers kept for repeats of a launch (a change: run once per client and
@@ -230,6 +230,34 @@ export class Machine {
       o.deliver(reply);
     })();
     return true;
+  }
+
+  /**
+   * Starts an agent's command (its manifest's recipe) as a launch starts
+   * pi: beside the newest pi reporting, else in the background, through
+   * the launcher named (a v2 client's choice), else the one set.
+   */
+  async launchAgent(newest: Report | undefined, launcher: string, command: string[], env: Record<string, string>, req: LaunchRequest): Promise<void> {
+    const base = newest ?? this.alone(undefined);
+    const setting = launcher === "rex" || launcher === "tmux" || launcher === "herdr" ? ({ kind: launcher } as LaunchSetting) : this.o.setting();
+    await this.o.launching.launch(setting, { ...base, command, env: { ...base.env, ...env } }, req);
+    this.o.log(`launched ${req.launchId}: ${command[0]} in ${req.cwd}`);
+  }
+
+  /** The launchers here a v2 client may name, and the one set. */
+  launchers(path: string): { id: string; name: string }[] {
+    const all = [
+      { id: "rex", name: "Rex" },
+      { id: "tmux", name: "tmux" },
+      { id: "herdr", name: "herdr" },
+    ];
+    return all.filter((l) => onPath(l.id, path));
+  }
+
+  defaultLauncher(path: string): string {
+    const s = this.o.setting();
+    if ("kind" in s && (s.kind === "rex" || s.kind === "tmux" || s.kind === "herdr")) return s.kind;
+    return this.launchers(path)[0]?.id ?? "";
   }
 
   // A launch the pircd before this one began and did not answer: it

@@ -5,7 +5,8 @@
 // and what the computer sends each channel, what it passes the adapters and
 // how channels end checked exactly.
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -20,6 +21,7 @@ import { ClientFrameSchema, ComputerSchema, HostFrameSchema, type Computer } fro
 
 import { keysOf, ListFolder, listsSelf, selfDevice } from "../src/account.ts";
 import { Channels, type ChannelHost } from "../src/channel.ts";
+import { checkFolder, ComputerService } from "../src/pircd/computer.ts";
 import { clientName, ModelHost, type AdapterLink } from "../src/pircd/model.ts";
 import { accountFolder, accountId, alice, bob, channelSecret, computer, computerSecrets, info, phone, version } from "./account-fixture.ts";
 import { ChannelClient } from "./channel-client.ts";
@@ -37,6 +39,9 @@ const DEVICES: Record<string, { name: string; secret: string; key: Uint8Array }>
   "dev-b": { name: clientName(bob.signingKey), secret: "bob", key: bob.signingKey },
 };
 const COMPUTER = { name: "laptop", models: [2], pircdVersion: "0.6.0" };
+// A home with the one folder the cases launch in.
+const HOME = mkdtempSync(join(tmpdir(), "pirc-model-home-"));
+mkdirSync(join(HOME, "src", "app"), { recursive: true });
 
 type J = Record<string, JsonValue>;
 
@@ -131,10 +136,38 @@ async function run(path: string): Promise<void> {
   let model!: ModelHost;
   const toAdapter: JsonValue[] = [];
   let seenAdapter = 0;
-  const ids: Record<string, bigint[]> = { command: [], history: [] };
+  const ids: Record<string, bigint[]> = { command: [], history: [], past: [] };
   let adapters = new Map<string, AdapterLink>();
+  const launched: JsonValue[] = [];
+  let seenLaunched = 0;
+  let launches = 0;
   const fresh = () => {
-    model = new ModelHost({ pircdVersion: "0.6.0", computer: () => computerIs, log: () => {}, epoch: `e${epoch}`, invalidCode: ErrorCode.INVALID });
+    let service!: ComputerService;
+    model = new ModelHost({
+      pircdVersion: "0.6.0",
+      computer: () => service.computer(),
+      computerRequest: (r, client) => service.request(r, client),
+      catalogue: (agent) => {
+        // The catalogue connects and says which agent it lists.
+        setImmediate(() => model.adapterFrame(adapterOf(`catalogue:${agent}`), fromJson(PiFrameSchema, { manifest: { agent: { id: agent } } })));
+        return true;
+      },
+      log: () => {},
+      epoch: `e${epoch}`,
+      invalidCode: ErrorCode.INVALID,
+    });
+    service = new ComputerService({
+      name: "laptop",
+      hostname: "laptop.local",
+      pircdVersion: "0.6.0",
+      model,
+      launchers: () => computerIs.launchers.map((l) => ({ id: l.id, name: l.name })),
+      launcher: () => computerIs.launcher,
+      folder: (g) => checkFolder(g, HOME),
+      launch: async (l) => void launched.push({ agent: l.agent, folder: l.folder, launcher: l.launcher, ...(l.name ? { name: l.name } : {}), ...(l.resume ? { resume: l.resume } : {}), launchId: l.launchId }),
+      newLaunchId: () => `L${++launches}`,
+      describe: () => computerIs,
+    });
     adapters = new Map();
   };
   fresh();
@@ -159,6 +192,10 @@ async function run(path: string): Promise<void> {
       ids.history.push(k.value.id);
       const { id: _id, sessionId, ...rest } = (toJson(PircdFrameSchema, f) as J).historyRequest as J;
       return caseOut({ instance, history: { session: sessionId, ...rest } });
+    }
+    if (k.case === "pastSessionsRequest") {
+      ids.past.push(k.value.id);
+      return { instance, pastSessions: (toJson(PircdFrameSchema, f) as J).pastSessionsRequest ? ((toJson(PircdFrameSchema, f) as J).pastSessionsRequest as J).list ?? {} : {} };
     }
     return { instance, ...(toJson(PircdFrameSchema, f) as J) };
   };
@@ -244,7 +281,8 @@ async function run(path: string): Promise<void> {
       else if (kind === "historyPage") {
         const { request, ...rest } = v;
         pi = { historyPage: { id: String(ids.history[(request as number) - 1]), ...rest } };
-      } else throw new Error(`${at}: an adapter frame ${kind}`);
+      } else if (kind === "pastSessions") pi = { pastSessionsReply: { id: String(ids.past.shift()), sessions: v } };
+      else throw new Error(`${at}: an adapter frame ${kind}`);
       model.adapterFrame(a, fromJson(PiFrameSchema, pi));
       await deliver();
     } else if ("client" in step) {
@@ -269,6 +307,10 @@ async function run(path: string): Promise<void> {
       assert.deepEqual(got, step.toAdapter, `${at}: what pircd passed the adapters`);
     } else if ("closed" in step) {
       assert.equal(closed(conn()), step.closed, `${at}: how the channel ended`);
+    } else if ("launched" in step) {
+      const got = launched.slice(seenLaunched);
+      seenLaunched = launched.length;
+      assert.deepEqual(got, step.launched === null ? [] : [step.launched], `${at}: what pircd launched`);
     } else if ("computerIs" in step) {
       computerIs = fromJson(ComputerSchema, step.computerIs);
       model.computerChanged();
@@ -284,9 +326,10 @@ async function run(path: string): Promise<void> {
   }
   for (const [on, k] of conns) assert.equal(k.client.frames.length, k.seen, `${path}: frames sent on ${on} that no check saw`);
   assert.equal(toAdapter.length, seenAdapter, `${path}: frames passed to adapters that no check saw`);
+  assert.equal(launched.length, seenLaunched, `${path}: launches that no check saw`);
 }
 
-for (const sub of ["channel"]) {
+for (const sub of ["channel", "computer"]) {
   const dir = join(ROOT, sub);
   for (const file of readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) test(`cases/v2alpha1/${sub}/${file}`, () => run(join(dir, file)));
 }

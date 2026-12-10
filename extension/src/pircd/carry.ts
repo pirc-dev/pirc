@@ -6,13 +6,16 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { errorReply, ErrorCode, messageRequestId, SessionAnnouncementSchema, SessionMessageSchema, type SessionAnnouncement, type SessionMessage } from "@pirc/protocol";
 import { RelayMode, RelayStateSchema, type LaunchReport, type PiFrame, type RelayState } from "@pirc/protocol/local";
-import { ComputerSchema } from "@pirc/protocol/v2";
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { hostname } from "node:os";
 
 import { Hosted, type Carried, type HostedStatus } from "../hosted.ts";
 import type { Report } from "../launching.ts";
 import type { Machine, Reporter } from "./machine.ts";
-import { MODEL, ModelHost } from "./model.ts";
+import { LAUNCH_ENV, launchName } from "../launch.ts";
+import { checkFolder, ComputerService, type AgentLaunch } from "./computer.ts";
+import { ModelHost } from "./model.ts";
 import type { PircdFrameKind } from "./wire.ts";
 
 // How long a pi's sessions stay after its last connection closes: a
@@ -75,11 +78,28 @@ export class Carry {
 
   constructor(private readonly o: CarryOptions) {
     if (o.machine) o.machine.onChange = () => this.announceOwn();
+    const version = o.version ?? "dev";
+    const path = () => process.env.PATH ?? "";
+    let service!: ComputerService;
     this.model = new ModelHost({
-      pircdVersion: o.version ?? "dev",
-      computer: () => create(ComputerSchema, { name: o.computerName, hostname: hostname(), models: [MODEL], pircdVersion: o.version ?? "dev" }),
+      pircdVersion: version,
+      computer: () => service.computer(),
+      computerRequest: (r, client) => service.request(r, client),
+      agentsChanged: () => this.model.computerChanged(),
+      catalogue: (agent) => this.catalogue(agent),
       log: o.log,
       invalidCode: ErrorCode.INVALID,
+    });
+    service = new ComputerService({
+      name: o.computerName,
+      hostname: hostname(),
+      pircdVersion: version,
+      model: this.model,
+      launchers: () => o.machine?.launchers(path()) ?? [],
+      launcher: () => o.machine?.defaultLauncher(path()) ?? "",
+      folder: (g) => checkFolder(g),
+      launch: (l) => this.launchAgent(l),
+      newLaunchId: () => randomBytes(8).toString("hex"),
     });
   }
 
@@ -116,6 +136,38 @@ export class Carry {
 
   get channels(): number {
     return this.hosted?.channelCount ?? 0;
+  }
+
+  // --- Agents on the model -------------------------------------------------
+
+  // An agent started by its manifest's recipe: a terminal agent through
+  // the launcher, a headless one as pircd's own child.
+  private async launchAgent(l: AgentLaunch): Promise<void> {
+    const m = l.manifest;
+    if (!m?.launchCommand.length) throw new Error(`${l.agent} cannot be launched here`);
+    const fill = (args: string[], v: string) => args.map((a) => a.replaceAll("{}", v));
+    const command = [...m.launchCommand, ...(l.name && m.nameArgs.length ? fill(m.nameArgs, l.name) : []), ...(l.resume ? fill(m.resumeArgs, l.resume) : [])];
+    if (l.resume && !m.resumeArgs.length) throw new Error(`${l.agent} cannot resume a past session here`);
+    if (m.headless) {
+      const child = spawn(command[0]!, command.slice(1), { cwd: l.path, env: { ...process.env, ...m.launchEnv, [LAUNCH_ENV]: l.launchId }, detached: true, stdio: "ignore" });
+      child.on("error", (e) => this.o.log(`launch ${l.launchId}: ${e.message}`));
+      child.unref();
+      return;
+    }
+    if (!this.o.machine) throw new Error("this pircd does not launch");
+    await this.o.machine.launchAgent(this.newestReport(), l.launcher, command, { ...m.launchEnv }, { cwd: l.path, name: launchName(l.name), launchId: l.launchId });
+  }
+
+  // Runs an agent's catalogue to list its past sessions: false if no
+  // adapter of it said how.
+  private catalogue(agent: string): boolean {
+    const m = this.model.agents().find((x) => x.agent?.id === agent && x.catalogueCommand.length);
+    if (!m) return false;
+    const c = m.catalogueCommand;
+    const child = spawn(c[0]!, c.slice(1), { env: { ...process.env, ...m.launchEnv }, detached: true, stdio: "ignore" });
+    child.on("error", (e) => this.o.log(`${agent}'s catalogue: ${e.message}`));
+    child.unref();
+    return true;
   }
 
   // --- Pis ----------------------------------------------------------------

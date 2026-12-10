@@ -6,11 +6,11 @@
     {"client": {"v2": {"hello": {"models": [2]}}}},
     {"computer": [{"v2": {"welcome": {"model": 2, "epoch": "e1", "pircdVersion": "0.6.0", "minor": 5, "client": "dev-a"}}}, {"v2": {"computer": {"name": "laptop", "hostname": "laptop.local", "models": [2], "pircdVersion": "0.6.0", "agents": [{"agent": {"id": "pi", "name": "pi", "version": "1.0.0", "adapterVersion": "0.6.0"}, "launch": true, "pastSessions": true}, {"agent": {"id": "claude-code", "name": "Claude Code", "version": "2.1.0", "adapterVersion": "0.6.0"}, "launch": true, "pastSessions": true}, {"agent": {"id": "codex", "name": "Codex", "version": "0.9.0", "adapterVersion": "0.5.0"}, "why": "its adapter is too old to launch it: update it"}], "launchers": [{"id": "rex", "name": "Rex"}, {"id": "tmux", "name": "tmux"}], "launcher": "rex", "parts": [{"name": "pircd", "version": "0.6.0", "status": 1}, {"name": "pi adapter", "version": "0.6.0", "status": 1}, {"name": "Claude Code adapter", "version": "0.6.0", "status": 1}, {"name": "Codex adapter", "version": "0.5.0", "status": 2, "why": "0.6.0 or later is advised"}]}}}, {"v2": {"listed": {}}}]},
     {"client": {"v2": {"send": {"clientSeq": "1", "computer": {"pastSessions": {"agent": "claude-code", "folder": "~/src/app", "max": 2}}}}}},
-    {"toAdapter": [{"instance": "catalogue:claude-code", "pastSessions": {"folder": "~/src/app", "max": 2}}]},
+    {"toAdapter": [{"instance": "catalogue:claude-code", "pastSessions": {"agent": "claude-code", "folder": "~/src/app", "max": 2}}]},
     {"adapter": {"instance": "catalogue:claude-code", "pastSessions": {"sessions": [{"id": "p2", "title": "tests"}, {"id": "p1", "title": "lint"}], "next": "k1"}}},
     {"computer": [{"v2": {"reply": {"clientSeq": "1", "computer": {"pastSessions": {"agent": "claude-code", "sessions": [{"id": "p2", "title": "tests"}, {"id": "p1", "title": "lint"}], "next": "k1"}}}}}]},
     {"client": {"v2": {"send": {"clientSeq": "2", "computer": {"resume": {"agent": "claude-code", "past": "p2"}}}}}},
-    {"launched": {"agent": "claude-code", "folder": "~/src/app", "launcher": "rex", "resume": "p2", "launchId": "L2"}},
-    {"computer": [{"v2": {"reply": {"clientSeq": "2", "computer": {"launched": {"launchId": "L2"}}}}}]}
+    {"launched": {"agent": "claude-code", "folder": "~/src/app", "launcher": "rex", "resume": "p2", "launchId": "L1"}},
+    {"computer": [{"v2": {"reply": {"clientSeq": "2", "computer": {"launched": {"launchId": "L1"}}}}}]}
   ]
 }

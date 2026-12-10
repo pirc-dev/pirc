@@ -1,0 +1,190 @@
+// The computer as a v2 client sees it (computer.proto): its agents, from
+// their adapters' manifests, its launchers and the default, and each
+// part's version and status; and its requests: launching an agent by its
+// manifest's recipe, checking a folder, an agent's past sessions, and
+// resuming one. A launch runs once per client and idempotency key.
+import { create } from "@bufbuild/protobuf";
+import type { Manifest } from "@pirc/protocol/local";
+import { ComputerReplySchema, ComputerSchema, RejectionSchema, type Computer, type ComputerReply, type ComputerRequest, type PastSessions, type Rejection } from "@pirc/protocol/v2";
+
+import { launchFolder } from "../launch.ts";
+import { compareReleases, isRelease } from "./builds.ts";
+import { MODEL, INVALID, NOT_OFFERED, type ModelHost } from "./model.ts";
+import { MODEL_MINOR } from "./wire.ts";
+
+/** How long a launch's reply is kept for its repeats. */
+export const LAUNCH_KEPT_MS = 10 * 60_000;
+const KEPT = 256;
+
+/** One launch, as pircd makes it. */
+export interface AgentLaunch {
+  agent: string;
+  // The folder as the client gave it, and as checked.
+  folder: string;
+  path: string;
+  launcher: string;
+  name: string;
+  // A past session resumed.
+  resume?: string;
+  launchId: string;
+  manifest?: Manifest;
+}
+
+export interface ComputerOptions {
+  name: string;
+  hostname: string;
+  pircdVersion: string;
+  model: ModelHost;
+  // The launchers here, and the default.
+  launchers: () => { id: string; name: string }[];
+  launcher: () => string;
+  // A folder typed in a client, checked: its full path, or why not.
+  folder: (given: string) => { path: string } | { problem: string };
+  // Starts an agent; rejects saying why it could not.
+  launch: (l: AgentLaunch) => Promise<void>;
+  newLaunchId: () => string;
+  // The computer as clients see it, instead of one made from the
+  // manifests (the shared cases give it whole).
+  describe?: () => Computer;
+  now?: () => number;
+}
+
+/** A folder typed in a client, checked; why not says the folder as typed. */
+export function checkFolder(given: string, home?: string): { path: string } | { problem: string } {
+  const f = launchFolder(given, home);
+  if ("path" in f) return f;
+  const g = given.trim();
+  const full = g === "~" || g.startsWith("~/") ? undefined : g;
+  return { problem: full ? f.problem : f.problem.replace(/: .*$/, `: ${g}`) };
+}
+
+const reject = (code: number, message: string): Rejection => create(RejectionSchema, { code, message });
+
+/** The computer from what its adapters said, its launchers and versions. */
+export function computerOf(o: Pick<ComputerOptions, "name" | "hostname" | "pircdVersion" | "launchers" | "launcher">, manifests: Manifest[]): Computer {
+  // Each agent once: the manifest of its newest adapter.
+  const by = new Map<string, Manifest>();
+  for (const m of manifests) {
+    const id = m.agent?.id;
+    if (!id) continue;
+    const had = by.get(id);
+    if (!had || compareReleases(m.agent!.adapterVersion, had.agent!.adapterVersion) > 0) by.set(id, m);
+  }
+  const agents = [...by.values()].map((m) => ({
+    agent: m.agent,
+    launch: m.launchCommand.length > 0,
+    why: m.launchCommand.length > 0 ? "" : "its adapter cannot start it here",
+    pastSessions: m.catalogueCommand.length > 0 || manifests.some((x) => x.agent?.id === m.agent!.id),
+    headless: m.headless,
+  }));
+  const parts = [{ name: "pircd", version: o.pircdVersion, status: 1, why: "" }];
+  for (const m of by.values()) {
+    const v = m.agent!.adapterVersion;
+    let status = 1;
+    let why = "";
+    if (m.minor < MODEL_MINOR) {
+      status = 3;
+      why = `it speaks the session model's minor ${m.minor}, below this pircd's ${MODEL_MINOR}`;
+    } else if (isRelease(v) && isRelease(o.pircdVersion) && compareReleases(v, o.pircdVersion) < 0) {
+      status = 2;
+      why = `${o.pircdVersion} or later is advised`;
+    }
+    parts.push({ name: `${m.agent!.name} adapter`, version: v, status, why });
+  }
+  return create(ComputerSchema, { name: o.name, hostname: o.hostname, models: [MODEL], pircdVersion: o.pircdVersion, agents, launchers: o.launchers(), launcher: o.launcher(), parts });
+}
+
+export class ComputerService {
+  // Launch replies by client and idempotency key, and those under way.
+  private readonly kept = new Map<string, { at: number; reply?: ComputerReply | Rejection; waiting: ((r: ComputerReply | Rejection) => void)[] }>();
+  // Past sessions' folders, from the lists given, for resuming them.
+  private readonly folders = new Map<string, string>();
+  private readonly now: () => number;
+
+  constructor(private readonly o: ComputerOptions) {
+    this.now = o.now ?? Date.now;
+  }
+
+  computer(): Computer {
+    return this.o.describe?.() ?? computerOf(this.o, this.o.model.agents());
+  }
+
+  /** A client's request (ModelOptions.computerRequest). */
+  request(r: ComputerRequest, client: string): Promise<ComputerReply | Rejection> {
+    const b = r.body;
+    switch (b.case) {
+      case "checkFolder": {
+        const f = this.o.folder(b.value.folder);
+        return Promise.resolve("problem" in f ? reject(INVALID, f.problem) : create(ComputerReplySchema));
+      }
+      case "pastSessions": {
+        const known = this.agent(b.value.agent);
+        if (!known) return Promise.resolve(reject(INVALID, `no agent ${b.value.agent} on this computer`));
+        if (!known.pastSessions) return Promise.resolve(reject(NOT_OFFERED, `${b.value.agent}'s past sessions are not listed here`));
+        return this.o.model.pastSessions(b.value).then((out) => {
+          if (out.$typeName === "pirc.v2alpha1.Rejection") return out;
+          for (const p of out.sessions) this.remember(`${b.value.agent}\n${p.id}`, p.folder || b.value.folder);
+          return create(ComputerReplySchema, { body: { case: "pastSessions", value: out as PastSessions } });
+        });
+      }
+      case "launch":
+        return this.once(client, r.idempotencyKey, () => this.launch(b.value.agent, b.value.folder, b.value.launcher, b.value.name));
+      case "resume": {
+        const folder = this.folders.get(`${b.value.agent}\n${b.value.past}`);
+        if (folder === undefined) return Promise.resolve(reject(INVALID, "list the agent's past sessions first: this one is not known here"));
+        return this.once(client, r.idempotencyKey, () => this.launch(b.value.agent, folder, b.value.launcher, b.value.name, b.value.past));
+      }
+    }
+    return Promise.resolve(reject(INVALID, "an empty request"));
+  }
+
+  private agent(id: string) {
+    return this.computer().agents.find((a) => a.agent?.id === id);
+  }
+
+  private async launch(agent: string, folder: string, launcher: string, name: string, resume?: string): Promise<ComputerReply | Rejection> {
+    const known = this.agent(agent);
+    if (!known) return reject(INVALID, `no agent ${agent} on this computer`);
+    if (!known.launch) return reject(NOT_OFFERED, known.why || `${agent} cannot be launched here`);
+    const f = this.o.folder(folder);
+    if ("problem" in f) return reject(INVALID, f.problem);
+    const c = this.computer();
+    const by = launcher || c.launcher;
+    if (!known.headless && !c.launchers.some((l) => l.id === by)) return reject(INVALID, `no launcher ${by} on this computer`);
+    const launchId = this.o.newLaunchId();
+    const manifest = this.o.model.agents().find((m) => m.agent?.id === agent);
+    try {
+      await this.o.launch({ agent, folder, path: f.path, launcher: known.headless ? "" : by, name, resume, launchId, manifest });
+    } catch (e) {
+      return reject(INVALID, (e as Error).message);
+    }
+    return create(ComputerReplySchema, { body: { case: "launched", value: { launchId } } });
+  }
+
+  // A launch or resume runs once per client and key: a repeat gets its
+  // reply, or waits for the one under way. Refusals are not kept.
+  private once(client: string, key: string, run: () => Promise<ComputerReply | Rejection>): Promise<ComputerReply | Rejection> {
+    if (!key) return run();
+    const k = `${client}\n${key}`;
+    const old = this.now() - LAUNCH_KEPT_MS;
+    for (const [x, v] of this.kept) if (v.at < old && v.reply) this.kept.delete(x);
+    const seen = this.kept.get(k);
+    if (seen?.reply) return Promise.resolve(seen.reply);
+    if (seen) return new Promise((r) => seen.waiting.push(r));
+    const entry: { at: number; reply?: ComputerReply | Rejection; waiting: ((r: ComputerReply | Rejection) => void)[] } = { at: this.now(), waiting: [] };
+    this.kept.set(k, entry);
+    if (this.kept.size > KEPT) this.kept.delete(this.kept.keys().next().value!);
+    return run().then((reply) => {
+      if (reply.$typeName === "pirc.v2alpha1.Rejection") this.kept.delete(k);
+      else entry.reply = reply;
+      for (const w of entry.waiting) w(reply);
+      return reply;
+    });
+  }
+
+  private remember(key: string, folder: string): void {
+    this.folders.delete(key);
+    this.folders.set(key, folder);
+    if (this.folders.size > 4096) this.folders.delete(this.folders.keys().next().value!);
+  }
+}

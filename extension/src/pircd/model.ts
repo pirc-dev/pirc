@@ -13,7 +13,7 @@
 import { randomBytes } from "node:crypto";
 
 import { clone, create, equals, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
-import type { PiFrame } from "@pirc/protocol/local";
+import type { Manifest, PiFrame } from "@pirc/protocol/local";
 import {
   applyEvent,
   ComputerSchema,
@@ -30,6 +30,9 @@ import {
   type Computer,
   type ComputerReply,
   type ComputerRequest,
+  type ListPastSessions,
+  type PastSessions,
+  PastSessionsSchema,
   type HostFrame,
   type Item,
   type Rejection,
@@ -61,6 +64,8 @@ export const ADAPTER_GRACE_MS = 2_000;
 // its framing.
 const FRAME_ROOM = (1 << 20) - 64 * 1024;
 const CLOSED_KEPT = 256;
+// How long a catalogue has to connect and say which agent it lists.
+export const CATALOGUE_MS = 30_000;
 const ENDED_KEPT = 1024;
 
 // Rejection codes (session.proto).
@@ -100,6 +105,12 @@ export interface ModelOptions {
   // resume): its reply, or a rejection.
   computerRequest?: (r: ComputerRequest, client: string) => Promise<ComputerReply | Rejection>;
   log: (line: string) => void;
+  // The adapters' manifests changed (one connected, said which agent it
+  // runs, or went): the computer is made again.
+  agentsChanged?: () => void;
+  // Starts an agent's catalogue (Manifest.catalogue_command) to list its
+  // past sessions while none of its sessions runs; false if it has none.
+  catalogue?: (agent: string) => boolean;
   epoch?: string;
   now?: () => number;
   // The ErrorCode a channel is closed with for a frame out of place.
@@ -201,6 +212,10 @@ export class ModelHost {
   private readonly replies = new Map<string, { reply: SessionReply; at: number }>();
   private readonly waiting = new Map<string, Pending>();
   private readonly uploads = new Map<string, Upload>();
+  private readonly manifests = new Map<AdapterLink, Manifest>();
+  private readonly past = new Map<bigint, { adapter: AdapterLink; agent: string; done: (r: PastSessions | Rejection) => void }>();
+  // Past-session lists waiting for an agent's catalogue to connect.
+  private readonly cataloguing = new Map<string, { list: ListPastSessions; done: (r: PastSessions | Rejection) => void; timer: NodeJS.Timeout }[]>();
   // Ids for the adapters, from pircd's start in milliseconds times 65,536:
   // a late reply to the pircd before never matches one of this one.
   private nextId = BigInt(Date.now()) << 16n;
@@ -224,6 +239,12 @@ export class ModelHost {
   adapterClosed(a: AdapterLink): void {
     if (this.adapters.get(a.instance) !== a) return;
     this.adapters.delete(a.instance);
+    if (this.manifests.delete(a)) this.o.agentsChanged?.();
+    for (const [id, q] of this.past) {
+      if (q.adapter !== a) continue;
+      this.past.delete(id);
+      q.done(rejection(GONE, "the agent's adapter went before answering"));
+    }
     for (const [id, p] of this.pending) {
       if (p.held.adapter !== a) continue;
       this.pending.delete(id);
@@ -247,8 +268,30 @@ export class ModelHost {
   adapterFrame(a: AdapterLink, f: PiFrame): void {
     const k = f.kind;
     switch (k.case) {
-      case "manifest":
+      case "manifest": {
+        this.manifests.set(a, k.value);
+        this.o.agentsChanged?.();
+        const id = k.value.agent?.id ?? "";
+        const waiting = this.cataloguing.get(id);
+        if (waiting) {
+          this.cataloguing.delete(id);
+          for (const w of waiting) {
+            clearTimeout(w.timer);
+            this.askPast(a, w.list, w.done);
+          }
+        }
         return;
+      }
+      case "pastSessionsReply": {
+        const q = this.past.get(k.value.id);
+        if (!q || q.adapter !== a) return;
+        this.past.delete(k.value.id);
+        const r = k.value.result;
+        if (r.case === "rejected") return q.done(r.value);
+        const out = r.case === "sessions" ? clone(PastSessionsSchema, r.value) : create(PastSessionsSchema);
+        out.agent = q.agent;
+        return q.done(out);
+      }
       case "snapshot": {
         const key = keyOf(a.instance, k.value.sessionId);
         const part = k.value.state;
@@ -371,6 +414,44 @@ export class ModelHost {
       this.pending.delete(id);
       this.settle(p, create(SessionReplySchema, { body: { case: "rejection", value: rejection(GONE, "the session has ended") } }), false);
     }
+  }
+
+  /** The manifests of the adapters connected, each once. */
+  agents(): Manifest[] {
+    return [...this.manifests.values()];
+  }
+
+  /** Whether one of this agent's adapters is connected now. */
+  running(agent: string): boolean {
+    for (const m of this.manifests.values()) if (m.agent?.id === agent) return true;
+    return false;
+  }
+
+  /**
+   * An agent's past sessions: asked of one of its adapters, or of its
+   * catalogue, started for it, when none is connected.
+   */
+  pastSessions(list: ListPastSessions): Promise<PastSessions | Rejection> {
+    return new Promise((done) => {
+      for (const [a, m] of this.manifests) if (m.agent?.id === list.agent && this.adapters.get(a.instance) === a) return this.askPast(a, list, done);
+      if (!this.o.catalogue?.(list.agent)) return done(rejection(NOT_OFFERED, `${list.agent}'s past sessions are listed only while one of its sessions runs`));
+      const timer = setTimeout(() => {
+        const w = this.cataloguing.get(list.agent);
+        const at = w?.findIndex((x) => x.timer === timer) ?? -1;
+        if (at >= 0) w!.splice(at, 1);
+        done(rejection(INVALID, `${list.agent}'s catalogue did not answer`));
+      }, CATALOGUE_MS);
+      timer.unref?.();
+      const w = this.cataloguing.get(list.agent) ?? [];
+      w.push({ list, done, timer });
+      this.cataloguing.set(list.agent, w);
+    });
+  }
+
+  private askPast(a: AdapterLink, list: ListPastSessions, done: (r: PastSessions | Rejection) => void): void {
+    const id = ++this.nextId;
+    this.past.set(id, { adapter: a, agent: list.agent, done });
+    a.send({ case: "pastSessionsRequest", value: { id, list } });
   }
 
   // --- Frames for clients ---------------------------------------------------
@@ -653,7 +734,8 @@ export class ModelHost {
       (out) => {
         if (c.ch.state === "closed") return;
         if (out.$typeName === "pirc.v2alpha1.Rejection") return this.reply(c, clientSeq, "", { case: "rejected", value: out });
-        this.reply(c, clientSeq, "", { case: "computer", value: out });
+        // A request with nothing to give back (a folder checked): done.
+        this.reply(c, clientSeq, "", out.body.case ? { case: "computer", value: out } : { case: "done", value: {} });
       },
       (e) => this.reject(c, clientSeq, "", INVALID, (e as Error).message),
     );
