@@ -6,7 +6,7 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { accepted, errorReply, ErrorCode, messageRequestId, SessionOrigin, SessionAnnouncementSchema, SessionMessageSchema, type SessionAnnouncement, type SessionMessage } from "@pirc/protocol";
 import { RelayMode, RelayStateSchema, type LaunchReport, type PiFrame, type RelayState } from "@pirc/protocol/local";
-import { SessionReplySchema, type ComputerReply, type Rejection } from "@pirc/protocol/v2";
+import { SessionReplySchema, type ComputerReply, type Item, type Rejection } from "@pirc/protocol/v2";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -26,6 +26,10 @@ import type { PircdFrameKind } from "./wire.ts";
 // How long a pi's sessions stay after its last connection closes: a
 // /reload across versions connects again under the same instance.
 export const GONE_GRACE_MS = 2_000;
+// Pages of older items asked of an adapter for one of today's history
+// requests, and the items in each.
+const HISTORY_PAGES = 25;
+const HISTORY_PAGE = 200;
 // Requests waiting for their pi's reply, past which the oldest is let go.
 const PENDING_MAX = 4096;
 
@@ -243,6 +247,7 @@ export class Carry {
       this.chunks.set(at, had);
       return;
     }
+    if (m.body.case === "historyRequest" && state.moreBefore) return void this.modelHistory(instance, session, k.d, m.body.value, id, deliver);
     const t = k.d.translate(m, state);
     if (t.kind === "reply") return deliver(t.reply);
     if (t.kind === "none") return;
@@ -266,6 +271,29 @@ export class Carry {
       name: clientName(clientKey),
       done: (r) => deliver(r.$typeName === "pirc.v2alpha1.Rejection" ? k.d.replyOf(m, create(SessionReplySchema, { body: { case: "rejection", value: r } })) : k.d.replyOf(m, r)),
     });
+  }
+
+  // Today's history of a session pircd holds only the latest of: what it
+  // holds, after pages of older items from the adapter, until there are
+  // `limit` (every one for 0, up to HISTORY_PAGES pages).
+  private async modelHistory(instance: string, session: string, d: Derivation, r: { limit: number; afterEntryId: string }, id: string, deliver: (m: SessionMessage) => void): Promise<void> {
+    const older: Item[] = [];
+    let more = true;
+    for (let i = 0; i < HISTORY_PAGES; i++) {
+      const state = this.model.state(instance, session);
+      if (!state) return deliver(errorReply(id, ErrorCode.SESSION_GONE, "the session has ended"));
+      const h = d.history(state, id, r.limit, r.afterEntryId, older, more);
+      const v = h.body.value as { items: unknown[]; truncated: boolean; fromEntry: boolean };
+      if (!v.truncated || v.fromEntry || (r.limit > 0 && v.items.length >= r.limit) || !more) return deliver(h);
+      const before = older[0]?.order ?? state.floorOrder;
+      const page = await this.model.older(instance, session, before, HISTORY_PAGE);
+      if (!page) break;
+      older.unshift(...page.items);
+      more = page.moreBefore && page.items.length > 0;
+    }
+    const state = this.model.state(instance, session);
+    if (!state) return deliver(errorReply(id, ErrorCode.SESSION_GONE, "the session has ended"));
+    deliver(d.history(state, id, r.limit, r.afterEntryId, older, more));
   }
 
   // An agent started by its manifest's recipe: a terminal agent through

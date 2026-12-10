@@ -210,3 +210,27 @@ test("a prompt resent after its reply was lost reaches the agent once", async ()
   assert.equal(sent.length, 0, "not passed to the adapter again");
   assert.ok((reply as { body: { case: string; value: { itemId: string } } }).body.case === "accepted" && (reply as { body: { value: { itemId: string } } }).body.value.itemId === "u7");
 });
+
+test("a session held from a windowed Replace: today's history pages older items from the adapter", async () => {
+  const { ModelHost } = await import("../src/pircd/model.ts");
+  const { PiFrameSchema } = await import("@pirc/protocol/local");
+  const sent: { case: string; value: { id: bigint; beforeOrder: bigint; run: string } }[] = [];
+  const m = new ModelHost({ pircdVersion: "dev", computer: () => computer, log: () => {}, invalidCode: 4 });
+  const a = { instance: "cc-1", send: (k: unknown) => void sent.push(k as (typeof sent)[0]) };
+  m.adapterConnected(a);
+  m.adapterFrame(a, fromJson(PiFrameSchema, { snapshot: { sessionId: "s1", state: { ...(START as object), moreBefore: true, floorOrder: "10", items: [{ id: "a10", order: "10", agent: { blocks: [{ kind: 1, text: "latest" }], stopReason: 1 } }] } } }));
+  const s = m.state("cc-1", "s1")!;
+  const d = new Derivation("cc-1", "s1", { computer: () => computer }, 0n);
+  d.start(s);
+  const held = d.history(s, "h1", 200, "");
+  assert.ok(held.body.case === "history" && held.body.value.truncated && held.body.value.items.length === 1, "pircd's copy alone says there is more");
+  const page = m.older("cc-1", "s1", s.floorOrder, 200);
+  const q = sent.find((x) => x.case === "historyRequest")!;
+  assert.equal(q.value.beforeOrder, 10n);
+  m.adapterFrame(a, fromJson(PiFrameSchema, { historyPage: { id: String(q.value.id), run: "r1", moreBefore: false, items: [{ id: "u1", order: "1", user: { text: "first" } }] } }));
+  const p = (await page)!;
+  const all = d.history(s, "h2", 200, "", p.items, p.moreBefore);
+  assert.ok(all.body.case === "history");
+  assert.deepEqual(all.body.value.items.map((i) => i.body.case), ["userMessage", "assistantMessage"]);
+  assert.equal(all.body.value.truncated, false);
+});

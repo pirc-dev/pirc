@@ -64,6 +64,8 @@ export const ADAPTER_GRACE_MS = 2_000;
 // its framing.
 const FRAME_ROOM = (1 << 20) - 64 * 1024;
 const CLOSED_KEPT = 256;
+// How long a page of older items for today's clients is waited for.
+const HISTORY_WAIT_MS = 10_000;
 // How long a catalogue has to connect and say which agent it lists.
 export const CATALOGUE_MS = 30_000;
 const ENDED_KEPT = 1024;
@@ -228,7 +230,7 @@ export class ModelHost {
   private readonly partial = new Map<string, SessionState>();
   private readonly gone = new Map<string, NodeJS.Timeout>();
   private readonly pending = new Map<bigint, Pending>();
-  private readonly history = new Map<bigint, { c: Client; clientSeq: bigint; run: string; key: string; adapter: AdapterLink }>();
+  private readonly history = new Map<bigint, { c?: Client; clientSeq: bigint; run: string; key: string; adapter: AdapterLink; done?: (p: { items: Item[]; moreBefore: boolean } | undefined) => void }>();
   private readonly replies = new Map<string, { reply: SessionReply; at: number }>();
   private readonly waiting = new Map<string, Pending>();
   private readonly uploads = new Map<string, Upload>();
@@ -273,7 +275,8 @@ export class ModelHost {
     for (const [id, q] of this.history) {
       if (q.adapter !== a) continue;
       this.history.delete(id);
-      this.reject(q.c, q.clientSeq, q.key, GONE, "the session's agent went");
+      if (q.done) q.done(undefined);
+      else if (q.c) this.reject(q.c, q.clientSeq, q.key, GONE, "the session's agent went");
     }
     const t = setTimeout(() => {
       this.gone.delete(a.instance);
@@ -344,11 +347,14 @@ export class ModelHost {
         const q = this.history.get(k.value.id);
         if (!q || q.adapter !== a) return;
         this.history.delete(k.value.id);
+        if (q.done) return q.done(k.value.run === q.run ? { items: k.value.items, moreBefore: k.value.moreBefore } : undefined);
+        if (!q.c) return;
         // A page of another run: the adapter restarted meanwhile.
-        if (k.value.run !== q.run) return this.reject(q.c, q.clientSeq, q.key, CONFLICT, "the session's items were renumbered: take its snapshot");
+        const c = q.c;
+        if (k.value.run !== q.run) return this.reject(c, q.clientSeq, q.key, CONFLICT, "the session's items were renumbered: take its snapshot");
         const items = k.value.items;
         const more = k.value.moreBefore;
-        return this.reply(q.c, q.clientSeq, q.key, { case: "older", value: { items, moreBefore: more, floorOrder: more && items.length ? items[0]!.order : 0n, run: k.value.run } });
+        return this.reply(c, q.clientSeq, q.key, { case: "older", value: { items, moreBefore: more, floorOrder: more && items.length ? items[0]!.order : 0n, run: k.value.run } });
       }
     }
   }
@@ -438,6 +444,25 @@ export class ModelHost {
       this.pending.delete(id);
       this.settle(p, create(SessionReplySchema, { body: { case: "rejection", value: rejection(GONE, "the session has ended") } }), false);
     }
+  }
+
+  /**
+   * A page of a session's items older than pircd holds, from its adapter
+   * (for today's clients' history, derive.ts); undefined if the session
+   * or its run changed meanwhile.
+   */
+  older(instance: string, session: string, beforeOrder: bigint, limit: number): Promise<{ items: Item[]; moreBefore: boolean } | undefined> {
+    const h = this.sessions.get(keyOf(instance, session));
+    if (!h) return Promise.resolve(undefined);
+    const id = ++this.nextId;
+    return new Promise((done) => {
+      const t = setTimeout(() => {
+        if (this.history.delete(id)) done(undefined);
+      }, HISTORY_WAIT_MS);
+      t.unref?.();
+      this.history.set(id, { clientSeq: 0n, run: h.state.run, key: h.key, adapter: h.adapter, done: (p) => (clearTimeout(t), done(p)) });
+      h.adapter.send({ case: "historyRequest", value: { id, sessionId: session, beforeOrder, limit, childId: "", run: h.state.run } });
+    });
   }
 
   /** A session's state as pircd holds it. */

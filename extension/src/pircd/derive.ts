@@ -376,9 +376,13 @@ export class Derivation {
 
   // --- History -----------------------------------------------------------------
 
-  /** Today's History from pircd's copy: the latest `limit` items, or those after one. */
-  history(s: SessionState, requestId: string, limit: number, afterEntryId: string): SessionMessage {
-    let items = s.items.filter((it) => !it.childId);
+  /**
+   * Today's History from pircd's copy, after `older` items the adapter
+   * gave from before it (when pircd holds only the latest): the latest
+   * `limit` items, or those after one.
+   */
+  history(s: SessionState, requestId: string, limit: number, afterEntryId: string, older: Item[] = [], olderMore = s.moreBefore): SessionMessage {
+    let items = [...older, ...s.items].filter((it) => !it.childId);
     let fromEntry = false;
     if (afterEntryId) {
       const at = items.findIndex((it) => it.id === afterEntryId);
@@ -389,7 +393,7 @@ export class Derivation {
     }
     const all = items.flatMap((it) => this.items(it, false));
     const max = limit > 0 ? limit : all.length;
-    const truncated = all.length > max || s.moreBefore;
+    const truncated = all.length > max || (older.length ? olderMore : s.moreBefore);
     const kept = all.slice(Math.max(0, all.length - max)).map((x) => create(ConversationItemSchema, x));
     const p = s.panels;
     return create(SessionMessageSchema, {
