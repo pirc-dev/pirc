@@ -15,6 +15,7 @@ import { create } from "@bufbuild/protobuf";
 import { ManifestSchema } from "@pirc/protocol/local";
 
 import { standIn, type Model, type PromptPart } from "../agent/standin.ts";
+import { configPath, pircdSettings } from "../config.ts";
 import { onPath } from "../launch.ts";
 import { ModelAdapter } from "../model/adapter.ts";
 import type { PiFrameKind } from "../pircd/wire.ts";
@@ -372,7 +373,8 @@ function onLine(e: Record<string, any>): void {
 function modelLine(e: Record<string, any>): void {
   if (e.t === "reply") return;
   try {
-    if (e.t === "hello" && !claude) {
+    // Only when the session may go on the model at all.
+    if (e.t === "hello" && !claude && pircdSettings(configPath()).model) {
       const c = new ClaudeSession({
         version: VERSION,
         models: MODELS,

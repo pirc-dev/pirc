@@ -1343,6 +1343,18 @@ export class Live {
   }
 
   // The conversation on the current branch, newest last, within one frame.
+  /** The branch whole, as items, with no frame's budget (the session model's). */
+  branchItems(): ConversationItem[] {
+    this.flushDelta();
+    this.resolvePending();
+    return withNotes(historyItems(this.ctx.sessionManager.getBranch()), this.notes);
+  }
+
+  /** Every past session, here or in every folder. */
+  listPast(allFolders: boolean): Promise<SessionInfo[]> {
+    return pastSessions(this.ctx, allFolders);
+  }
+
   history(requestId: string, limit: number, afterEntryId = ""): SessionMessage {
     this.flushDelta();
     this.resolvePending();

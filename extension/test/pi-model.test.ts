@@ -103,3 +103,22 @@ test("pi's dialogs are requests; an answer reaches the dialog", async () => {
   assert.equal(s.requests.length, 0);
   live.dispose();
 });
+
+test("review fix: a streamed reply's item names pi's entry when a client goes to it", async () => {
+  const { pi, live, state, cmd } = await setup();
+  const u = user("hi");
+  live.onMessageEnd(u);
+  pi.persist(u);
+  const a = assistant("hello");
+  live.onMessageStart(a);
+  live.onMessageUpdate({ type: "message_update", message: a, assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "hello", partial: a } } as never);
+  live.onMessageEnd(a);
+  pi.persist(a);
+  live.onWorking(false);
+  await new Promise((r) => setTimeout(r, 30));
+  const reply = state().items.find((i) => i.kind.case === "agent")!;
+  assert.match(reply.id, /^m-/);
+  const r = await cmd({ case: "action", value: { id: "navigate", itemId: reply.id } });
+  assert.ok(!(r.body.case === "rejection" && /no such entry/.test(r.body.value.message)), JSON.stringify(r.body.value));
+  live.dispose();
+});

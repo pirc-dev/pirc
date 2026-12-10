@@ -97,7 +97,7 @@ test("command text, unlisted actions, settings and values are refused before the
   const code = async (b: any) => { const r = await s.command(cmd(b), "p"); return r.body.case === "rejection" ? r.body.value.code : 0; };
   assert.equal(await code({ case: "prompt", value: { text: "/model opus" } }), NOT_OFFERED);
   assert.equal(await code({ case: "action", value: { id: "fork" } }), NOT_OFFERED);
-  assert.equal(await code({ case: "action", value: { id: "compact" } }), BUSY);
+  assert.equal(await code({ case: "action", value: { id: "compact" } }), NOT_OFFERED);
   assert.equal(await code({ case: "setSetting", value: { id: "mode", value: "auto" } }), NOT_OFFERED);
   assert.equal(await code({ case: "setSetting", value: { id: "model", value: "opus" } }), NOT_OFFERED);
   assert.equal(await code({ case: "setSetting", value: { id: "model", value: "sonnet" } }), 0);
@@ -114,4 +114,32 @@ test("a secret answer is taken out of every item sent after it", async () => {
   s.append("a", 0, "you said hunter22");
   s.flush();
   assert.ok(!JSON.stringify(sent, (_, v) => (typeof v === "bigint" ? String(v) : v)).includes("hunter22"));
+});
+
+test("review fixes: a choice answered without a choice is refused; a secret split across appends never shows", async () => {
+  const { s, sent, did } = make();
+  s.request({ id: "p", kind: { case: "picker", value: { entries: [{ id: "o0", label: "Delete everything" }, { id: "o1", label: "Keep" }] } } });
+  const r = await s.command(cmd({ case: "answer", value: { requestId: "p", revision: 1, reply: "hmm" } }), "c");
+  assert.equal(r.body.case === "rejection" && r.body.value.code, 1);
+  assert.deepEqual(did, []);
+  s.request({ id: "f", kind: { case: "form", value: { questions: [{ id: "pw", kind: 1, secret: true }] } } });
+  await s.command(cmd({ case: "answer", value: { requestId: "f", revision: 1, fields: [{ questionId: "pw", text: "hunter2" }] } }), "c");
+  s.item({ id: "a", kind: { case: "agent", value: {} } });
+  s.append("a", 0, "the token is hun");
+  s.append("a", 0, "ter2 ok");
+  s.flush();
+  const all = JSON.stringify(sent, (_, v) => (typeof v === "bigint" ? String(v) : v));
+  assert.ok(!all.includes("hunter2"));
+  const there = reduce(emptyState(), sent);
+  const a = there.items.find((i) => i.id === "a");
+  assert.ok(a?.kind.case === "agent");
+  assert.equal(a.kind.value.blocks[0].text, "the token is •••••• ok");
+});
+
+test("review fixes: a Replace keeps the orders of items already held", () => {
+  const { s } = make();
+  const a = s.item({ id: "e1", order: orderOf(1_800_000_000_000, 0) });
+  s.replace([{ id: "e1", order: orderOf(1_700_000_000_000, 0) }, { id: "e2", order: orderOf(1_700_000_000_001, 0) }]);
+  assert.equal(s.state.items[0].order, a.order);
+  assert.ok(s.state.items[1].order > a.order);
 });

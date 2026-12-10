@@ -7,6 +7,7 @@ import { create } from "@bufbuild/protobuf";
 import type { Item, Option, Request } from "@pirc/protocol/session";
 import { OptionSchema } from "@pirc/protocol/session";
 
+import { cutText } from "../pi/items.ts";
 import { ANSWERED, ANSWERED_OUTSIDE, BUSY, INVALID, ModelSession, NOT_OFFERED, Refused, type Handler } from "../model/session.ts";
 
 export type Model = { provider: string; id: string; name: string; reasoning: boolean; contextWindow: number; input: string[] };
@@ -68,10 +69,24 @@ export class ClaudeSession {
   private costSoFar = 0;
   private spent = 0;
   private name = "";
+  private userN = 0;
+  // Ids are this run's, so that a resumed session's never name another
+  // message the same: Claude Code's lines carry no ids of their own.
+  private readonly runTag = Math.random().toString(36).slice(2, 10);
 
   constructor(o: ClaudeOptions) {
     this.o = o;
     this.current = o.models[0];
+  }
+
+  private id(local: string): string {
+    return `${this.runTag}.${local}`;
+  }
+
+  /** An item's text cut to the cap, its `cut` set when it was. */
+  private cut<T>(text: string, make: (t: string) => T): T & { cut: boolean } {
+    const [t, cut] = cutText(text);
+    return { ...make(t), cut };
   }
 
   private now(): number {
@@ -125,7 +140,9 @@ export class ClaudeSession {
       case "ask":
         return this.ask(e);
       case "ask_closed":
-        return this.model.closeRequest(String(e.id), ANSWERED_OUTSIDE);
+        this.pending.delete(String(e.id));
+        this.model.closeRequest(String(e.id), ANSWERED_OUTSIDE);
+        return this.state();
       case "end":
         return this.model.ended(1);
     }
@@ -158,37 +175,39 @@ export class ClaudeSession {
     for (const r of rows) {
       if (r.role === "user") {
         const text = typed(r.text ?? "");
-        if (text) this.model.item({ id: `h${n++}`, kind: { case: "user", value: { text, from: 0 } } });
+        if (text) this.model.item({ id: this.id(`h${n++}`), ...this.cut(text, (t) => ({ kind: { case: "user", value: { text: t, from: 0 } } })) });
         continue;
       }
       const uses = r.toolUses ?? [];
-      if (r.text) this.model.item({ id: `h${n++}`, kind: { case: "agent", value: { blocks: [{ kind: 1, text: r.text }], stopReason: uses.length ? 2 : 1 } } });
+      if (r.text) this.model.item({ id: this.id(`h${n++}`), ...this.cut(r.text, (t) => ({ kind: { case: "agent", value: { blocks: [{ kind: 1, text: t }], stopReason: uses.length ? 2 : 1 } } })) });
       for (const u of uses) {
         this.model.item({
           id: u.tool_use_id,
-          kind: { case: "tool", value: { name: u.tool, kind: TOOL_KIND[u.tool] ?? 10, status: u.text === undefined ? 5 : u.isError ? 4 : 3, input: JSON.stringify(u.input ?? {}), output: u.text ?? "" } },
+          kind: { case: "tool", value: { name: u.tool, kind: TOOL_KIND[u.tool] ?? 10, status: u.text === undefined ? 5 : u.isError ? 4 : 3, ...inOut(JSON.stringify(u.input ?? {}), u.text ?? "") } },
         });
       }
     }
   }
 
-  private user(text: string, from: number, client = ""): void {
+  private user(text: string, from: number, client = "", idempotencyKey = ""): void {
     if (!text) return;
-    this.model.item({ id: `u${this.now()}-${Math.random().toString(36).slice(2, 6)}`, turnId: this.turnId(), at: BigInt(this.now()), kind: { case: "user", value: { text, from, client } } });
+    this.model.item({ id: this.id(`u${this.userN++}`), turnId: this.turnId(), at: BigInt(this.now()), ...this.cut(text, (t) => ({ kind: { case: "user", value: { text: t, from, client, idempotencyKey } } })) });
     this.model.infoChange({ latest: { from, text: text.slice(0, 300), at: BigInt(this.now()) } });
   }
 
+  // The step's reply item is made with its first text, so that a step
+  // that only calls a tool leaves no empty message.
   private stepStart(model: string): void {
     this.step++;
     this.stepModel = model;
-    this.agentItem = `a${this.turn}.${this.step}`;
+    this.agentItem = this.id(`a${this.turn}.${this.step}`);
     this.blocks.clear();
     this.nextBlock = 0;
-    this.model.item({ id: this.agentItem, turnId: this.turnId(), at: BigInt(this.now()), kind: { case: "agent", value: { model } } });
   }
 
   private delta(kind: number, index: number, text: string): void {
     if (!this.agentItem || !text) return;
+    if (!this.held(this.agentItem)) this.model.item({ id: this.agentItem, turnId: this.turnId(), at: BigInt(this.now()), kind: { case: "agent", value: { model: this.stepModel } } });
     let b = this.blocks.get(index);
     if (b === undefined) {
       b = this.nextBlock++;
@@ -207,14 +226,19 @@ export class ClaudeSession {
     const it = this.held(this.agentItem);
     const blocks = it?.kind.case === "agent" ? it.kind.value.blocks.map((b) => ({ kind: b.kind, text: b.text })) : [];
     // A step that streamed nothing still says what it answered.
-    if (!blocks.length && typeof e.answer === "string" && e.answer) blocks.push({ kind: 1, text: e.answer });
+    let cut = it?.cut ?? false;
+    if (!blocks.length && typeof e.answer === "string" && e.answer) {
+      const [text, c] = cutText(e.answer);
+      cut ||= c;
+      blocks.push({ kind: 1, text });
+    }
     const u = (e.usage ?? {}) as Record<string, number>;
     const stopReason = e.stopReason === null ? 3 : (STOP[e.stopReason ?? ""] ?? 1);
-    if (blocks.length || (e.toolUses ?? []).length === 0) {
+    if (blocks.length) {
       this.model.item({
         id: this.agentItem,
         turnId: this.turnId(),
-        cut: it?.cut ?? false,
+        cut,
         kind: {
           case: "agent",
           value: {
@@ -248,8 +272,8 @@ export class ClaudeSession {
           kind: TOOL_KIND[name] ?? (name.startsWith("mcp__") ? 10 : 10),
           status: ch.status,
           summary: summarize(name, ch.input ?? was?.input ?? ""),
-          input: ch.input ?? was?.input ?? "",
-          output: ch.output ?? was?.output ?? "",
+          ...(ch.input !== undefined ? inOut(ch.input, undefined) : { input: was?.input ?? "", inputCut: was?.inputCut ?? false }),
+          ...(ch.output !== undefined ? { output: cutText(ch.output)[0], outputCut: cutText(ch.output)[1] } : { output: was?.output ?? "", outputCut: was?.outputCut ?? false }),
           cancellable: ch.status === 2,
         },
       },
@@ -403,14 +427,14 @@ export class ClaudeSession {
   // --- clients' commands ----------------------------------------------------
 
   private handler(): Handler {
-    const plugin = this.o.command;
+    const plugin: PluginCommand = (c) => this.o.command(c);
     const must = async (c: Record<string, unknown>) => {
       const r = await plugin(c);
       if (!r.ok) throw new Error(r.text || "Claude Code refused it");
       return r;
     };
     return {
-      prompt: async (p, client) => {
+      prompt: async (p, client, key) => {
         let text = p.text;
         for (const at of p.attachments) {
           if (!at.mediaType.startsWith("image/")) throw new Refused(NOT_OFFERED, "Claude Code takes photos only");
@@ -423,14 +447,14 @@ export class ClaudeSession {
         if (this.working && !steer) throw new Refused(BUSY, "Claude is working: steer, or wait for the turn to end");
         await must({ c: "prompt", text, wait: steer ? false : undefined });
         // The plugin does not hear its own prompt back: the item is ours.
-        this.user(text, 2, client);
+        this.user(text, 2, client, key);
         return this.model.state.items[this.model.state.items.length - 1]?.id;
       },
-      answer: async (a, r) => {
+      answer: async (a, r, client) => {
         const decision = this.decide(r, a);
-        this.pending.delete(r.id);
         await must({ c: "answer", id: r.id, decision });
-        this.model.closeRequest(r.id, ANSWERED);
+        this.pending.delete(r.id);
+        this.model.closeRequest(r.id, ANSWERED, client);
         this.state();
       },
       setSetting: async (id, value) => {
@@ -453,8 +477,11 @@ export class ClaudeSession {
             return;
           case "compact":
             this.model.infoChange({ state: { status: 4 } });
-            await must({ c: "compact", instructions: a.text || undefined });
-            this.state();
+            try {
+              await must({ c: "compact", instructions: a.text || undefined });
+            } finally {
+              this.state();
+            }
             return;
           case "rename":
             if (!a.text.trim()) throw new Refused(INVALID, "a name, please");
@@ -472,6 +499,13 @@ export class ClaudeSession {
       isCommandText: (text) => /^\/[a-z][\w:-]*(\s|$)/i.test(text.trim()),
     };
   }
+}
+
+function inOut(input: string, output: string | undefined) {
+  const [i, inputCut] = cutText(input);
+  if (output === undefined) return { input: i, inputCut };
+  const [o, outputCut] = cutText(output);
+  return { input: i, inputCut, output: o, outputCut };
 }
 
 function opt(id: string, label: string, kind: number, more: Partial<Omit<Option, "$typeName">> = {}): Option {

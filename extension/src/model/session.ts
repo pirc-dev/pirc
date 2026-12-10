@@ -74,7 +74,7 @@ export class Refused extends Error {
 /** What the agent does for PiRC's clients; each throws Refused to refuse. */
 export interface Handler {
   /** Resolves with the id of the item the prompt made, when it made one. */
-  prompt(p: Prompt, client: string): Promise<string | void>;
+  prompt(p: Prompt, client: string, idempotencyKey: string): Promise<string | void>;
   /** The request and option are the session's own copies, checked. */
   answer(a: Answer, request: Request, client: string): Promise<void>;
   setSetting(id: string, value: string): Promise<void>;
@@ -144,6 +144,10 @@ export class ModelSession {
 
   info(i: MessageInitShape<typeof SessionInfoSchema>): void {
     const v = create(SessionInfoSchema, { ...i, sessionId: this.sessionId });
+    if (v.latest) v.latest.text = this.mask(v.latest.text);
+    v.name = this.mask(v.name);
+    v.title = this.mask(v.title);
+    v.firstPrompt = this.mask(v.firstPrompt);
     if (this.state.info && equals(SessionInfoSchema, this.state.info, v)) return;
     this.ev({ case: "info", value: v });
   }
@@ -188,6 +192,20 @@ export class ModelSession {
   /** Text streamed into an agent message's block. */
   append(itemId: string, block: number, text: string, kind = 1): void {
     if (!text) return;
+    if (this.secrets.size) {
+      // A secret may be split across appends: the block is sent whole,
+      // masked, instead.
+      const held = this.find(itemId);
+      if (held?.kind.case !== "agent" || held.cut || block > held.kind.value.blocks.length) return;
+      const it = clone(ItemSchema, held);
+      if (it.kind.case !== "agent") return;
+      const blocks = it.kind.value.blocks;
+      if (block === blocks.length) blocks.push({ $typeName: "pirc.v2alpha1.AgentMessage.Block", kind, text: "" });
+      blocks[block].text += text;
+      this.redact(it);
+      this.ev({ case: "item", value: it });
+      return;
+    }
     this.ev({ case: "append", value: { $typeName: "pirc.v2alpha1.ItemAppend", itemId, block, kind, text: this.mask(text) } });
   }
 
@@ -202,7 +220,9 @@ export class ModelSession {
     let last = 0n;
     const all = items.map((i) => {
       const it = create(ItemSchema, i);
-      const base = it.order || orderOf(Number(it.at) || this.now(), 0);
+      // An item held keeps its order where it still rises.
+      const was = this.find(it.id)?.order;
+      const base = was && was > last ? was : it.order || orderOf(Number(it.at) || this.now(), 0);
       it.order = base > last ? base : last + 1n;
       last = it.order;
       if (last > this.top) this.top = last;
@@ -215,6 +235,8 @@ export class ModelSession {
   /** A request opened, or changed (its revision rises when it changes). */
   request(i: MessageInitShape<typeof RequestSchema>): Request {
     const r = create(RequestSchema, i);
+    r.title = this.mask(r.title);
+    r.text = this.mask(r.text);
     const held = this.state.requests.find((x) => x.id === r.id);
     if (held) {
       const same = equals(RequestSchema, { ...held, revision: 0 } as Request, { ...r, revision: 0 } as Request);
@@ -257,6 +279,8 @@ export class ModelSession {
 
   child(v: MessageInitShape<typeof ChildSchema>): void {
     const c = create(ChildSchema, v);
+    c.title = this.mask(c.title);
+    c.detail = this.mask(c.detail);
     const held = this.state.children.find((x) => x.id === c.id);
     if (held && equals(ChildSchema, held, c)) return;
     this.ev({ case: "child", value: c });
@@ -329,7 +353,7 @@ export class ModelSession {
             if (!cmd || cmd.atComputer) throw new Refused(NOT_OFFERED, `${p.command} is not offered here`);
           } else if (h.isCommandText?.(p.text)) throw new Refused(NOT_OFFERED, "that text would run a command; send it as a command");
           if (p.attachments.some((a) => a.ref && !a.inline.length)) throw new Refused(INVALID, "an attachment did not arrive whole: send it again");
-          const id = await h.prompt(p, client);
+          const id = await h.prompt(p, client, c.idempotencyKey);
           return accepted(id || "");
         }
         case "answer": {
@@ -338,6 +362,8 @@ export class ModelSession {
           if (!r) throw new Refused(GONE, "that question is no longer open");
           if (r.atComputer) throw new Refused(NOT_OFFERED, "this is answered at the computer");
           if (a.revision !== r.revision) throw new Refused(CONFLICT, "the question changed: look at it again");
+          const choice = r.kind.case === "permission" || r.kind.case === "planReview" || r.kind.case === "picker";
+          if (choice && !a.optionId && !a.dismiss) throw new Refused(INVALID, "pick one of the choices");
           if (a.optionId) {
             const opts = optionsOf(r);
             const o = opts.find((x) => x.id === a.optionId);
@@ -359,7 +385,7 @@ export class ModelSession {
         case "action": {
           const a = this.state.actions?.actions.find((x) => x.id === b.value.id);
           if (!a || a.atComputer) throw new Refused(NOT_OFFERED, "that is not offered here");
-          if (!a.available) throw new Refused(BUSY, a.unavailableReason || "not now");
+          if (!a.available) throw new Refused(NOT_OFFERED, a.unavailableReason || "not now");
           await h.action(b.value);
           return accepted("");
         }

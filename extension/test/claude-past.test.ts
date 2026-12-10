@@ -26,8 +26,8 @@ const other = transcript("/w/other", "b1", [{ ...user("hello"), cwd: "/w/other" 
 test("newest first, a page at a time, each with its folder, first prompt and latest name", () => {
   const p1 = pastSessions(create(ListPastSessionsSchema, { max: 2 }), root);
   assert.deepEqual(p1.sessions?.map((s) => s.id), ["a2", "b1"]);
-  assert.equal(p1.next, "2");
-  const p2 = pastSessions(create(ListPastSessionsSchema, { max: 2, cursor: "2" }), root);
+  assert.equal(p1.next, "1800000100000:b1");
+  const p2 = pastSessions(create(ListPastSessionsSchema, { max: 2, cursor: p1.next }), root);
   assert.deepEqual(p2.sessions?.map((s) => [s.id, s.title, s.folder, s.firstPrompt]), [["a1", "build fix", "/w/app", "fix the build"]]);
   assert.equal(p2.next, "");
   assert.equal(p1.sessions?.[0].firstPrompt, "/model opus");

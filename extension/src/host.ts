@@ -1,12 +1,12 @@
 // The process side of the extension: one relay connection per pi process,
 // kept for the life of the process and rebound to whichever session the
 // process has (docs/design.md, section 8, lifecycle rules).
+import { page } from "./model/past.ts";
 import type { ListPastSessions, PastSessionsSchema } from "@pirc/protocol/v2";
 import { GONE, Refused } from "./model/session.ts";
 import { ModelAdapter } from "./model/adapter.ts";
 import { PiModel } from "./pi/model.ts";
 import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
-import { timestampMs } from "@bufbuild/protobuf/wkt";
 import type { ExtensionAPI, ExtensionContext, SessionEntry, SessionShutdownEvent, SessionStartEvent } from "@earendil-works/pi-coding-agent";
 import { appendFileSync } from "node:fs";
 
@@ -712,44 +712,24 @@ export class Host implements Sink {
     const made = new PiModel(live, { sessionId: live.sessionId, emit: adapter.emitter(live.sessionId) });
     this.models.set(live, made);
     void made.load().then(
-      () => adapter.add(made.model),
+      // Not for a session that ended meanwhile.
+      () => this.models.get(live) === made && adapter.add(made.model),
       (e) => this.fail("session model", e),
     );
     return made;
   }
 
-  /** pi's past sessions, for pircd (local PastSessionsRequest): a page by offset. */
-  pastSessions(list: ListPastSessions): Promise<MessageInitShape<typeof PastSessionsSchema>> {
+  /** pi's past sessions, for pircd (local PastSessionsRequest): a page of them. */
+  async pastSessions(list: ListPastSessions): Promise<MessageInitShape<typeof PastSessionsSchema>> {
     const live = this.live;
-    if (!live) return Promise.reject(new Refused(GONE, "no pi session runs here"));
-    return new Promise((resolve, reject) => {
-      live.onRequest(create(SessionMessageSchema, { body: { case: "listPastSessions", value: { requestId: "past", allFolders: !list.folder } } }), (r) => {
-        if (r.body.case !== "pastSessions") return reject(new Refused(5, r.body.case === "error" ? r.body.value.message : "pi listed nothing"));
-        const all = r.body.value.sessions.filter((x) => !list.folder || x.cwd === list.folder);
-        const from = Number(list.cursor || "0") || 0;
-        const max = list.max || 50;
-        const page = all.slice(from, from + max);
-        resolve({
-          agent: "pi",
-          next: from + max < all.length ? String(from + max) : "",
-          sessions: page.map((x) => ({
-            id: x.path,
-            title: x.name,
-            folder: x.cwd,
-            firstPrompt: x.firstPrompt,
-            createdAt: x.createdAt ? BigInt(timestampMs(x.createdAt)) : 0n,
-            modifiedAt: x.modifiedAt ? BigInt(timestampMs(x.modifiedAt)) : 0n,
-            messages: x.messageCount,
-          })),
-        });
-      });
-    });
+    if (!live) throw new Refused(GONE, "no pi session runs here");
+    const all = (await live.listPast(!list.folder))
+      .filter((x) => x.id !== live.sessionId && (!list.folder || x.cwd === list.folder))
+      .map((x) => ({ id: x.path, title: x.name ?? "", folder: x.cwd, firstPrompt: x.firstMessage, createdAt: BigInt(x.created.getTime()), modifiedAt: BigInt(x.modified.getTime()), messages: x.messageCount }));
+    return { agent: "pi", ...page(all, list) };
   }
 
-  /** A link at version 4 connected, or a later one dropped it: nothing of the old adapter is kept. */
-  modelLinkChanged(): void {
-    this.models.clear();
-  }
+
 
   // --- Sink -------------------------------------------------------------
 
@@ -761,8 +741,12 @@ export class Host implements Sink {
 
   broadcast(live: Live, m: SessionMessage): void {
     if (live !== this.live) return;
+    // A session's model, once it has one, hears everything, whatever the
+    // link does meanwhile: a reconnect snapshots it whole.
     const adapter = this.carrier?.model;
-    if (adapter) return this.modelOf(live, adapter).onLive(m);
+    const model = this.models.get(live) ?? (adapter ? this.modelOf(live, adapter) : undefined);
+    model?.onLive(m);
+    if (adapter) return;
     if (this.carrier) this.carrier.send({ case: "broadcast", value: { sessionId: live.sessionId, message: toBinary(SessionMessageSchema, m) } });
     else if (this.hosted) this.hosted.broadcast(live.sessionId, m);
     else this.routed(live.ref, new Uint8Array(), m);

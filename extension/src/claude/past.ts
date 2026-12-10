@@ -9,6 +9,7 @@ import { join } from "node:path";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { ListPastSessions, PastSessionsSchema } from "@pirc/protocol/v2";
 
+import { page } from "../model/past.ts";
 import { typed } from "./model.ts";
 
 export const PROJECTS = join(homedir(), ".claude", "projects");
@@ -73,7 +74,7 @@ function head(path: string): { cwd: string; firstPrompt: string; createdAt: numb
   return { cwd, firstPrompt, createdAt };
 }
 
-/** A page of past sessions, newest change first; the cursor is an offset. */
+/** A page of past sessions, newest change first (model/past.ts). */
 export function pastSessions(list: ListPastSessions, root = PROJECTS, skip: (id: string) => boolean = () => false): MessageInitShape<typeof PastSessionsSchema> {
   let dirs: string[];
   try {
@@ -102,14 +103,11 @@ export function pastSessions(list: ListPastSessions, root = PROJECTS, skip: (id:
       }
     }
   }
-  files.sort((a, b) => b.mtime - a.mtime);
-  const from = Number(list.cursor || "0") || 0;
-  const max = list.max || 50;
-  const page = files.slice(from, from + max);
+  const { sessions, next } = page(files.map((f) => ({ ...f, modifiedAt: BigInt(Math.floor(f.mtime)) })), list);
   return {
     agent: "claude-code",
-    next: from + max < files.length ? String(from + max) : "",
-    sessions: page.map((f) => {
+    next,
+    sessions: sessions.map((f) => {
       const h = head(f.path);
       return {
         id: f.id,
@@ -117,7 +115,7 @@ export function pastSessions(list: ListPastSessions, root = PROJECTS, skip: (id:
         folder: h.cwd || list.folder,
         firstPrompt: h.firstPrompt,
         createdAt: BigInt(Math.floor(h.createdAt || f.mtime)),
-        modifiedAt: BigInt(Math.floor(f.mtime)),
+        modifiedAt: f.modifiedAt,
       };
     }),
   };

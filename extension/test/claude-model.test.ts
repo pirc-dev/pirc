@@ -61,7 +61,7 @@ test("a turn streams: the prompt, thinking and text blocks by Claude's index, a 
   ]) c.onLine(l);
   let s = flush();
   assert.equal(s.info?.state?.status, 2);
-  const agent = s.items.find((i) => i.id === "a1.1");
+  const agent = s.items.find((i) => i.id.endsWith(".a1.1"));
   assert.ok(agent?.kind.case === "agent");
   assert.deepEqual(agent.kind.value.blocks.map((b) => [b.kind, b.text]), [[2, "Hmm"], [1, "Running."]]);
   assert.equal(agent.kind.value.stopReason, 2);
@@ -134,4 +134,38 @@ test("clients' prompts, settings and actions reach the plugin; slash text and a 
   assert.equal(after.info?.modelLabel, "Opus 5.5");
   assert.equal(after.info?.state?.stopReason, 2);
   assert.equal(after.settings?.settings[1].current, "high");
+});
+
+test("review fixes: a closed ask ends the wait, a failed answer can be retried, a tool-only step leaves no empty reply, text is cut to the caps", async () => {
+  const { c, cmd, flush } = rig();
+  c.onLine({ t: "turn_start" });
+  c.onLine({ t: "ask", id: "k1", tool: "Bash", input: { command: "ls" } });
+  c.onLine({ t: "state", status: "running" });
+  c.onLine({ t: "ask_closed", id: "k1" });
+  let s = flush();
+  assert.deepEqual([s.requests.length, s.info?.state?.status], [0, 2]);
+
+  let fail = true;
+  const plugin: unknown[] = [];
+  (c as any).o.command = async (x: unknown) => (plugin.push(x), fail ? { ok: false, text: "pipe broke" } : { ok: true, text: "" });
+  c.onLine({ t: "ask", id: "k2", tool: "Bash", input: { command: "ls" } });
+  const first = await cmd({ case: "answer", value: { requestId: "k2", revision: 1, optionId: "yes" } });
+  assert.equal(first.body.case, "rejection");
+  fail = false;
+  const again = await cmd({ case: "answer", value: { requestId: "k2", revision: 1, optionId: "yes" } });
+  assert.equal(again.body.case, "accepted");
+
+  c.onLine({ t: "step_start" });
+  c.onLine({ t: "tool_block", block: 0, id: "toolu_x", name: "Write" });
+  c.onLine({ t: "step_end", stopReason: "tool_use", toolUses: [{ id: "toolu_x", name: "Write", input: { file_path: "/a", content: "é".repeat(400_000) } }] });
+  c.onLine({ t: "tool_start", id: "toolu_x", key: "t9", name: "Write", input: { file_path: "/a", content: "é".repeat(400_000) } });
+  c.onLine({ t: "tool_end", key: "t9", name: "Write", text: "日".repeat(65_536) });
+  s = flush();
+  const agents = s.items.filter((i) => i.kind.case === "agent" && i.kind.value.blocks.length === 0);
+  assert.equal(agents.length, 0);
+  const t = s.items.find((i) => i.id === "toolu_x");
+  assert.ok(t?.kind.case === "tool");
+  const bytes = (x: string) => new TextEncoder().encode(x).length;
+  assert.ok(bytes(t.kind.value.input) <= 64 * 1024 && t.kind.value.inputCut);
+  assert.ok(bytes(t.kind.value.output) <= 64 * 1024 && t.kind.value.outputCut);
 });

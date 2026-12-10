@@ -28,7 +28,9 @@ import { cutText, modelItems } from "./items.ts";
 /** What PiModel needs of Live. */
 export interface LiveLike {
   onRequest(m: SessionMessage, respond: (reply: SessionMessage) => void): void;
-  history(requestId: string, limit: number): SessionMessage;
+  /** The branch whole, as items. */
+  branchItems(): ConversationItem[];
+  announcement(): SessionAnnouncement;
 }
 
 // v1 error codes as Rejection codes.
@@ -50,8 +52,6 @@ const COMMAND_KIND: Partial<Record<CommandSource, number>> = { [CommandSource.EX
 // pi's commands that take over its terminal, never run from a client.
 const AT_COMPUTER = new Set(["login", "logout", "settings", "hotkeys", "scoped-models", "share", "copy", "export", "quit", "exit"]);
 
-const HISTORY_ALL = 100_000;
-
 export interface PiModelOptions {
   sessionId: string;
   emit: ConstructorParameters<typeof ModelSession>[0]["emit"];
@@ -67,6 +67,9 @@ export class PiModel {
   private running = new Set<string>();
   private commandNames = new Set<string>();
   private questions = new Map<string, Question>();
+  // A streamed reply's item id (Live's message id) to pi's entry id, once
+  // pi has saved it: what navigate and fork name.
+  private entryOf = new Map<string, string>();
 
   constructor(
     private readonly live: LiveLike,
@@ -93,15 +96,16 @@ export class PiModel {
 
   /** Reads the session whole: at the start, and after its branch changes. */
   async load(): Promise<void> {
+    // The info first, so that the session's first Snapshot names it.
+    this.announce(this.live.announcement());
     this.reload();
     await Promise.all([this.loadModels(), this.loadCommands()]);
   }
 
   private reload(): void {
-    const h = this.live.history(this.rid(), HISTORY_ALL);
-    if (h.body.case !== "history") return;
     this.blocks.clear();
-    this.model.replace(this.items(h.body.value.items));
+    this.entryOf.clear();
+    this.model.replace(this.items(this.live.branchItems()));
   }
 
   private items(conv: ConversationItem[]): Item[] {
@@ -205,7 +209,10 @@ export class PiModel {
       if (it.kind.case === "tool" && was?.kind.case === "tool" && was.kind.value.status >= 2) continue;
       this.model.item({ ...it, id: own });
     }
-    if (b.case === "assistantMessage") this.blocks.delete(id);
+    if (b.case === "assistantMessage") {
+      this.blocks.delete(id);
+      if (c.entryId && c.entryId !== id) this.entryOf.set(id, c.entryId);
+    }
   }
 
   private announce(a: SessionAnnouncement): void {
@@ -296,11 +303,11 @@ export class PiModel {
         });
         await this.must({ case: "prompt", value: { requestId: this.rid(), text, images, delivery } } as never);
       },
-      answer: async (a, r) => {
+      answer: async (a, r, client) => {
         const q = this.questions.get(r.id);
         if (!q) throw new Refused(GONE, "that question is no longer open");
         await this.must({ case: "answer", value: { requestId: this.rid(), questionId: q.id, note: a.note, value: answerValue(q, a) } } as never);
-        this.model.closeRequest(r.id, ANSWERED);
+        this.model.closeRequest(r.id, ANSWERED, client);
       },
       setSetting: async (id, value) => {
         if (id === "model") {
@@ -324,7 +331,7 @@ export class PiModel {
             return void (await this.must({ case: "rename", value: { requestId, name: a.text.trim() } } as never));
           case "fork":
             if (!a.itemId) throw new Refused(INVALID, "fork from which message?");
-            return void (await this.must({ case: "fork", value: { requestId, entryId: a.itemId } } as never));
+            return void (await this.must({ case: "fork", value: { requestId, entryId: this.entryOf.get(a.itemId) ?? a.itemId } } as never));
           case "clone":
             return void (await this.must({ case: "clone", value: { requestId } } as never));
           case "clear":
@@ -334,7 +341,7 @@ export class PiModel {
             return void (await this.must({ case: "resume", value: { requestId, path: a.ref } } as never));
           case "navigate":
             if (!a.itemId) throw new Refused(INVALID, "go to which message?");
-            return void (await this.must({ case: "navigateTree", value: { requestId, entryId: a.itemId, summarize: a.summarize } } as never));
+            return void (await this.must({ case: "navigateTree", value: { requestId, entryId: this.entryOf.get(a.itemId) ?? a.itemId, summarize: a.summarize } } as never));
           case "reload":
             return void (await this.must({ case: "reload", value: { requestId } } as never));
           case "quit":
