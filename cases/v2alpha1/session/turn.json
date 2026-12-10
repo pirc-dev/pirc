@@ -205,7 +205,10 @@
             3,
             4
           ],
-          "latest": "The test fails on order."
+          "latest": {
+            "text": "The test fails on order.",
+            "at": "1796900004000"
+          }
         }
       }
     },
@@ -230,7 +233,10 @@
             3,
             4
           ],
-          "latest": "The test fails on order."
+          "latest": {
+            "text": "The test fails on order.",
+            "at": "1796900004000"
+          }
         },
         "items": [
           {

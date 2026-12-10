@@ -154,8 +154,8 @@ message SessionInfo {
   // Unix milliseconds.
   int64 started_at = 9;
   State state = 10;
-  // The latest message, for a list (at most 300 characters).
-  string latest = 11;
+  // The latest message, for a list.
+  Latest latest = 11;
   // Current model and effort as the agent reports them, to show in a list;
   // Settings holds what can be changed.
   string model_label = 12;
@@ -170,6 +170,41 @@ message SessionInfo {
   // The launch that started it (computer.proto's Launch), so the client
   // that asked can open it; empty when no launch did.
   string launch_id = 17;
+  // The terminal the agent runs in, as its multiplexer names it: what "go
+  // to the terminal" opens.
+  Place place = 18;
+  // The person muted the session's notifications, on every client (the
+  // "mute" action changes it).
+  bool muted = 19;
+}
+
+message Latest {
+  // As UserMessage.from; 0 the agent's reply.
+  uint32 from = 1;
+  // At most 300 characters. A message of images alone is "An image" or "N
+  // images"; a failed reply "⚠ " and the error; a stopped one "Stopped.".
+  string text = 2;
+  // Unix milliseconds.
+  int64 at = 3;
+}
+
+// The terminal a session's agent runs in. The adapter detects Rex, herdr
+// and tmux; another extension of the agent's may give any place instead.
+// Each name is at most 128 bytes.
+message Place {
+  // "rex", "tmux", "herdr", or what gave it.
+  string kind = 1;
+  // The Rex session, the tmux session, the herdr workspace.
+  string group = 2;
+  optional uint32 group_number = 3;
+  // The Rex tab, the tmux window, the herdr tab.
+  string window = 4;
+  optional uint32 window_number = 5;
+  // The pane's own label, where it has one.
+  string pane = 6;
+  // Shown as it is, in place of the names above, when no structure is
+  // known.
+  string display = 7;
 }
 
 message Agent {
