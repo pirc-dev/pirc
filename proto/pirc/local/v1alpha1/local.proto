@@ -374,6 +374,9 @@ message HistoryRequest {
   uint32 limit = 4;
   // A child's items (an expanded subagent's); empty, the session's own.
   string child_id = 5;
+  // The run (SessionState.run) before_order belongs to. The adapter
+  // refuses another run's, 6: its orders mean nothing in this one.
+  string run = 7;
 }
 
 message HistoryPage {
@@ -382,6 +385,8 @@ message HistoryPage {
   // starting inside a tie of orders.
   repeated pirc.v2alpha1.Item items = 2;
   bool more_before = 3;
+  // The run the page was made in.
+  string run = 5;
 }
 
 // A client's ListPastSessions, for this adapter's agent: asked of a

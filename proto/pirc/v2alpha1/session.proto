@@ -49,8 +49,10 @@
 // Claude Code's transcript lines and its subagents' own files, opencode's
 // log), in Unix milliseconds, times 1024, plus the entry's position among
 // that file's entries of the same millisecond (at most 1023). An item sent
-// before the agent has written its entry takes the larger of the time the
-// adapter first saw it times 1024 and its list's last order plus one. An
+// before the agent has written its entry takes the time the adapter first
+// saw it instead. Within a run, every item takes, when first sent, the
+// larger of that and its list's last order plus one (a file entry
+// included), so that no two items of a list share an order. An
 // item's order may change only in a new run of the adapter (it restarts
 // and reads the files again): SessionState.run changes with it, and a
 // holder keeps nothing of a run before (channel.proto, the keep rule). Item ids are unique for the session's whole life,
