@@ -20,7 +20,7 @@ import { ItemSchema, SessionStateSchema, type Item, type SessionEvent, type Sess
 
 import { PastSessionsSchema, type ListPastSessions } from "@pirc/protocol/v2";
 
-import { FAILED, GONE, NOT_OFFERED, Refused, rejection, tail, WINDOW, type ModelSession } from "./session.ts";
+import { FAILED, GONE, NOT_OFFERED, Refused, rejection, tail, WINDOW, WINDOW_BYTES, type ModelSession } from "./session.ts";
 
 export { tail, WINDOW } from "./session.ts";
 
@@ -141,7 +141,7 @@ export class ModelAdapter {
         if (s && h.run === s.run) {
           const list = h.childId ? (s.state.childItems[h.childId]?.items ?? []) : s.state.items;
           const before = list.filter((it) => it.order < h.beforeOrder);
-          const t = tail(before, Math.min(h.limit || PAGE_MAX, PAGE_MAX));
+          const t = tail(before, Math.min(h.limit || PAGE_MAX, PAGE_MAX), WINDOW_BYTES);
           page.items = t.items;
           page.moreBefore = t.more;
         }

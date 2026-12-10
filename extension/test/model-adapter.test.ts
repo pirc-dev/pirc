@@ -1,10 +1,10 @@
 // The adapter's frames at local version 4: Manifest, then a Snapshot of each
 // session, Events only after it, all again on a reconnect; commands and
 // history answered.
-import { create } from "@bufbuild/protobuf";
+import { create, toBinary } from "@bufbuild/protobuf";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ManifestSchema, PircdFrameSchema } from "@pirc/protocol/local";
+import { HistoryPageSchema, ManifestSchema, PircdFrameSchema } from "@pirc/protocol/local";
 import { SessionCommandSchema } from "@pirc/protocol/session";
 import { ModelAdapter, tail, WINDOW, type ModelFrame } from "../src/model/adapter.ts";
 import { ModelSession, orderOf } from "../src/model/session.ts";
@@ -92,4 +92,15 @@ test("past sessions are listed by the adapter's lister, or refused without one",
   assert.equal(replies[0].result.case === "rejected" && replies[0].result.value.code, 8);
   assert.ok(replies[1].result.case === "sessions");
   assert.deepEqual([replies[1].id, replies[1].result.value.sessions[0].id, replies[1].result.value.next], [9n, "/s/1.jsonl", "1"]);
+});
+
+test("a history page stays within the byte budget, so a page of big items fits a frame", () => {
+  const { a, s, sent } = rig();
+  for (let i = 0; i < 300; i++) s.item({ id: `i${i}`, order: orderOf(1000 + i, 0), kind: { case: "user", value: { text: "x".repeat(60_000) } } });
+  a.onConnected();
+  a.onFrame(create(PircdFrameSchema, { kind: { case: "historyRequest", value: { id: 7n, sessionId: "s1", beforeOrder: s.state.items[299].order, limit: 200, run: "r1" } } }));
+  const page = sent.find((f) => f.case === "historyPage");
+  assert.ok(page?.case === "historyPage");
+  assert.ok(page.value.items.length > 0 && page.value.items.length < 200 && page.value.moreBefore);
+  assert.ok(toBinary(HistoryPageSchema, page.value).length <= 4 * 1024 * 1024 + 70_000);
 });
