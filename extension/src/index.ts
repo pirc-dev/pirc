@@ -1,4 +1,5 @@
 // PiRC's pi extension: puts every interactive pi session on a PiRC relay.
+import { create } from "@bufbuild/protobuf";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -22,8 +23,9 @@ import { herdrAt, ownReport, tmuxAt } from "./launching.ts";
 import { pircdPaths } from "./pircd/files.ts";
 import * as service from "./service.ts";
 import { cleanEnv, pircdCommand, PircdLink } from "./pircd/link.ts";
-import type { PiFrameKind } from "./pircd/wire.ts";
-import { RelayMode, type PircdWelcome } from "@pirc/protocol/local";
+import { MODEL_MINOR, type PiFrameKind } from "./pircd/wire.ts";
+import { ModelAdapter } from "./model/adapter.ts";
+import { ManifestSchema, RelayMode, type PircdWelcome } from "@pirc/protocol/local";
 import { PLACE_EVENT, run } from "./place.ts";
 import { rexHere } from "./rex.ts";
 import { KIT_TESTED, KIT_TOOLS, kitVersion } from "./tuikit.ts";
@@ -144,7 +146,25 @@ function linkPircd(root: string, again = false): void {
   if (!settings.enabled || !hasAccount(dir)) return;
   let mode = RelayMode.UNSPECIFIED;
   let version = 0;
-  const carried = (welcome: PircdWelcome) => ({ kind: "carried" as const, send: (k: PiFrameKind) => link.sendFrame(k), signingKey: welcome.signingKey });
+  // On the session model (local version 4), when opted in and pircd
+  // offers it: one adapter for this link, its sessions kept across
+  // reconnects.
+  let model: ModelAdapter | undefined;
+  let launch: string[] = [];
+  void proc.host.piCommand().then((c) => (launch = c), () => {});
+  const adapter = () =>
+    (model ??= new ModelAdapter(
+      { sendFrame: (f) => link.sendFrame(f as PiFrameKind) },
+      () => create(ManifestSchema, {
+        agent: { id: "pi", name: "pi", version: proc.host.versions.pi, adapterVersion: EXTENSION_VERSION },
+        launchCommand: launch,
+        nameArgs: ["--name", "{}"],
+        resumeArgs: ["--session", "{}"],
+        minor: MODEL_MINOR,
+      }),
+      (line) => proc.host.log(line),
+    ));
+  const carried = (welcome: PircdWelcome) => ({ kind: "carried" as const, send: (k: PiFrameKind) => link.sendFrame(k), signingKey: welcome.signingKey, ...(welcome.version >= 4 ? { model: adapter() } : {}) });
   const uid = userInfo().uid;
   const node = existsSync(process.execPath) ? process.execPath : (onPath("node", process.env.PATH) ?? "node");
   const link = new PircdLink({
@@ -161,6 +181,7 @@ function linkPircd(root: string, again = false): void {
     },
     enabled: () => pircdSettings(config).enabled && hasAccount(dir),
     command: () => pircdCommand(root, node),
+    ...(settings.model ? { maxVersion: 4 } : {}),
     build: { version: EXTENSION_VERSION, file: join(root, "pircd.js") },
     env: cleanEnv(process.env),
     cwd: userInfo().homedir,
@@ -179,19 +200,25 @@ function linkPircd(root: string, again = false): void {
         case "connected":
           version = st.welcome.version;
           mode = RelayMode.UNSPECIFIED;
+          if (version >= 4) adapter().onConnected();
+          else model?.lost();
           if (version >= 3) void reportTo(link);
           // Version 1 carries nothing: this pi keeps its own connection.
           return proc.host.usePircd(version >= 2 ? carried(st.welcome) : { kind: "direct" });
         case "connecting":
+          model?.lost();
           return proc.host.usePircd({ kind: "waiting" });
         case "direct":
+          model?.lost();
           return proc.host.usePircd({ kind: "direct" });
         case "stopped":
+          model?.lost();
           return proc.host.usePircd({ kind: "stopped", why: st.why });
       }
     },
     onFrame: (f) => {
       if (proc.pircd !== link) return;
+      if (model?.onFrame(f)) return;
       const k = f.kind;
       switch (k.case) {
         case "relay": {

@@ -1,6 +1,8 @@
 // The process side of the extension: one relay connection per pi process,
 // kept for the life of the process and rebound to whichever session the
 // process has (docs/design.md, section 8, lifecycle rules).
+import { ModelAdapter } from "./model/adapter.ts";
+import { PiModel } from "./pi/model.ts";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import type { ExtensionAPI, ExtensionContext, SessionEntry, SessionShutdownEvent, SessionStartEvent } from "@earendil-works/pi-coding-agent";
 import { appendFileSync } from "node:fs";
@@ -72,7 +74,7 @@ export type PircdUse =
   | { kind: "waiting" }
   | { kind: "direct" }
   | { kind: "stopped"; why: string }
-  | { kind: "carried"; send: (kind: PiFrameKind) => boolean; signingKey: Uint8Array };
+  | { kind: "carried"; send: (kind: PiFrameKind) => boolean; signingKey: Uint8Array; model?: ModelAdapter };
 
 export class Host implements Sink {
   private config: HostConfig | undefined;
@@ -155,7 +157,7 @@ export class Host implements Sink {
 
   constructor(
     readonly instanceId: string,
-    private readonly versions: { pi: string; extension: string },
+    readonly versions: { pi: string; extension: string },
   ) {}
 
   // A host for this process, taking over from the one another version of
@@ -294,7 +296,12 @@ export class Host implements Sink {
     } catch (e) {
       this.fail("attachments", e);
     }
-    if (this.carrier) this.carrier.send({ case: "sessionGone", value: { sessionId: live.sessionId } });
+    const m = this.models.get(live);
+    if (m) {
+      this.models.delete(live);
+      m.model.ended(1);
+      this.carrier?.model?.remove(live.sessionId);
+    } else if (this.carrier) this.carrier.send({ case: "sessionGone", value: { sessionId: live.sessionId } });
     else if (this.hosted) this.hosted.end(live);
     else this.conn?.send(create(FrameSchema, { body: { case: "sessionEnd", value: { session: live.ref } } }));
   }
@@ -692,6 +699,27 @@ export class Host implements Sink {
     this.showStatus();
   }
 
+  // Each session's model, on a link at version 4: made on its first
+  // message, read whole, then added to the adapter.
+  private models = new Map<Live, PiModel>();
+
+  private modelOf(live: Live, adapter: ModelAdapter): PiModel {
+    let m = this.models.get(live);
+    if (m) return m;
+    const made = new PiModel(live, { sessionId: live.sessionId, emit: adapter.emitter(live.sessionId) });
+    this.models.set(live, made);
+    void made.load().then(
+      () => adapter.add(made.model),
+      (e) => this.fail("session model", e),
+    );
+    return made;
+  }
+
+  /** A link at version 4 connected, or a later one dropped it: nothing of the old adapter is kept. */
+  modelLinkChanged(): void {
+    this.models.clear();
+  }
+
   // --- Sink -------------------------------------------------------------
 
   private routed(session: Pick<SessionRef, "hostKey" | "sessionId" | "instanceId">, clientKey: Uint8Array, m: SessionMessage): void {
@@ -702,6 +730,8 @@ export class Host implements Sink {
 
   broadcast(live: Live, m: SessionMessage): void {
     if (live !== this.live) return;
+    const adapter = this.carrier?.model;
+    if (adapter) return this.modelOf(live, adapter).onLive(m);
     if (this.carrier) this.carrier.send({ case: "broadcast", value: { sessionId: live.sessionId, message: toBinary(SessionMessageSchema, m) } });
     else if (this.hosted) this.hosted.broadcast(live.sessionId, m);
     else this.routed(live.ref, new Uint8Array(), m);
@@ -718,6 +748,13 @@ export class Host implements Sink {
   announce(live: Live): void {
     if (this.state.kind !== "ready") return;
     const c = this.carrier;
+    // On the session model the announcement is an event (broadcast above);
+    // the session's Snapshot goes once it has been read whole.
+    if (c?.model) {
+      this.modelOf(live, c.model);
+      this.announced();
+      return;
+    }
     if (c) {
       // pircd seals it and decides the push (local.proto, Announce).
       try {

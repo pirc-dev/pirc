@@ -45,6 +45,7 @@ export interface FileConfig {
   pircdSocketDir?: string;
   pircdStateDir?: string;
   launcher?: boolean;
+  model?: boolean;
   launch?: unknown;
   launcherService?: LauncherService;
   [other: string]: unknown;
@@ -84,6 +85,10 @@ export interface PircdSettings {
   service?: LauncherService;
   // "launch": how new agents open (launching.ts, parseLaunch).
   launch: unknown;
+  // "model": true (or PIRC_MODEL=1): sessions go to pircd on the session
+  // model (local link version 4) when pircd offers it. Off until pircd
+  // derives the model for the apps that predate it.
+  model: boolean;
 }
 
 export const PIRCD_IDLE_MS = 60_000;
@@ -104,6 +109,7 @@ export function pircdSettings(path = configPath(), env: NodeJS.ProcessEnv = proc
     launcher: f.launcher === true,
     service: svc && typeof svc === "object" && typeof svc.path === "string" ? { pi: Array.isArray(svc.pi) && svc.pi.every((x) => typeof x === "string") ? svc.pi : undefined, path: svc.path, env: svc.env && typeof svc.env === "object" ? svc.env : {}, source: typeof svc.source === "string" ? svc.source : "", autoUpdate: svc.autoUpdate === true, updatedAt: typeof svc.updatedAt === "number" ? svc.updatedAt : undefined } : undefined,
     launch: f.launch,
+    model: env.PIRC_MODEL === "1" ? true : env.PIRC_MODEL === "0" ? false : f.model === true,
     idleMs: idle,
     socketDir: typeof f.pircdSocketDir === "string" && f.pircdSocketDir ? f.pircdSocketDir : undefined,
     stateDir: typeof f.pircdStateDir === "string" && f.pircdStateDir ? f.pircdStateDir : undefined,
