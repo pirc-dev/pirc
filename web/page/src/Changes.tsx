@@ -64,15 +64,8 @@ const base = (p: string) => p.split("/").filter(Boolean).at(-1) ?? p;
 const dir = (p: string) => p.split("/").slice(0, -1).join("/") || ".";
 const changesSaid = (f: Changed) => (f.written && f.changes.length === 1 ? "written" : `${f.changes.length} ${f.changes.length === 1 ? "edit" : "edits"}`);
 
-// To the tool in the chat that made a change, opened.
-function show(id: string) {
-  const el = document.querySelector<HTMLDetailsElement>(`[data-tool="${CSS.escape(id)}"]`);
-  if (!el) return;
-  el.open = true;
-  el.scrollIntoView({ block: "start", behavior: "smooth" });
-}
-
-export function ChangesPanel(p: { files: Changed[]; wide: boolean; close: () => void }) {
+// show: to the call that made a change, opened (Tools.tsx).
+export function ChangesPanel(p: { files: Changed[]; wide: boolean; close: () => void; show: (id: string) => void }) {
   const [open, setOpen] = useState<string>();
   const file = p.files.find((f) => f.path === open);
   const adds = p.files.reduce((n, f) => n + f.adds, 0);
@@ -119,7 +112,7 @@ export function ChangesPanel(p: { files: Changed[]; wide: boolean; close: () => 
                 </li>
               ))}
             </ul>
-            <p className="px-2.5 py-3 text-[12px] leading-relaxed text-ink3">What pi edited or wrote in the part of the chat loaded here. Open a file for its changes, each with a link back to where pi made it.</p>
+            <p className="px-2.5 py-3 text-[12px] leading-relaxed text-ink3">What pi edited or wrote in the part of the chat loaded here. Open a file for its changes, each with a way to the call that made it.</p>
           </>
         )}
         {file && (
@@ -128,10 +121,7 @@ export function ChangesPanel(p: { files: Changed[]; wide: boolean; close: () => 
               <div key={c.id} className="flex flex-col gap-1">
                 <div className="flex items-baseline justify-between px-0.5 text-[12px] text-ink3">
                   <span>{c.written !== undefined ? "Written" : `Edit ${i + 1} of ${file.changes.length}`}</span>
-                  <button className="hit relative font-medium text-accent hover:underline" onClick={() => {
-                    if (!p.wide) p.close();
-                    requestAnimationFrame(() => show(c.id));
-                  }}>Show in the chat</button>
+                  <button className="hit relative font-medium text-accent hover:underline" onClick={() => p.show(c.id)}>Show the call</button>
                 </div>
                 {c.diff
                   ? <DiffView diff={c.diff} />

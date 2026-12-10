@@ -4,7 +4,7 @@ import type { ToolItem } from "../../core/view.ts";
 import { Icon } from "./icons.tsx";
 import { Thumbs } from "./Images.tsx";
 import { useNow } from "./time.ts";
-import { FullScreen, Room, useFullScreen, Wide } from "./Wide.tsx";
+import { FullScreen, useFullScreen, Wide } from "./Wide.tsx";
 import { diffLines, took } from "../../core/chat.ts";
 import { useLook } from "./look.ts";
 import { DiffView } from "./DiffView.tsx";
@@ -60,8 +60,8 @@ function Diff(p: { diff: string }) {
 // or a pass in their (quiet) colours. pi's own last line on a failure,
 // "Command exited with code 1", is on the tool's line already.
 const TAIL = 8;
-const failing = /^(--- )?(FAIL|ERROR|Error|error|panic:|fatal:|FAILED)\b/;
-const passing = /^(ok|PASS|--- PASS)\b/;
+export const failing = /^(--- )?(FAIL|ERROR|Error|error|panic:|fatal:|FAILED)\b/;
+export const passing = /^(ok|PASS|--- PASS)\b/;
 function Output(p: { text: string; command?: string }) {
   const [all, setAll] = useState(false);
   const lines = p.text.replace(/\n*Command exited with code \d+\s*$/, "").replace(/\n+$/, "").split("\n").filter((l, _, a) => a.length > 1 || l !== "");
@@ -231,30 +231,34 @@ export const Folded = memo(function Folded(p: { tools: ToolItem[] }) {
   );
 }, (a, b) => a.tools.length === b.tools.length && a.tools.every((t, i) => t === b.tools[i]));
 
-// New: a run of tool calls as one line, "Called 3 tools", that opens to
-// each, itself a fold. While one runs, "Calling"; a failure counted on it,
-// and the call pi's question holds up.
+// Opens a run's calls out of the chat (Tools.tsx): the run by its first
+// call, and the call to show, if one.
+export const OpenTools = createContext<(first: string, at?: string) => void>(() => {});
+
+// New: a run of tool calls as one line, "Called 3 tools", that opens the
+// run beside the chat or over it (Tools.tsx); a run of one opens to its
+// call. While one runs, "Calling"; a failure counted on it, and the call
+// pi's question holds up.
 export const Called = memo(function Called(p: { tools: ToolItem[] }) {
   const waitingOn = useContext(Waiting);
-  const [open, toggled] = useFold(`called ${p.tools[0].id}`, false);
+  const open = useContext(OpenTools);
   const n = p.tools.length;
   const running = p.tools.some((t) => !t.result);
   const failed = p.tools.filter((t) => t.result && (t.result.isError || (t.result.exitCode ?? 0) !== 0)).length;
   const waiting = p.tools.some((t) => t.id === waitingOn && !t.result);
   return (
-    <details className="group" open={open} onToggle={toggled}>
-      <summary className="hit relative inline-flex min-h-[30px] cursor-pointer list-none items-center gap-1.5 rounded-full bg-wash px-3 text-sm font-medium text-ink3 [&::-webkit-details-marker]:hidden">
+    <div>
+      <button
+        data-run={p.tools[0].id}
+        className="hit relative inline-flex min-h-[30px] items-center gap-1.5 rounded-full bg-wash px-3 text-sm font-medium text-ink3 hover:text-ink2"
+        onClick={() => open(p.tools[0].id, n === 1 ? p.tools[0].id : undefined)}
+      >
         <Icon name="tool" className={`size-3.5 ${running && !waiting ? "animate-pulse" : ""}`} />
         <span>{running ? "Calling" : "Called"} {n === 1 ? "a tool" : `${n} tools`}</span>
         {failed > 0 && <span className="text-del">· {failed} failed</span>}
         {waiting && <span className="font-semibold text-attn">· Waiting for you</span>}
-        <Icon name="chevron" className="size-3 transition-transform group-open:rotate-90" />
-      </summary>
-      {/* Each call stays on the list's line: what is wider scrolls, and
-          offers full screen, rather than growing over the indent. */}
-      <Room.Provider value={undefined}>
-        <div className="mt-2 ml-4 flex flex-col border-l border-rule pl-3">{p.tools.map((t) => <Tool key={t.id} item={t} />)}</div>
-      </Room.Provider>
-    </details>
+        <Icon name="chevron" className="size-3" />
+      </button>
+    </div>
   );
 }, (a, b) => a.tools.length === b.tools.length && a.tools.every((t, i) => t === b.tools[i]));

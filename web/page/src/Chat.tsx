@@ -15,7 +15,8 @@ import { useHold } from "./update.ts";
 import { type Run } from "./chat.ts";
 import { type Part, partKey, runs, signature, isPlan } from "../../core/chat.ts";
 import { Block, blocksOf, useMarkdown } from "./Markdown.tsx";
-import { Called, Folded, Opened, Tool, Waiting } from "./Tool.tsx";
+import { Called, Folded, Opened, OpenTools, Tool, Waiting } from "./Tool.tsx";
+import { ToolsView } from "./Tools.tsx";
 import { Composer } from "./Composer.tsx";
 import { CopyButton } from "./Copy.tsx";
 import { loadDraft, saveDraft } from "./drafts.ts";
@@ -229,10 +230,33 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
   const changesLayer = useLayer(showChanges, () => setShowChanges(false));
   const toggleChanges = () => {
     if (showChanges) return changesLayer.close();
+    if (tools) toolsLayer.close();
     changesLayer.show();
     setShowChanges(true);
   };
   const filesSaid = `${changed.length} ${changed.length === 1 ? "file" : "files"} changed`;
+  // New: a run of tool calls opened out of the chat (Tools.tsx), by its
+  // first call, and the call shown in it. The run is found again in the
+  // chat as it grows; gone from it, the view closes.
+  const [tools, setTools] = useState<{ first: string; at?: string }>();
+  const toolsLayer = useLayer(tools !== undefined, () => setTools(undefined));
+  const toolRun = useMemo(() => {
+    if (!tools) return undefined;
+    const found = runs(items ?? []).find((r) => r.length > 0 && partKey(r[0]) === tools.first);
+    return found?.flatMap((x) => ("tools" in x ? x.tools : x.item.kind === "tool" ? [x.item] : []));
+  }, [tools, items]);
+  const openTools = (first: string, at?: string) => {
+    if (showChanges) changesLayer.close();
+    if (!tools) toolsLayer.show();
+    setTools({ first, at });
+  };
+  // A change's way back to the call that made it: the call in its run.
+  const showTool = (id: string) => {
+    const found = runs(items ?? []).find((r) => r.some((x) => ("tools" in x ? x.tools.some((t) => t.id === id) : x.item.id === id)));
+    if (!found) return;
+    document.querySelector(`[data-run="${CSS.escape(partKey(found[0]))}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    openTools(partKey(found[0]), id);
+  };
   // Finding words in the chat (Find.tsx): from the actions, or ⌘F (Ctrl+F)
   // with a keyboard, in place of the browser's, which misses messages not
   // loaded and the highlights here.
@@ -381,6 +405,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
           }}
         />
       )}
+      <OpenTools.Provider value={openTools}>
       <Opened.Provider value={opened}>
         <OfferFrom.Provider value={s ? offerFrom : undefined}>
           <Waiting.Provider value={s?.questions?.length && last?.kind === "tool" && !last.result ? last.id : undefined as string | undefined}>
@@ -405,6 +430,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
           </Waiting.Provider>
         </OfferFrom.Provider>
       </Opened.Provider>
+      </OpenTools.Provider>
       {s && (
         <Composer
           session={s}
@@ -430,7 +456,17 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
       )}
       {!s && !p.loading && <Ended was={seen.current} sessions={p.sessions ?? []} open={p.open} />}
     </div>
-    {showChanges && changed.length > 0 && <ChangesPanel files={changed} wide={Boolean(p.wide)} close={changesLayer.close} />}
+    {showChanges && changed.length > 0 && <ChangesPanel files={changed} wide={Boolean(p.wide)} close={changesLayer.close} show={showTool} />}
+    {tools && toolRun && toolRun.length > 0 && (
+      <ToolsView
+        tools={toolRun}
+        at={tools.at}
+        setAt={(at) => setTools({ ...tools, at })}
+        waiting={s?.questions?.length && last?.kind === "tool" && !last.result ? last.id : undefined}
+        wide={Boolean(p.wide)}
+        close={toolsLayer.close}
+      />
+    )}
     </div>
   );
 }
