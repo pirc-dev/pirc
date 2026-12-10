@@ -263,3 +263,45 @@ test("third review: options' descriptions, rules and effects, a permission's fol
   const after = JSON.stringify(w.sent.slice(-2), (_, v) => (typeof v === "bigint" ? String(v) : v));
   assert.ok(!after.includes("hunter2"));
 });
+
+test("fuzz: whatever the secrets, chunks and block order, holders end with the masked text and no append carries a secret", async () => {
+  const alphabet = ["a", "b", "c", "d", "😀", " "];
+  let seed = 7;
+  const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2 ** 31), seed % n);
+  const word = (min: number, max: number) => Array.from({ length: min + rnd(max - min + 1) }, () => alphabet[rnd(alphabet.length)]).join("");
+  for (let run = 0; run < 400; run++) {
+    const secrets = Array.from({ length: 1 + rnd(3) }, () => word(2, 5)).filter((x, i, all) => all.indexOf(x) === i);
+    const w = await withSecrets(...secrets);
+    // Block 1 only once block 0 has begun, as agents stream them.
+    const full = [word(1, 40), word(0, 40)];
+    const sent = [0, 0];
+    while (sent[0] < full[0].length || sent[1] < full[1].length) {
+      const b = !sent[0] || sent[1] >= full[1].length ? 0 : sent[0] >= full[0].length ? 1 : rnd(2);
+      let n = 1 + rnd(6);
+      // Never split a UTF-16 pair: agents stream whole characters.
+      if (/[\uD800-\uDBFF]/.test(full[b][sent[b] + n - 1] ?? "")) n++;
+      w.s.append("a", b, full[b].slice(sent[b], sent[b] + n));
+      sent[b] += n;
+    }
+    w.s.release("a");
+    w.s.flush();
+    const mask = (t: string) => {
+      const spans: [number, number][] = [];
+      for (const s of secrets) for (let at = t.indexOf(s); at >= 0; at = t.indexOf(s, at + 1)) spans.push([at, at + s.length]);
+      spans.sort((x, y) => x[0] - y[0]);
+      let out = "", from = 0;
+      for (let i = 0; i < spans.length; ) {
+        let end = spans[i][1];
+        const start = spans[i][0];
+        for (i++; i < spans.length && spans[i][0] < end; i++) end = Math.max(end, spans[i][1]);
+        out += t.slice(from, start) + "••••••";
+        from = end;
+      }
+      return out + t.slice(from);
+    };
+    const ctx = JSON.stringify({ secrets, full });
+    const blocks = w.blocks();
+    for (const b of [0, 1]) if (full[b] || blocks[b] !== undefined) assert.equal(blocks[b] ?? "", mask(full[b]), ctx);
+    for (const e of w.sent) if (e.body.case === "append") for (const s of secrets) assert.ok(!e.body.value.text.includes(s), ctx);
+  }
+});

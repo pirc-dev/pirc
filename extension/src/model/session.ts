@@ -384,7 +384,8 @@ export class ModelSession {
   // --- secrets ------------------------------------------------------------
 
   // Every stretch any secret covers, found in the text as given, masked
-  // once: overlapping secrets leave no part of either.
+  // once: overlapping secrets leave no part of either. Touching ones are
+  // masked each, as they are when streamed apart.
   private mask(text: string): string {
     const spans: [number, number][] = [];
     for (const s of this.secrets) {
@@ -398,7 +399,7 @@ export class ModelSession {
     for (let i = 0; i < spans.length; ) {
       const start = spans[i][0];
       let end = spans[i][1];
-      for (i++; i < spans.length && spans[i][0] <= end; i++) end = Math.max(end, spans[i][1]);
+      for (i++; i < spans.length && spans[i][0] < end; i++) end = Math.max(end, spans[i][1]);
       out += text.slice(from, start) + MASK;
       from = end;
     }
