@@ -18,6 +18,9 @@ changes the cases, and every client is made to pass them again.
 - `channel/`: a channel to a computer's host endpoint, pircd
   (`channel.proto`): its frames both ways, in plaintext, after the list.
   See "Channels" below.
+- `v2alpha1/session/`: the agent-neutral session model
+  (`proto/pirc/v2alpha1/session.proto`): a session's events in, the state
+  every implementation must hold after them. See "Sessions" below.
 - `notices/`: notifications, in the same form as `functions/`: which
   sessions have a notice not yet shown, and the title and body written
   from it (`web/core/notices.ts`). The iOS notification extension's Swift
@@ -255,3 +258,18 @@ does, to be read before it is kept. A client's runner plays the
 computer's frames into its client and checks what it sends: its watches,
 its requests (a request on the host endpoint's own channel names its
 pi), a `HistoryRequest` after each `Resync`, and its `state`.
+
+## Sessions
+
+A file in `v2alpha1/session/` is `{"about": "...", "steps": [...]}`, each
+step one of:
+
+```
+{"event": <SessionEvent>}     an event applied to the session's state
+{"state": <SessionState>}     the state as it is now, whole
+```
+
+The state starts empty. Both are Protocol Buffers' JSON form (64-bit
+integers as strings, default values left out). A `Replace` event's
+`composerText` is for the client's composer and is not part of the state;
+an `Ended` event leaves the state as it was.

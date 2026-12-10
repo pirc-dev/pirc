@@ -1,0 +1,150 @@
+{
+  "about": "A subagent and a background shell are children: each upserted whole by id, ended ones kept with their state until removed. A subagent's items carry its childId and sit in the one list.",
+  "steps": [
+    {
+      "event": {
+        "child": {
+          "id": "sub1",
+          "kind": 1,
+          "title": "Run the tests",
+          "detail": "general-purpose",
+          "state": {
+            "status": 2
+          },
+          "model": "claude-haiku-5-5",
+          "canStop": true,
+          "canMessage": true,
+          "hasItems": true
+        }
+      }
+    },
+    {
+      "event": {
+        "child": {
+          "id": "sh1",
+          "kind": 3,
+          "title": "npm run watch",
+          "state": {
+            "status": 2
+          },
+          "canStop": true,
+          "outputRef": "sh1:out"
+        }
+      }
+    },
+    {
+      "event": {
+        "item": {
+          "id": "k1",
+          "childId": "sub1",
+          "agent": {
+            "blocks": [
+              {
+                "kind": 1,
+                "text": "Running."
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "state": {
+        "children": [
+          {
+            "id": "sub1",
+            "kind": 1,
+            "title": "Run the tests",
+            "detail": "general-purpose",
+            "state": {
+              "status": 2
+            },
+            "model": "claude-haiku-5-5",
+            "canStop": true,
+            "canMessage": true,
+            "hasItems": true
+          },
+          {
+            "id": "sh1",
+            "kind": 3,
+            "title": "npm run watch",
+            "state": {
+              "status": 2
+            },
+            "canStop": true,
+            "outputRef": "sh1:out"
+          }
+        ],
+        "items": [
+          {
+            "id": "k1",
+            "childId": "sub1",
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 1,
+                  "text": "Running."
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "event": {
+        "child": {
+          "id": "sub1",
+          "kind": 1,
+          "title": "Run the tests",
+          "detail": "general-purpose",
+          "state": {
+            "status": 1,
+            "stopReason": 2
+          },
+          "model": "claude-haiku-5-5",
+          "hasItems": true
+        }
+      }
+    },
+    {
+      "event": {
+        "childRemoved": {
+          "childId": "sh1"
+        }
+      }
+    },
+    {
+      "state": {
+        "children": [
+          {
+            "id": "sub1",
+            "kind": 1,
+            "title": "Run the tests",
+            "detail": "general-purpose",
+            "state": {
+              "status": 1,
+              "stopReason": 2
+            },
+            "model": "claude-haiku-5-5",
+            "hasItems": true
+          }
+        ],
+        "items": [
+          {
+            "id": "k1",
+            "childId": "sub1",
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 1,
+                  "text": "Running."
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,773 @@
+// One coding-agent session, whatever the agent: what a client sees of it
+// and what it asks of it. Agent-neutral: an agent's adapter (the pi
+// extension, the Claude Code plugin's bridge, the Codex bridge) turns its
+// agent's own events into SessionEvents and carries out SessionCommands;
+// pircd keeps each session's state from the events (the host) and passes
+// them to the clients that watch it; each client applies them to its copy.
+// How they travel, and how a client catches up, is channel.proto's.
+//
+// The state is SessionState. Its conversation is a list of items, each
+// upserted whole by its id (an id the adapter takes from the agent's own:
+// pi's entry ids, Claude Code's transcript uuids, Codex's item ids, so they
+// survive a restart of pircd), streamed text appended to it, and the list
+// cut back or replaced when the agent rewinds, compacts or moves in its
+// tree. Everything else in the state (the session's info, settings, queue,
+// actions, panels, children, commands, usage) is small and is replaced
+// whole whenever it changes. Applying a stream of events to an empty state
+// gives the same state in every language: cases/v2alpha1/session/.
+//
+// Open values. A value whose set of meanings may grow (an item's kind, a
+// state, an option's kind, an outcome) is a number with its known names in
+// the comment, never a protobuf enum, so that every language reads an
+// unknown value the same way, as account.proto's role. A client shows an
+// unknown value generically and keeps it. An item kind, request kind or
+// other oneof a client does not know arrives with no case set: every Item
+// and Request carries a title and text to show instead.
+//
+// What only the person at the computer can do is marked `at_computer`: the
+// client shows it, says it is done at the computer, and does not offer it.
+syntax = "proto3";
+
+package pirc.v2alpha1;
+
+// --- The state -----------------------------------------------------------
+
+// A session as a client holds it: the result of applying its events.
+message SessionState {
+  SessionInfo info = 1;
+  // The conversation since its last compaction, in order (Compacted items
+  // mark where earlier history was summarised).
+  repeated Item items = 2;
+  // Requests waiting for an answer, oldest first.
+  repeated Request requests = 3;
+  Settings settings = 4;
+  Queue queue = 5;
+  Actions actions = 6;
+  Panels panels = 7;
+  // Subagents, background shells and other work under this session.
+  repeated Child children = 8;
+  Commands commands = 9;
+  Usage usage = 10;
+}
+
+// --- Events: adapter to pircd to client ----------------------------------
+
+message SessionEvent {
+  oneof body {
+    // The session's info, whole.
+    SessionInfo info = 1;
+    // An item, whole: added at the end of the list when its id is new
+    // (a child's items too, in the order they come), else replacing the
+    // item of that id where it stands.
+    Item item = 2;
+    // Text appended to an item's block, as the agent streams it.
+    ItemAppend append = 3;
+    // The conversation cut back: a rewind, or a move to another branch of
+    // pi's tree before the items of the new branch arrive.
+    Truncate truncate = 4;
+    // The conversation replaced whole: a compaction, a move in the tree.
+    Replace replace = 5;
+    // A request opened, whole; or, with the id of one open, changed.
+    Request request = 6;
+    // A request no longer waits.
+    RequestClosed request_closed = 7;
+    Settings settings = 8;
+    Queue queue = 9;
+    Actions actions = 10;
+    Panels panels = 11;
+    // A child, whole: added when its id is new, else replaced. A child
+    // that ends stays, with its state, until ChildRemoved.
+    Child child = 12;
+    ChildRemoved child_removed = 13;
+    Commands commands = 14;
+    Usage usage = 15;
+    // The session ended: its process quit, or it became another session.
+    Ended ended = 16;
+  }
+}
+
+message ItemAppend {
+  string item_id = 1;
+  // Which of the item's blocks (AgentMessage.blocks, or 0 for a single
+  // text): an index one past the last adds a block of `kind`.
+  uint32 block = 2;
+  // For a new block: AgentMessage.Block.kind.
+  uint32 kind = 3;
+  string text = 4;
+}
+
+message Truncate {
+  // The last item kept; every item after it in the list goes, a child's
+  // included. Empty keeps none. An id not in the list changes nothing.
+  string after_item_id = 1;
+}
+
+message Replace {
+  repeated Item items = 1;
+  // Text to put back in the person's composer: the message a fork or a
+  // move in the tree took back, to edit and send again. Empty: nothing.
+  string composer_text = 2;
+}
+
+message RequestClosed {
+  string request_id = 1;
+  // 1 answered here (by the client whose origin the answer carried),
+  // 2 answered at the computer, 3 expired, 4 withdrawn by the agent,
+  // 5 the agent refused the answer (its own policy overruled it),
+  // 6 dismissed (closed and the turn stopped).
+  uint32 outcome = 2;
+  // Which client answered, when one did (channel.proto's origin).
+  string answered_by = 3;
+  // For outcome 5, the agent's reason.
+  string reason = 4;
+}
+
+message ChildRemoved {
+  string child_id = 1;
+}
+
+message Ended {
+  // 1 the process quit, 2 cleared (Claude Code's /clear, pi's new
+  // session), 3 resumed another session in its place, 4 the agent failed.
+  uint32 reason = 1;
+  // The session that took its place, when one did.
+  string replaced_by = 2;
+  string message = 3;
+}
+
+// --- Session info --------------------------------------------------------
+
+message SessionInfo {
+  string session_id = 1;
+  // The session this one replaced in the same terminal (a clear, a resume).
+  string replaces = 2;
+  Agent agent = 3;
+  // The name the person or agent gave it; empty if none.
+  string name = 4;
+  // What a list shows when there is no name: the agent's title, else the
+  // first prompt.
+  string title = 5;
+  string first_prompt = 6;
+  string folder = 7;
+  // Where the agent runs: 1 this computer, 2 the agent vendor's cloud.
+  uint32 runs_at = 8;
+  // Unix milliseconds.
+  int64 started_at = 9;
+  State state = 10;
+  // The latest message, for a list (at most 300 characters).
+  string latest = 11;
+  // Current model and effort as the agent reports them, to show in a list;
+  // Settings holds what can be changed.
+  string model_label = 12;
+  string effort_label = 13;
+  // The latest notice a notification may show; see Notice.
+  Notice notice = 14;
+  // Which deliveries a prompt may ask for here (Prompt.delivery values).
+  repeated uint32 deliveries = 15;
+  // Whether the session's history may still hold more than its items: an
+  // agent whose earlier history the adapter cannot read.
+  bool history_partial = 16;
+}
+
+message Agent {
+  // A stable id: "pi", "claude-code", "codex", ... An unknown id gets a
+  // generic icon.
+  string id = 1;
+  // What to call it.
+  string name = 2;
+  // The agent's version, as it reports it.
+  string version = 3;
+  // The adapter's (PiRC's) version: what "update it" is about.
+  string adapter_version = 4;
+}
+
+message State {
+  // 1 idle, 2 working, 3 waiting for the person, 4 compacting,
+  // 5 starting, 6 unknown.
+  uint32 status = 1;
+  // When waiting: 1 a request (one of Requests), 2 a dialog at the computer
+  // PiRC cannot answer (a trust prompt, an editor), 3 a rate or spending
+  // limit, 4 a background task.
+  uint32 waiting_for = 2;
+  // What it waits on, in the agent's words: "dialog open", the question's
+  // title, "five-hour limit".
+  string waiting_text = 3;
+  // When idle after a turn: 1 the turn ended, 2 stopped, 3 failed,
+  // 4 a limit stopped it.
+  uint32 stop_reason = 4;
+  string error = 5;
+}
+
+// The latest thing a notification may tell. `number` rises for the life of
+// the session, across restarts of its adapter, so a notification is sent
+// once (the adapter keeps the last number pushed).
+message Notice {
+  uint64 number = 1;
+  // 1 the turn finished, 2 it failed, 3 a question, 4 a permission
+  // request, 5 a plan to review.
+  uint32 kind = 2;
+  string text = 3;
+}
+
+// --- Items ---------------------------------------------------------------
+
+message Item {
+  // The adapter's id, from the agent's own.
+  string id = 1;
+  // The turn it belongs to, the agent's id for it; empty if none.
+  string turn_id = 2;
+  // Set when the item is a child's (a subagent's own conversation).
+  string child_id = 3;
+  // Unix milliseconds.
+  int64 at = 4;
+  // What to show when the client does not know the kind below.
+  string title = 5;
+  string text = 6;
+  oneof kind {
+    UserMessage user = 10;
+    AgentMessage agent = 11;
+    ToolCall tool = 12;
+    Plan plan = 13;
+    Compacted compacted = 14;
+    BranchSummary branch_summary = 15;
+    CommandRun command = 16;
+    Custom custom = 17;
+  }
+}
+
+message UserMessage {
+  string text = 1;
+  repeated Attachment attachments = 2;
+  // Who sent it: 1 typed at the computer, 2 a client (with `client`),
+  // 3 no person: a schedule, a finished background task, another agent.
+  uint32 from = 3;
+  string client = 4;
+  // How it went in: Prompt.delivery.
+  uint32 delivery = 5;
+}
+
+message Attachment {
+  string name = 1;
+  string media_type = 2;
+  uint64 size = 3;
+  // A reference the client fetches the bytes with (ItemDetail); a small
+  // image may come inline.
+  string ref = 4;
+  bytes inline = 5;
+}
+
+message AgentMessage {
+  message Block {
+    // 1 text (Markdown), 2 thinking.
+    uint32 kind = 1;
+    string text = 2;
+  }
+  // The reply's blocks in the order the agent gave them.
+  repeated Block blocks = 1;
+  string model = 2;
+  // 1 end of turn, 2 to use a tool, 3 stopped, 4 a limit, 5 failed.
+  uint32 stop_reason = 3;
+  string error = 4;
+  TokenUsage usage = 5;
+}
+
+message TokenUsage {
+  uint64 input = 1;
+  uint64 output = 2;
+  uint64 cache_read = 3;
+  uint64 cache_write = 4;
+  // In the currency Usage names, when the agent says.
+  optional double cost = 5;
+}
+
+message ToolCall {
+  // The agent's tool name: "Bash", "edit", "shell".
+  string name = 1;
+  // 1 read, 2 edit, 3 delete, 4 move, 5 search, 6 execute, 7 think,
+  // 8 fetch, 9 switch mode, 10 other, 11 ask, 12 start an agent.
+  uint32 kind = 2;
+  // 1 pending, 2 running, 3 done, 4 failed, 5 cancelled, 6 waiting
+  // (on a request).
+  uint32 status = 3;
+  // A line saying what it does: the command, the path.
+  string summary = 4;
+  // The input and the output, cut to a few kilobytes; `*_cut` says there is
+  // more, fetched with ItemDetail.
+  string input = 5;
+  bool input_cut = 6;
+  string output = 7;
+  bool output_cut = 8;
+  repeated FileChange changes = 9;
+  repeated string paths = 10;
+  int64 duration_ms = 11;
+  optional int32 exit_code = 12;
+  // A child it started (a subagent, a background shell).
+  string child_id = 13;
+  bool cancellable = 14;
+}
+
+message FileChange {
+  string path = 1;
+  // 1 add, 2 delete, 3 modify, 4 move, 5 copy.
+  uint32 kind = 2;
+  string move_path = 3;
+  uint32 added = 4;
+  uint32 removed = 5;
+  // The patch is fetched with ItemDetail.
+}
+
+// A plan: a checklist, or a document.
+message Plan {
+  // Several plans may live in one session.
+  string plan_id = 1;
+  message Step {
+    string text = 1;
+    // 1 to do, 2 doing, 3 done.
+    uint32 status = 2;
+  }
+  repeated Step steps = 2;
+  string document = 3;
+  string path = 4;
+}
+
+// Where earlier history was summarised.
+message Compacted {
+  string summary = 1;
+  uint64 tokens_before = 2;
+  uint64 tokens_after = 3;
+  // 1 by the person, 2 automatic.
+  uint32 trigger = 4;
+}
+
+// pi: the summary of a branch left in its tree.
+message BranchSummary {
+  string summary = 1;
+  string from_item_id = 2;
+}
+
+// A command run at the computer (a slash command, `!` shell) and its output.
+message CommandRun {
+  string name = 1;
+  string args = 2;
+  string output = 3;
+  bool output_cut = 4;
+}
+
+// Something only this agent has: a hook's output, an extension's message.
+// Shown as a card from Item.title and text, plus these.
+message Custom {
+  // The agent's own label for it: pi's customType.
+  string label = 1;
+  string markdown = 2;
+  repeated Attachment images = 3;
+}
+
+// --- Requests ------------------------------------------------------------
+
+message Request {
+  string id = 1;
+  // The item it concerns (a tool call), when there is one.
+  string item_id = 2;
+  string child_id = 3;
+  // What to show when the client does not know the kind below.
+  string title = 4;
+  string text = 5;
+  // Unix milliseconds; 0 never. The agent's own deadline (Codex's), after
+  // which the request closes as expired.
+  int64 expires_at = 6;
+  // Whether the agent stops until it is answered.
+  bool blocking = 7;
+  // Whether it can be answered only at the computer (pi's editor, a trust
+  // dialog): shown, never answerable here.
+  bool at_computer = 8;
+  oneof kind {
+    Permission permission = 10;
+    Form form = 11;
+    Picker picker = 12;
+    OpenUrl url = 13;
+    PlanReview plan_review = 14;
+  }
+}
+
+// An option the agent offers, as the agent words it.
+message Option {
+  string id = 1;
+  string label = 2;
+  string description = 3;
+  // 1 allow once, 2 allow for the session, 3 allow always (saves a rule),
+  // 4 reject, 5 reject always, 6 reject and stop.
+  uint32 kind = 4;
+  // The rule an "always" saves, as the agent shows it, and where.
+  string rule = 5;
+  // What else choosing it changes, in words: "and switch to auto mode".
+  string effect = 6;
+  // Echoed back unchanged in the answer.
+  bytes payload = 7;
+  bool at_computer = 8;
+  // Whether a written reply may go with it ("No, and tell Claude what to
+  // do differently").
+  bool takes_reply = 9;
+}
+
+message Permission {
+  // What is asked about: 1 a command, 2 a file change, 3 a network host,
+  // 4 more access (a folder, a permission), 5 an MCP tool, 6 other.
+  uint32 subject = 1;
+  // The command, the path, the host, the tool.
+  string target = 2;
+  string folder = 3;
+  repeated FileChange changes = 4;
+  repeated Option options = 5;
+}
+
+// Questions, answered together.
+message Form {
+  message Question {
+    string id = 1;
+    string header = 2;
+    string text = 3;
+    // 1 text, 2 number, 3 yes or no, 4 one of the options, 5 several.
+    uint32 kind = 4;
+    repeated Option options = 5;
+    // Whether "something else" may be written.
+    bool other = 6;
+    // A password or passphrase (Igor's D3): a masked field, sent once,
+    // never stored, shown again or put in a notification. Never a vendor's
+    // own sign-in.
+    bool secret = 7;
+    bool required = 8;
+  }
+  repeated Question questions = 1;
+}
+
+// One entry chosen from a long list.
+message Picker {
+  repeated Option entries = 1;
+  // Whether text may be written instead.
+  bool other = 2;
+}
+
+// A link to open (an MCP sign-in); done when the agent says so.
+message OpenUrl {
+  string url = 1;
+}
+
+message PlanReview {
+  string plan = 1;
+  string path = 2;
+  // Approve, keep planning... Claude Code's approvals come at_computer.
+  repeated Option options = 3;
+  // Whether a written reply may be sent instead ("Tell Claude what to
+  // change").
+  bool takes_reply = 4;
+}
+
+// --- Settings ------------------------------------------------------------
+
+message Settings {
+  repeated Setting settings = 1;
+}
+
+message Setting {
+  // The agent's id for it: "model", "effort", "mode", "outputStyle".
+  string id = 1;
+  string name = 2;
+  // 1 model, 2 effort, 3 mode, 4 speed, 0 other.
+  uint32 category = 3;
+  // 1 this session only, 2 the agent's saved default for new sessions.
+  // A client never changes a saved default without saying so.
+  uint32 scope = 4;
+  // 1 one of the values, 2 on or off, 3 text.
+  uint32 kind = 5;
+  repeated SettingValue values = 6;
+  string current = 7;
+  // Whether `values` and `current` are the agent's own, whole. False: the
+  // adapter could not read them all, and the client says so.
+  bool known = 8;
+  bool at_computer = 9;
+}
+
+message SettingValue {
+  string id = 1;
+  string label = 2;
+  string description = 3;
+  string group = 4;
+  // For a model: whether it reasons, its context window, whether it
+  // takes images; for an effort, which models offer it (empty: all).
+  bool reasoning = 5;
+  uint64 context_window = 6;
+  bool images = 7;
+  repeated string for_models = 8;
+}
+
+// --- Queue ---------------------------------------------------------------
+
+message Queue {
+  repeated QueueEntry entries = 1;
+  // False: the agent holds messages the adapter cannot see or change
+  // (handed to pi, typed in Claude Code's terminal); entries lists what
+  // can be.
+  bool complete = 2;
+}
+
+message QueueEntry {
+  string id = 1;
+  string text = 2;
+  uint32 delivery = 3;
+  // Whether it can still be edited, moved or taken back.
+  bool editable = 4;
+  string client = 5;
+}
+
+// --- Actions -------------------------------------------------------------
+
+message Actions {
+  repeated Action actions = 1;
+}
+
+// Something the session can be asked to do: "stop", "quit", "clear",
+// "compact", "fork", "clone", "resume", "rename", "mute", "branches",
+// "navigate", "rewind", or an agent's own, prefixed with its id
+// ("pi/reload"). A client offers only what is listed.
+message Action {
+  string id = 1;
+  string label = 2;
+  bool available = 3;
+  // Why not, when not available: "stop the turn first", "update it".
+  string unavailable_reason = 4;
+  bool at_computer = 5;
+  // What it takes: 1 an item (fork, rewind, navigate: before or at which),
+  // 2 text (compact's instructions, rename's name), 3 a past session's
+  // reference (resume).
+  repeated uint32 takes = 6;
+}
+
+// --- Panels --------------------------------------------------------------
+
+// Lines the agent or its extensions keep beside the conversation: pi's
+// widgets and status texts.
+message Panels {
+  repeated Widget widgets = 1;
+  repeated Status statuses = 2;
+}
+
+message Widget {
+  string key = 1;
+  repeated string lines = 2;
+  // 1 above the composer, 2 below.
+  uint32 placement = 3;
+}
+
+message Status {
+  string key = 1;
+  string text = 2;
+}
+
+// --- Children ------------------------------------------------------------
+
+message Child {
+  string id = 1;
+  // A child of a child (a subagent's subagent).
+  string parent_id = 2;
+  // 1 a subagent, 2 a teammate, 3 a background shell, 4 a background task,
+  // 5 a monitor.
+  uint32 kind = 3;
+  string title = 4;
+  // A subagent's type ("Explore"); a shell's command.
+  string detail = 5;
+  State state = 6;
+  string model = 7;
+  bool can_stop = 8;
+  // Whether a message can be sent to it.
+  bool can_message = 9;
+  // Whether its conversation (items with its child_id) is carried.
+  bool has_items = 10;
+  // A shell's output, fetched with ItemDetail by this reference.
+  string output_ref = 11;
+  optional double cost = 12;
+}
+
+// --- Commands ------------------------------------------------------------
+
+message Commands {
+  repeated Command commands = 1;
+}
+
+message Command {
+  string name = 1;
+  string description = 2;
+  // 1 built in, 2 the person's own, 3 a skill, 4 a plugin's or
+  // extension's, 5 an MCP prompt, 6 a prompt template.
+  uint32 kind = 3;
+  string argument_hint = 4;
+  // Runs only at the computer; `action` names the Action that does the same
+  // from here, when there is one.
+  bool at_computer = 5;
+  string action = 6;
+}
+
+// --- Usage ---------------------------------------------------------------
+
+message Usage {
+  // The context window's fill; unknown (0) right after a compaction.
+  uint64 context_tokens = 1;
+  uint64 context_window = 2;
+  optional double cost = 3;
+  // "USD", or "credits".
+  string currency = 4;
+  // Whether totals cover the whole session (every branch, as pi's do) or
+  // the current branch only.
+  bool whole_session = 5;
+  repeated Limit limits = 6;
+}
+
+message Limit {
+  // "five_hour", "seven_day", "spend", or the agent's own.
+  string window = 1;
+  uint32 used_percent = 2;
+  // Unix milliseconds.
+  int64 resets_at = 3;
+}
+
+// --- Commands: client to pircd to adapter --------------------------------
+
+message SessionCommand {
+  oneof body {
+    Prompt prompt = 1;
+    Answer answer = 2;
+    SetSetting set_setting = 3;
+    RunAction action = 4;
+    EditQueue edit_queue = 5;
+    // Messages and stops for one child.
+    ChildCommand child = 6;
+    // Fetch what an item, attachment or child output holds beyond what
+    // was sent.
+    ItemDetail detail = 7;
+    // pi's branches: answered with Branches.
+    ListBranches list_branches = 8;
+  }
+}
+
+message Prompt {
+  string text = 1;
+  // Attachments go first, in channel.proto's chunks, named by ref here.
+  repeated Attachment attachments = 2;
+  // 1 the agent's default, 2 steer (into the turn under way), 3 queue
+  // (after it), 4 interrupt (stop, then send), 5 aside (a side question).
+  uint32 delivery = 3;
+  // Sent again with the same key, it is not sent twice.
+  string idempotency_key = 4;
+  // A command from Commands, with `text` as its arguments.
+  string command = 5;
+}
+
+message Answer {
+  string request_id = 1;
+  // The option chosen (Permission, PlanReview, Picker), with its payload.
+  string option_id = 2;
+  bytes payload = 3;
+  // A written reply, with an option that takes one, or alone where the
+  // request takes text.
+  string reply = 4;
+  // Form: one per question answered.
+  repeated FieldAnswer fields = 5;
+  // Close it and stop the turn.
+  bool dismiss = 6;
+  // A note for the agent with the answer.
+  string note = 7;
+}
+
+message FieldAnswer {
+  string question_id = 1;
+  repeated string option_ids = 2;
+  string text = 3;
+  string note = 4;
+}
+
+message SetSetting {
+  string id = 1;
+  string value = 2;
+}
+
+message RunAction {
+  string id = 1;
+  string item_id = 2;
+  string text = 3;
+  string ref = 4;
+  // navigate: summarise the branch left.
+  bool summarize = 5;
+}
+
+message EditQueue {
+  string entry_id = 1;
+  // 1 change its text, 2 take it back, 3 send it now, 4 move it to
+  // `position`.
+  uint32 change = 2;
+  string text = 3;
+  uint32 position = 4;
+}
+
+message ChildCommand {
+  string child_id = 1;
+  // 1 stop it, 2 send it `text`.
+  uint32 change = 2;
+  string text = 3;
+}
+
+message ItemDetail {
+  // An item id, an attachment's ref, or a child's output_ref.
+  string ref = 1;
+  // Which part: 1 a tool call's input, 2 its output, 3 its patch, 4 the
+  // bytes of an attachment or output. From `offset`, at most what fits a
+  // frame; the reply says if there is more.
+  uint32 part = 2;
+  uint64 offset = 3;
+}
+
+message ListBranches {}
+
+// --- Replies -------------------------------------------------------------
+
+// What a SessionCommand gets back.
+message SessionReply {
+  oneof body {
+    // Done, or taken: Prompt's carries the item id of the message it made.
+    Accepted accepted = 1;
+    Rejection rejection = 2;
+    Detail detail = 3;
+    Branches branches = 4;
+  }
+}
+
+message Accepted {
+  string item_id = 1;
+}
+
+message Rejection {
+  // 1 invalid, 2 busy (stop the turn first), 3 timed out, 4 gone (the
+  // session or the item no longer exists), 5 the agent failed, 6 conflict
+  // (answered elsewhere first), 7 rate limited, 8 not offered here (at the
+  // computer, or not listed).
+  uint32 code = 1;
+  string message = 2;
+}
+
+message Detail {
+  bytes data = 1;
+  string media_type = 2;
+  bool more = 3;
+}
+
+message Branches {
+  message Branch {
+    // The last item on the branch: navigate there to go to it.
+    string leaf_item_id = 1;
+    bool current = 2;
+    string prompt = 3;
+    string latest = 4;
+    int64 modified_at = 5;
+    uint32 items = 6;
+  }
+  repeated Branch branches = 1;
+  bool truncated = 2;
+}

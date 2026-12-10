@@ -15,9 +15,17 @@ syntax = "proto3";
 // sends unsealed, and passes clients' requests to the pi that runs the
 // session named. Version 3 adds launching: each pi reports what launching
 // beside it needs (LaunchReport), and pircd answers clients' Launch and
-// CheckFolder itself, passing ListPastSessions to a pi. A frame of a later
-// version is never sent to a pi that negotiated an earlier one.
+// CheckFolder itself, passing ListPastSessions to a pi. Version 4 is the
+// agent-neutral session model (pirc.v2alpha1, session.proto): any agent's
+// adapter (the pi extension, the Claude Code and Codex bridges) says which
+// agent it runs (Manifest), sends each session whole when it connects
+// (Snapshot) and then its events (Events), and carries out clients'
+// commands (Command, answered by CommandReply). A frame of a later version
+// is never sent to a pi that negotiated an earlier one. "A pi" in these
+// comments is any adapter from version 4 on.
 package pirc.local.v1alpha1;
+
+import "pirc/v2alpha1/session.proto";
 
 // From a pi.
 message PiFrame {
@@ -34,6 +42,12 @@ message PiFrame {
     AccountChanged account_changed = 9;
     // Version 3.
     LaunchReport report = 10;
+    // Version 4.
+    Manifest manifest = 11;
+    Snapshot snapshot = 12;
+    Events events = 13;
+    CommandReply command_reply = 14;
+    HistoryPage history_page = 15;
   }
 }
 
@@ -50,6 +64,10 @@ message PircdFrame {
     RelayState relay = 7;
     Request request = 8;
     Pushed pushed = 9;
+    // Version 4.
+    Command command = 10;
+    SnapshotRequest snapshot_request = 11;
+    HistoryRequest history_request = 12;
   }
 }
 
@@ -252,4 +270,88 @@ message HerdrPane {
   string pane = 2;
   // The workspace the pane is in, by ID.
   string workspace = 3;
+}
+
+// --- Version 4 ------------------------------------------------------------
+
+// Which agent this adapter runs, sent once after the welcome, before any
+// Snapshot. pircd and the clients know an agent from this alone: nothing
+// per agent is written in either.
+message Manifest {
+  // pirc.v2alpha1.Agent: its id ("pi", "claude-code", "codex"), name, the
+  // agent's version and the adapter's.
+  pirc.v2alpha1.Agent agent = 1;
+  // How pircd starts a new session of this agent, when it can: the
+  // command, each part a full path, and its environment. Empty: pircd
+  // cannot launch it.
+  repeated string launch_command = 2;
+  map<string, string> launch_env = 3;
+  // Arguments added to launch_command to name the session, and to resume a
+  // past one: "{}" stands for the value. Empty: not offered.
+  repeated string name_args = 4;
+  repeated string resume_args = 5;
+}
+
+// A session whole: sent for each session the adapter runs when it
+// connects or reconnects (pircd may have restarted and kept nothing), when
+// a session starts, and in answer to a SnapshotRequest. pircd replaces
+// what it held of the session with it.
+message Snapshot {
+  string session_id = 1;
+  pirc.v2alpha1.SessionState state = 2;
+  // The number of the newest notice already pushed (Announce.pushed).
+  uint64 pushed = 3;
+  // Whether items before the first in `state` exist (HistoryRequest).
+  bool more_before = 4;
+  // The SnapshotRequest answered, else 0.
+  uint64 request_id = 5;
+}
+
+// A session's events, in order, applied by pircd to what it holds and
+// passed to the clients that watch it. A session's events follow its
+// Snapshot; an Ended event is its last.
+message Events {
+  string session_id = 1;
+  repeated pirc.v2alpha1.SessionEvent events = 2;
+}
+
+// A client's command for a session of this adapter.
+message Command {
+  // pircd's, to match the reply.
+  uint64 id = 1;
+  string session_id = 2;
+  // The client's signing key: commands are idempotent per client.
+  bytes client_key = 3;
+  // The client as UserMessage.client and RequestClosed.answered_by name it.
+  string client = 4;
+  pirc.v2alpha1.SessionCommand command = 5;
+}
+
+// The answer to a Command, once.
+message CommandReply {
+  uint64 id = 1;
+  pirc.v2alpha1.SessionReply reply = 2;
+}
+
+// pircd asks for a session whole again (its copy is in doubt), or for
+// every session when session_id is empty.
+message SnapshotRequest {
+  uint64 id = 1;
+  string session_id = 2;
+}
+
+// Items older than pircd holds, for a client scrolling back.
+message HistoryRequest {
+  uint64 id = 1;
+  string session_id = 2;
+  // The oldest item the client has: the page ends before it.
+  string before_item_id = 3;
+  uint32 limit = 4;
+}
+
+message HistoryPage {
+  uint64 id = 1;
+  // Oldest first, ending just before HistoryRequest.before_item_id.
+  repeated pirc.v2alpha1.Item items = 2;
+  bool more_before = 3;
 }

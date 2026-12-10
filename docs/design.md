@@ -68,6 +68,7 @@ pi's resources, check cost.
 | Schema and encoding | decided | Protocol Buffers, binary frames, with the Buf toolchain (section 7) |
 | Images in pi's terminal | decided | a client's images are shown in pi's own chat, after their message, as pi draws a tool's images, by a custom entry that does not reach the model or clients (section 8) |
 | Model persistence | decided | a model chosen remotely is the session's: resuming the session brings it back, but pi's default for new sessions is unchanged, since the extension API cannot change it (section 8) |
+| Session model for every agent | proposed | one agent-neutral session model, `pirc.v2alpha1` (`session.proto`), that every agent's adapter fills and every client draws, so a new agent needs only its adapter: the agent's own options, settings and requests carried as it words them, what only the person at the computer can do marked so, pircd the host that keeps each session's state, and version 4 of the local link carrying it (section 7, "The session model") |
 
 ## 3. Background: Remote Pi
 
@@ -1215,6 +1216,37 @@ have no counterpart; the list, the join and sign-up take their place.
 A self-hosted relay speaks only `v1alpha1`, a hosted one only
 `v1alpha2`. Until the first public release of the hosted relay (step 14,
 stage 7), `v1alpha2` may change incompatibly, as `v1alpha1` may.
+
+### The session model (proposed)
+
+`pirc.v2alpha1` (`proto/pirc/v2alpha1/session.proto`) describes a coding
+agent's session whatever the agent, so that a later agent needs only its
+adapter: no change to the clients, the relay or pircd.
+
+- **State from events.** A session's state (`SessionState`) is what its
+  events give, applied in order: its conversation as items upserted whole
+  by id, streamed text appended, and the list cut back (`Truncate`) or
+  replaced (`Replace`) when the agent rewinds, compacts or moves in its
+  tree; everything else (info, settings, queue, actions, panels, children,
+  commands, usage) small and replaced whole. Item ids are the agent's own,
+  so they survive a restart of pircd. `cases/v2alpha1/session/` holds what
+  every implementation must give.
+- **The agent's terms.** Options, settings and commands are the agent's
+  own, as it words them; a setting says whether it is the session's or the
+  agent's saved default for new sessions, and a client never changes a
+  saved default without saying so. What only the person at the computer
+  can do (Claude Code's plan approval, its permission mode outside a
+  prompt) is marked `at_computer`: shown, not offered.
+- **Open values.** Kinds, states and outcomes that may grow are numbers,
+  not enums, as in `account.proto`; an item or request of a kind a client
+  does not know carries a title and text to show instead.
+- **Children.** Subagents, teammates and background shells are children
+  of the session, with their own state, stop and messages; a subagent's
+  items carry its id.
+- **Adapters.** Version 4 of the local link (`local.proto`) carries the
+  model: a manifest naming the agent and how to launch it, each session
+  whole when the adapter connects, then its events, and clients' commands
+  with their replies.
 
 ## 8. What pi allows
 

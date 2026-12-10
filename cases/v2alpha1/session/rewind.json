@@ -1,0 +1,139 @@
+{
+  "about": "A rewind cuts the conversation back after the last item kept; a child's items after that point go too. A truncate naming an id not in the list changes nothing; an empty one keeps nothing.",
+  "steps": [
+    {
+      "event": {
+        "item": {
+          "id": "u1",
+          "user": {
+            "text": "one"
+          }
+        }
+      }
+    },
+    {
+      "event": {
+        "item": {
+          "id": "a1",
+          "agent": {
+            "blocks": [
+              {
+                "kind": 1,
+                "text": "one"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "event": {
+        "item": {
+          "id": "u2",
+          "user": {
+            "text": "two"
+          }
+        }
+      }
+    },
+    {
+      "event": {
+        "item": {
+          "id": "k1",
+          "childId": "sub1",
+          "agent": {
+            "blocks": [
+              {
+                "kind": 1,
+                "text": "child work"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "event": {
+        "item": {
+          "id": "a2",
+          "agent": {
+            "blocks": [
+              {
+                "kind": 1,
+                "text": "two"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "event": {
+        "truncate": {
+          "afterItemId": "a1"
+        }
+      }
+    },
+    {
+      "state": {
+        "items": [
+          {
+            "id": "u1",
+            "user": {
+              "text": "one"
+            }
+          },
+          {
+            "id": "a1",
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 1,
+                  "text": "one"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "event": {
+        "truncate": {
+          "afterItemId": "gone"
+        }
+      }
+    },
+    {
+      "state": {
+        "items": [
+          {
+            "id": "u1",
+            "user": {
+              "text": "one"
+            }
+          },
+          {
+            "id": "a1",
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 1,
+                  "text": "one"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "event": {
+        "truncate": {}
+      }
+    },
+    {
+      "state": {}
+    }
+  ]
+}

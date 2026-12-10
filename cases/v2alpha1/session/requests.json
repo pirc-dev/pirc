@@ -1,0 +1,252 @@
+{
+  "about": "Requests open in order, are replaced whole by id when the agent changes one, and leave the state when closed, whatever the outcome. Options at the computer stay in the request for the client to show, not offer. A request whose kind the client does not know arrives with title and text only.",
+  "steps": [
+    {
+      "event": {
+        "request": {
+          "id": "r1",
+          "itemId": "c1",
+          "title": "Allow Bash?",
+          "text": "rm -rf build",
+          "blocking": true,
+          "permission": {
+            "subject": 1,
+            "target": "rm -rf build",
+            "folder": "/work/app",
+            "options": [
+              {
+                "id": "yes",
+                "label": "Yes",
+                "kind": 1
+              },
+              {
+                "id": "always",
+                "label": "Yes, and don't ask again for rm commands in this project",
+                "kind": 3,
+                "rule": "Bash(rm:*)",
+                "payload": "eyJydWxlIjoiQmFzaChybToqKSJ9"
+              },
+              {
+                "id": "no",
+                "label": "No",
+                "kind": 4
+              },
+              {
+                "id": "tell",
+                "label": "No, and tell Claude what to do differently",
+                "kind": 4,
+                "takesReply": true
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "event": {
+        "request": {
+          "id": "r2",
+          "title": "Claude's plan is ready",
+          "text": "# Plan",
+          "planReview": {
+            "plan": "# Plan\n1. Do it",
+            "options": [
+              {
+                "id": "auto",
+                "label": "Yes, and use auto mode",
+                "kind": 1,
+                "atComputer": true
+              },
+              {
+                "id": "manual",
+                "label": "Yes, manually approve edits",
+                "kind": 1,
+                "atComputer": true
+              }
+            ],
+            "takesReply": true
+          }
+        }
+      }
+    },
+    {
+      "event": {
+        "request": {
+          "id": "r3",
+          "title": "Waiting for an editor at the computer",
+          "atComputer": true
+        }
+      }
+    },
+    {
+      "state": {
+        "requests": [
+          {
+            "id": "r1",
+            "itemId": "c1",
+            "title": "Allow Bash?",
+            "text": "rm -rf build",
+            "blocking": true,
+            "permission": {
+              "subject": 1,
+              "target": "rm -rf build",
+              "folder": "/work/app",
+              "options": [
+                {
+                  "id": "yes",
+                  "label": "Yes",
+                  "kind": 1
+                },
+                {
+                  "id": "always",
+                  "label": "Yes, and don't ask again for rm commands in this project",
+                  "kind": 3,
+                  "rule": "Bash(rm:*)",
+                  "payload": "eyJydWxlIjoiQmFzaChybToqKSJ9"
+                },
+                {
+                  "id": "no",
+                  "label": "No",
+                  "kind": 4
+                },
+                {
+                  "id": "tell",
+                  "label": "No, and tell Claude what to do differently",
+                  "kind": 4,
+                  "takesReply": true
+                }
+              ]
+            }
+          },
+          {
+            "id": "r2",
+            "title": "Claude's plan is ready",
+            "text": "# Plan",
+            "planReview": {
+              "plan": "# Plan\n1. Do it",
+              "options": [
+                {
+                  "id": "auto",
+                  "label": "Yes, and use auto mode",
+                  "kind": 1,
+                  "atComputer": true
+                },
+                {
+                  "id": "manual",
+                  "label": "Yes, manually approve edits",
+                  "kind": 1,
+                  "atComputer": true
+                }
+              ],
+              "takesReply": true
+            }
+          },
+          {
+            "id": "r3",
+            "title": "Waiting for an editor at the computer",
+            "atComputer": true
+          }
+        ]
+      }
+    },
+    {
+      "event": {
+        "request": {
+          "id": "r1",
+          "itemId": "c1",
+          "title": "Allow Bash?",
+          "text": "rm -rf build dist",
+          "blocking": true,
+          "permission": {
+            "subject": 1,
+            "target": "rm -rf build dist",
+            "folder": "/work/app",
+            "options": [
+              {
+                "id": "yes",
+                "label": "Yes",
+                "kind": 1
+              },
+              {
+                "id": "always",
+                "label": "Yes, and don't ask again for rm commands in this project",
+                "kind": 3,
+                "rule": "Bash(rm:*)",
+                "payload": "eyJydWxlIjoiQmFzaChybToqKSJ9"
+              },
+              {
+                "id": "no",
+                "label": "No",
+                "kind": 4
+              },
+              {
+                "id": "tell",
+                "label": "No, and tell Claude what to do differently",
+                "kind": 4,
+                "takesReply": true
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "event": {
+        "requestClosed": {
+          "requestId": "r1",
+          "outcome": 1,
+          "answeredBy": "phone-1"
+        }
+      }
+    },
+    {
+      "event": {
+        "requestClosed": {
+          "requestId": "r3",
+          "outcome": 2
+        }
+      }
+    },
+    {
+      "state": {
+        "requests": [
+          {
+            "id": "r2",
+            "title": "Claude's plan is ready",
+            "text": "# Plan",
+            "planReview": {
+              "plan": "# Plan\n1. Do it",
+              "options": [
+                {
+                  "id": "auto",
+                  "label": "Yes, and use auto mode",
+                  "kind": 1,
+                  "atComputer": true
+                },
+                {
+                  "id": "manual",
+                  "label": "Yes, manually approve edits",
+                  "kind": 1,
+                  "atComputer": true
+                }
+              ],
+              "takesReply": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "event": {
+        "requestClosed": {
+          "requestId": "r2",
+          "outcome": 5,
+          "reason": "A hook refused it"
+        }
+      }
+    },
+    {
+      "state": {}
+    }
+  ]
+}

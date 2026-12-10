@@ -1,0 +1,348 @@
+{
+  "about": "Settings, queue, actions, panels, commands and usage are each replaced whole by the latest event; nothing of the previous one survives.",
+  "steps": [
+    {
+      "event": {
+        "settings": {
+          "settings": [
+            {
+              "id": "model",
+              "name": "Model",
+              "category": 1,
+              "scope": 1,
+              "kind": 1,
+              "values": [
+                {
+                  "id": "sonnet",
+                  "label": "Sonnet 5.5"
+                },
+                {
+                  "id": "opus",
+                  "label": "Opus 5.5"
+                }
+              ],
+              "current": "sonnet",
+              "known": true
+            },
+            {
+              "id": "mode",
+              "name": "Mode",
+              "category": 3,
+              "scope": 1,
+              "kind": 1,
+              "values": [
+                {
+                  "id": "default",
+                  "label": "Ask"
+                },
+                {
+                  "id": "auto",
+                  "label": "Auto"
+                }
+              ],
+              "current": "auto",
+              "known": true,
+              "atComputer": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "event": {
+        "queue": {
+          "entries": [
+            {
+              "id": "q1",
+              "text": "and the docs",
+              "delivery": 3,
+              "editable": true,
+              "client": "phone-1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "event": {
+        "actions": {
+          "actions": [
+            {
+              "id": "stop",
+              "label": "Stop",
+              "available": true
+            },
+            {
+              "id": "compact",
+              "label": "Compact",
+              "unavailableReason": "stop the turn first",
+              "takes": [
+                2
+              ]
+            },
+            {
+              "id": "pi/reload",
+              "label": "Reload",
+              "available": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "event": {
+        "panels": {
+          "widgets": [
+            {
+              "key": "todo",
+              "lines": [
+                "[ ] tests",
+                "[x] lint"
+              ],
+              "placement": 1
+            }
+          ],
+          "statuses": [
+            {
+              "key": "git",
+              "text": "main +2"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "event": {
+        "usage": {
+          "contextTokens": "57370",
+          "contextWindow": "1000000",
+          "cost": 0.03,
+          "currency": "USD",
+          "limits": [
+            {
+              "window": "five_hour",
+              "usedPercent": 9,
+              "resetsAt": "1796940000000"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "state": {
+        "settings": {
+          "settings": [
+            {
+              "id": "model",
+              "name": "Model",
+              "category": 1,
+              "scope": 1,
+              "kind": 1,
+              "values": [
+                {
+                  "id": "sonnet",
+                  "label": "Sonnet 5.5"
+                },
+                {
+                  "id": "opus",
+                  "label": "Opus 5.5"
+                }
+              ],
+              "current": "sonnet",
+              "known": true
+            },
+            {
+              "id": "mode",
+              "name": "Mode",
+              "category": 3,
+              "scope": 1,
+              "kind": 1,
+              "values": [
+                {
+                  "id": "default",
+                  "label": "Ask"
+                },
+                {
+                  "id": "auto",
+                  "label": "Auto"
+                }
+              ],
+              "current": "auto",
+              "known": true,
+              "atComputer": true
+            }
+          ]
+        },
+        "queue": {
+          "entries": [
+            {
+              "id": "q1",
+              "text": "and the docs",
+              "delivery": 3,
+              "editable": true,
+              "client": "phone-1"
+            }
+          ]
+        },
+        "actions": {
+          "actions": [
+            {
+              "id": "stop",
+              "label": "Stop",
+              "available": true
+            },
+            {
+              "id": "compact",
+              "label": "Compact",
+              "unavailableReason": "stop the turn first",
+              "takes": [
+                2
+              ]
+            },
+            {
+              "id": "pi/reload",
+              "label": "Reload",
+              "available": true
+            }
+          ]
+        },
+        "panels": {
+          "widgets": [
+            {
+              "key": "todo",
+              "lines": [
+                "[ ] tests",
+                "[x] lint"
+              ],
+              "placement": 1
+            }
+          ],
+          "statuses": [
+            {
+              "key": "git",
+              "text": "main +2"
+            }
+          ]
+        },
+        "usage": {
+          "contextTokens": "57370",
+          "contextWindow": "1000000",
+          "cost": 0.03,
+          "currency": "USD",
+          "limits": [
+            {
+              "window": "five_hour",
+              "usedPercent": 9,
+              "resetsAt": "1796940000000"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "event": {
+        "settings": {
+          "settings": [
+            {
+              "id": "model",
+              "name": "Model",
+              "category": 1,
+              "scope": 1,
+              "kind": 1,
+              "values": [
+                {
+                  "id": "sonnet",
+                  "label": "Sonnet 5.5"
+                }
+              ],
+              "current": "sonnet"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "event": {
+        "queue": {}
+      }
+    },
+    {
+      "event": {
+        "panels": {
+          "statuses": [
+            {
+              "key": "git",
+              "text": "main"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "state": {
+        "settings": {
+          "settings": [
+            {
+              "id": "model",
+              "name": "Model",
+              "category": 1,
+              "scope": 1,
+              "kind": 1,
+              "values": [
+                {
+                  "id": "sonnet",
+                  "label": "Sonnet 5.5"
+                }
+              ],
+              "current": "sonnet"
+            }
+          ]
+        },
+        "queue": {},
+        "actions": {
+          "actions": [
+            {
+              "id": "stop",
+              "label": "Stop",
+              "available": true
+            },
+            {
+              "id": "compact",
+              "label": "Compact",
+              "unavailableReason": "stop the turn first",
+              "takes": [
+                2
+              ]
+            },
+            {
+              "id": "pi/reload",
+              "label": "Reload",
+              "available": true
+            }
+          ]
+        },
+        "panels": {
+          "statuses": [
+            {
+              "key": "git",
+              "text": "main"
+            }
+          ]
+        },
+        "usage": {
+          "contextTokens": "57370",
+          "contextWindow": "1000000",
+          "cost": 0.03,
+          "currency": "USD",
+          "limits": [
+            {
+              "window": "five_hour",
+              "usedPercent": 9,
+              "resetsAt": "1796940000000"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

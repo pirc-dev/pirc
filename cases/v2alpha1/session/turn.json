@@ -1,0 +1,285 @@
+{
+  "about": "A turn as it streams: the prompt, a reply whose thinking and text blocks arrive in pieces, a tool call upserted as it runs and finishes, and the info replaced whole. Items keep the order they first came in; an upsert replaces in place.",
+  "steps": [
+    {
+      "event": {
+        "info": {
+          "sessionId": "s1",
+          "agent": {
+            "id": "claude-code",
+            "name": "Claude Code",
+            "version": "2.1.341",
+            "adapterVersion": "0.6.0"
+          },
+          "folder": "/work/app",
+          "startedAt": "1796900000000",
+          "state": {
+            "status": 2
+          },
+          "deliveries": [
+            2,
+            3,
+            4
+          ]
+        }
+      }
+    },
+    {
+      "event": {
+        "item": {
+          "id": "u1",
+          "turnId": "t1",
+          "at": "1796900001000",
+          "user": {
+            "text": "Fix the failing test",
+            "from": 2,
+            "client": "phone-1",
+            "delivery": 1
+          }
+        }
+      }
+    },
+    {
+      "event": {
+        "item": {
+          "id": "a1",
+          "turnId": "t1",
+          "at": "1796900002000",
+          "agent": {
+            "model": "claude-sonnet-5-5"
+          }
+        }
+      }
+    },
+    {
+      "event": {
+        "append": {
+          "itemId": "a1",
+          "block": 0,
+          "kind": 2,
+          "text": "The test expects "
+        }
+      }
+    },
+    {
+      "event": {
+        "append": {
+          "itemId": "a1",
+          "block": 0,
+          "text": "a sorted list."
+        }
+      }
+    },
+    {
+      "event": {
+        "append": {
+          "itemId": "a1",
+          "block": 1,
+          "kind": 1,
+          "text": "Running the tests."
+        }
+      }
+    },
+    {
+      "event": {
+        "item": {
+          "id": "c1",
+          "turnId": "t1",
+          "at": "1796900003000",
+          "title": "Bash",
+          "text": "npm test",
+          "tool": {
+            "name": "Bash",
+            "kind": 6,
+            "status": 2,
+            "summary": "npm test"
+          }
+        }
+      }
+    },
+    {
+      "state": {
+        "info": {
+          "sessionId": "s1",
+          "agent": {
+            "id": "claude-code",
+            "name": "Claude Code",
+            "version": "2.1.341",
+            "adapterVersion": "0.6.0"
+          },
+          "folder": "/work/app",
+          "startedAt": "1796900000000",
+          "state": {
+            "status": 2
+          },
+          "deliveries": [
+            2,
+            3,
+            4
+          ]
+        },
+        "items": [
+          {
+            "id": "u1",
+            "turnId": "t1",
+            "at": "1796900001000",
+            "user": {
+              "text": "Fix the failing test",
+              "from": 2,
+              "client": "phone-1",
+              "delivery": 1
+            }
+          },
+          {
+            "id": "a1",
+            "turnId": "t1",
+            "at": "1796900002000",
+            "agent": {
+              "model": "claude-sonnet-5-5",
+              "blocks": [
+                {
+                  "kind": 2,
+                  "text": "The test expects a sorted list."
+                },
+                {
+                  "kind": 1,
+                  "text": "Running the tests."
+                }
+              ]
+            }
+          },
+          {
+            "id": "c1",
+            "turnId": "t1",
+            "at": "1796900003000",
+            "title": "Bash",
+            "text": "npm test",
+            "tool": {
+              "name": "Bash",
+              "kind": 6,
+              "status": 2,
+              "summary": "npm test"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "event": {
+        "item": {
+          "id": "c1",
+          "turnId": "t1",
+          "at": "1796900003000",
+          "title": "Bash",
+          "text": "npm test",
+          "tool": {
+            "name": "Bash",
+            "kind": 6,
+            "status": 3,
+            "summary": "npm test",
+            "output": "1 failing",
+            "durationMs": "2100",
+            "exitCode": 1
+          }
+        }
+      }
+    },
+    {
+      "event": {
+        "info": {
+          "sessionId": "s1",
+          "agent": {
+            "id": "claude-code",
+            "name": "Claude Code",
+            "version": "2.1.341",
+            "adapterVersion": "0.6.0"
+          },
+          "folder": "/work/app",
+          "startedAt": "1796900000000",
+          "state": {
+            "status": 1,
+            "stopReason": 1
+          },
+          "deliveries": [
+            2,
+            3,
+            4
+          ],
+          "latest": "The test fails on order."
+        }
+      }
+    },
+    {
+      "state": {
+        "info": {
+          "sessionId": "s1",
+          "agent": {
+            "id": "claude-code",
+            "name": "Claude Code",
+            "version": "2.1.341",
+            "adapterVersion": "0.6.0"
+          },
+          "folder": "/work/app",
+          "startedAt": "1796900000000",
+          "state": {
+            "status": 1,
+            "stopReason": 1
+          },
+          "deliveries": [
+            2,
+            3,
+            4
+          ],
+          "latest": "The test fails on order."
+        },
+        "items": [
+          {
+            "id": "u1",
+            "turnId": "t1",
+            "at": "1796900001000",
+            "user": {
+              "text": "Fix the failing test",
+              "from": 2,
+              "client": "phone-1",
+              "delivery": 1
+            }
+          },
+          {
+            "id": "a1",
+            "turnId": "t1",
+            "at": "1796900002000",
+            "agent": {
+              "model": "claude-sonnet-5-5",
+              "blocks": [
+                {
+                  "kind": 2,
+                  "text": "The test expects a sorted list."
+                },
+                {
+                  "kind": 1,
+                  "text": "Running the tests."
+                }
+              ]
+            }
+          },
+          {
+            "id": "c1",
+            "turnId": "t1",
+            "at": "1796900003000",
+            "title": "Bash",
+            "text": "npm test",
+            "tool": {
+              "name": "Bash",
+              "kind": 6,
+              "status": 3,
+              "summary": "npm test",
+              "output": "1 failing",
+              "durationMs": "2100",
+              "exitCode": 1
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

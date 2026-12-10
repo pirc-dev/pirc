@@ -1,0 +1,65 @@
+{
+  "about": "A compaction replaces the conversation whole with what the agent keeps, a Compacted item first. composerText is for the client to put back in its composer, not part of the state.",
+  "steps": [
+    {
+      "event": {
+        "item": {
+          "id": "u1",
+          "user": {
+            "text": "one"
+          }
+        }
+      }
+    },
+    {
+      "event": {
+        "item": {
+          "id": "a1",
+          "agent": {
+            "blocks": [
+              {
+                "kind": 1,
+                "text": "one"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "event": {
+        "replace": {
+          "items": [
+            {
+              "id": "x1",
+              "title": "Compacted",
+              "compacted": {
+                "summary": "The person asked for one.",
+                "tokensBefore": "56150",
+                "tokensAfter": "12717",
+                "trigger": 1
+              }
+            }
+          ],
+          "composerText": "edit me"
+        }
+      }
+    },
+    {
+      "state": {
+        "items": [
+          {
+            "id": "x1",
+            "title": "Compacted",
+            "compacted": {
+              "summary": "The person asked for one.",
+              "tokensBefore": "56150",
+              "tokensAfter": "12717",
+              "trigger": 1
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
