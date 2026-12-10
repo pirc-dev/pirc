@@ -25,6 +25,7 @@ syntax = "proto3";
 // comments is any adapter from version 4 on.
 package pirc.local.v1alpha1;
 
+import "pirc/v2alpha1/computer.proto";
 import "pirc/v2alpha1/session.proto";
 
 // From a pi.
@@ -48,6 +49,7 @@ message PiFrame {
     Events events = 13;
     CommandReply command_reply = 14;
     HistoryPage history_page = 15;
+    PastSessionsReply past_sessions_reply = 16;
   }
 }
 
@@ -68,6 +70,7 @@ message PircdFrame {
     Command command = 10;
     SnapshotRequest snapshot_request = 11;
     HistoryRequest history_request = 12;
+    PastSessionsRequest past_sessions_request = 13;
   }
 }
 
@@ -290,6 +293,11 @@ message Manifest {
   // past one: "{}" stands for the value. Empty: not offered.
   repeated string name_args = 4;
   repeated string resume_args = 5;
+  // A command that, run once, lists the agent's past sessions when none of
+  // its sessions is running: it connects to pircd as an adapter, answers
+  // one ListPastSessions, and exits. Empty: past sessions are listed only
+  // while one of the agent's sessions runs.
+  repeated string catalogue_command = 6;
 }
 
 // A session whole: sent for each session the adapter runs when it
@@ -347,6 +355,8 @@ message HistoryRequest {
   // The oldest item the client has: the page ends before it.
   string before_item_id = 3;
   uint32 limit = 4;
+  // A child's items (an expanded subagent's); empty, the session's own.
+  string child_id = 5;
 }
 
 message HistoryPage {
@@ -354,4 +364,20 @@ message HistoryPage {
   // Oldest first, ending just before HistoryRequest.before_item_id.
   repeated pirc.v2alpha1.Item items = 2;
   bool more_before = 3;
+}
+
+// A client's ListPastSessions, for this adapter's agent: asked of a
+// running adapter, or of one pircd started by Manifest.catalogue_command,
+// which exits after its reply.
+message PastSessionsRequest {
+  uint64 id = 1;
+  pirc.v2alpha1.ListPastSessions list = 2;
+}
+
+message PastSessionsReply {
+  uint64 id = 1;
+  oneof result {
+    pirc.v2alpha1.PastSessions sessions = 2;
+    pirc.v2alpha1.Rejection rejected = 3;
+  }
 }

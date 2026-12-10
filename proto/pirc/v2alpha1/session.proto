@@ -167,6 +167,9 @@ message SessionInfo {
   // Whether the session's history may still hold more than its items: an
   // agent whose earlier history the adapter cannot read.
   bool history_partial = 16;
+  // The launch that started it (computer.proto's Launch), so the client
+  // that asked can open it; empty when no launch did.
+  string launch_id = 17;
 }
 
 message Agent {
@@ -655,7 +658,9 @@ message Prompt {
   // 1 the agent's default, 2 steer (into the turn under way), 3 queue
   // (after it), 4 interrupt (stop, then send), 5 aside (a side question).
   uint32 delivery = 3;
-  // Sent again with the same key, it is not sent twice.
+  // Sent again with the same key, it is not sent twice, across restarts
+  // of pircd. A client may leave it empty: pircd fills it with
+  // "<client>/<client_seq>".
   string idempotency_key = 4;
   // A command from Commands, with `text` as its arguments.
   string command = 5;
