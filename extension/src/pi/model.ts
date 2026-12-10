@@ -70,6 +70,8 @@ export class PiModel {
   // A streamed reply's item id (Live's message id) to pi's entry id, once
   // pi has saved it: what navigate and fork name.
   private entryOf = new Map<string, string>();
+  // Clients' prompts by Live's request id: who sent each, its key, its item.
+  private prompts = new Map<string, { client: string; idempotencyKey: string; itemId?: string }>();
 
   constructor(
     private readonly live: LiveLike,
@@ -204,6 +206,14 @@ export class PiModel {
     const id = b.case === "assistantMessage" && b.value.messageId ? b.value.messageId : c.entryId || `x${this.nextId++}`;
     for (const it of this.items([c])) {
       const own = it.kind.case === "tool" ? it.id : id;
+      // A client's prompt: who sent it and its key, as session.proto asks.
+      if (b.case === "userMessage" && it.kind.case === "user") {
+        const sent = this.prompts.get(b.value.requestId);
+        if (sent) {
+          Object.assign(it.kind.value, { from: 2, client: sent.client, idempotencyKey: sent.idempotencyKey });
+          sent.itemId = own;
+        }
+      }
       const was = this.held(own);
       // A finished call is not set back to pending by its message.
       if (it.kind.case === "tool" && was?.kind.case === "tool" && was.kind.value.status >= 2) continue;
@@ -293,7 +303,7 @@ export class PiModel {
 
   private handler(): Handler {
     return {
-      prompt: async (p) => {
+      prompt: async (p, client, idempotencyKey) => {
         const text = p.command ? `/${p.command}${p.text ? ` ${p.text}` : ""}` : p.text;
         const delivery = p.delivery === 2 ? Delivery.STEER : p.delivery === 3 ? Delivery.FOLLOW_UP : Delivery.UNSPECIFIED;
         if (p.delivery > 3) throw new Refused(NOT_OFFERED, "pi takes a prompt now, steering, or queued after the turn");
@@ -301,7 +311,15 @@ export class PiModel {
           if (!a.mediaType.startsWith("image/")) throw new Refused(NOT_OFFERED, "pi takes photos only");
           return { $typeName: "pirc.v1alpha1.Image" as const, mimeType: a.mediaType, data: a.inline };
         });
-        await this.must({ case: "prompt", value: { requestId: this.rid(), text, images, delivery } } as never);
+        const requestId = this.rid();
+        this.prompts.set(requestId, { client, idempotencyKey });
+        try {
+          await this.must({ case: "prompt", value: { requestId, text, images, delivery } } as never);
+          return this.prompts.get(requestId)?.itemId;
+        } finally {
+          // Its item, if pi echoed it later, still says who sent it.
+          setTimeout(() => this.prompts.delete(requestId), 60_000).unref?.();
+        }
       },
       answer: async (a, r, client) => {
         const q = this.questions.get(r.id);

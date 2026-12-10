@@ -122,3 +122,20 @@ test("review fix: a streamed reply's item names pi's entry when a client goes to
   assert.ok(!(r.body.case === "rejection" && /no such entry/.test(r.body.value.message)), JSON.stringify(r.body.value));
   live.dispose();
 });
+
+test("a client's prompt, once pi echoes it, is the client's item with its key", async () => {
+  const { pi, live, state, cmd } = await setup();
+  const done = cmd({ case: "prompt", value: { text: "from the phone" } }, "k-1");
+  await new Promise((r) => setTimeout(r, 10));
+  const u = user("from the phone");
+  live.onMessageEnd(u);
+  pi.persist(u);
+  live.onWorking(true);
+  const reply = await done;
+  await new Promise((r) => setTimeout(r, 30));
+  const it = state().items.find((i) => i.kind.case === "user");
+  assert.ok(it?.kind.case === "user");
+  assert.deepEqual([it.kind.value.from, it.kind.value.client, it.kind.value.idempotencyKey], [2, "phone", "k-1"]);
+  assert.ok(reply.body.case === "accepted");
+  live.dispose();
+});
