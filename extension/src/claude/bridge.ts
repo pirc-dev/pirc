@@ -11,7 +11,15 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline";
 
+import { create } from "@bufbuild/protobuf";
+import { ManifestSchema } from "@pirc/protocol/local";
+
 import { standIn, type Model, type PromptPart } from "../agent/standin.ts";
+import { onPath } from "../launch.ts";
+import { ModelAdapter } from "../model/adapter.ts";
+import type { PiFrameKind } from "../pircd/wire.ts";
+import { MODEL_MINOR } from "../pircd/wire.ts";
+import { ClaudeSession } from "./model.ts";
 
 declare const PIRC_VERSION: string;
 const VERSION = typeof PIRC_VERSION === "string" ? PIRC_VERSION : "dev";
@@ -63,6 +71,33 @@ function promptText(parts: PromptPart[]): string {
   return text.trim();
 }
 
+// --- The session model (local version 4) -----------------------------------
+
+// pircd on the session model, when opted in and offered: this session as a
+// ClaudeSession, the stand-in's carrying idle meanwhile.
+let toPircd: ((f: PiFrameKind) => boolean) | undefined;
+const CLAUDE = onPath("claude", process.env.PATH);
+const adapter = new ModelAdapter(
+  { sendFrame: (f) => toPircd?.(f as PiFrameKind) ?? false },
+  () => create(ManifestSchema, {
+    agent: { id: "claude-code", name: "Claude Code", adapterVersion: VERSION },
+    launchCommand: CLAUDE ? [CLAUDE] : [],
+    nameArgs: ["-n", "{}"],
+    resumeArgs: ["--resume", "{}"],
+    minor: MODEL_MINOR,
+  }),
+  (line) => s.host.log(`Claude Code: ${line}`),
+);
+let claude: ClaudeSession | undefined;
+function savePhoto(sessionId: string, data: Uint8Array, mediaType: string): string {
+  const dir = join(tmpdir(), "pirc-claude", sessionId || "session");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const ext = mediaType.split("/")[1]?.replace(/[^a-z0-9]/g, "") || "png";
+  const path = join(dir, `${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${ext}`);
+  writeFileSync(path, data, { mode: 0o600 });
+  return path;
+}
+
 const s = standIn(
   {
     name: "Claude Code",
@@ -79,6 +114,17 @@ const s = standIn(
     status: (text) => out({ c: "status", text }),
     pircd: PIRCD,
     offline: (joined) => (joined ? "PiRC: pircd is off (\"pircd\": false in host.json, or PIRC_PIRCD=0)" : "PiRC: not joined (/pirc join)"),
+    model: {
+      connected: (send) => {
+        toPircd = send;
+        adapter.onConnected();
+      },
+      lost: () => {
+        toPircd = undefined;
+        adapter.lost();
+      },
+      frame: (f) => adapter.onFrame(f),
+    },
   },
   MODELS[2],
 );
@@ -285,6 +331,7 @@ const calls = new Map<string, string>();
 
 function onLine(e: Record<string, any>): void {
   if (TRACE) appendFileSync(TRACE, JSON.stringify(e).slice(0, 400) + "\n");
+  modelLine(e);
   switch (e.t) {
     case "hello":
       return start(e as never);
@@ -340,6 +387,31 @@ function onLine(e: Record<string, any>): void {
       s.end();
       setTimeout(() => process.exit(0), 500).unref();
       return;
+  }
+}
+
+// Every line also to the session's model, made at hello.
+function modelLine(e: Record<string, any>): void {
+  if (e.t === "reply") return;
+  try {
+    if (e.t === "hello" && !claude) {
+      const c = new ClaudeSession({
+        version: VERSION,
+        models: MODELS,
+        command,
+        emit: (b) => adapter.emitter(c.model.sessionId)(b),
+        savePhoto,
+        title: titleOf,
+      });
+      c.onLine(e);
+      claude = c;
+      adapter.add(c.model);
+      return;
+    }
+    claude?.onLine(e);
+    if (e.t === "end" && claude) adapter.remove(claude.model.sessionId);
+  } catch (err) {
+    s.host.fail("claude model", err);
   }
 }
 

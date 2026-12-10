@@ -17,7 +17,7 @@ import { existsSync } from "node:fs";
 import { userInfo } from "node:os";
 
 import { requestName } from "@pirc/protocol";
-import { RelayMode, type PircdWelcome } from "@pirc/protocol/local";
+import { RelayMode, type PircdFrame, type PircdWelcome } from "@pirc/protocol/local";
 
 import { accountDir, hasAccount, readInfo, readSecrets, signingKeyOf } from "../account.ts";
 import { configPath, pircdSettings } from "../config.ts";
@@ -57,6 +57,19 @@ export interface Agent {
   pircd: string | undefined;
   /** Why nothing is shared when pircd is turned off or there is no account. */
   offline(joined: boolean): string;
+  /**
+   * The session on the session model instead (local version 4), when the
+   * agent has an adapter for it and pircd offers it: the link's sends, and
+   * what to do as it connects, drops, and with pircd's frames.
+   */
+  model?: ModelHooks;
+}
+
+export interface ModelHooks {
+  connected(send: (f: PiFrameKind) => boolean): void;
+  lost(): void;
+  /** True when the frame was the model's. */
+  frame(f: PircdFrame): boolean;
 }
 
 export type StandIn = ReturnType<typeof standIn>;
@@ -444,6 +457,7 @@ export function standIn(agent: Agent, first: Model) {
       // The bridge's pircd joins the computer's builds, so that the newest
       // installed runs (pircd/builds.ts); agent.version is the PiRC release.
       ...(agent.pircd ? { build: { version: agent.version, file: agent.pircd } } : {}),
+      ...(agent.model && pircdSettings(config).model ? { maxVersion: 4 } : {}),
       env: cleanEnv(process.env),
       systemd: process.platform === "linux" && existsSync(`/run/user/${userInfo().uid}/systemd/private`),
       cwd: userInfo().homedir,
@@ -453,6 +467,13 @@ export function standIn(agent: Agent, first: Model) {
         switch (st.kind) {
           case "connected":
             mode = RelayMode.UNSPECIFIED;
+            if (st.welcome.version >= 4 && agent.model) {
+              // The session goes on the model; the stand-in's own carrying waits.
+              agent.status("shared on PiRC");
+              agent.model.connected((f) => l.sendFrame(f));
+              return host.usePircd({ kind: "waiting" });
+            }
+            agent.model?.lost();
             if (st.welcome.version >= 2) {
               agent.status("shared on PiRC");
               return host.usePircd(carried(st.welcome));
@@ -460,18 +481,22 @@ export function standIn(agent: Agent, first: Model) {
             agent.status("PiRC: this computer's pircd is too old");
             return;
           case "connecting":
+            agent.model?.lost();
             agent.status("PiRC: connecting");
             return host.usePircd({ kind: "waiting" });
           case "direct":
+            agent.model?.lost();
             // No connection of its own: the session waits for pircd.
             agent.status(st.why === "pircd is turned off" ? agent.offline(hasAccount(dir)) : `PiRC: ${st.why}`);
             return host.usePircd({ kind: "waiting" });
           case "stopped":
+            agent.model?.lost();
             agent.status(`PiRC: ${st.why}`);
             return host.usePircd({ kind: "stopped", why: st.why });
         }
       },
       onFrame: (f) => {
+        if (agent.model?.frame(f)) return;
         const k = f.kind;
         switch (k.case) {
           case "relay":
