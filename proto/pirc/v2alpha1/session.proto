@@ -37,30 +37,36 @@
 // sends back.
 //
 // Item order. Every item has an `order`, the adapter's: one space across
-// the session and all its children, unique, stable for the session's whole
-// life across restarts of the adapter, and rising in the order the items
-// happened, so that a receiver holding only the latest items (more_before)
-// places an upsert, and cuts every list at a Truncate, without holding the
-// items around it. A recipe that meets this from files written in order:
-// the agent's own timestamp for the entry in milliseconds times 65536, plus
-// its position among entries of the same millisecond (pi's entries,
+// the session and all its children, rising in the order the items
+// happened, below 2^53 (exact in JavaScript), so that a receiver holding
+// only the latest items (more_before) places an upsert, and cuts every list
+// at a Truncate, without holding the items around it. Orders need not be
+// unique: every holder sorts by order, then by id (bytewise). The recipe:
+// the timestamp the agent writes for the entry in its file (pi's entries,
 // Claude Code's transcript lines and its subagents' own files, opencode's
-// log). Item ids are unique for the session's whole life, across restarts of
-// the adapter.
+// log), in Unix milliseconds, times 1024, plus the entry's position among
+// that file's entries of the same millisecond (at most 1023). An item sent
+// before the agent has written its entry takes the time the adapter first
+// saw it. An item's order may change only across an adapter Snapshot
+// (when the adapter restarts and reads the files again), which every
+// holder takes whole. Item ids are unique for the session's whole life,
+// across restarts of the adapter.
 //
 // The floor. A holder that has not got the earliest items keeps
 // `floor_order`: the lowest order it would hold. An item below it is not
-// kept (an Older page brings it, and lowers the floor). A snapshot or a
-// Replace with more_before sets it to its first item's order; a Truncate
-// that leaves such a holder no items sets it to after_order + 1. With
+// kept (an Older page brings it, and lowers the floor). A snapshot sets it
+// to its first item's order; a Replace with more_before to
+// Replace.floor_order; a Truncate that leaves such a holder no items to
+// after_order + 1. With
 // more_before unset the floor is 0.
 //
 // Size. An item, encoded, is at most 512 KiB: an agent message at most 8
 // blocks of at most 64 KiB of text each, other text fields at most 64 KiB,
 // inline attachment bytes at most 64 KiB in all (more goes by `ref`). An
-// adapter cuts what is over and sets Item.cut. Every holder drops an
-// ItemAppend that would take a block past 64 KiB or add a ninth block, and
-// sets the item's `cut`.
+// adapter cuts what is over and sets Item.cut. Sizes are in UTF-8 bytes.
+// Every holder drops an ItemAppend that would take a block past 64 KiB or
+// add a ninth block, and sets the item's `cut`; once an item is cut, every
+// later append to it is dropped.
 //
 // Children's items. An item with a child_id is in that child's own list
 // (SessionState.child_items), not the session's: a client gets a child's
@@ -174,6 +180,9 @@ message Replace {
   string composer_text = 2;
   // Items before the first of the session's here exist, not sent.
   bool more_before = 3;
+  // With more_before: the holder's new floor (the first item's order, or
+  // above every item cut away when there is none here).
+  uint64 floor_order = 4;
 }
 
 message RequestClosed {
@@ -819,8 +828,10 @@ message SessionCommand {
 }
 
 // An attachment sent in parts of at most 256 KiB, in order, each answered
-// Accepted; at most 20 MiB in all. pircd keeps the parts until a Prompt
-// names `ref`, or 10 minutes after the last part came. It passes the Prompt
+// Accepted; at most 20 MiB in all, and a Prompt's attachments at most
+// 20 MiB together. pircd keeps the parts until a Prompt naming `ref` gets
+// a reply after which something ran (so a Prompt refused busy can be sent
+// again with them), or 10 minutes after the last part came. It passes the Prompt
 // to the adapter with each attachment's whole bytes in Attachment.inline
 // (the local link has no 1 MiB frame limit; this is the one place inline
 // may pass 64 KiB). A Prompt naming a ref pircd no longer holds goes to the

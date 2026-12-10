@@ -1,0 +1,123 @@
+{
+  "about": "Orders need not be unique: a main item and a subagent's written in the same millisecond can share one. Every holder sorts by order, then by id bytewise, so all place them alike. A Replace with moreBefore sets the floor it carries.",
+  "steps": [
+    {
+      "event": {
+        "item": {
+          "id": "b",
+          "order": "1840000000000000",
+          "user": {
+            "text": "b"
+          }
+        }
+      }
+    },
+    {
+      "event": {
+        "item": {
+          "id": "a",
+          "order": "1840000000000000",
+          "user": {
+            "text": "a, same millisecond"
+          }
+        }
+      }
+    },
+    {
+      "event": {
+        "item": {
+          "id": "c",
+          "order": "1840000000000001",
+          "agent": {
+            "blocks": [
+              {
+                "kind": 1,
+                "text": "c"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "state": {
+        "items": [
+          {
+            "id": "a",
+            "order": "1840000000000000",
+            "user": {
+              "text": "a, same millisecond"
+            }
+          },
+          {
+            "id": "b",
+            "order": "1840000000000000",
+            "user": {
+              "text": "b"
+            }
+          },
+          {
+            "id": "c",
+            "order": "1840000000000001",
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 1,
+                  "text": "c"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "event": {
+        "replace": {
+          "items": [
+            {
+              "id": "x",
+              "order": "1840000000005000",
+              "title": "Compacted",
+              "compacted": {
+                "summary": "earlier"
+              }
+            }
+          ],
+          "moreBefore": true,
+          "floorOrder": "1840000000005000"
+        }
+      }
+    },
+    {
+      "event": {
+        "item": {
+          "id": "late",
+          "order": "1840000000000002",
+          "title": "Bash",
+          "tool": {
+            "name": "Bash",
+            "kind": 6,
+            "status": 3
+          }
+        }
+      }
+    },
+    {
+      "state": {
+        "items": [
+          {
+            "id": "x",
+            "order": "1840000000005000",
+            "title": "Compacted",
+            "compacted": {
+              "summary": "earlier"
+            }
+          }
+        ],
+        "moreBefore": true,
+        "floorOrder": "1840000000005000"
+      }
+    }
+  ]
+}
