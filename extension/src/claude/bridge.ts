@@ -5,7 +5,7 @@
 // clients ask goes back the same way on standard output. In between, a
 // stand-in for pi (agent/standin.ts) carries the session to the computer's
 // pircd as a pi session is carried.
-import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,6 +20,7 @@ import { ModelAdapter } from "../model/adapter.ts";
 import type { PiFrameKind } from "../pircd/wire.ts";
 import { MODEL_MINOR } from "../pircd/wire.ts";
 import { ClaudeSession } from "./model.ts";
+import { pastSessions, titleOf } from "./past.ts";
 
 declare const PIRC_VERSION: string;
 const VERSION = typeof PIRC_VERSION === "string" ? PIRC_VERSION : "dev";
@@ -87,6 +88,8 @@ const adapter = new ModelAdapter(
     minor: MODEL_MINOR,
   }),
   (line) => s.host.log(`Claude Code: ${line}`),
+  // Every one but this session.
+  async (list) => pastSessions(list, undefined, (id) => id === claude?.model.sessionId),
 );
 let claude: ClaudeSession | undefined;
 function savePhoto(sessionId: string, data: Uint8Array, mediaType: string): string {
@@ -278,31 +281,6 @@ function describe(input: Record<string, unknown>): string {
 }
 
 // --- The session's name and spending ---------------------------------------
-
-// The session's name: the one `claude -n` or /rename set, else the title
-// Claude Code gives the conversation itself. Claude Code keeps both in the
-// transcript, again every so often, and plugins have no call for either. Its
-// last megabyte is enough.
-function titleOf(transcript: string): string | undefined {
-  let name: string | undefined;
-  let made: string | undefined;
-  try {
-    const fd = openSync(transcript, "r");
-    try {
-      const size = fstatSync(fd).size;
-      const buf = Buffer.alloc(Math.min(size, 1 << 20));
-      readSync(fd, buf, 0, buf.length, size - buf.length);
-      const text = buf.toString("utf8");
-      for (const m of text.matchAll(/"type":"custom-title","customTitle":("(?:[^"\\]|\\.)*")/g)) name = JSON.parse(m[1]) as string;
-      for (const m of text.matchAll(/"type":"ai-title","aiTitle":("(?:[^"\\]|\\.)*")/g)) made = JSON.parse(m[1]) as string;
-    } finally {
-      closeSync(fd);
-    }
-  } catch {
-    // No transcript yet: a new session has none until its first message.
-  }
-  return name || made || undefined;
-}
 
 // What the session has cost, from Claude Code's own ledger, and how full the
 // context is.
