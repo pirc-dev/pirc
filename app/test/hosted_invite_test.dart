@@ -52,7 +52,7 @@ void main() {
     expect((r.valid, r.review), (true, true));
     final open = await up(review);
     addTearDown(open.dispose);
-    expect(relay.cmd('invites-hosted'), contains('review  1 left'));
+    expect(relay.cmd('invites-hosted'), contains('review  1 used  1 left'));
 
     relay.cmd('signups-hosted', ['closed']);
     expect((await checkInvite(e2e: e2e, origin: relay.origin)).mode, v2.SignUpMode.SIGN_UP_MODE_CLOSED);

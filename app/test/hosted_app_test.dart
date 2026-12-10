@@ -225,7 +225,7 @@ void main() {
     await tester.tap(find.text('Continue'));
     await until(tester, () => find.byType(SessionsScreen).evaluate().isNotEmpty && model(tester).relay.state == 'ready');
     expect(model(tester).relay.state, 'ready', reason: shown(tester));
-    expect(relay.cmd('invites-hosted'), contains('review  0 left'));
+    expect(relay.cmd('invites-hosted'), contains('review  1 used  0 left'));
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 31));
   }, skip: !ready);

@@ -23,7 +23,9 @@ process.once("SIGTERM", end);
 process.once("SIGINT", end);
 const commands = createInterface({ input: process.stdin });
 commands.on("close", end);
-const pi = await startPi(h, undefined, "", "pi");
+// pircd off: the test is of a pi joined by /pirc join, saying itself that
+// it was removed.
+const pi = await startPi(h, undefined, "", "pi", [], { pircd: false });
 
 async function until<T>(what: string, find: () => T | undefined, ms = 20_000): Promise<T> {
   const deadline = Date.now() + ms;
