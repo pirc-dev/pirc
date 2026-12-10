@@ -98,6 +98,10 @@ message SessionGone {
   SessionRef ref = 1;
   // As Ended.reason.
   uint32 reason = 2;
+  // The session that took its place in the same process (a clear, pi's
+  // new session), so that a client showing it can follow. A session a
+  // launch started is followed by its launch_id instead.
+  SessionRef replaced_by = 3;
 }
 
 message Listed {}
@@ -147,6 +151,8 @@ message Older {
   string before_item_id = 1;
   // At most this many; pircd may send fewer, to fit a frame.
   uint32 limit = 2;
+  // An expanded child's older items, not the session's.
+  string child_id = 3;
 }
 
 message Expand {
@@ -199,9 +205,11 @@ message Snapshot {
   SessionState state = 5;
   // Items before the first in state exist: an Older send fetches them.
   bool more_before = 6;
-  // A snapshot over one frame (1 MiB) is cut into parts, each a
-  // SessionState with more of the items, in order: this is not the last.
-  // The parts follow each other on the channel with nothing between.
+  // A snapshot over one frame (1 MiB) is cut into parts: this is not the
+  // last. The first part's state is whole but for the items that did not
+  // fit; each later part's state holds only more items, in order, every
+  // other field empty and ignored. The parts follow each other on the
+  // channel with nothing between.
   bool more = 7;
 }
 
@@ -209,7 +217,10 @@ message Snapshot {
 // session; `seq` is the number of the last one here, where the client
 // stands once it has applied them. Events this channel is not sent (an
 // unexpanded child's items) are numbered too, so seq may move on by more
-// than the events here. A subscribe within the window gets these with no
+// than the events here. pircd tells a child's events by the item they name
+// (an append names no child). A truncate or a replace goes to every
+// subscriber: one that holds none of an unexpanded child's items finds
+// nothing of them to drop. A subscribe within the window gets these with no
 // snapshot. pircd keeps a window of each session's events, at least the
 // last 1024 or 4 MiB, whichever holds more.
 message Changes {

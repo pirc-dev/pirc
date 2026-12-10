@@ -5,7 +5,6 @@ syntax = "proto3";
 // session, which only clients of today's protocol are still shown.
 package pirc.v2alpha1;
 
-import "google/protobuf/timestamp.proto";
 import "pirc/v2alpha1/session.proto";
 
 message Computer {
@@ -111,8 +110,9 @@ message PastSession {
   string folder = 3;
   // Its first prompt, cut short.
   string first_prompt = 4;
-  google.protobuf.Timestamp created_at = 5;
-  google.protobuf.Timestamp modified_at = 6;
+  // Unix milliseconds.
+  int64 created_at = 5;
+  int64 modified_at = 6;
   uint32 messages = 7;
 }
 
