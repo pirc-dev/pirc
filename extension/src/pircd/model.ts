@@ -708,6 +708,12 @@ export class ModelHost {
       if (p) return void p.waiters.push(from.done);
     }
     const b = cmd.body;
+    // A prompt that reached the agent already (its reply lost with an
+    // adapter that restarted): its item is there, under the same key.
+    if (b.case === "prompt" && cmd.idempotencyKey) {
+      const it = h.state.items.find((x) => x.kind.case === "user" && x.kind.value.idempotencyKey === cmd.idempotencyKey && (x.kind.value.client === from.name || x.kind.value.client === ""));
+      if (it) return from.done(create(SessionReplySchema, { body: { case: "accepted", value: { itemId: it.id } } }));
+    }
     if (b.case === "upload") return this.upload(keyHex, dedupe, b.value, from.done);
     let answer: string | undefined;
     let uploads: string[] | undefined;

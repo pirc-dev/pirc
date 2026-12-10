@@ -123,7 +123,12 @@ numbers what it sends them itself, apart from the model's numbers:
 | set_muted | RunAction `mute` or `unmute`, by `muted` |
 
 A request whose action is not listed, or not available, is answered
-INVALID with `unavailable_reason`, as today's "update it".
+INVALID with `unavailable_reason`, as today's "update it". That is the
+same refusal as the model's: pircd and the adapters refuse such an
+action with Rejection code 8 (not offered), and today's protocol has no
+code 8, so pircd gives every rejection to an old client as its nearest
+`ErrorCode`: 1 and 8 as INVALID, 2 BUSY, 4 SESSION_GONE, 6 CONFLICT, 7
+RATE_LIMITED.
 
 ## Not carried
 

@@ -195,3 +195,18 @@ test("the history from pircd's copy, at the seq the client goes on from", () => 
   const all = d.history(s, "h2", 0, "");
   assert.ok(all.body.case === "history" && all.body.value.items[0].body.case === "userMessage" && all.body.value.items[0].body.value.requestId === "p1");
 });
+
+test("a prompt resent after its reply was lost reaches the agent once", async () => {
+  const { ModelHost } = await import("../src/pircd/model.ts");
+  const { PiFrameSchema } = await import("@pirc/protocol/local");
+  const sent: unknown[] = [];
+  const m = new ModelHost({ pircdVersion: "dev", computer: () => computer, log: () => {}, invalidCode: 4 });
+  const a = { instance: "cc-1", send: (k: unknown) => sent.push(k) };
+  m.adapterConnected(a);
+  m.adapterFrame(a, fromJson(PiFrameSchema, { snapshot: { sessionId: "s1", state: { items: [{ id: "u7", order: "1", user: { text: "run the tests", idempotencyKey: "kp5", client: "0102030405060708" } }] } } }));
+  const key = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  let reply: unknown;
+  m.sessionCommand("cc-1", "s1", fromJson((await import("@pirc/protocol/v2")).SessionCommandSchema, { idempotencyKey: "kp5", prompt: { text: "run the tests" } }), { key, name: "0102030405060708", done: (r) => (reply = r) });
+  assert.equal(sent.length, 0, "not passed to the adapter again");
+  assert.ok((reply as { body: { case: string; value: { itemId: string } } }).body.case === "accepted" && (reply as { body: { value: { itemId: string } } }).body.value.itemId === "u7");
+});
