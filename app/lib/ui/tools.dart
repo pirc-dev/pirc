@@ -277,7 +277,7 @@ class _ToolsViewState extends State<ToolsView> {
                 for (final (i, l) in shown.indexed)
                   TextSpan(
                     text: '${l.isEmpty ? ' ' : l}${i < shown.length - 1 ? '\n' : ''}',
-                    style: TextStyle(color: r?.isError == true || _failing.hasMatch(l.trim()) ? look.del : _passing.hasMatch(l.trim()) ? look.add : look.ink2),
+                    style: TextStyle(color: (r?.isError == true && command == null) || _failing.hasMatch(l.trim()) ? look.del : _passing.hasMatch(l.trim()) ? look.add : look.ink2),
                   ),
               ]), style: pre),
             if (r != null && r.images.isNotEmpty)

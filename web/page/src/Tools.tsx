@@ -1,8 +1,10 @@
 // A run of tool calls on its own, out of the chat (New): its list, one line
 // for each call saying what it did and how it went, and a call opened, its
 // command or arguments, its output and its details one under the other,
-// each with Copy. Beside the chat on a computer; over it from the bottom on
-// a phone, at half height first, dragged up for all of it.
+// each with Copy; a command's output coloured line by line, failed or
+// not, and any other tool's failure all in red. Beside the chat on a
+// computer; over it from the bottom on a phone, at half height first,
+// dragged up for all of it.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ToolItem } from "../../core/view.ts";
@@ -101,7 +103,7 @@ function Call(p: { t: ToolItem; waiting: boolean; outRef: React.Ref<HTMLElement>
             ? <p className="text-[12.5px] text-ink3">{r ? "No output." : "Nothing yet."}</p>
             : (
               <div className={pre}>
-                {shown.map((l, i) => <div key={i} className={r?.isError ? "text-del" : failing.test(l.trim()) ? "text-del" : passing.test(l.trim()) ? "text-add" : "text-ink2"}>{l || " "}</div>)}
+                {shown.map((l, i) => <div key={i} className={r?.isError && command === undefined ? "text-del" : failing.test(l.trim()) ? "text-del" : passing.test(l.trim()) ? "text-add" : "text-ink2"}>{l || " "}</div>)}
               </div>
             )}
           {r?.images?.length ? <div className="mt-2"><Thumbs images={r.images} /></div> : null}
