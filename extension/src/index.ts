@@ -163,6 +163,7 @@ function linkPircd(root: string, again = false): void {
         minor: MODEL_MINOR,
       }),
       (line) => proc.host.log(line),
+      (list) => proc.host.pastSessions(list),
     ));
   const carried = (welcome: PircdWelcome) => ({ kind: "carried" as const, send: (k: PiFrameKind) => link.sendFrame(k), signingKey: welcome.signingKey, ...(welcome.version >= 4 ? { model: adapter() } : {}) });
   const uid = userInfo().uid;

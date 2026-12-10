@@ -80,3 +80,16 @@ test("tail widens back over a tie", () => {
   assert.deepEqual(r.items.map((x: any) => x.id), ["b", "c", "d"]);
   assert.equal(r.more, true);
 });
+
+test("past sessions are listed by the adapter's lister, or refused without one", async () => {
+  const sent: ModelFrame[] = [];
+  const link = { sendFrame: (f: ModelFrame) => (sent.push(f), true) };
+  const req = create(PircdFrameSchema, { kind: { case: "pastSessionsRequest", value: { id: 9n, list: { agent: "pi", max: 1 } } } });
+  new ModelAdapter(link, () => create(ManifestSchema)).onFrame(req);
+  new ModelAdapter(link, () => create(ManifestSchema), undefined, async (l) => ({ agent: l.agent, sessions: [{ id: "/s/1.jsonl", title: "one" }], next: "1" })).onFrame(req);
+  await new Promise((r) => setTimeout(r, 0));
+  const replies = sent.map((f) => (f.case === "pastSessionsReply" ? f.value : undefined)!);
+  assert.equal(replies[0].result.case === "rejected" && replies[0].result.value.code, 8);
+  assert.ok(replies[1].result.case === "sessions");
+  assert.deepEqual([replies[1].id, replies[1].result.value.sessions[0].id, replies[1].result.value.next], [9n, "/s/1.jsonl", "1"]);
+});

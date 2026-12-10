@@ -6,18 +6,21 @@
 // On every connection, the first and each after a reconnect, pircd may hold
 // nothing: the Manifest goes first, then a Snapshot of every session, and a
 // session's Events only after its Snapshot on that connection.
-import { create, toBinary } from "@bufbuild/protobuf";
+import { create, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import {
   CommandReplySchema,
   EventsSchema,
   HistoryPageSchema,
+  PastSessionsReplySchema,
   type Manifest,
   SnapshotSchema,
   type PircdFrame,
 } from "@pirc/protocol/local";
 import { ItemSchema, SessionStateSchema, type Item, type SessionEvent, type SessionState } from "@pirc/protocol/session";
 
-import { FAILED, GONE, NOT_OFFERED, rejection, type ModelSession } from "./session.ts";
+import { PastSessionsSchema, type ListPastSessions } from "@pirc/protocol/v2";
+
+import { FAILED, GONE, NOT_OFFERED, Refused, rejection, type ModelSession } from "./session.ts";
 
 /** The frames an adapter sends at version 4. */
 export type ModelFrame =
@@ -25,7 +28,11 @@ export type ModelFrame =
   | { case: "snapshot"; value: ReturnType<typeof create<typeof SnapshotSchema>> }
   | { case: "events"; value: ReturnType<typeof create<typeof EventsSchema>> }
   | { case: "commandReply"; value: ReturnType<typeof create<typeof CommandReplySchema>> }
-  | { case: "historyPage"; value: ReturnType<typeof create<typeof HistoryPageSchema>> };
+  | { case: "historyPage"; value: ReturnType<typeof create<typeof HistoryPageSchema>> }
+  | { case: "pastSessionsReply"; value: ReturnType<typeof create<typeof PastSessionsReplySchema>> };
+
+/** The agent's past sessions, a page of them; throws Refused to refuse. */
+export type PastSessionsLister = (list: ListPastSessions) => Promise<MessageInitShape<typeof PastSessionsSchema>>;
 
 export interface Link {
   /** False while not connected: the frame is not sent. */
@@ -60,6 +67,7 @@ export class ModelAdapter {
     private readonly link: Link,
     private readonly manifest: () => Manifest,
     private readonly log: (s: string) => void = () => {},
+    private readonly pastSessions?: PastSessionsLister,
   ) {}
 
   /** The emit for a session's ModelSession: its events once it is shown. */
@@ -150,6 +158,19 @@ export class ModelAdapter {
           page.moreBefore = t.more;
         }
         this.link.sendFrame({ case: "historyPage", value: page });
+        return true;
+      }
+      case "pastSessionsRequest": {
+        const { id, list } = k.value;
+        const reply = (result: MessageInitShape<typeof PastSessionsReplySchema>["result"]) =>
+          this.link.sendFrame({ case: "pastSessionsReply", value: create(PastSessionsReplySchema, { id, result }) });
+        const no = (code: number, message: string) => reply({ case: "rejected", value: { code, message } });
+        if (!this.pastSessions || !list) no(NOT_OFFERED, "this agent lists no past sessions");
+        else
+          void this.pastSessions(list).then(
+            (v) => reply({ case: "sessions", value: v }),
+            (e) => (e instanceof Refused ? no(e.code, e.message) : no(FAILED, String(e))),
+          );
         return true;
       }
       default:
