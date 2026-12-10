@@ -1,0 +1,410 @@
+// One agent session as an adapter keeps it on the agent-neutral model
+// (pirc.v2alpha1, session.proto): the adapter says what happens in its
+// agent's own terms through these calls, and the session turns them into
+// SessionEvents, keeps the state they give (protocol/session.ts, the reducer
+// every holder shares), and carries out clients' commands through `Handler`
+// after the checks session.proto asks of every adapter.
+//
+// What the rules ask, done here once for every agent:
+// - Item order: one space per session, below 2^53, a new item at least its
+//   list's last order plus one ("Item order").
+// - Request revisions rising on every change, and answers to an earlier
+//   one refused.
+// - Idempotency keys kept, with their replies, for a day, only for commands
+//   carried out.
+// - Refusing what is at the computer, not listed or not available, and
+//   prompt text the agent would run as a command.
+// - Secret answers taken out of every item sent after them.
+import { clone, create, equals, type MessageInitShape } from "@bufbuild/protobuf";
+import { randomBytes } from "node:crypto";
+import {
+  AcceptedSchema,
+  ActionsSchema,
+  type Answer,
+  applyEvent,
+  ChildSchema,
+  CommandsSchema,
+  type Item,
+  ItemSchema,
+  PanelsSchema,
+  type Prompt,
+  QueueSchema,
+  type Request,
+  RequestSchema,
+  type SessionCommand,
+  type SessionEvent,
+  SessionEventSchema,
+  SessionInfoSchema,
+  type SessionReply,
+  SessionReplySchema,
+  type SessionState,
+  SessionStateSchema,
+  SettingsSchema,
+  UsageSchema,
+  emptyState,
+} from "@pirc/protocol/session";
+
+// Rejection.code values (session.proto).
+export const INVALID = 1;
+export const BUSY = 2;
+export const TIMED_OUT = 3;
+export const GONE = 4;
+export const FAILED = 5;
+export const CONFLICT = 6;
+export const RATE_LIMITED = 7;
+export const NOT_OFFERED = 8;
+
+// RequestClosed.outcome values.
+export const ANSWERED = 1;
+export const ANSWERED_OUTSIDE = 2;
+export const EXPIRED = 3;
+export const WITHDRAWN = 4;
+export const REFUSED = 5;
+export const DISMISSED = 6;
+
+export const KEY_MS = 24 * 60 * 60 * 1000;
+const MASK = "••••••";
+
+export class Refused extends Error {
+  constructor(readonly code: number, message: string) {
+    super(message);
+  }
+}
+
+/** What the agent does for PiRC's clients; each throws Refused to refuse. */
+export interface Handler {
+  /** Resolves with the id of the item the prompt made, when it made one. */
+  prompt(p: Prompt, client: string): Promise<string | void>;
+  /** The request and option are the session's own copies, checked. */
+  answer(a: Answer, request: Request, client: string): Promise<void>;
+  setSetting(id: string, value: string): Promise<void>;
+  action(c: Extract<SessionCommand["body"], { case: "action" }>["value"]): Promise<void>;
+  /** Any other command: queue edits, children, detail, branches. */
+  other?(c: SessionCommand, client: string): Promise<SessionReply | void>;
+  /** Whether the agent would run this prompt text as a command of its own. */
+  isCommandText?(text: string): boolean;
+}
+
+export interface Options {
+  sessionId: string;
+  /** Batches of events, in order. */
+  emit: (events: SessionEvent[]) => void;
+  handler: Handler;
+  now?: () => number;
+  run?: string;
+}
+
+export class ModelSession {
+  readonly sessionId: string;
+  readonly run: string;
+  readonly state: SessionState;
+  private pending: SessionEvent[] = [];
+  private flushing = false;
+  private revisions = new Map<string, number>();
+  private keys = new Map<string, { at: number; reply: SessionReply }>();
+  private inFlight = new Map<string, Promise<SessionReply>>();
+  private secrets = new Set<string>();
+  private readonly now: () => number;
+
+  constructor(private readonly o: Options) {
+    this.sessionId = o.sessionId;
+    this.run = o.run ?? randomBytes(8).toString("hex");
+    this.now = o.now ?? Date.now;
+    this.state = emptyState();
+    this.state.run = this.run;
+  }
+
+  /** The session whole, as a Snapshot carries it. */
+  snapshot(): SessionState {
+    return clone(SessionStateSchema, this.state);
+  }
+
+  private send(e: SessionEvent): void {
+    applyEvent(this.state, e);
+    this.pending.push(e);
+    if (this.flushing) return;
+    this.flushing = true;
+    queueMicrotask(() => this.flush());
+  }
+
+  /** Sends the events so far now, rather than at the end of this task. */
+  flush(): void {
+    this.flushing = false;
+    if (!this.pending.length) return;
+    const batch = this.pending;
+    this.pending = [];
+    this.o.emit(batch);
+  }
+
+  private ev(body: SessionEvent["body"]): void {
+    this.send(create(SessionEventSchema, { body }));
+  }
+
+  // --- what the agent says ------------------------------------------------
+
+  info(i: MessageInitShape<typeof SessionInfoSchema>): void {
+    const v = create(SessionInfoSchema, { ...i, sessionId: this.sessionId });
+    if (this.state.info && equals(SessionInfoSchema, this.state.info, v)) return;
+    this.ev({ case: "info", value: v });
+  }
+
+  /** The info so far with these fields changed. */
+  infoChange(ch: Partial<MessageInitShape<typeof SessionInfoSchema>>): void {
+    const base = this.state.info ? clone(SessionInfoSchema, this.state.info) : create(SessionInfoSchema);
+    this.info({ ...base, ...ch } as MessageInitShape<typeof SessionInfoSchema>);
+  }
+
+  // The highest order sent in this run, across every list: a new item goes
+  // above it, so that within a run no two items share an order at all.
+  private top = 0n;
+
+  private find(id: string): Item | undefined {
+    for (const l of [this.state, ...Object.values(this.state.childItems)]) for (const it of l.items) if (it.id === id) return it;
+    return undefined;
+  }
+
+  /**
+   * An item, whole. `order` is the recipe's (orderOf) when the agent has
+   * written the entry; else the time it was first seen is used. An item
+   * already held keeps its order.
+   */
+  item(i: MessageInitShape<typeof ItemSchema>): Item {
+    const it = create(ItemSchema, i);
+    const held = this.find(it.id);
+    if (held) it.order = held.order;
+    else {
+      const base = it.order || orderOf(Number(it.at) || this.now(), 0);
+      const next = this.top + 1n;
+      it.order = base > next ? base : next;
+      this.top = it.order;
+    }
+    this.redact(it);
+    this.ev({ case: "item", value: it });
+    return it;
+  }
+
+  /** Text streamed into an agent message's block. */
+  append(itemId: string, block: number, text: string, kind = 1): void {
+    if (!text) return;
+    this.ev({ case: "append", value: { $typeName: "pirc.v2alpha1.ItemAppend", itemId, block, kind, text: this.mask(text) } });
+  }
+
+  /** Cuts every list after `afterItemId` (empty: all of it). */
+  truncateAfter(afterItemId: string, composerText = ""): void {
+    const order = afterItemId ? this.find(afterItemId)?.order : 0n;
+    if (order === undefined) return;
+    this.ev({ case: "truncate", value: { $typeName: "pirc.v2alpha1.Truncate", afterOrder: order, composerText } });
+  }
+
+  replace(items: MessageInitShape<typeof ItemSchema>[], composerText = ""): void {
+    let last = 0n;
+    const all = items.map((i) => {
+      const it = create(ItemSchema, i);
+      const base = it.order || orderOf(Number(it.at) || this.now(), 0);
+      it.order = base > last ? base : last + 1n;
+      last = it.order;
+      if (last > this.top) this.top = last;
+      this.redact(it);
+      return it;
+    });
+    this.ev({ case: "replace", value: { $typeName: "pirc.v2alpha1.Replace", items: all, composerText, moreBefore: false, floorOrder: 0n } });
+  }
+
+  /** A request opened, or changed (its revision rises when it changes). */
+  request(i: MessageInitShape<typeof RequestSchema>): Request {
+    const r = create(RequestSchema, i);
+    const held = this.state.requests.find((x) => x.id === r.id);
+    if (held) {
+      const same = equals(RequestSchema, { ...held, revision: 0 } as Request, { ...r, revision: 0 } as Request);
+      if (same) return held;
+      r.revision = held.revision + 1;
+    } else r.revision = Math.max(1, (this.revisions.get(r.id) ?? 0) + 1);
+    this.revisions.set(r.id, r.revision);
+    this.ev({ case: "request", value: r });
+    return r;
+  }
+
+  closeRequest(requestId: string, outcome: number, answeredBy = "", reason = ""): void {
+    if (!this.state.requests.some((r) => r.id === requestId)) return;
+    this.ev({ case: "requestClosed", value: { $typeName: "pirc.v2alpha1.RequestClosed", requestId, outcome, answeredBy, reason } });
+  }
+
+  private whole<T extends { $typeName: string }>(c: "settings" | "queue" | "actions" | "panels" | "commands" | "usage", schema: any, v: T, held: T | undefined): void {
+    if (held && equals(schema, held, v)) return;
+    this.ev({ case: c, value: v } as unknown as SessionEvent["body"]);
+  }
+
+  settings(v: MessageInitShape<typeof SettingsSchema>): void {
+    this.whole("settings", SettingsSchema, create(SettingsSchema, v), this.state.settings);
+  }
+  queue(v: MessageInitShape<typeof QueueSchema>): void {
+    this.whole("queue", QueueSchema, create(QueueSchema, v), this.state.queue);
+  }
+  actions(v: MessageInitShape<typeof ActionsSchema>): void {
+    this.whole("actions", ActionsSchema, create(ActionsSchema, v), this.state.actions);
+  }
+  panels(v: MessageInitShape<typeof PanelsSchema>): void {
+    this.whole("panels", PanelsSchema, create(PanelsSchema, v), this.state.panels);
+  }
+  commands(v: MessageInitShape<typeof CommandsSchema>): void {
+    this.whole("commands", CommandsSchema, create(CommandsSchema, v), this.state.commands);
+  }
+  usage(v: MessageInitShape<typeof UsageSchema>): void {
+    this.whole("usage", UsageSchema, create(UsageSchema, v), this.state.usage);
+  }
+
+  child(v: MessageInitShape<typeof ChildSchema>): void {
+    const c = create(ChildSchema, v);
+    const held = this.state.children.find((x) => x.id === c.id);
+    if (held && equals(ChildSchema, held, c)) return;
+    this.ev({ case: "child", value: c });
+  }
+
+  childRemoved(childId: string): void {
+    if (!this.state.children.some((c) => c.id === childId)) return;
+    this.ev({ case: "childRemoved", value: { $typeName: "pirc.v2alpha1.ChildRemoved", childId } });
+  }
+
+  ended(reason: number, replacedBy = "", message = ""): void {
+    this.ev({ case: "ended", value: { $typeName: "pirc.v2alpha1.Ended", reason, replacedBy, message } });
+    this.flush();
+  }
+
+  // --- secrets ------------------------------------------------------------
+
+  private mask(text: string): string {
+    for (const s of this.secrets) if (s && text.includes(s)) text = text.split(s).join(MASK);
+    return text;
+  }
+
+  private redact(it: Item): void {
+    if (!this.secrets.size) return;
+    it.text = this.mask(it.text);
+    const k = it.kind;
+    if (k.case === "agent") for (const b of k.value.blocks) b.text = this.mask(b.text);
+    else if (k.case === "tool") {
+      k.value.input = this.mask(k.value.input);
+      k.value.output = this.mask(k.value.output);
+      k.value.summary = this.mask(k.value.summary);
+    } else if (k.case === "user") k.value.text = this.mask(k.value.text);
+    else if (k.case === "command") k.value.output = this.mask(k.value.output);
+  }
+
+  // --- what clients ask ---------------------------------------------------
+
+  /** A client's command, checked, carried out at most once per key. */
+  async command(c: SessionCommand, client: string): Promise<SessionReply> {
+    const key = c.idempotencyKey;
+    const t = this.now();
+    for (const [k, v] of this.keys) if (t - v.at > KEY_MS) this.keys.delete(k);
+    if (key) {
+      const done = this.keys.get(key);
+      if (done) return done.reply;
+      const running = this.inFlight.get(key);
+      if (running) return running;
+    }
+    const p = this.carry(c, client);
+    if (key) this.inFlight.set(key, p);
+    try {
+      const r = await p;
+      // Kept only when something ran: a refusal before acting is not.
+      if (key && r.body.case !== "rejection") this.keys.set(key, { at: this.now(), reply: r });
+      return r;
+    } finally {
+      if (key) this.inFlight.delete(key);
+    }
+  }
+
+  private async carry(c: SessionCommand, client: string): Promise<SessionReply> {
+    const h = this.o.handler;
+    try {
+      const b = c.body;
+      switch (b.case) {
+        case "prompt": {
+          const p = b.value;
+          if (p.command) {
+            const cmd = this.state.commands?.commands.find((x) => x.name === p.command);
+            if (!cmd || cmd.atComputer) throw new Refused(NOT_OFFERED, `${p.command} is not offered here`);
+          } else if (h.isCommandText?.(p.text)) throw new Refused(NOT_OFFERED, "that text would run a command; send it as a command");
+          if (p.attachments.some((a) => a.ref && !a.inline.length)) throw new Refused(INVALID, "an attachment did not arrive whole: send it again");
+          const id = await h.prompt(p, client);
+          return accepted(id || "");
+        }
+        case "answer": {
+          const a = b.value;
+          const r = this.state.requests.find((x) => x.id === a.requestId);
+          if (!r) throw new Refused(GONE, "that question is no longer open");
+          if (r.atComputer) throw new Refused(NOT_OFFERED, "this is answered at the computer");
+          if (a.revision !== r.revision) throw new Refused(CONFLICT, "the question changed: look at it again");
+          if (a.optionId) {
+            const opts = optionsOf(r);
+            const o = opts.find((x) => x.id === a.optionId);
+            if (!o) throw new Refused(INVALID, "no such choice");
+            if (o.atComputer) throw new Refused(NOT_OFFERED, "that choice is made at the computer");
+          }
+          this.keepSecrets(r, a);
+          await h.answer(a, r, client);
+          return accepted("");
+        }
+        case "setSetting": {
+          const { id, value } = b.value;
+          const s = this.state.settings?.settings.find((x) => x.id === id);
+          if (!s || s.atComputer) throw new Refused(NOT_OFFERED, "that setting is not changed here");
+          if (s.kind === 1 && !s.values.some((v) => v.id === value)) throw new Refused(NOT_OFFERED, "that value is not offered");
+          await h.setSetting(id, value);
+          return accepted("");
+        }
+        case "action": {
+          const a = this.state.actions?.actions.find((x) => x.id === b.value.id);
+          if (!a || a.atComputer) throw new Refused(NOT_OFFERED, "that is not offered here");
+          if (!a.available) throw new Refused(BUSY, a.unavailableReason || "not now");
+          await h.action(b.value);
+          return accepted("");
+        }
+        default: {
+          if (!h.other) throw new Refused(NOT_OFFERED, "not offered by this agent");
+          const r = await h.other(c, client);
+          return r ?? accepted("");
+        }
+      }
+    } catch (e) {
+      if (e instanceof Refused) return rejection(e.code, e.message);
+      return rejection(FAILED, e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  private keepSecrets(r: Request, a: Answer): void {
+    if (r.kind.case !== "form") return;
+    for (const q of r.kind.value.questions) {
+      if (!q.secret) continue;
+      const f = a.fields.find((x) => x.questionId === q.id);
+      if (f?.text) this.secrets.add(f.text);
+    }
+  }
+}
+
+function optionsOf(r: Request) {
+  switch (r.kind.case) {
+    case "permission":
+      return r.kind.value.options;
+    case "planReview":
+      return r.kind.value.options;
+    case "picker":
+      return r.kind.value.entries;
+    default:
+      return [];
+  }
+}
+
+export function accepted(itemId: string): SessionReply {
+  return create(SessionReplySchema, { body: { case: "accepted", value: create(AcceptedSchema, { itemId }) } });
+}
+
+export function rejection(code: number, message: string): SessionReply {
+  return create(SessionReplySchema, { body: { case: "rejection", value: { $typeName: "pirc.v2alpha1.Rejection", code, message } } });
+}
+
+/** The order recipe: Unix ms times 1024 plus the position within the ms. */
+export function orderOf(ms: number, position: number): bigint {
+  return BigInt(Math.floor(ms)) * 1024n + BigInt(Math.min(Math.max(0, position), 1023));
+}

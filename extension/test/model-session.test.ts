@@ -1,0 +1,117 @@
+// The adapter's side of the session model: what every adapter gets from
+// ModelSession whatever its agent (order, revisions, keys, checks, secrets),
+// and that its events give every holder its own state.
+import { create } from "@bufbuild/protobuf";
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { emptyState, reduce, SessionCommandSchema, type SessionEvent } from "@pirc/protocol/session";
+import { ANSWERED, BUSY, CONFLICT, ModelSession, NOT_OFFERED, orderOf, type Handler } from "../src/model/session.ts";
+
+function make(h: Partial<Handler> = {}) {
+  const sent: SessionEvent[] = [];
+  const did: string[] = [];
+  const handler: Handler = {
+    async prompt(p) { did.push(`prompt ${p.text}`); return "u9"; },
+    async answer(a) { did.push(`answer ${a.optionId}`); },
+    async setSetting(id, v) { did.push(`set ${id}=${v}`); },
+    async action(a) { did.push(`action ${a.id}`); },
+    isCommandText: (t) => t.startsWith("/"),
+    ...h,
+  };
+  let t = 1_800_000_000_000;
+  const s = new ModelSession({ sessionId: "s1", emit: (b) => sent.push(...b), handler, now: () => t, run: "r1" });
+  return { s, sent, did, tick: (ms: number) => { t += ms; } };
+}
+
+const cmd = (body: any, key = "") => create(SessionCommandSchema, { idempotencyKey: key, body });
+
+test("a new item takes at least its list's last order plus one; a held one keeps its order", () => {
+  const { s } = make();
+  const a = s.item({ id: "a", order: orderOf(1000, 0), kind: { case: "user", value: { text: "one" } } });
+  const b = s.item({ id: "b", order: orderOf(1000, 0), kind: { case: "agent", value: {} } });
+  assert.equal(b.order, a.order + 1n);
+  const c = s.item({ id: "c", order: orderOf(500, 0) });
+  assert.equal(c.order, b.order + 1n);
+  const a2 = s.item({ id: "a", order: orderOf(9999, 0), kind: { case: "user", value: { text: "one, edited" } } });
+  assert.equal(a2.order, a.order);
+  assert.ok(c.order < 2n ** 53n);
+});
+
+test("the events reduce, in any holder, to the adapter's own state", async () => {
+  const { s, sent } = make();
+  s.infoChange({ name: "fix it" });
+  s.item({ id: "u", kind: { case: "user", value: { text: "go" } } });
+  s.item({ id: "a", kind: { case: "agent", value: {} } });
+  s.append("a", 0, "Hel");
+  s.append("a", 0, "lo");
+  s.child({ id: "k", kind: 1, hasItems: true });
+  s.item({ id: "k1", childId: "k", kind: { case: "agent", value: { blocks: [{ kind: 1, text: "child" }] } } });
+  s.truncateAfter("u", "go");
+  s.flush();
+  const there = reduce(emptyState(), sent);
+  assert.deepEqual(there.items.map((i) => i.id), ["u"]);
+  assert.deepEqual(there.items, s.state.items);
+  assert.equal(there.childItems.k.items.length, 0);
+});
+
+test("a changed request rises in revision; an answer to the old one is refused, the new one carried out", async () => {
+  const { s, did } = make();
+  const opts = [{ id: "yes", label: "Yes", kind: 1 }, { id: "auto", label: "Yes, and auto mode", kind: 1, atComputer: true }];
+  const r1 = s.request({ id: "r", title: "rm -rf build?", kind: { case: "permission", value: { options: opts } } });
+  assert.equal(r1.revision, 1);
+  assert.equal(s.request({ id: "r", title: "rm -rf build?", kind: { case: "permission", value: { options: opts } } }).revision, 1);
+  const r2 = s.request({ id: "r", title: "rm -rf build dist?", kind: { case: "permission", value: { options: opts } } });
+  assert.equal(r2.revision, 2);
+  const old = await s.command(cmd({ case: "answer", value: { requestId: "r", optionId: "yes", revision: 1 } }), "p");
+  assert.equal(old.body.case === "rejection" && old.body.value.code, CONFLICT);
+  const comp = await s.command(cmd({ case: "answer", value: { requestId: "r", optionId: "auto", revision: 2 } }), "p");
+  assert.equal(comp.body.case === "rejection" && comp.body.value.code, NOT_OFFERED);
+  const ok = await s.command(cmd({ case: "answer", value: { requestId: "r", optionId: "yes", revision: 2 } }), "p");
+  assert.equal(ok.body.case, "accepted");
+  assert.deepEqual(did, ["answer yes"]);
+  s.closeRequest("r", ANSWERED, "p");
+  assert.equal(s.state.requests.length, 0);
+});
+
+test("a key carried out is answered from memory, a refused one runs again, and keys go after a day", async () => {
+  let busy = true;
+  const { s, did, tick } = make({ async prompt(p) { if (busy) { const { Refused } = await import("../src/model/session.ts"); throw new Refused(BUSY, "busy"); } did.push(`prompt ${p.text}`); return "u1"; } });
+  const p = cmd({ case: "prompt", value: { text: "hi" } }, "k7");
+  const r0 = await s.command(p, "phone");
+  assert.equal(r0.body.case, "rejection");
+  busy = false;
+  const r1 = await s.command(p, "phone");
+  const r2 = await s.command(p, "phone");
+  assert.equal(r1.body.case, "accepted");
+  assert.deepEqual(r2, r1);
+  assert.deepEqual(did, ["prompt hi"]);
+  tick(25 * 60 * 60 * 1000);
+  await s.command(p, "phone");
+  assert.deepEqual(did, ["prompt hi", "prompt hi"]);
+});
+
+test("command text, unlisted actions, settings and values are refused before the agent sees them", async () => {
+  const { s, did } = make();
+  s.actions({ actions: [{ id: "stop", label: "Stop", available: true }, { id: "compact", label: "Compact", available: false, unavailableReason: "stop first" }] });
+  s.settings({ settings: [{ id: "model", kind: 1, values: [{ id: "sonnet" }], current: "sonnet" }, { id: "mode", kind: 1, values: [{ id: "auto" }], atComputer: true }] });
+  const code = async (b: any) => { const r = await s.command(cmd(b), "p"); return r.body.case === "rejection" ? r.body.value.code : 0; };
+  assert.equal(await code({ case: "prompt", value: { text: "/model opus" } }), NOT_OFFERED);
+  assert.equal(await code({ case: "action", value: { id: "fork" } }), NOT_OFFERED);
+  assert.equal(await code({ case: "action", value: { id: "compact" } }), BUSY);
+  assert.equal(await code({ case: "setSetting", value: { id: "mode", value: "auto" } }), NOT_OFFERED);
+  assert.equal(await code({ case: "setSetting", value: { id: "model", value: "opus" } }), NOT_OFFERED);
+  assert.equal(await code({ case: "setSetting", value: { id: "model", value: "sonnet" } }), 0);
+  assert.equal(await code({ case: "action", value: { id: "stop" } }), 0);
+  assert.deepEqual(did, ["set model=sonnet", "action stop"]);
+});
+
+test("a secret answer is taken out of every item sent after it", async () => {
+  const { s, sent } = make();
+  s.request({ id: "f", kind: { case: "form", value: { questions: [{ id: "pw", kind: 1, secret: true }] } } });
+  await s.command(cmd({ case: "answer", value: { requestId: "f", revision: 1, fields: [{ questionId: "pw", text: "hunter22" }] } }), "p");
+  s.item({ id: "t", kind: { case: "tool", value: { name: "AskUserQuestion", output: "answer: hunter22" } } });
+  s.item({ id: "a", kind: { case: "agent", value: {} } });
+  s.append("a", 0, "you said hunter22");
+  s.flush();
+  assert.ok(!JSON.stringify(sent, (_, v) => (typeof v === "bigint" ? String(v) : v)).includes("hunter22"));
+});

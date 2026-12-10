@@ -441,6 +441,9 @@ export function standIn(agent: Agent, first: Model) {
       },
       enabled: () => pircdSettings(config).enabled && hasAccount(dir),
       command: () => (agent.pircd && existsSync(agent.pircd) ? [process.execPath, agent.pircd] : ["/usr/bin/false"]),
+      // The bridge's pircd joins the computer's builds, so that the newest
+      // installed runs (pircd/builds.ts); agent.version is the PiRC release.
+      ...(agent.pircd ? { build: { version: agent.version, file: agent.pircd } } : {}),
       env: cleanEnv(process.env),
       systemd: process.platform === "linux" && existsSync(`/run/user/${userInfo().uid}/systemd/private`),
       cwd: userInfo().homedir,
