@@ -284,7 +284,8 @@ message UserMessage {
   string text = 1;
   repeated Attachment attachments = 2;
   // Who sent it: 1 typed at the computer, 2 a client (with `client`),
-  // 3 no person: a schedule, a finished background task, another agent.
+  // 3 no person: a schedule, a finished background task, another agent;
+  // 0 not known (history the adapter did not see sent, such as a replay).
   uint32 from = 3;
   string client = 4;
   // How it went in: Prompt.delivery.
@@ -361,7 +362,8 @@ message FileChange {
   // The patch is fetched with ItemDetail.
 }
 
-// A plan: a checklist, or a document.
+// A plan: a checklist, or a document. A plan the agent removed is upserted
+// with no steps and no document, and a client shows none.
 message Plan {
   // Several plans may live in one session.
   string plan_id = 1;
@@ -573,7 +575,8 @@ message Actions {
 // Something the session can be asked to do: "stop", "quit", "clear",
 // "compact", "fork", "clone", "resume", "rename", "mute", "branches",
 // "navigate", "rewind", "undo", "redo", "background" (a running tool),
-// "archive", "move", or an agent's own, prefixed with its id
+// "cancel" (one running tool call, ToolCall.cancellable), "archive",
+// "move", or an agent's own, prefixed with its id
 // ("pi/reload"). A client offers only what is listed.
 message Action {
   string id = 1;
@@ -595,6 +598,17 @@ message Action {
 message Panels {
   repeated Widget widgets = 1;
   repeated Status statuses = 2;
+  // Notices the agent shows beside the conversation and keeps out of its
+  // history (ACP's notice), current ones only.
+  repeated PanelNotice notices = 3;
+}
+
+message PanelNotice {
+  string id = 1;
+  // 1 info, 2 warning, 3 error.
+  uint32 severity = 2;
+  string title = 3;
+  string text = 4;
 }
 
 message Widget {
@@ -673,6 +687,8 @@ message Limit {
   uint32 used_percent = 2;
   // Unix milliseconds.
   int64 resets_at = 3;
+  // 1 ok, 2 warning, 3 exceeded; 0 not said.
+  uint32 status = 4;
 }
 
 // --- Commands: client to pircd to adapter --------------------------------

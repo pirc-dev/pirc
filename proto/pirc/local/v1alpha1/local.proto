@@ -298,6 +298,10 @@ message Manifest {
   // one ListPastSessions, and exits. Empty: past sessions are listed only
   // while one of the agent's sessions runs.
   repeated string catalogue_command = 6;
+  // The agent has no terminal of its own (an ACP agent): pircd starts
+  // launch_command as its own child, through no launcher, and its sessions
+  // have no place.
+  bool headless = 7;
 }
 
 // A session whole: sent for each session the adapter runs when it
