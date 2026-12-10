@@ -1,5 +1,5 @@
 {
-  "about": "A holder with only the latest items (moreBefore) places by order. An upsert of an item it holds replaces it; one of an item below the first it holds is not kept (an Older page brings it); one between items goes in by its order. A Truncate below everything it holds leaves it no items, still with moreBefore.",
+  "about": "A holder with only the latest items (moreBefore) keeps a floor: the first item's order, from its snapshot. An upsert of an item it holds replaces it; one below the floor is not kept (an Older page brings it); one above goes in by its order. A Truncate that leaves it no items sets the floor to afterOrder + 1, so a late upsert from before it (a tool call still finishing) is not kept either and leaves no hole.",
   "steps": [
     {
       "start": {
@@ -24,7 +24,8 @@
             }
           }
         ],
-        "moreBefore": true
+        "moreBefore": true,
+        "floorOrder": "50"
       }
     },
     {
@@ -115,7 +116,8 @@
             }
           }
         ],
-        "moreBefore": true
+        "moreBefore": true,
+        "floorOrder": "50"
       }
     },
     {
@@ -127,7 +129,22 @@
     },
     {
       "state": {
-        "moreBefore": true
+        "moreBefore": true,
+        "floorOrder": "11"
+      }
+    },
+    {
+      "event": {
+        "item": {
+          "id": "t5",
+          "order": "5",
+          "title": "Bash",
+          "tool": {
+            "name": "Bash",
+            "kind": 6,
+            "status": 3
+          }
+        }
       }
     },
     {
@@ -144,6 +161,7 @@
     {
       "state": {
         "moreBefore": true,
+        "floorOrder": "11",
         "items": [
           {
             "id": "u9",

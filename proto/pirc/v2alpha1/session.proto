@@ -36,13 +36,31 @@
 // adapter acts on its own copy of what it offered, never on what a client
 // sends back.
 //
-// Item order. Every item has an `order`, the adapter's, stable for the
-// session's whole life and rising along the list (pi's entry position in
-// its file, Claude Code's transcript line, opencode's log seq), so that a
-// receiver holding only the latest items (Snapshot.more_before) places an
-// upsert, and cuts at a Truncate, without holding the items around it.
-// Item ids are unique for the session's whole life, across restarts of the
-// adapter.
+// Item order. Every item has an `order`, the adapter's: one space across
+// the session and all its children, unique, stable for the session's whole
+// life across restarts of the adapter, and rising in the order the items
+// happened, so that a receiver holding only the latest items (more_before)
+// places an upsert, and cuts every list at a Truncate, without holding the
+// items around it. A recipe that meets this from files written in order:
+// the agent's own timestamp for the entry in milliseconds times 65536, plus
+// its position among entries of the same millisecond (pi's entries,
+// Claude Code's transcript lines and its subagents' own files, opencode's
+// log). Item ids are unique for the session's whole life, across restarts of
+// the adapter.
+//
+// The floor. A holder that has not got the earliest items keeps
+// `floor_order`: the lowest order it would hold. An item below it is not
+// kept (an Older page brings it, and lowers the floor). A snapshot or a
+// Replace with more_before sets it to its first item's order; a Truncate
+// that leaves such a holder no items sets it to after_order + 1. With
+// more_before unset the floor is 0.
+//
+// Size. An item, encoded, is at most 512 KiB: an agent message at most 8
+// blocks of at most 64 KiB of text each, other text fields at most 64 KiB,
+// inline attachment bytes at most 64 KiB in all (more goes by `ref`). An
+// adapter cuts what is over and sets Item.cut. Every holder drops an
+// ItemAppend that would take a block past 64 KiB or add a ninth block, and
+// sets the item's `cut`.
 //
 // Children's items. An item with a child_id is in that child's own list
 // (SessionState.child_items), not the session's: a client gets a child's
@@ -75,12 +93,15 @@ message SessionState {
   // Items before the first of `items` exist, and the holder has not got
   // them (an Older page fetches them).
   bool more_before = 12;
+  // See "The floor" above.
+  uint64 floor_order = 13;
 }
 
 message ItemList {
   repeated Item items = 1;
   // Items before the first here exist, and the holder has not got them.
   bool more_before = 2;
+  uint64 floor_order = 3;
 }
 
 // --- Events: adapter to pircd to client ----------------------------------
@@ -91,9 +112,8 @@ message SessionEvent {
     SessionInfo info = 1;
     // An item, whole, into its list (the session's, or its child's): it
     // replaces the item of the same id; else it goes in by its order. An
-    // item whose order is below the first item held, when there are
-    // earlier items not held (more_before), is not kept; nor one for a
-    // child whose items are not held.
+    // item below the list's floor is not kept; nor one for a child whose
+    // items are not held.
     Item item = 2;
     // Text appended to an agent message's block, as the agent streams it.
     ItemAppend append = 3;
@@ -134,11 +154,12 @@ message ItemAppend {
 }
 
 message Truncate {
+  reserved 1;
   // Every item whose order is above this goes, children's included; 0
-  // keeps none. Unset, the event is invalid and changes nothing. When no
-  // item held is at or below it and earlier items exist that are not held,
-  // the holder keeps none and has more_before.
-  optional uint64 after_order = 1;
+  // keeps none. Unset, the event is invalid and changes nothing. A list
+  // with more_before that it leaves empty keeps more_before, its floor
+  // after_order + 1.
+  optional uint64 after_order = 3;
   // As Replace.composer_text: the prompt a rewind or an undo took back.
   string composer_text = 2;
 }
@@ -490,7 +511,8 @@ message Request {
   // dialog): shown, never answerable here.
   bool at_computer = 8;
   // Rises each time the request is changed; an Answer names the revision
-  // it answers, and one for an earlier revision is refused, 6.
+  // it answers, and one for an earlier revision is refused, 6, by pircd
+  // and by the adapter.
   uint32 revision = 9;
   oneof kind {
     Permission permission = 10;
@@ -772,8 +794,11 @@ message Limit {
 message SessionCommand {
   // Random, from the client, for every command: a command sent again with
   // the same key is not carried out twice, across restarts of pircd and of
-  // the adapter, which keeps the keys it saw for a day. pircd fills it when
-  // a client leaves it empty.
+  // the adapter. The adapter keeps, for a day, the key of each command it
+  // carried out with its reply, and answers a repeat with that reply; a
+  // command it refused without acting on it is not kept. A client that
+  // leaves it empty gets a random one from pircd, and no protection when it
+  // sends the command again.
   string idempotency_key = 20;
   oneof body {
     Prompt prompt = 1;
@@ -795,10 +820,16 @@ message SessionCommand {
 
 // An attachment sent in parts of at most 256 KiB, in order, each answered
 // Accepted; at most 20 MiB in all. pircd keeps the parts until a Prompt
-// names `ref`, or 10 minutes; a Prompt naming a ref not complete is refused,
-// 1. The idempotency key of each part is its own.
+// names `ref`, or 10 minutes after the last part came. It passes the Prompt
+// to the adapter with each attachment's whole bytes in Attachment.inline
+// (the local link has no 1 MiB frame limit; this is the one place inline
+// may pass 64 KiB). A Prompt naming a ref pircd no longer holds goes to the
+// adapter without those bytes: the adapter answers a key it carried out
+// with its reply, and refuses any other, 1. A ref still incomplete is
+// refused, 1. The idempotency key of each part is its own.
 message Upload {
-  // The client's, unique among its uploads.
+  // Random, from the client (at least 128 bits): two senders under one
+  // device key cannot collide.
   string ref = 1;
   uint64 offset = 2;
   bytes data = 3;
@@ -811,7 +842,7 @@ message Upload {
 
 message Prompt {
   string text = 1;
-  // Attachments go first, in channel.proto's chunks, named by ref here.
+  // Attachments go first, as Upload commands, named by ref here.
   repeated Attachment attachments = 2;
   // 1 the agent's default, 2 steer (into the turn under way), 3 queue
   // (after it), 4 interrupt (stop, then send), 5 aside (a side question).
@@ -825,8 +856,11 @@ message Answer {
   string request_id = 1;
   // The option chosen (Permission, PlanReview, Picker), by id.
   string option_id = 2;
-  // The Request.revision answered.
-  uint32 revision = 3;
+  reserved 3;
+  // The Request.revision answered. pircd refuses an earlier one, and so
+  // does the adapter (an answer can pass pircd as a change is on its way
+  // to it).
+  uint32 revision = 8;
   // A written reply, with an option that takes one, or alone where the
   // request takes text.
   string reply = 4;

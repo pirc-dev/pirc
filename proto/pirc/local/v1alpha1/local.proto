@@ -319,8 +319,8 @@ message Snapshot {
   pirc.v2alpha1.SessionState state = 2;
   // The number of the newest notice already pushed (Announce.pushed).
   uint64 pushed = 3;
-  // Whether items before the first in `state` exist (HistoryRequest).
-  bool more_before = 4;
+  // Whether earlier items exist is state.more_before, with its floor.
+  reserved 4;
   // The SnapshotRequest answered, else 0.
   uint64 request_id = 5;
   // A snapshot over one frame is cut into parts, each a SessionState with
@@ -346,6 +346,7 @@ message Command {
   bytes client_key = 3;
   // The client as UserMessage.client and RequestClosed.answered_by name it.
   string client = 4;
+  // A Prompt's attachments carry their whole bytes inline (Upload).
   pirc.v2alpha1.SessionCommand command = 5;
 }
 
@@ -366,9 +367,10 @@ message SnapshotRequest {
 message HistoryRequest {
   uint64 id = 1;
   string session_id = 2;
-  // The oldest item the client has: the page ends before it. One not known
-  // is answered with no items.
-  string before_item_id = 3;
+  reserved 3;
+  // The page ends before this order: the client's floor, or its oldest
+  // item's.
+  uint64 before_order = 6;
   uint32 limit = 4;
   // A child's items (an expanded subagent's); empty, the session's own.
   string child_id = 5;
@@ -376,7 +378,7 @@ message HistoryRequest {
 
 message HistoryPage {
   uint64 id = 1;
-  // Oldest first, ending just before HistoryRequest.before_item_id.
+  // Oldest first, ending just before HistoryRequest.before_order.
   repeated pirc.v2alpha1.Item items = 2;
   bool more_before = 3;
 }
