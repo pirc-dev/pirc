@@ -1,0 +1,16 @@
+{
+  "about": "Past sessions are an agent's: pircd asks that agent's adapter, starting its catalogue by the manifest when none of its sessions runs, and pages them newest first by a cursor. Resuming one launches the agent on it, like a launch.",
+  "steps": [
+    {"adapter": {"instance": "pircd", "event": {"computer": {"name": "laptop", "models": [2], "pircdVersion": "0.6.0", "agents": [{"id": "pi", "name": "pi", "agentVersion": "1.0.0", "adapterVersion": "0.6.0", "launch": true, "pastSessions": true}, {"id": "claude-code", "name": "Claude Code", "agentVersion": "2.1.0", "adapterVersion": "0.6.0", "launch": true, "pastSessions": true}, {"id": "codex", "name": "Codex", "agentVersion": "0.9.0", "adapterVersion": "0.5.0", "launch": false, "why": "its adapter is older than this pircd's launching: update it"}], "launchers": [{"id": "rex", "name": "Rex"}, {"id": "tmux", "name": "tmux"}], "launcher": "rex", "parts": [{"name": "pircd", "version": "0.6.0", "status": 1}, {"name": "pi adapter", "version": "0.6.0", "status": 1}, {"name": "Claude Code adapter", "version": "0.6.0", "status": 1}, {"name": "Codex adapter", "version": "0.5.0", "status": 2, "why": "0.6.0 or later is advised"}]}}}},
+    {"computer": [{"listState": {"counter": "2", "models": [2]}}]},
+    {"client": {"v2": {"hello": {"models": [2]}}}},
+    {"computer": [{"v2": {"welcome": {"model": 2, "epoch": "e1", "pircdVersion": "0.6.0"}}}, {"v2": {"computer": {"name": "laptop", "models": [2], "pircdVersion": "0.6.0", "agents": [{"id": "pi", "name": "pi", "agentVersion": "1.0.0", "adapterVersion": "0.6.0", "launch": true, "pastSessions": true}, {"id": "claude-code", "name": "Claude Code", "agentVersion": "2.1.0", "adapterVersion": "0.6.0", "launch": true, "pastSessions": true}, {"id": "codex", "name": "Codex", "agentVersion": "0.9.0", "adapterVersion": "0.5.0", "launch": false, "why": "its adapter is older than this pircd's launching: update it"}], "launchers": [{"id": "rex", "name": "Rex"}, {"id": "tmux", "name": "tmux"}], "launcher": "rex", "parts": [{"name": "pircd", "version": "0.6.0", "status": 1}, {"name": "pi adapter", "version": "0.6.0", "status": 1}, {"name": "Claude Code adapter", "version": "0.6.0", "status": 1}, {"name": "Codex adapter", "version": "0.5.0", "status": 2, "why": "0.6.0 or later is advised"}]}}}, {"v2": {"listed": {}}}]},
+    {"client": {"v2": {"send": {"clientSeq": "1", "computer": {"pastSessions": {"agent": "claude-code", "folder": "~/src/app", "max": 2}}}}}},
+    {"toAdapter": [{"instance": "catalogue:claude-code", "message": {"pastSessions": {"folder": "~/src/app", "max": 2}}}]},
+    {"adapter": {"instance": "catalogue:claude-code", "event": {"pastSessions": {"sessions": [{"id": "p2", "title": "tests"}, {"id": "p1", "title": "lint"}], "next": "k1"}}}},
+    {"computer": [{"v2": {"reply": {"clientSeq": "1", "accepted": {"pastSessions": {"agent": "claude-code", "sessions": [{"id": "p2", "title": "tests"}, {"id": "p1", "title": "lint"}], "next": "k1"}}}}}]},
+    {"client": {"v2": {"send": {"clientSeq": "2", "computer": {"resume": {"agent": "claude-code", "past": "p2"}}}}}},
+    {"launched": {"agent": "claude-code", "folder": "~/src/app", "launcher": "rex", "resume": "p2", "launchId": "L2"}},
+    {"computer": [{"v2": {"reply": {"clientSeq": "2", "accepted": {"launch": "L2"}}}}]}
+  ]
+}

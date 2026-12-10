@@ -1,0 +1,12 @@
+{
+  "about": "pircd says it serves v2 in list_state; a client that says hello gets the welcome, the computer, every session and the list's end, and nothing of today's protocol on that channel from then on.",
+  "steps": [
+    {"adapter": {"instance": "pi-a", "event": {"session": {"session": "s1", "info": {"title": "fix the tests"}}}}},
+    {"computer": [{"listState": {"counter": "2", "models": [2]}}]},
+    {"client": {"v2": {"hello": {"models": [2]}}}},
+    {"computer": [{"v2": {"welcome": {"model": 2, "epoch": "e1", "pircdVersion": "0.6.0"}}}, {"v2": {"computer": {"name": "laptop", "models": [2]}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s1"}, "info": {"title": "fix the tests"}}}}, {"v2": {"listed": {}}}]},
+    {"adapter": {"instance": "pi-a", "event": {"change": {"session": "s1", "change": {"item": {"id": "i1", "final": true, "text": "hello"}}}}}},
+    {"computer": []},
+    {"closed": null}
+  ]
+}

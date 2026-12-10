@@ -1,0 +1,9 @@
+{
+  "about": "A client that sends no hello is served today's protocol as before; pircd derives it from the model (the v1alpha1 view is checked by session/ cases, not here).",
+  "steps": [
+    {"adapter": {"instance": "pi-a", "event": {"session": {"session": "s1", "info": {"title": "fix the tests"}}}}},
+    {"computer": [{"listState": {"counter": "2", "models": [2]}}]},
+    {"client": {"watch": {"instanceId": "pi-a", "sessionId": "s1"}}},
+    {"closed": null}
+  ]
+}

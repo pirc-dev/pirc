@@ -1,0 +1,8 @@
+{
+  "about": "A client's v2 hello to a session of a pi that speaks only today's protocol (its own connection, an older extension) is answered INVALID, as any request it does not know: the client then speaks today's protocol to it. Its announcement carries no models.",
+  "steps": [
+    {"client": {"routed": {"session": {"instanceId": "pi-old", "sessionId": "s1"}, "message": {"v2": {"hello": {"models": [2]}}}}}},
+    {"clientIn": {"routed": {"session": {"instanceId": "pi-old", "sessionId": "s1"}, "message": {"error": {"code": "INVALID", "message": "this session's extension (0.5.3) does not take that request; update it"}}}}},
+    {"clientSpeaks": 1}
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "about": "On a self-hosted relay pircd holds one connection per agent instance, and one of its own for the computer. A client says hello to the computer's instance in a SessionMessage's v2, routed; pircd's v2 frames go to that client alone (client_key set), never as broadcasts, so older clients attached to the same sessions see only today's protocol.",
+  "steps": [
+    {"relay": {"routed": {"session": {"instanceId": "pircd", "sessionId": "computer"}, "clientKey": "cA", "message": {"v2": {"hello": {"models": [2]}}}}}},
+    {"relayOut": [{"instance": "pircd", "frame": {"routed": {"session": {"instanceId": "pircd", "sessionId": "computer"}, "clientKey": "cA", "message": {"v2": {"welcome": {"model": 2, "epoch": "e1", "pircdVersion": "0.6.0"}}}}}}, {"instance": "pircd", "frame": {"routed": {"session": {"instanceId": "pircd", "sessionId": "computer"}, "clientKey": "cA", "message": {"v2": {"computer": {"name": "laptop", "models": [2]}}}}}}]},
+    {"relay": {"routed": {"session": {"instanceId": "pi-a", "sessionId": "s1"}, "clientKey": "cA", "message": {"v2": {"send": {"clientSeq": "1", "subscribe": {}}}}}}},
+    {"toAdapter": [{"instance": "pi-a", "message": {"history": {"session": "s1"}}}]},
+    {"adapter": {"instance": "pi-a", "event": {"history": {"session": "s1", "items": [{"id": "i1", "final": true, "text": "fix the tests"}]}}}},
+    {"relayOut": [{"instance": "pi-a", "frame": {"routed": {"session": {"instanceId": "pi-a", "sessionId": "s1"}, "clientKey": "cA", "message": {"v2": {"reply": {"clientSeq": "1", "accepted": {}}}}}}}, {"instance": "pi-a", "frame": {"routed": {"session": {"instanceId": "pi-a", "sessionId": "s1"}, "clientKey": "cA", "message": {"v2": {"snapshot": {"ref": {"instance": "pi-a", "session": "s1"}, "epoch": "e1", "seq": "0", "reason": 1, "whole": {"items": [{"id": "i1", "final": true, "text": "fix the tests"}]}}}}}}}]},
+    {"adapter": {"instance": "pi-a", "event": {"change": {"session": "s1", "change": {"item": {"id": "i2", "final": true, "text": "on it"}}}}}},
+    {"relayOut": [{"instance": "pi-a", "frame": {"routed": {"session": {"instanceId": "pi-a", "sessionId": "s1"}, "message": {"derived": true}}}}, {"instance": "pi-a", "frame": {"routed": {"session": {"instanceId": "pi-a", "sessionId": "s1"}, "clientKey": "cA", "message": {"v2": {"changes": {"ref": {"instance": "pi-a", "session": "s1"}, "seq": "1", "changes": [{"item": {"id": "i2", "final": true, "text": "on it"}}]}}}}}}]}
+  ]
+}

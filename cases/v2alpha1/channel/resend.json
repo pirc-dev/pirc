@@ -1,0 +1,20 @@
+{
+  "about": "A send repeated with the same clientSeq, on a new channel after a drop, from the same device, is not passed on again: the device gets the same reply. pircd keeps each device's last 256 sends per session for ten minutes.",
+  "steps": [
+    {"adapter": {"instance": "pi-a", "event": {"session": {"session": "s1", "info": {"title": "fix the tests"}}}}},
+    {"computer": [{"listState": {"counter": "2", "models": [2]}}]},
+    {"client": {"v2": {"hello": {"models": [2]}}}},
+    {"computer": [{"v2": {"welcome": {"model": 2, "epoch": "e1", "pircdVersion": "0.6.0"}}}, {"v2": {"computer": {"name": "laptop", "models": [2]}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s1"}, "info": {"title": "fix the tests"}}}}, {"v2": {"listed": {}}}]},
+    {"client": {"v2": {"send": {"clientSeq": "5", "ref": {"instance": "pi-a", "session": "s1"}, "request": {"prompt": {"text": "run the tests"}}}}}},
+    {"toAdapter": [{"instance": "pi-a", "message": {"request": {"session": "s1", "origin": {"device": "dev-a"}, "prompt": {"text": "run the tests"}}}}]},
+    {"adapter": {"instance": "pi-a", "event": {"reply": {"session": "s1", "accepted": {"item": "u7"}}}}},
+    {"computer": [{"v2": {"reply": {"clientSeq": "5", "accepted": {"item": "u7"}}}}]},
+    {"closed": null},
+    {"open": "b"},
+    {"client": {"v2": {"hello": {"models": [2]}}}, "on": "b"},
+    {"computer": [{"listState": {"counter": "2", "models": [2]}}, {"v2": {"welcome": {"model": 2, "epoch": "e1", "pircdVersion": "0.6.0"}}}, {"v2": {"computer": {"name": "laptop", "models": [2]}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s1"}, "info": {"title": "fix the tests"}}}}, {"v2": {"listed": {}}}], "on": "b"},
+    {"client": {"v2": {"send": {"clientSeq": "5", "ref": {"instance": "pi-a", "session": "s1"}, "request": {"prompt": {"text": "run the tests"}}}}}, "on": "b"},
+    {"computer": [{"v2": {"reply": {"clientSeq": "5", "accepted": {"item": "u7"}}}}], "on": "b"},
+    {"toAdapter": []}
+  ]
+}

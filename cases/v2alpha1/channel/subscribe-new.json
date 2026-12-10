@@ -1,0 +1,16 @@
+{
+  "about": "Subscribing with no position: pircd asks the adapter for the latest history, sends it whole at seq 0 (reason 1, new) with a cursor for older items, then every change in order from seq 1.",
+  "steps": [
+    {"adapter": {"instance": "pi-a", "event": {"session": {"session": "s1", "info": {"title": "fix the tests"}}}}},
+    {"computer": [{"listState": {"counter": "2", "models": [2]}}]},
+    {"client": {"v2": {"hello": {"models": [2]}}}},
+    {"computer": [{"v2": {"welcome": {"model": 2, "epoch": "e1", "pircdVersion": "0.6.0"}}}, {"v2": {"computer": {"name": "laptop", "models": [2]}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s1"}, "info": {"title": "fix the tests"}}}}, {"v2": {"listed": {}}}]},
+    {"client": {"v2": {"send": {"clientSeq": "1", "ref": {"instance": "pi-a", "session": "s1"}, "subscribe": {}}}}},
+    {"toAdapter": [{"instance": "pi-a", "message": {"history": {"session": "s1"}}}]},
+    {"adapter": {"instance": "pi-a", "event": {"history": {"session": "s1", "items": [{"id": "i1", "final": true, "text": "fix the tests"}, {"id": "i2", "final": true, "text": "on it"}], "older": "c-i1"}}}},
+    {"computer": [{"v2": {"reply": {"clientSeq": "1", "accepted": {}}}}, {"v2": {"snapshot": {"ref": {"instance": "pi-a", "session": "s1"}, "epoch": "e1", "seq": "0", "reason": 1, "whole": {"items": [{"id": "i1", "final": true, "text": "fix the tests"}, {"id": "i2", "final": true, "text": "on it"}]}, "older": "c-i1"}}}]},
+    {"adapter": {"instance": "pi-a", "event": {"change": {"session": "s1", "change": {"item": {"id": "i3", "final": true, "text": "done"}}}}}},
+    {"adapter": {"instance": "pi-a", "event": {"change": {"session": "s1", "change": {"item": {"id": "i4", "final": false, "text": "anything else?"}}}}}},
+    {"computer": [{"v2": {"changes": {"ref": {"instance": "pi-a", "session": "s1"}, "seq": "1", "changes": [{"item": {"id": "i3", "final": true, "text": "done"}}]}}}, {"v2": {"changes": {"ref": {"instance": "pi-a", "session": "s1"}, "seq": "2", "changes": [{"item": {"id": "i4", "final": false, "text": "anything else?"}}]}}}]}
+  ]
+}

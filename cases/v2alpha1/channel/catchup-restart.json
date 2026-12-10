@@ -1,0 +1,17 @@
+{
+  "about": "After pircd restarts, a phone's seq means nothing (a new epoch), but its last final item does: pircd asks the adapter for the history after it, and sends only that (reason 2, epoch), the client keeping what it has up to that item.",
+  "steps": [
+    {"adapter": {"instance": "pi-a", "event": {"session": {"session": "s1", "info": {"title": "fix the tests"}}}}},
+    {"computer": [{"listState": {"counter": "2", "models": [2]}}]},
+    {"client": {"v2": {"hello": {"models": [2]}}}},
+    {"computer": [{"v2": {"welcome": {"model": 2, "epoch": "e1", "pircdVersion": "0.6.0"}}}, {"v2": {"computer": {"name": "laptop", "models": [2]}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s1"}, "info": {"title": "fix the tests"}}}}, {"v2": {"listed": {}}}]},
+    {"restart": true},
+    {"open": "b"},
+    {"client": {"v2": {"hello": {"models": [2]}}}, "on": "b"},
+    {"computer": [{"listState": {"counter": "2", "models": [2]}}, {"v2": {"welcome": {"model": 2, "epoch": "e2", "pircdVersion": "0.6.0"}}}, {"v2": {"computer": {"name": "laptop", "models": [2]}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s1"}, "info": {"title": "fix the tests"}}}}, {"v2": {"listed": {}}}], "on": "b"},
+    {"client": {"v2": {"send": {"clientSeq": "1", "ref": {"instance": "pi-a", "session": "s1"}, "subscribe": {"from": {"epoch": "e1", "seq": "7", "item": "i2"}}}}}, "on": "b"},
+    {"toAdapter": [{"instance": "pi-a", "message": {"history": {"session": "s1", "after": "i2"}}}]},
+    {"adapter": {"instance": "pi-a", "event": {"history": {"session": "s1", "after": "i2", "intact": true, "items": [{"id": "i3", "final": true, "text": "done"}]}}}},
+    {"computer": [{"v2": {"reply": {"clientSeq": "1", "accepted": {}}}}, {"v2": {"snapshot": {"ref": {"instance": "pi-a", "session": "s1"}, "epoch": "e2", "seq": "0", "reason": 2, "after": {"item": "i2", "items": [{"id": "i3", "final": true, "text": "done"}]}}}}], "on": "b"}
+  ]
+}

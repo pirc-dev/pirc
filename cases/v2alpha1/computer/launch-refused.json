@@ -1,0 +1,18 @@
+{
+  "about": "A launch pircd cannot make is rejected with why, and nothing is started: an agent not installed (1), one that cannot be launched here (6, unsupported, its why), a folder that does not exist (1), a launcher not offered (1).",
+  "steps": [
+    {"adapter": {"instance": "pircd", "event": {"computer": {"name": "laptop", "models": [2], "pircdVersion": "0.6.0", "agents": [{"id": "pi", "name": "pi", "agentVersion": "1.0.0", "adapterVersion": "0.6.0", "launch": true, "pastSessions": true}, {"id": "claude-code", "name": "Claude Code", "agentVersion": "2.1.0", "adapterVersion": "0.6.0", "launch": true, "pastSessions": true}, {"id": "codex", "name": "Codex", "agentVersion": "0.9.0", "adapterVersion": "0.5.0", "launch": false, "why": "its adapter is older than this pircd's launching: update it"}], "launchers": [{"id": "rex", "name": "Rex"}, {"id": "tmux", "name": "tmux"}], "launcher": "rex", "parts": [{"name": "pircd", "version": "0.6.0", "status": 1}, {"name": "pi adapter", "version": "0.6.0", "status": 1}, {"name": "Claude Code adapter", "version": "0.6.0", "status": 1}, {"name": "Codex adapter", "version": "0.5.0", "status": 2, "why": "0.6.0 or later is advised"}]}}}},
+    {"computer": [{"listState": {"counter": "2", "models": [2]}}]},
+    {"client": {"v2": {"hello": {"models": [2]}}}},
+    {"computer": [{"v2": {"welcome": {"model": 2, "epoch": "e1", "pircdVersion": "0.6.0"}}}, {"v2": {"computer": {"name": "laptop", "models": [2], "pircdVersion": "0.6.0", "agents": [{"id": "pi", "name": "pi", "agentVersion": "1.0.0", "adapterVersion": "0.6.0", "launch": true, "pastSessions": true}, {"id": "claude-code", "name": "Claude Code", "agentVersion": "2.1.0", "adapterVersion": "0.6.0", "launch": true, "pastSessions": true}, {"id": "codex", "name": "Codex", "agentVersion": "0.9.0", "adapterVersion": "0.5.0", "launch": false, "why": "its adapter is older than this pircd's launching: update it"}], "launchers": [{"id": "rex", "name": "Rex"}, {"id": "tmux", "name": "tmux"}], "launcher": "rex", "parts": [{"name": "pircd", "version": "0.6.0", "status": 1}, {"name": "pi adapter", "version": "0.6.0", "status": 1}, {"name": "Claude Code adapter", "version": "0.6.0", "status": 1}, {"name": "Codex adapter", "version": "0.5.0", "status": 2, "why": "0.6.0 or later is advised"}]}}}, {"v2": {"listed": {}}}]},
+    {"client": {"v2": {"send": {"clientSeq": "1", "computer": {"launch": {"agent": "aider", "folder": "~/src/app"}}}}}},
+    {"computer": [{"v2": {"reply": {"clientSeq": "1", "rejected": {"code": 1, "reason": "no agent aider on this computer"}}}}]},
+    {"client": {"v2": {"send": {"clientSeq": "2", "computer": {"launch": {"agent": "codex", "folder": "~/src/app"}}}}}},
+    {"computer": [{"v2": {"reply": {"clientSeq": "2", "rejected": {"code": 6, "reason": "its adapter is older than this pircd's launching: update it"}}}}]},
+    {"client": {"v2": {"send": {"clientSeq": "3", "computer": {"launch": {"agent": "pi", "folder": "~/nowhere"}}}}}},
+    {"computer": [{"v2": {"reply": {"clientSeq": "3", "rejected": {"code": 1, "reason": "no such folder: ~/nowhere"}}}}]},
+    {"client": {"v2": {"send": {"clientSeq": "4", "computer": {"launch": {"agent": "pi", "folder": "~/src/app", "launcher": "screen"}}}}}},
+    {"computer": [{"v2": {"reply": {"clientSeq": "4", "rejected": {"code": 1, "reason": "no launcher screen on this computer"}}}}]},
+    {"launched": null}
+  ]
+}

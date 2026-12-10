@@ -1,0 +1,132 @@
+syntax = "proto3";
+
+// A computer as a v2 client sees it: its agents, how it launches them, the
+// versions of its parts. It takes the place of today's starts_agents
+// session, which only clients of today's protocol are still shown.
+package pirc.v2alpha1;
+
+import "google/protobuf/timestamp.proto";
+
+message Computer {
+  // The name the account gave it.
+  string name = 1;
+  // Its own name for itself.
+  string hostname = 2;
+  // The model versions pircd serves.
+  repeated uint32 models = 3;
+  string pircd_version = 4;
+  // Every agent with an adapter installed here, from its manifest.
+  repeated AgentInfo agents = 5;
+  // How it can open a new session beside the others: a Rex tab, a tmux
+  // window, a command of the person's.
+  repeated Launcher launchers = 6;
+  // The launcher used when a launch names none; empty when it has none.
+  string launcher = 7;
+  // The versions of pircd and each adapter, and whether each is current.
+  repeated Part parts = 8;
+}
+
+message AgentInfo {
+  // The manifest's ID ("pi", "claude-code", "codex").
+  string id = 1;
+  // As people know it.
+  string name = 2;
+  // A generic icon's ID, or a vendor's mark where it is cleared for use;
+  // one a client does not know gets a generic icon.
+  string icon = 3;
+  // The agent's own version, and its adapter's.
+  string agent_version = 4;
+  string adapter_version = 5;
+  // Whether a session of it can be launched here; why not when it cannot.
+  bool launch = 6;
+  string why = 7;
+  // Whether its past sessions can be listed and resumed.
+  bool past_sessions = 8;
+}
+
+message Launcher {
+  string id = 1;
+  string name = 2;
+}
+
+message Part {
+  // "pircd", or an adapter's name.
+  string name = 1;
+  string version = 2;
+  // Open values: 1 CURRENT; 2 UPDATE_ADVISED; 3 UNSUPPORTED, below the
+  // version this pircd serves fully: a client says to update it on this
+  // computer.
+  uint32 status = 3;
+  string why = 4;
+}
+
+// What a client asks the computer: a Send naming no session.
+message ComputerRequest {
+  oneof body {
+    Launch launch = 1;
+    CheckFolder check_folder = 2;
+    ListPastSessions past_sessions = 3;
+    ResumePast resume = 4;
+  }
+}
+
+// Starts an agent by its manifest's recipe through a launcher, in a
+// folder (a leading ~ is the home directory). Accepted with the launch's
+// ID once the launcher has run; the new session announces it
+// (SessionInfo.launch_id), so the client that asked can open it.
+// INVALID: no such agent, folder or launcher. UNSUPPORTED: the agent
+// cannot be launched here (AgentInfo.why).
+message Launch {
+  string agent = 1;
+  string folder = 2;
+  // A Launcher.id; empty for the computer's own.
+  string launcher = 3;
+  // The new tab's or window's name; empty leaves it to the launcher.
+  string name = 4;
+}
+
+// Whether a folder typed in a client could be launched in: accepted, or
+// INVALID with why. Asked as the person types.
+message CheckFolder {
+  string folder = 1;
+}
+
+// An agent's saved sessions, newest change first, in pages. pircd asks
+// that agent's adapter; when none of its sessions runs, it starts the
+// adapter's catalogue by the manifest, which answers and exits.
+message ListPastSessions {
+  string agent = 1;
+  // Only those started in this folder; empty for every folder.
+  string folder = 2;
+  uint32 max = 3;
+  // The page after the one this came with; empty for the first.
+  string cursor = 4;
+}
+
+message PastSessions {
+  string agent = 1;
+  repeated PastSession sessions = 2;
+  // The cursor for the next page; empty after the last.
+  string next = 3;
+}
+
+message PastSession {
+  // The adapter's ID for it, which ResumePast names.
+  string id = 1;
+  string title = 2;
+  string folder = 3;
+  // Its first prompt, cut short.
+  string first_prompt = 4;
+  google.protobuf.Timestamp created_at = 5;
+  google.protobuf.Timestamp modified_at = 6;
+  uint32 messages = 7;
+}
+
+// Launches the agent on one of its saved sessions, as Launch does, in the
+// session's own folder. Accepted with the launch's ID.
+message ResumePast {
+  string agent = 1;
+  string past = 2;
+  string launcher = 3;
+  string name = 4;
+}

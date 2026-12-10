@@ -1,0 +1,19 @@
+{
+  "about": "A request answered at the computer before any device: the adapter says so, every channel sees it answered by the terminal, and a device's late answer is rejected (2) naming the terminal, never passed to the adapter.",
+  "steps": [
+    {"adapter": {"instance": "pi-a", "event": {"session": {"session": "s1", "info": {"title": "fix the tests"}}}}},
+    {"computer": [{"listState": {"counter": "2", "models": [2]}}]},
+    {"client": {"v2": {"hello": {"models": [2]}}}},
+    {"computer": [{"v2": {"welcome": {"model": 2, "epoch": "e1", "pircdVersion": "0.6.0"}}}, {"v2": {"computer": {"name": "laptop", "models": [2]}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s1"}, "info": {"title": "fix the tests"}}}}, {"v2": {"listed": {}}}]},
+    {"client": {"v2": {"send": {"clientSeq": "1", "ref": {"instance": "pi-a", "session": "s1"}, "subscribe": {}}}}},
+    {"toAdapter": [{"instance": "pi-a", "message": {"history": {"session": "s1"}}}]},
+    {"adapter": {"instance": "pi-a", "event": {"history": {"session": "s1", "items": []}}}},
+    {"computer": [{"v2": {"reply": {"clientSeq": "1", "accepted": {}}}}, {"v2": {"snapshot": {"ref": {"instance": "pi-a", "session": "s1"}, "epoch": "e1", "seq": "0", "reason": 1, "whole": {"items": []}}}}]},
+    {"adapter": {"instance": "pi-a", "event": {"change": {"session": "s1", "change": {"request": {"id": "r1", "kind": "permission"}}}}}},
+    {"adapter": {"instance": "pi-a", "event": {"change": {"session": "s1", "change": {"answered": {"request": "r1", "by": {"terminal": {}}}}}}}},
+    {"computer": [{"v2": {"changes": {"ref": {"instance": "pi-a", "session": "s1"}, "seq": "1", "changes": [{"request": {"id": "r1", "kind": "permission"}}]}}}, {"v2": {"changes": {"ref": {"instance": "pi-a", "session": "s1"}, "seq": "2", "changes": [{"answered": {"request": "r1", "by": {"terminal": {}}}}]}}}]},
+    {"client": {"v2": {"send": {"clientSeq": "2", "ref": {"instance": "pi-a", "session": "s1"}, "request": {"answer": {"request": "r1", "option": "allow_once"}}}}}},
+    {"computer": [{"v2": {"reply": {"clientSeq": "2", "rejected": {"code": 2, "reason": "already answered", "by": {"terminal": {}}}}}}]},
+    {"toAdapter": []}
+  ]
+}

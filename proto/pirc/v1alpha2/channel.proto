@@ -60,6 +60,12 @@ message ChannelFrame {
     // those queued and not yet started are dropped. Its announcements
     // still come, and answers to this client's own requests.
     Watch unwatch = 6;
+    // Either way: a session protocol v2 frame (v2alpha1 channel.proto), a
+    // ClientFrame from the client, a HostFrame from the computer. The
+    // client's first is its hello, sent only when ListState.models has 2;
+    // from then on the channel carries only these, and a frame of any
+    // other kind but `received` ends it, INVALID.
+    bytes v2 = 7;
   }
 }
 
@@ -74,6 +80,11 @@ message ListState {
   uint64 counter = 1;
   // That list's signed bytes, only when its counter is above the client's.
   bytes list = 2;
+  // The session protocol versions the computer serves (v2alpha1
+  // channel.proto); empty from a pircd that serves only this one. A client
+  // sends a v2 frame only when 2 is here: an older pircd ends the channel
+  // on a frame it does not know.
+  repeated uint32 models = 3;
 }
 
 message SessionFrame {

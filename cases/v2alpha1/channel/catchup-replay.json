@@ -1,0 +1,24 @@
+{
+  "about": "Subscribing again on a new channel with the same epoch and a seq still in pircd's window: only the changes after it, no snapshot (reason none).",
+  "steps": [
+    {"adapter": {"instance": "pi-a", "event": {"session": {"session": "s1", "info": {"title": "fix the tests"}}}}},
+    {"computer": [{"listState": {"counter": "2", "models": [2]}}]},
+    {"client": {"v2": {"hello": {"models": [2]}}}},
+    {"computer": [{"v2": {"welcome": {"model": 2, "epoch": "e1", "pircdVersion": "0.6.0"}}}, {"v2": {"computer": {"name": "laptop", "models": [2]}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s1"}, "info": {"title": "fix the tests"}}}}, {"v2": {"listed": {}}}]},
+    {"client": {"v2": {"send": {"clientSeq": "1", "ref": {"instance": "pi-a", "session": "s1"}, "subscribe": {}}}}},
+    {"toAdapter": [{"instance": "pi-a", "message": {"history": {"session": "s1"}}}]},
+    {"adapter": {"instance": "pi-a", "event": {"history": {"session": "s1", "items": [{"id": "i1", "final": true, "text": "fix the tests"}]}}}},
+    {"computer": [{"v2": {"reply": {"clientSeq": "1", "accepted": {}}}}, {"v2": {"snapshot": {"ref": {"instance": "pi-a", "session": "s1"}, "epoch": "e1", "seq": "0", "reason": 1, "whole": {"items": [{"id": "i1", "final": true, "text": "fix the tests"}]}}}}]},
+    {"adapter": {"instance": "pi-a", "event": {"change": {"session": "s1", "change": {"item": {"id": "i2", "final": true, "text": "on it"}}}}}},
+    {"computer": [{"v2": {"changes": {"ref": {"instance": "pi-a", "session": "s1"}, "seq": "1", "changes": [{"item": {"id": "i2", "final": true, "text": "on it"}}]}}}]},
+    {"closed": null},
+    {"open": "b"},
+    {"adapter": {"instance": "pi-a", "event": {"change": {"session": "s1", "change": {"item": {"id": "i3", "final": true, "text": "done"}}}}}},
+    {"computer": [{"v2": {"changes": {"ref": {"instance": "pi-a", "session": "s1"}, "seq": "2", "changes": [{"item": {"id": "i3", "final": true, "text": "done"}}]}}}]},
+    {"client": {"v2": {"hello": {"models": [2]}}}, "on": "b"},
+    {"computer": [{"listState": {"counter": "2", "models": [2]}}, {"v2": {"welcome": {"model": 2, "epoch": "e1", "pircdVersion": "0.6.0"}}}, {"v2": {"computer": {"name": "laptop", "models": [2]}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s1"}, "info": {"title": "fix the tests"}}}}, {"v2": {"listed": {}}}], "on": "b"},
+    {"client": {"v2": {"send": {"clientSeq": "1", "ref": {"instance": "pi-a", "session": "s1"}, "subscribe": {"from": {"epoch": "e1", "seq": "1", "item": "i2"}}}}}, "on": "b"},
+    {"computer": [{"v2": {"reply": {"clientSeq": "1", "accepted": {}}}}, {"v2": {"changes": {"ref": {"instance": "pi-a", "session": "s1"}, "seq": "2", "changes": [{"item": {"id": "i3", "final": true, "text": "done"}}]}}}], "on": "b"},
+    {"toAdapter": []}
+  ]
+}

@@ -98,6 +98,10 @@ message SessionAnnouncement {
   // need not fetch the conversation for it. Unset before the first, and
   // from extensions before 0.5.2: a client then finds it in the history.
   LatestMessage latest_message = 29;
+  // The session protocol versions the computer serves for this session
+  // (v2alpha1 channel.proto): 2 when pircd hosts it on the model; empty
+  // from older extensions, which speak only this protocol.
+  repeated uint32 models = 30;
 }
 
 // A message as a list of sessions shows it: its first line with text in
@@ -282,6 +286,13 @@ message SessionMessage {
     AttachmentChunk attachment_chunk = 31;
     CheckFolder check_folder = 32;
     SetMuted set_muted = 33;
+    // Either way, on a self-hosted relay: a session protocol v2 frame
+    // (v2alpha1 channel.proto), a ClientFrame from a client, a HostFrame
+    // from pircd, which sends it to one client only (Routed.client_key).
+    // A client sets request_id on it, so that a session of an older
+    // extension, which knows no v2, answers it INVALID by that ID, and the
+    // client speaks this protocol to it.
+    bytes v2 = 34;
 
     // Session to client(s).
     SessionEvent event = 10;

@@ -1,0 +1,25 @@
+{
+  "about": "At most 8 sessions subscribed on one channel: a ninth is refused (10, too many) and the channel stays; an unsubscribe frees a slot.",
+  "steps": [
+    {"adapter": {"instance": "pi-a", "event": {"session": {"session": "s1", "info": {"title": "fix the tests"}}}}},
+    {"computer": [{"listState": {"counter": "2", "models": [2]}}]},
+    {"client": {"v2": {"hello": {"models": [2]}}}},
+    {"computer": [{"v2": {"welcome": {"model": 2, "epoch": "e1", "pircdVersion": "0.6.0"}}}, {"v2": {"computer": {"name": "laptop", "models": [2]}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s1"}, "info": {"title": "fix the tests"}}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s2"}, "info": {"title": "fix the tests"}}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s3"}, "info": {"title": "fix the tests"}}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s4"}, "info": {"title": "fix the tests"}}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s5"}, "info": {"title": "fix the tests"}}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s6"}, "info": {"title": "fix the tests"}}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s7"}, "info": {"title": "fix the tests"}}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s8"}, "info": {"title": "fix the tests"}}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s9"}, "info": {"title": "fix the tests"}}}}, {"v2": {"listed": {}}}]},
+    {"client": {"v2": {"send": {"clientSeq": "1", "ref": {"instance": "pi-a", "session": "s1"}, "subscribe": {}}}}},
+    {"client": {"v2": {"send": {"clientSeq": "2", "ref": {"instance": "pi-a", "session": "s2"}, "subscribe": {}}}}},
+    {"client": {"v2": {"send": {"clientSeq": "3", "ref": {"instance": "pi-a", "session": "s3"}, "subscribe": {}}}}},
+    {"client": {"v2": {"send": {"clientSeq": "4", "ref": {"instance": "pi-a", "session": "s4"}, "subscribe": {}}}}},
+    {"client": {"v2": {"send": {"clientSeq": "5", "ref": {"instance": "pi-a", "session": "s5"}, "subscribe": {}}}}},
+    {"client": {"v2": {"send": {"clientSeq": "6", "ref": {"instance": "pi-a", "session": "s6"}, "subscribe": {}}}}},
+    {"client": {"v2": {"send": {"clientSeq": "7", "ref": {"instance": "pi-a", "session": "s7"}, "subscribe": {}}}}},
+    {"client": {"v2": {"send": {"clientSeq": "8", "ref": {"instance": "pi-a", "session": "s8"}, "subscribe": {}}}}},
+    {"toAdapter": [{"instance": "pi-a", "message": {"history": {"session": "s1"}}}, {"instance": "pi-a", "message": {"history": {"session": "s2"}}}, {"instance": "pi-a", "message": {"history": {"session": "s3"}}}, {"instance": "pi-a", "message": {"history": {"session": "s4"}}}, {"instance": "pi-a", "message": {"history": {"session": "s5"}}}, {"instance": "pi-a", "message": {"history": {"session": "s6"}}}, {"instance": "pi-a", "message": {"history": {"session": "s7"}}}, {"instance": "pi-a", "message": {"history": {"session": "s8"}}}]},
+    {"client": {"v2": {"send": {"clientSeq": "9", "ref": {"instance": "pi-a", "session": "s9"}, "subscribe": {}}}}},
+    {"computer": [{"v2": {"reply": {"clientSeq": "9", "rejected": {"code": 10, "reason": "8 sessions are subscribed on this channel"}}}}]},
+    {"client": {"v2": {"send": {"clientSeq": "10", "ref": {"instance": "pi-a", "session": "s1"}, "unsubscribe": {}}}}},
+    {"client": {"v2": {"send": {"clientSeq": "11", "ref": {"instance": "pi-a", "session": "s9"}, "subscribe": {}}}}},
+    {"toAdapter": [{"instance": "pi-a", "message": {"history": {"session": "s9"}}}]},
+    {"computer": [{"v2": {"reply": {"clientSeq": "10", "accepted": {}}}}]},
+    {"closed": null}
+  ]
+}
