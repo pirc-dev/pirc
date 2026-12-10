@@ -97,3 +97,6 @@ records every line the hooks module sends it.
 
 MIT licence (`LICENSE`); the third-party code the bridge carries is listed
 in `NOTICE`.
+
+PiRC is not affiliated with or endorsed by Anthropic. Claude and Claude
+Code are Anthropic's.

@@ -90,3 +90,5 @@ that starts Codex's app server, logs what the bridge does.
 
 MIT licence (`LICENSE`); the third-party code the bridge carries is listed
 in `NOTICE`.
+
+PiRC is not affiliated with or endorsed by OpenAI. Codex is OpenAI's.
