@@ -3,6 +3,7 @@
 // clients' commands become Live's requests, so that pi behaves the same
 // whichever protocol a client speaks. Live does what pi allows and checks
 // what pi needs; ModelSession adds the model's own checks before it.
+import type { Ended } from "../questions.ts";
 import { create } from "@bufbuild/protobuf";
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import {
@@ -21,7 +22,7 @@ import {
 } from "@pirc/protocol";
 import type { Item, SessionCommand, SessionReply } from "@pirc/protocol/session";
 
-import { ANSWERED, ANSWERED_OUTSIDE, BUSY, CONFLICT, FAILED, GONE, INVALID, ModelSession, NOT_OFFERED, RATE_LIMITED, Refused, TIMED_OUT, type Handler } from "../model/session.ts";
+import { ANSWERED, ANSWERED_OUTSIDE, BUSY, DISMISSED, WITHDRAWN, CONFLICT, FAILED, GONE, INVALID, ModelSession, NOT_OFFERED, RATE_LIMITED, Refused, TIMED_OUT, type Handler } from "../model/session.ts";
 import { BUILTIN_COMMANDS } from "../live.ts";
 import { cutText, modelItems } from "./items.ts";
 
@@ -31,6 +32,8 @@ export interface LiveLike {
   /** The branch whole, as items. */
   branchItems(): ConversationItem[];
   announcement(): SessionAnnouncement;
+  /** How a question no longer asked went, if known. */
+  questionEnded?(id: string): Ended | undefined;
 }
 
 // v1 error codes as Rejection codes.
@@ -293,11 +296,15 @@ export class PiModel {
 
   private questionsChanged(qs: readonly Question[]): void {
     const now = new Set(qs.map((q) => q.id));
-    // Gone: answered by the client answering it, else at pi's terminal.
+    // Gone: as pi's dialogs say it went; a client's answer is the
+    // client's answering it.
     for (const id of this.questions.keys()) {
       if (now.has(id)) continue;
+      const how = this.live.questionEnded?.(id);
       const by = this.answering.get(id);
-      if (by !== undefined) this.model.closeRequest(id, ANSWERED, by);
+      if (how === "client") this.model.closeRequest(id, ANSWERED, by ?? "");
+      else if (how === "dismissed") this.model.closeRequest(id, DISMISSED);
+      else if (how === "withdrawn") this.model.closeRequest(id, WITHDRAWN);
       else this.model.closeRequest(id, ANSWERED_OUTSIDE);
     }
     this.questions.clear();

@@ -157,6 +157,9 @@ export class FakeSink implements Sink {
   questions() {
     return this.dialogs.list();
   }
+  questionEnded(id: string) {
+    return this.dialogs.ended(id);
+  }
   answer(a: Answer) {
     return this.dialogs.answer(a);
   }

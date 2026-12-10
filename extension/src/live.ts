@@ -1,5 +1,6 @@
 // One pi session as it is live on the relay: its announcement, its event
 // stream and the requests clients send it (session.proto).
+import type { Ended } from "./questions.ts";
 import { create, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import type {
@@ -101,6 +102,8 @@ export interface Sink {
   // just before the extension gets it.
   questions(): Question[];
   answer(a: Answer, giving?: () => void): string | undefined;
+  // How one no longer asked went, if known.
+  questionEnded?(id: string): Ended | undefined;
   // What other extensions show around pi's input (widgets.ts).
   extensionUi(): ExtensionUi;
   // The Launch that started this process, if one did.
@@ -1344,6 +1347,11 @@ export class Live {
 
   // The conversation on the current branch, newest last, within one frame.
   /** The branch whole, as items, with no frame's budget (the session model's). */
+  /** How a question no longer asked went, if known. */
+  questionEnded(id: string): Ended | undefined {
+    return this.sink.questionEnded?.(id);
+  }
+
   branchItems(): ConversationItem[] {
     this.flushDelta();
     this.resolvePending();

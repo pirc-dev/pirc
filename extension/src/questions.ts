@@ -44,6 +44,9 @@ const ORIGINALS = Symbol.for("pirc.questions.originals");
 type Wrapped = "select" | "confirm" | "input" | "editor" | "custom" | "notify";
 type UI = ExtensionUIContext & { [ORIGINALS]?: Pick<ExtensionUIContext, Wrapped> };
 
+/** How a question stopped being asked. */
+export type Ended = "client" | "answered" | "dismissed" | "withdrawn";
+
 interface Pending {
   question: Question;
   // A client's answer: the value to give the extension.
@@ -132,6 +135,7 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…`
 
 export class Questions {
   private pending: Pending[] = [];
+  private ends = new Map<string, Ended>();
   // Where questionnaires are answered, and the verdict on the answer being
   // given, which the extension sends back at once.
   private bus: Bus | undefined;
@@ -211,11 +215,21 @@ export class Questions {
     return p;
   }
 
-  private remove(p: Pending): void {
+  // How a question went: answered at pi's terminal unless said otherwise;
+  // "client" when a client's answer was taken.
+  private remove(p: Pending, how: Ended = "answered"): void {
     const i = this.pending.indexOf(p);
     if (i < 0) return;
     this.pending.splice(i, 1);
+    this.ends.set(p.question.id, how);
+    // The last few are enough: they are read as the change is told.
+    if (this.ends.size > 64) this.ends.delete(this.ends.keys().next().value!);
     this.changed();
+  }
+
+  /** How a question no longer asked went, if it was one of the last few. */
+  ended(id: string): Ended | undefined {
+    return this.ends.get(id);
   }
 
   private changed(): void {
@@ -236,17 +250,21 @@ export class Questions {
     const p = this.add(q, true);
     return new Promise<T>((resolve, reject) => {
       let settled = false;
-      const settle = (f: () => void) => {
+      const settle = (how: Ended, f: () => void) => {
         if (settled) return;
         settled = true;
-        this.remove(p);
+        this.remove(p, how);
         f();
       };
       p.answer = (value) => {
-        settle(() => resolve(value as T));
+        settle("client", () => resolve(value as T));
         closing.abort();
       };
-      run({ ...opts, signal: closing.signal }).then((v) => settle(() => resolve(v)), (e) => settle(() => reject(e)));
+      // Nothing back: Escape at the terminal, or the asker gave up on it.
+      run({ ...opts, signal: closing.signal }).then(
+        (v) => settle(v !== undefined ? "answered" : given?.aborted ? "withdrawn" : "dismissed", () => resolve(v)),
+        (e) => settle("withdrawn", () => reject(e)),
+      );
     });
   }
 
@@ -359,7 +377,7 @@ export class Questions {
       this.changed();
       return "pi's dialog did not take the answer; answer it in pi's terminal";
     }
-    this.remove(p);
+    this.remove(p, "client");
     return undefined;
   }
 
@@ -382,7 +400,7 @@ export class Questions {
   // A tool call ended: its questionnaire, if still asked, no longer is.
   toolEnded(toolCallId: string): void {
     const p = this.pending.find((x) => x.kit && x.toolCallId === toolCallId);
-    if (p) this.remove(p);
+    if (p) this.remove(p, "withdrawn");
   }
 
   // Listens for questionnaires on pi's event bus; returns how to stop.
@@ -513,7 +531,7 @@ export class Questions {
     const result = verdict.result;
     if (!result) return "the extension asking did not take the answer; update rpiv-ask-user-question, or answer in pi's terminal";
     if (result.ok !== true) return result.code === "not_found" ? "that question is no longer asked" : `the extension refused the answer: ${clip(str(result.reason) || str(result.code), 300)}`;
-    this.remove(p);
+    this.remove(p, "client");
     return undefined;
   }
 

@@ -1,6 +1,7 @@
 // The process side of the extension: one relay connection per pi process,
 // kept for the life of the process and rebound to whichever session the
 // process has (docs/design.md, section 8, lifecycle rules).
+import type { Ended } from "./questions.ts";
 import { page } from "./model/past.ts";
 import type { ListPastSessions, PastSessionsSchema } from "@pirc/protocol/v2";
 import { GONE, Refused } from "./model/session.ts";
@@ -896,6 +897,10 @@ export class Host implements Sink {
 
   questions(): Question[] {
     return this.dialogs.list();
+  }
+
+  questionEnded(id: string): Ended | undefined {
+    return this.dialogs.ended(id);
   }
 
   extensionUi(): ExtensionUi {

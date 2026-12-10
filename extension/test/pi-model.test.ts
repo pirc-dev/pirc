@@ -157,3 +157,20 @@ test("review fix: with dialogs wired as the host wires them, a client's answer c
   assert.deepEqual(closed, [[1, "phone"], [2, ""]]);
   live.dispose();
 });
+
+test("third review: a dialog Escaped at pi's terminal closes as dismissed, one pi gave up on as withdrawn", async () => {
+  const { sink, live, sent } = await setup();
+  sink.dialogs = new Questions(() => live.onAnnouncementChanged());
+  let escape!: (v: undefined) => void;
+  void sink.dialogs.ask({ kind: QuestionKind.SELECT, title: "One?", options: ["a"] }, undefined, () => new Promise<undefined>((res) => (escape = res)));
+  escape(undefined);
+  await new Promise((res) => setTimeout(res, 5));
+  const stop = new AbortController();
+  void sink.dialogs.ask({ kind: QuestionKind.SELECT, title: "Two?", options: ["a"] }, { signal: stop.signal }, (o) => new Promise<undefined>((res) => o.signal?.addEventListener("abort", () => res(undefined))));
+  stop.abort();
+  await new Promise((res) => setTimeout(res, 5));
+  live.onAnnouncementChanged();
+  const closed = sent.flatMap((e) => (e.body.case === "requestClosed" ? [e.body.value.outcome] : []));
+  assert.deepEqual(closed, [6, 4]);
+  live.dispose();
+});
