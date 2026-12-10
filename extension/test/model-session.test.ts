@@ -1,7 +1,7 @@
 // The adapter's side of the session model: what every adapter gets from
 // ModelSession whatever its agent (order, revisions, keys, checks, secrets),
 // and that its events give every holder its own state.
-import { create, toBinary } from "@bufbuild/protobuf";
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { emptyState, reduce, SessionCommandSchema, SessionEventSchema, type SessionEvent } from "@pirc/protocol/session";
@@ -178,4 +178,62 @@ test("review fixes: a Replace past the window sends holders the latest items, th
   assert.equal(s.state.items.length, 300);
   const there = reduce(emptyState(), sent);
   assert.deepEqual(there.items, s.state.items.slice(300 - there.items.length));
+});
+
+// Secrets learned from a form answer, then holders' view through the wire.
+async function withSecrets(...secrets: string[]) {
+  const m = make();
+  m.s.request({ id: "f", kind: { case: "form", value: { questions: secrets.map((_, i) => ({ id: `q${i}`, kind: 1, secret: true })) } } });
+  await m.s.command(cmd({ case: "answer", value: { requestId: "f", revision: 1, fields: secrets.map((t, i) => ({ questionId: `q${i}`, text: t })) } }), "c");
+  m.s.item({ id: "a", kind: { case: "agent", value: {} } });
+  const holders = () => {
+    m.s.flush();
+    const wire = m.sent.map((e) => fromBinary(SessionEventSchema, toBinary(SessionEventSchema, e)));
+    return reduce(emptyState(), wire).items.find((i) => i.id === "a");
+  };
+  const blocks = () => {
+    const a = holders();
+    return a?.kind.case === "agent" ? a.kind.value.blocks.map((b) => b.text) : [];
+  };
+  return { ...m, holders, blocks, streamed: () => JSON.stringify(m.sent, (_, v) => (typeof v === "bigint" ? String(v) : v)) };
+}
+
+test("third review: held text never splits a UTF-16 pair, so holders and the adapter agree", async () => {
+  const w = await withSecrets("abcd");
+  w.s.append("a", 0, "hello😀xy");
+  w.s.append("a", 0, "zzzzzz");
+  const mine = w.s.state.items.find((i) => i.id === "a");
+  assert.ok(mine?.kind.case === "agent");
+  assert.deepEqual(w.blocks(), [mine.kind.value.blocks[0].text]);
+  assert.ok(!w.blocks()[0].includes("�"));
+});
+
+test("third review: a block held whole is let go when the next block starts, and release() lets the last go", async () => {
+  const w = await withSecrets("a-secret-twenty-nine-chars-xx");
+  w.s.append("a", 0, "Thinking short", 2);
+  w.s.append("a", 1, "a long reply ".repeat(10));
+  assert.equal(w.blocks()[0], "Thinking short");
+  w.s.release("a");
+  assert.equal(w.blocks()[1], "a long reply ".repeat(10));
+});
+
+test("third review: overlapping secrets stream no part of either, in whichever order they were learned", async () => {
+  for (const order of [["abcdef", "defghi"], ["defghi", "abcdef"]]) {
+    const w = await withSecrets(...order);
+    w.s.append("a", 0, "xxabcdefghiyy");
+    w.s.append("a", 0, " and on and on");
+    w.s.release("a");
+    const all = w.streamed();
+    for (const part of ["abc", "def", "ghi"]) assert.ok(!all.includes(part), `${order}: ${part}`);
+    assert.equal(w.blocks()[0], "xx••••••yy and on and on");
+  }
+});
+
+test("third review: options' descriptions, rules and effects, a permission's folder and a form's text are masked", async () => {
+  const w = await withSecrets("hunter2");
+  w.s.request({ id: "p", kind: { case: "permission", value: { target: "t", folder: "/x/hunter2", options: [{ id: "o", label: "l", description: "d hunter2", rule: "Bash(hunter2)", effect: "e hunter2" }] } } });
+  w.s.request({ id: "g", kind: { case: "form", value: { questions: [{ id: "q", header: "hunter2", text: "is hunter2 right?", kind: 1, options: [{ id: "y", label: "hunter2" }] }] } } });
+  w.s.flush();
+  const after = JSON.stringify(w.sent.slice(-2), (_, v) => (typeof v === "bigint" ? String(v) : v));
+  assert.ok(!after.includes("hunter2"));
 });

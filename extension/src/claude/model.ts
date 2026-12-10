@@ -223,6 +223,8 @@ export class ClaudeSession {
 
   private stepEnd(e: Record<string, any>): void {
     if (!this.agentItem) return;
+    // Streamed text still held back (a secret may begin there) is in it.
+    this.model.release(this.agentItem);
     const it = this.held(this.agentItem);
     const blocks = it?.kind.case === "agent" ? it.kind.value.blocks.map((b) => ({ kind: b.kind, text: b.text })) : [];
     // A step that streamed nothing still says what it answered.

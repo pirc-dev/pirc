@@ -428,6 +428,8 @@ export function answerValue(q: Question, a: Parameters<Handler["answer"]>[0]): u
   if (a.dismiss) return { case: "dismissed", value: true };
   switch (q.kind) {
     case QuestionKind.SELECT:
+      // pi's selects take a choice only, never a written reply.
+      if (!/^o\d+$/.test(a.optionId)) throw new Refused(INVALID, "pick one of the choices");
       return { case: "option", value: Number(a.optionId.slice(1)) };
     case QuestionKind.CONFIRM:
       return { case: "confirmed", value: a.optionId === "yes" };

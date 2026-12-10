@@ -105,8 +105,9 @@ export class ModelSession {
   private inFlight = new Map<string, Promise<SessionReply>>();
   private secrets = new Set<string>();
   private longest = 0;
-  // Streamed text held back while it may begin a secret, by item and block.
-  private held = new Map<string, string>();
+  // Streamed text held back while it may begin a secret: the end of the
+  // block being streamed.
+  private holding: { key: string; itemId: string; block: number; kind: number; text: string } | undefined;
   private readonly now: () => number;
 
   constructor(private readonly o: Options) {
@@ -191,7 +192,7 @@ export class ModelSession {
     }
     this.redact(it);
     // The item whole: what waited of its streamed text is in it.
-    for (const k of [...this.held.keys()]) if (k.startsWith(`${it.id}\u0000`)) this.held.delete(k);
+    if (this.holding?.itemId === it.id) this.holding = undefined;
     this.ev({ case: "item", value: it });
     return it;
   }
@@ -200,23 +201,54 @@ export class ModelSession {
   append(itemId: string, block: number, text: string, kind = 1): void {
     if (!text) return;
     if (this.secrets.size) {
-      // A secret may be split across appends: the end of a block that may
-      // begin one waits for the next append, or for the item whole.
+      // A secret may be split across appends: the end of the block being
+      // streamed that may begin one waits for the next append to it. Text
+      // streams into one block at a time, so moving on lets the last go.
       const key = `${itemId}\u0000${block}`;
-      const all = (this.held.get(key) ?? "") + text;
-      let cut = Math.max(0, all.length - (this.longest - 1));
-      for (const sec of this.secrets) {
-        for (let at = all.indexOf(sec); at >= 0; at = all.indexOf(sec, at + 1)) if (at < cut && at + sec.length > cut) cut = at;
-        // A secret's start at the very end waits too.
-        for (let n = Math.min(sec.length - 1, all.length); n > 0; n--) if (all.endsWith(sec.slice(0, n))) cut = Math.min(cut, all.length - n);
-      }
-      const ready = all.slice(0, cut);
-      this.held.set(key, all.slice(cut));
-      if (!ready) return;
-      text = ready;
+      if (this.holding && this.holding.key !== key) this.release(this.holding.itemId);
+      const all = (this.holding?.text ?? "") + text;
+      const cut = this.safeCut(all);
+      this.holding = { key, itemId, block, kind, text: all.slice(cut) };
+      if (!cut) return;
+      text = all.slice(0, cut);
     }
     this.ev({ case: "append", value: { $typeName: "pirc.v2alpha1.ItemAppend", itemId, block, kind, text: this.mask(text) } });
   }
+
+  /**
+   * Sends what streamed text of `itemId` still waits (masked), so that its
+   * item here is whole: before reading it back to finish it.
+   */
+  release(itemId: string): void {
+    const h = this.holding;
+    if (!h || h.itemId !== itemId) return;
+    this.holding = undefined;
+    if (h.text) this.ev({ case: "append", value: { $typeName: "pirc.v2alpha1.ItemAppend", itemId, block: h.block, kind: h.kind, text: this.mask(h.text) } });
+  }
+
+  // Where `all` may be sent up to: before any secret it holds part of, and
+  // before any end of it that may begin one; never inside a UTF-16 pair.
+  private safeCut(all: string): number {
+    let cut = Math.max(0, all.length - (this.longest - 1));
+    for (let moved = true; moved; ) {
+      moved = false;
+      for (const sec of this.secrets) {
+        for (let at = all.indexOf(sec); at >= 0; at = all.indexOf(sec, at + 1)) {
+          if (at < cut && at + sec.length > cut) {
+            cut = at;
+            moved = true;
+          }
+        }
+      }
+      const c = all.charCodeAt(cut - 1);
+      if (cut > 0 && cut < all.length && c >= 0xd800 && c <= 0xdbff) {
+        cut--;
+        moved = true;
+      }
+    }
+    return cut;
+  }
+
 
   /** Cuts every list after `afterItemId` (empty: all of it). */
   truncateAfter(afterItemId: string, composerText = ""): void {
@@ -226,6 +258,8 @@ export class ModelSession {
   }
 
   replace(items: MessageInitShape<typeof ItemSchema>[], composerText = ""): void {
+    // Every item is given whole: nothing streamed waits any more.
+    this.holding = undefined;
     let last = 0n;
     const all = items.map((i) => {
       const it = create(ItemSchema, i);
@@ -256,9 +290,27 @@ export class ModelSession {
     r.text = this.mask(r.text);
     const k = r.kind;
     if (k.case === "planReview") k.value.plan = this.mask(k.value.plan);
-    if (k.case === "permission") k.value.target = this.mask(k.value.target);
-    const opts = k.case === "permission" || k.case === "planReview" ? k.value.options : k.case === "picker" ? k.value.entries : [];
-    for (const o of opts) o.label = this.mask(o.label);
+    if (k.case === "permission") {
+      k.value.target = this.mask(k.value.target);
+      k.value.folder = this.mask(k.value.folder);
+    }
+    if (k.case === "form") {
+      for (const q of k.value.questions) {
+        q.header = this.mask(q.header);
+        q.text = this.mask(q.text);
+      }
+    }
+    const opts =
+      k.case === "permission" || k.case === "planReview" ? k.value.options
+      : k.case === "picker" ? k.value.entries
+      : k.case === "form" ? k.value.questions.flatMap((q) => q.options)
+      : [];
+    for (const o of opts) {
+      o.label = this.mask(o.label);
+      o.description = this.mask(o.description);
+      o.rule = this.mask(o.rule);
+      o.effect = this.mask(o.effect);
+    }
     const held = this.state.requests.find((x) => x.id === r.id);
     if (held) {
       const same = equals(RequestSchema, { ...held, revision: 0 } as Request, { ...r, revision: 0 } as Request);
@@ -320,9 +372,26 @@ export class ModelSession {
 
   // --- secrets ------------------------------------------------------------
 
+  // Every stretch any secret covers, found in the text as given, masked
+  // once: overlapping secrets leave no part of either.
   private mask(text: string): string {
-    for (const s of this.secrets) if (s && text.includes(s)) text = text.split(s).join(MASK);
-    return text;
+    const spans: [number, number][] = [];
+    for (const s of this.secrets) {
+      if (!s) continue;
+      for (let at = text.indexOf(s); at >= 0; at = text.indexOf(s, at + 1)) spans.push([at, at + s.length]);
+    }
+    if (!spans.length) return text;
+    spans.sort((x, y) => x[0] - y[0]);
+    let out = "";
+    let from = 0;
+    for (let i = 0; i < spans.length; ) {
+      const start = spans[i][0];
+      let end = spans[i][1];
+      for (i++; i < spans.length && spans[i][0] <= end; i++) end = Math.max(end, spans[i][1]);
+      out += text.slice(from, start) + MASK;
+      from = end;
+    }
+    return out + text.slice(from);
   }
 
   private redact(it: Item): void {
