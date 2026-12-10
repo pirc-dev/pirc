@@ -145,7 +145,7 @@ function main(): void {
     service,
     launcher: () => pircdSettings(config).launcher,
     everyCheck,
-    carry: (instanceId, ended) => new Carry({ accountDir: dir, instanceId, computerName: loadConfig().label, log: stamp, ended, machine: machineFor(instanceId) }),
+    carry: (instanceId, ended) => new Carry({ accountDir: dir, instanceId, computerName: loadConfig().label, log: stamp, ended, machine: machineFor(instanceId), version: VERSION }),
   });
   void pircd.start().catch(fail);
 }

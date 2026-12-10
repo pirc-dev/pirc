@@ -1,0 +1,661 @@
+// pircd's side of the session model (pirc.v2alpha1; docs/design.md, the
+// agent-neutral session model): what the adapters send over the local link
+// at version 4 (Manifest, Snapshot, Events, CommandReply, HistoryPage), held
+// per session with the reducer every holder shares, numbered, kept in a
+// window, and served to the clients that said hello on a channel
+// (channel.proto): the computer and its sessions, subscriptions with
+// catching up, children expanded, older items, commands with the first
+// answer winning, resends answered once, and uploads.
+//
+// Transport-free: a channel is anything that sends HostFrames in a
+// session's turn (channel.ts's Channel), an adapter anything that takes
+// PircdFrames (a connection to pircd's socket).
+import { randomBytes } from "node:crypto";
+
+import { clone, create, equals, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
+import type { PiFrame } from "@pirc/protocol/local";
+import {
+  applyEvent,
+  ComputerSchema,
+  HostFrameSchema,
+  ItemListSchema,
+  RejectionSchema,
+  SessionCommandSchema,
+  SessionReplySchema,
+  SessionEventSchema,
+  SessionInfoSchema,
+  SessionStateSchema,
+  type ClientFrame,
+  type ClientHello,
+  type Computer,
+  type ComputerReply,
+  type ComputerRequest,
+  type HostFrame,
+  type Item,
+  type Rejection,
+  type Send,
+  type SessionCommand,
+  type SessionEvent,
+  type SessionReply,
+  type SessionState,
+} from "@pirc/protocol/v2";
+
+import type { PircdFrameKind } from "./wire.ts";
+import { MODEL_MINOR } from "./wire.ts";
+
+/** The session model's version (ListState.models, HostWelcome.model). */
+export const MODEL = 2;
+/** Sessions subscribed at once on one channel. */
+export const MAX_SUBSCRIPTIONS = 8;
+/** pircd keeps at least this many of a session's latest events, or this many bytes of them, to catch clients up from. */
+export const WINDOW_EVENTS = 1024;
+export const WINDOW_BYTES = 4 << 20;
+const WINDOW_EVENTS_MAX = 64 * 1024;
+/** How long a command's reply is kept for a resend under its idempotency key, and an upload for its prompt. */
+export const DEDUPE_MS = 10 * 60_000;
+export const UPLOAD_PART_MAX = 256 * 1024;
+export const UPLOAD_MAX = 20 << 20;
+/** How long an instance's sessions stay after its adapter's connection closes: a reload connects again. */
+export const ADAPTER_GRACE_MS = 2_000;
+// What one HostFrame may hold, below the channel's frame cap with room for
+// its framing.
+const FRAME_ROOM = (1 << 20) - 64 * 1024;
+const CLOSED_KEPT = 256;
+const ENDED_KEPT = 1024;
+
+// Rejection codes (session.proto).
+export const INVALID = 1;
+export const BUSY = 2;
+export const GONE = 4;
+export const CONFLICT = 6;
+export const TOO_MANY = 7;
+export const NOT_OFFERED = 8;
+
+// Snapshot reasons (channel.proto).
+export const NEW = 1;
+export const EPOCH = 2;
+export const WINDOW = 3;
+export const SLOW = 4;
+export const ADAPTER = 5;
+
+/** An adapter's connection to pircd at local version 4. */
+export interface AdapterLink {
+  readonly instance: string;
+  send(kind: PircdFrameKind): void;
+}
+
+/** What the model needs of a channel (channel.ts's Channel). */
+export interface ModelChannel {
+  readonly state: string;
+  readonly client: { signingKey: Uint8Array } | undefined;
+  sendV2(key: string, f: HostFrame, change?: boolean): boolean;
+  close(code: number): void;
+}
+
+export interface ModelOptions {
+  pircdVersion: string;
+  // The computer as clients see it (computer.proto), made afresh.
+  computer: () => Computer;
+  // A client's computer request (launch, check a folder, past sessions,
+  // resume): its reply, or a rejection.
+  computerRequest?: (r: ComputerRequest, client: string) => Promise<ComputerReply | Rejection>;
+  log: (line: string) => void;
+  epoch?: string;
+  now?: () => number;
+  // The ErrorCode a channel is closed with for a frame out of place.
+  invalidCode: number;
+}
+
+interface Window {
+  seq: bigint;
+  event: SessionEvent;
+  size: number;
+}
+
+interface Held {
+  key: string;
+  instance: string;
+  session: string;
+  adapter: AdapterLink;
+  state: SessionState;
+  seq: bigint;
+  // The window holds the events after base; a client at base or later is
+  // caught up from it.
+  base: bigint;
+  // The seq of the adapter's latest snapshot after the first: a position
+  // before it is answered with reason 5.
+  reset: bigint;
+  window: Window[];
+  windowBytes: number;
+  // An item's child, for its appends.
+  childOf: Map<string, string>;
+  // Requests closed lately, and answers with the agent by request.
+  closed: Set<string>;
+  answering: Map<string, bigint>;
+}
+
+interface Sub {
+  expanded: Set<string>;
+}
+
+interface Client {
+  ch: ModelChannel;
+  name: string;
+  keyHex: string;
+  minor: number;
+  subs: Map<string, Sub>;
+}
+
+interface Waiter {
+  c: Client;
+  clientSeq: bigint;
+}
+
+interface Pending {
+  held: Held;
+  waiters: Waiter[];
+  dedupe?: string;
+  answer?: string;
+  uploads?: string[];
+}
+
+interface Upload {
+  parts: Uint8Array[];
+  received: number;
+  size: number;
+  name: string;
+  mediaType: string;
+  done: boolean;
+  at: number;
+}
+
+const keyOf = (instance: string, session: string) => `${instance}\n${session}`;
+const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
+
+/** A client's name on the channel: the first 8 bytes of its device's signing key, in hex. */
+export function clientName(signingKey: Uint8Array): string {
+  return hex(signingKey.subarray(0, 8));
+}
+
+type HostBody = MessageInitShape<typeof HostFrameSchema>["body"];
+type ReplyResult = NonNullable<Extract<HostBody, { case: "reply" }>["value"]["result"]>;
+
+function host(body: HostBody): HostFrame {
+  return create(HostFrameSchema, { body });
+}
+
+function rejection(code: number, message: string): Rejection {
+  return create(RejectionSchema, { code, message });
+}
+
+export class ModelHost {
+  readonly epoch: string;
+  private readonly sessions = new Map<string, Held>();
+  private readonly ended = new Map<string, true>();
+  private readonly clients = new Map<ModelChannel, Client>();
+  private readonly adapters = new Map<string, AdapterLink>();
+  private readonly partial = new Map<string, SessionState>();
+  private readonly gone = new Map<string, NodeJS.Timeout>();
+  private readonly pending = new Map<bigint, Pending>();
+  private readonly history = new Map<bigint, { c: Client; clientSeq: bigint; run: string; key: string; adapter: AdapterLink }>();
+  private readonly replies = new Map<string, { reply: SessionReply; at: number }>();
+  private readonly waiting = new Map<string, Pending>();
+  private readonly uploads = new Map<string, Upload>();
+  // Ids for the adapters, from pircd's start in milliseconds times 65,536:
+  // a late reply to the pircd before never matches one of this one.
+  private nextId = BigInt(Date.now()) << 16n;
+  private readonly now: () => number;
+
+  constructor(private readonly o: ModelOptions) {
+    this.epoch = o.epoch ?? randomBytes(8).toString("hex");
+    this.now = o.now ?? Date.now;
+  }
+
+  // --- Adapters -----------------------------------------------------------
+
+  /** An adapter greeted at version 4: its instance's sessions stay. */
+  adapterConnected(a: AdapterLink): void {
+    this.adapters.set(a.instance, a);
+    clearTimeout(this.gone.get(a.instance));
+    this.gone.delete(a.instance);
+  }
+
+  /** An adapter's connection closed: its sessions go unless its instance connects again soon. */
+  adapterClosed(a: AdapterLink): void {
+    if (this.adapters.get(a.instance) !== a) return;
+    this.adapters.delete(a.instance);
+    for (const [id, p] of this.pending) {
+      if (p.held.adapter !== a) continue;
+      this.pending.delete(id);
+      this.settle(p, create(SessionReplySchema, { body: { case: "rejection", value: rejection(GONE, "the session's agent went") } }), false);
+    }
+    for (const [id, q] of this.history) {
+      if (q.adapter !== a) continue;
+      this.history.delete(id);
+      this.reject(q.c, q.clientSeq, q.key, GONE, "the session's agent went");
+    }
+    const t = setTimeout(() => {
+      this.gone.delete(a.instance);
+      if (this.adapters.has(a.instance)) return;
+      for (const h of [...this.sessions.values()]) if (h.instance === a.instance) this.end(h, 0, "");
+    }, ADAPTER_GRACE_MS);
+    t.unref?.();
+    this.gone.set(a.instance, t);
+  }
+
+  /** A local frame of version 4 from an adapter. */
+  adapterFrame(a: AdapterLink, f: PiFrame): void {
+    const k = f.kind;
+    switch (k.case) {
+      case "manifest":
+        return;
+      case "snapshot": {
+        const key = keyOf(a.instance, k.value.sessionId);
+        const part = k.value.state;
+        if (!part) return this.o.log(`adapter ${a.instance}: a snapshot of ${k.value.sessionId} with no state`);
+        let whole = this.partial.get(key);
+        if (whole) {
+          whole.items.push(...part.items);
+          for (const [id, l] of Object.entries(part.childItems)) {
+            const into = (whole.childItems[id] ??= create(ItemListSchema));
+            into.items.push(...l.items);
+          }
+        } else whole = part;
+        if (k.value.more) return void this.partial.set(key, whole);
+        this.partial.delete(key);
+        return this.snapshot(a, k.value.sessionId, whole);
+      }
+      case "events": {
+        const h = this.sessions.get(keyOf(a.instance, k.value.sessionId));
+        if (!h || h.adapter !== a) return this.o.log(`adapter ${a.instance}: events of ${k.value.sessionId} before its snapshot`);
+        return this.events(h, k.value.events);
+      }
+      case "commandReply": {
+        const p = this.pending.get(k.value.id);
+        if (!p || p.held.adapter !== a) return;
+        this.pending.delete(k.value.id);
+        const reply = k.value.reply ?? (create(SessionReplySchema, { body: { case: "accepted", value: {} } }));
+        return this.settle(p, reply, true);
+      }
+      case "historyPage": {
+        const q = this.history.get(k.value.id);
+        if (!q || q.adapter !== a) return;
+        this.history.delete(k.value.id);
+        // A page of another run: the adapter restarted meanwhile.
+        if (k.value.run !== q.run) return this.reject(q.c, q.clientSeq, q.key, CONFLICT, "the session's items were renumbered: take its snapshot");
+        const items = k.value.items;
+        const more = k.value.moreBefore;
+        return this.reply(q.c, q.clientSeq, q.key, { case: "older", value: { items, moreBefore: more, floorOrder: more && items.length ? items[0]!.order : 0n, run: k.value.run } });
+      }
+    }
+  }
+
+  private snapshot(a: AdapterLink, sessionId: string, state: SessionState): void {
+    const key = keyOf(a.instance, sessionId);
+    let h = this.sessions.get(key);
+    if (!h) {
+      h = { key, instance: a.instance, session: sessionId, adapter: a, state, seq: 0n, base: 0n, reset: 0n, window: [], windowBytes: 0, childOf: new Map(), closed: new Set(), answering: new Map() };
+      this.sessions.set(key, h);
+      this.ended.delete(key);
+      this.index(h);
+      for (const c of this.live()) this.entry(c, h);
+      return;
+    }
+    h.adapter = a;
+    const infoChanged = !equals(SessionInfoSchema, h.state.info ?? create(SessionInfoSchema), state.info ?? create(SessionInfoSchema));
+    h.state = state;
+    h.seq++;
+    h.base = h.seq;
+    h.reset = h.seq;
+    h.window = [];
+    h.windowBytes = 0;
+    this.index(h);
+    for (const id of [...h.answering.keys()]) if (!state.requests.some((r) => r.id === id)) h.answering.delete(id);
+    for (const c of this.live()) {
+      if (infoChanged) this.entry(c, h);
+      const sub = c.subs.get(key);
+      if (sub) for (const f of this.snapshotFrames(h, sub, ADAPTER)) c.ch.sendV2(key, f);
+    }
+  }
+
+  private index(h: Held): void {
+    h.childOf.clear();
+    for (const [id, l] of Object.entries(h.state.childItems)) for (const it of l.items) h.childOf.set(it.id, id);
+  }
+
+  private events(h: Held, events: SessionEvent[]): void {
+    const numbered: Window[] = [];
+    let info = false;
+    let ended: SessionEvent["body"] | undefined;
+    for (const e of events) {
+      const b = e.body;
+      h.seq++;
+      applyEvent(h.state, e, { allChildren: true });
+      if (b.case === "item" && b.value.childId) h.childOf.set(b.value.id, b.value.childId);
+      if (b.case === "requestClosed") {
+        h.answering.delete(b.value.requestId);
+        h.closed.add(b.value.requestId);
+        if (h.closed.size > CLOSED_KEPT) h.closed.delete(h.closed.values().next().value!);
+      }
+      if (b.case === "info") info = true;
+      if (b.case === "ended") ended = b;
+      const w = { seq: h.seq, event: e, size: toBinary(SessionEventSchema, e).length };
+      numbered.push(w);
+      h.window.push(w);
+      h.windowBytes += w.size;
+    }
+    while (h.window.length > WINDOW_EVENTS_MAX || (h.window.length > WINDOW_EVENTS && h.windowBytes - h.window[0]!.size >= WINDOW_BYTES)) {
+      const w = h.window.shift()!;
+      h.windowBytes -= w.size;
+      h.base = w.seq;
+    }
+    for (const c of this.live()) {
+      const sub = c.subs.get(h.key);
+      if (sub) for (const f of this.changeFrames(h, sub, numbered)) c.ch.sendV2(h.key, f, true);
+      if (info && !ended) this.entry(c, h);
+    }
+    if (ended?.case === "ended") this.end(h, ended.value.reason, ended.value.replacedBy);
+  }
+
+  // A session ends: every client is told, and sends to it are refused.
+  private end(h: Held, reason: number, replacedBy: string): void {
+    this.sessions.delete(h.key);
+    this.ended.set(h.key, true);
+    if (this.ended.size > ENDED_KEPT) this.ended.delete(this.ended.keys().next().value!);
+    for (const c of this.live()) {
+      c.subs.delete(h.key);
+      c.ch.sendV2(h.key, host({ case: "gone", value: { ref: { instance: h.instance, session: h.session }, reason, replacedBy: replacedBy ? { instance: h.instance, session: replacedBy } : undefined } }));
+    }
+    for (const [id, p] of this.pending) {
+      if (p.held !== h) continue;
+      this.pending.delete(id);
+      this.settle(p, create(SessionReplySchema, { body: { case: "rejection", value: rejection(GONE, "the session has ended") } }), false);
+    }
+  }
+
+  // --- Frames for clients ---------------------------------------------------
+
+  private live(): Client[] {
+    const out: Client[] = [];
+    for (const [ch, c] of this.clients) {
+      if (ch.state === "closed") this.clients.delete(ch);
+      else out.push(c);
+    }
+    return out;
+  }
+
+  private entry(c: Client, h: Held): void {
+    c.ch.sendV2(h.key, host({ case: "session", value: { ref: { instance: h.instance, session: h.session }, info: h.state.info } }));
+  }
+
+  // Whether an event goes to a subscriber: a child's items and their
+  // appends only once it expanded that child.
+  private shown(h: Held, sub: Sub, e: SessionEvent): boolean {
+    const b = e.body;
+    if (b.case === "item") return !b.value.childId || sub.expanded.has(b.value.childId);
+    if (b.case === "append") {
+      const child = h.childOf.get(b.value.itemId);
+      return !child || sub.expanded.has(child);
+    }
+    return true;
+  }
+
+  // Changes frames for numbered events: each frame's seq is its last
+  // event's, the events a subscriber is not shown counted but left out.
+  private changeFrames(h: Held, sub: Sub, numbered: Window[]): HostFrame[] {
+    const out: HostFrame[] = [];
+    let events: SessionEvent[] = [];
+    let size = 0;
+    let seq = 0n;
+    const flush = () => {
+      if (events.length) out.push(host({ case: "changes", value: { ref: { instance: h.instance, session: h.session }, seq, events } }));
+      events = [];
+      size = 0;
+    };
+    for (const w of numbered) {
+      if (!this.shown(h, sub, w.event)) {
+        if (events.length) seq = w.seq;
+        continue;
+      }
+      if (events.length && size + w.size > FRAME_ROOM) flush();
+      events.push(w.event);
+      size += w.size;
+      seq = w.seq;
+    }
+    flush();
+    return out;
+  }
+
+  // The session whole for a subscriber, its expanded children's lists with
+  // it, cut into parts when over a frame.
+  private snapshotFrames(h: Held, sub: Sub, reason: number): HostFrame[] {
+    const ref = { instance: h.instance, session: h.session };
+    const state = clone(SessionStateSchema, h.state);
+    state.childItems = {};
+    for (const id of sub.expanded) if (h.state.childItems[id]) state.childItems[id] = clone(ItemListSchema, h.state.childItems[id]!);
+    const frame = (s: SessionState, more: boolean) => host({ case: "snapshot", value: { ref, epoch: this.epoch, seq: h.seq, reason, state: s, more } });
+    if (toBinary(HostFrameSchema, frame(state, false)).length <= FRAME_ROOM) return [frame(state, false)];
+    // Parts: the first with everything but the items, then the items,
+    // oldest first, each part's as many as fit.
+    const all: Item[] = [...state.items];
+    const children: [string, Item][] = Object.entries(state.childItems).flatMap(([id, l]) => l.items.map((it) => [id, it] as [string, Item]));
+    const first = clone(SessionStateSchema, state);
+    first.items = [];
+    for (const l of Object.values(first.childItems)) l.items = [];
+    const parts: SessionState[] = [first];
+    let cur = first;
+    let size = toBinary(SessionStateSchema, first).length;
+    const add = (it: Item, child?: string) => {
+      const n = toBinary(SessionEventSchema, create(SessionEventSchema, { body: { case: "item", value: it } })).length;
+      if (size + n > FRAME_ROOM && (cur.items.length || Object.keys(cur.childItems).length)) {
+        cur = create(SessionStateSchema);
+        parts.push(cur);
+        size = 0;
+      }
+      if (child) (cur.childItems[child] ??= create(ItemListSchema)).items.push(it);
+      else cur.items.push(it);
+      size += n;
+    };
+    for (const it of all) add(it);
+    for (const [id, it] of children) add(it, id);
+    return parts.map((s, i) => frame(s, i < parts.length - 1));
+  }
+
+  /** The frames that bring a stale subscriber up to date (channel.ts, Channel.stale). */
+  stale(ch: ModelChannel, instance: string, session: string, reason: number): HostFrame[] {
+    const c = this.clients.get(ch);
+    const h = this.sessions.get(keyOf(instance, session));
+    const sub = h && c?.subs.get(h.key);
+    if (!h || !sub) return [];
+    return this.snapshotFrames(h, sub, reason);
+  }
+
+  private reply(c: Client, clientSeq: bigint, key: string, result: ReplyResult): void {
+    c.ch.sendV2(key, host({ case: "reply", value: { clientSeq, result } }));
+  }
+
+  private reject(c: Client, clientSeq: bigint, key: string, code: number, message: string): void {
+    this.reply(c, clientSeq, key, { case: "rejected", value: rejection(code, message) });
+  }
+
+  // --- Clients --------------------------------------------------------------
+
+  /** A client's v2 frame on a channel (ChannelHost.v2): its hello first. */
+  clientFrame(ch: ModelChannel, f: ClientFrame): void {
+    if (f.body.case === "hello") return this.hello(ch, f.body.value);
+    const c = this.clients.get(ch);
+    if (!c || f.body.case !== "send") return ch.close(this.o.invalidCode);
+    this.send(c, f.body.value);
+  }
+
+  private hello(ch: ModelChannel, h: ClientHello): void {
+    if (!h.models.includes(MODEL) || !ch.client) return ch.close(this.o.invalidCode);
+    const c: Client = { ch, name: clientName(ch.client.signingKey), keyHex: hex(ch.client.signingKey), minor: h.minor, subs: new Map() };
+    this.clients.set(ch, c);
+    ch.sendV2("", host({ case: "welcome", value: { model: MODEL, epoch: this.epoch, pircdVersion: this.o.pircdVersion, minor: MODEL_MINOR, client: c.name } }));
+    ch.sendV2("", host({ case: "computer", value: this.o.computer() }));
+    for (const s of this.sessions.values()) this.entry(c, s);
+    ch.sendV2("", host({ case: "listed", value: {} }));
+  }
+
+  /** The computer changed: every v2 client gets it whole. */
+  computerChanged(): void {
+    const comp = this.o.computer();
+    for (const c of this.live()) c.ch.sendV2("", host({ case: "computer", value: clone(ComputerSchema, comp) }));
+  }
+
+  private send(c: Client, s: Send): void {
+    const b = s.body;
+    if (b.case === "computer") return this.computer(c, s.clientSeq, b.value);
+    if (!b.case || !s.ref) return c.ch.close(this.o.invalidCode);
+    const key = keyOf(s.ref.instance, s.ref.session);
+    const h = this.sessions.get(key);
+    if (b.case === "unsubscribe") {
+      c.subs.delete(key);
+      return this.reply(c, s.clientSeq, key, { case: "done", value: {} });
+    }
+    if (!h) return this.reject(c, s.clientSeq, key, GONE, this.ended.has(key) ? "the session has ended" : "no such session");
+    switch (b.case) {
+      case "subscribe":
+        return this.subscribe(c, s.clientSeq, h, b.value.from);
+      case "expand": {
+        const sub = c.subs.get(key);
+        if (!sub) return this.reject(c, s.clientSeq, key, INVALID, "the session is not subscribed on this channel");
+        if (!b.value.on) {
+          sub.expanded.delete(b.value.childId);
+          return this.reply(c, s.clientSeq, key, { case: "done", value: {} });
+        }
+        if (!h.state.children.some((x) => x.id === b.value.childId)) return this.reject(c, s.clientSeq, key, INVALID, "no such child");
+        sub.expanded.add(b.value.childId);
+        this.reply(c, s.clientSeq, key, { case: "done", value: {} });
+        const list = h.state.childItems[b.value.childId] ? clone(ItemListSchema, h.state.childItems[b.value.childId]!) : create(ItemListSchema);
+        c.ch.sendV2(key, host({ case: "childItems", value: { ref: s.ref, childId: b.value.childId, seq: h.seq, list } }));
+        return;
+      }
+      case "older": {
+        if (b.value.run !== h.state.run) return this.reject(c, s.clientSeq, key, CONFLICT, "the session's items were renumbered: take its snapshot");
+        const id = ++this.nextId;
+        this.history.set(id, { c, clientSeq: s.clientSeq, run: b.value.run, key, adapter: h.adapter });
+        h.adapter.send({ case: "historyRequest", value: { id, sessionId: h.session, beforeOrder: b.value.beforeOrder, limit: b.value.limit, childId: b.value.childId, run: b.value.run } });
+        return;
+      }
+      case "command":
+        return this.command(c, s.clientSeq, h, b.value);
+    }
+  }
+
+  private subscribe(c: Client, clientSeq: bigint, h: Held, from: { epoch: string; seq: bigint } | undefined): void {
+    if (!c.subs.has(h.key) && c.subs.size >= MAX_SUBSCRIPTIONS) return this.reject(c, clientSeq, h.key, TOO_MANY, `${MAX_SUBSCRIPTIONS} sessions are subscribed on this channel`);
+    const sub: Sub = { expanded: new Set() };
+    c.subs.set(h.key, sub);
+    this.reply(c, clientSeq, h.key, { case: "done", value: {} });
+    if (from && from.epoch === this.epoch && from.seq >= h.base && from.seq <= h.seq) {
+      for (const f of this.changeFrames(h, sub, h.window.filter((w) => w.seq > from.seq))) c.ch.sendV2(h.key, f, true);
+      return;
+    }
+    const reason = !from || !from.epoch ? NEW : from.epoch !== this.epoch ? EPOCH : from.seq > h.seq ? NEW : from.seq < h.reset ? ADAPTER : WINDOW;
+    for (const f of this.snapshotFrames(h, sub, reason)) c.ch.sendV2(h.key, f);
+  }
+
+  private command(c: Client, clientSeq: bigint, h: Held, cmd: SessionCommand): void {
+    const dedupe = cmd.idempotencyKey ? `${c.keyHex}\n${cmd.idempotencyKey}` : undefined;
+    this.expire();
+    if (dedupe) {
+      const done = this.replies.get(dedupe);
+      if (done) return this.reply(c, clientSeq, h.key, { case: "command", value: done.reply });
+      const p = this.waiting.get(dedupe);
+      if (p) return void p.waiters.push({ c, clientSeq });
+    }
+    const b = cmd.body;
+    if (b.case === "upload") return this.upload(c, clientSeq, h, dedupe, b.value);
+    let answer: string | undefined;
+    let uploads: string[] | undefined;
+    if (b.case === "answer") {
+      const a = b.value;
+      const req = h.state.requests.find((r) => r.id === a.requestId);
+      if (!req) return this.reject(c, clientSeq, h.key, h.closed.has(a.requestId) ? CONFLICT : INVALID, h.closed.has(a.requestId) ? "already answered" : "no such request");
+      if (req.atComputer) return this.reject(c, clientSeq, h.key, NOT_OFFERED, "this request is answered at the computer");
+      if (a.revision !== req.revision) return this.reject(c, clientSeq, h.key, CONFLICT, "the request changed: answer its new revision");
+      if (h.answering.has(a.requestId)) return this.reject(c, clientSeq, h.key, BUSY, "another answer is with the agent: send yours again if the request stays open");
+      answer = a.requestId;
+    }
+    if (b.case === "prompt" && b.value.attachments.some((x) => x.ref)) {
+      // A copy, the bytes inline: the client's own stays as it sent it.
+      cmd = clone(SessionCommandSchema, cmd);
+      const p = cmd.body.value as { attachments: { ref: string; inline: Uint8Array }[] };
+      let total = 0;
+      uploads = [];
+      for (const att of p.attachments) {
+        if (!att.ref) continue;
+        const u = this.uploads.get(`${c.keyHex}\n${att.ref}`);
+        if (!u || !u.done) return this.reject(c, clientSeq, h.key, INVALID, `no such upload: ${att.ref}`);
+        total += u.size;
+        if (total > UPLOAD_MAX) return this.reject(c, clientSeq, h.key, INVALID, "a prompt's attachments are 20 MiB at most");
+        att.inline = Buffer.concat(u.parts);
+        uploads.push(`${c.keyHex}\n${att.ref}`);
+      }
+    }
+    const id = ++this.nextId;
+    const p: Pending = { held: h, waiters: [{ c, clientSeq }], dedupe, answer, uploads };
+    this.pending.set(id, p);
+    if (dedupe) this.waiting.set(dedupe, p);
+    if (answer) h.answering.set(answer, id);
+    h.adapter.send({ case: "command", value: { id, sessionId: h.session, clientKey: c.ch.client!.signingKey, client: c.name, command: cmd } });
+  }
+
+  // A command's reply, to every send that waits on it; kept for a resend
+  // when something ran (from the adapter, not a rejection).
+  private settle(p: Pending, reply: SessionReply, fromAdapter: boolean): void {
+    if (p.dedupe) this.waiting.delete(p.dedupe);
+    const ran = fromAdapter && reply.body.case !== "rejection";
+    if (p.answer && !ran) p.held.answering.delete(p.answer);
+    if (ran && p.dedupe) this.replies.set(p.dedupe, { reply, at: this.now() });
+    if (ran) for (const u of p.uploads ?? []) this.uploads.delete(u);
+    for (const w of p.waiters) if (w.c.ch.state !== "closed") this.reply(w.c, w.clientSeq, p.held.key, { case: "command", value: reply });
+  }
+
+  private upload(c: Client, clientSeq: bigint, h: Held, dedupe: string | undefined, u: { ref: string; offset: bigint; data: Uint8Array; last: boolean; size: bigint; name: string; mediaType: string }): void {
+    const key = `${c.keyHex}\n${u.ref}`;
+    const bad = (why: string) => this.reject(c, clientSeq, h.key, INVALID, why);
+    if (!u.ref || u.data.length > UPLOAD_PART_MAX) return bad(`an upload's parts are ${UPLOAD_PART_MAX / 1024} KiB at most`);
+    let held = this.uploads.get(key);
+    if (u.offset === 0n) {
+      if (u.size > BigInt(UPLOAD_MAX)) return bad("an upload is 20 MiB at most");
+      held = { parts: [], received: 0, size: Number(u.size), name: u.name, mediaType: u.mediaType, done: false, at: this.now() };
+      this.uploads.set(key, held);
+    }
+    if (!held || held.done || Number(u.offset) !== held.received) return bad("an upload's parts come in order, from offset 0");
+    if (held.received + u.data.length > held.size) return bad("more than the upload's size");
+    held.parts.push(u.data);
+    held.received += u.data.length;
+    held.at = this.now();
+    if (u.last) {
+      if (held.received !== held.size) return bad("the upload's parts do not add up to its size");
+      held.done = true;
+    }
+    const reply = create(SessionReplySchema, { body: { case: "accepted", value: {} } });
+    if (dedupe) this.replies.set(dedupe, { reply, at: this.now() });
+    this.reply(c, clientSeq, h.key, { case: "command", value: reply });
+  }
+
+  private expire(): void {
+    const old = this.now() - DEDUPE_MS;
+    for (const [k, r] of this.replies) {
+      if (r.at >= old) break;
+      this.replies.delete(k);
+    }
+    for (const [k, u] of this.uploads) if (u.at < old) this.uploads.delete(k);
+  }
+
+  private computer(c: Client, clientSeq: bigint, r: ComputerRequest): void {
+    if (!this.o.computerRequest) return this.reject(c, clientSeq, "", NOT_OFFERED, "this computer takes no requests yet");
+    void this.o.computerRequest(r, c.name).then(
+      (out) => {
+        if (c.ch.state === "closed") return;
+        if (out.$typeName === "pirc.v2alpha1.Rejection") return this.reply(c, clientSeq, "", { case: "rejected", value: out });
+        this.reply(c, clientSeq, "", { case: "computer", value: out });
+      },
+      (e) => this.reject(c, clientSeq, "", INVALID, (e as Error).message),
+    );
+  }
+}

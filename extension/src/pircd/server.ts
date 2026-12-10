@@ -13,7 +13,8 @@ import { StopReason, type PiFrame } from "@pirc/protocol/local";
 import { folderIdentity, hasAccount } from "../account.ts";
 import type { Carry, CarriedPi } from "./carry.ts";
 import { clearStale, createRecord, INSTANCE_FILE, LOG_FILE, PID_FILE, privateDir, processId, readRecord, removeRecordOf, type PircdPaths, type PidRecord, type ProcessReader, thisSystem, alive } from "./files.ts";
-import { chooseVersion, decodePi, encodePircd, LOCAL_MAX_VERSION, LOCAL_MIN_VERSION, readFrames, type PircdFrameKind } from "./wire.ts";
+import type { AdapterLink } from "./model.ts";
+import { chooseVersion, decodePi, encodePircd, LOCAL_MAX_VERSION, LOCAL_MIN_VERSION, MODEL_MINOR, readFrames, type PircdFrameKind } from "./wire.ts";
 
 export const PING_MS = 15_000;
 export const MISSED_PINGS = 3;
@@ -69,6 +70,8 @@ interface Pi {
   pingId: bigint;
   // At version 2 and later, what pircd carries of it.
   carried?: CarriedPi;
+  // At version 4, its sessions in the model.
+  adapter?: AdapterLink;
 }
 
 export class Pircd {
@@ -214,6 +217,7 @@ export class Pircd {
       clearTimeout(hello);
       this.pis.delete(pi);
       if (pi.carried) this.carry?.remove(pi.carried);
+      if (pi.adapter) this.carry?.model.adapterClosed(pi.adapter);
       if (pi.version !== undefined) this.log(`pi ${pi.instanceId} left (${this.connected()} connected)`);
       this.armIdle();
     });
@@ -236,11 +240,15 @@ export class Pircd {
       }
       pi.version = v;
       pi.instanceId = k.value.instanceId;
-      this.send(pi, { case: "welcome", value: { version: v, accountId: this.o.account.accountId, signingKey: this.o.account.signingKey, pircdVersion: this.o.version, instanceId: this.instanceId, pid: process.pid } });
+      this.send(pi, { case: "welcome", value: { version: v, accountId: this.o.account.accountId, signingKey: this.o.account.signingKey, pircdVersion: this.o.version, instanceId: this.instanceId, pid: process.pid, minor: v >= 4 ? MODEL_MINOR : 0 } });
       this.log(`pi ${pi.instanceId} (PiRC ${k.value.extensionVersion}, pid ${k.value.pid}) connected at version ${v} (${this.connected()} connected)`);
       if (v >= 2 && this.carry && pi.instanceId) {
         pi.carried = { instanceId: pi.instanceId, send: (kind) => this.send(pi, kind), sessions: new Map(), at: 0 };
         this.carry.add(pi.carried);
+      }
+      if (v >= 4 && this.carry && pi.instanceId) {
+        pi.adapter = { instance: pi.instanceId, send: (kind) => this.send(pi, kind) };
+        this.carry.model.adapterConnected(pi.adapter);
       }
       return;
     }
@@ -259,6 +267,14 @@ export class Pircd {
       case "broadcast":
       case "reply":
         if (pi.carried) this.carry?.frame(pi.carried, f);
+        return;
+      case "manifest":
+      case "snapshot":
+      case "events":
+      case "commandReply":
+      case "historyPage":
+      case "pastSessionsReply":
+        if (pi.adapter) this.carry?.model.adapterFrame(pi.adapter, f);
         return;
       case "report": {
         const r = k.value;

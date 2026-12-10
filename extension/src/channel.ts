@@ -11,6 +11,7 @@ import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import type { Handshake, Noise, StaticKey, Transport } from "@pirc/e2e/noise";
 import { ErrorCode } from "@pirc/protocol";
 import { ChannelFrameSchema, FrameSchema, ResyncSchema, SessionFrameSchema, type ChannelFrame, type Device, type Frame, type SessionFrame } from "@pirc/protocol/v1alpha2";
+import { ClientFrameSchema, HostFrameSchema, type ClientFrame, type HostFrame } from "@pirc/protocol/v2";
 import { ACK_BYTES, ACK_MESSAGES, FRAME_MAX, Joiner, LAST, pieces, QUEUE_BYTES, WINDOW_BYTES, WINDOW_MESSAGES } from "@pirc/relay-client/channel";
 
 import { clientByChannelKey, type HeldList, type Offered } from "./account.ts";
@@ -56,6 +57,19 @@ export interface ChannelHost {
    */
   session(ch: Channel, s: SessionFrame, instanceId: string): void;
   log(msg: string): void;
+  /**
+   * The session protocols served besides today's (ListState.models): [2]
+   * when the host endpoint serves the session model (pirc.v2alpha1).
+   */
+  readonly models?: number[];
+  /** A client's v2 frame (ChannelFrame.v2), decoded: its first is its hello. */
+  v2?(ch: Channel, f: ClientFrame): void;
+  /**
+   * A v2 channel's session whose changes were dropped (a slow client, or
+   * events of a later minor held back): the frames that bring it up to
+   * date, made when its turn comes, so they hold everything until then.
+   */
+  v2Stale?(ch: Channel, instanceId: string, sessionId: string, reason: number): HostFrame[];
 }
 
 /** The most sessions a channel to a host endpoint watches at once. */
@@ -72,10 +86,12 @@ export const RESYNC_MAX_WAIT_MS = 60_000;
 
 type State = "handshake" | "waiting" | "ready" | "closed";
 
-// A frame waiting its turn, encoded, and whether it is a broadcast.
+// A frame waiting its turn, encoded, and whether it is a broadcast; or,
+// on a v2 channel, frames made only when their turn comes (make).
 interface Item {
   bytes: Uint8Array;
   broadcast: boolean;
+  make?: () => Uint8Array[];
 }
 
 // One session's frames in a channel (key "" for the channel's own).
@@ -96,6 +112,8 @@ export class Channel {
   state: State = "handshake";
   /** The client, once its list checked out. */
   client: Device | undefined;
+  /** The session protocol the client speaks: 2 from its hello, 1 from a frame of today's; undefined before either. */
+  speaks: 1 | 2 | undefined;
   // Watches, once the client sent a Watch or an Unwatch (a host endpoint's).
   private watching = false;
   private readonly watches = new Set<string>();
@@ -139,6 +157,12 @@ export class Channel {
 
   private get endpoint(): boolean {
     return this.host.hostEndpoint === true;
+  }
+
+  // Whether each session's frames are capped on their own (a watching
+  // client's, or a v2 client's), rather than the channel's all together.
+  private get perSession(): boolean {
+    return this.watching || this.speaks === 2;
   }
 
   /** Whether the session's announcements go to this channel. */
@@ -240,7 +264,7 @@ export class Channel {
       this.client = client;
       this.state = "ready";
       clearTimeout(this.timer);
-      this.send(create(ChannelFrameSchema, { body: { case: "listState", value: { counter: newest.counter, list: newest.counter > clientCounter ? newest.bytes : new Uint8Array(0) } } }));
+      this.send(create(ChannelFrameSchema, { body: { case: "listState", value: { counter: newest.counter, list: newest.counter > clientCounter ? newest.bytes : new Uint8Array(0), models: this.endpoint ? (this.host.models ?? []) : [] } } }));
       this.host.ready(this);
       return true;
     }
@@ -250,14 +274,31 @@ export class Channel {
         this.ack(b.value);
         return false;
       case "session":
-        if (!b.value.sessionId) break;
+        if (!b.value.sessionId || this.speaks === 2) break;
+        this.speaks = 1;
         this.request(b.value);
         return true;
       case "watch":
       case "unwatch":
-        if (!this.endpoint) break;
+        if (!this.endpoint || this.speaks === 2) break;
+        this.speaks = 1;
         this.watch(b.case === "watch", b.value.instanceId, b.value.sessionId);
         return true;
+      case "v2": {
+        // One protocol a channel: a hello first, and only once.
+        if (!this.endpoint || !this.host.v2 || !this.host.models?.includes(2) || this.speaks === 1) break;
+        let f: ClientFrame;
+        try {
+          f = fromBinary(ClientFrameSchema, b.value);
+        } catch {
+          break;
+        }
+        const hello = f.body.case === "hello";
+        if (hello === (this.speaks === 2)) break;
+        this.speaks = 2;
+        this.host.v2(this, f);
+        return true;
+      }
     }
     this.close(ErrorCode.INVALID);
     return true;
@@ -300,7 +341,7 @@ export class Channel {
 
   // Whether an answer of the largest size still fits the channel's queue.
   private room(): boolean {
-    return (this.watching ? this.otherBytes : this.queued) <= QUEUE_BYTES - FRAME_MAX;
+    return (this.perSession ? this.otherBytes : this.queued) <= QUEUE_BYTES - FRAME_MAX;
   }
 
   private release(): void {
@@ -339,7 +380,7 @@ export class Channel {
     this.queued += bytes.length;
     if (broadcast) q.broadcastBytes += bytes.length;
     else this.otherBytes += bytes.length;
-    if (!this.watching) {
+    if (!this.perSession) {
       // An older client's scoped channel: as one slow channel always was.
       if (this.queued > QUEUE_BYTES) {
         this.close(ErrorCode.RATE_LIMITED);
@@ -391,8 +432,9 @@ export class Channel {
     const send = () => {
       q.resyncTimer = undefined;
       if (this.state !== "ready" || !q.resyncing) return;
-      q.resyncing = false;
       q.lastResync = Date.now();
+      if (this.speaks === 2) return this.stale(key, 4);
+      q.resyncing = false;
       this.enqueue(key, this.encode(instanceId, sessionId, { case: "resync", value: create(ResyncSchema) }), false);
     };
     clearTimeout(q.resyncTimer);
@@ -406,15 +448,53 @@ export class Channel {
     return toBinary(ChannelFrameSchema, create(ChannelFrameSchema, { body: { case: "session", value: s } }));
   }
 
+  /**
+   * A v2 session's frames are dropped until the snapshot that replaces
+   * them is made, when its turn comes (ChannelHost.v2Stale): reason 4, a
+   * slow client; 6, events of a later minor than the client's.
+   */
+  stale(key: string, reason: number): void {
+    const q = this.queue(key);
+    this.dropBroadcasts(key, q);
+    q.resyncing = true;
+    const [instanceId, sessionId] = key.split("\n") as [string, string];
+    const make = () => {
+      q.resyncing = false;
+      return (this.host.v2Stale?.(this, instanceId, sessionId, reason) ?? []).map((f) => this.v2Bytes(f));
+    };
+    if (!q.items.length) this.turns.push(key);
+    q.items.push({ bytes: new Uint8Array(0), broadcast: false, make });
+    this.pump();
+  }
+
+  /** Whether a v2 session's changes are held back for a snapshot to come. */
+  isStale(key: string): boolean {
+    return this.queues.get(key)?.resyncing === true;
+  }
+
+  private v2Bytes(f: HostFrame): Uint8Array {
+    return toBinary(ChannelFrameSchema, create(ChannelFrameSchema, { body: { case: "v2", value: toBinary(HostFrameSchema, f) } }));
+  }
+
+  /**
+   * A v2 frame, in the turn of its session (key; "" for the channel's
+   * own): a change is dropped while the session is stale, and counts
+   * toward the cap past which the client is too slow.
+   */
+  sendV2(key: string, f: HostFrame, change = false): boolean {
+    if (change && this.queues.get(key)?.resyncing) return true;
+    return this.enqueue(key, this.v2Bytes(f), change);
+  }
+
   /** A session's whole announcement, to every channel that shows its pi. */
   announce(instanceId: string, sessionId: string, announcement: Uint8Array): boolean {
-    if (!this.shows(instanceId)) return true;
+    if (!this.shows(instanceId) || this.speaks === 2) return true;
     return this.enqueue(keyOf(instanceId, sessionId), this.encode(instanceId, sessionId, { case: "announcement", value: announcement }), false);
   }
 
   /** A session's broadcast, to a channel that wants it. */
   broadcast(instanceId: string, sessionId: string, message: Uint8Array): boolean {
-    if (!this.wants(instanceId, sessionId)) return true;
+    if (!this.wants(instanceId, sessionId) || this.speaks === 2) return true;
     const key = keyOf(instanceId, sessionId);
     if (this.queues.get(key)?.resyncing) return true;
     return this.enqueue(key, this.encode(instanceId, sessionId, { case: "message", value: message }), true);
@@ -445,7 +525,24 @@ export class Channel {
       if (key === undefined) return undefined;
       q = this.queues.get(key);
     } while (!q?.items.length);
-    const item = q.items.shift()!;
+    let item = q.items.shift()!;
+    if (item.make) {
+      // Made now: the frames go first in the session's queue, in order.
+      const made = item.make();
+      if (!made.length) {
+        if (q.items.length) this.turns.push(key);
+        return this.next();
+      }
+      const rest = made.slice(1).map((bytes) => ({ bytes, broadcast: false }));
+      q.items.unshift(...rest);
+      for (const r of rest) {
+        this.queued += r.bytes.length;
+        this.otherBytes += r.bytes.length;
+      }
+      item = { bytes: made[0]!, broadcast: false };
+      this.queued += item.bytes.length;
+      this.otherBytes += item.bytes.length;
+    }
     if (item.broadcast) q.broadcastBytes -= item.bytes.length;
     else this.otherBytes -= item.bytes.length;
     this.queued -= item.bytes.length;

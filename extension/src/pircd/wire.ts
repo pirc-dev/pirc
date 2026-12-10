@@ -5,10 +5,15 @@ import type { Socket } from "node:net";
 
 import { PiFrameSchema, PircdFrameSchema, type PiFrame, type PircdFrame } from "@pirc/protocol/local";
 
-// The local link's versions this code speaks: 1, pircd's life only; 2, the
-// sessions carried; 3, launching (local.proto).
+// The local link's versions pircd speaks: 1, pircd's life only; 2, the
+// sessions carried; 3, launching; 4, the session model (local.proto). An
+// adapter offers 4 only when it speaks the model (LinkOptions.maxVersion).
 export const LOCAL_MIN_VERSION = 1;
-export const LOCAL_MAX_VERSION = 3;
+export const LOCAL_MAX_VERSION = 4;
+// What a pi offers unless it speaks the model.
+export const LOCAL_LEGACY_MAX_VERSION = 3;
+// The minor version of pirc.v2alpha1 this pircd applies (PircdWelcome.minor).
+export const MODEL_MINOR = 5;
 // Above the largest session message (about 1 MiB) with room to spare.
 export const FRAME_LIMIT = 16 * 1024 * 1024;
 

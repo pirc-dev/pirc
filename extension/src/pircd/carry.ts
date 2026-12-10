@@ -6,10 +6,13 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { errorReply, ErrorCode, messageRequestId, SessionAnnouncementSchema, SessionMessageSchema, type SessionAnnouncement, type SessionMessage } from "@pirc/protocol";
 import { RelayMode, RelayStateSchema, type LaunchReport, type PiFrame, type RelayState } from "@pirc/protocol/local";
+import { ComputerSchema } from "@pirc/protocol/v2";
+import { hostname } from "node:os";
 
 import { Hosted, type Carried, type HostedStatus } from "../hosted.ts";
 import type { Report } from "../launching.ts";
 import type { Machine, Reporter } from "./machine.ts";
+import { MODEL, ModelHost } from "./model.ts";
 import type { PircdFrameKind } from "./wire.ts";
 
 // How long a pi's sessions stay after its last connection closes: a
@@ -47,6 +50,8 @@ export interface CarryOptions {
   rescanMs?: number;
   // Launching, folder checks and its own session (machine.ts).
   machine?: Machine;
+  // pircd's version, as v2 clients are told it.
+  version?: string;
 }
 
 export class Carry {
@@ -65,8 +70,17 @@ export class Carry {
   // Whether the machine's own session is announced now.
   private ownAnnounced = false;
 
+  /** The session model the adapters at local version 4 send, served to v2 clients. */
+  readonly model: ModelHost;
+
   constructor(private readonly o: CarryOptions) {
     if (o.machine) o.machine.onChange = () => this.announceOwn();
+    this.model = new ModelHost({
+      pircdVersion: o.version ?? "dev",
+      computer: () => create(ComputerSchema, { name: o.computerName, hostname: hostname(), models: [MODEL], pircdVersion: o.version ?? "dev" }),
+      log: o.log,
+      invalidCode: ErrorCode.INVALID,
+    });
   }
 
   async start(): Promise<void> {
@@ -82,6 +96,7 @@ export class Carry {
         onStatus: (s) => this.onStatus(s),
         log: (m) => this.o.log(m),
         fail: (where, e) => this.o.log(`${where}: ${(e as Error)?.message ?? e}`),
+        model: this.model,
       },
       { rescanMs: this.o.rescanMs },
     );

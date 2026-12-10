@@ -13,7 +13,7 @@ import { StopReason, type PircdFrame, type PircdStatus, type PircdWelcome } from
 
 import { buildsDir, publishBuild } from "./builds.ts";
 import { alive, clearStale, LOCK_FILE, LOG_FILE, PID_FILE, privateDir, processId, readRecord, removeRecordOf, takeLock, thisSystem, type PircdPaths, type ProcessReader } from "./files.ts";
-import { decodePircd, encodePi, LOCAL_MAX_VERSION, LOCAL_MIN_VERSION, readFrames, type PiFrameKind } from "./wire.ts";
+import { decodePircd, encodePi, LOCAL_LEGACY_MAX_VERSION, LOCAL_MIN_VERSION, readFrames, type PiFrameKind } from "./wire.ts";
 
 export const PI_PING_MS = 3_000;
 export const PI_MISSED = 3;
@@ -71,6 +71,9 @@ export interface LinkOptions {
   // newest installed pircd is the one that runs, whichever package
   // started it.
   build?: { version: string; file: string };
+  // The highest local version offered: 4 for an adapter that speaks the
+  // session model (Manifest, Snapshot, Events...), else 3.
+  maxVersion?: number;
 }
 
 /** Where a socket's frames go after the welcome, and those that came with it. */
@@ -334,7 +337,7 @@ export class PircdLink {
         }
         done(undefined);
       }, (why) => (settled ? reader.bad(why) : done(undefined)));
-      this.send(socket, { case: "hello", value: { minVersion: LOCAL_MIN_VERSION, maxVersion: LOCAL_MAX_VERSION, instanceId: this.o.instanceId, extensionVersion: this.o.version, pid: this.o.pid ?? process.pid } });
+      this.send(socket, { case: "hello", value: { minVersion: LOCAL_MIN_VERSION, maxVersion: this.o.maxVersion ?? LOCAL_LEGACY_MAX_VERSION, instanceId: this.o.instanceId, extensionVersion: this.o.version, pid: this.o.pid ?? process.pid } });
     });
   }
 

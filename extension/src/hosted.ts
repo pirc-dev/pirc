@@ -9,6 +9,7 @@ import { DETAILS_MAX_BYTES, load as loadE2e, type E2e } from "@pirc/e2e";
 import { load as loadNoise, type Noise, type SodiumStaticKey } from "@pirc/e2e/noise";
 import { ErrorCode, SessionAnnouncementSchema, SessionMessageSchema, type SessionAnnouncement, type SessionMessage } from "@pirc/protocol";
 import { FrameSchema, type Frame, type SessionFrame } from "@pirc/protocol/v1alpha2";
+import type { ClientFrame, HostFrame } from "@pirc/protocol/v2";
 import { HostedConnection, type HostedState } from "@pirc/relay-client/hosted";
 import { wsSocket } from "@pirc/relay-client/hosted-ws";
 import { randomBytes } from "node:crypto";
@@ -20,6 +21,7 @@ export const ENDED_FILE = "ended";
 
 import { folderIdentity, keysOf, ListFolder, listsSelf, readInfo, readSecrets, selfDevice, type AccountInfo, type AccountKeys, type HeldList, type Offered } from "./account.ts";
 import { Channel, Channels, FRAME_MAX, type ChannelHost } from "./channel.ts";
+import { MODEL, type ModelHost } from "./pircd/model.ts";
 
 // The folder is read again this often: for a version another process
 // stored, and to stop soon after another process left the account or
@@ -70,6 +72,8 @@ export interface HostedSink {
   onStatus(s: HostedStatus): void;
   log(msg: string): void;
   fail(where: string, e: unknown): void;
+  /** pircd's session model, served to clients that say hello (pircd/model.ts). */
+  readonly model?: ModelHost;
 }
 
 const utf8 = new TextEncoder();
@@ -328,6 +332,18 @@ export class Hosted implements ChannelHost {
 
   log(msg: string): void {
     this.sink.log(msg);
+  }
+
+  get models(): number[] | undefined {
+    return this.sink.model ? [MODEL] : undefined;
+  }
+
+  v2(ch: Channel, f: ClientFrame): void {
+    this.sink.model?.clientFrame(ch, f);
+  }
+
+  v2Stale(ch: Channel, instanceId: string, sessionId: string, reason: number): HostFrame[] {
+    return this.sink.model?.stale(ch, instanceId, sessionId, reason) ?? [];
   }
 
   // --- Sessions ---------------------------------------------------------
