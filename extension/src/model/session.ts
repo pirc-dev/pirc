@@ -15,7 +15,7 @@
 // - Refusing what is at the computer, not listed or not available, and
 //   prompt text the agent would run as a command.
 // - Secret answers taken out of every item sent after them.
-import { clone, create, equals, type MessageInitShape } from "@bufbuild/protobuf";
+import { clone, create, equals, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { randomBytes } from "node:crypto";
 import {
   AcceptedSchema,
@@ -104,6 +104,9 @@ export class ModelSession {
   private keys = new Map<string, { at: number; reply: SessionReply }>();
   private inFlight = new Map<string, Promise<SessionReply>>();
   private secrets = new Set<string>();
+  private longest = 0;
+  // Streamed text held back while it may begin a secret, by item and block.
+  private held = new Map<string, string>();
   private readonly now: () => number;
 
   constructor(private readonly o: Options) {
@@ -119,9 +122,11 @@ export class ModelSession {
     return clone(SessionStateSchema, this.state);
   }
 
-  private send(e: SessionEvent): void {
+  // `e` applied here; `wire`, when given, what goes to pircd instead (a
+  // Replace's latest items only).
+  private send(e: SessionEvent, wire: SessionEvent = e): void {
     applyEvent(this.state, e);
-    this.pending.push(e);
+    this.pending.push(wire);
     if (this.flushing) return;
     this.flushing = true;
     queueMicrotask(() => this.flush());
@@ -185,6 +190,8 @@ export class ModelSession {
       this.top = it.order;
     }
     this.redact(it);
+    // The item whole: what waited of its streamed text is in it.
+    for (const k of [...this.held.keys()]) if (k.startsWith(`${it.id}\u0000`)) this.held.delete(k);
     this.ev({ case: "item", value: it });
     return it;
   }
@@ -193,18 +200,20 @@ export class ModelSession {
   append(itemId: string, block: number, text: string, kind = 1): void {
     if (!text) return;
     if (this.secrets.size) {
-      // A secret may be split across appends: the block is sent whole,
-      // masked, instead.
-      const held = this.find(itemId);
-      if (held?.kind.case !== "agent" || held.cut || block > held.kind.value.blocks.length) return;
-      const it = clone(ItemSchema, held);
-      if (it.kind.case !== "agent") return;
-      const blocks = it.kind.value.blocks;
-      if (block === blocks.length) blocks.push({ $typeName: "pirc.v2alpha1.AgentMessage.Block", kind, text: "" });
-      blocks[block].text += text;
-      this.redact(it);
-      this.ev({ case: "item", value: it });
-      return;
+      // A secret may be split across appends: the end of a block that may
+      // begin one waits for the next append, or for the item whole.
+      const key = `${itemId}\u0000${block}`;
+      const all = (this.held.get(key) ?? "") + text;
+      let cut = Math.max(0, all.length - (this.longest - 1));
+      for (const sec of this.secrets) {
+        for (let at = all.indexOf(sec); at >= 0; at = all.indexOf(sec, at + 1)) if (at < cut && at + sec.length > cut) cut = at;
+        // A secret's start at the very end waits too.
+        for (let n = Math.min(sec.length - 1, all.length); n > 0; n--) if (all.endsWith(sec.slice(0, n))) cut = Math.min(cut, all.length - n);
+      }
+      const ready = all.slice(0, cut);
+      this.held.set(key, all.slice(cut));
+      if (!ready) return;
+      text = ready;
     }
     this.ev({ case: "append", value: { $typeName: "pirc.v2alpha1.ItemAppend", itemId, block, kind, text: this.mask(text) } });
   }
@@ -229,7 +238,15 @@ export class ModelSession {
       this.redact(it);
       return it;
     });
-    this.ev({ case: "replace", value: { $typeName: "pirc.v2alpha1.Replace", items: all, composerText, moreBefore: false, floorOrder: 0n } });
+    const whole = create(SessionEventSchema, { body: { case: "replace", value: { items: all, composerText } } });
+    // Holders get the latest items, as a Snapshot gives them; the earlier
+    // ones they ask for (HistoryRequest), from the whole list kept here.
+    const main = all.filter((it) => !it.childId);
+    const t = tail(main, WINDOW, WINDOW_BYTES);
+    if (!t.more) return this.send(whole);
+    const kept = new Set(t.items);
+    const latest = all.filter((it) => it.childId || kept.has(it));
+    this.send(whole, create(SessionEventSchema, { body: { case: "replace", value: { items: latest, composerText, moreBefore: true, floorOrder: t.items[0].order } } }));
   }
 
   /** A request opened, or changed (its revision rises when it changes). */
@@ -237,6 +254,11 @@ export class ModelSession {
     const r = create(RequestSchema, i);
     r.title = this.mask(r.title);
     r.text = this.mask(r.text);
+    const k = r.kind;
+    if (k.case === "planReview") k.value.plan = this.mask(k.value.plan);
+    if (k.case === "permission") k.value.target = this.mask(k.value.target);
+    const opts = k.case === "permission" || k.case === "planReview" ? k.value.options : k.case === "picker" ? k.value.entries : [];
+    for (const o of opts) o.label = this.mask(o.label);
     const held = this.state.requests.find((x) => x.id === r.id);
     if (held) {
       const same = equals(RequestSchema, { ...held, revision: 0 } as Request, { ...r, revision: 0 } as Request);
@@ -314,6 +336,11 @@ export class ModelSession {
       k.value.summary = this.mask(k.value.summary);
     } else if (k.case === "user") k.value.text = this.mask(k.value.text);
     else if (k.case === "command") k.value.output = this.mask(k.value.output);
+    else if (k.case === "compacted") k.value.summary = this.mask(k.value.summary);
+    else if (k.case === "branchSummary") k.value.summary = this.mask(k.value.summary);
+    else if (k.case === "custom") k.value.markdown = this.mask(k.value.markdown);
+    if (k.case === "agent") k.value.error = this.mask(k.value.error);
+    it.title = this.mask(it.title);
   }
 
   // --- what clients ask ---------------------------------------------------
@@ -363,7 +390,9 @@ export class ModelSession {
           if (r.atComputer) throw new Refused(NOT_OFFERED, "this is answered at the computer");
           if (a.revision !== r.revision) throw new Refused(CONFLICT, "the question changed: look at it again");
           const choice = r.kind.case === "permission" || r.kind.case === "planReview" || r.kind.case === "picker";
-          if (choice && !a.optionId && !a.dismiss) throw new Refused(INVALID, "pick one of the choices");
+          // A written reply alone, where the request takes one.
+          const replyAlone = !!a.reply && ((r.kind.case === "planReview" && r.kind.value.takesReply) || (r.kind.case === "picker" && r.kind.value.other));
+          if (choice && !a.optionId && !a.dismiss && !replyAlone) throw new Refused(INVALID, "pick one of the choices");
           if (a.optionId) {
             const opts = optionsOf(r);
             const o = opts.find((x) => x.id === a.optionId);
@@ -406,7 +435,10 @@ export class ModelSession {
     for (const q of r.kind.value.questions) {
       if (!q.secret) continue;
       const f = a.fields.find((x) => x.questionId === q.id);
-      if (f?.text) this.secrets.add(f.text);
+      if (f?.text) {
+        this.secrets.add(f.text);
+        this.longest = Math.max(this.longest, f.text.length);
+      }
     }
   }
 }
@@ -430,6 +462,28 @@ export function accepted(itemId: string): SessionReply {
 
 export function rejection(code: number, message: string): SessionReply {
   return create(SessionReplySchema, { body: { case: "rejection", value: { $typeName: "pirc.v2alpha1.Rejection", code, message } } });
+}
+
+// What a Snapshot, or a Replace, carries of the main list; earlier items
+// come by HistoryRequest.
+export const WINDOW = 200;
+export const WINDOW_BYTES = 4 * 1024 * 1024;
+
+/**
+ * The last of `items`, at most `n` and `bytes` encoded, widened back so as
+ * not to start inside a tie of orders; `more` when earlier ones are left out.
+ */
+export function tail(items: Item[], n: number, bytes = Infinity): { items: Item[]; more: boolean } {
+  let from = items.length;
+  let size = 0;
+  while (from > 0 && items.length - from < n) {
+    const b = bytes === Infinity ? 0 : toBinary(ItemSchema, items[from - 1]).length;
+    if (size + b > bytes && from < items.length) break;
+    size += b;
+    from--;
+  }
+  while (from > 0 && from < items.length && items[from - 1].order === items[from].order) from--;
+  return { items: from ? items.slice(from) : items, more: from > 0 };
 }
 
 /** The order recipe: Unix ms times 1024 plus the position within the ms. */

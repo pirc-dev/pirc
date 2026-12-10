@@ -1,6 +1,9 @@
 // A page of an agent's past sessions, newest change first: the cursor is
-// the last one given, by change and id, so that a session changed between
-// pages neither repeats nor hides one that was not given.
+// the last one given, by change and id, so that the pages after it shift
+// with no session already given changing. A session changed after its page
+// was given moves to the top, and a later page does not give it again; one
+// changed before its page was reached moves above the cursor and waits for
+// the next listing.
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { ListPastSessions, PastSessionSchema } from "@pirc/protocol/v2";
 

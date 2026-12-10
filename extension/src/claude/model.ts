@@ -238,6 +238,7 @@ export class ClaudeSession {
       this.model.item({
         id: this.agentItem,
         turnId: this.turnId(),
+        at: it?.at ?? BigInt(this.now()),
         cut,
         kind: {
           case: "agent",
@@ -271,7 +272,7 @@ export class ClaudeSession {
           name,
           kind: TOOL_KIND[name] ?? (name.startsWith("mcp__") ? 10 : 10),
           status: ch.status,
-          summary: summarize(name, ch.input ?? was?.input ?? ""),
+          summary: ch.input !== undefined ? summarize(name, ch.input) : (was?.summary ?? name),
           ...(ch.input !== undefined ? inOut(ch.input, undefined) : { input: was?.input ?? "", inputCut: was?.inputCut ?? false }),
           ...(ch.output !== undefined ? { output: cutText(ch.output)[0], outputCut: cutText(ch.output)[1] } : { output: was?.output ?? "", outputCut: was?.outputCut ?? false }),
           cancellable: ch.status === 2,
@@ -351,7 +352,7 @@ export class ClaudeSession {
     const input = (a.input ?? {}) as Record<string, unknown>;
     if (tool === "AskUserQuestion" && Array.isArray(input.questions)) return this.form(id, input.questions as Q[]);
     if (tool === "ExitPlanMode") {
-      const plan = typeof input.plan === "string" ? input.plan.trim() : "";
+      const plan = cutText(typeof input.plan === "string" ? input.plan.trim() : "")[0];
       // Claude Code takes a plugin's "change it" for a plan, never its
       // approval: that is the person's at the computer.
       this.pending.set(id, { tool, decisions: new Map([["change", { behavior: "deny" }]]) });
@@ -415,7 +416,8 @@ export class ClaudeSession {
       }
       return { behavior: "allow", answers };
     }
-    const d = p.decisions.get(a.optionId);
+    // A written reply alone to a plan: what to change.
+    const d = p.decisions.get(!a.optionId && a.reply.trim() && p.tool === "ExitPlanMode" ? "change" : a.optionId);
     if (!d) throw new Refused(INVALID, "no such choice");
     if (d.behavior === "deny") {
       const words = a.reply.trim();

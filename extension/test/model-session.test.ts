@@ -1,10 +1,10 @@
 // The adapter's side of the session model: what every adapter gets from
 // ModelSession whatever its agent (order, revisions, keys, checks, secrets),
 // and that its events give every holder its own state.
-import { create } from "@bufbuild/protobuf";
+import { create, toBinary } from "@bufbuild/protobuf";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { emptyState, reduce, SessionCommandSchema, type SessionEvent } from "@pirc/protocol/session";
+import { emptyState, reduce, SessionCommandSchema, SessionEventSchema, type SessionEvent } from "@pirc/protocol/session";
 import { ANSWERED, BUSY, CONFLICT, ModelSession, NOT_OFFERED, orderOf, type Handler } from "../src/model/session.ts";
 
 function make(h: Partial<Handler> = {}) {
@@ -128,6 +128,10 @@ test("review fixes: a choice answered without a choice is refused; a secret spli
   s.append("a", 0, "the token is hun");
   s.append("a", 0, "ter2 ok");
   s.flush();
+  const streamed = JSON.stringify(sent, (_, v) => (typeof v === "bigint" ? String(v) : v));
+  assert.ok(!streamed.includes("hun"), "no part of the secret is streamed");
+  s.item({ id: "a", kind: { case: "agent", value: { blocks: [{ kind: 1, text: "the token is hunter2 ok" }] } } });
+  s.flush();
   const all = JSON.stringify(sent, (_, v) => (typeof v === "bigint" ? String(v) : v));
   assert.ok(!all.includes("hunter2"));
   const there = reduce(emptyState(), sent);
@@ -142,4 +146,36 @@ test("review fixes: a Replace keeps the orders of items already held", () => {
   s.replace([{ id: "e1", order: orderOf(1_700_000_000_000, 0) }, { id: "e2", order: orderOf(1_700_000_000_001, 0) }]);
   assert.equal(s.state.items[0].order, a.order);
   assert.ok(s.state.items[1].order > a.order);
+});
+
+test("review fixes: with a secret known, streamed text still keeps the caps; a reply alone answers a plan that takes one", async () => {
+  const { s, sent } = make();
+  s.request({ id: "f", kind: { case: "form", value: { questions: [{ id: "pw", kind: 1, secret: true }] } } });
+  await s.command(cmd({ case: "answer", value: { requestId: "f", revision: 1, fields: [{ questionId: "pw", text: "hunter2" }] } }), "c");
+  s.item({ id: "a", kind: { case: "agent", value: {} } });
+  for (let i = 0; i < 80; i++) s.append("a", 0, "x".repeat(1024));
+  s.flush();
+  const there = reduce(emptyState(), sent);
+  const a = there.items.find((i) => i.id === "a");
+  assert.ok(a?.kind.case === "agent");
+  assert.ok(a.cut && a.kind.value.blocks[0].text.length <= 64 * 1024);
+  assert.ok(sent.filter((e) => e.body.case === "item").length <= 2, "appends stay appends");
+  s.request({ id: "p", kind: { case: "planReview", value: { plan: "1.", takesReply: true, options: [{ id: "change", label: "Change", kind: 4 }] } } });
+  const r = await s.command(cmd({ case: "answer", value: { requestId: "p", revision: 1, reply: "smaller steps" } }), "c");
+  assert.equal(r.body.case, "accepted");
+});
+
+test("review fixes: a Replace past the window sends holders the latest items, the floor under them, and keeps the rest here", () => {
+  const { s, sent } = make();
+  const items = Array.from({ length: 300 }, (_, i) => ({ id: `e${i}`, order: orderOf(1_800_000_000_000 + i, 0), kind: { case: "user" as const, value: { text: "x".repeat(50_000) } } }));
+  s.replace(items);
+  s.flush();
+  const rep = sent.find((e) => e.body.case === "replace");
+  assert.ok(rep?.body.case === "replace");
+  assert.ok(rep.body.value.moreBefore && rep.body.value.items.length < 300);
+  assert.equal(rep.body.value.floorOrder, rep.body.value.items[0].order);
+  assert.ok(toBinary(SessionEventSchema, rep).length < 16 * 1024 * 1024);
+  assert.equal(s.state.items.length, 300);
+  const there = reduce(emptyState(), sent);
+  assert.deepEqual(there.items, s.state.items.slice(300 - there.items.length));
 });

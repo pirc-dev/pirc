@@ -21,7 +21,7 @@ import {
 } from "@pirc/protocol";
 import type { Item, SessionCommand, SessionReply } from "@pirc/protocol/session";
 
-import { ANSWERED, BUSY, CONFLICT, FAILED, GONE, INVALID, ModelSession, NOT_OFFERED, RATE_LIMITED, Refused, TIMED_OUT, WITHDRAWN, type Handler } from "../model/session.ts";
+import { ANSWERED, ANSWERED_OUTSIDE, BUSY, CONFLICT, FAILED, GONE, INVALID, ModelSession, NOT_OFFERED, RATE_LIMITED, Refused, TIMED_OUT, type Handler } from "../model/session.ts";
 import { BUILTIN_COMMANDS } from "../live.ts";
 import { cutText, modelItems } from "./items.ts";
 
@@ -67,6 +67,8 @@ export class PiModel {
   private running = new Set<string>();
   private commandNames = new Set<string>();
   private questions = new Map<string, Question>();
+  // Requests a client's answer is being given to, and by whom.
+  private answering = new Map<string, string>();
   // A streamed reply's item id (Live's message id) to pi's entry id, once
   // pi has saved it: what navigate and fork name.
   private entryOf = new Map<string, string>();
@@ -291,7 +293,13 @@ export class PiModel {
 
   private questionsChanged(qs: readonly Question[]): void {
     const now = new Set(qs.map((q) => q.id));
-    for (const id of this.questions.keys()) if (!now.has(id)) this.model.closeRequest(id, WITHDRAWN);
+    // Gone: answered by the client answering it, else at pi's terminal.
+    for (const id of this.questions.keys()) {
+      if (now.has(id)) continue;
+      const by = this.answering.get(id);
+      if (by !== undefined) this.model.closeRequest(id, ANSWERED, by);
+      else this.model.closeRequest(id, ANSWERED_OUTSIDE);
+    }
     this.questions.clear();
     for (const q of qs) {
       this.questions.set(q.id, q);
@@ -324,8 +332,13 @@ export class PiModel {
       answer: async (a, r, client) => {
         const q = this.questions.get(r.id);
         if (!q) throw new Refused(GONE, "that question is no longer open");
-        await this.must({ case: "answer", value: { requestId: this.rid(), questionId: q.id, note: a.note, value: answerValue(q, a) } } as never);
-        this.model.closeRequest(r.id, ANSWERED, client);
+        this.answering.set(r.id, client);
+        try {
+          await this.must({ case: "answer", value: { requestId: this.rid(), questionId: q.id, note: a.note, value: answerValue(q, a) } } as never);
+          this.model.closeRequest(r.id, ANSWERED, client);
+        } finally {
+          this.answering.delete(r.id);
+        }
       },
       setSetting: async (id, value) => {
         if (id === "model") {

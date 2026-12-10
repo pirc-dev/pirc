@@ -8,6 +8,7 @@ import { emptyState, reduce, SessionCommandSchema, type SessionEvent } from "@pi
 
 import { Live } from "../src/live.ts";
 import { PiModel } from "../src/pi/model.ts";
+import { Questions } from "../src/questions.ts";
 import { assistant, FakePi, FakeSink, user } from "./fake-pi.ts";
 
 async function setup() {
@@ -28,7 +29,7 @@ async function setup() {
   live.onAnnouncementChanged();
   const state = () => (model.model.flush(), reduce(emptyState(), sent));
   const cmd = (body: any, key = "") => model.command(create(SessionCommandSchema, { idempotencyKey: key, body }), "phone");
-  return { pi, sink, live, model, state, cmd };
+  return { pi, sink, live, model, state, cmd, sent };
 }
 
 test("a turn: the prompt, the streamed reply under its id, then whole", async () => {
@@ -137,5 +138,22 @@ test("a client's prompt, once pi echoes it, is the client's item with its key", 
   assert.ok(it?.kind.case === "user");
   assert.deepEqual([it.kind.value.from, it.kind.value.client, it.kind.value.idempotencyKey], [2, "phone", "k-1"]);
   assert.ok(reply.body.case === "accepted");
+  live.dispose();
+});
+
+test("review fix: with dialogs wired as the host wires them, a client's answer closes the request as answered by it; one answered at pi's terminal as answered outside", async () => {
+  const { sink, live, state, cmd, sent } = await setup();
+  sink.dialogs = new Questions(() => live.onAnnouncementChanged());
+  let atTerminal!: (v: string) => void;
+  const one = sink.dialogs.ask({ kind: QuestionKind.SELECT, title: "Which?", options: ["a", "b"] }, undefined, () => new Promise<string>(() => {}));
+  const r = state().requests[0];
+  await cmd({ case: "answer", value: { requestId: r.id, revision: r.revision, optionId: "o0" } });
+  assert.equal(await one, "a");
+  void sink.dialogs.ask({ kind: QuestionKind.SELECT, title: "Again?", options: ["y"] }, undefined, () => new Promise<string>((res) => (atTerminal = res)));
+  atTerminal("y");
+  await new Promise((res) => setTimeout(res, 10));
+  state();
+  const closed = sent.flatMap((e) => (e.body.case === "requestClosed" ? [[e.body.value.outcome, e.body.value.answeredBy]] : []));
+  assert.deepEqual(closed, [[1, "phone"], [2, ""]]);
   live.dispose();
 });

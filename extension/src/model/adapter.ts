@@ -20,7 +20,9 @@ import { ItemSchema, SessionStateSchema, type Item, type SessionEvent, type Sess
 
 import { PastSessionsSchema, type ListPastSessions } from "@pirc/protocol/v2";
 
-import { FAILED, GONE, NOT_OFFERED, Refused, rejection, type ModelSession } from "./session.ts";
+import { FAILED, GONE, NOT_OFFERED, Refused, rejection, tail, WINDOW, type ModelSession } from "./session.ts";
+
+export { tail, WINDOW } from "./session.ts";
 
 /** The frames an adapter sends at version 4. */
 export type ModelFrame =
@@ -39,23 +41,9 @@ export interface Link {
   sendFrame(f: ModelFrame): boolean;
 }
 
-// The items a Snapshot carries of the main list; earlier ones come by
-// HistoryRequest.
-export const WINDOW = 200;
 // A Snapshot part's items, in encoded bytes, well under the link's frame.
 export const PART_BYTES = 4 * 1024 * 1024;
 export const PAGE_MAX = 200;
-
-/**
- * The last `n` of `items`, widened back so as not to start inside a tie of
- * orders; `more` when earlier ones are left out.
- */
-export function tail(items: Item[], n: number): { items: Item[]; more: boolean } {
-  if (items.length <= n) return { items, more: false };
-  let from = items.length - n;
-  while (from > 0 && items[from - 1].order === items[from].order) from--;
-  return { items: items.slice(from), more: from > 0 };
-}
 
 export class ModelAdapter {
   private sessions = new Map<string, ModelSession>();

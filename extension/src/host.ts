@@ -304,9 +304,11 @@ export class Host implements Sink {
     }
     const m = this.models.get(live);
     if (m) {
+      // Ended on the adapter it is on, whether or not the link is up: a
+      // reconnect does not bring it back.
       this.models.delete(live);
-      m.model.ended(1);
-      this.carrier?.model?.remove(live.sessionId);
+      m.model.model.ended(1);
+      m.adapter.remove(live.sessionId);
     } else if (this.carrier) this.carrier.send({ case: "sessionGone", value: { sessionId: live.sessionId } });
     else if (this.hosted) this.hosted.end(live);
     else this.conn?.send(create(FrameSchema, { body: { case: "sessionEnd", value: { session: live.ref } } }));
@@ -729,19 +731,35 @@ export class Host implements Sink {
 
   // Each session's model, on a link at version 4: made on its first
   // message, read whole, then added to the adapter.
-  private models = new Map<Live, PiModel>();
+  // The adapter it is on is the link's: a new link (another account) gets
+  // the session added afresh.
+  private models = new Map<Live, { model: PiModel; adapter: ModelAdapter; loaded: boolean }>();
 
   private modelOf(live: Live, adapter: ModelAdapter): PiModel {
-    let m = this.models.get(live);
-    if (m) return m;
-    const made = new PiModel(live, { sessionId: live.sessionId, emit: adapter.emitter(live.sessionId) });
-    this.models.set(live, made);
-    void made.load().then(
-      // Not for a session that ended meanwhile.
-      () => this.models.get(live) === made && adapter.add(made.model),
+    const m = this.models.get(live);
+    if (m) {
+      if (m.adapter !== adapter) {
+        m.adapter.remove(live.sessionId);
+        m.adapter = adapter;
+        if (m.loaded) adapter.add(m.model.model);
+      }
+      return m.model;
+    }
+    const entry = {
+      model: new PiModel(live, { sessionId: live.sessionId, emit: (b) => entry.adapter.emitter(live.sessionId)(b) }),
+      adapter,
+      loaded: false,
+    };
+    this.models.set(live, entry);
+    void entry.model.load().then(
+      () => {
+        entry.loaded = true;
+        // Not for a session that ended meanwhile.
+        if (this.models.get(live) === entry) entry.adapter.add(entry.model.model);
+      },
       (e) => this.fail("session model", e),
     );
-    return made;
+    return entry.model;
   }
 
   /** pi's past sessions, for pircd (local PastSessionsRequest): a page of them. */
@@ -750,7 +768,7 @@ export class Host implements Sink {
     if (!live) throw new Refused(GONE, "no pi session runs here");
     const all = (await live.listPast(!list.folder))
       .filter((x) => x.id !== live.sessionId && (!list.folder || x.cwd === list.folder))
-      .map((x) => ({ id: x.path, title: x.name ?? "", folder: x.cwd, firstPrompt: x.firstMessage, createdAt: BigInt(x.created.getTime()), modifiedAt: BigInt(x.modified.getTime()), messages: x.messageCount }));
+      .map((x) => ({ id: x.path, title: x.name ?? "", folder: x.cwd, firstPrompt: x.firstMessage, createdAt: BigInt(ms(x.created)), modifiedAt: BigInt(ms(x.modified)), messages: x.messageCount }));
     return { agent: "pi", ...page(all, list) };
   }
 
@@ -769,7 +787,7 @@ export class Host implements Sink {
     // A session's model, once it has one, hears everything, whatever the
     // link does meanwhile: a reconnect snapshots it whole.
     const adapter = this.carrier?.model;
-    const model = this.models.get(live) ?? (adapter ? this.modelOf(live, adapter) : undefined);
+    const model = adapter ? this.modelOf(live, adapter) : this.models.get(live)?.model;
     model?.onLive(m);
     if (adapter) return;
     if (this.carrier) this.carrier.send({ case: "broadcast", value: { sessionId: live.sessionId, message: toBinary(SessionMessageSchema, m) } });
@@ -994,4 +1012,10 @@ export class Host implements Sink {
     this.replies.set(key, v);
     if (this.replies.size > IDEMPOTENCY_ENTRIES) this.replies.delete(this.replies.keys().next().value!);
   }
+}
+
+// A date's milliseconds, 0 for one pi could not read.
+function ms(d: Date | undefined): number {
+  const t = d?.getTime();
+  return t !== undefined && Number.isFinite(t) ? t : 0;
 }
