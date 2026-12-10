@@ -180,6 +180,12 @@ message Older {
   // holds none. pircd passes it to the adapter as it is, so it works for
   // items pircd itself no longer holds.
   uint64 before_order = 4;
+  // The run (SessionState.run) the client's items, and so before_order,
+  // came from. pircd refuses one that is not the session's run now, 6,
+  // and passes it on (HistoryRequest.run), so an adapter that restarted
+  // meanwhile refuses it too: the client takes the session's snapshot
+  // instead.
+  string run = 5;
 }
 
 message Expand {
@@ -222,6 +228,9 @@ message OlderPage {
   // With more_before: the client's new floor for that list, the order of
   // the first item here.
   uint64 floor_order = 3;
+  // The run the page was made in (HistoryPage.run). A client ignores a
+  // page from another run than its items'.
+  string run = 4;
 }
 
 // Open values: 1 NEW, the client gave no position; 2 EPOCH, pircd
