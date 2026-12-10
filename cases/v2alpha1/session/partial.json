@@ -1,0 +1,159 @@
+{
+  "about": "A holder with only the latest items (moreBefore) places by order. An upsert of an item it holds replaces it; one of an item below the first it holds is not kept (an Older page brings it); one between items goes in by its order. A Truncate below everything it holds leaves it no items, still with moreBefore.",
+  "steps": [
+    {
+      "start": {
+        "items": [
+          {
+            "id": "i50",
+            "order": "50",
+            "user": {
+              "text": "fifty"
+            }
+          },
+          {
+            "id": "i60",
+            "order": "60",
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 1,
+                  "text": "sixty"
+                }
+              ]
+            }
+          }
+        ],
+        "moreBefore": true
+      }
+    },
+    {
+      "event": {
+        "item": {
+          "id": "c1",
+          "order": "10",
+          "title": "Bash",
+          "tool": {
+            "name": "Bash",
+            "kind": 6,
+            "status": 3
+          }
+        }
+      }
+    },
+    {
+      "event": {
+        "item": {
+          "id": "i55",
+          "order": "55",
+          "title": "Bash",
+          "tool": {
+            "name": "Bash",
+            "kind": 6,
+            "status": 2
+          }
+        }
+      }
+    },
+    {
+      "event": {
+        "append": {
+          "itemId": "i60",
+          "block": 0,
+          "text": " more"
+        }
+      }
+    },
+    {
+      "event": {
+        "append": {
+          "itemId": "i55",
+          "block": 0,
+          "text": "ignored: not an agent message"
+        }
+      }
+    },
+    {
+      "event": {
+        "append": {
+          "itemId": "gone",
+          "block": 0,
+          "text": "ignored: not held"
+        }
+      }
+    },
+    {
+      "state": {
+        "items": [
+          {
+            "id": "i50",
+            "order": "50",
+            "user": {
+              "text": "fifty"
+            }
+          },
+          {
+            "id": "i55",
+            "order": "55",
+            "title": "Bash",
+            "tool": {
+              "name": "Bash",
+              "kind": 6,
+              "status": 2
+            }
+          },
+          {
+            "id": "i60",
+            "order": "60",
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 1,
+                  "text": "sixty more"
+                }
+              ]
+            }
+          }
+        ],
+        "moreBefore": true
+      }
+    },
+    {
+      "event": {
+        "truncate": {
+          "afterOrder": "10"
+        }
+      }
+    },
+    {
+      "state": {
+        "moreBefore": true
+      }
+    },
+    {
+      "event": {
+        "item": {
+          "id": "u9",
+          "order": "70",
+          "user": {
+            "text": "after the rewind"
+          }
+        }
+      }
+    },
+    {
+      "state": {
+        "moreBefore": true,
+        "items": [
+          {
+            "id": "u9",
+            "order": "70",
+            "user": {
+              "text": "after the rewind"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

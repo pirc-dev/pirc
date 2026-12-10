@@ -269,7 +269,12 @@ step one of:
 {"state": <SessionState>}     the state as it is now, whole
 ```
 
-The state starts empty. Both are Protocol Buffers' JSON form (64-bit
+The state starts empty, or, when the first step is `{"start": <SessionState>}`,
+as that: a holder that already has some items (`moreBefore`) or some
+children's items. A case's `"holder"` is `"all"` (the default: pircd, which
+holds every child's items, and gives a child an empty list when it arrives
+with `hasItems`) or `"client"` (a client, which holds only the children it
+expanded: their lists come in its start state). Both are Protocol Buffers' JSON form (64-bit
 integers as strings, default values left out). A `Replace` event's
 `composerText` is for the client's composer and is not part of the state;
 an `Ended` event leaves the state as it was.

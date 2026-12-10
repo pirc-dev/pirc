@@ -1,5 +1,5 @@
 {
-  "about": "Requests open in order, are replaced whole by id when the agent changes one, and leave the state when closed, whatever the outcome. Options at the computer stay in the request for the client to show, not offer. A request whose kind the client does not know arrives with title and text only.",
+  "about": "Requests open in order, are replaced whole by id when the agent changes one, the revision rising so an answer to the earlier one is refused, and leave the state when closed, whatever the outcome. Options at the computer stay in the request for the client to show, not offer. A request whose kind the client does not know arrives with title and text only.",
   "steps": [
     {
       "event": {
@@ -23,8 +23,7 @@
                 "id": "always",
                 "label": "Yes, and don't ask again for rm commands in this project",
                 "kind": 3,
-                "rule": "Bash(rm:*)",
-                "payload": "eyJydWxlIjoiQmFzaChybToqKSJ9"
+                "rule": "Bash(rm:*)"
               },
               {
                 "id": "no",
@@ -38,7 +37,8 @@
                 "takesReply": true
               }
             ]
-          }
+          },
+          "revision": 1
         }
       }
     },
@@ -101,8 +101,7 @@
                   "id": "always",
                   "label": "Yes, and don't ask again for rm commands in this project",
                   "kind": 3,
-                  "rule": "Bash(rm:*)",
-                  "payload": "eyJydWxlIjoiQmFzaChybToqKSJ9"
+                  "rule": "Bash(rm:*)"
                 },
                 {
                   "id": "no",
@@ -116,7 +115,8 @@
                   "takesReply": true
                 }
               ]
-            }
+            },
+            "revision": 1
           },
           {
             "id": "r2",
@@ -171,8 +171,7 @@
                 "id": "always",
                 "label": "Yes, and don't ask again for rm commands in this project",
                 "kind": 3,
-                "rule": "Bash(rm:*)",
-                "payload": "eyJydWxlIjoiQmFzaChybToqKSJ9"
+                "rule": "Bash(rm:*)"
               },
               {
                 "id": "no",
@@ -186,7 +185,8 @@
                 "takesReply": true
               }
             ]
-          }
+          },
+          "revision": 2
         }
       }
     },

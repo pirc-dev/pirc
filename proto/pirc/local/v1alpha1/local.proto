@@ -95,6 +95,10 @@ message PircdWelcome {
   // pircd's own instance on the relay, kept across its restarts.
   string instance_id = 5;
   uint32 pid = 6;
+  // Version 4: the minor version of pirc.v2alpha1 pircd applies. An
+  // adapter sends no event kind or field of a later minor (channel.proto,
+  // ClientHello.minor).
+  uint32 minor = 7;
 }
 
 // No version in common: the pi connects directly and says which side to
@@ -298,6 +302,8 @@ message Manifest {
   // one ListPastSessions, and exits. Empty: past sessions are listed only
   // while one of the agent's sessions runs.
   repeated string catalogue_command = 6;
+  // The minor version of pirc.v2alpha1 the adapter speaks.
+  uint32 minor = 8;
   // The agent has no terminal of its own (an ACP agent): pircd starts
   // launch_command as its own child, through no launcher, and its sessions
   // have no place.
@@ -317,6 +323,10 @@ message Snapshot {
   bool more_before = 4;
   // The SnapshotRequest answered, else 0.
   uint64 request_id = 5;
+  // A snapshot over one frame is cut into parts, each a SessionState with
+  // more of the items, oldest first: this is not the last. Parts after the
+  // first carry items only.
+  bool more = 6;
 }
 
 // A session's events, in order, applied by pircd to what it holds and
@@ -356,7 +366,8 @@ message SnapshotRequest {
 message HistoryRequest {
   uint64 id = 1;
   string session_id = 2;
-  // The oldest item the client has: the page ends before it.
+  // The oldest item the client has: the page ends before it. One not known
+  // is answered with no items.
   string before_item_id = 3;
   uint32 limit = 4;
   // A child's items (an expanded subagent's); empty, the session's own.

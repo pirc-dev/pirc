@@ -1,0 +1,168 @@
+{
+  "holder": "client",
+  "about": "A client holds a child's items only once it expanded it (channel.proto ChildItems gave it the list): items of other children are not kept. A Replace empties each held child's list unless it carries items for it.",
+  "steps": [
+    {
+      "start": {
+        "children": [
+          {
+            "id": "sub1",
+            "kind": 1,
+            "hasItems": true
+          },
+          {
+            "id": "sub2",
+            "kind": 1,
+            "hasItems": true
+          }
+        ],
+        "childItems": {
+          "sub1": {
+            "items": [
+              {
+                "id": "k1",
+                "order": "2",
+                "childId": "sub1",
+                "agent": {
+                  "blocks": [
+                    {
+                      "kind": 1,
+                      "text": "one"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "event": {
+        "item": {
+          "id": "k2",
+          "order": "3",
+          "childId": "sub1",
+          "agent": {
+            "blocks": [
+              {
+                "kind": 1,
+                "text": "two"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "event": {
+        "item": {
+          "id": "m1",
+          "order": "4",
+          "childId": "sub2",
+          "agent": {
+            "blocks": [
+              {
+                "kind": 1,
+                "text": "not expanded"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "state": {
+        "children": [
+          {
+            "id": "sub1",
+            "kind": 1,
+            "hasItems": true
+          },
+          {
+            "id": "sub2",
+            "kind": 1,
+            "hasItems": true
+          }
+        ],
+        "childItems": {
+          "sub1": {
+            "items": [
+              {
+                "id": "k1",
+                "order": "2",
+                "childId": "sub1",
+                "agent": {
+                  "blocks": [
+                    {
+                      "kind": 1,
+                      "text": "one"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "k2",
+                "order": "3",
+                "childId": "sub1",
+                "agent": {
+                  "blocks": [
+                    {
+                      "kind": 1,
+                      "text": "two"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "event": {
+        "replace": {
+          "items": [
+            {
+              "id": "x1",
+              "order": "9",
+              "title": "Compacted",
+              "compacted": {
+                "summary": "Earlier work."
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "state": {
+        "children": [
+          {
+            "id": "sub1",
+            "kind": 1,
+            "hasItems": true
+          },
+          {
+            "id": "sub2",
+            "kind": 1,
+            "hasItems": true
+          }
+        ],
+        "childItems": {
+          "sub1": {}
+        },
+        "items": [
+          {
+            "id": "x1",
+            "order": "9",
+            "title": "Compacted",
+            "compacted": {
+              "summary": "Earlier work."
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

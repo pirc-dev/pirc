@@ -1,10 +1,24 @@
 {
-  "about": "A rewind cuts the conversation back after the last item kept; a child's items after that point go too. A truncate naming an id not in the list changes nothing; an empty one keeps nothing.",
+  "about": "A rewind keeps the items whose order is at or below Truncate.afterOrder, in every list: a child's items after that point go too. afterOrder 0 keeps none; a Truncate without afterOrder changes nothing.",
   "steps": [
+    {
+      "event": {
+        "child": {
+          "id": "sub1",
+          "kind": 1,
+          "title": "Look around",
+          "state": {
+            "status": 2
+          },
+          "hasItems": true
+        }
+      }
+    },
     {
       "event": {
         "item": {
           "id": "u1",
+          "order": "1",
           "user": {
             "text": "one"
           }
@@ -15,6 +29,7 @@
       "event": {
         "item": {
           "id": "a1",
+          "order": "2",
           "agent": {
             "blocks": [
               {
@@ -30,6 +45,7 @@
       "event": {
         "item": {
           "id": "u2",
+          "order": "3",
           "user": {
             "text": "two"
           }
@@ -40,6 +56,7 @@
       "event": {
         "item": {
           "id": "k1",
+          "order": "4",
           "childId": "sub1",
           "agent": {
             "blocks": [
@@ -56,6 +73,7 @@
       "event": {
         "item": {
           "id": "a2",
+          "order": "5",
           "agent": {
             "blocks": [
               {
@@ -70,51 +88,38 @@
     {
       "event": {
         "truncate": {
-          "afterItemId": "a1"
+          "afterOrder": "2",
+          "composerText": "two"
         }
       }
     },
     {
       "state": {
-        "items": [
+        "childItems": {
+          "sub1": {}
+        },
+        "children": [
           {
-            "id": "u1",
-            "user": {
-              "text": "one"
-            }
-          },
-          {
-            "id": "a1",
-            "agent": {
-              "blocks": [
-                {
-                  "kind": 1,
-                  "text": "one"
-                }
-              ]
-            }
+            "id": "sub1",
+            "kind": 1,
+            "title": "Look around",
+            "state": {
+              "status": 2
+            },
+            "hasItems": true
           }
-        ]
-      }
-    },
-    {
-      "event": {
-        "truncate": {
-          "afterItemId": "gone"
-        }
-      }
-    },
-    {
-      "state": {
+        ],
         "items": [
           {
             "id": "u1",
+            "order": "1",
             "user": {
               "text": "one"
             }
           },
           {
             "id": "a1",
+            "order": "2",
             "agent": {
               "blocks": [
                 {
@@ -133,7 +138,68 @@
       }
     },
     {
-      "state": {}
+      "state": {
+        "childItems": {
+          "sub1": {}
+        },
+        "children": [
+          {
+            "id": "sub1",
+            "kind": 1,
+            "title": "Look around",
+            "state": {
+              "status": 2
+            },
+            "hasItems": true
+          }
+        ],
+        "items": [
+          {
+            "id": "u1",
+            "order": "1",
+            "user": {
+              "text": "one"
+            }
+          },
+          {
+            "id": "a1",
+            "order": "2",
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 1,
+                  "text": "one"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "event": {
+        "truncate": {
+          "afterOrder": "0"
+        }
+      }
+    },
+    {
+      "state": {
+        "childItems": {
+          "sub1": {}
+        },
+        "children": [
+          {
+            "id": "sub1",
+            "kind": 1,
+            "title": "Look around",
+            "state": {
+              "status": 2
+            },
+            "hasItems": true
+          }
+        ]
+      }
     }
   ]
 }

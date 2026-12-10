@@ -7,7 +7,8 @@
           "id": "u1",
           "user": {
             "text": "one"
-          }
+          },
+          "order": "1"
         }
       }
     },
@@ -22,7 +23,8 @@
                 "text": "one"
               }
             ]
-          }
+          },
+          "order": "2"
         }
       }
     },
@@ -32,14 +34,15 @@
           "id": "u2",
           "user": {
             "text": "two"
-          }
+          },
+          "order": "3"
         }
       }
     },
     {
       "event": {
         "truncate": {
-          "afterItemId": "a1",
+          "afterOrder": "2",
           "composerText": "two"
         }
       }
@@ -52,7 +55,8 @@
           "user": {
             "text": "what is a1?",
             "delivery": 5
-          }
+          },
+          "order": "4"
         }
       }
     },
@@ -68,7 +72,8 @@
                 "text": "the first reply"
               }
             ]
-          }
+          },
+          "order": "5"
         }
       }
     },
@@ -79,7 +84,8 @@
             "id": "u1",
             "user": {
               "text": "one"
-            }
+            },
+            "order": "1"
           },
           {
             "id": "a1",
@@ -90,7 +96,8 @@
                   "text": "one"
                 }
               ]
-            }
+            },
+            "order": "2"
           },
           {
             "id": "b1",
@@ -98,7 +105,8 @@
             "user": {
               "text": "what is a1?",
               "delivery": 5
-            }
+            },
+            "order": "4"
           },
           {
             "id": "b2",
@@ -110,7 +118,8 @@
                   "text": "the first reply"
                 }
               ]
-            }
+            },
+            "order": "5"
           }
         ]
       }

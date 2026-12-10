@@ -35,7 +35,8 @@
             "from": 2,
             "client": "phone-1",
             "delivery": 1
-          }
+          },
+          "order": "1"
         }
       }
     },
@@ -47,7 +48,8 @@
           "at": "1796900002000",
           "agent": {
             "model": "claude-sonnet-5-5"
-          }
+          },
+          "order": "2"
         }
       }
     },
@@ -93,7 +95,8 @@
             "kind": 6,
             "status": 2,
             "summary": "npm test"
-          }
+          },
+          "order": "3"
         }
       }
     },
@@ -128,7 +131,8 @@
               "from": 2,
               "client": "phone-1",
               "delivery": 1
-            }
+            },
+            "order": "1"
           },
           {
             "id": "a1",
@@ -146,7 +150,8 @@
                   "text": "Running the tests."
                 }
               ]
-            }
+            },
+            "order": "2"
           },
           {
             "id": "c1",
@@ -159,7 +164,8 @@
               "kind": 6,
               "status": 2,
               "summary": "npm test"
-            }
+            },
+            "order": "3"
           }
         ]
       }
@@ -180,7 +186,8 @@
             "output": "1 failing",
             "durationMs": "2100",
             "exitCode": 1
-          }
+          },
+          "order": "3"
         }
       }
     },
@@ -248,7 +255,8 @@
               "from": 2,
               "client": "phone-1",
               "delivery": 1
-            }
+            },
+            "order": "1"
           },
           {
             "id": "a1",
@@ -266,7 +274,8 @@
                   "text": "Running the tests."
                 }
               ]
-            }
+            },
+            "order": "2"
           },
           {
             "id": "c1",
@@ -282,7 +291,8 @@
               "output": "1 failing",
               "durationMs": "2100",
               "exitCode": 1
-            }
+            },
+            "order": "3"
           }
         ]
       }

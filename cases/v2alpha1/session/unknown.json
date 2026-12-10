@@ -6,7 +6,8 @@
         "item": {
           "id": "w1",
           "title": "Web search",
-          "text": "pirc relay end to end encryption"
+          "text": "pirc relay end to end encryption",
+          "order": "1"
         }
       }
     },
@@ -20,7 +21,8 @@
             "name": "shell",
             "kind": 99,
             "status": 42
-          }
+          },
+          "order": "2"
         }
       }
     },
@@ -30,7 +32,8 @@
           {
             "id": "w1",
             "title": "Web search",
-            "text": "pirc relay end to end encryption"
+            "text": "pirc relay end to end encryption",
+            "order": "1"
           },
           {
             "id": "c1",
@@ -40,7 +43,8 @@
               "name": "shell",
               "kind": 99,
               "status": 42
-            }
+            },
+            "order": "2"
           }
         ]
       }

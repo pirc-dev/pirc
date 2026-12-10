@@ -26,6 +26,27 @@
 //
 // What only the person at the computer can do is marked `at_computer`: the
 // client shows it, says it is done at the computer, and does not offer it.
+// pircd and the adapter refuse it (Rejection 8) when a client asks anyway:
+// an answer naming an at_computer request or option, a SetSetting of an
+// at_computer setting or of a value not listed, an action not listed or
+// not available, a Prompt.command not listed or at_computer. An adapter
+// sends Prompt.text to the agent as the person's text, never as a command:
+// text that the agent would run as one (Claude Code's "/model") is
+// refused, 8. Answers and commands name options and values by id; the
+// adapter acts on its own copy of what it offered, never on what a client
+// sends back.
+//
+// Item order. Every item has an `order`, the adapter's, stable for the
+// session's whole life and rising along the list (pi's entry position in
+// its file, Claude Code's transcript line, opencode's log seq), so that a
+// receiver holding only the latest items (Snapshot.more_before) places an
+// upsert, and cuts at a Truncate, without holding the items around it.
+// Item ids are unique for the session's whole life, across restarts of the
+// adapter.
+//
+// Children's items. An item with a child_id is in that child's own list
+// (SessionState.child_items), not the session's: a client gets a child's
+// items only when it asks for them (channel.proto, Expand).
 syntax = "proto3";
 
 package pirc.v2alpha1;
@@ -48,6 +69,18 @@ message SessionState {
   repeated Child children = 8;
   Commands commands = 9;
   Usage usage = 10;
+  // Each child's items, by child id, in order; only children whose items
+  // the holder has.
+  map<string, ItemList> child_items = 11;
+  // Items before the first of `items` exist, and the holder has not got
+  // them (an Older page fetches them).
+  bool more_before = 12;
+}
+
+message ItemList {
+  repeated Item items = 1;
+  // Items before the first here exist, and the holder has not got them.
+  bool more_before = 2;
 }
 
 // --- Events: adapter to pircd to client ----------------------------------
@@ -56,14 +89,16 @@ message SessionEvent {
   oneof body {
     // The session's info, whole.
     SessionInfo info = 1;
-    // An item, whole: added at the end of the list when its id is new
-    // (a child's items too, in the order they come), else replacing the
-    // item of that id where it stands.
+    // An item, whole, into its list (the session's, or its child's): it
+    // replaces the item of the same id; else it goes in by its order. An
+    // item whose order is below the first item held, when there are
+    // earlier items not held (more_before), is not kept; nor one for a
+    // child whose items are not held.
     Item item = 2;
-    // Text appended to an item's block, as the agent streams it.
+    // Text appended to an agent message's block, as the agent streams it.
     ItemAppend append = 3;
-    // The conversation cut back: a rewind, or a move to another branch of
-    // pi's tree before the items of the new branch arrive.
+    // The conversation cut back: a rewind, an undo, or a move to another
+    // branch of pi's tree before the items of the new branch arrive.
     Truncate truncate = 4;
     // The conversation replaced whole: a compaction, a move in the tree.
     Replace replace = 5;
@@ -76,7 +111,8 @@ message SessionEvent {
     Actions actions = 10;
     Panels panels = 11;
     // A child, whole: added when its id is new, else replaced. A child
-    // that ends stays, with its state, until ChildRemoved.
+    // that ends stays, with its state, until ChildRemoved, which takes its
+    // items and its own children (and theirs) with it.
     Child child = 12;
     ChildRemoved child_removed = 13;
     Commands commands = 14;
@@ -86,29 +122,37 @@ message SessionEvent {
   }
 }
 
+// Only for an AgentMessage. Ignored when the item is not held or is not an
+// agent message, or when `block` is more than one past the last.
 message ItemAppend {
   string item_id = 1;
-  // Which of the item's blocks (AgentMessage.blocks, or 0 for a single
-  // text): an index one past the last adds a block of `kind`.
+  // Which of AgentMessage.blocks: one past the last adds a block of `kind`.
   uint32 block = 2;
-  // For a new block: AgentMessage.Block.kind.
+  // For a new block: AgentMessage.Block.kind; 0 is text (1).
   uint32 kind = 3;
   string text = 4;
 }
 
 message Truncate {
-  // The last item kept; every item after it in the list goes, a child's
-  // included. Empty keeps none. An id not in the list changes nothing.
-  string after_item_id = 1;
+  // Every item whose order is above this goes, children's included; 0
+  // keeps none. Unset, the event is invalid and changes nothing. When no
+  // item held is at or below it and earlier items exist that are not held,
+  // the holder keeps none and has more_before.
+  optional uint64 after_order = 1;
   // As Replace.composer_text: the prompt a rewind or an undo took back.
   string composer_text = 2;
 }
 
+// Every list replaced: the session's by `items`, and each child's by its
+// items here (a child's with none here is emptied).
 message Replace {
+  // In order; children's items (child_id) go to their lists.
   repeated Item items = 1;
   // Text to put back in the person's composer: the message a fork or a
   // move in the tree took back, to edit and send again. Empty: nothing.
   string composer_text = 2;
+  // Items before the first of the session's here exist, not sent.
+  bool more_before = 3;
 }
 
 message RequestClosed {
@@ -160,6 +204,12 @@ message SessionInfo {
   State state = 10;
   // The latest message, for a list.
   Latest latest = 11;
+  // For a list, without subscribing: requests waiting, and what the session
+  // has cost and how full its context is (Usage's, when the agent says).
+  uint32 open_requests = 20;
+  optional double cost = 21;
+  string currency = 22;
+  uint32 context_percent = 23;
   // Current model and effort as the agent reports them, to show in a list;
   // Settings holds what can be changed.
   string model_label = 12;
@@ -254,8 +304,13 @@ message Notice {
 // --- Items ---------------------------------------------------------------
 
 message Item {
-  // The adapter's id, from the agent's own.
+  // The adapter's id, from the agent's own; unique in the session for good.
   string id = 1;
+  // Where it stands in its list (see "Item order" above).
+  uint64 order = 8;
+  // Some text in it was cut to fit a frame (at most 64 KiB a field):
+  // ItemDetail part 5 fetches the item whole.
+  bool cut = 9;
   // The turn it belongs to, the agent's id for it; empty if none.
   string turn_id = 2;
   // Set when the item is a child's (a subagent's own conversation).
@@ -290,6 +345,9 @@ message UserMessage {
   string client = 4;
   // How it went in: Prompt.delivery.
   uint32 delivery = 5;
+  // The idempotency key of the SessionCommand that sent it, when a client
+  // did: how the client knows its own message.
+  string idempotency_key = 6;
 }
 
 message Attachment {
@@ -315,6 +373,8 @@ message AgentMessage {
   uint32 stop_reason = 3;
   string error = 4;
   TokenUsage usage = 5;
+  // Images in the reply.
+  repeated Attachment images = 6;
 }
 
 message TokenUsage {
@@ -350,6 +410,8 @@ message ToolCall {
   // A child it started (a subagent, a background shell).
   string child_id = 13;
   bool cancellable = 14;
+  // Images in its result (a screenshot, an image read).
+  repeated Attachment images = 15;
 }
 
 message FileChange {
@@ -427,6 +489,9 @@ message Request {
   // Whether it can be answered only at the computer (pi's editor, a trust
   // dialog): shown, never answerable here.
   bool at_computer = 8;
+  // Rises each time the request is changed; an Answer names the revision
+  // it answers, and one for an earlier revision is refused, 6.
+  uint32 revision = 9;
   oneof kind {
     Permission permission = 10;
     Form form = 11;
@@ -442,14 +507,14 @@ message Option {
   string label = 2;
   string description = 3;
   // 1 allow once, 2 allow for the session, 3 allow always (saves a rule),
-  // 4 reject, 5 reject always, 6 reject and stop.
+  // 4 reject, 5 reject always, 6 reject and stop; 0 the agent's own, shown
+  // by its label.
   uint32 kind = 4;
   // The rule an "always" saves, as the agent shows it, and where.
   string rule = 5;
   // What else choosing it changes, in words: "and switch to auto mode".
   string effect = 6;
-  // Echoed back unchanged in the answer.
-  bytes payload = 7;
+  reserved 7;
   bool at_computer = 8;
   // Whether a written reply may go with it ("No, and tell Claude what to
   // do differently").
@@ -478,9 +543,10 @@ message Form {
     repeated Option options = 5;
     // Whether "something else" may be written.
     bool other = 6;
-    // A password or passphrase (Igor's D3): a masked field, sent once,
-    // never stored, shown again or put in a notification. Never a vendor's
-    // own sign-in.
+    // A password or passphrase: a masked field, sent once, never stored,
+    // shown again or put in a notification. The adapter takes the answer
+    // out of every item it sends (a tool call's input or output), and
+    // pircd never logs a command's body. Never a vendor's own sign-in.
     bool secret = 7;
     bool required = 8;
   }
@@ -494,7 +560,9 @@ message Picker {
   bool other = 2;
 }
 
-// A link to open (an MCP sign-in); done when the agent says so.
+// A link to open (an MCP sign-in); done when the agent says so. One whose
+// sign-in returns to an address on the computer itself (a loopback
+// redirect) cannot finish on a phone: the request is at_computer.
 message OpenUrl {
   string url = 1;
 }
@@ -511,6 +579,9 @@ message PlanReview {
 
 // --- Settings ------------------------------------------------------------
 
+// Each setting's id is unique among them: the same agent setting as the
+// session's and as the saved default is two settings, two ids ("model",
+// "default/model").
 message Settings {
   repeated Setting settings = 1;
 }
@@ -557,6 +628,7 @@ message Queue {
   bool complete = 2;
 }
 
+// An entry's position counts the entries listed only.
 message QueueEntry {
   string id = 1;
   string text = 2;
@@ -573,7 +645,8 @@ message Actions {
 }
 
 // Something the session can be asked to do: "stop", "quit", "clear",
-// "compact", "fork", "clone", "resume", "rename", "mute", "branches",
+// "compact", "fork", "clone", "resume", "rename", "mute" and "unmute"
+// (each offered only when it changes something), "branches",
 // "navigate", "rewind", "undo", "redo", "background" (a running tool),
 // "cancel" (one running tool call, ToolCall.cancellable), "archive",
 // "move", or an agent's own, prefixed with its id
@@ -587,7 +660,8 @@ message Action {
   bool at_computer = 5;
   // What it takes: 1 an item (fork, rewind, navigate: before or at which),
   // 2 text (compact's instructions, rename's name), 3 a past session's
-  // reference (resume), 4 a folder (move).
+  // reference (resume), 4 a folder (move). A client offers an action only
+  // when it knows every value here; an unknown id it offers by its label.
   repeated uint32 takes = 6;
 }
 
@@ -642,8 +716,10 @@ message Child {
   bool can_message = 9;
   // Whether its conversation (items with its child_id) is carried.
   bool has_items = 10;
-  // A shell's output, fetched with ItemDetail by this reference.
+  // A shell's output, fetched with ItemDetail by this reference; its size
+  // so far, the child upserted again as it grows (at most once a second).
   string output_ref = 11;
+  uint64 output_size = 13;
   optional double cost = 12;
 }
 
@@ -694,6 +770,11 @@ message Limit {
 // --- Commands: client to pircd to adapter --------------------------------
 
 message SessionCommand {
+  // Random, from the client, for every command: a command sent again with
+  // the same key is not carried out twice, across restarts of pircd and of
+  // the adapter, which keeps the keys it saw for a day. pircd fills it when
+  // a client leaves it empty.
+  string idempotency_key = 20;
   oneof body {
     Prompt prompt = 1;
     Answer answer = 2;
@@ -707,7 +788,25 @@ message SessionCommand {
     ItemDetail detail = 7;
     // pi's branches: answered with Branches.
     ListBranches list_branches = 8;
+    // A part of an attachment, before the Prompt that names it.
+    Upload upload = 9;
   }
+}
+
+// An attachment sent in parts of at most 256 KiB, in order, each answered
+// Accepted; at most 20 MiB in all. pircd keeps the parts until a Prompt
+// names `ref`, or 10 minutes; a Prompt naming a ref not complete is refused,
+// 1. The idempotency key of each part is its own.
+message Upload {
+  // The client's, unique among its uploads.
+  string ref = 1;
+  uint64 offset = 2;
+  bytes data = 3;
+  bool last = 4;
+  // In the first part: the whole size, and what it is.
+  uint64 size = 5;
+  string name = 6;
+  string media_type = 7;
 }
 
 message Prompt {
@@ -717,19 +816,17 @@ message Prompt {
   // 1 the agent's default, 2 steer (into the turn under way), 3 queue
   // (after it), 4 interrupt (stop, then send), 5 aside (a side question).
   uint32 delivery = 3;
-  // Sent again with the same key, it is not sent twice, across restarts
-  // of pircd. A client may leave it empty: pircd fills it with
-  // "<client>/<client_seq>".
-  string idempotency_key = 4;
+  reserved 4;
   // A command from Commands, with `text` as its arguments.
   string command = 5;
 }
 
 message Answer {
   string request_id = 1;
-  // The option chosen (Permission, PlanReview, Picker), with its payload.
+  // The option chosen (Permission, PlanReview, Picker), by id.
   string option_id = 2;
-  bytes payload = 3;
+  // The Request.revision answered.
+  uint32 revision = 3;
   // A written reply, with an option that takes one, or alone where the
   // request takes text.
   string reply = 4;
@@ -783,7 +880,8 @@ message ItemDetail {
   // An item id, an attachment's ref, or a child's output_ref.
   string ref = 1;
   // Which part: 1 a tool call's input, 2 its output, 3 its patch, 4 the
-  // bytes of an attachment or output. From `offset`, at most what fits a
+  // bytes of an attachment or output, 5 the item whole (an Item, encoded).
+  // A ref not held is refused, 4. From `offset`, at most what fits a
   // frame; the reply says if there is more.
   uint32 part = 2;
   uint64 offset = 3;

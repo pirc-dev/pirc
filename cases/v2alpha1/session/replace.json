@@ -7,7 +7,8 @@
           "id": "u1",
           "user": {
             "text": "one"
-          }
+          },
+          "order": "1"
         }
       }
     },
@@ -22,7 +23,8 @@
                 "text": "one"
               }
             ]
-          }
+          },
+          "order": "2"
         }
       }
     },
@@ -38,7 +40,8 @@
                 "tokensBefore": "56150",
                 "tokensAfter": "12717",
                 "trigger": 1
-              }
+              },
+              "order": "3"
             }
           ],
           "composerText": "edit me"
@@ -56,7 +59,8 @@
               "tokensBefore": "56150",
               "tokensAfter": "12717",
               "trigger": 1
-            }
+            },
+            "order": "3"
           }
         ]
       }
