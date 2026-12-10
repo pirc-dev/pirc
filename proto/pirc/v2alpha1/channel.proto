@@ -248,11 +248,18 @@ message OlderPage {
 // (more_before). The client keeps the items it holds from before the
 // snapshot's first item only when it holds that item too; otherwise it
 // drops them (a compaction, a rewind or a move in the tree replaced
-// them). A snapshot with no items keeps nothing. A client that keeps
-// older items sets its floor to the order of the oldest it kept, and its
-// more_before stays its own (what it knew of that list before); one that
-// keeps none takes the snapshot's floor_order and more_before. The same
-// holds for each child list a snapshot carries.
+// them). A snapshot with no items keeps nothing. Nor does one whose
+// state.run differs from the run the client's items came from: a new run
+// of the adapter may have given the same items other orders, so the
+// client takes the snapshot's items, floor_order and more_before whole. A
+// client that keeps older items sets its floor to the order of the oldest
+// it kept, and its more_before stays its own (what it knew of that list
+// before); one that keeps none takes the snapshot's floor_order and
+// more_before. The same holds for each child list a snapshot carries.
+//
+// A snapshot, an OlderPage and a ChildItems list each start at an item,
+// never inside a run of items of equal order (orders are unique within a
+// list, so this only guards against an adapter that breaks that).
 message Snapshot {
   SessionRef ref = 1;
   string epoch = 2;

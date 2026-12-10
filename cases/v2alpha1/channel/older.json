@@ -1,7 +1,7 @@
 {
   "about": "Older items, before the oldest the client holds: pircd asks the adapter for the page and passes it on.",
   "steps": [
-    {"adapter": {"instance": "pi-a", "snapshot": {"session": "s1", "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "items": [{"id": "i3", "order": "3", "text": "c"}]}, "moreBefore": true}}},
+    {"adapter": {"instance": "pi-a", "snapshot": {"session": "s1", "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "items": [{"id": "i3", "order": "3", "text": "c"}], "run": "run1"}, "moreBefore": true}}},
     {"computer": [{"listState": {"counter": "2", "models": [2]}}]},
     {"client": {"v2": {"hello": {"models": [2]}}}},
     {"computer": [{"v2": {"welcome": {"model": 2, "epoch": "e1", "pircdVersion": "0.6.0", "client": "dev-a"}}}, {"v2": {"computer": {"name": "laptop", "models": [2], "pircdVersion": "0.6.0"}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s1"}, "info": {"sessionId": "s1", "title": "fix the tests"}}}}, {"v2": {"listed": {}}}]},

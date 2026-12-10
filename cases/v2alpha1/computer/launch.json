@@ -8,7 +8,7 @@
     {"client": {"v2": {"send": {"clientSeq": "1", "computer": {"idempotencyKey": "L-k1", "launch": {"agent": "claude-code", "folder": "~/src/app", "launcher": "rex", "name": "app"}}}}}},
     {"launched": {"agent": "claude-code", "folder": "~/src/app", "launcher": "rex", "name": "app", "launchId": "L1"}},
     {"computer": [{"v2": {"reply": {"clientSeq": "1", "computer": {"launched": {"launchId": "L1"}}}}}]},
-    {"adapter": {"instance": "cc-1", "snapshot": {"session": "c1", "state": {"info": {"sessionId": "c1", "launchId": "L1", "agent": {"id": "claude-code", "name": "Claude Code", "version": "2.1.0", "adapterVersion": "0.6.0"}}, "items": []}}}},
+    {"adapter": {"instance": "cc-1", "snapshot": {"session": "c1", "state": {"info": {"sessionId": "c1", "launchId": "L1", "agent": {"id": "claude-code", "name": "Claude Code", "version": "2.1.0", "adapterVersion": "0.6.0"}}, "items": [], "run": "run1"}}}},
     {"computer": [{"v2": {"session": {"ref": {"instance": "cc-1", "session": "c1"}, "info": {"sessionId": "c1", "launchId": "L1", "agent": {"id": "claude-code", "name": "Claude Code", "version": "2.1.0", "adapterVersion": "0.6.0"}}}}}]}
   ]
 }
