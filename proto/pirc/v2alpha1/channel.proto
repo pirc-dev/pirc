@@ -46,23 +46,25 @@ message HostFrame {
     HostWelcome welcome = 1;
     // The computer, whole, after the welcome and on every change.
     Computer computer = 2;
-    // A session started, or its summary changed: sent on every channel,
+    // A session started, or its info changed: sent on every channel,
     // subscribed or not.
     SessionEntry session = 3;
-    SessionGoneFrame gone = 4;
+    SessionGone gone = 4;
     // Every session has been sent once since the welcome.
     Listed listed = 5;
     // The answer to one Send, to the client that sent it.
     Reply reply = 6;
-    // A subscribed session's history, as the subscribe's position needs.
+    // A subscribed session, whole.
     Snapshot snapshot = 7;
-    // A subscribed session's changes, in order.
+    // A subscribed session's events, in order.
     Changes changes = 8;
+    // A child's items, whole, when a client expands it.
+    ChildItems child_items = 9;
   }
 }
 
 message ClientHello {
-  // The model versions the client speaks, highest last. 2 for this one.
+  // The model versions the client speaks. 2 for this one.
   repeated uint32 models = 1;
 }
 
@@ -73,11 +75,15 @@ message HostWelcome {
   // only within its epoch.
   string epoch = 2;
   string pircd_version = 3;
+  // The client as pircd names it in what it does (UserMessage.client,
+  // RequestClosed.answered_by): its device's key ID on the account's list,
+  // or on a self-hosted relay its key, in hex.
+  string client = 4;
 }
 
 // A session by its agent's instance (its adapter's process) and its ID
 // there. A process can hold several sessions, and change from one to
-// another (session.proto, SessionInfo.replaces).
+// another (SessionInfo.replaces).
 message SessionRef {
   string instance = 1;
   string session = 2;
@@ -88,161 +94,136 @@ message SessionEntry {
   SessionInfo info = 2;
 }
 
-message SessionGoneFrame {
+message SessionGone {
   SessionRef ref = 1;
+  // As Ended.reason.
+  uint32 reason = 2;
 }
 
 message Listed {}
 
 // Everything a client asks, numbered by the client. client_seq rises
-// with each send by one device to one computer, across channels: a send
+// with each send from one device to one computer, across channels: a send
 // repeated with a seq pircd has already answered (after a dropped
-// channel) is not passed on again; the same reply comes back. pircd keeps
-// each device's last 256 replies per session for ten minutes.
+// channel) is not passed on again, and the same reply comes back. pircd
+// keeps each device's last 256 replies per session for ten minutes.
 message Send {
   uint64 client_seq = 1;
   // The session, or unset for the computer itself.
   SessionRef ref = 2;
   oneof body {
-    // Send this session's changes to this channel, from the position
-    // given, until unsubscribed or the channel ends. At most 8 sessions
-    // per channel: a ninth is rejected TOO_MANY.
+    // Send this session to this channel, whole or from the position
+    // given, then its events, until unsubscribed or the channel ends. At
+    // most 8 sessions per channel: a ninth is rejected, 7.
     Subscribe subscribe = 3;
     Unsubscribe unsubscribe = 4;
-    // A page of history older than a snapshot's or a page's cursor.
+    // A page of the session's items older than the client has.
     Older older = 5;
-    // Anything for the session: a prompt, an answer, a setting, an action
-    // (session.proto).
-    SessionRequest request = 6;
+    // Send a child's items too, or stop. A subscription carries no
+    // child's items (Item.child_id) until its child is expanded.
+    Expand expand = 6;
+    // A prompt, an answer, a setting, an action (session.proto).
+    SessionCommand command = 7;
     // Anything for the computer (computer.proto).
-    ComputerRequest computer = 7;
+    ComputerRequest computer = 8;
   }
 }
 
-// Where the client's kept copy of a session ends. Any part may be empty.
+// Where the client's copy of a session stands: the last event it applied.
 message Position {
-  // The epoch and seq of the last change the client applied.
   string epoch = 1;
   uint64 seq = 2;
-  // The last item the client holds that was final (session.proto,
-  // Item.final), by the adapter's ID, which survives a restart of pircd.
-  string item = 3;
 }
 
 message Subscribe {
+  // Unset for a session the client holds nothing of.
   Position from = 1;
 }
 
 message Unsubscribe {}
 
 message Older {
-  string cursor = 1;
-  // At most this many items; pircd may send fewer, to fit a frame.
-  uint32 max = 2;
+  // The oldest item the client holds: the page ends before it.
+  string before_item_id = 1;
+  // At most this many; pircd may send fewer, to fit a frame.
+  uint32 limit = 2;
+}
+
+message Expand {
+  string child_id = 1;
+  bool on = 2;
 }
 
 message Reply {
   uint64 client_seq = 1;
   oneof result {
-    Accepted accepted = 2;
-    Rejected rejected = 3;
+    // Subscribe, Unsubscribe, Expand; CheckFolder.
+    Done done = 2;
+    // A SessionCommand's own reply.
+    SessionReply command = 3;
+    OlderPage older = 4;
+    ComputerReply computer = 5;
+    // Refused by pircd before reaching the agent: the codes are
+    // Rejection's. 4 the session is gone; 6 the request was answered
+    // first by another (RequestClosed says by whom); 7 too many
+    // (subscriptions, sends in flight); 8 not offered (an action the
+    // session does not list, one marked at_computer).
+    Rejection rejected = 6;
   }
 }
 
-message Accepted {
-  // A prompt's user message, by the item's ID, once the agent has it.
-  string item = 1;
-  // An older page.
-  OlderPage older = 2;
-  // A launch or a resume: the ID the new session will announce.
-  string launch = 3;
-  PastSessions past_sessions = 4;
-  // What else a session request gives back (session.proto).
-  SessionResult session = 5;
-}
+message Done {}
 
 message OlderPage {
-  // Oldest first.
+  // Oldest first, ending just before Older.before_item_id.
   repeated Item items = 1;
-  // The cursor for the page before this one; empty at the session's start.
-  string next = 2;
+  bool more_before = 2;
 }
 
-// Open values: a code a client does not know is shown by its reason.
-// 1 INVALID: the request does not fit (no such agent, folder, launcher,
-//   option, request).
-// 2 ALREADY_ANSWERED: another answer came first; `by` says whose.
-// 3 EXPIRED: the request expired first.
-// 4 SESSION_GONE.
-// 5 BUSY.
-// 6 UNSUPPORTED: the agent or its adapter cannot do it; the reason says why.
-// 7 AT_COMPUTER: only at the computer.
-// 8 TIMEOUT: the agent did not answer in time.
-// 9 AGENT_FAILED.
-// 10 TOO_MANY: subscriptions on a channel, or sends in flight.
-message Rejected {
-  uint32 code = 1;
-  string reason = 2;
-  Origin by = 3;
-}
-
-// Who did something: a message, an answer, a setting.
-message Origin {
-  oneof who {
-    // A device of the account, by its key ID on the account's list.
-    string device = 1;
-    // Typed or chosen at the computer.
-    Terminal terminal = 2;
-    // Resolved somewhere the agent does not say.
-    Elsewhere elsewhere = 3;
-    // No person: the agent itself, a schedule, a hook.
-    Agent agent = 4;
-  }
-}
-message Terminal {}
-message Elsewhere {}
-message Agent {
-  string what = 1;
-}
-
-// Open values: 1 NEW, no position; 2 EPOCH, pircd restarted, the history
-// after the client's last final item; 3 WINDOW, the client's seq is older
-// than pircd keeps; 4 REWRITTEN, the client's last item is gone, or what
-// came before it was replaced (rewind, compaction, clear); 5 SLOW, changes
-// were dropped for a slow client. A client that does not know a reason
-// treats it as REWRITTEN when the snapshot is whole and as EPOCH when it
-// is after an item.
+// Open values: 1 NEW, the client gave no position; 2 EPOCH, pircd
+// restarted since the client's position; 3 WINDOW, the position is older
+// than pircd keeps; 4 SLOW, events were dropped for a client taking them
+// too slowly. A client treats an unknown reason as 3.
+//
+// A snapshot holds the session's latest items, not always all of them
+// (more_before). The client keeps the items it holds from before the
+// snapshot's first item only when it holds that item too; otherwise it
+// drops them (a compaction, a rewind or a move in the tree replaced
+// them). A snapshot with no items keeps nothing.
 message Snapshot {
   SessionRef ref = 1;
   string epoch = 2;
-  // The seq this snapshot stands at: the next change is seq + 1.
+  // The seq this snapshot stands at: the next event is seq + 1.
   uint64 seq = 3;
   uint32 reason = 4;
-  oneof history {
-    // The latest history, whole: the client drops what it kept.
-    SessionSnapshot whole = 5;
-    // Only what follows the client's last final item: the client keeps
-    // what it has up to that item.
-    After after = 6;
-  }
-  // For an Older send; empty when the snapshot holds the session's start.
-  string older = 7;
-  // A snapshot over one frame (1 MiB) is cut into parts: this is not the
-  // last. The parts follow each other with nothing between them.
-  bool more = 8;
+  SessionState state = 5;
+  // Items before the first in state exist: an Older send fetches them.
+  bool more_before = 6;
+  // A snapshot over one frame (1 MiB) is cut into parts, each a
+  // SessionState with more of the items, in order: this is not the last.
+  // The parts follow each other on the channel with nothing between.
+  bool more = 7;
 }
 
-message After {
-  string item = 1;
-  SessionSnapshot snapshot = 2;
-}
-
-// A subscribed session's changes from seq on, each the next: the first is
-// seq, the second seq + 1. A subscribe within the window gets these with
-// no snapshot. pircd keeps a window of each session's changes, at least
-// the last 1024 and 4 MiB.
+// A subscribed session's events, in order. pircd numbers every event of a
+// session; `seq` is the number of the last one here, where the client
+// stands once it has applied them. Events this channel is not sent (an
+// unexpanded child's items) are numbered too, so seq may move on by more
+// than the events here. A subscribe within the window gets these with no
+// snapshot. pircd keeps a window of each session's events, at least the
+// last 1024 or 4 MiB, whichever holds more.
 message Changes {
   SessionRef ref = 1;
   uint64 seq = 2;
-  repeated SessionChange changes = 3;
+  repeated SessionEvent events = 3;
+}
+
+// An expanded child's items, oldest first, as pircd holds them at seq;
+// its later items come in Changes.
+message ChildItems {
+  SessionRef ref = 1;
+  string child_id = 2;
+  uint64 seq = 3;
+  repeated Item items = 4;
+  bool more_before = 5;
 }

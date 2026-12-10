@@ -6,6 +6,7 @@ syntax = "proto3";
 package pirc.v2alpha1;
 
 import "google/protobuf/timestamp.proto";
+import "pirc/v2alpha1/session.proto";
 
 message Computer {
   // The name the account gave it.
@@ -27,21 +28,14 @@ message Computer {
 }
 
 message AgentInfo {
-  // The manifest's ID ("pi", "claude-code", "codex").
-  string id = 1;
-  // As people know it.
-  string name = 2;
-  // A generic icon's ID, or a vendor's mark where it is cleared for use;
-  // one a client does not know gets a generic icon.
-  string icon = 3;
-  // The agent's own version, and its adapter's.
-  string agent_version = 4;
-  string adapter_version = 5;
+  // From its adapter's manifest: id, name, the agent's version and the
+  // adapter's.
+  Agent agent = 1;
   // Whether a session of it can be launched here; why not when it cannot.
-  bool launch = 6;
-  string why = 7;
+  bool launch = 2;
+  string why = 3;
   // Whether its past sessions can be listed and resumed.
-  bool past_sessions = 8;
+  bool past_sessions = 4;
 }
 
 message Launcher {
@@ -61,6 +55,8 @@ message Part {
 }
 
 // What a client asks the computer: a Send naming no session.
+// Rejected with Rejection's codes: 1 no such agent, folder or launcher;
+// 8 the agent cannot be launched here (AgentInfo.why).
 message ComputerRequest {
   oneof body {
     Launch launch = 1;
@@ -71,11 +67,9 @@ message ComputerRequest {
 }
 
 // Starts an agent by its manifest's recipe through a launcher, in a
-// folder (a leading ~ is the home directory). Accepted with the launch's
+// folder (a leading ~ is the home directory). Answered with the launch's
 // ID once the launcher has run; the new session announces it
 // (SessionInfo.launch_id), so the client that asked can open it.
-// INVALID: no such agent, folder or launcher. UNSUPPORTED: the agent
-// cannot be launched here (AgentInfo.why).
 message Launch {
   string agent = 1;
   string folder = 2;
@@ -85,8 +79,8 @@ message Launch {
   string name = 4;
 }
 
-// Whether a folder typed in a client could be launched in: accepted, or
-// INVALID with why. Asked as the person types.
+// Whether a folder typed in a client could be launched in: Done, or
+// rejected 1 with why. Asked as the person types.
 message CheckFolder {
   string folder = 1;
 }
@@ -123,10 +117,22 @@ message PastSession {
 }
 
 // Launches the agent on one of its saved sessions, as Launch does, in the
-// session's own folder. Accepted with the launch's ID.
+// session's own folder. Answered with the launch's ID.
 message ResumePast {
   string agent = 1;
   string past = 2;
   string launcher = 3;
   string name = 4;
+}
+
+message ComputerReply {
+  oneof body {
+    // A Launch or ResumePast: the ID the new session will announce.
+    Launched launched = 1;
+    PastSessions past_sessions = 2;
+  }
+}
+
+message Launched {
+  string launch_id = 1;
 }

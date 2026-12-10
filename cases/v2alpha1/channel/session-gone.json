@@ -1,18 +1,16 @@
 {
-  "about": "A session that ends: every channel gets its end; a send to it, and a subscribe, are rejected (4, session gone); its subscription's slot is freed.",
+  "about": "A session that ends: every channel gets its end with the reason; a send to it is rejected, 4; its subscription's slot is freed.",
   "steps": [
-    {"adapter": {"instance": "pi-a", "event": {"session": {"session": "s1", "info": {"title": "fix the tests"}}}}},
+    {"adapter": {"instance": "pi-a", "snapshot": {"session": "s1", "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "items": []}}}},
     {"computer": [{"listState": {"counter": "2", "models": [2]}}]},
     {"client": {"v2": {"hello": {"models": [2]}}}},
-    {"computer": [{"v2": {"welcome": {"model": 2, "epoch": "e1", "pircdVersion": "0.6.0"}}}, {"v2": {"computer": {"name": "laptop", "models": [2]}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s1"}, "info": {"title": "fix the tests"}}}}, {"v2": {"listed": {}}}]},
+    {"computer": [{"v2": {"welcome": {"model": 2, "epoch": "e1", "pircdVersion": "0.6.0", "client": "dev-a"}}}, {"v2": {"computer": {"name": "laptop", "models": [2], "pircdVersion": "0.6.0"}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s1"}, "info": {"sessionId": "s1", "title": "fix the tests"}}}}, {"v2": {"listed": {}}}]},
     {"client": {"v2": {"send": {"clientSeq": "1", "ref": {"instance": "pi-a", "session": "s1"}, "subscribe": {}}}}},
-    {"toAdapter": [{"instance": "pi-a", "message": {"history": {"session": "s1"}}}]},
-    {"adapter": {"instance": "pi-a", "event": {"history": {"session": "s1", "items": []}}}},
-    {"computer": [{"v2": {"reply": {"clientSeq": "1", "accepted": {}}}}, {"v2": {"snapshot": {"ref": {"instance": "pi-a", "session": "s1"}, "epoch": "e1", "seq": "0", "reason": 1, "whole": {"items": []}}}}]},
-    {"adapter": {"instance": "pi-a", "event": {"gone": {"session": "s1"}}}},
-    {"computer": [{"v2": {"gone": {"ref": {"instance": "pi-a", "session": "s1"}}}}]},
-    {"client": {"v2": {"send": {"clientSeq": "2", "ref": {"instance": "pi-a", "session": "s1"}, "request": {"prompt": {"text": "hi"}}}}}},
-    {"computer": [{"v2": {"reply": {"clientSeq": "2", "rejected": {"code": 4, "reason": "the session has ended"}}}}]},
+    {"computer": [{"v2": {"reply": {"clientSeq": "1", "done": {}}}}, {"v2": {"snapshot": {"ref": {"instance": "pi-a", "session": "s1"}, "epoch": "e1", "seq": "0", "reason": 1, "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "items": []}}}}]},
+    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"ended": {"reason": 1}}]}}},
+    {"computer": [{"v2": {"changes": {"ref": {"instance": "pi-a", "session": "s1"}, "seq": "1", "events": [{"ended": {"reason": 1}}]}}}, {"v2": {"gone": {"ref": {"instance": "pi-a", "session": "s1"}, "reason": 1}}}]},
+    {"client": {"v2": {"send": {"clientSeq": "2", "ref": {"instance": "pi-a", "session": "s1"}, "command": {"prompt": {"text": "hi"}}}}}},
+    {"computer": [{"v2": {"reply": {"clientSeq": "2", "rejected": {"code": 4, "message": "the session has ended"}}}}]},
     {"toAdapter": []}
   ]
 }
