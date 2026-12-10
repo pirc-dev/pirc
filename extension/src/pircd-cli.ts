@@ -12,6 +12,7 @@
 // offers the computer's starts_agents session.
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+import { spawn } from "node:child_process";
 import { statSync } from "node:fs";
 import { userInfo } from "node:os";
 
@@ -22,6 +23,7 @@ import { runnable } from "./launch.ts";
 import { exec, latestOnNpm, newerRelease, RELEASE_CHECK_MS } from "./launcher.ts";
 import { Launching, parseLaunch } from "./launching.ts";
 import { Carry } from "./pircd/carry.ts";
+import { buildsDir, newerInstalled, pruneBuilds, publishBuild, sameFile } from "./pircd/builds.ts";
 import { INSTANCE_FILE, pircdPaths, privateDir } from "./pircd/files.ts";
 import { LAUNCHES_FILE, Machine } from "./pircd/machine.ts";
 import { SelfHosted } from "./pircd/selfhosted.ts";
@@ -40,6 +42,12 @@ function main(): void {
   const paths = pircdPaths(config, settings);
   privateDir(paths.stateDir, uid);
   const log = fileLog(paths.stateDir);
+  try {
+    handOver(buildsDir(paths.stateDir), (line) => log(`${new Date().toISOString()} ${line}`));
+  } catch (e) {
+    if (e instanceof HandedOver) return;
+    throw e;
+  }
   const fail = (e: unknown) => {
     log(`${new Date().toISOString()} pircd failed: ${(e as Error)?.stack ?? String(e)}`);
     process.exit(1);
@@ -122,7 +130,7 @@ function main(): void {
   }
   const info = readInfo(dir);
   const signingKey = signingKeyOf(readSecrets(dir).signing);
-  const updated = updatedCheck();
+  const updated = updatedCheck(buildsDir(paths.stateDir));
   const pircd = new Pircd({
     paths,
     version: VERSION,
@@ -142,11 +150,43 @@ function main(): void {
   void pircd.start().catch(fail);
 }
 
-// A different build at the path it runs from, newer or older, takes over.
-function updatedCheck(): () => boolean {
+// One pircd per computer, the newest installed (pircd/builds.ts): this
+// build is put in the computer's builds folder, and if a newer one is
+// there, it runs in this process's place, with the same arguments and
+// environment, so that whatever started pircd (a pi, a plugin, the
+// launcher's service) gets the newest.
+function handOver(dir: string, log: (line: string) => void): void {
+  const entry = process.argv[1]!;
+  try {
+    publishBuild(dir, VERSION, entry);
+    pruneBuilds(dir, VERSION);
+  } catch (e) {
+    log(`builds: ${(e as Error).message}`);
+  }
+  const newer = newerInstalled(dir, VERSION);
+  if (!newer || sameFile(newer.file, entry)) return;
+  log(`pircd ${VERSION}: handing over to ${newer.version}, the newest installed`);
+  const args = [process.execPath, ...process.execArgv.filter((a) => !a.startsWith("--experimental-transform-types") && a !== "--no-warnings"), newer.file, ...process.argv.slice(2)];
+  const execve = (process as { execve?: (file: string, args: string[], env: NodeJS.ProcessEnv) => never }).execve;
+  if (execve) execve(process.execPath, args, process.env);
+  // Without execve (Node before 22.15): the newer build as a child, this
+  // process passing signals on and exiting with its status.
+  const child = spawn(process.execPath, args.slice(1), { stdio: "inherit", env: process.env });
+  for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(sig, () => child.kill(sig));
+  child.on("exit", (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
+  throw new HandedOver();
+}
+
+/** Thrown once the newer build runs as a child: main stops there. */
+class HandedOver extends Error {}
+
+// A different build at the path it runs from, newer or older, takes over;
+// so does a newer build of another package (pircd/builds.ts).
+function updatedCheck(dir: string): () => boolean {
   const entry = process.argv[1]!;
   const built = statSync(entry);
   return () => {
+    if (newerInstalled(dir, VERSION)) return true;
     try {
       const now = statSync(entry);
       return now.mtimeMs !== built.mtimeMs || now.size !== built.size;
@@ -165,7 +205,7 @@ function selfHosted(host: ReturnType<typeof loadConfig>, machineFor: (instanceId
   machine.onChange = () => s.announce();
   s.start();
   log(`pircd ${VERSION}: the launcher on the self-hosted relay ${host.relay}, instance ${instanceId}`);
-  const updated = updatedCheck();
+  const updated = updatedCheck(buildsDir(paths.stateDir));
   let launch = JSON.stringify(pircdSettings(config).launch);
   const stop = (code: number, why: string) => {
     log(`stopping: ${why}`);

@@ -3,6 +3,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { userInfo } from "node:os";
+import { join } from "node:path";
 
 import { relayURL } from "@pirc/relay-client";
 import { hostedOrigin } from "@pirc/relay-client/hosted";
@@ -160,6 +161,7 @@ function linkPircd(root: string, again = false): void {
     },
     enabled: () => pircdSettings(config).enabled && hasAccount(dir),
     command: () => pircdCommand(root, node),
+    build: { version: EXTENSION_VERSION, file: join(root, "pircd.js") },
     env: cleanEnv(process.env),
     cwd: userInfo().homedir,
     systemd: process.platform === "linux" && existsSync(`/run/user/${uid}/systemd/private`),

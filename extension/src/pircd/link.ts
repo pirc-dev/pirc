@@ -11,6 +11,7 @@ import { performance } from "node:perf_hooks";
 
 import { StopReason, type PircdFrame, type PircdStatus, type PircdWelcome } from "@pirc/protocol/local";
 
+import { buildsDir, publishBuild } from "./builds.ts";
 import { alive, clearStale, LOCK_FILE, LOG_FILE, PID_FILE, privateDir, processId, readRecord, removeRecordOf, takeLock, thisSystem, type PircdPaths, type ProcessReader } from "./files.ts";
 import { decodePircd, encodePi, LOCAL_MAX_VERSION, LOCAL_MIN_VERSION, readFrames, type PiFrameKind } from "./wire.ts";
 
@@ -65,6 +66,11 @@ export interface LinkOptions {
   startService?: () => Promise<boolean>;
   spawn?: (cmd: string, args: string[], o: SpawnOptions) => ChildProcess;
   random?: () => number;
+  // This package's pircd bundle and its PiRC release, put in the
+  // computer's builds folder when the link starts (builds.ts), so that the
+  // newest installed pircd is the one that runs, whichever package
+  // started it.
+  build?: { version: string; file: string };
 }
 
 /** Where a socket's frames go after the welcome, and those that came with it. */
@@ -104,6 +110,13 @@ export class PircdLink {
   }
 
   start(): void {
+    if (this.o.build) {
+      try {
+        publishBuild(buildsDir(this.o.paths.stateDir), this.o.build.version, this.o.build.file);
+      } catch (e) {
+        this.o.log(`pircd: could not keep this build for the computer: ${(e as Error).message}`);
+      }
+    }
     void this.run();
   }
 
