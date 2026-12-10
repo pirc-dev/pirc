@@ -1,0 +1,8 @@
+{
+  "name": "pirc",
+  "version": "0.1.0",
+  "description": "Puts your Codex sessions on PiRC beside your pi sessions, to follow and drive them from a phone or a browser. Experimental.",
+  "author": { "name": "Justino Ltd", "url": "https://pirc.dev" },
+  "homepage": "https://pirc.dev",
+  "license": "MIT"
+}

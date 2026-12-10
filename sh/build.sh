@@ -2,7 +2,7 @@
 # Builds one part of PiRC at HEAD into a directory, ready to install
 # (docs/design.md, section 12, step 9; docs/self-hosting.md).
 #
-#   sh/build.sh relay|gateway|web|web-hosted|extension|claude-code <out-dir>
+#   sh/build.sh relay|gateway|web|web-hosted|extension|claude-code|codex <out-dir>
 #   sh/build.sh version      prints the version a build would have
 #
 # The relay and the gateway are built for this machine (or for GOOS and GOARCH, when set).
@@ -19,7 +19,7 @@ cd "$(dirname "$0")/.."
 
 die() { echo "build: $*" >&2; exit 1; }
 
-usage="usage: sh/build.sh relay|gateway|web|web-hosted|extension|claude-code <out-dir>, or sh/build.sh version"
+usage="usage: sh/build.sh relay|gateway|web|web-hosted|extension|claude-code|codex <out-dir>, or sh/build.sh version"
 [ $# -ge 1 ] || die "$usage"
 what=$1
 
@@ -163,6 +163,31 @@ $linked"
     # Where it is published, for the README's install lines, when given.
     if [ -n "${PIRC_MARKETPLACE_URL:-}" ]; then
       sed -i.bak "s|<marketplace-url>|$PIRC_MARKETPLACE_URL|; s|^At the prompt of a Claude Code session, with the address of the git\$|At the prompt of a Claude Code session:|; /^repository this folder is published in:\$/d" "$out/README.md"
+      rm "$out/README.md.bak"
+      ! grep -q '<marketplace-url>' "$out/README.md" || die "the marketplace address was not put in the README"
+    fi
+    mit "$out/LICENSE"
+    cp NOTICE "$out/"
+    for d in "${js_dirs[@]}"; do cp -R "third_party/$d" "$out/third_party/"; done
+    ;;
+
+  codex)
+    # The Codex plugin, as its marketplace serves it: the folder is the
+    # plugin and the marketplace both (codex/plugin/README.md), its bridge
+    # built in, with the version, licences and third-party notices.
+    (cd codex/plugin && tar -cf - --exclude bridge .) | (cd "$out" && tar -xf -)
+    mkdir -p "$out/bridge" "$out/third_party"
+    codex/build.sh "$version" "$out/bridge"
+    # The plugin's own version, as the Claude Code plugin's is made.
+    node -e '
+      const [count, file] = process.argv.slice(1);
+      const fs = require("fs");
+      const p = JSON.parse(fs.readFileSync(file, "utf8"));
+      const [major, minor] = p.version.split(".");
+      fs.writeFileSync(file, JSON.stringify({ ...p, version: `${major}.${minor}.${count}` }, null, 2) + "\n");
+    ' "$(git rev-list --count HEAD)" "$out/.codex-plugin/plugin.json"
+    if [ -n "${PIRC_MARKETPLACE_URL:-}" ]; then
+      sed -i.bak "s|<marketplace-url>|$PIRC_MARKETPLACE_URL|; s|^In a terminal, with the address of the git\$|In a terminal:|; /^repository this folder is published in:\$/d" "$out/README.md"
       rm "$out/README.md.bak"
       ! grep -q '<marketplace-url>' "$out/README.md" || die "the marketplace address was not put in the README"
     fi

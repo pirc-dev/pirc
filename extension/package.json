@@ -13,7 +13,8 @@
     "@pirc/e2e": "workspace:*",
     "@pirc/protocol": "workspace:*",
     "@pirc/relay-client": "workspace:*",
-    "uqr": "0.1.3"
+    "uqr": "0.1.3",
+    "ws": "8.22.0"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",
@@ -21,6 +22,7 @@
   },
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "1.5.2",
-    "@earendil-works/pi-tui": "1.5.2"
+    "@earendil-works/pi-tui": "1.5.2",
+    "@types/ws": "8.18.2"
   }
 }

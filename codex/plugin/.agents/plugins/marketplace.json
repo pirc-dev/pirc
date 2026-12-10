@@ -1,0 +1,6 @@
+{
+  "name": "pirc-codex",
+  "owner": { "name": "Justino Ltd", "url": "https://pirc.dev" },
+  "description": "PiRC's plugin for Codex sessions: follow and drive them from PiRC's apps. Experimental.",
+  "plugins": [{ "name": "pirc", "source": "./", "description": "Your Codex sessions in PiRC, beside your pi sessions: follow and drive them from your phone or a browser. Experimental." }]
+}
