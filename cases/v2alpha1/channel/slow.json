@@ -8,13 +8,13 @@
     {"client": {"v2": {"send": {"clientSeq": "1", "ref": {"instance": "pi-a", "session": "s1"}, "subscribe": {}}}}},
     {"computer": [{"v2": {"reply": {"clientSeq": "1", "done": {}}}}, {"v2": {"snapshot": {"ref": {"instance": "pi-a", "session": "s1"}, "epoch": "e1", "seq": "0", "reason": 1, "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "items": []}}}}]},
     {"hold": true},
-    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "b1", "filler": 900000}}]}}},
-    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "b2", "filler": 900000}}]}}},
-    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "b3", "filler": 900000}}]}}},
-    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "b4", "filler": 900000}}]}}},
-    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "b5", "filler": 900000}}]}}},
-    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "b6", "filler": 900000}}]}}},
+    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "b1", "order": "1", "filler": 900000}}]}}},
+    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "b2", "order": "2", "filler": 900000}}]}}},
+    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "b3", "order": "3", "filler": 900000}}]}}},
+    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "b4", "order": "4", "filler": 900000}}]}}},
+    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "b5", "order": "5", "filler": 900000}}]}}},
+    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "b6", "order": "6", "filler": 900000}}]}}},
     {"take": true},
-    {"computer": [{"v2": {"changes": {"ref": {"instance": "pi-a", "session": "s1"}, "seq": "1", "events": [{"item": {"id": "b1", "filler": 900000}}]}}}, {"v2": {"snapshot": {"ref": {"instance": "pi-a", "session": "s1"}, "epoch": "e1", "seq": "6", "reason": 4, "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "items": [{"id": "b1", "filler": 900000}, {"id": "b2", "filler": 900000}, {"id": "b3", "filler": 900000}, {"id": "b4", "filler": 900000}, {"id": "b5", "filler": 900000}, {"id": "b6", "filler": 900000}]}}}}]}
+    {"computer": [{"v2": {"changes": {"ref": {"instance": "pi-a", "session": "s1"}, "seq": "1", "events": [{"item": {"id": "b1", "order": "1", "filler": 900000}}]}}}, {"v2": {"snapshot": {"ref": {"instance": "pi-a", "session": "s1"}, "epoch": "e1", "seq": "6", "reason": 4, "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "items": [{"id": "b1", "order": "1", "filler": 900000}, {"id": "b2", "order": "2", "filler": 900000}, {"id": "b3", "order": "3", "filler": 900000}, {"id": "b4", "order": "4", "filler": 900000}, {"id": "b5", "order": "5", "filler": 900000}, {"id": "b6", "order": "6", "filler": 900000}]}}}}]}
   ]
 }

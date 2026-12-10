@@ -119,7 +119,7 @@ numbers what it sends them itself, apart from the model's numbers:
 | list_tree | ListBranches: each Branch as today's (`leaf_item_id` as `leaf_id`, `latest` as `last`, `items` as `message_count`, `modified_at` as a time) |
 | stop | RunAction `quit` |
 | launch, check_folder, list_past_sessions | the computer's Launch (the session's agent), CheckFolder, ListPastSessions |
-| answer | Answer, the option by the index shown (above) |
+| answer | Answer, the option by the index among those shown, and `revision` the request's revision when the announcement that showed it was made: pircd keeps, per session, the revision each Question was derived from, so an old client answering a request that changed since is refused (INVALID, "the question changed") rather than answering the new one |
 | set_muted | RunAction `mute` or `unmute`, by `muted` |
 
 A request whose action is not listed, or not available, is answered

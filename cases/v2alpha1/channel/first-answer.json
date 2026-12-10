@@ -13,16 +13,19 @@
     {"computer": [{"v2": {"welcome": {"model": 2, "epoch": "e1", "pircdVersion": "0.6.0", "client": "dev-b"}}}, {"v2": {"computer": {"name": "laptop", "models": [2], "pircdVersion": "0.6.0"}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s1"}, "info": {"sessionId": "s1", "title": "fix the tests"}}}}, {"v2": {"listed": {}}}], "on": "b"},
     {"client": {"v2": {"send": {"clientSeq": "1", "ref": {"instance": "pi-a", "session": "s1"}, "subscribe": {}}}}, "on": "b"},
     {"computer": [{"v2": {"reply": {"clientSeq": "1", "done": {}}}}, {"v2": {"snapshot": {"ref": {"instance": "pi-a", "session": "s1"}, "epoch": "e1", "seq": "0", "reason": 1, "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "items": []}}}}], "on": "b"},
-    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"request": {"id": "r1", "title": "Run npm test?", "blocking": true, "permission": {}}}]}}},
-    {"computer": [{"v2": {"changes": {"ref": {"instance": "pi-a", "session": "s1"}, "seq": "1", "events": [{"request": {"id": "r1", "title": "Run npm test?", "blocking": true, "permission": {}}}]}}}]},
-    {"computer": [{"v2": {"changes": {"ref": {"instance": "pi-a", "session": "s1"}, "seq": "1", "events": [{"request": {"id": "r1", "title": "Run npm test?", "blocking": true, "permission": {}}}]}}}], "on": "b"},
-    {"client": {"v2": {"send": {"clientSeq": "2", "ref": {"instance": "pi-a", "session": "s1"}, "command": {"answer": {"requestId": "r1", "optionId": "allow_once"}}}}}},
-    {"client": {"v2": {"send": {"clientSeq": "2", "ref": {"instance": "pi-a", "session": "s1"}, "command": {"answer": {"requestId": "r1", "optionId": "reject_once"}}}}}, "on": "b"},
-    {"toAdapter": [{"instance": "pi-a", "command": {"session": "s1", "client": "dev-a", "command": {"answer": {"requestId": "r1", "optionId": "allow_once"}}}}]},
-    {"computer": [{"v2": {"reply": {"clientSeq": "2", "rejected": {"code": 6, "message": "already answered"}}}}], "on": "b"},
+    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"request": {"id": "r1", "title": "Run npm test?", "blocking": true, "revision": 1, "permission": {}}}]}}},
+    {"computer": [{"v2": {"changes": {"ref": {"instance": "pi-a", "session": "s1"}, "seq": "1", "events": [{"request": {"id": "r1", "title": "Run npm test?", "blocking": true, "revision": 1, "permission": {}}}]}}}]},
+    {"computer": [{"v2": {"changes": {"ref": {"instance": "pi-a", "session": "s1"}, "seq": "1", "events": [{"request": {"id": "r1", "title": "Run npm test?", "blocking": true, "revision": 1, "permission": {}}}]}}}], "on": "b"},
+    {"client": {"v2": {"send": {"clientSeq": "2", "ref": {"instance": "pi-a", "session": "s1"}, "command": {"idempotencyKey": "ka1", "answer": {"requestId": "r1", "optionId": "allow_once", "revision": 1}}}}}},
+    {"client": {"v2": {"send": {"clientSeq": "2", "ref": {"instance": "pi-a", "session": "s1"}, "command": {"idempotencyKey": "kb1", "answer": {"requestId": "r1", "optionId": "reject_once", "revision": 1}}}}}, "on": "b"},
+    {"toAdapter": [{"instance": "pi-a", "command": {"session": "s1", "client": "dev-a", "command": {"idempotencyKey": "ka1", "answer": {"requestId": "r1", "optionId": "allow_once", "revision": 1}}}}]},
+    {"computer": [{"v2": {"reply": {"clientSeq": "2", "rejected": {"code": 2, "message": "another answer is with the agent: send yours again if the request stays open"}}}}], "on": "b"},
     {"adapter": {"instance": "pi-a", "reply": {"command": 1, "reply": {"accepted": {}}}}},
     {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"requestClosed": {"requestId": "r1", "outcome": 1, "answeredBy": "dev-a"}}]}}},
     {"computer": [{"v2": {"reply": {"clientSeq": "2", "command": {"accepted": {}}}}}, {"v2": {"changes": {"ref": {"instance": "pi-a", "session": "s1"}, "seq": "2", "events": [{"requestClosed": {"requestId": "r1", "outcome": 1, "answeredBy": "dev-a"}}]}}}]},
-    {"computer": [{"v2": {"changes": {"ref": {"instance": "pi-a", "session": "s1"}, "seq": "2", "events": [{"requestClosed": {"requestId": "r1", "outcome": 1, "answeredBy": "dev-a"}}]}}}], "on": "b"}
+    {"computer": [{"v2": {"changes": {"ref": {"instance": "pi-a", "session": "s1"}, "seq": "2", "events": [{"requestClosed": {"requestId": "r1", "outcome": 1, "answeredBy": "dev-a"}}]}}}], "on": "b"},
+    {"client": {"v2": {"send": {"clientSeq": "3", "ref": {"instance": "pi-a", "session": "s1"}, "command": {"idempotencyKey": "kb2", "answer": {"requestId": "r1", "optionId": "reject_once", "revision": 1}}}}}, "on": "b"},
+    {"computer": [{"v2": {"reply": {"clientSeq": "3", "rejected": {"code": 6, "message": "already answered"}}}}], "on": "b"},
+    {"toAdapter": []}
   ]
 }

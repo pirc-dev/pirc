@@ -1,0 +1,25 @@
+{
+  "about": "The agent refuses the answer that came first: the request is open again, so the device that was told busy sends its answer again and it goes to the agent. An answer naming an earlier revision of the request is refused, 6.",
+  "steps": [
+    {"adapter": {"instance": "pi-a", "snapshot": {"session": "s1", "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "items": []}}}},
+    {"computer": [{"listState": {"counter": "2", "models": [2]}}]},
+    {"client": {"v2": {"hello": {"models": [2]}}}},
+    {"computer": [{"v2": {"welcome": {"model": 2, "epoch": "e1", "pircdVersion": "0.6.0", "client": "dev-a"}}}, {"v2": {"computer": {"name": "laptop", "models": [2], "pircdVersion": "0.6.0"}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s1"}, "info": {"sessionId": "s1", "title": "fix the tests"}}}}, {"v2": {"listed": {}}}]},
+    {"client": {"v2": {"send": {"clientSeq": "1", "ref": {"instance": "pi-a", "session": "s1"}, "subscribe": {}}}}},
+    {"computer": [{"v2": {"reply": {"clientSeq": "1", "done": {}}}}, {"v2": {"snapshot": {"ref": {"instance": "pi-a", "session": "s1"}, "epoch": "e1", "seq": "0", "reason": 1, "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "items": []}}}}]},
+    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"request": {"id": "r1", "title": "Run npm test?", "blocking": true, "revision": 1, "permission": {}}}]}}},
+    {"computer": [{"v2": {"changes": {"ref": {"instance": "pi-a", "session": "s1"}, "seq": "1", "events": [{"request": {"id": "r1", "title": "Run npm test?", "blocking": true, "revision": 1, "permission": {}}}]}}}]},
+    {"client": {"v2": {"send": {"clientSeq": "2", "ref": {"instance": "pi-a", "session": "s1"}, "command": {"idempotencyKey": "ka1", "answer": {"requestId": "r1", "optionId": "allow_once", "revision": 1}}}}}},
+    {"client": {"v2": {"send": {"clientSeq": "3", "ref": {"instance": "pi-a", "session": "s1"}, "command": {"idempotencyKey": "ka2", "answer": {"requestId": "r1", "optionId": "reject_once", "revision": 1}}}}}},
+    {"toAdapter": [{"instance": "pi-a", "command": {"session": "s1", "client": "dev-a", "command": {"idempotencyKey": "ka1", "answer": {"requestId": "r1", "optionId": "allow_once", "revision": 1}}}}]},
+    {"computer": [{"v2": {"reply": {"clientSeq": "3", "rejected": {"code": 2, "message": "another answer is with the agent: send yours again if the request stays open"}}}}]},
+    {"adapter": {"instance": "pi-a", "reply": {"command": 1, "reply": {"rejection": {"code": 5, "message": "blocked by policy"}}}}},
+    {"computer": [{"v2": {"reply": {"clientSeq": "2", "command": {"rejection": {"code": 5, "message": "blocked by policy"}}}}}]},
+    {"client": {"v2": {"send": {"clientSeq": "4", "ref": {"instance": "pi-a", "session": "s1"}, "command": {"idempotencyKey": "ka2", "answer": {"requestId": "r1", "optionId": "reject_once", "revision": 1}}}}}},
+    {"toAdapter": [{"instance": "pi-a", "command": {"session": "s1", "client": "dev-a", "command": {"idempotencyKey": "ka2", "answer": {"requestId": "r1", "optionId": "reject_once", "revision": 1}}}}]},
+    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"request": {"id": "r1", "title": "Run npm test -- --all?", "blocking": true, "revision": 2, "permission": {}}}]}}},
+    {"computer": [{"v2": {"changes": {"ref": {"instance": "pi-a", "session": "s1"}, "seq": "2", "events": [{"request": {"id": "r1", "title": "Run npm test -- --all?", "blocking": true, "revision": 2, "permission": {}}}]}}}]},
+    {"client": {"v2": {"send": {"clientSeq": "5", "ref": {"instance": "pi-a", "session": "s1"}, "command": {"idempotencyKey": "ka3", "answer": {"requestId": "r1", "optionId": "allow_once", "revision": 1}}}}}},
+    {"computer": [{"v2": {"reply": {"clientSeq": "5", "rejected": {"code": 6, "message": "the request changed: answer its new revision"}}}}]}
+  ]
+}

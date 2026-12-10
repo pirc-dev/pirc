@@ -61,13 +61,18 @@ After the last step nothing may have been sent, or passed to an
 adapter, that a check did not see.
 
 A reply's codes are `Rejection`'s (`session.proto`): from pircd itself, 1
-invalid (no such agent, folder, launcher), 4 gone, 6 answered first by
-another, 7 too many (subscriptions), 8 not offered (an agent that cannot
-be launched here, an action marked at the computer).
+invalid (no such agent, folder, launcher), 2 busy (another answer to the
+request is with the agent: retryable), 4 gone, 6 conflict (answered
+first by another, or an earlier revision), 7 too many (subscriptions), 8
+not offered (an agent that cannot be launched here, anything marked at
+the computer). Commands and computer requests carry an
+`idempotencyKey`; items an `order`.
 
 A snapshot's reason, open numbers: 1 new (no position), 2 epoch (pircd
 restarted since), 3 window (the position is older than pircd keeps), 4
-slow (events were dropped for a slow client). A part's status: 1
+slow (events were dropped for a slow client), 5 adapter (the adapter
+sent the session whole again), 6 newer (an event newer than the client's
+minor stood in place). A part's status: 1
 current, 2 update advised, 3 below what this pircd serves fully.
 
 ## Self-hosted cases
