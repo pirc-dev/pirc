@@ -5,7 +5,8 @@
   "exports": {
     ".": "./index.ts",
     "./v1alpha2": "./v1alpha2.ts",
-    "./local": "./local.ts"
+    "./local": "./local.ts",
+    "./session": "./session.ts"
   },
   "dependencies": {
     "@bufbuild/protobuf": "2.16.0"

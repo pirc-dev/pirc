@@ -240,8 +240,8 @@ type CommandName = keyof typeof SESSION_COMMANDS;
 const reasonOf = (which: CommandName) => (SESSION_COMMANDS[which] as SessionCommand).reason;
 
 // What a client sends: everything in SessionMessage but the session's own
-// messages to clients.
-type Request = Exclude<NonNullable<SessionMessage["body"]["case"]>, "event" | "history" | "accepted" | "error" | "models" | "stats" | "commands" | "pastSessions" | "tree">;
+// messages to clients, and v2, which pircd answers and never a pi.
+type Request = Exclude<NonNullable<SessionMessage["body"]["case"]>, "event" | "history" | "accepted" | "error" | "models" | "stats" | "commands" | "pastSessions" | "tree" | "v2">;
 // Each request as a change, run at most once per session, client and
 // request ID, or a question, answered afresh (host.ts). A new request does
 // not compile until it is placed here; the session announces them all.
