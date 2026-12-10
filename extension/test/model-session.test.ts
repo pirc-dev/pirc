@@ -208,13 +208,39 @@ test("third review: held text never splits a UTF-16 pair, so holders and the ada
   assert.ok(!w.blocks()[0].includes("�"));
 });
 
-test("third review: a block held whole is let go when the next block starts, and release() lets the last go", async () => {
+test("a block held whole is opened empty, so the next block's text is taken; release() gives every block its rest", async () => {
   const w = await withSecrets("a-secret-twenty-nine-chars-xx");
   w.s.append("a", 0, "Thinking short", 2);
   w.s.append("a", 1, "a long reply ".repeat(10));
-  assert.equal(w.blocks()[0], "Thinking short");
+  assert.equal(w.blocks().length, 2);
+  assert.equal(w.blocks()[0], "");
   w.s.release("a");
-  assert.equal(w.blocks()[1], "a long reply ".repeat(10));
+  assert.deepEqual(w.blocks(), ["Thinking short", "a long reply ".repeat(10)]);
+});
+
+test("fourth review: a secret split across appends to two blocks taking turns never streams", async () => {
+  const w = await withSecrets("hunter2");
+  w.s.append("a", 0, "is hun");
+  w.s.append("a", 1, "x");
+  w.s.append("a", 0, "t");
+  w.s.append("a", 0, "er2 ok");
+  w.s.release("a");
+  assert.ok(!w.streamed().includes("hun"));
+  assert.equal(w.blocks()[0], "is •••••• ok");
+});
+
+test("fourth review: an ended session gives what it held; a truncate drops holds of items cut away", async () => {
+  const w = await withSecrets("hunter2");
+  w.s.append("a", 0, "All good here");
+  w.s.ended(1);
+  assert.equal(w.blocks()[0], "All good here");
+  const v = await withSecrets("hunter2");
+  v.s.item({ id: "u", kind: { case: "user", value: { text: "hi" } } });
+  v.s.append("a", 0, "gone soon");
+  v.s.truncateAfter("");
+  v.s.release("a");
+  v.s.flush();
+  assert.equal(v.sent.at(-1)?.body.case, "truncate");
 });
 
 test("third review: overlapping secrets stream no part of either, in whichever order they were learned", async () => {

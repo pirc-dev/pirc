@@ -504,3 +504,23 @@ test("plan mode's plan-ready menu, drawn by the kit, is asked as a select of its
   assert.deepEqual(n.list().map((x) => x.kind), [QuestionKind.CUSTOM]);
   void picked;
 });
+
+test("how each dialog went: a confirm its asker gave up on is withdrawn, an editor Escaped dismissed, a select run out expired, a drawn dialog cancelled dismissed", async () => {
+  const q = new Questions(() => {});
+  const id = () => q.list().at(-1)!.id;
+  const stop = new AbortController();
+  const confirm = q.ask({ kind: QuestionKind.CONFIRM, title: "Sure?" }, { signal: stop.signal }, (o) => new Promise<boolean>((res) => o.signal?.addEventListener("abort", () => res(false))));
+  const a = id();
+  stop.abort();
+  await confirm;
+  const editor = q.show({ kind: QuestionKind.EDITOR, title: "Write" }, async () => undefined);
+  const b = id();
+  await editor;
+  const select = q.ask({ kind: QuestionKind.SELECT, title: "Which?", options: ["x"] }, { timeout: 30 }, () => new Promise<undefined>((res) => setTimeout(() => res(undefined), 40)));
+  const c = id();
+  await select;
+  const drawn = q.custom(() => ({}) as never, async () => ({ cancelled: true }));
+  const d = id();
+  await drawn;
+  assert.deepEqual([q.ended(a), q.ended(b), q.ended(c), q.ended(d)], ["withdrawn", "dismissed", "expired", "dismissed"]);
+});

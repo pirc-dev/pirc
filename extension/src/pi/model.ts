@@ -22,7 +22,7 @@ import {
 } from "@pirc/protocol";
 import type { Item, SessionCommand, SessionReply } from "@pirc/protocol/session";
 
-import { ANSWERED, ANSWERED_OUTSIDE, BUSY, DISMISSED, WITHDRAWN, CONFLICT, FAILED, GONE, INVALID, ModelSession, NOT_OFFERED, RATE_LIMITED, Refused, TIMED_OUT, type Handler } from "../model/session.ts";
+import { ANSWERED, ANSWERED_OUTSIDE, BUSY, DISMISSED, EXPIRED, WITHDRAWN, CONFLICT, FAILED, GONE, INVALID, ModelSession, NOT_OFFERED, RATE_LIMITED, Refused, TIMED_OUT, type Handler } from "../model/session.ts";
 import { BUILTIN_COMMANDS } from "../live.ts";
 import { cutText, modelItems } from "./items.ts";
 
@@ -305,6 +305,7 @@ export class PiModel {
       if (how === "client") this.model.closeRequest(id, ANSWERED, by ?? "");
       else if (how === "dismissed") this.model.closeRequest(id, DISMISSED);
       else if (how === "withdrawn") this.model.closeRequest(id, WITHDRAWN);
+      else if (how === "expired") this.model.closeRequest(id, EXPIRED);
       else this.model.closeRequest(id, ANSWERED_OUTSIDE);
     }
     this.questions.clear();

@@ -134,6 +134,8 @@ export class ClaudeSession {
         this.waitingOn = e.status === "waiting" ? String(e.waitingFor ?? "you") : "";
         return this.state();
       case "turn_end":
+        // A step stopped without its step_end still gives what it held.
+        if (this.agentItem) this.model.release(this.agentItem);
         this.aborted = this.aborted || e.aborted === true;
         this.rename();
         return this.setWorking(false);
@@ -198,6 +200,7 @@ export class ClaudeSession {
   // The step's reply item is made with its first text, so that a step
   // that only calls a tool leaves no empty message.
   private stepStart(model: string): void {
+    if (this.agentItem) this.model.release(this.agentItem);
     this.step++;
     this.stepModel = model;
     this.agentItem = this.id(`a${this.turn}.${this.step}`);

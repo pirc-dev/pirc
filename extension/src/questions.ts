@@ -45,7 +45,7 @@ type Wrapped = "select" | "confirm" | "input" | "editor" | "custom" | "notify";
 type UI = ExtensionUIContext & { [ORIGINALS]?: Pick<ExtensionUIContext, Wrapped> };
 
 /** How a question stopped being asked. */
-export type Ended = "client" | "answered" | "dismissed" | "withdrawn";
+export type Ended = "client" | "answered" | "dismissed" | "withdrawn" | "expired";
 
 interface Pending {
   question: Question;
@@ -56,6 +56,8 @@ interface Pending {
   // A questionnaire's tool call, and whether its custom() has been seen.
   toolCallId?: string;
   drawn?: boolean;
+  // How its dialog went, once it has, for its closing to say.
+  endedAs?: Ended;
   // One a tool asks through pi-tui-kit (tuikit.ts): its dialog once
   // drawn, the keybindings pi gave it, whether a key has come from the
   // terminal, whether PiRC is giving keys, and whether it has finished.
@@ -260,9 +262,18 @@ export class Questions {
         settle("client", () => resolve(value as T));
         closing.abort();
       };
-      // Nothing back: Escape at the terminal, or the asker gave up on it.
+      // The asker giving up comes first: pi's dialogs then give what
+      // Escape does (a confirm: false, as "No" does; others: nothing).
+      const since = Date.now();
       run({ ...opts, signal: closing.signal }).then(
-        (v) => settle(v !== undefined ? "answered" : given?.aborted ? "withdrawn" : "dismissed", () => resolve(v)),
+        (v) =>
+          settle(
+            given?.aborted ? "withdrawn"
+            : v !== undefined ? "answered"
+            : opts?.timeout && Date.now() - since >= opts.timeout - 50 ? "expired"
+            : "dismissed",
+            () => resolve(v),
+          ),
         (e) => settle("withdrawn", () => reject(e)),
       );
     });
@@ -271,7 +282,16 @@ export class Questions {
   // Shown to clients until the terminal answers it.
   show<T>(q: Parameters<Questions["add"]>[0], run: () => Promise<T>): Promise<T> {
     const p = this.add(q, false);
-    return run().finally(() => this.remove(p));
+    return run().then(
+      (v) => {
+        this.remove(p, v === undefined ? "dismissed" : "answered");
+        return v;
+      },
+      (e) => {
+        this.remove(p, "withdrawn");
+        throw e;
+      },
+    );
   }
 
   // A dialog an extension draws itself. One of an open questionnaire's is
@@ -282,7 +302,9 @@ export class Questions {
     if (!mine) return this.drawnDialog(factory, run);
     mine.drawn = true;
     const kit = mine.kit;
-    if (!kit) return run(factory);
+    // An extension's questionnaire closes by its event; how, from what the
+    // dialog gave.
+    if (!kit) return run(factory).then((v) => ((mine.endedAs = dialogEnded(v)), v), (e) => ((mine.endedAs = "withdrawn"), Promise.reject(e)));
     const kept: Factory = (tui, theme, keybindings, done) => {
       kit.keybindings = keybindings;
       const made = factory(tui, theme, withKeys(keybindings), (r) => {
@@ -294,7 +316,22 @@ export class Questions {
         return watched(d, kit);
       });
     };
-    return run(kept).finally(() => this.remove(mine));
+    return this.whenDone(mine, run(kept));
+  }
+
+  // Removes `p` as `done` settles: dismissed when the dialog gave nothing
+  // or was cancelled, withdrawn when it failed (its tool stopped).
+  private whenDone<T>(p: Pending, done: Promise<T>): Promise<T> {
+    return done.then(
+      (v) => {
+        this.remove(p, dialogEnded(v));
+        return v;
+      },
+      (e) => {
+        this.remove(p, "withdrawn");
+        throw e;
+      },
+    );
   }
 
   // A dialog of an extension's own, shown to clients as waiting; asked as
@@ -316,7 +353,7 @@ export class Questions {
         return watched(d, dialog);
       });
     };
-    return run(kept).finally(() => this.remove(p));
+    return this.whenDone(p, run(kept));
   }
 
   // Whether the kit's menus are a version checked, as the tools known to
@@ -496,7 +533,7 @@ export class Questions {
 
   private closeQuestionnaire(toolCallId: string): void {
     const p = this.pending.find((x) => x.toolCallId === toolCallId);
-    if (p) this.remove(p);
+    if (p) this.remove(p, p.endedAs ?? "answered");
   }
 
   // A client's answer to a questionnaire, given through the extension's
@@ -596,4 +633,12 @@ export function repliesProblem(q: Question, a: QuestionnaireAnswer): string | un
     }
   }
   return undefined;
+}
+
+// How a dialog that gave `v` went: nothing or a cancelled result is the
+// person turning it down.
+function dialogEnded(v: unknown): Ended {
+  if (v === undefined || v === null) return "dismissed";
+  if (typeof v === "object" && (v as { cancelled?: unknown }).cancelled === true) return "dismissed";
+  return "answered";
 }

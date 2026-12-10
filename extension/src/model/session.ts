@@ -105,9 +105,9 @@ export class ModelSession {
   private inFlight = new Map<string, Promise<SessionReply>>();
   private secrets = new Set<string>();
   private longest = 0;
-  // Streamed text held back while it may begin a secret: the end of the
-  // block being streamed.
-  private holding: { key: string; itemId: string; block: number; kind: number; text: string } | undefined;
+  // Streamed text held back while it may begin a secret, by item and
+  // block; `open` once holders have the block.
+  private holds = new Map<string, { itemId: string; block: number; kind: number; text: string; open: boolean }>();
   private readonly now: () => number;
 
   constructor(private readonly o: Options) {
@@ -192,7 +192,7 @@ export class ModelSession {
     }
     this.redact(it);
     // The item whole: what waited of its streamed text is in it.
-    if (this.holding?.itemId === it.id) this.holding = undefined;
+    this.drop((id) => id === it.id);
     this.ev({ case: "item", value: it });
     return it;
   }
@@ -201,15 +201,18 @@ export class ModelSession {
   append(itemId: string, block: number, text: string, kind = 1): void {
     if (!text) return;
     if (this.secrets.size) {
-      // A secret may be split across appends: the end of the block being
-      // streamed that may begin one waits for the next append to it. Text
-      // streams into one block at a time, so moving on lets the last go.
+      // A secret may be split across appends: each block's end that may
+      // begin one waits for the next append to that block, or for the
+      // item's end. A block that waits whole is opened for holders empty,
+      // so that the blocks after it are taken.
       const key = `${itemId}\u0000${block}`;
-      if (this.holding && this.holding.key !== key) this.release(this.holding.itemId);
-      const all = (this.holding?.text ?? "") + text;
+      const h = this.holds.get(key) ?? { itemId, block, kind, text: "", open: false };
+      const all = h.text + text;
       const cut = this.safeCut(all);
-      this.holding = { key, itemId, block, kind, text: all.slice(cut) };
-      if (!cut) return;
+      h.text = all.slice(cut);
+      this.holds.set(key, h);
+      if (!cut && h.open) return;
+      h.open = true;
       text = all.slice(0, cut);
     }
     this.ev({ case: "append", value: { $typeName: "pirc.v2alpha1.ItemAppend", itemId, block, kind, text: this.mask(text) } });
@@ -217,13 +220,19 @@ export class ModelSession {
 
   /**
    * Sends what streamed text of `itemId` still waits (masked), so that its
-   * item here is whole: before reading it back to finish it.
+   * item here is whole: when it has ended, and before reading it back.
    */
   release(itemId: string): void {
-    const h = this.holding;
-    if (!h || h.itemId !== itemId) return;
-    this.holding = undefined;
-    if (h.text) this.ev({ case: "append", value: { $typeName: "pirc.v2alpha1.ItemAppend", itemId, block: h.block, kind: h.kind, text: this.mask(h.text) } });
+    for (const [key, h] of [...this.holds].sort((x, y) => x[1].block - y[1].block)) {
+      if (h.itemId !== itemId) continue;
+      this.holds.delete(key);
+      if (h.text) this.ev({ case: "append", value: { $typeName: "pirc.v2alpha1.ItemAppend", itemId, block: h.block, kind: h.kind, text: this.mask(h.text) } });
+    }
+  }
+
+  // Holds of items given whole, or cut away, wait no more.
+  private drop(which: (itemId: string) => boolean): void {
+    for (const [key, h] of this.holds) if (which(h.itemId)) this.holds.delete(key);
   }
 
   // Where `all` may be sent up to: before any secret it holds part of, and
@@ -254,12 +263,13 @@ export class ModelSession {
   truncateAfter(afterItemId: string, composerText = ""): void {
     const order = afterItemId ? this.find(afterItemId)?.order : 0n;
     if (order === undefined) return;
+    this.drop((id) => (this.find(id)?.order ?? 0n) > order);
     this.ev({ case: "truncate", value: { $typeName: "pirc.v2alpha1.Truncate", afterOrder: order, composerText } });
   }
 
   replace(items: MessageInitShape<typeof ItemSchema>[], composerText = ""): void {
     // Every item is given whole: nothing streamed waits any more.
-    this.holding = undefined;
+    this.holds.clear();
     let last = 0n;
     const all = items.map((i) => {
       const it = create(ItemSchema, i);
@@ -366,6 +376,7 @@ export class ModelSession {
   }
 
   ended(reason: number, replacedBy = "", message = ""): void {
+    for (const id of new Set([...this.holds.values()].map((h) => h.itemId))) this.release(id);
     this.ev({ case: "ended", value: { $typeName: "pirc.v2alpha1.Ended", reason, replacedBy, message } });
     this.flush();
   }
