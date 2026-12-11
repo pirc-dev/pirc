@@ -10,9 +10,9 @@ import { mock, test } from "node:test";
 
 import { create, fromJson, toBinary, type JsonValue } from "@bufbuild/protobuf";
 import { PiFrameSchema } from "@pirc/protocol/local";
-import { ClientFrameSchema, ComputerSchema, HostFrameSchema, SessionCommandSchema, type HostFrame } from "@pirc/protocol/v2";
+import { ClientFrameSchema, ComputerSchema, HostFrameSchema, ItemSchema, SessionCommandSchema, type HostFrame } from "@pirc/protocol/v2";
 
-import { ADAPTER, ModelHost } from "../src/pircd/model.ts";
+import { ADAPTER, HELD_BYTES, ModelHost } from "../src/pircd/model.ts";
 
 const pi = (j: JsonValue) => fromJson(PiFrameSchema, j);
 const FRAME = 1 << 20;
@@ -168,4 +168,39 @@ test("a link's sessions end after the grace while another link of its instance s
   } finally {
     mock.timers.reset();
   }
+});
+
+test("pircd keeps a session's latest items, the rest an Older away", () => {
+  const { m, a } = setup();
+  for (let i = 0; i < 1200; i++) m.adapterFrame(a, pi({ events: { sessionId: "s", events: [{ item: { id: `i${i}`, order: String(i + 1), user: { text: "x".repeat(10 * 1024) } } }] } }));
+  const s = m.held()[0]!.state;
+  assert.ok(s.items.length < 1200 && s.items.at(-1)!.id === "i1199");
+  assert.equal(s.moreBefore, true);
+  assert.equal(s.floorOrder, s.items[0]!.order);
+  assert.ok(s.items.reduce((n, it) => n + toBinary(ItemSchema, it).length, 0) <= HELD_BYTES);
+});
+
+test("a subscribe to a session subscribed already sends it whole, not the events on their way again", () => {
+  const { m, a, got, send } = setup();
+  m.adapterFrame(a, pi({ events: { sessionId: "s", events: [{ item: { id: "m", order: "1", user: { text: "x" } } }] } }));
+  const at = got.find((f) => f.body.case === "changes")!;
+  const seq = at.body.case === "changes" ? at.body.value.seq : 0n;
+  got.length = 0;
+  // From the position before that event: it would come again.
+  send({ send: { clientSeq: "5", ref: { instance: "i", session: "s" }, subscribe: { from: { epoch: "E", seq: String(seq - 1n) } } } });
+  assert.deepEqual(got.map((f) => f.body.case), ["reply", "snapshot"]);
+});
+
+test("an upload part's kept reply is answered only while the upload holds it", () => {
+  const { m } = setup();
+  const log: string[] = [];
+  const from = sender(7, log, "up");
+  const part = (key: string, ref: string, offset: number) => fromJson(SessionCommandSchema, { idempotencyKey: key, upload: { ref, offset: String(offset), size: String(12 << 20), data: Buffer.alloc(1000).toString("base64"), last: false, name: "f", mediaType: "x/y" } });
+  m.sessionCommand("i", "s", part("u1", "U", 0), from as never);
+  m.sessionCommand("i", "s", part("u2", "U", 1000), from as never);
+  // V makes room: U, unfinished, goes.
+  m.sessionCommand("i", "s", part("v1", "V", 0), from as never);
+  // U's second part again under its key: no longer held, so refused, not "accepted".
+  m.sessionCommand("i", "s", part("u2", "U", 1000), from as never);
+  assert.deepEqual(log, ["up: accepted", "up: accepted", "up: accepted", "up: rejected 1"]);
 });

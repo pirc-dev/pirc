@@ -1,0 +1,60 @@
+// v2 clients on a self-hosted relay (pircd/selfrelay.ts): one forgotten
+// after an hour unheard is told to say hello again, and a relay whose
+// frames are too small for v2 refuses its hello.
+import assert from "node:assert/strict";
+import { mock, test } from "node:test";
+
+import { create, fromBinary, fromJson, toBinary, type JsonValue } from "@bufbuild/protobuf";
+import { SessionMessageSchema, type SessionMessage } from "@pirc/protocol";
+import { PiFrameSchema } from "@pirc/protocol/local";
+import { ClientFrameSchema, ComputerSchema, HostFrameSchema } from "@pirc/protocol/v2";
+
+import type { HostConfig } from "../src/config.ts";
+import { ModelHost } from "../src/pircd/model.ts";
+import { SelfRelay } from "../src/pircd/selfrelay.ts";
+
+function rig() {
+  const model = new ModelHost({ pircdVersion: "dev", computer: () => create(ComputerSchema), log: () => {}, invalidCode: 4, epoch: "E" });
+  const a = { instance: "i", send() {} };
+  model.adapterConnected(a);
+  model.adapterFrame(a, fromJson(PiFrameSchema, { snapshot: { sessionId: "s", state: { info: { sessionId: "s" }, run: "r1" } } }));
+  const relay = new SelfRelay({ relay: "ws://unused", keyFile: "/nonexistent", label: "x" } as unknown as HostConfig, "dev", { instanceId: "pircd", computerSession: () => "computer", lives: () => [], announce() {}, request() {}, onStatus() {}, model, log() {} });
+  const out: Record<string, string[]> = { A: [], B: [] };
+  const r = relay as unknown as { toClient: (k: Uint8Array, m: SessionMessage) => boolean; v2: (k: Uint8Array, b: Uint8Array, m: SessionMessage, reply: (m: SessionMessage) => void) => void };
+  r.toClient = (key, m) => {
+    out[key[0] === 1 ? "A" : "B"]!.push(m.body.case === "v2" ? String(fromBinary(HostFrameSchema, m.body.value).body.case) : `error ${m.body.case === "error" ? m.body.value.message : ""}`);
+    return true;
+  };
+  const replies: string[] = [];
+  const v2 = (key: Uint8Array, j: JsonValue) => r.v2(key, toBinary(ClientFrameSchema, fromJson(ClientFrameSchema, j)), create(SessionMessageSchema), (m) => void replies.push(m.body.case === "error" ? m.body.value.message : String(m.body.case)));
+  const ev = (n: number) => model.adapterFrame(a, fromJson(PiFrameSchema, { events: { sessionId: "s", events: [{ item: { id: `x${n}`, order: String(n), user: { text: "t" } } }] } }));
+  return { relay, out, v2, ev, replies };
+}
+
+const keyA = new Uint8Array(32).fill(1);
+const keyB = new Uint8Array(32).fill(2);
+
+test("a client unheard for an hour is forgotten, and told to say hello again", () => {
+  mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_800_000_000_000 });
+  try {
+    const { out, v2, ev } = rig();
+    v2(keyA, { hello: { models: [2] } });
+    v2(keyA, { send: { clientSeq: "1", ref: { instance: "i", session: "s" }, subscribe: {} } });
+    out.A!.length = 0;
+    mock.timers.tick(61 * 60_000);
+    v2(keyB, { hello: { models: [2] } });
+    ev(1);
+    assert.equal(out.A!.length, 1);
+    assert.match(out.A![0]!, /^error .*say hello again/);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("a relay with frames too small for v2 refuses its hello", () => {
+  const { relay, out, v2, replies } = rig();
+  Object.defineProperty(relay, "maxPayloadBytes", { get: () => 60 * 1024 });
+  v2(keyA, { hello: { models: [2] } });
+  assert.deepEqual(out.A, []);
+  assert.match(replies[0]!, /too small for v2/);
+});

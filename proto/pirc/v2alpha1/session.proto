@@ -844,7 +844,10 @@ message SessionCommand {
 
 // An attachment sent in parts of at most 256 KiB, in order, each answered
 // Accepted; at most 20 MiB in all, and a Prompt's attachments at most
-// 20 MiB together. pircd keeps the parts until a Prompt naming `ref` gets
+// 20 MiB together. A device's uploads waiting for a Prompt count by the
+// size each declared, at most 20 MiB together: a new one past that makes
+// room by dropping the device's oldest unfinished ones, when that makes
+// enough, and is refused, 7, when not. pircd keeps the parts until a Prompt naming `ref` gets
 // a reply after which something ran (so a Prompt refused busy can be sent
 // again with them), or 10 minutes after the last part came. It passes the Prompt
 // to the adapter with each attachment's whole bytes in Attachment.inline
