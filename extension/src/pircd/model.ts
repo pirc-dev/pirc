@@ -514,7 +514,8 @@ export class ModelHost {
         if (k.value.run !== q.run) return this.reject(c, q.clientSeq, q.key, CONFLICT, "the session's items were renumbered: take its snapshot");
         // The latest items of the page that fit a frame; the client asks again for the rest.
         let items = k.value.items;
-        let more = k.value.moreBefore;
+        // An empty page has nothing before it to give, whatever it says.
+        let more = k.value.moreBefore && items.length > 0;
         let size = 0;
         let from = items.length;
         while (from > 0 && (from === items.length || size + toBinary(ItemSchema, items[from - 1]!).length + 6 <= this.room())) size += toBinary(ItemSchema, items[--from]!).length + 6;

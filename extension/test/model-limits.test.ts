@@ -348,3 +348,14 @@ test("a snapshot carries an empty list for an expanded child pircd holds none fo
   assert.ok(f.body.case === "snapshot");
   assert.deepEqual(Object.keys(f.body.value.state!.childItems), ["c1"]);
 });
+
+test("an empty page from the adapter says there is nothing before", () => {
+  const { got, send, toAdapter, m, a } = setup();
+  send({ send: { clientSeq: "2", ref: { instance: "i", session: "s" }, older: { beforeOrder: "5", limit: 10, run: "r1" } } });
+  const q = toAdapter.filter((k) => k.case === "historyRequest").at(-1)!;
+  got.length = 0;
+  m.adapterFrame(a, pi({ historyPage: { id: String(q.value.id), run: "r1", moreBefore: true, items: [] } }));
+  const r = got.find((f) => f.body.case === "reply")!;
+  assert.ok(r.body.case === "reply" && r.body.value.result.case === "older");
+  assert.equal(r.body.value.result.value.moreBefore, false);
+});
