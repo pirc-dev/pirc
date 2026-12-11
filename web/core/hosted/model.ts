@@ -77,7 +77,21 @@ interface Held {
   parts?: { epoch: string; seq: bigint; reason: number; state: SessionState };
   // Today's history requests waiting for the session's first snapshot.
   waiting: { m: SessionMessage; deliver: (m: SessionMessage) => void }[];
+  // The requests closed lately, newest last (the state keeps only open ones).
+  closed: Closed[];
 }
+
+/** A request that no longer waits, with what it asked and how it ended (session.proto, RequestClosed). */
+export interface Closed {
+  requestId: string;
+  title: string;
+  outcome: number;
+  answeredBy: string;
+  reason: string;
+  at: number;
+}
+
+const CLOSED_KEPT = 5;
 
 export interface ModelLinkOptions {
   channel: ClientChannel;
@@ -123,6 +137,11 @@ export class ModelLink {
   state(instance: string, session: string): SessionState | undefined {
     const h = this.held.get(key(instance, session));
     return h?.state ?? (h?.info ? create(SessionStateSchema, { info: h.info }) : undefined);
+  }
+
+  /** The requests of a session closed lately, newest last. */
+  closings(instance: string, session: string): Closed[] {
+    return this.held.get(key(instance, session))?.closed ?? [];
   }
 
   /** The sessions this computer runs, by instance and ID. */
@@ -206,6 +225,12 @@ export class ModelLink {
         const h = this.held.get(key(ref.instance, ref.session));
         if (!h?.state || !h.watched) return;
         const events = b.value.events;
+        for (const e of events) {
+          if (e.body.case !== "requestClosed") continue;
+          const c = e.body.value;
+          const r = h.state.requests.find((x) => x.id === c.requestId);
+          h.closed = [...h.closed, { requestId: c.requestId, title: r?.title ?? "", outcome: c.outcome, answeredBy: c.answeredBy, reason: c.reason, at: Date.now() }].slice(-CLOSED_KEPT);
+        }
         h.state = reduce(h.state, events, { allChildren: false });
         h.seq = b.value.seq;
         if (h.state.info) h.info = h.state.info;
@@ -228,7 +253,7 @@ export class ModelLink {
     let h = this.held.get(k);
     if (!h) {
       const d = new Derivation(instance, session, { computer: () => this.computer ?? create(ComputerSchema), budget: () => BUDGET }, 0n);
-      h = { instance, session, info: undefined, state: undefined, epoch: "", seq: 0n, d, watched: false, waiting: [] };
+      h = { instance, session, info: undefined, state: undefined, epoch: "", seq: 0n, d, watched: false, waiting: [], closed: [] };
       this.held.set(k, h);
     }
     return h;

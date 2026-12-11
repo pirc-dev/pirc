@@ -34,6 +34,9 @@ export interface SessionModel {
   queue?: { entries: { id: string; text: string; delivery: number; editable: boolean; mine: boolean }[]; complete: boolean };
   actions: ActionView[];
   children: ChildView[];
+  // Requests closed lately, newest last: outcome as RequestClosed's, `mine`
+  // when this device answered.
+  closed: { requestId: string; title: string; outcome: number; mine: boolean; reason: string; at: number }[];
   commands: { name: string; description: string; kind: number; argumentHint: string; atComputer: boolean; action: string }[];
   limits: { window: string; usedPercent: number; resetsAt: number; status: number }[];
   notices: { id: string; severity: number; title: string; text: string }[];
@@ -129,7 +132,7 @@ function request(r: RequestMsg): RequestView {
 }
 
 /** The page's view of a session's model state; `client` is this device as pircd names it (HostWelcome.client). */
-export function sessionModel(s: SessionState, client = ""): SessionModel {
+export function sessionModel(s: SessionState, client = "", closed: { requestId: string; title: string; outcome: number; answeredBy: string; reason: string; at: number }[] = []): SessionModel {
   const info = s.info;
   const st = info?.state;
   return {
@@ -159,6 +162,7 @@ export function sessionModel(s: SessionState, client = ""): SessionModel {
     })),
     queue: s.queue ? { entries: s.queue.entries.map((e) => ({ id: e.id, text: e.text, delivery: e.delivery, editable: e.editable, mine: !!client && e.client === client })), complete: s.queue.complete } : undefined,
     actions: (s.actions?.actions ?? []).map((a) => ({ id: a.id, label: a.label, available: a.available, unavailableReason: a.unavailableReason, atComputer: a.atComputer, takes: [...a.takes] })),
+    closed: closed.map((c) => ({ requestId: c.requestId, title: c.title, outcome: c.outcome, mine: !!client && c.answeredBy === client, reason: c.reason, at: c.at })),
     children: s.children.map((c) => ({
       id: c.id,
       parentId: c.parentId,

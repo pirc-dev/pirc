@@ -4,11 +4,13 @@
 // them; and the messages queued for it from other devices or the
 // computer, each to change, take back or send now where the agent allows.
 // Messages queued from this device show already as its own pending ones.
+// And a line for a question that closed other than by this device's answer.
 import { useState } from "react";
 
 import type { ChildView, SessionModel } from "../../core/model.ts";
 import type { SessionView } from "../../core/view.ts";
-import { useAgentName } from "./agents.tsx";
+import { agentName, useAgentName } from "./agents.tsx";
+import { useNow } from "./time.ts";
 import { live } from "./live.ts";
 
 const KIND = ["", "Subagent", "Teammate", "Background shell", "Background task", "Monitor"];
@@ -26,12 +28,24 @@ async function send(s: SessionView, command: Record<string, unknown>, said: (t: 
 export function Running(p: { session: SessionView }) {
   const m = p.session.sessionModel;
   const [problem, setProblem] = useState<string>();
+  const now = useNow();
+  const [seen, setSeen] = useState<string>();
   if (!m) return null;
+  // The latest request closed other than by this device's answer, for a
+  // couple of minutes: answered at the computer, expired, refused.
+  const last = m.closed.at(-1);
+  const closing = last && !last.mine && last.requestId !== seen && now - last.at < CLOSING_MS ? last : undefined;
   const children = m.children.filter((c) => !c.parentId && (live_(c) || failed(c)));
   const queued = m.queue?.entries.filter((e) => !e.mine) ?? [];
-  if (!children.length && !queued.length) return null;
+  if (!children.length && !queued.length && !closing) return null;
   return (
     <div className="flex flex-col gap-1.5">
+      {closing && (
+        <p className="flex items-center gap-2 rounded-[14px] bg-wash px-3 py-2 text-[13px] text-ink2" role="status">
+          <span className="min-w-0 flex-1">{closedWords(closing, agentName(p.session))}</span>
+          <button className="hit relative text-ink3 hover:text-ink" aria-label="Dismiss" onClick={() => setSeen(closing.requestId)}>✕</button>
+        </p>
+      )}
       {children.length > 0 && <Children session={p.session} model={m} children={children} said={setProblem} />}
       {queued.length > 0 && <Queue session={p.session} model={m} said={setProblem} />}
       {problem && <p className="px-1 text-[12.5px] text-block" role="alert">{problem}</p>}
@@ -136,4 +150,20 @@ function Queue(p: { session: SessionView; model: SessionModel; said: (t: string)
       ))}
     </Panel>
   );
+}
+
+const CLOSING_MS = 2 * 60_000;
+
+// How a request closed, in words (session.proto, RequestClosed.outcome).
+function closedWords(c: SessionModel["closed"][number], agent: string): string {
+  const what = c.title ? `“${c.title}”` : "Its question";
+  switch (c.outcome) {
+    case 1: return `${what} was answered on another device`;
+    case 2: return `${what} was answered at the computer`;
+    case 3: return `${what} expired unanswered`;
+    case 4: return `${agent} withdrew ${c.title ? what : "its question"}`;
+    case 5: return `${agent} refused the answer to ${what}${c.reason ? `: ${c.reason}` : ""}`;
+    case 6: return `${what} was dismissed and the turn stopped`;
+    default: return `${what} no longer waits`;
+  }
 }

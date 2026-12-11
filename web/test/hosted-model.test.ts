@@ -85,7 +85,7 @@ test("the web app's Client speaks v2 to pircd and shows both pis' sessions", { s
       for (const x of link.sessions()) {
         if ((instance && x.instance !== instance) || (session && x.session !== session)) continue;
         const st = link.state(x.instance, x.session);
-        client.setModel(hostKey, x.instance, x.session, st ? sessionModel(st, link.client) : undefined);
+        client.setModel(hostKey, x.instance, x.session, st ? sessionModel(st, link.client, link.closings(x.instance, x.session)) : undefined);
       }
     },
   });
