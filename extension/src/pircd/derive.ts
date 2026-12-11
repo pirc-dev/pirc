@@ -128,6 +128,10 @@ export function questionOf(r: Request): Question {
   return create(QuestionSchema, q);
 }
 
+// Running tools pircd no longer holds that a derivation remembers.
+const RUNNING_KEPT = 256;
+const ended = (status: number) => status === 3 || status === 4 || status === 5;
+
 export class Derivation {
   /** The seq of the last event sent: raised by one per event. */
   seq: bigint;
@@ -151,7 +155,10 @@ export class Derivation {
   /** The session whole, as the adapter sent it: what was sent before is taken as sent. */
   start(s: SessionState): void {
     this.finished.clear();
-    this.tools.clear();
+    // A tool still running is kept, though the list no longer has it (an
+    // adapter's latest items, a rewind): when it ends, its call is not
+    // sent again.
+    for (const [id, t] of this.tools) if (ended(t.status)) this.tools.delete(id);
     for (const it of s.items) this.track(it);
     this.working = s.info?.state?.status === 2;
   }
@@ -164,7 +171,7 @@ export class Derivation {
   // A tool's status, and its output while it runs (to tell new progress):
   // an ended one's is not needed again.
   private seen(id: string, status: number, output: string): void {
-    this.tools.set(id, { status, output: status === 3 || status === 4 || status === 5 ? "" : output });
+    this.tools.set(id, { status, output: ended(status) ? "" : output });
   }
 
   // What is kept of items pircd no longer holds (its copy keeps only the
@@ -175,8 +182,11 @@ export class Derivation {
     if (this.tools.size + this.finished.size <= 2 * held + 64) return;
     const ids = new Set(s.items.map((it) => it.id));
     for (const l of Object.values(s.childItems)) for (const it of l.items) ids.add(it.id);
-    // A tool still running is kept: when it ends, its call is not sent again.
-    for (const [id, t] of this.tools) if (!ids.has(id) && (t.status === 3 || t.status === 4 || t.status === 5)) this.tools.delete(id);
+    // A tool still running is kept: when it ends, its call is not sent
+    // again. Up to RUNNING_KEPT of them, the oldest going first.
+    let over = -RUNNING_KEPT;
+    for (const [id, t] of this.tools) if (!ids.has(id) && !ended(t.status)) over++;
+    for (const [id, t] of this.tools) if (!ids.has(id) && (ended(t.status) || over-- > 0)) this.tools.delete(id);
     for (const id of this.finished) if (!ids.has(id)) this.finished.delete(id);
   }
 

@@ -148,6 +148,8 @@ export const EPOCH = 2;
 export const WINDOW = 3;
 export const SLOW = 4;
 export const ADAPTER = 5;
+// Reasons that say pircd could not place the client's copy.
+const UNPLACED = new Set([EPOCH, SLOW, ADAPTER]);
 export const NEWER = 6;
 /** A subscriber gets a Snapshot of reason 6 at most this often per session. */
 export const NEWER_MS = 5_000;
@@ -253,10 +255,6 @@ interface Held {
   // Requests closed lately, and answers with the agent by request.
   closed: Set<string>;
   answering: Map<string, bigint>;
-  // The lists pircd's copy has cut ("" the session's own, else a child's
-  // id): a client may hold an item cut away that changed since, so a
-  // snapshot carrying one says to drop older items (Snapshot.drop_older).
-  cut: Set<string>;
 }
 
 interface Sub {
@@ -276,6 +274,10 @@ interface Client {
   // Sessions unsubscribed whose changes may still be on their way: a
   // subscribe to one comes whole, as to one subscribed.
   left: Set<string>;
+  // The reason of each snapshot waiting its turn, decided when it is made:
+  // one that says pircd cannot place the client's position (2, 4, 5)
+  // stays over a later one that could.
+  reasons: Map<string, number>;
 }
 
 // Where a command's reply goes: a SessionReply from the adapter, or
@@ -530,7 +532,7 @@ export class ModelHost {
     let h = this.sessions.get(key);
     if (!h) {
       const from = (this.ended.get(key) ?? -1n) + 1n;
-      h = { key, instance: a.instance, session: sessionId, adapter: a, state, seq: from, base: from, reset: from, window: [], windowBytes: 0, childOf: new Map(), closed: new Set(), answering: new Map(), cut: new Set() };
+      h = { key, instance: a.instance, session: sessionId, adapter: a, state, seq: from, base: from, reset: from, window: [], windowBytes: 0, childOf: new Map(), closed: new Set(), answering: new Map() };
       this.sessions.set(key, h);
       this.ended.delete(key);
       this.trim(h);
@@ -562,7 +564,6 @@ export class ModelHost {
     h.reset = h.seq;
     h.window = [];
     h.windowBytes = 0;
-    h.cut.clear();
     this.trim(h);
     this.index(h);
     // An answer the agent took, or one gone with a link, holds nothing up now.
@@ -577,8 +578,8 @@ export class ModelHost {
   // pircd's copy kept to the latest items (HELD_ITEMS, HELD_BYTES); those
   // before are the adapter's, an Older away.
   private trim(h: Held): void {
-    if (latest(h.state, HELD_BYTES, HELD_ITEMS).length) h.cut.add("");
-    for (const [id, l] of Object.entries(h.state.childItems)) if (latest(l, CHILD_HELD_BYTES, CHILD_HELD_ITEMS).length) h.cut.add(id);
+    latest(h.state, HELD_BYTES, HELD_ITEMS);
+    for (const l of Object.values(h.state.childItems)) latest(l, CHILD_HELD_BYTES, CHILD_HELD_ITEMS);
     // A child's items cut away still name their child (an append to one
     // goes only where it is expanded), the oldest forgotten past a bound.
     for (const id of h.childOf.keys()) {
@@ -784,11 +785,15 @@ export class ModelHost {
   // The session whole for a subscriber, made when its turn comes: its
   // subscription then, if it still has one.
   private whole(c: Client, h: Held, reason: number): void {
+    const was = c.reasons.get(h.key);
+    if (was === undefined || !UNPLACED.has(was) || UNPLACED.has(reason)) c.reasons.set(h.key, reason);
     // The session as held then: one that ended and came back is the new one.
     const make = () => {
       const sub = c.subs.get(h.key);
       const now = this.sessions.get(h.key);
-      return sub && now ? this.snapshotFrames(now, sub, reason) : [];
+      const r = c.reasons.get(h.key) ?? reason;
+      c.reasons.delete(h.key);
+      return sub && now ? this.snapshotFrames(now, sub, r) : [];
     };
     if (c.ch.sendWhole) c.ch.sendWhole(h.key, make);
     else for (const f of make()) c.ch.sendV2(h.key, f);
@@ -849,18 +854,13 @@ export class ModelHost {
     const state = clone(SessionStateSchema, h.state);
     state.childItems = {};
     for (const id of sub.expanded) if (h.state.childItems[id]) state.childItems[id] = clone(ItemListSchema, h.state.childItems[id]!);
-    // Whether the client may hold an item, from before this snapshot's
-    // first, that changed since (Snapshot.drop_older): pircd's copy cut a
-    // list it carries, or pircd cannot tell (a restart, dropped events,
-    // the adapter sending the session whole).
-    let drop = reason === EPOCH || reason === ADAPTER || reason === SLOW || h.cut.has("") || [...sub.expanded].some((id) => h.cut.has(id));
     const most = this.o.snapshotBytes?.();
     if (most !== undefined) {
       const lists = Object.values(state.childItems);
-      if (latest(state, Math.floor(most / 2), HELD_ITEMS).length) drop = true;
-      for (const l of lists) if (latest(l, Math.floor(most / 2 / lists.length), CHILD_HELD_ITEMS).length) drop = true;
+      latest(state, Math.floor(most / 2), HELD_ITEMS);
+      for (const l of lists) latest(l, Math.floor(most / 2 / lists.length), CHILD_HELD_ITEMS);
     }
-    const frame = (s: SessionState, more: boolean, first = true) => host({ case: "snapshot", value: { ref, epoch: this.epoch, seq: h.seq, reason, state: s, more, dropOlder: drop && first } });
+    const frame = (s: SessionState, more: boolean) => host({ case: "snapshot", value: { ref, epoch: this.epoch, seq: h.seq, reason, state: s, more } });
     if (toBinary(HostFrameSchema, frame(state, false)).length <= this.room()) return [frame(state, false)];
     // Parts: the first with everything but the items, then the items,
     // oldest first, each part's as many as fit.
@@ -885,7 +885,7 @@ export class ModelHost {
     };
     for (const it of all) add(it);
     for (const [id, it] of children) add(it, id);
-    return parts.map((s, i) => frame(s, i < parts.length - 1, i === 0));
+    return parts.map((s, i) => frame(s, i < parts.length - 1));
   }
 
   /** The frames that bring a stale subscriber up to date (channel.ts, Channel.stale). */
@@ -917,7 +917,7 @@ export class ModelHost {
 
   private hello(ch: ModelChannel, h: ClientHello): void {
     if (!h.models.includes(MODEL) || !ch.client) return ch.close(this.o.invalidCode);
-    const c: Client = { ch, name: clientName(ch.client.signingKey), keyHex: hex(ch.client.signingKey), minor: h.minor, subs: new Map(), left: new Set() };
+    const c: Client = { ch, name: clientName(ch.client.signingKey), keyHex: hex(ch.client.signingKey), minor: h.minor, subs: new Map(), left: new Set(), reasons: new Map() };
     this.clients.set(ch, c);
     ch.sendV2("", host({ case: "welcome", value: { model: MODEL, epoch: this.epoch, pircdVersion: this.o.pircdVersion, minor: MODEL_MINOR, client: c.name } }));
     ch.sendV2("", host({ case: "computer", value: this.o.computer() }));
@@ -989,8 +989,8 @@ export class ModelHost {
 
   private subscribe(c: Client, clientSeq: bigint, h: Held, from: { epoch: string; seq: bigint } | undefined): void {
     const was = c.subs.get(h.key);
-    const again = !!was || c.left.delete(h.key);
     if (!was && c.subs.size >= MAX_SUBSCRIPTIONS) return this.reject(c, clientSeq, h.key, TOO_MANY, `${MAX_SUBSCRIPTIONS} sessions are subscribed on this channel`);
+    const again = !!was || c.left.delete(h.key);
     const sub: Sub = { expanded: new Set() };
     c.subs.set(h.key, sub);
     this.reply(c, clientSeq, h.key, { case: "done", value: {} });

@@ -72,9 +72,7 @@ A snapshot's reason, open numbers: 1 new (no position), 2 epoch (pircd
 restarted since), 3 window (the position is older than pircd keeps), 4
 slow (events were dropped for a slow client), 5 adapter (the adapter
 sent the session whole again), 6 newer (an event newer than the client's
-minor stood in place); a snapshot of reasons 2, 4 and 5, or one carrying a
-list pircd's copy has cut, says `dropOlder` (what a client then does is
-`session/keep.json`'s). A part's status: 1
+minor stood in place). A part's status: 1
 current, 2 update advised, 3 below what this pircd serves fully.
 
 ## Self-hosted cases
