@@ -487,7 +487,14 @@ export class ModelSession {
           if (p.command) {
             const cmd = this.state.commands?.commands.find((x) => x.name === p.command);
             if (!cmd || cmd.atComputer) throw new Refused(NOT_OFFERED, `${p.command} is not offered here`);
-          } else if (h.isCommandText?.(p.text)) throw new Refused(NOT_OFFERED, "that text would run a command; send it as a command");
+          } else if (h.isCommandText?.(p.text)) {
+            // One clients may run is sent as a command; one they may not
+            // is said so, not sent to a refusal.
+            const name = /^\/(\S+)/.exec(p.text.trim())?.[1] ?? "";
+            const cmd = this.state.commands?.commands.find((x) => x.name === name);
+            if (!cmd || cmd.atComputer) throw new Refused(NOT_OFFERED, `that text would run /${name}, which runs only at the computer`);
+            throw new Refused(NOT_OFFERED, "that text would run a command; send it as a command");
+          }
           if (p.attachments.some((a) => a.ref && !a.inline.length)) throw new Refused(INVALID, "an attachment did not arrive whole: send it again");
           const id = await h.prompt(p, client, c.idempotencyKey);
           return accepted(id || "");

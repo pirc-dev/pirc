@@ -401,6 +401,8 @@ function onLine(e: Record<string, any>): void {
 
 // Why the session on the model ended, while the one in its place is awaited.
 let ending: string | undefined;
+// Given up on as no hello came: a later replacement is not that one's.
+let endingTimer: NodeJS.Timeout | undefined;
 
 // Every line also to the session's model, made at hello.
 function modelLine(e: Record<string, any>): void {
@@ -449,6 +451,9 @@ function modelLine(e: Record<string, any>): void {
       // Ended once the session in its place is known (its hello), or as
       // the process goes.
       ending = e.reason;
+      clearTimeout(endingTimer);
+      endingTimer = setTimeout(() => (ending = undefined), REPLACED_WAIT_MS);
+      endingTimer.unref?.();
       return;
     }
     claude?.onLine(e);

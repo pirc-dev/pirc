@@ -399,8 +399,9 @@ export class PiModel {
           throw new Refused(INVALID, e instanceof Error ? e.message : String(e));
         }
         const requestId = this.rid();
-        // pi idle as it is sent: the prompt starts a run, and is saved.
-        const idle = !this.announced?.working;
+        // pi idle as it is sent: the prompt starts a run, and is saved. A
+        // compacting pi holds it until the compaction ends.
+        const idle = !this.announced?.working && !this.announced?.compacting;
         // A prompt template or a skill: pi echoes the text it expands to,
         // not the command, so its message is matched by that.
         const name = /^\/([^\s]+)/.exec(text)?.[1];
@@ -409,7 +410,13 @@ export class PiModel {
         const expands = idle && delivery === Delivery.UNSPECIFIED && !!name && this.model.state.commands?.commands.some((c) => c.name === name && (c.kind === 3 || c.kind === 6));
         this.prompts.set(requestId, { client, idempotencyKey, expands });
         try {
-          await this.must({ case: "prompt", value: { requestId, text, images, delivery } } as never, files);
+          try {
+            await this.must({ case: "prompt", value: { requestId, text, images, delivery } } as never, files);
+          } catch (e) {
+            // Refused: no message of pi's is this prompt's.
+            this.prompts.delete(requestId);
+            throw e;
+          }
           // An idle pi takes a plain prompt, then saves it: its item comes
           // a moment later. A steered or queued one waits for pi to reach
           // it, and a command may make no item: those are answered now.
