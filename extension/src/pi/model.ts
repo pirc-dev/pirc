@@ -57,6 +57,10 @@ const CODE: Partial<Record<ErrorCode, number>> = {
 const COMMAND_KIND: Partial<Record<CommandSource, number>> = { [CommandSource.EXTENSION]: 4, [CommandSource.PROMPT]: 6, [CommandSource.SKILL]: 3 };
 
 // pi's commands that take over its terminal, never run from a client.
+// How long a template that timed out may still claim the message pi
+// echoes, should pi start it after all.
+export const TEMPLATE_LATE_MS = 30_000;
+
 const AT_COMPUTER = new Set(["login", "logout", "settings", "hotkeys", "scoped-models", "share", "copy", "export", "quit", "exit"]);
 
 export interface PiModelOptions {
@@ -419,7 +423,8 @@ export class PiModel {
             // Refused before it went: no message of pi's is this prompt's.
             const kept = this.prompts.get(requestId);
             if (e instanceof Refused && e.code === TIMED_OUT) {
-              if (kept) kept.expands = false;
+              // Started a moment later after all: still the client's.
+              if (kept?.expands) setTimeout(() => (kept.expands = false), TEMPLATE_LATE_MS).unref?.();
             } else this.prompts.delete(requestId);
             throw e;
           }

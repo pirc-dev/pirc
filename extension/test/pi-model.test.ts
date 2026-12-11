@@ -403,10 +403,11 @@ test("Fable review round 5: a template pi refuses, or holds while it compacts, c
   }
 });
 
-test("Fable review rounds 6 and 7: a prompt pi took too long to start is still the client's when it does; a template that timed out claims no message typed at the computer", async () => {
-  for (const [value, echo, want] of [
-    [{ text: "hello" }, "hello", [2, "phone", "k-1"]],
-    [{ command: "review", text: "now" }, "unrelated, typed at the terminal", [1, "", ""]],
+test("Fable review rounds 6 to 8: a prompt pi took too long to start is still the client's when it does; a template that timed out claims pi's echo for a while, and no message typed at the computer after", async () => {
+  for (const [value, echo, after, want] of [
+    [{ text: "hello" }, "hello", 0, [2, "phone", "k-1"]],
+    [{ command: "review", text: "now" }, "Review the code carefully: now", 5_000, [2, "phone", "k-1"]],
+    [{ command: "review", text: "now" }, "unrelated, typed at the terminal", 30_001, [1, "", ""]],
   ] as const) {
     const { pi, live, state, cmd } = await setup();
     mock.timers.enable({ apis: ["setTimeout"] });
@@ -415,6 +416,7 @@ test("Fable review rounds 6 and 7: a prompt pi took too long to start is still t
     mock.timers.tick(30_001);
     await new Promise((r) => setImmediate(r));
     const r = await done;
+    mock.timers.tick(after);
     mock.timers.reset();
     assert.ok(r.body.case === "rejection" && r.body.value.code === 3);
     live.onInput();

@@ -14,6 +14,8 @@ import { ANSWERED, ANSWERED_OUTSIDE, BUSY, CONFLICT, INVALID, DISMISSED, ModelSe
 
 // How long an answer waits for the plugin to say whether the ask took it.
 export const ANSWER_WAIT_MS = 30_000;
+// How long after that an answer still unheard of keeps the ask from another.
+export const LATE_GIVE_UP_MS = 120_000;
 
 export type Model = { provider: string; id: string; name: string; reasoning: boolean; contextWindow: number; input: string[] };
 
@@ -303,7 +305,9 @@ export class ClaudeSession {
     if (!text) return;
     // Typed while no turn runs, it starts the next.
     this.model.item({ id: this.id(`u${this.userN++}`), turnId: this.working ? this.turnId() : `t${this.turn + 1}`, at: BigInt(this.now()), ...this.cut(text, (t) => ({ kind: { case: "user", value: { text: t, from, client, idempotencyKey } } })) });
-    this.model.infoChange({ latest: { from, text: text.slice(0, 300), at: BigInt(this.now()) } });
+    // Latest's 0 is the agent's reply: a prompt whose sender is not known
+    // is still a person's, and previews as one.
+    this.model.infoChange({ latest: { from: from || 1, text: text.slice(0, 300), at: BigInt(this.now()) } });
   }
 
   // The step's reply item is made with its first text, so that a step
@@ -605,7 +609,7 @@ export class ClaudeSession {
         const f = a.fields.find((x) => x.questionId === `q${i}`);
         // Every question is required, its choices its own, and one choice
         // only unless it takes several.
-        const labels = (f?.optionIds ?? []).map((o) => (/^o\d+$/.test(o) ? q.options[Number(o.slice(1))]?.label : undefined));
+        const labels = (f?.optionIds ?? []).map((o) => (/^o(0|[1-9]\d*)$/.test(o) ? q.options[Number(o.slice(1))]?.label : undefined));
         if (labels.some((l) => l === undefined)) throw new Refused(INVALID, `no such choice for "${q.question}"`);
         if (new Set(f?.optionIds).size < labels.length) throw new Refused(INVALID, `a choice for "${q.question}" is given twice`);
         if (!q.multiSelect && labels.length + (f?.text.trim() ? 1 : 0) > 1) throw new Refused(INVALID, `"${q.question}" takes one choice`);
@@ -699,6 +703,12 @@ export class ClaudeSession {
         reply.catch(() => {});
         held.late = true;
         if (held.closed !== undefined) close(held.closed);
+        // Nothing heard for long: the answer is taken as lost, and the ask
+        // takes another.
+        else
+          setTimeout(() => {
+            if (this.answering.get(r.id) === held) this.answering.delete(r.id);
+          }, LATE_GIVE_UP_MS).unref?.();
         throw new Refused(TIMED_OUT, "Claude Code did not say whether it took the answer");
       },
       setSetting: async (id, value) => {
