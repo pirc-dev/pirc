@@ -217,3 +217,31 @@ export function reduce(from: SessionState, events: SessionEvent[], h?: Holder): 
   for (const e of events) applyEvent(s, e, h);
   return s;
 }
+
+/** An OlderPage (channel.proto), as a client takes it. */
+export interface Page {
+  items: Item[];
+  moreBefore: boolean;
+  floorOrder: bigint;
+  run: string;
+  beforeOrder: bigint;
+  childId: string;
+}
+
+/**
+ * A client takes an Older page (channel.proto, OlderPage): put before the
+ * list's items when it still ends where the list begins, from the same
+ * run, and the client applied no Snapshot, Replace or Truncate (nor
+ * ChildItems of that child) since it asked (`changed`). Whether it was
+ * taken: if not, the client asks again.
+ */
+export function applyOlder(s: SessionState, p: Page, changed: boolean): boolean {
+  const l: List | undefined = p.childId ? s.childItems[p.childId] : s;
+  if (!l || changed || p.run !== s.run || !l.moreBefore) return false;
+  if (p.beforeOrder !== (l.items[0]?.order ?? l.floorOrder)) return false;
+  const have = ids(l.items);
+  l.items = [...p.items.filter((it) => !have.has(it.id) && it.order < p.beforeOrder).map((it) => clone(ItemSchema, it)), ...l.items];
+  l.moreBefore = p.moreBefore;
+  l.floorOrder = p.moreBefore ? p.floorOrder : 0n;
+  return true;
+}
