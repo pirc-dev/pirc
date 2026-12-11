@@ -1,0 +1,152 @@
+// TRIAL (branch log-v2-trial): the conversation as an immutable log, in
+// place of session.proto's mutable item list. Everything else in
+// session.proto (info, requests, settings, queue, actions, panels, children,
+// commands, usage) stays as it is: small, current-only, replaced whole.
+//
+// The conversation is a tree of entries. An entry is written once and never
+// changes: an id the adapter takes from the agent's own (pi's entry ids,
+// Claude Code's transcript uuids), and the id of the entry before it on its
+// branch (`parent`, empty for the first). The conversation a client shows is
+// the path from the `leaf` back to the root. A rewind or a move to another
+// branch moves the leaf; a compaction appends an entry. Nothing is renumbered,
+// cut back or replaced, so a holder never has to forget an entry it holds.
+//
+// `parent` is the adapter's, not the agent's raw link: Claude Code links a
+// second parallel tool call and the first one's result to the same parent,
+// and an adapter puts them in the order the agent gave them, one after the
+// other.
+//
+// Paging. "The `limit` entries of the path that ends at entry E" has one
+// answer for good, since E's ancestors never change. A holder asks for the
+// first entry its path lacks; a page can arrive at any time, after
+// anything, and is still right.
+//
+// What is not done yet is not in the log: the reply still streaming, a tool
+// still running. They are in `Live`, current-only and small. The event that
+// appends the finished entry carries the Live that follows it.
+syntax = "proto3";
+
+package pirc.v2alpha1;
+
+import "pirc/v2alpha1/session.proto";
+
+message Entry {
+  string id = 1;
+  // The entry before it on its branch; empty for the first entry.
+  string parent = 2;
+  // Set when the entry is a child's (a subagent's own conversation).
+  string child_id = 3;
+  // Unix milliseconds, for display only.
+  int64 at = 4;
+  string turn_id = 5;
+  // What to show when the client does not know the kind below.
+  string title = 6;
+  string text = 7;
+  bool aside = 8;
+  // Some text was cut to fit (ItemDetail fetches it whole).
+  bool cut = 9;
+  oneof kind {
+    UserMessage user = 10;
+    // A finished reply: text and thinking blocks, its stop reason set.
+    AgentMessage agent = 11;
+    // A tool call as the agent made it: name, input, kind, summary,
+    // description. Its result is an entry of its own.
+    ToolCall call = 12;
+    ToolResult result = 13;
+    Compacted compacted = 14;
+    BranchSummary branch_summary = 15;
+    CommandRun command = 16;
+    Custom custom = 17;
+  }
+}
+
+message ToolResult {
+  // The call's entry id.
+  string call_id = 1;
+  // 3 done, 4 failed, 5 cancelled.
+  uint32 status = 2;
+  string output = 3;
+  bool output_cut = 4;
+  repeated FileChange changes = 5;
+  int64 duration_ms = 6;
+  optional int32 exit_code = 7;
+  repeated Attachment images = 8;
+}
+
+// What is still happening. Replaced whole when it changes, except streamed
+// text, which is appended.
+message Live {
+  // The reply being written, if any: its future entry's id, parent and
+  // blocks so far.
+  Entry reply = 1;
+  // Tools called and not ended, by call entry id: status, output so far.
+  map<string, LiveTool> tools = 2;
+  // The plans as they stand now (Plan in session.proto).
+  repeated Plan plans = 3;
+}
+
+message LiveTool {
+  // 1 pending, 2 running, 6 waiting (on a request).
+  uint32 status = 1;
+  string output = 2;
+  string child_id = 3;
+  bool cancellable = 4;
+}
+
+// What a holder keeps of the conversation.
+message Log {
+  // The tail of the path that ends at `leaf`, oldest first; with `more`,
+  // entries before the first exist and are not held. Entries of other
+  // branches may also be held (keyed by id): a move back to them needs no
+  // fetch.
+  repeated Entry entries = 1;
+  string leaf = 2;
+  // Each child's leaf, for the children whose conversation is held.
+  map<string, string> child_leaves = 3;
+  Live live = 4;
+}
+
+message LogEvent {
+  oneof body {
+    // Entries written, in order, each after its parent; then the leaf is
+    // `leaf` (the last entry's id, normally). An entry whose id is held
+    // already is ignored. It takes the place of the live reply or the live
+    // tool of its id (a result: of its call_id).
+    Appended appended = 1;
+    // The leaf moved to an entry written before: a rewind, an undo, a move
+    // to another branch. The holder fetches what it lacks of the new path.
+    Moved moved = 2;
+    Live live = 3;
+    // Text streamed into the live reply's block.
+    ItemAppend reply_text = 4;
+  }
+}
+
+message Appended {
+  repeated Entry entries = 1;
+  string leaf = 2;
+  // For a child's entries: its child id (its own leaf moves).
+  string child_id = 3;
+  // What is still happening after these entries, whole: the reply that
+  // became an entry leaves Live in the same event, so no holder ever
+  // shows it twice or not at all.
+  Live live = 4;
+}
+
+message Moved {
+  string leaf = 1;
+  string child_id = 2;
+  // The prompt a rewind took back, to put in the person's composer.
+  string composer_text = 3;
+}
+
+// The `limit` entries of the path that ends at `upto`, `upto` included,
+// oldest first; `more`: there are entries before the first. A holder asks
+// for the one entry its path lacks (log.ts path().missing): after a move to
+// an entry it never had, that is the leaf itself. Answered the same for
+// good.
+message Page {
+  string upto = 1;
+  repeated Entry entries = 2;
+  bool more = 3;
+}
