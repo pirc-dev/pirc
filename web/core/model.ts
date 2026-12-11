@@ -34,6 +34,9 @@ export interface SessionModel {
   queue?: { entries: { id: string; text: string; delivery: number; editable: boolean; mine: boolean }[]; complete: boolean };
   actions: ActionView[];
   children: ChildView[];
+  // The session's tool calls as the agent describes them, by item ID (the
+  // same as today's tool call's).
+  tools: Record<string, ToolView>;
   // The agents its computer has, and whether each can be started there
   // (computer.proto, AgentInfo).
   agentsHere: { id: string; name: string; launch: boolean; why: string; headless: boolean }[];
@@ -103,6 +106,16 @@ export interface ActionView {
   takes: number[];
 }
 
+export interface ToolView {
+  // ToolCall.kind and .status (session.proto).
+  kind: number;
+  status: number;
+  summary: string;
+  description: string;
+  added: number;
+  removed: number;
+}
+
 export interface ChildView {
   id: string;
   parentId: string;
@@ -167,6 +180,7 @@ export function sessionModel(s: SessionState, client = "", closed: { requestId: 
     actions: (s.actions?.actions ?? []).map((a) => ({ id: a.id, label: a.label, available: a.available, unavailableReason: a.unavailableReason, atComputer: a.atComputer, takes: [...a.takes] })),
     closed: closed.map((c) => ({ requestId: c.requestId, title: c.title, outcome: c.outcome, mine: !!client && c.answeredBy === client, reason: c.reason, at: c.at })),
     agentsHere: (computer?.agents ?? []).map((a) => ({ id: a.agent?.id ?? "", name: a.agent?.name ?? "", launch: a.launch, why: a.why, headless: a.headless })),
+    tools: Object.fromEntries(s.items.flatMap((it) => (it.kind.case === "tool" ? [[it.id, { kind: it.kind.value.kind, status: it.kind.value.status, summary: it.kind.value.summary, description: it.kind.value.description, added: it.kind.value.changes.reduce((n, c) => n + c.added, 0), removed: it.kind.value.changes.reduce((n, c) => n + c.removed, 0) }]] : []))),
     children: s.children.map((c) => ({
       id: c.id,
       parentId: c.parentId,

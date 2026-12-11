@@ -61,7 +61,7 @@ const session = (host: string, group: string | undefined, window: string, o: Par
 const runs = (id: string, name: string, o: Partial<SessionModel> = {}): SessionModel => ({
   agent: { id, name, version: "" },
   status: 1, waitingFor: 0, waitingText: "", stopReason: 1, error: "", title: "", runsAt: 1, modelLabel: "", effortLabel: "",
-  deliveries: [], historyPartial: false, requests: [], settings: [], actions: [], children: [], closed: [], agentsHere: [], commands: [], limits: [], notices: [],
+  deliveries: [], historyPartial: false, requests: [], settings: [], actions: [], children: [], closed: [], agentsHere: [], tools: {}, commands: [], limits: [], notices: [],
   ...o,
 });
 
@@ -210,6 +210,7 @@ const working: ChatItem[] = [
   ...([
     user("Go with B and add a test for it", [picture], [{ name: "relay-close-codes.md", mimeType: "text/markdown", size: 4_812 }, { name: "socket-trace.har", mimeType: "application/json", size: 1_480_000 }]),
     tool("edit", { path: "src/relay/socket.ts" }, "Successfully replaced 1 block(s) in src/relay/socket.ts.", false, undefined, { durationMs: 21, diff: patch }),
+    tool("SymbolSearch", { query: "reconnect" }, "3 references", false, undefined, { durationMs: 210 }),
     tool("bash", { command: "psql -h db.internal -U app -d production -c 'select count(*) from users where email is null and created_at > now() - interval 30 days'" }, "psql: error: connection to server at db.internal (10.0.0.5), port 5432 failed: Connection refused. Is the server running on that host and accepting TCP/IP connections?\npsql: error: connection refused\n\nCommand exited with code 2", true, undefined, { durationMs: 1_840, exitCode: 2 }),
     { kind: "notification", id: `i${i}`, turnId: "", at: at(), level: "warning", text: "Auto mode blocked bash: psql -c 'drop table sessions'" },
     { kind: "notification", id: `i${i}`, turnId: "", at: at(), level: "info", text: "Context is 80% full; it compacts at 90%." },
@@ -221,6 +222,18 @@ const working: ChatItem[] = [
     { kind: "assistant", id: `i${i}`, turnId: "", at: at(), blocks: [{ kind: "text", text: "The replace path works in the unit test. Now I am checking that the old tab gets a clean `4000` close instead of an error, so that its" }], streaming: true },
   ] as ChatItem[]).map((x) => ({ ...x, turnId: "t2" })),
 ];
+
+// The Claude Code session describes its calls (session model): a tool the
+// page does not know by name, and the psql run cancelled, not failed.
+{
+  const claude = sessions.find((x) => x.sessionModel?.agent?.id === "claude-code" && x.sessionModel.actions.length);
+  const named = (n: string) => working.flatMap((x) => (x.kind === "tool" && x.name === n ? [x.id] : []));
+  const v = (o: Partial<SessionModel["tools"][string]>) => ({ kind: 10, status: 3, summary: "", description: "", added: 0, removed: 0, ...o });
+  if (claude?.sessionModel) claude.sessionModel.tools = {
+    ...Object.fromEntries(named("SymbolSearch").map((id) => [id, v({ kind: 5, summary: "reconnect in src/relay", description: "Find who calls reconnect" })])),
+    ...Object.fromEntries(named("bash").slice(0, 1).map((id) => [id, v({ kind: 6, status: 5 })])),
+  };
+}
 
 const models: ModelChoice[] = [
   ["anthropic", "claude-opus-5-5", "Opus 5.5", 1_000_000],

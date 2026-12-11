@@ -16,7 +16,7 @@ import { useHold } from "./update.ts";
 import { type Run } from "./chat.ts";
 import { type Part, partKey, runs, signature, isPlan } from "../../core/chat.ts";
 import { Block, blocksOf, useMarkdown } from "./Markdown.tsx";
-import { Called, Folded, Opened, OpenTools, Tool, Waiting } from "./Tool.tsx";
+import { Called, Folded, Opened, OpenTools, Tool, ToolViews, Waiting } from "./Tool.tsx";
 import { ToolsView } from "./Tools.tsx";
 import { Composer } from "./Composer.tsx";
 import { CopyButton } from "./Copy.tsx";
@@ -277,6 +277,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
   );
   return (
     <AgentName.Provider value={agentName(s ?? ended)}>
+    <ToolViews.Provider value={s?.sessionModel?.tools}>
     <div className="flex min-h-0 flex-1">
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       <div ref={over} className={p.wide ? "contents" : "absolute inset-x-0 top-0 z-10 bg-paper cards:bg-card native:bg-card/85 native:backdrop-blur-xl native:backdrop-saturate-[1.8] new:bg-paper/85"}>
@@ -463,6 +464,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
     {tools && toolRun && toolRun.length > 0 && (
       <ToolsView
         tools={toolRun}
+        model={s?.sessionModel?.tools}
         at={tools.at}
         setAt={(at) => setTools({ ...tools, at })}
         waiting={s?.questions?.length && last?.kind === "tool" && !last.result ? last.id : undefined}
@@ -471,6 +473,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
       />
     )}
     </div>
+    </ToolViews.Provider>
     </AgentName.Provider>
   );
 }
