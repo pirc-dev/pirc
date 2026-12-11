@@ -322,11 +322,21 @@ test("an Older page says which request it answers: its before_order and child", 
   send({ send: { clientSeq: "3", ref: { instance: "i", session: "s" }, older: { beforeOrder: "20", limit: 10, childId: "c1", run: "r1" } } });
   const q = toAdapter.find((k) => k.case === "historyRequest")!;
   got.length = 0;
-  m.adapterFrame(a, pi({ historyPage: { id: String(q.value.id), run: "r1", items: [{ id: "c19", order: "19", childId: "c1", user: { text: "x" } }] } }));
+  // The page ends well before the request's order: the echo is the request's, not the page's.
+  m.adapterFrame(a, pi({ historyPage: { id: String(q.value.id), run: "r1", items: [{ id: "c5", order: "5", childId: "c1", user: { text: "x" } }] } }));
   const r = got.find((f) => f.body.case === "reply")!;
   assert.ok(r.body.case === "reply" && r.body.value.result.case === "older");
   assert.equal(r.body.value.result.value.beforeOrder, 20n);
   assert.equal(r.body.value.result.value.childId, "c1");
+  // An empty page says it too.
+  send({ send: { clientSeq: "4", ref: { instance: "i", session: "s" }, older: { beforeOrder: "5", limit: 10, run: "r1" } } });
+  const q2 = toAdapter.filter((k) => k.case === "historyRequest").at(-1)!;
+  got.length = 0;
+  m.adapterFrame(a, pi({ historyPage: { id: String(q2.value.id), run: "r1", items: [] } }));
+  const r2 = got.find((f) => f.body.case === "reply")!;
+  assert.ok(r2.body.case === "reply" && r2.body.value.result.case === "older");
+  assert.equal(r2.body.value.result.value.beforeOrder, 5n);
+  assert.equal(r2.body.value.result.value.childId, "");
 });
 
 test("a snapshot carries an empty list for an expanded child pircd holds none for", () => {

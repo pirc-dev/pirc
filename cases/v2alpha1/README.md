@@ -14,8 +14,10 @@ schema; the schema is made to fit them, then every implementation is.
 - `session/`: a session's content (items, requests, settings, children,
   the queue, actions) and the adapter's side (local link version 4). A
   `snapshot` step is a client taking a Snapshot's state whole; an `older`
-  step a client taking an OlderPage, or not (`taken`), `changed` saying
-  the client applied a Snapshot, Replace or Truncate since asking.
+  step a client given an OlderPage, `result` saying what it does with it
+  (`taken`, `again` or `done`, as `protocol/session.ts` applyOlder), and
+  `changed` that it applied a Snapshot, Replace or Truncate (or ChildItems
+  of the page's child) since asking.
 
 ## Common shapes
 
