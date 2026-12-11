@@ -259,7 +259,8 @@ message OlderPage {
   // Replace or Truncate (nor, for a child's page, ChildItems of that
   // child) since it sent the request. It then puts the page's items before
   // the list's, leaving out any it holds already and any at or after
-  // before_order, and takes the page's more_before and floor_order.
+  // before_order, and takes the page's more_before, and its floor_order
+  // with more_before (none without).
   // Otherwise it ignores the page, and asks again (from where its list
   // begins now) only if the list is still held, has more_before and is of
   // the page's run. protocol/session.ts applyOlder is this rule.
