@@ -1,0 +1,483 @@
+// A computer's sessions over the session protocol v2 (pirc.v2alpha1,
+// channel.proto), on a channel to its host endpoint once its ListState
+// says it serves v2: the hello, the computer, every session's info, the
+// watched sessions subscribed and held whole as the model's state
+// (protocol/session.ts), and what the Client asks carried out as v2
+// commands. The Client (core/client.ts) still reads today's protocol, so
+// each session is also given to it as today's frames, derived from the
+// state as pircd derives them for clients that send no hello
+// (extension/src/pircd/derive.ts); what today's protocol cannot say is
+// read from the state itself (`state`). Nothing in it is Node's or the DOM's.
+import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
+import { timestampFromMs } from "@bufbuild/protobuf/wkt";
+import { accepted, ErrorCode, errorReply, messageRequestId, SessionAnnouncementSchema, SessionMessageSchema, type SessionMessage } from "@pirc/protocol";
+import { SessionFrameSchema, type SessionFrame } from "@pirc/protocol/v1alpha2";
+import {
+  ClientFrameSchema,
+  ComputerSchema,
+  HostFrameSchema,
+  SessionReplySchema,
+  SessionStateSchema,
+  emptyState,
+  reduce,
+  type Computer,
+  type ComputerReply,
+  type HostFrame,
+  type Item,
+  type ItemList,
+  type OlderPage,
+  type Rejection,
+  type Reply,
+  type SessionCommand,
+  type SessionInfo,
+  type SessionState,
+} from "@pirc/protocol/v2";
+import { SendSchema } from "@pirc/protocol/v2";
+import type { ClientChannel } from "@pirc/relay-client/channel";
+
+import { Derivation } from "../../../extension/src/pircd/derive.ts";
+
+/** The model version this client speaks, and its minor (ClientHello). */
+export const MODEL = 2;
+export const MINOR = 0;
+/** The most a derived message to the Client may take: a channel frame, less room for its wrapping. */
+export const BUDGET = (1 << 20) - 64 * 1024;
+/** An Upload command's data, at most: well inside a frame. */
+export const UPLOAD_PART = 512 * 1024;
+/** Pages of older items fetched for one history, at most, and their size. */
+export const HISTORY_PAGES = 8;
+export const HISTORY_PAGE = 200;
+/** Files of today's prompts in pieces, all sessions together, and how long they wait. */
+export const PIECES_MAX = 64 << 20;
+export const PIECES_MS = 10 * 60_000;
+
+const key = (instance: string, session: string) => `${instance} ${session}`;
+
+/** A random key of 128 bits, in hex: idempotency keys and upload refs. */
+export function randomKey(): string {
+  const b = new Uint8Array(16);
+  crypto.getRandomValues(b);
+  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+/** A session as this client holds it. */
+interface Held {
+  instance: string;
+  session: string;
+  // Its info from SessionEntry, and once subscribed its state whole.
+  info: SessionInfo | undefined;
+  state: SessionState | undefined;
+  // Where the state stands (Snapshot, Changes).
+  epoch: string;
+  seq: bigint;
+  d: Derivation;
+  watched: boolean;
+  // A snapshot in parts, until its last.
+  parts?: { epoch: string; seq: bigint; reason: number; state: SessionState };
+  // Today's history requests waiting for the session's first snapshot.
+  waiting: { m: SessionMessage; deliver: (m: SessionMessage) => void }[];
+}
+
+export interface ModelLinkOptions {
+  channel: ClientChannel;
+  /** A session's frame of today's protocol, as the channel would give it. */
+  frame(f: SessionFrame): void;
+  /** The computer or a session's state changed: the page may redraw what it reads of them. */
+  changed?(instance: string | undefined, session: string | undefined): void;
+  log?(m: string): void;
+}
+
+type SendBody = MessageInitShape<typeof SendSchema>["body"];
+type Waiter = (r: Reply["result"]) => void;
+
+export class ModelLink {
+  computer: Computer | undefined;
+  epoch = "";
+  /** This client as pircd names it (HostWelcome.client). */
+  client = "";
+  /** Every session has been sent once since the welcome. */
+  listed = false;
+  private readonly held = new Map<string, Held>();
+  private seq = 0n;
+  private readonly replies = new Map<bigint, Waiter>();
+  // Today's attachment pieces, by session, then the file's ID.
+  private readonly pieces = new Map<string, { parts: Uint8Array[]; size: number; at: number; failed?: string }>();
+  private closed = false;
+
+  constructor(private readonly o: ModelLinkOptions) {}
+
+  /** Says hello; false when the channel does not take v2. */
+  start(): boolean {
+    return this.sendFrame({ case: "hello", value: { models: [MODEL], minor: MINOR } });
+  }
+
+  /** The channel ended: every reply waiting fails, and nothing more is sent. */
+  close(): void {
+    this.closed = true;
+    for (const w of this.replies.values()) w({ case: "rejected", value: { $typeName: "pirc.v2alpha1.Rejection", code: 4, message: "the channel closed" } as Rejection });
+    this.replies.clear();
+  }
+
+  /** A session's state, once subscribed; its info alone before. */
+  state(instance: string, session: string): SessionState | undefined {
+    const h = this.held.get(key(instance, session));
+    return h?.state ?? (h?.info ? create(SessionStateSchema, { info: h.info }) : undefined);
+  }
+
+  /** The sessions this computer runs, by instance and ID. */
+  sessions(): { instance: string; session: string; info: SessionInfo | undefined }[] {
+    return [...this.held.values()].map((h) => ({ instance: h.instance, session: h.session, info: h.info }));
+  }
+
+  // --- From the computer -----------------------------------------------------
+
+  /** A HostFrame's bytes from the channel. */
+  receive(bytes: Uint8Array): void {
+    let f: HostFrame;
+    try {
+      f = fromBinary(HostFrameSchema, bytes);
+    } catch {
+      return this.o.channel.close(ErrorCode.INVALID, "a v2 frame did not parse");
+    }
+    const b = f.body;
+    switch (b.case) {
+      case "welcome":
+        this.epoch = b.value.epoch;
+        this.client = b.value.client;
+        return;
+      case "computer": {
+        this.computer = b.value;
+        // What a session's announcement shows of its computer (its name,
+        // launcher, updates) may have changed.
+        for (const h of this.held.values()) this.announce(h);
+        return this.o.changed?.(undefined, undefined);
+      }
+      case "session": {
+        const ref = b.value.ref;
+        if (!ref?.instance || !ref.session) return;
+        const h = this.hold(ref.instance, ref.session);
+        h.info = b.value.info;
+        if (h.state) h.state.info = b.value.info;
+        this.announce(h);
+        return this.o.changed?.(h.instance, h.session);
+      }
+      case "gone": {
+        const ref = b.value.ref;
+        if (!ref) return;
+        const k = key(ref.instance, ref.session);
+        const h = this.held.get(k);
+        this.held.delete(k);
+        for (const w of h?.waiting ?? []) w.deliver(errorReply(messageRequestId(w.m), ErrorCode.SESSION_GONE, "the session has ended"));
+        return this.o.changed?.(ref.instance, ref.session);
+      }
+      case "listed":
+        this.listed = true;
+        return;
+      case "reply": {
+        const w = this.replies.get(b.value.clientSeq);
+        this.replies.delete(b.value.clientSeq);
+        return w?.(b.value.result);
+      }
+      case "snapshot": {
+        const ref = b.value.ref;
+        if (!ref) return;
+        const h = this.held.get(key(ref.instance, ref.session));
+        if (!h?.watched) return;
+        const s = b.value;
+        if (!h.parts) h.parts = { epoch: s.epoch, seq: s.seq, reason: s.reason, state: s.state ?? emptyState() };
+        else {
+          const more = s.state ?? emptyState();
+          h.parts.state.items.push(...more.items);
+          for (const [id, list] of Object.entries(more.childItems)) {
+            const had = h.parts.state.childItems[id];
+            if (had) had.items.push(...list.items);
+            else h.parts.state.childItems[id] = list;
+          }
+        }
+        if (s.more) return;
+        const p = h.parts;
+        h.parts = undefined;
+        return this.snapshot(h, p.epoch, p.seq, p.state);
+      }
+      case "changes": {
+        const ref = b.value.ref;
+        if (!ref) return;
+        const h = this.held.get(key(ref.instance, ref.session));
+        if (!h?.state || !h.watched) return;
+        const events = b.value.events;
+        h.state = reduce(h.state, events, { allChildren: false });
+        h.seq = b.value.seq;
+        if (h.state.info) h.info = h.state.info;
+        const out = h.d.derive(h.state, events);
+        this.give(h, out);
+        return this.o.changed?.(h.instance, h.session);
+      }
+      case "childItems": {
+        const ref = b.value.ref;
+        const h = ref && this.held.get(key(ref.instance, ref.session));
+        if (!h?.state || !b.value.list) return;
+        h.state.childItems[b.value.childId] = b.value.list;
+        return this.o.changed?.(h.instance, h.session);
+      }
+    }
+  }
+
+  private hold(instance: string, session: string): Held {
+    const k = key(instance, session);
+    let h = this.held.get(k);
+    if (!h) {
+      const d = new Derivation(instance, session, { computer: () => this.computer ?? create(ComputerSchema), budget: () => BUDGET }, 0n);
+      h = { instance, session, info: undefined, state: undefined, epoch: "", seq: 0n, d, watched: false, waiting: [] };
+      this.held.set(k, h);
+    }
+    return h;
+  }
+
+  // A session whole: the items the client held before the snapshot's first
+  // are kept when it holds that item too, from the same run
+  // (channel.proto, Snapshot).
+  private snapshot(h: Held, epoch: string, seq: bigint, s: SessionState): void {
+    const had = h.state;
+    if (had && had.run === s.run && s.items.length) {
+      const first = s.items[0]!.id;
+      const at = had.items.findIndex((it) => it.id === first);
+      if (at > 0) {
+        s.items = [...had.items.slice(0, at), ...s.items];
+        s.floorOrder = had.items[0]!.order;
+        s.moreBefore = had.moreBefore;
+      }
+    }
+    const fresh = !had;
+    h.state = s;
+    h.epoch = epoch;
+    h.seq = seq;
+    if (s.info) h.info = s.info;
+    if (fresh) {
+      h.d.start(s);
+      h.d.changed(s);
+    } else this.give(h, h.d.resynced(s));
+    this.announce(h);
+    // The Client asks its history again for a session the computer resynced.
+    if (!fresh) this.o.frame(create(SessionFrameSchema, { instanceId: h.instance, sessionId: h.session, body: { case: "resync", value: {} } }));
+    for (const w of h.waiting.splice(0)) void this.history(h, w.m, w.deliver);
+    this.o.changed?.(h.instance, h.session);
+  }
+
+  // Today's announcement of a session, when what it shows changed.
+  private announce(h: Held): void {
+    const s = h.state ?? (h.info ? create(SessionStateSchema, { info: h.info }) : undefined);
+    if (!s) return;
+    const a = h.d.changed(s);
+    if (a) this.o.frame(create(SessionFrameSchema, { instanceId: h.instance, sessionId: h.session, body: { case: "announcement", value: toBinary(SessionAnnouncementSchema, a) } }));
+  }
+
+  // Today's messages derived for a session, to the Client; the
+  // announcement again when it changed.
+  private give(h: Held, out: SessionMessage[]): void {
+    for (const m of out) {
+      if (m.body.case === "event" && m.body.value.body.case === "announcement") {
+        this.o.frame(create(SessionFrameSchema, { instanceId: h.instance, sessionId: h.session, body: { case: "announcement", value: toBinary(SessionAnnouncementSchema, m.body.value.body.value) } }));
+      }
+      this.deliverTo(h.instance, h.session, m);
+    }
+  }
+
+  private deliverTo(instance: string, session: string, m: SessionMessage): void {
+    this.o.frame(create(SessionFrameSchema, { instanceId: instance, sessionId: session, body: { case: "message", value: toBinary(SessionMessageSchema, m) } }));
+  }
+
+  // --- From the Client -------------------------------------------------------
+
+  /** A session's events from now on (channel.proto, Subscribe), from where the client stands. */
+  watch(instance: string, session: string): boolean {
+    const h = this.hold(instance, session);
+    if (h.watched) return true;
+    h.watched = true;
+    const from = h.state && h.epoch ? { epoch: h.epoch, seq: h.seq } : undefined;
+    void this.ask(instance, session, { case: "subscribe", value: { from } }).then((r) => {
+      if (r?.case === "rejected") {
+        h.watched = false;
+        this.o.log?.(`hosted: subscribing to ${session} refused: ${r.value.message}`);
+      }
+    });
+    return true;
+  }
+
+  /** No more of a session's events. Its state is kept, to subscribe again from. */
+  unwatch(instance: string, session: string): boolean {
+    const h = this.held.get(key(instance, session));
+    if (!h?.watched) return true;
+    h.watched = false;
+    h.parts = undefined;
+    void this.ask(instance, session, { case: "unsubscribe", value: {} });
+    return true;
+  }
+
+  /** Today's request to a session, as the Client sends it: carried out on v2, answered in today's protocol. */
+  sendSession(instance: string, session: string, bytes: Uint8Array): boolean {
+    if (this.closed) return false;
+    let m: SessionMessage;
+    try {
+      m = fromBinary(SessionMessageSchema, bytes);
+    } catch {
+      return false;
+    }
+    const deliver = (r: SessionMessage) => this.deliverTo(instance, session, r);
+    void this.request(instance, session, m, deliver).catch((e: unknown) => deliver(errorReply(messageRequestId(m), ErrorCode.INTERNAL, (e as Error).message)));
+    return true;
+  }
+
+  private async request(instance: string, session: string, m: SessionMessage, deliver: (m: SessionMessage) => void): Promise<void> {
+    const id = messageRequestId(m);
+    const k = key(instance, session);
+    if (m.body.case === "attachmentChunk") return this.piece(k, m.body.value);
+    const h = this.held.get(k) ?? this.hold(instance, session);
+    if (m.body.case === "historyRequest") {
+      if (!h.state) {
+        h.waiting.push({ m, deliver });
+        return;
+      }
+      return this.history(h, m, deliver);
+    }
+    const state = h.state ?? (h.info ? create(SessionStateSchema, { info: h.info }) : emptyState());
+    const t = h.d.translate(m, state);
+    if (t.kind === "reply") return deliver(t.reply);
+    if (t.kind === "none") return;
+    if (t.kind === "computer") {
+      const r = await this.ask(undefined, undefined, { case: "computer", value: t.request });
+      return deliver(computerReplyV1(id, r?.case === "computer" ? r.value : r?.case === "rejected" ? r.value : rejection(4, "the channel closed")));
+    }
+    const cmd = t.command;
+    if (cmd.body.case === "prompt") {
+      const why = await this.upload(instance, session, k, cmd);
+      if (why) return deliver(errorReply(id, ErrorCode.INVALID, why));
+    }
+    const r = await this.ask(instance, session, { case: "command", value: cmd });
+    const reply = r?.case === "command" ? r.value : create(SessionReplySchema, { body: { case: "rejection", value: r?.case === "rejected" ? r.value : rejection(4, "the channel closed") } });
+    deliver(h.d.replyOf(m, reply));
+  }
+
+  // Today's history from the state held, after pages of older items from
+  // pircd while the client's limit is not reached.
+  private async history(h: Held, m: SessionMessage, deliver: (m: SessionMessage) => void): Promise<void> {
+    if (m.body.case !== "historyRequest") return;
+    const id = messageRequestId(m);
+    const r = m.body.value;
+    const older: Item[] = [];
+    let more = true;
+    for (let i = 0; i < HISTORY_PAGES && h.state?.moreBefore; i++) {
+      const state = h.state;
+      const { m: page, cut } = h.d.historyOf(state, id, r.limit, r.afterEntryId, older, more);
+      const v = page.body.value as { items: unknown[]; truncated: boolean; fromEntry: boolean };
+      if (!v.truncated || v.fromEntry || cut || (r.limit > 0 && v.items.length >= r.limit) || !more) return deliver(page);
+      const before = older[0]?.order ?? state.floorOrder;
+      const got = await this.ask(h.instance, h.session, { case: "older", value: { limit: HISTORY_PAGE, beforeOrder: before, run: state.run, childId: "" } });
+      if (got?.case !== "older" || got.value.run !== state.run) break;
+      const p: OlderPage = got.value;
+      older.unshift(...p.items);
+      more = p.moreBefore && p.items.length > 0;
+    }
+    if (!h.state) return deliver(errorReply(id, ErrorCode.SESSION_GONE, "the session has ended"));
+    deliver(h.d.history(h.state, id, r.limit, r.afterEntryId, older, more));
+  }
+
+  // A piece of a file for a prompt to come, as today's pis take it.
+  private piece(session: string, c: { id: string; offset: bigint; data: Uint8Array }): void {
+    if (!c.id) return;
+    const now = Date.now();
+    for (const [x, v] of this.pieces) if (v.at < now - PIECES_MS) this.pieces.delete(x);
+    const k = `${session}\n${c.id}`;
+    if (c.offset === 0n) this.pieces.set(k, { parts: [], size: 0, at: now });
+    const had = this.pieces.get(k);
+    if (!had) return void this.pieces.set(k, { parts: [], size: 0, at: now, failed: "its file's first piece is missing" });
+    if (had.failed) return;
+    if (Number(c.offset) !== had.size) return void (had.failed = "its file's pieces came out of order");
+    let total = 0;
+    for (const v of this.pieces.values()) total += v.size;
+    if (total + c.data.length > PIECES_MAX) return void (had.failed = "its files are too big");
+    had.parts.push(c.data.slice());
+    had.size += c.data.length;
+    had.at = now;
+  }
+
+  // A prompt's files sent ahead of it as Upload commands, each under a ref
+  // of its own; why not, when one is missing or refused.
+  private async upload(instance: string, session: string, k: string, cmd: SessionCommand): Promise<string | undefined> {
+    if (cmd.body.case !== "prompt") return undefined;
+    for (const a of cmd.body.value.attachments) {
+      if (!a.ref || a.inline.length) continue;
+      const pk = `${k}\n${a.ref}`;
+      const p = this.pieces.get(pk);
+      if (!p) return `no file came for ${a.name}`;
+      if (p.failed) return p.failed;
+      if (p.size !== Number(a.size)) return `${a.name} came incomplete`;
+      this.pieces.delete(pk);
+      const data = join(p.parts);
+      const ref = randomKey();
+      for (let at = 0; at === 0 || at < data.length; at += UPLOAD_PART) {
+        const part = data.subarray(at, at + UPLOAD_PART);
+        const last = at + UPLOAD_PART >= data.length;
+        const first = at === 0;
+        const up = { ref, offset: BigInt(at), data: part, last, size: first ? a.size : 0n, name: first ? a.name : "", mediaType: first ? a.mediaType : "" };
+        const r = await this.ask(instance, session, { case: "command", value: { idempotencyKey: randomKey(), body: { case: "upload", value: up } } });
+        if (r?.case === "rejected") return r.value.message || `${a.name} was refused`;
+        if (r?.case === "command" && r.value.body.case === "rejection") return r.value.body.value.message || `${a.name} was refused`;
+        if (!r) return "the channel closed";
+      }
+      a.ref = ref;
+    }
+    return undefined;
+  }
+
+  // One Send, and its reply; undefined when the channel closed first.
+  private ask(instance: string | undefined, session: string | undefined, body: SendBody): Promise<Reply["result"] | undefined> {
+    if (this.closed) return Promise.resolve(undefined);
+    const clientSeq = ++this.seq;
+    const ref = instance !== undefined && session !== undefined ? { instance, session } : undefined;
+    return new Promise((resolve) => {
+      this.replies.set(clientSeq, resolve);
+      if (!this.sendFrame({ case: "send", value: { clientSeq, ref, body } })) {
+        this.replies.delete(clientSeq);
+        resolve(undefined);
+      }
+    });
+  }
+
+  private sendFrame(body: MessageInitShape<typeof ClientFrameSchema>["body"]): boolean {
+    if (this.closed) return false;
+    return this.o.channel.sendV2(toBinary(ClientFrameSchema, create(ClientFrameSchema, { body })));
+  }
+}
+
+function join(parts: Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+const rejection = (code: number, message: string): Rejection => ({ $typeName: "pirc.v2alpha1.Rejection", code, message }) as Rejection;
+
+/** A computer request's reply in today's protocol, as pircd gives it (extension/src/pircd/carry.ts). */
+export function computerReplyV1(requestId: string, r: ComputerReply | Rejection): SessionMessage {
+  if (r.$typeName === "pirc.v2alpha1.Rejection") return errorReply(requestId, r.code === 4 ? ErrorCode.SESSION_GONE : ErrorCode.INVALID, r.message);
+  if (r.body.case === "pastSessions") {
+    const at = (v: bigint) => (v ? timestampFromMs(Number(v)) : undefined);
+    return create(SessionMessageSchema, {
+      body: {
+        case: "pastSessions",
+        value: {
+          requestId,
+          sessions: r.body.value.sessions.map((p) => ({ path: p.id, sessionId: p.id, cwd: p.folder, name: p.title, firstPrompt: p.firstPrompt, createdAt: at(p.createdAt), modifiedAt: at(p.modifiedAt), messageCount: p.messages })),
+          truncated: r.body.value.next !== "",
+        },
+      },
+    });
+  }
+  return accepted(requestId);
+}
+
+export type { ItemList };
