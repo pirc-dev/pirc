@@ -12,7 +12,8 @@ schema; the schema is made to fit them, then every implementation is.
 - `selfhosted/`: the same over a self-hosted relay (`v1alpha1`), where
   pircd holds one connection per agent's instance.
 - `session/`: a session's content (items, requests, settings, children,
-  the queue, actions) and the adapter's side (local link version 4).
+  the queue, actions) and the adapter's side (local link version 4). A
+  `snapshot` step is a client taking a Snapshot's state whole.
 
 ## Common shapes
 

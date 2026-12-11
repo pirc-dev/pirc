@@ -320,3 +320,25 @@ test("Fable review: a long session's items are found by id, not read through: 20
   const replaced = performance.now() - t;
   assert.ok(added < 1000 && replaced < 2000, `added in ${added} ms, replaced in ${replaced} ms`);
 });
+
+test("an item given again unchanged sends nothing; changed, it goes; one its streamed text already made is not sent again", () => {
+  const { s, sent } = make();
+  const tool = { id: "t1", turnId: "t", at: 1n, kind: { case: "tool" as const, value: { name: "bash", status: 3, output: "ok" } } };
+  s.item(tool);
+  s.item(tool);
+  s.flush();
+  assert.equal(sent.filter((e) => e.body.case === "item").length, 1);
+  s.item({ ...tool, kind: { case: "tool", value: { name: "bash", status: 4, output: "failed" } } });
+  s.flush();
+  assert.equal(sent.filter((e) => e.body.case === "item").length, 2);
+  const msg = { id: "a1", turnId: "t", at: 2n, kind: { case: "agent" as const, value: { blocks: [{ kind: 1, text: "Hi" }] } } };
+  s.item(msg);
+  s.append("a1", 0, " there");
+  s.item({ ...msg, kind: { case: "agent", value: { blocks: [{ kind: 1, text: "Hi there" }] } } });
+  s.item({ ...msg, kind: { case: "agent", value: { blocks: [{ kind: 1, text: "Hi there" }], stopReason: 1 } } });
+  s.flush();
+  const a1 = reduce(emptyState(), sent).items.find((i) => i.id === "a1");
+  assert.ok(a1?.kind.case === "agent");
+  assert.deepEqual([a1.kind.value.blocks[0].text, a1.kind.value.stopReason], ["Hi there", 1]);
+  assert.equal(sent.filter((e) => e.body.case === "item" && e.body.value.id === "a1").length, 2);
+});

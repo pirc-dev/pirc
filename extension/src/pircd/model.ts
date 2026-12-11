@@ -654,6 +654,7 @@ export class ModelHost {
     for (const c of this.live()) {
       c.subs.delete(h.key);
       c.left.delete(h.key);
+      c.reasons.delete(h.key);
       c.ch.sendV2(h.key, host({ case: "gone", value: { ref: { instance: h.instance, session: h.session }, reason, replacedBy: replacedBy ? { instance: h.instance, session: replacedBy } : undefined } }));
     }
     for (const [id, p] of this.pending) {
@@ -892,9 +893,13 @@ export class ModelHost {
   stale(ch: ModelChannel, instance: string, session: string, reason: number): HostFrame[] {
     const c = this.clients.get(ch);
     const h = this.sessions.get(keyOf(instance, session));
+    const key = keyOf(instance, session);
+    // This snapshot is the one due: it takes any reason waiting for it.
+    const was = c?.reasons.get(key);
+    c?.reasons.delete(key);
     const sub = h && c?.subs.get(h.key);
     if (!h || !sub) return [];
-    return this.snapshotFrames(h, sub, reason);
+    return this.snapshotFrames(h, sub, was !== undefined && UNPLACED.has(was) && !UNPLACED.has(reason) ? was : reason);
   }
 
   private reply(c: Client, clientSeq: bigint, key: string, result: ReplyResult): void {
@@ -944,6 +949,7 @@ export class ModelHost {
     const h = this.sessions.get(key);
     if (b.case === "unsubscribe") {
       if (c.subs.delete(key)) c.left.add(key);
+      c.reasons.delete(key);
       return this.reply(c, s.clientSeq, key, { case: "done", value: {} });
     }
     if (!h) return this.reject(c, s.clientSeq, key, GONE, this.ended.has(key) ? "the session has ended" : "no such session");

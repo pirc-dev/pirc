@@ -291,6 +291,9 @@ export class Derivation {
         case "item": {
           const it = b.value;
           if (it.childId) break;
+          // Below the floor of pircd's copy and not known here: today's
+          // clients had it once, long ago, and would get it whole again.
+          if (s.moreBefore && it.order < s.floorOrder && !this.tools.has(it.id) && !this.finished.has(it.id)) break;
           // Each fits a frame: images left out, then texts cut.
           for (const ci of this.items(it, true)) out.push(this.event({ case: "item", value: fitItem(create(ConversationItemSchema, ci), this.ctx.budget() - 1280) }, Number(it.at) || undefined));
           // A running tool's output so far, in its place among the events,

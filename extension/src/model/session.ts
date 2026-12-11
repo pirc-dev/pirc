@@ -197,6 +197,8 @@ export class ModelSession {
       this.top = it.order;
     }
     this.redact(it);
+    // The same again, with nothing of its text waiting: no news to send.
+    if (held && ![...this.holds.values()].some((h) => h.itemId === it.id) && equals(ItemSchema, held, it)) return held;
     // The item whole: what waited of its streamed text is in it.
     this.drop((id) => id === it.id);
     this.ev({ case: "item", value: it });
