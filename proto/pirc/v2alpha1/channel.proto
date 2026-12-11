@@ -149,10 +149,11 @@ message Send {
   oneof body {
     // Send this session to this channel, whole or from the position
     // given, then its events, until unsubscribed or the channel ends. At
-    // most 8 sessions per channel: a ninth is rejected, 7. A session
-    // subscribed already, or unsubscribed before on this channel, comes
-    // whole again whatever the position (its expanded children forgotten):
-    // events on their way would come twice.
+    // most 8 sessions subscribed per channel: one more is rejected, 7. A
+    // session subscribed already, or unsubscribed before on this channel,
+    // comes whole again (its expanded children forgotten): events on their
+    // way would come twice. Its reason is 1 when the position could be
+    // caught up from, else the one the position gives.
     Subscribe subscribe = 3;
     Unsubscribe unsubscribe = 4;
     // A page of the session's items older than the client has.
@@ -274,7 +275,8 @@ message OlderPage {
 // (more_before). The client keeps the items it holds from before the
 // snapshot's first item only when it holds that item too; otherwise it
 // drops them (a compaction, a rewind or a move in the tree replaced
-// them). A snapshot with no items keeps nothing. Nor does one whose
+// them). A snapshot with no items keeps nothing, nor one that says
+// drop_older. Nor does one whose
 // state.run differs from the run the client's items came from: a new run
 // of the adapter may have given the same items other orders, so the
 // client takes the snapshot's items, floor_order and more_before whole. A
@@ -302,12 +304,15 @@ message Snapshot {
   // more of child_items, every other field empty and ignored. The parts follow each other on the
   // channel with nothing between.
   bool more = 7;
-  // The client keeps none of its items from before the snapshot's first,
-  // whatever the keep rule above says: one of them may have changed since
-  // its copy stood (pircd's copy keeps only the latest items, and one it
-  // cut away changed after; or pircd cannot tell, as after a restart or
-  // the adapter sending the session whole). Its floor and more_before are
-  // the snapshot's. Set only in the first part.
+  // The client keeps none of its items from before the first item of each
+  // list the snapshot carries, whatever the keep rule above says: each
+  // list is the snapshot's whole, its floor and more_before included, and
+  // an Older page brings back what came before. Set when an item before
+  // may have changed since the client's copy stood: pircd's copy keeps
+  // only a list's latest items and has cut one the snapshot carries
+  // (items cut away may still change, a tool ending), or pircd cannot tell
+  // (reasons 2, 4 and 5). Set only in the first part. protocol/session.ts
+  // applySnapshot is the rule, and cases/v2alpha1/session/keep.json pins it.
   bool drop_older = 8;
 }
 

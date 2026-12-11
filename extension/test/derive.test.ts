@@ -423,3 +423,17 @@ test("the derivation keeps no ended tool's output, and nothing of items pircd no
   assert.ok(tools.size <= 2 * 20 + 64, `${tools.size} kept`);
   assert.ok([...tools.values()].every((t) => t.output === ""));
 });
+
+test("the derivation keeps a running tool pircd no longer holds: when it ends, its call is not sent again", () => {
+  const s = state(START);
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
+  d.start(s);
+  derive(d, s, [{ item: { id: "bg", order: "1", tool: { name: "bash", status: 2 } } }]);
+  for (let i = 0; i < 300; i++) {
+    derive(d, s, [{ item: { id: `u${i}`, order: String(i + 2), user: { text: "x" } } }]);
+    if (s.items.length > 20) s.items = s.items.slice(-20);
+  }
+  const out = derive(d, s, [{ item: { id: "bg", order: "1", tool: { name: "bash", status: 3, output: "done" } } }]);
+  const kinds = out.flatMap((m) => (m.body.case === "event" && m.body.value.body.case === "item" ? [m.body.value.body.value.body.case] : []));
+  assert.deepEqual(kinds, ["toolResult"]);
+});

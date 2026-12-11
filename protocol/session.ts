@@ -217,3 +217,29 @@ export function reduce(from: SessionState, events: SessionEvent[], h?: Holder): 
   for (const e of events) applyEvent(s, e, h);
   return s;
 }
+
+/**
+ * What a client holds after a Snapshot (channel.proto, Snapshot): the
+ * snapshot's state, each list it carries joined with the items the client
+ * held from before that list's first, by the keep rule. The client keeps
+ * those older items only when it holds the list's first item too, the
+ * items came from the same run, the list has items, and `dropOlder` is
+ * not set; then the list's floor is the oldest kept, and its more_before
+ * the client's own. Otherwise the list is the snapshot's whole.
+ */
+export function applySnapshot(held: SessionState | undefined, snap: SessionState, dropOlder: boolean): SessionState {
+  const s = clone(SessionStateSchema, snap);
+  if (!held || dropOlder || held.run !== snap.run) return s;
+  const join = (mine: List | undefined, theirs: List): void => {
+    const first = theirs.items[0];
+    if (!mine || !first || !ids(mine.items).has(first.id)) return;
+    const older = mine.items.filter((it) => before(it, first));
+    if (!older.length) return;
+    theirs.items = [...older.map((it) => clone(ItemSchema, it)), ...theirs.items];
+    theirs.moreBefore = mine.moreBefore;
+    theirs.floorOrder = mine.moreBefore ? older[0]!.order : 0n;
+  };
+  join(held, s);
+  for (const [id, l] of Object.entries(s.childItems)) join(held.childItems[id], l);
+  return s;
+}
