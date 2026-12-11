@@ -49,7 +49,7 @@ h.onCleanup(() => {
 const agentDir = join(T, "agent");
 mkdirSync(agentDir);
 // PiRC from source as a package, so the agent started loads it.
-writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ packages: [join(repo, "extension")], defaultProvider: "fake", defaultModel: "fake-1" }));
+writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ packages: [join(repo, "extension")], defaultProvider: "fake", defaultModel: "fake-1", radiusIntroShown: true }));
 const work = join(T, "work");
 mkdirSync(work);
 const config = join(T, "host.json");

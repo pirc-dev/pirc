@@ -34,7 +34,7 @@ const clientToken = relay.cmd("add-client", "--label", "e2e-client");
 // agents the launcher starts load it too.
 const agentDir = join(T, "agent");
 mkdirSync(agentDir);
-writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ packages: [pkg] }));
+writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ packages: [pkg], radiusIntroShown: true }));
 const config = join(T, "host.json");
 writeFileSync(config, JSON.stringify({ relay: relay.url, label: "e2e-launcher", keyFile: join(T, "host.key") }));
 const work = join(T, "work");
