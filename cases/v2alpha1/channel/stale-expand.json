@@ -1,0 +1,21 @@
+{
+  "about": "A child expanded while the client's snapshot of the session waits: the snapshot, made when its turn comes, has the child's items, the ChildItems the expand would send is covered by it, and the expand is answered after it.",
+  "steps": [
+    {"adapter": {"instance": "pi-a", "snapshot": {"session": "s1", "state": {"info": {"sessionId": "s1"}, "items": [], "children": [{"id": "c1"}], "childItems": {"c1": {"items": [{"id": "k1", "order": "1", "childId": "c1", "user": {"text": "k1"}}]}}, "run": "run1"}}}},
+    {"client": {"v2": {"hello": {"models": [2]}}}},
+    {"computer": [{"listState": {"counter": "2", "models": [2]}}, {"v2": {"welcome": {"model": 2, "epoch": "e1", "pircdVersion": "0.6.0", "client": "dev-a", "minor": 5}}}, {"v2": {"computer": {"name": "laptop", "models": [2], "pircdVersion": "0.6.0"}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s1"}, "info": {"sessionId": "s1"}}}}, {"v2": {"listed": {}}}]},
+    {"client": {"v2": {"send": {"clientSeq": "1", "ref": {"instance": "pi-a", "session": "s1"}, "subscribe": {}}}}},
+    {"computer": [{"v2": {"reply": {"clientSeq": "1", "done": {}}}}, {"v2": {"snapshot": {"ref": {"instance": "pi-a", "session": "s1"}, "epoch": "e1", "reason": 1, "state": {"info": {"sessionId": "s1"}, "children": [{"id": "c1"}], "run": "run1"}}}}]},
+    {"hold": true},
+    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "b1", "order": "2", "filler": 900000}}]}}},
+    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "b2", "order": "3", "filler": 900000}}]}}},
+    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "b3", "order": "4", "filler": 900000}}]}}},
+    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "b4", "order": "5", "filler": 900000}}]}}},
+    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "b5", "order": "6", "filler": 900000}}]}}},
+    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "b6", "order": "7", "filler": 900000}}]}}},
+    {"client": {"v2": {"send": {"clientSeq": "2", "ref": {"instance": "pi-a", "session": "s1"}, "expand": {"childId": "c1", "on": true}}}}},
+    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "k2", "order": "9", "childId": "c1", "user": {"text": "k2"}}}]}}},
+    {"take": true},
+    {"computer": [{"v2": {"changes": {"ref": {"instance": "pi-a", "session": "s1"}, "seq": "1", "events": [{"item": {"id": "b1", "order": "2", "filler": 900000}}]}}}, {"v2": {"snapshot": {"ref": {"instance": "pi-a", "session": "s1"}, "epoch": "e1", "seq": "7", "reason": 4, "state": {"info": {"sessionId": "s1"}, "items": [{"id": "b1", "order": "2", "filler": 900000}, {"id": "b2", "order": "3", "filler": 900000}, {"id": "b3", "order": "4", "filler": 900000}, {"id": "b4", "order": "5", "filler": 900000}, {"id": "b5", "order": "6", "filler": 900000}, {"id": "b6", "order": "7", "filler": 900000}], "children": [{"id": "c1"}], "childItems": {"c1": {"items": [{"id": "k1", "childId": "c1", "order": "1", "user": {"text": "k1"}}, {"id": "k2", "childId": "c1", "order": "9", "user": {"text": "k2"}}]}}, "run": "run1"}}}}, {"v2": {"reply": {"clientSeq": "2", "done": {}}}}]}
+  ]
+}

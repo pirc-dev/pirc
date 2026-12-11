@@ -374,3 +374,20 @@ test("a file edit's patches as today's diff", () => {
   assert.ok(r?.case === "toolResult");
   assert.equal(r.value.diff, "--- a.ts\n+++ a.ts\n@@ -1 +1 @@\n-x\n+y");
 });
+
+test("a tool's progress comes before its result in one batch, cut to the frame; an append to a tool is no reply's delta", () => {
+  const s = state(START);
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 64 * 1024 }, 0n);
+  d.start(s);
+  const out = derive(d, s, [
+    { item: { id: "t", order: "1", tool: { name: "bash", status: 2, output: "" } } },
+    { item: { id: "t", order: "1", tool: { name: "bash", status: 2, output: "y".repeat(100_000) } } },
+    { item: { id: "t", order: "1", tool: { name: "bash", status: 3, output: "done" } } },
+  ]);
+  const kinds = out.map((m) => (m.body.case === "event" ? (m.body.value.body.case === "item" ? m.body.value.body.value.body.case : m.body.value.body.case) : ""));
+  assert.deepEqual(kinds.filter((k) => k !== "workingChanged" && k !== "announcement"), ["toolCall", "toolProgress", "toolResult"]);
+  const p = out.find((m) => m.body.case === "event" && m.body.value.body.case === "toolProgress")!;
+  assert.ok(p.body.case === "event" && p.body.value.body.case === "toolProgress" && p.body.value.body.value.text.length < 20_000);
+  assert.deepEqual(seqs(out), out.map((_, i) => BigInt(i + 1)));
+  assert.deepEqual(bodies(derive(d, s, [{ append: { itemId: "t", block: 0, text: "stray" } }])), []);
+});

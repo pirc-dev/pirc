@@ -159,11 +159,20 @@ export class SelfRelay {
     if (instanceId !== this.sink.instanceId) this.close(instanceId);
   }
 
-  /** A frame to one client, on the connection of the session it is about (the computer's when none). */
+  /**
+   * A frame to one client, on the connection of the session it is about;
+   * on the computer's when none, or when that one is not up (the session
+   * ended, or its connection is still opening).
+   */
   toClient(instance: string | undefined, session: string | undefined, clientKey: Uint8Array, m: SessionMessage): boolean {
-    const i = instance ?? this.sink.instanceId;
-    const s = session ?? this.sink.computerSession();
-    const k = this.conns.get(i);
+    let i = instance ?? this.sink.instanceId;
+    let s = session ?? this.sink.computerSession();
+    let k = this.conns.get(i);
+    if (!k?.ready || !k.sessions.has(s)) {
+      i = this.sink.instanceId;
+      s = this.sink.computerSession();
+      k = this.conns.get(i);
+    }
     if (!k?.ready) return false;
     return k.conn.send(create(FrameSchema, { body: { case: "routed", value: { session: this.ref(i, s), clientKey, payload: toBinary(SessionMessageSchema, m) } } }));
   }

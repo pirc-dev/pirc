@@ -146,8 +146,8 @@ function sourcesOf(dir: string, version: string): string[] {
   }
 }
 
-// Whether a package that put this build there still has it.
-function vouched(dir: string, version: string): boolean {
+/** Whether a package that put this build there still has it. */
+export function vouched(dir: string, version: string): boolean {
   return sourcesOf(dir, version).some((l) => {
     const [path, size, mtime] = l.split("\t");
     try {

@@ -26,7 +26,7 @@ import {
   type SessionAnnouncement,
   type SessionMessage,
 } from "@pirc/protocol";
-import { fitItem, fitting } from "../fit.ts";
+import { clip, fitItem, fitting } from "../fit.ts";
 import {
   ComputerRequestSchema,
   SessionCommandSchema,
@@ -256,11 +256,14 @@ export class Derivation {
           if (it.childId) break;
           // Each fits a frame: images left out, then texts cut.
           for (const ci of this.items(it, true)) out.push(this.event({ case: "item", value: fitItem(create(ConversationItemSchema, ci), this.ctx.budget() - 1280) }, Number(it.at) || undefined));
+          // A running tool's output so far, in its place among the events,
+          // cut as today's pis cut it.
+          for (const p of this.progress.splice(0)) out.push(this.event({ case: "toolProgress", value: { toolCallId: p.id, turnId: p.turnId, text: clip(p.text, Math.floor(this.ctx.budget() / 4)) } }));
           break;
         }
         case "append": {
           const it = findItem(s, b.value.itemId);
-          if (!it || it.childId || this.finished.has(it.id)) break;
+          if (!it || it.kind.case !== "agent" || it.childId || this.finished.has(it.id)) break;
           const block = b.value.block;
           const kind = it.kind.case === "agent" ? (it.kind.value.blocks[block]?.kind ?? b.value.kind) : b.value.kind;
           out.push(this.event({ case: "assistantDelta", value: { messageId: it.id, turnId: it.turnId, blockIndex: block, body: kind === 2 ? { case: "thinking", value: b.value.text } : { case: "text", value: b.value.text } } }));
@@ -366,20 +369,10 @@ export class Derivation {
   // Tool progress found while deriving items, sent after them.
   private progress: { id: string; turnId: string; text: string }[] = [];
 
-  /** Events, with tool progress: what events() gives, in order. */
+  /** Today's events for a batch of the model's (events()). */
   derive(s: SessionState, events: SessionEvent[]): SessionMessage[] {
     this.progress = [];
-    const out = this.events(s, events);
-    if (!this.progress.length) return out;
-    const tail = out.filter((m) => m.body.case === "event" && (m.body.value.body.case === "announcement" || m.body.value.body.case === "workingChanged"));
-    const head = out.filter((m) => !tail.includes(m));
-    // Renumbered in the order sent.
-    const all = [...head, ...this.progress.map((p) => create(SessionMessageSchema, { body: { case: "event", value: { at: ms(Date.now()), body: { case: "toolProgress", value: { toolCallId: p.id, turnId: p.turnId, text: p.text } } } } })), ...tail];
-    let n = this.seq - BigInt(out.length);
-    for (const m of all) if (m.body.case === "event") m.body.value.seq = ++n;
-    this.seq = n;
-    this.progress = [];
-    return all;
+    return this.events(s, events);
   }
 
   // --- History -----------------------------------------------------------------

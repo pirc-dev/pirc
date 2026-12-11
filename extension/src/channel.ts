@@ -92,6 +92,9 @@ interface Item {
   bytes: Uint8Array;
   broadcast: boolean;
   make?: () => Uint8Array[];
+  // A snapshot's part with more to come: the next goes straight after it,
+  // no other session's frame between (channel.proto Snapshot.more).
+  glued?: boolean;
 }
 
 // One session's frames in a channel (key "" for the channel's own).
@@ -454,16 +457,31 @@ export class Channel {
    * slow client; 6, events of a later minor than the client's.
    */
   stale(key: string, reason: number): void {
+    const [instanceId, sessionId] = key.split("\n") as [string, string];
+    this.pend(key, this.queue(key), () => this.host.v2Stale?.(this, instanceId, sessionId, reason) ?? []);
+  }
+
+  /**
+   * A v2 session whole (a snapshot, its parts), made when its turn comes
+   * and the queue has room: until then its changes, and anything else it
+   * covers, are dropped. Already due, the one due covers it.
+   */
+  sendWhole(key: string, make: () => HostFrame[]): boolean {
     const q = this.queue(key);
+    if (q.resyncing) return this.state === "ready";
+    this.pend(key, q, make);
+    return this.state === "ready";
+  }
+
+  private pend(key: string, q: Queue, make: () => HostFrame[]): void {
     this.dropBroadcasts(key, q);
     q.resyncing = true;
-    const [instanceId, sessionId] = key.split("\n") as [string, string];
-    const make = () => {
+    const made = () => {
       q.resyncing = false;
-      return (this.host.v2Stale?.(this, instanceId, sessionId, reason) ?? []).map((f) => this.v2Bytes(f));
+      return make().map((f) => this.v2Bytes(f));
     };
     if (!q.items.length) this.turns.push(key);
-    q.items.push({ bytes: new Uint8Array(0), broadcast: false, make });
+    q.items.push({ bytes: new Uint8Array(0), broadcast: false, make: made });
     this.pump();
   }
 
@@ -478,11 +496,12 @@ export class Channel {
 
   /**
    * A v2 frame, in the turn of its session (key; "" for the channel's
-   * own): a change is dropped while the session is stale, and counts
-   * toward the cap past which the client is too slow.
+   * own): a change, or a frame the snapshot to come covers (`covered`),
+   * is dropped while the session is stale; a change counts toward the
+   * cap past which the client is too slow.
    */
-  sendV2(key: string, f: HostFrame, change = false): boolean {
-    if (change && this.queues.get(key)?.resyncing) return true;
+  sendV2(key: string, f: HostFrame, change = false, covered = false): boolean {
+    if ((change || covered) && this.queues.get(key)?.resyncing) return true;
     return this.enqueue(key, this.v2Bytes(f), change);
   }
 
@@ -519,12 +538,19 @@ export class Channel {
   private next(): Uint8Array | undefined {
     let key: string | undefined;
     let q: Queue | undefined;
-    // A session whose broadcasts were dropped may have nothing left.
-    do {
+    // Sessions whose turn holds only a snapshot to make while there is no
+    // room for it: passed over until an ack makes room.
+    let passed = 0;
+    for (;;) {
       key = this.turns.shift();
       if (key === undefined) return undefined;
       q = this.queues.get(key);
-    } while (!q?.items.length);
+      // A session whose broadcasts were dropped may have nothing left.
+      if (!q?.items.length) continue;
+      if (!q.items[0]!.make || this.room()) break;
+      this.turns.push(key);
+      if (++passed >= this.turns.length) return undefined;
+    }
     let item = q.items.shift()!;
     if (item.make) {
       // Made now: the frames go first in the session's queue, in order.
@@ -533,20 +559,21 @@ export class Channel {
         if (q.items.length) this.turns.push(key);
         return this.next();
       }
-      const rest = made.slice(1).map((bytes) => ({ bytes, broadcast: false }));
+      const rest = made.slice(1).map((bytes, i) => ({ bytes, broadcast: false, glued: i < made.length - 2 }));
       q.items.unshift(...rest);
       for (const r of rest) {
         this.queued += r.bytes.length;
         this.otherBytes += r.bytes.length;
       }
-      item = { bytes: made[0]!, broadcast: false };
+      item = { bytes: made[0]!, broadcast: false, glued: made.length > 1 };
       this.queued += item.bytes.length;
       this.otherBytes += item.bytes.length;
     }
     if (item.broadcast) q.broadcastBytes -= item.bytes.length;
     else this.otherBytes -= item.bytes.length;
     this.queued -= item.bytes.length;
-    if (q.items.length) this.turns.push(key);
+    if (item.glued && q.items.length) this.turns.unshift(key);
+    else if (q.items.length) this.turns.push(key);
     // Kept while a resync is due or recent, for its wait to grow.
     else if (!q.resyncing && Date.now() - q.lastResync > RESYNC_WINDOW_MS) this.queues.delete(key);
     return item.bytes;

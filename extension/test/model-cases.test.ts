@@ -285,10 +285,13 @@ async function run(path: string): Promise<void> {
       else throw new Error(`${at}: an adapter frame ${kind}`);
       model.adapterFrame(a, fromJson(PiFrameSchema, pi));
       await deliver();
-    } else if ("client" in step) {
-      const f = caseIn(step.client) as J;
-      const cf = f.v2 ? create(ChannelFrameSchema, { body: { case: "v2", value: toBinary(ClientFrameSchema, fromJson(ClientFrameSchema, f.v2)) } }) : fromJson(ChannelFrameSchema, f);
-      conn().client.send(cf);
+    } else if ("client" in step || "clients" in step) {
+      // Several at once: sent before any is taken in, as in one burst.
+      for (const one of "clients" in step ? (step.clients as JsonValue[]) : [step.client]) {
+        const f = caseIn(one) as J;
+        const cf = f.v2 ? create(ChannelFrameSchema, { body: { case: "v2", value: toBinary(ClientFrameSchema, fromJson(ClientFrameSchema, f.v2)) } }) : fromJson(ChannelFrameSchema, f);
+        conn().client.send(cf);
+      }
       await deliver();
     } else if ("hold" in step) conn().client.counts = false;
     else if ("take" in step) {

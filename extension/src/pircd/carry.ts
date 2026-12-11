@@ -6,7 +6,7 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { accepted, errorReply, ErrorCode, messageRequestId, SessionOrigin, SessionAnnouncementSchema, SessionMessageSchema, type SessionAnnouncement, type SessionMessage } from "@pirc/protocol";
 import { RelayMode, RelayStateSchema, type LaunchReport, type PiFrame, type RelayState } from "@pirc/protocol/local";
-import { SessionReplySchema, type ComputerReply, type Item, type Rejection } from "@pirc/protocol/v2";
+import { SessionReplySchema, type Attachment, type ComputerReply, type Item, type Rejection } from "@pirc/protocol/v2";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -31,6 +31,8 @@ export const GONE_GRACE_MS = 2_000;
 // requests, and the items in each.
 const HISTORY_PAGES = 25;
 const HISTORY_PAGE = 200;
+// How long a file's pieces, or a file taken, are kept for its prompt.
+const CHUNKS_KEPT_MS = 10 * 60_000;
 // Requests waiting for their pi's reply, past which the oldest is let go.
 const PENDING_MAX = 4096;
 
@@ -97,16 +99,17 @@ export class Carry {
   private readonly service: ComputerService;
   // Each model session as today's clients see it (derive.ts), with the
   // newest notice pushed; why a session took another's place; and old
-  // clients' attachments in pieces, by client and ID.
+  // clients' attachments in pieces, by session, client and ID.
   private readonly derived = new Map<string, { d: Derivation; pushed: bigint }>();
   private readonly origins = new Map<string, SessionOrigin>();
-  private readonly chunks = new Map<string, { parts: Uint8Array[]; size: number; at: number; failed?: string }>();
+  private readonly chunks = new Map<string, { parts: Uint8Array[]; size: number; at: number; failed?: string; whole?: Uint8Array }>();
   // Today's event numbers start above everything an earlier pircd sent.
   private readonly seqBase = BigInt(Date.now()) * 1024n;
 
   constructor(private readonly o: CarryOptions) {
     if (o.machine) o.machine.onChange = () => {
       this.service.changed();
+      this.model.computerChanged();
       this.announceOwn();
     };
     const version = o.version ?? "dev";
@@ -247,27 +250,7 @@ export class Carry {
     const id = messageRequestId(m);
     if (!k || !state) return deliver(errorReply(id, ErrorCode.SESSION_GONE, "the session has ended"));
     const who = Buffer.from(clientKey).toString("hex");
-    if (m.body.case === "attachmentChunk") {
-      // A piece of a file for a prompt to come: never answered.
-      const c = m.body.value;
-      const at = `${who}\n${c.id}`;
-      const old = Date.now() - 10 * 60_000;
-      for (const [x, v] of this.chunks) if (v.at < old) this.chunks.delete(x);
-      const had = this.chunks.get(at) ?? { parts: [], size: 0, at: Date.now() };
-      if (had.failed) return;
-      if (Number(c.offset) !== had.size) return void this.chunks.delete(at);
-      // A client's files waiting, together, as today's pis take them.
-      let pending = 0;
-      for (const [x, v] of this.chunks) if (x.startsWith(`${who}\n`)) pending += v.size;
-      if (pending + c.data.length > ATTACHMENTS_MAX) {
-        this.chunks.set(at, { parts: [], size: 0, at: had.at, failed: `its files are over ${ATTACHMENTS_MAX / (1024 * 1024)} MiB` });
-        return;
-      }
-      had.parts.push(c.data);
-      had.size += c.data.length;
-      this.chunks.set(at, had);
-      return;
-    }
+    if (m.body.case === "attachmentChunk") return this.chunk(`${session}\n${who}\n`, m.body.value);
     if (m.body.case === "historyRequest" && state.moreBefore) return void this.modelHistory(instance, session, k.d, m.body.value, id, deliver);
     const t = k.d.translate(m, state);
     if (t.kind === "reply") return deliver(t.reply);
@@ -278,24 +261,69 @@ export class Carry {
     }
     const cmd = t.command;
     if (cmd.body.case === "prompt") {
-      for (const a of cmd.body.value.attachments) {
-        if (!a.ref) continue;
-        const c = this.chunks.get(`${who}\n${a.ref}`);
-        if (c?.failed) {
-          this.chunks.delete(`${who}\n${a.ref}`);
-          return deliver(errorReply(id, ErrorCode.INVALID, `the attachment ${a.name} was not taken: ${c.failed}`));
-        }
-        if (!c || c.size !== Number(a.size)) return deliver(errorReply(id, ErrorCode.INVALID, `the attachment ${a.name} did not arrive whole: send it again`));
-        a.inline = Buffer.concat(c.parts);
-        this.chunks.delete(`${who}\n${a.ref}`);
-        a.ref = "";
-      }
+      const why = this.take(`${session}\n${who}\n`, cmd.body.value.attachments);
+      if (why) return deliver(errorReply(id, ErrorCode.INVALID, why));
     }
     this.model.sessionCommand(instance, session, cmd, {
       key: clientKey,
       name: clientName(clientKey),
       done: (r) => deliver(r.$typeName === "pirc.v2alpha1.Rejection" ? k.d.replyOf(m, create(SessionReplySchema, { body: { case: "rejection", value: r } })) : k.d.replyOf(m, r)),
     });
+  }
+
+  // A piece of a file for a prompt to come, as today's pis take it: never
+  // answered; out of order or past the cap, the file fails, and the prompt
+  // naming it is refused saying why. Offset 0 starts it afresh, as a
+  // client's retry does. `at` is the session and client.
+  private chunk(at: string, c: { id: string; offset: bigint; data: Uint8Array }): void {
+    if (!c.id) return;
+    const old = Date.now() - CHUNKS_KEPT_MS;
+    for (const [x, v] of this.chunks) if (v.at < old) this.chunks.delete(x);
+    const key = at + c.id;
+    const fail = (failed: string) => void this.chunks.set(key, { parts: [], size: 0, at: Date.now(), failed });
+    if (c.offset === 0n) this.chunks.set(key, { parts: [], size: 0, at: Date.now() });
+    const had = this.chunks.get(key);
+    if (!had) return fail("its file's first piece is missing");
+    if (had.failed) return;
+    if (Number(c.offset) !== had.size) return fail("its file's pieces came out of order");
+    let pending = 0;
+    for (const [x, v] of this.chunks) if (x.startsWith(at) && !v.whole) pending += v.size;
+    if (pending + c.data.length > ATTACHMENTS_MAX) return fail(`its files are over ${ATTACHMENTS_MAX / (1024 * 1024)} MiB`);
+    had.parts.push(c.data);
+    had.size += c.data.length;
+    had.at = Date.now();
+  }
+
+  // A prompt's files from their pieces, put inline, or why not. Either way
+  // the pieces are done with; files taken are kept a while for the
+  // prompt's resend.
+  private take(at: string, attachments: Attachment[]): string | undefined {
+    const named = attachments.filter((a) => a.ref);
+    const keys = named.map((a) => at + a.ref);
+    const why = ((): string | undefined => {
+      if (new Set(keys).size !== keys.length) return "a file is named twice";
+      if (named.reduce((n, a) => n + Number(a.size), 0) > ATTACHMENTS_MAX) return `its files are over ${ATTACHMENTS_MAX / (1024 * 1024)} MiB`;
+      for (const [i, a] of named.entries()) {
+        const c = this.chunks.get(keys[i]!);
+        if (!c) return `no file came for ${a.name}`;
+        if (c.failed) return c.failed;
+        if ((c.whole?.length ?? c.size) !== Number(a.size)) return `${a.name} came incomplete`;
+      }
+      return undefined;
+    })();
+    if (why) {
+      for (const k of keys) this.chunks.delete(k);
+      return why;
+    }
+    for (const [i, a] of named.entries()) {
+      const c = this.chunks.get(keys[i]!)!;
+      c.whole ??= Buffer.concat(c.parts);
+      c.parts = [];
+      c.at = Date.now();
+      a.inline = c.whole;
+      a.ref = "";
+    }
+    return undefined;
   }
 
   // Today's history of a session pircd holds only the latest of: what it

@@ -3,7 +3,8 @@
 import { toBinary } from "@bufbuild/protobuf";
 import { ConversationItemSchema, SessionMessageSchema, type ConversationItem, type SessionMessage } from "@pirc/protocol";
 
-const clip = (s: string, max: number) => (s.length <= max ? s : s.slice(0, max) + `\n[… ${s.length - max} more characters not sent]`);
+/** The text cut to `max` characters, saying how many more there were. */
+export const clip = (s: string, max: number) => (s.length <= max ? s : s.slice(0, max) + `\n[… ${s.length - max} more characters not sent]`);
 
 // The item cut down until it encodes in at most `budget` bytes: first its
 // images are left out (empty data), then its texts are clipped further.

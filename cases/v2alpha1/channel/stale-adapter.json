@@ -1,0 +1,23 @@
+{
+  "about": "A slow client's session made whole when its turn comes is the newest thing it gets of that session: the adapter's own snapshot (it sent the session whole again) while that one waited is covered by it and not sent after it, and events go on from its seq.",
+  "steps": [
+    {"adapter": {"instance": "pi-a", "snapshot": {"session": "s1", "state": {"info": {"sessionId": "s1"}, "items": [], "run": "run1"}}}},
+    {"client": {"v2": {"hello": {"models": [2]}}}},
+    {"computer": [{"listState": {"counter": "2", "models": [2]}}, {"v2": {"welcome": {"model": 2, "epoch": "e1", "pircdVersion": "0.6.0", "client": "dev-a", "minor": 5}}}, {"v2": {"computer": {"name": "laptop", "models": [2], "pircdVersion": "0.6.0"}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s1"}, "info": {"sessionId": "s1"}}}}, {"v2": {"listed": {}}}]},
+    {"client": {"v2": {"send": {"clientSeq": "1", "ref": {"instance": "pi-a", "session": "s1"}, "subscribe": {}}}}},
+    {"computer": [{"v2": {"reply": {"clientSeq": "1", "done": {}}}}, {"v2": {"snapshot": {"ref": {"instance": "pi-a", "session": "s1"}, "epoch": "e1", "reason": 1, "state": {"info": {"sessionId": "s1"}, "run": "run1"}}}}]},
+    {"hold": true},
+    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "b1", "order": "1", "filler": 900000}}]}}},
+    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "b2", "order": "2", "filler": 900000}}]}}},
+    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "b3", "order": "3", "filler": 900000}}]}}},
+    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "b4", "order": "4", "filler": 900000}}]}}},
+    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "b5", "order": "5", "filler": 900000}}]}}},
+    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "b6", "order": "6", "filler": 900000}}]}}},
+    {"adapter": {"instance": "pi-a", "snapshot": {"session": "s1", "state": {"info": {"sessionId": "s1"}, "items": [{"id": "b6", "order": "6", "user": {"text": "b6"}}], "run": "run1"}}}},
+    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "n7", "order": "7", "user": {"text": "seven"}}}]}}},
+    {"take": true},
+    {"computer": [{"v2": {"changes": {"ref": {"instance": "pi-a", "session": "s1"}, "seq": "1", "events": [{"item": {"id": "b1", "order": "1", "filler": 900000}}]}}}, {"v2": {"snapshot": {"ref": {"instance": "pi-a", "session": "s1"}, "epoch": "e1", "seq": "8", "reason": 4, "state": {"info": {"sessionId": "s1"}, "items": [{"id": "b6", "order": "6", "user": {"text": "b6"}}, {"id": "n7", "order": "7", "user": {"text": "seven"}}], "run": "run1"}}}}]},
+    {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "n8", "order": "8", "user": {"text": "eight"}}}]}}},
+    {"computer": [{"v2": {"changes": {"ref": {"instance": "pi-a", "session": "s1"}, "seq": "9", "events": [{"item": {"id": "n8", "order": "8", "user": {"text": "eight"}}}]}}}]}
+  ]
+}

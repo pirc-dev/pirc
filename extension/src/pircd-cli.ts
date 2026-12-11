@@ -13,7 +13,7 @@
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 import { spawn } from "node:child_process";
-import { statSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import { userInfo } from "node:os";
 
 import { accountDir, hasAccount, readInfo, readSecrets, signingKeyOf } from "./account.ts";
@@ -23,7 +23,7 @@ import { runnable } from "./launch.ts";
 import { exec, latestOnNpm, newerRelease, RELEASE_CHECK_MS } from "./launcher.ts";
 import { Launching, parseLaunch } from "./launching.ts";
 import { Carry } from "./pircd/carry.ts";
-import { buildsDir, newerInstalled, pruneBuilds, publishBuild, sameFile } from "./pircd/builds.ts";
+import { buildsDir, newerInstalled, pruneBuilds, publishBuild, sameFile, vouched } from "./pircd/builds.ts";
 import { INSTANCE_FILE, pircdPaths, privateDir } from "./pircd/files.ts";
 import { LAUNCHES_FILE, Machine } from "./pircd/machine.ts";
 import { SelfHosted } from "./pircd/selfhosted.ts";
@@ -216,8 +216,17 @@ class HandedOver extends Error {}
 function updatedCheck(dir: string, builds = true): () => boolean {
   const entry = process.argv[1]!;
   const built = statSync(entry);
+  // Run from the builds folder (handed over to): it goes when no package
+  // has its build any more, downgraded or removed.
+  let fromBuilds = false;
+  try {
+    fromBuilds = builds && realpathSync(entry).startsWith(`${realpathSync(dir)}/`);
+  } catch {
+    // No builds folder: not from it.
+  }
   return () => {
     if (builds && newerInstalled(dir, VERSION)) return true;
+    if (fromBuilds && (!existsSync(entry) || !vouched(dir, VERSION))) return true;
     try {
       const now = statSync(entry);
       return now.mtimeMs !== built.mtimeMs || now.size !== built.size;
