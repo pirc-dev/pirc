@@ -1,13 +1,14 @@
 // Every case in cases/v2alpha1/session/, as protocol/test/session-cases.test.ts
-// runs them against the TypeScript: the reducer applied to its events, and
-// each snapshot taken whole, must hold exactly the state each "state" step
-// gives.
+// runs them against the TypeScript: the reducer applied to its events, each
+// snapshot taken whole, and each older page by the client's rule, must hold
+// exactly the state each "state" step gives.
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:pirc/core/session_state.dart';
+import 'package:pirc/gen/pirc/v2alpha1/channel.pb.dart';
 import 'package:pirc/gen/pirc/v2alpha1/session.pb.dart';
 
 SessionState state(Object? j) => SessionState()..mergeFromProto3Json(j);
@@ -36,6 +37,9 @@ void main() {
         } else if (st['snapshot'] case final Map<String, Object?> snap) {
           // The client takes a snapshot's state whole.
           s = state(snap['state']);
+        } else if (st['older'] case final Map<String, Object?> o) {
+          final page = OlderPage()..mergeFromProto3Json(o['page']);
+          expect(applyOlder(s, page, o['changed'] == true), o['taken'] == true, reason: '${f.path} step $i: taken');
         } else if (st['event'] != null) {
           applyEvent(s, SessionEvent()..mergeFromProto3Json(st['event']), allChildren: all);
         } else if (st['state'] != null) {

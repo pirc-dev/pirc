@@ -7,6 +7,7 @@ import 'dart:convert';
 
 import 'package:fixnum/fixnum.dart';
 
+import '../gen/pirc/v2alpha1/channel.pb.dart' show OlderPage;
 import '../gen/pirc/v2alpha1/session.pb.dart';
 
 // An agent message's caps (session.proto, "Size"), in UTF-8 bytes.
@@ -218,4 +219,22 @@ SessionState reduce(SessionState from, Iterable<SessionEvent> events, {bool allC
     applyEvent(s, e, allChildren: allChildren);
   }
   return s;
+}
+
+/// A client takes an Older page (channel.proto, OlderPage): put before the
+/// list's items when it still ends where the list begins, from the same
+/// run, and the client applied no Snapshot, Replace or Truncate (nor
+/// ChildItems of that child) since it asked ([changed]). Whether it was
+/// taken: if not, the client asks again.
+bool applyOlder(SessionState s, OlderPage p, bool changed) {
+  final ItemList? child = p.childId.isEmpty ? null : s.childItems[p.childId];
+  if (p.childId.isNotEmpty && child == null) return false;
+  final _List l = child == null ? _Own(s) : _Child(child);
+  if (changed || p.run != s.run || !l.moreBefore) return false;
+  if (p.beforeOrder != (l.items.isNotEmpty ? l.items.first.order : l.floorOrder)) return false;
+  final have = {for (final it in l.items) it.id};
+  l.items.insertAll(0, [for (final it in p.items) if (!have.contains(it.id) && it.order < p.beforeOrder) it.deepCopy()]);
+  l.moreBefore = p.moreBefore;
+  l.floorOrder = p.moreBefore ? p.floorOrder : Int64.ZERO;
+  return true;
 }

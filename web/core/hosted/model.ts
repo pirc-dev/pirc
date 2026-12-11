@@ -88,6 +88,9 @@ interface Held {
   draining: number;
   // Today's events have been started for the Client (Derivation.start).
   started: boolean;
+  // Counts what cut the session's list (Snapshot, Replace, Truncate): a
+  // page of older items asked for before one is not taken.
+  cuts: number;
 }
 
 /** A request that no longer waits, with what it asked and how it ended (session.proto, RequestClosed). */
@@ -246,6 +249,7 @@ export class ModelLink {
           const r = h.state.requests.find((x) => x.id === c.requestId);
           h.closed = [...h.closed, { requestId: c.requestId, title: r?.title ?? "", outcome: c.outcome, answeredBy: c.answeredBy, reason: c.reason, at: Date.now() }].slice(-CLOSED_KEPT);
         }
+        if (events.some((e) => e.body.case === "replace" || e.body.case === "truncate")) h.cuts++;
         h.state = reduce(h.state, events, { allChildren: false });
         h.seq = b.value.seq;
         if (h.state.info) h.info = h.state.info;
@@ -268,7 +272,7 @@ export class ModelLink {
     let h = this.held.get(k);
     if (!h) {
       const d = new Derivation(instance, session, { computer: () => this.computer ?? create(ComputerSchema), budget: () => BUDGET }, 0n);
-      h = { instance, session, info: undefined, state: undefined, epoch: "", seq: 0n, d, watched: false, waiting: [], closed: [], current: false, draining: 0, started: false };
+      h = { instance, session, info: undefined, state: undefined, epoch: "", seq: 0n, d, watched: false, waiting: [], closed: [], current: false, draining: 0, started: false, cuts: 0 };
       this.held.set(k, h);
     }
     return h;
@@ -279,6 +283,7 @@ export class ModelLink {
   private snapshot(h: Held, epoch: string, seq: bigint, s: SessionState): void {
     const fresh = !h.started;
     h.started = true;
+    h.cuts++;
     h.current = true;
     h.state = s;
     h.epoch = epoch;
@@ -426,10 +431,11 @@ export class ModelLink {
     if (m.body.case !== "historyRequest") return;
     const id = messageRequestId(m);
     const r = m.body.value;
-    const older: Item[] = [];
+    let older: Item[] = [];
     let more = true;
     for (let i = 0; i < HISTORY_PAGES && h.state?.moreBefore; i++) {
       const state = h.state;
+      const cuts = h.cuts;
       const { m: page, cut } = h.d.historyOf(state, id, r.limit, r.afterEntryId, older, more);
       const v = page.body.value as { items: unknown[]; truncated: boolean; fromEntry: boolean };
       if (!v.truncated || v.fromEntry || cut || (r.limit > 0 && v.items.length >= r.limit) || !more) return deliver(page);
@@ -437,6 +443,15 @@ export class ModelLink {
       const got = await this.ask(h.instance, h.session, { case: "older", value: { limit: HISTORY_PAGE, beforeOrder: before, run: state.run, childId: "" } });
       if (got?.case !== "older" || got.value.run !== state.run) break;
       const p: OlderPage = got.value;
+      // By the client's rule (applyOlder): a page asked for before the list
+      // was cut, or that no longer ends where it was asked from, is not
+      // taken; the pages so far go too, and it starts again from the list
+      // as it is now.
+      if (h.cuts !== cuts || p.beforeOrder !== before) {
+        older = [];
+        more = true;
+        continue;
+      }
       older.unshift(...p.items);
       more = p.moreBefore && p.items.length > 0;
     }

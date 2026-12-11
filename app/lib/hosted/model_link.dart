@@ -87,6 +87,10 @@ class _Held {
   var draining = 0;
   // A page of older items on its way, per list ('' the session's own).
   final paging = <String>{};
+  // Counts of what cut every list (Snapshot, Replace, Truncate), and of
+  // each child's ChildItems: a page asked for before one is not taken.
+  var cuts = 0;
+  final childCuts = <String, int>{};
 }
 
 /// A session's place: its pi and its ID on the computer.
@@ -224,6 +228,7 @@ class ModelLink {
           if (h.closed.length > closedKept) h.closed.removeAt(0);
         }
         for (final e in c.events) {
+          if (e.whichBody() == SessionEvent_Body.replace || e.whichBody() == SessionEvent_Body.truncate) h.cuts++;
           applyEvent(s, e, allChildren: false);
         }
         h.seq = c.seq;
@@ -235,6 +240,7 @@ class ModelLink {
         final s = h?.state;
         if (h == null || s == null || !h.current || !h.watched || h.draining > 0 || !c.hasList()) return;
         s.childItems[c.childId] = c.list;
+        h.childCuts[c.childId] = (h.childCuts[c.childId] ?? 0) + 1;
         changed?.call(h.instance, h.session);
       case HostFrame_Body.notSet:
         return;
@@ -251,7 +257,7 @@ class ModelLink {
     h.state = s;
     h.epoch = p.epoch;
     h.seq = p.seq;
-    h.paging.clear();
+    h.cuts++;
     if (s.hasInfo()) h.info = s.info;
     changed?.call(h.instance, h.session);
   }
@@ -300,49 +306,39 @@ class ModelLink {
     return s.childItems[childId]?.moreBefore ?? false;
   }
 
-  /// Pages in a list's older items, one page; false when there was none to
-  /// ask for, or it was refused.
+  /// Pages in a list's older items, one page, by the client's rule
+  /// (applyOlder): a page that no longer ends where the list begins is
+  /// asked for again from where it does, a few times. False when there was
+  /// none to ask for, or none was taken.
   Future<bool> older(String instance, String session, {String childId = ''}) async {
     final h = _held[_key(instance, session)];
-    final s = h?.state;
-    if (h == null || s == null || !h.current || h.paging.contains(childId)) return false;
-    final ItemList? child = childId.isEmpty ? null : s.childItems[childId];
-    if (childId.isNotEmpty && child == null) return false;
-    final items = child?.items ?? s.items;
-    final more = child?.moreBefore ?? s.moreBefore;
-    if (!more) return false;
-    final before = items.isNotEmpty ? items.first.order : (child?.floorOrder ?? s.floorOrder);
-    final run = s.run;
+    if (h == null || h.paging.contains(childId)) return false;
     h.paging.add(childId);
-    final Reply? r;
     try {
-      r = await _ask(instance, session, Send(older: Older(limit: olderPage, beforeOrder: before, run: run, childId: childId)));
+      for (var tries = 0; tries < 3; tries++) {
+        final s = h.state;
+        if (s == null || !h.current) return false;
+        final ItemList? child = childId.isEmpty ? null : s.childItems[childId];
+        if (childId.isNotEmpty && child == null) return false;
+        final items = child?.items ?? s.items;
+        if (!(child?.moreBefore ?? s.moreBefore)) return false;
+        final before = items.isNotEmpty ? items.first.order : (child?.floorOrder ?? s.floorOrder);
+        final cuts = h.cuts, childCuts = h.childCuts[childId];
+        final r = await _ask(instance, session, Send(older: Older(limit: olderPage, beforeOrder: before, run: s.run, childId: childId)));
+        if (r == null || r.whichResult() != Reply_Result.older) return false;
+        final now = h.state;
+        if (now == null || !h.current) return false;
+        final cut = h.cuts != cuts || h.childCuts[childId] != childCuts;
+        if (applyOlder(now, r.older, cut)) {
+          changed?.call(instance, session);
+          return true;
+        }
+        if (r.older.run != now.run) return false;
+      }
+      return false;
     } finally {
       h.paging.remove(childId);
     }
-    // The state the page joins: still this session's, from the same run,
-    // and still starting where it was asked from.
-    final now = h.state;
-    if (r == null || r.whichResult() != Reply_Result.older || now == null || !h.current || now.run != run || r.older.run != run) return false;
-    final list = childId.isEmpty ? null : now.childItems[childId];
-    if (childId.isNotEmpty && list == null) return false;
-    final held = list?.items ?? now.items;
-    final first = held.isNotEmpty ? held.first.order : (list?.floorOrder ?? now.floorOrder);
-    if (first != before) return false;
-    final page = r.older;
-    final have = {for (final it in held) it.id};
-    held.insertAll(0, page.items.where((it) => !have.contains(it.id) && it.order < before));
-    final moreBefore = page.moreBefore && page.items.isNotEmpty;
-    final floor = moreBefore ? page.floorOrder : Int64.ZERO;
-    if (list != null) {
-      moreBefore ? list.moreBefore = true : list.clearMoreBefore();
-      floor == Int64.ZERO ? list.clearFloorOrder() : list.floorOrder = floor;
-    } else {
-      moreBefore ? now.moreBefore = true : now.clearMoreBefore();
-      floor == Int64.ZERO ? now.clearFloorOrder() : now.floorOrder = floor;
-    }
-    changed?.call(instance, session);
-    return true;
   }
 
   /// Asks for a child's items (on) or stops them (channel.proto, Expand);

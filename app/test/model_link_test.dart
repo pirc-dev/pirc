@@ -113,7 +113,7 @@ void main() {
     expect(link.hasOlder('pi-a', 's1'), isTrue);
   });
 
-  test('older items are paged in before the oldest held, and the floor moves', () async {
+  test('older items are paged in before the oldest held, and the floor moves; a page that no longer fits is asked again', () async {
     link.watch('pi-a', 's1');
     host(HostFrame(snapshot: Snapshot(ref: ref, epoch: 'e1', seq: Int64(1), state: SessionState(run: 'r1', moreBefore: true, floorOrder: Int64(5), items: [user('u5', 5, 'five')]))));
     expect(link.hasOlder('pi-a', 's1'), isTrue);
@@ -122,24 +122,41 @@ void main() {
     expect(ask.older.beforeOrder, Int64(5));
     expect(ask.older.run, 'r1');
     expect(await link.older('pi-a', 's1'), isFalse, reason: 'one page at a time');
-    reply(Reply(clientSeq: ask.clientSeq, older: OlderPage(run: 'r1', moreBefore: true, floorOrder: Int64(3), items: [user('u3', 3, 'three'), agent('a4', 4, 'four')])));
+    reply(Reply(clientSeq: ask.clientSeq, older: OlderPage(run: 'r1', beforeOrder: Int64(5), moreBefore: true, floorOrder: Int64(3), items: [user('u3', 3, 'three'), agent('a4', 4, 'four')])));
     expect(await got, isTrue);
     final s = link.state('pi-a', 's1')!;
     expect(ids(s), ['u3', 'a4', 'u5']);
     expect(s.floorOrder, Int64(3));
 
-    final last = link.older('pi-a', 's1');
-    reply(Reply(clientSeq: ch.lastSend.clientSeq, older: OlderPage(run: 'r1', items: [user('u1', 1, 'one')])));
-    expect(await last, isTrue);
-    expect(ids(link.state('pi-a', 's1')), ['u1', 'u3', 'a4', 'u5']);
+    // A snapshot comes while a page is on its way: the page is not taken,
+    // and asked again from the snapshot's oldest item.
+    final late = link.older('pi-a', 's1');
+    final first = ch.lastSend;
+    expect(first.older.beforeOrder, Int64(3));
+    host(HostFrame(snapshot: Snapshot(ref: ref, epoch: 'e1', seq: Int64(2), state: SessionState(run: 'r1', moreBefore: true, floorOrder: Int64(5), items: [user('u5', 5, 'five')]))));
+    reply(Reply(clientSeq: first.clientSeq, older: OlderPage(run: 'r1', beforeOrder: Int64(3), items: [user('u1', 1, 'one')])));
+    await Future<void>.delayed(Duration.zero);
+    final again = ch.lastSend;
+    expect(again.clientSeq, isNot(first.clientSeq));
+    expect(again.older.beforeOrder, Int64(5));
+    // A page that does not end where the list begins: asked again too.
+    reply(Reply(clientSeq: again.clientSeq, older: OlderPage(run: 'r1', beforeOrder: Int64(4), items: [user('x', 2, 'x')])));
+    await Future<void>.delayed(Duration.zero);
+    final third = ch.lastSend;
+    expect(third.clientSeq, isNot(again.clientSeq));
+    reply(Reply(clientSeq: third.clientSeq, older: OlderPage(run: 'r1', beforeOrder: Int64(5), items: [user('u1', 1, 'one'), agent('a4', 4, 'four')])));
+    expect(await late, isTrue);
+    expect(ids(link.state('pi-a', 's1')), ['u1', 'a4', 'u5']);
     expect(link.hasOlder('pi-a', 's1'), isFalse);
 
-    // A page from another run is not joined.
+    // A page from another run is not taken, nor asked again.
     link.state('pi-a', 's1')!.moreBefore = true;
+    final sent = ch.sent.length;
     final other = link.older('pi-a', 's1');
-    reply(Reply(clientSeq: ch.lastSend.clientSeq, older: OlderPage(run: 'r2', items: [user('x', 0, 'x')])));
+    reply(Reply(clientSeq: ch.lastSend.clientSeq, older: OlderPage(run: 'r2', beforeOrder: Int64(1), items: [user('y', 0, 'y')])));
     expect(await other, isFalse);
-    expect(ids(link.state('pi-a', 's1')), ['u1', 'u3', 'a4', 'u5']);
+    expect(ch.sent.length, sent + 1);
+    expect(ids(link.state('pi-a', 's1')), ['u1', 'a4', 'u5']);
   });
 
   test('a command gets its reply by client_seq under a key of its own; a prompt sends its files ahead in parts', () async {
