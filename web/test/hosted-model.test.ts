@@ -150,6 +150,19 @@ test("the web app's Client speaks v2 to pircd and shows both pis' sessions", { s
     assert.equal(!launched.ok && launched.rejection.code, 1, JSON.stringify(launched));
     assert.ok(client.snapshot().sessions.find((x) => x.id === a.id)?.sessionModel?.agentsHere.some((x) => x.id === "pi"));
 
+    // Unwatched, the session is shown from its info alone; watched again,
+    // from where its copy stood, it comes whole and current again.
+    const linkA = sessions.modelOf(refA)!;
+    linkA.unwatch(refA.instanceId, refA.sessionId);
+    assert.equal(linkA.state(refA.instanceId, refA.sessionId)?.items.length ?? 0, 0);
+    linkA.watch(refA.instanceId, refA.sessionId);
+    await until("a whole again", () => (linkA.state(refA.instanceId, refA.sessionId)?.items.length ?? 0) > 0, 30_000);
+
+    // A request the link answers from the state it holds (the models)
+    // reaches the Client, which is waiting for it by then.
+    const listed = await client.ask(a.id, { case: "listModels", value: { requestId: client.id() } });
+    assert.equal(listed.body.case, "models", JSON.stringify(listed.body, (_k, v) => (typeof v === "bigint" ? String(v) : v)));
+
     // A prompt after the reply, and its answer, through the same link.
     const again = await client.ask(a.id, { case: "prompt", value: { requestId: client.id(), text: "again a" } });
     assert.equal(again.body.case, "accepted", JSON.stringify(again.body));

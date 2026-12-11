@@ -337,10 +337,12 @@ export class ModelLink {
     h.watched = true;
     h.current = false;
     h.parts = undefined;
-    // Whole each time: what the client held may be behind events it was
-    // not sent while unsubscribed, and its keep rule (snapshot) keeps the
-    // older items it held.
-    void this.ask(instance, session, { case: "subscribe", value: {} }).then((r) => {
+    // From where its copy stands, so that pircd says whether an older item
+    // it holds may have changed meanwhile (Snapshot.drop_older). After an
+    // Unsubscribe the session comes whole, so the state waits for that
+    // snapshot before it is current.
+    const from = h.state && h.epoch ? { epoch: h.epoch, seq: h.seq } : undefined;
+    void this.ask(instance, session, { case: "subscribe", value: { from } }).then((r) => {
       if (r?.case === "rejected") {
         h.watched = false;
         this.o.log?.(`hosted: subscribing to ${session} refused: ${r.value.message}`);
@@ -395,7 +397,10 @@ export class ModelLink {
       return false;
     }
     const deliver = (r: SessionMessage) => this.deliverTo(instance, session, r);
-    void this.request(instance, session, m, deliver).catch((e: unknown) => deliver(errorReply(messageRequestId(m), ErrorCode.INTERNAL, (e as Error).message)));
+    // Once the send has returned: a request answered here, from the state
+    // held, would else be answered before the Client waits for it. Queued
+    // in order, as they were sent.
+    queueMicrotask(() => void this.request(instance, session, m, deliver).catch((e: unknown) => deliver(errorReply(messageRequestId(m), ErrorCode.INTERNAL, (e as Error).message))));
     return true;
   }
 
