@@ -18,7 +18,10 @@ const S: {
   // takes it, or refused if it goes first.
   replies: Map<string, number>
   calls: number
-} = { token: undefined, turnId: undefined, model: undefined, effort: undefined, planFile: undefined, asks: new Set(), answers: new Map(), replies: new Map(), calls: 0 }
+  // Why the command this plugin is running was blocked, if it was: seen at
+  // its own prompt.submit, as $.command.run does not say.
+  dropped: string | undefined
+} = { token: undefined, turnId: undefined, model: undefined, effort: undefined, planFile: undefined, asks: new Set(), answers: new Map(), replies: new Map(), calls: 0, dropped: undefined }
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 
@@ -51,9 +54,12 @@ async function handle($: any, c: any) {
   let text = ''
   try {
     switch (c.c) {
-      case 'prompt':
-        await $.prompt.submit({ text: c.text, asUser: true, wait: c.wait === false ? false : undefined })
+      case 'prompt': {
+        // Blocked (a hook, a plugin, a limit): the client is told why.
+        const r: any = await $.prompt.submit({ text: c.text, asUser: true, wait: c.wait === false ? false : undefined })
+        if (r?.drop !== undefined) [ok, text] = [false, `blocked: ${r.drop}`]
         break
+      }
       case 'abort':
         if (S.turnId !== undefined) await $.turn.abort({ turnId: S.turnId })
         break
@@ -67,7 +73,10 @@ async function handle($: any, c: any) {
         break
       // A client's slash command: a skill, the person's own, a plugin's.
       case 'run':
+        S.dropped = undefined
         text = (await $.command.run({ command: c.command, args: c.args ?? '' }))?.text ?? ''
+        if (S.dropped !== undefined) [ok, text] = [false, `blocked: ${S.dropped}`]
+        S.dropped = undefined
         break
       case 'rename':
         text = (await $.command.run({ command: 'rename', args: c.name }))?.text ?? ''
@@ -256,7 +265,16 @@ export const register: Register = on => {
   // a prompt the bridge sent is not heard (re-entry), and the bridge shows
   // it itself.
   on('prompt.submit', async ($, e, next) => {
-    const r = await next(e)
+    const r: any = await next(e)
+    // This plugin's own command, run for a client: the bridge shows it; a
+    // block is the client's to hear of.
+    const own = (e as any).origin?.kind === 'plugin' && (e as any).origin?.name === 'pirc'
+    if (own) {
+      if (r?.drop !== undefined) S.dropped = String(r.drop)
+      return r
+    }
+    // Blocked: it never went in.
+    if (r?.drop !== undefined) return r
     if (!e.isMeta) {
       const text = e.command ? `/${e.command.name}${e.command.args ? ` ${e.command.args}` : ''}` : e.text
       send($, { t: 'user', text, images: e.attachments?.length ?? 0, origin: e.origin?.kind ?? '' })

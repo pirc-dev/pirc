@@ -57,6 +57,9 @@ export interface ClaudeOptions {
 }
 
 // A permission's choices, kept to give the plugin its decision.
+// An answer on its way: how the plugin closed its ask meanwhile, and
+// whether the client was told it timed out.
+type Answering = { closed?: number; late?: boolean };
 type Pending = { tool: string; decisions: Map<string, Decision>; questions?: Q[] };
 
 export class ClaudeSession {
@@ -87,7 +90,7 @@ export class ClaudeSession {
   private pending = new Map<string, Pending>();
   // Asks a client's answer is on its way to: the plugin's close of one
   // waits for the answer's reply, which says who answered it.
-  private answering = new Map<string, { closed?: number }>();
+  private answering = new Map<string, Answering>();
   private costSoFar = 0;
   private spent = 0;
   private name = "";
@@ -201,7 +204,20 @@ export class ClaudeSession {
         // turn ended).
         const outcome = this.stopping ? WITHDRAWN : ANSWERED_OUTSIDE;
         const a = this.answering.get(id);
-        if (a) return void (a.closed = outcome);
+        if (a) {
+          a.closed = outcome;
+          // The client was told it timed out: its reply, which comes
+          // before this close, is lost if it is not here soon.
+          if (a.late)
+            setTimeout(() => {
+              if (this.answering.get(id) !== a) return;
+              this.answering.delete(id);
+              this.pending.delete(id);
+              this.model.closeRequest(id, outcome);
+              this.state();
+            }, 2000).unref?.();
+          return;
+        }
         this.pending.delete(id);
         this.model.closeRequest(id, outcome);
         return this.state();
@@ -591,7 +607,8 @@ export class ClaudeSession {
         // only unless it takes several.
         const labels = (f?.optionIds ?? []).map((o) => (/^o\d+$/.test(o) ? q.options[Number(o.slice(1))]?.label : undefined));
         if (labels.some((l) => l === undefined)) throw new Refused(INVALID, `no such choice for "${q.question}"`);
-        if (!q.multiSelect && labels.length > 1) throw new Refused(INVALID, `"${q.question}" takes one choice`);
+        if (new Set(f?.optionIds).size < labels.length) throw new Refused(INVALID, `a choice for "${q.question}" is given twice`);
+        if (!q.multiSelect && labels.length + (f?.text.trim() ? 1 : 0) > 1) throw new Refused(INVALID, `"${q.question}" takes one choice`);
         if (!f || (!labels.length && !f.text.trim())) throw new Refused(INVALID, `"${q.question}" has no answer`);
         const picked = [...labels, ...(f.text.trim() ? [f.text.trim()] : [])].join(", ");
         answers[q.question] = f.note.trim() ? `${picked} (${f.note.trim()})` : picked;
@@ -648,32 +665,41 @@ export class ClaudeSession {
       answer: async (a, r, client) => {
         const decision = this.decide(r, a);
         if (this.answering.has(r.id)) throw new Refused(BUSY, "an answer to that is already on its way");
-        const held = { closed: undefined as number | undefined };
+        const held: Answering = {};
         this.answering.set(r.id, held);
+        const close = (outcome: number, by = "") => {
+          this.answering.delete(r.id);
+          this.pending.delete(r.id);
+          this.model.closeRequest(r.id, outcome, by);
+          this.state();
+        };
+        // The reply settles the ask whenever it comes, a late one too.
+        const reply = must({ c: "answer", id: r.id, decision }).then(
+          () => close(a.dismiss ? DISMISSED : ANSWERED, client),
+          (err) => {
+            // Refused: closed as the plugin said, if it said so meanwhile.
+            if (held.closed !== undefined) close(held.closed);
+            else this.answering.delete(r.id);
+            throw err;
+          },
+        );
         let timer: NodeJS.Timeout | undefined;
+        const wait = new Promise<"late">((res) => {
+          timer = setTimeout(() => res("late"), ANSWER_WAIT_MS);
+          timer.unref?.();
+        });
         try {
-          // A reply that never comes leaves the answer's fate unknown: the
-          // ask is closed as the plugin said, if it did.
-          const late = new Promise<never>((_, no) => {
-            timer = setTimeout(() => no(new Refused(TIMED_OUT, "Claude Code did not say whether it took the answer")), ANSWER_WAIT_MS);
-            timer.unref?.();
-          });
-          await Promise.race([must({ c: "answer", id: r.id, decision }), late]);
-        } catch (err) {
-          // Refused: closed as the plugin said, if it said so meanwhile.
-          if (held.closed !== undefined) {
-            this.pending.delete(r.id);
-            this.model.closeRequest(r.id, held.closed);
-            this.state();
-          }
-          throw err;
+          if ((await Promise.race([reply, wait])) !== "late") return;
         } finally {
           clearTimeout(timer);
-          this.answering.delete(r.id);
         }
-        this.pending.delete(r.id);
-        this.model.closeRequest(r.id, a.dismiss ? DISMISSED : ANSWERED, client);
-        this.state();
+        // No word yet: the client hears so, and the reply, if it comes,
+        // still settles the ask. One the plugin closed meanwhile is closed
+        // as it said, its reply lost.
+        reply.catch(() => {});
+        held.late = true;
+        if (held.closed !== undefined) close(held.closed);
+        throw new Refused(TIMED_OUT, "Claude Code did not say whether it took the answer");
       },
       setSetting: async (id, value) => {
         if (id === "model") {
@@ -783,11 +809,12 @@ function parsed(input: string): Record<string, unknown> {
 
 // Who sent a prompt, by Claude Code's origin: 1 the person at the
 // terminal; 3 no person (a schedule, a background task, another agent);
-// 0 not known, as a person through Claude Code's own remote is neither.
+// 0 not known, as a person elsewhere (Claude Code's own remote, Slack, a
+// channel, an SDK host, another plugin) is neither.
+const NO_PERSON = new Set(["task-notification", "scheduled-trigger", "peer", "peer-send-message", "coordinator", "observer", "observer-activity"]);
 function fromOrigin(kind: string): number {
   if (kind === "composer") return 1;
-  if (kind === "bridge" || kind === "unclassified" || kind === "") return 0;
-  return 3;
+  return NO_PERSON.has(kind) ? 3 : 0;
 }
 
 // What the agent says a call is for: the `description` most of Claude
