@@ -529,7 +529,7 @@ export class Host implements Sink {
     }
     if (u.kind === "direct") {
       if (!this.hosted && this.inAccount()) this.connectHosted(++this.connects, this.config ?? loadConfig());
-      else if (!this.conn && !this.inAccount()) this.connect();
+      else if (!this.conn && !this.inAccount() && selfHostedPircd(this.config ?? loadConfig())) this.connect();
       return this.showStatus();
     }
     if (was?.kind === "carried" || u.kind === "stopped") this.state = { kind: "connecting" };
