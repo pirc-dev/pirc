@@ -13,7 +13,9 @@ schema; the schema is made to fit them, then every implementation is.
   pircd holds one connection per agent's instance.
 - `session/`: a session's content (items, requests, settings, children,
   the queue, actions) and the adapter's side (local link version 4). A
-  `snapshot` step is a client taking a Snapshot's state whole.
+  `snapshot` step is a client taking a Snapshot's state whole; an `older`
+  step a client taking an OlderPage, or not (`taken`), `changed` saying
+  the client applied a Snapshot, Replace or Truncate since asking.
 
 ## Common shapes
 

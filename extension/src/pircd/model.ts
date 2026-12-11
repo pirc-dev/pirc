@@ -351,7 +351,7 @@ export class ModelHost {
   // again within the grace ended while it was down.
   private readonly confirming = new Map<AdapterLink, NodeJS.Timeout>();
   private readonly pending = new Map<bigint, Pending>();
-  private readonly history = new Map<bigint, { c?: Client; clientSeq: bigint; run: string; key: string; adapter: AdapterLink; done?: (p: { items: Item[]; moreBefore: boolean } | undefined) => void }>();
+  private readonly history = new Map<bigint, { c?: Client; clientSeq: bigint; run: string; key: string; adapter: AdapterLink; beforeOrder?: bigint; childId?: string; done?: (p: { items: Item[]; moreBefore: boolean } | undefined) => void }>();
   private readonly replies = new Map<string, { reply: SessionReply; at: number }>();
   private readonly waiting = new Map<string, Pending>();
   private readonly uploads = new Map<string, Upload>();
@@ -522,7 +522,7 @@ export class ModelHost {
           items = items.slice(from);
           more = true;
         }
-        return this.reply(c, q.clientSeq, q.key, { case: "older", value: { items, moreBefore: more, floorOrder: more && items.length ? items[0]!.order : 0n, run: k.value.run } });
+        return this.reply(c, q.clientSeq, q.key, { case: "older", value: { items, moreBefore: more, floorOrder: more && items.length ? items[0]!.order : 0n, run: k.value.run, beforeOrder: q.beforeOrder ?? 0n, childId: q.childId ?? "" } });
       }
     }
   }
@@ -854,7 +854,13 @@ export class ModelHost {
     const ref = { instance: h.instance, session: h.session };
     const state = clone(SessionStateSchema, h.state);
     state.childItems = {};
-    for (const id of sub.expanded) if (h.state.childItems[id]) state.childItems[id] = clone(ItemListSchema, h.state.childItems[id]!);
+    // Each expanded child's list, an empty one for a child with none yet:
+    // the client keeps taking its items.
+    for (const id of sub.expanded) {
+      const l = h.state.childItems[id];
+      if (l) state.childItems[id] = clone(ItemListSchema, l);
+      else if (h.state.children.some((x) => x.id === id)) state.childItems[id] = create(ItemListSchema);
+    }
     const most = this.o.snapshotBytes?.();
     if (most !== undefined) {
       const lists = Object.values(state.childItems);
@@ -983,7 +989,7 @@ export class ModelHost {
         if (b.value.run !== h.state.run) return this.reject(c, s.clientSeq, key, CONFLICT, "the session's items were renumbered: take its snapshot");
         if (!this.linked(h)) return this.reject(c, s.clientSeq, key, BUSY, "the session's agent is reconnecting: ask again in a moment");
         const id = ++this.nextId;
-        this.history.set(id, { c, clientSeq: s.clientSeq, run: b.value.run, key, adapter: h.adapter });
+        this.history.set(id, { c, clientSeq: s.clientSeq, run: b.value.run, key, adapter: h.adapter, beforeOrder: b.value.beforeOrder, childId: b.value.childId });
         h.adapter.send({ case: "historyRequest", value: { id, sessionId: h.session, beforeOrder: b.value.beforeOrder, limit: b.value.limit, childId: b.value.childId, run: b.value.run } });
         return;
       }

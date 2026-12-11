@@ -249,6 +249,15 @@ message OlderPage {
   // The run the page was made in (HistoryPage.run). A client ignores a
   // page from another run than its items'.
   string run = 4;
+  // The request's Older.before_order and child_id, as it gave them.
+  uint64 before_order = 5;
+  string child_id = 6;
+  // A client takes a page only if it still ends where the client's list
+  // begins: before_order is the order of the oldest item the client holds
+  // of that list (its floor_order when it holds none), and the client has
+  // applied no Snapshot, Replace or Truncate (nor, for a child's page,
+  // ChildItems of that child) since it sent the request. Otherwise its
+  // list changed meanwhile, and it ignores the page and asks again.
 }
 
 // Open values: 1 NEW, the client gave no position; 2 EPOCH, pircd

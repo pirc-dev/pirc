@@ -8,7 +8,7 @@
     {"client": {"v2": {"send": {"clientSeq": "1", "ref": {"instance": "pi-a", "session": "s1"}, "older": {"beforeOrder": "3", "limit": 50, "run": "run1"}}}}},
     {"toAdapter": [{"instance": "pi-a", "history": {"session": "s1", "beforeOrder": "3", "limit": 50, "run": "run1"}}]},
     {"adapter": {"instance": "pi-a", "historyPage": {"request": 1, "items": [{"id": "i1", "order": "1", "text": "a"}, {"id": "i2", "order": "2", "text": "b"}], "run": "run1"}}},
-    {"computer": [{"v2": {"reply": {"clientSeq": "1", "older": {"items": [{"id": "i1", "order": "1", "text": "a"}, {"id": "i2", "order": "2", "text": "b"}], "run": "run1"}}}}]},
+    {"computer": [{"v2": {"reply": {"clientSeq": "1", "older": {"items": [{"id": "i1", "order": "1", "text": "a"}, {"id": "i2", "order": "2", "text": "b"}], "run": "run1", "beforeOrder": "3"}}}}]},
     {"adapter": {"instance": "pi-a", "snapshot": {"session": "s1", "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "items": [{"id": "i3", "order": "3", "text": "c"}], "run": "run2"}, "moreBefore": true}}},
     {"client": {"v2": {"send": {"clientSeq": "2", "ref": {"instance": "pi-a", "session": "s1"}, "older": {"beforeOrder": "3", "limit": 50, "run": "run1"}}}}},
     {"computer": [{"v2": {"reply": {"clientSeq": "2", "rejected": {"code": 6, "message": "the session's items were renumbered: take its snapshot"}}}}]},

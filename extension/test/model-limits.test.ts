@@ -314,3 +314,27 @@ test("a reason waiting for a snapshot is used up by the one made for a slow clie
   const f = got.find((x) => x.body.case === "snapshot")!;
   assert.ok(f.body.case === "snapshot" && f.body.value.reason === 1, `reason ${f.body.case === "snapshot" ? f.body.value.reason : "-"}`);
 });
+
+test("an Older page says which request it answers: its before_order and child", () => {
+  const { m, a, got, send, toAdapter } = setup();
+  m.adapterFrame(a, pi({ events: { sessionId: "s", events: [{ child: { id: "c1", hasItems: true } }] } }));
+  send({ send: { clientSeq: "2", ref: { instance: "i", session: "s" }, expand: { childId: "c1" } } });
+  send({ send: { clientSeq: "3", ref: { instance: "i", session: "s" }, older: { beforeOrder: "20", limit: 10, childId: "c1", run: "r1" } } });
+  const q = toAdapter.find((k) => k.case === "historyRequest")!;
+  got.length = 0;
+  m.adapterFrame(a, pi({ historyPage: { id: String(q.value.id), run: "r1", items: [{ id: "c19", order: "19", childId: "c1", user: { text: "x" } }] } }));
+  const r = got.find((f) => f.body.case === "reply")!;
+  assert.ok(r.body.case === "reply" && r.body.value.result.case === "older");
+  assert.equal(r.body.value.result.value.beforeOrder, 20n);
+  assert.equal(r.body.value.result.value.childId, "c1");
+});
+
+test("a snapshot carries an empty list for an expanded child pircd holds none for", () => {
+  const { m, a } = setup();
+  m.adapterFrame(a, pi({ events: { sessionId: "s", events: [{ child: { id: "c1" } }] } }));
+  const h = [...(m as unknown as { sessions: Map<string, unknown> }).sessions.values()][0];
+  const frames = (m as unknown as { snapshotFrames: (h: unknown, sub: unknown, reason: number) => HostFrame[] }).snapshotFrames.bind(m);
+  const f = frames(h, { expanded: new Set(["c1", "gone"]) }, 3)[0]!;
+  assert.ok(f.body.case === "snapshot");
+  assert.deepEqual(Object.keys(f.body.value.state!.childItems), ["c1"]);
+});
