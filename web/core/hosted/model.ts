@@ -75,7 +75,7 @@ interface Held {
   d: Derivation;
   watched: boolean;
   // A snapshot in parts, until its last.
-  parts?: { epoch: string; seq: bigint; reason: number; state: SessionState };
+  parts?: { epoch: string; seq: bigint; reason: number; dropOlder: boolean; state: SessionState };
   // Today's history requests waiting for the session's first snapshot.
   waiting: { m: SessionMessage; deliver: (m: SessionMessage) => void }[];
   // The requests closed lately, newest last (the state keeps only open ones).
@@ -219,7 +219,7 @@ export class ModelLink {
         const h = this.held.get(key(ref.instance, ref.session));
         if (!h?.watched || h.draining) return;
         const s = b.value;
-        if (!h.parts) h.parts = { epoch: s.epoch, seq: s.seq, reason: s.reason, state: s.state ?? emptyState() };
+        if (!h.parts) h.parts = { epoch: s.epoch, seq: s.seq, reason: s.reason, dropOlder: s.dropOlder, state: s.state ?? emptyState() };
         else {
           const more = s.state ?? emptyState();
           h.parts.state.items.push(...more.items);
@@ -232,7 +232,7 @@ export class ModelLink {
         if (s.more) return;
         const p = h.parts;
         h.parts = undefined;
-        return this.snapshot(h, p.epoch, p.seq, p.state);
+        return this.snapshot(h, p.epoch, p.seq, p.state, p.dropOlder);
       }
       case "changes": {
         const ref = b.value.ref;
@@ -276,10 +276,11 @@ export class ModelLink {
 
   // A session whole: the items the client held before the snapshot's first
   // are kept when it holds that item too, from the same run
-  // (channel.proto, Snapshot).
-  private snapshot(h: Held, epoch: string, seq: bigint, s: SessionState): void {
+  // (channel.proto, Snapshot), unless pircd says one of them may have
+  // changed meanwhile (drop_older).
+  private snapshot(h: Held, epoch: string, seq: bigint, s: SessionState, dropOlder = false): void {
     const had = h.state;
-    if (had && had.run === s.run && s.items.length) {
+    if (had && !dropOlder && had.run === s.run && s.items.length) {
       const first = s.items[0]!.id;
       const at = had.items.findIndex((it) => it.id === first);
       if (at > 0) {
