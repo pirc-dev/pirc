@@ -8,7 +8,7 @@
 // tab's newer list, ending or leaving reaches it at once, and it reads the
 // record again at each login.
 import { fromBinary, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
-import { SessionCommandSchema, SessionReplySchema, type SessionCommand } from "@pirc/protocol/v2";
+import { ComputerReplySchema, ComputerRequestSchema, SessionCommandSchema, SessionReplySchema, type ComputerRequest, type SessionCommand } from "@pirc/protocol/v2";
 import { ROLE_COMPUTER, type E2e } from "@pirc/e2e";
 import type { Noise, SodiumStaticKey } from "@pirc/e2e/noise";
 import { ListBodySchema, type ListBody } from "@pirc/protocol/v1alpha2";
@@ -122,14 +122,25 @@ export class BrowserAccount {
         for (const x of link.sessions()) {
           if ((instance && x.instance !== instance) || (session && x.session !== session)) continue;
           const st = link.state(x.instance, x.session);
-          this.engine.client.setModel(hostKey, x.instance, x.session, st ? sessionModel(st, link.client, link.closings(x.instance, x.session)) : undefined);
+          this.engine.client.setModel(hostKey, x.instance, x.session, st ? sessionModel(st, link.client, link.closings(x.instance, x.session), link.computer) : undefined);
         }
       },
     });
-    this.engine.model = async (id, command) => {
+    this.engine.model = async (id, command, computer) => {
       const ref = this.engine.client.refOf(id);
       const link = ref && this.sessions?.modelOf(ref);
       if (!ref || !link) return { ok: false, code: "UNSUPPORTED", message: "this computer does not speak the session model" };
+      if (computer !== undefined) {
+        let req: ComputerRequest;
+        try {
+          req = fromJson(ComputerRequestSchema, computer as JsonValue);
+        } catch (e) {
+          return { ok: false, code: "INVALID", message: (e as Error).message };
+        }
+        const r = await link.computerRequest(req);
+        if (!r.ok) return { ok: false, code: REJECTION[r.rejection.code] ?? "FAILED", message: r.rejection.message };
+        return { ok: true, reply: toJson(ComputerReplySchema, r.reply) };
+      }
       let cmd: SessionCommand;
       try {
         cmd = fromJson(SessionCommandSchema, command as JsonValue);

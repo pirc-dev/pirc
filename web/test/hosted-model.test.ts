@@ -24,7 +24,7 @@ import { signer, signUp, until } from "../../extension/test/hosted-kit.ts";
 import { Harness, startHostedRelay, startPi } from "../../test/harness.ts";
 import { Client } from "../core/client.ts";
 import { create } from "@bufbuild/protobuf";
-import { SessionCommandSchema } from "@pirc/protocol/v2";
+import { ComputerRequestSchema, SessionCommandSchema } from "@pirc/protocol/v2";
 
 import { HostedSessions } from "../core/hosted/sessions.ts";
 import { sessionModel } from "../core/model.ts";
@@ -85,7 +85,7 @@ test("the web app's Client speaks v2 to pircd and shows both pis' sessions", { s
       for (const x of link.sessions()) {
         if ((instance && x.instance !== instance) || (session && x.session !== session)) continue;
         const st = link.state(x.instance, x.session);
-        client.setModel(hostKey, x.instance, x.session, st ? sessionModel(st, link.client, link.closings(x.instance, x.session)) : undefined);
+        client.setModel(hostKey, x.instance, x.session, st ? sessionModel(st, link.client, link.closings(x.instance, x.session), link.computer) : undefined);
       }
     },
   });
@@ -140,6 +140,13 @@ test("the web app's Client speaks v2 to pircd and shows both pis' sessions", { s
     const set = await sessions.modelOf(refA)!.command(refA.instanceId, refA.sessionId, create(SessionCommandSchema, { body: { case: "setSetting", value: { id: "model", value: "fake/fake-2" } } }));
     assert.equal(set.body.case, "accepted", JSON.stringify(set.body));
     await until("the model changed", () => client.snapshot().sessions.find((x) => x.id === a.id)?.sessionModel?.settings.find((x) => x.id === "model")?.current === "fake/fake-2", 30_000);
+    // A request to the computer goes and comes back: a launch of an agent
+    // it does not have is refused as such; the agents it has are in the view.
+    const launched = await sessions.modelOf(refA)!.computerRequest(create(ComputerRequestSchema, { body: { case: "launch", value: { agent: "no-such-agent", folder: "~" } } }));
+    assert.equal(launched.ok, false);
+    assert.equal(!launched.ok && launched.rejection.code, 1, JSON.stringify(launched));
+    assert.ok(client.snapshot().sessions.find((x) => x.id === a.id)?.sessionModel?.agentsHere.some((x) => x.id === "pi"));
+
     // A prompt after the reply, and its answer, through the same link.
     const again = await client.ask(a.id, { case: "prompt", value: { requestId: client.id(), text: "again a" } });
     assert.equal(again.body.case, "accepted", JSON.stringify(again.body));

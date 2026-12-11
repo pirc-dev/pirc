@@ -5,7 +5,7 @@
 // session's view (view.ts, SessionView.sessionModel); open values stay numbers, as
 // session.proto has them, so a value a later model adds reaches the page,
 // which shows it by its label. Nothing here runs only on Node.
-import type { Option as OptionMsg, Request as RequestMsg, SessionState } from "@pirc/protocol/v2";
+import type { Computer, Option as OptionMsg, Request as RequestMsg, SessionState } from "@pirc/protocol/v2";
 
 export interface SessionModel {
   agent?: { id: string; name: string; version: string };
@@ -34,6 +34,9 @@ export interface SessionModel {
   queue?: { entries: { id: string; text: string; delivery: number; editable: boolean; mine: boolean }[]; complete: boolean };
   actions: ActionView[];
   children: ChildView[];
+  // The agents its computer has, and whether each can be started there
+  // (computer.proto, AgentInfo).
+  agentsHere: { id: string; name: string; launch: boolean; why: string; headless: boolean }[];
   // Requests closed lately, newest last: outcome as RequestClosed's, `mine`
   // when this device answered.
   closed: { requestId: string; title: string; outcome: number; mine: boolean; reason: string; at: number }[];
@@ -132,7 +135,7 @@ function request(r: RequestMsg): RequestView {
 }
 
 /** The page's view of a session's model state; `client` is this device as pircd names it (HostWelcome.client). */
-export function sessionModel(s: SessionState, client = "", closed: { requestId: string; title: string; outcome: number; answeredBy: string; reason: string; at: number }[] = []): SessionModel {
+export function sessionModel(s: SessionState, client = "", closed: { requestId: string; title: string; outcome: number; answeredBy: string; reason: string; at: number }[] = [], computer?: Computer): SessionModel {
   const info = s.info;
   const st = info?.state;
   return {
@@ -163,6 +166,7 @@ export function sessionModel(s: SessionState, client = "", closed: { requestId: 
     queue: s.queue ? { entries: s.queue.entries.map((e) => ({ id: e.id, text: e.text, delivery: e.delivery, editable: e.editable, mine: !!client && e.client === client })), complete: s.queue.complete } : undefined,
     actions: (s.actions?.actions ?? []).map((a) => ({ id: a.id, label: a.label, available: a.available, unavailableReason: a.unavailableReason, atComputer: a.atComputer, takes: [...a.takes] })),
     closed: closed.map((c) => ({ requestId: c.requestId, title: c.title, outcome: c.outcome, mine: !!client && c.answeredBy === client, reason: c.reason, at: c.at })),
+    agentsHere: (computer?.agents ?? []).map((a) => ({ id: a.agent?.id ?? "", name: a.agent?.name ?? "", launch: a.launch, why: a.why, headless: a.headless })),
     children: s.children.map((c) => ({
       id: c.id,
       parentId: c.parentId,

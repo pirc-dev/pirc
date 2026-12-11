@@ -413,6 +413,15 @@ export class Live {
     return r;
   }
 
+  // A request to the computer a session runs on (computer.proto,
+  // ComputerRequest, in JSON form), as a launch of any of its agents.
+  async computer(sessionId: string, request: Record<string, unknown>): Promise<{ ok: true; reply: unknown } | { ok: false; code: string; message: string }> {
+    this.lastAlive = Date.now();
+    const r = await call<({ ok: true; reply: unknown } | { ok: false; code: string; message: string }) & { id: string }>(`/api/sessions/${encodeURIComponent(sessionId)}/model`, { computer: request });
+    await this.reach(r.id);
+    return r;
+  }
+
   // Approves or rejects a host asking to join; resolves once the list on
   // screen no longer has it.
   decide(key: string, approve: boolean, label?: string): Promise<RelayAnswer> {

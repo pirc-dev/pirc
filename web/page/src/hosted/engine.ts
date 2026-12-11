@@ -24,10 +24,11 @@ export class Engine {
   private readonly images = new Map<string, string>();
   /**
    * Carries out a command of the session model's own for a session the
-   * page shows (account.ts): its reply in Protocol Buffers' JSON form, or
+   * page shows, or with `computer` a request to its computer, such as a
+   * launch of another agent (account.ts): its reply in Protocol Buffers' JSON form, or
    * why not.
    */
-  model: (id: string, command: unknown) => Promise<{ ok: true; reply: unknown } | { ok: false; code: string; message: string }> = async () => ({ ok: false, code: "UNSUPPORTED", message: "this computer does not speak the session model" });
+  model: (id: string, command: unknown, computer?: unknown) => Promise<{ ok: true; reply: unknown } | { ok: false; code: string; message: string }> = async () => ({ ok: false, code: "UNSUPPORTED", message: "this computer does not speak the session model" });
   /** The chat the page shows, as it last asked for its snapshot; onViewing hears of each. */
   viewed: string | undefined;
   onViewing: (chatId: string | undefined) => void = () => {};
@@ -45,8 +46,8 @@ export class Engine {
     // A command of the session model's own (core/model.ts), answered with
     // the stream's position once done, as the other commands are.
     this.app.post("/api/sessions/:id/model", async (c) => {
-      const body = (await c.req.json().catch(() => ({}))) as { command?: unknown };
-      const r = await this.model(c.req.param("id"), body.command);
+      const body = (await c.req.json().catch(() => ({}))) as { command?: unknown; computer?: unknown };
+      const r = await this.model(c.req.param("id"), body.command, body.computer);
       return c.json({ ...r, id: this.log.id(this.log.seq) });
     });
     sessionApi(this.app, { client: this.client, log: this.log, guard: () => async (_c, next) => next(), alive: () => () => true });

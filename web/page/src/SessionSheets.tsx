@@ -6,7 +6,6 @@ import type { Branch, ModelChoice, PastSession } from "../../core/results.ts";
 import type { ActionView, SessionModel } from "../../core/model.ts";
 import type { SessionView, UserItem } from "../../core/view.ts";
 import { agentName, agentOf } from "./agents.tsx";
-import { SettingsGroups } from "./AgentSettings.tsx";
 import { live } from "./live.ts";
 import { Icon } from "./icons.tsx";
 import { useLayer } from "./layer.ts";
@@ -411,7 +410,7 @@ const hintOf = (s: SessionView) => (command: string) => (agentOf(s) === "pi" ? `
 const SHEETS: Record<string, "rename" | "resume" | "branches" | "new" | "stop"> = { rename: "rename", resume: "resume", branches: "branches", clear: "new", quit: "stop" };
 const ELSEWHERE = new Set(["stop", "fork", "rewind", "navigate", "undo", "redo", "background", "cancel", "move"]);
 
-// A session on the session model: its settings, what it has used of its
+// A session on the session model (its settings are the box's): what it has used of its
 // limits, and its actions as the agent lists them, each unavailable one
 // saying why and one only the computer takes shown, not offered.
 function ModelMenu(p: { session: SessionView; model: SessionModel; busy: boolean; cost?: string; close: () => void; say: (s: string) => void; run: Run; go: (m: "rename" | "resume" | "branches" | "new" | "stop") => void }) {
@@ -427,7 +426,6 @@ function ModelMenu(p: { session: SessionView; model: SessionModel; busy: boolean
   const shown = m.actions.filter((a) => !ELSEWHERE.has(a.id) && !(a.takes.length && !SHEETS[a.id] && a.id !== "compact"));
   return (
     <>
-      <SettingsGroups session={s} after={p.close} />
       <SheetGroup>
         <SheetRow label="Cost and context" value={p.cost && <span className="text-[14.5px] text-ink2 tabular-nums">{p.cost}</span>} />
         {m.limits.map((l) => (
