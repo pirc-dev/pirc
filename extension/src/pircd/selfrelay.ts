@@ -12,6 +12,7 @@ import { loadOrCreateKey, RelayConnection, type ConnectionState } from "@pirc/re
 
 import type { HostConfig } from "../config.ts";
 import { HOSTED_PAYLOAD_BYTES, type Carried, type HostedStatus } from "../hosted.ts";
+import { V2_FRAME_MIN } from "./derive.ts";
 import type { ModelChannel, ModelHost } from "./model.ts";
 
 // How long an instance's connection stays once its last session ended: a
@@ -59,18 +60,18 @@ class SelfClient implements ModelChannel {
     this.client = { signingKey: key };
   }
 
-  sendV2(key: string, f: HostFrame): boolean {
+  // Every frame on the computer's connection: one stream, in order, never
+  // crossing another connection's.
+  sendV2(_key: string, f: HostFrame): boolean {
     if (this.state === "closed") return false;
-    const listing = f.body.case === "welcome" || f.body.case === "computer" || f.body.case === "session" || f.body.case === "gone" || f.body.case === "listed";
-    const [instance, session] = key && !listing ? (key.split("\n") as [string, string]) : [undefined, undefined];
-    return this.relay.toClient(instance, session, this.client.signingKey, create(SessionMessageSchema, { body: { case: "v2", value: toBinary(HostFrameSchema, f) } }));
+    return this.relay.toClient(this.client.signingKey, create(SessionMessageSchema, { body: { case: "v2", value: toBinary(HostFrameSchema, f) } }));
   }
 
   close(): void {
     if (this.state === "closed") return;
     this.state = "closed";
     this.relay.forget(this);
-    this.relay.toClient(undefined, undefined, this.client.signingKey, errorReply("", ErrorCode.INVALID, "pircd ended this client's v2 conversation: say hello again"));
+    this.relay.toClient(this.client.signingKey, errorReply("", ErrorCode.INVALID, "pircd ended this client's v2 conversation: say hello again"));
   }
 }
 
@@ -159,22 +160,12 @@ export class SelfRelay {
     if (instanceId !== this.sink.instanceId) this.close(instanceId);
   }
 
-  /**
-   * A frame to one client, on the connection of the session it is about;
-   * on the computer's when none, or when that one is not up (the session
-   * ended, or its connection is still opening).
-   */
-  toClient(instance: string | undefined, session: string | undefined, clientKey: Uint8Array, m: SessionMessage): boolean {
-    let i = instance ?? this.sink.instanceId;
-    let s = session ?? this.sink.computerSession();
-    let k = this.conns.get(i);
-    if (!k?.ready || !k.sessions.has(s)) {
-      i = this.sink.instanceId;
-      s = this.sink.computerSession();
-      k = this.conns.get(i);
-    }
+  /** A frame to one client, on the computer's connection. */
+  toClient(clientKey: Uint8Array, m: SessionMessage): boolean {
+    const i = this.sink.instanceId;
+    const k = this.conns.get(i);
     if (!k?.ready) return false;
-    return k.conn.send(create(FrameSchema, { body: { case: "routed", value: { session: this.ref(i, s), clientKey, payload: toBinary(SessionMessageSchema, m) } } }));
+    return k.conn.send(create(FrameSchema, { body: { case: "routed", value: { session: this.ref(i, this.sink.computerSession()), clientKey, payload: toBinary(SessionMessageSchema, m) } } }));
   }
 
   forget(c: SelfClient): void {
@@ -258,6 +249,11 @@ export class SelfRelay {
     const key = Buffer.from(clientKey).toString("hex");
     let c = this.clients.get(key);
     if (f.body.case === "hello") {
+      // Its frames too small for v2's (derive.ts): today's protocol only.
+      if (this.maxPayloadBytes < V2_FRAME_MIN) {
+        this.sink.log(`a v2 hello refused: the relay's frames take ${this.maxPayloadBytes} bytes, under ${V2_FRAME_MIN}`);
+        return reply(errorReply(messageRequestId(m), ErrorCode.INVALID, "this relay's frames are too small for v2: speak today's protocol"));
+      }
       if (c) {
         c.state = "closed";
         this.clients.delete(key);
@@ -279,8 +275,9 @@ export class SelfRelay {
     const old = Date.now() - CLIENT_IDLE_MS;
     for (const [key, c] of this.clients) {
       if (c.at >= old && this.clients.size <= CLIENTS_MAX) break;
-      c.state = "closed";
+      // Told, so that one that only listens says hello again.
       this.clients.delete(key);
+      c.close();
     }
   }
 }

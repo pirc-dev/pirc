@@ -391,3 +391,21 @@ test("a tool's progress comes before its result in one batch, cut to the frame; 
   assert.deepEqual(seqs(out), out.map((_, i) => BigInt(i + 1)));
   assert.deepEqual(bodies(derive(d, s, [{ append: { itemId: "t", block: 0, text: "stray" } }])), []);
 });
+
+test("an old client's note with an option that takes a written reply is that reply", () => {
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
+  const s = state({ ...(START as object), requests: [{ id: "r1", title: "Edit?", revision: 1, permission: { options: [{ id: "yes", label: "Yes" }, { id: "no", label: "No, and tell Claude what to do differently", takesReply: true }] } }] });
+  const answer = (value: JsonValue) => d.translate(fromJson(SessionMessageSchema, { requestId: "q1", answer: { questionId: "r1#1", ...(value as object) } }), s);
+  const no = answer({ option: 1, note: "use tabs" });
+  assert.ok(no.kind === "command" && no.command.body.case === "answer");
+  assert.deepEqual([no.command.body.value.optionId, no.command.body.value.reply, no.command.body.value.note], ["no", "use tabs", ""]);
+  const yes = answer({ option: 0, note: "thanks" });
+  assert.ok(yes.kind === "command" && yes.command.body.case === "answer");
+  assert.deepEqual([yes.command.body.value.reply, yes.command.body.value.note], ["", "thanks"]);
+});
+
+test("v2 is announced only where its frames fit", () => {
+  const small = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 256 * 1024 }, 0n);
+  const big = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
+  assert.deepEqual([small.announcement(state(START)).models, big.announcement(state(START)).models], [[], [2]]);
+});

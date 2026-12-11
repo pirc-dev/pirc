@@ -368,3 +368,37 @@ test("Fable review round 4: a client's dismiss closes as dismissed; a template q
   assert.ok(state().commands?.commands.some((c) => c.name === "deploy"));
   live.dispose();
 });
+
+test("Fable review round 5: a template pi refuses, or holds while it compacts, claims no message typed at the computer", async () => {
+  {
+    const { pi, live, state, cmd } = await setup();
+    pi.model = undefined;
+    const r = await cmd({ case: "prompt", value: { command: "review", text: "now" } }, "k-1");
+    assert.equal(r.body.case, "rejection");
+    pi.model = { provider: "p", id: "m" };
+    const typed = user("typed at the terminal");
+    live.onInput();
+    live.onWorking(true);
+    live.onMessageEnd(typed);
+    pi.persist(typed);
+    await wait(30);
+    const it = state().items.find((i) => i.kind.case === "user");
+    assert.ok(it?.kind.case === "user");
+    assert.deepEqual([it.kind.value.from, it.kind.value.client, it.kind.value.idempotencyKey], [1, "", ""]);
+    live.dispose();
+  }
+  {
+    const { pi, live, state, cmd } = await setup();
+    live.onCompactStart();
+    await wait(5);
+    await cmd({ case: "prompt", value: { command: "review", text: "now" } }, "k-2");
+    const typed = user("typed during the compaction");
+    live.onMessageEnd(typed);
+    pi.persist(typed);
+    await wait(30);
+    const it = state().items.find((i) => i.kind.case === "user");
+    assert.ok(it?.kind.case === "user");
+    assert.equal(it.kind.value.client, "");
+    live.dispose();
+  }
+});

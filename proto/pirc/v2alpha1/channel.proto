@@ -16,11 +16,14 @@ syntax = "proto3";
 //   (session.proto v1alpha1, SessionMessage.v2). pircd holds one relay
 //   connection per agent instance and one of its own for the computer; a
 //   client says hello to the computer's, and sends to a session's
-//   instance. pircd's v2 frames go to that one client (Routed.client_key
-//   set), never as broadcasts, so an older client attached to the same
+//   instance. pircd's v2 frames all come on the computer's connection, in
+//   order, to that one client (Routed.client_key set), never as broadcasts, so an older client attached to the same
 //   session sees only today's protocol. A session whose announcement
 //   lists no models speaks only today's: an older pi answers a v2 frame
-//   INVALID.
+//   INVALID. With no channel to tell a client gone, pircd forgets one it
+//   has not heard from in an hour, and the longest quiet past 256 at
+//   once, sending it an error (INVALID, "say hello again"): a client that
+//   only listens says hello again then, and takes the session whole.
 //
 // A client that speaks v2 to a computer that does not is served today's
 // protocol, as before; pircd derives it from the model for clients that
@@ -141,7 +144,9 @@ message Send {
   oneof body {
     // Send this session to this channel, whole or from the position
     // given, then its events, until unsubscribed or the channel ends. At
-    // most 8 sessions per channel: a ninth is rejected, 7.
+    // most 8 sessions per channel: a ninth is rejected, 7. A session
+    // subscribed already comes whole again, whatever the position (its
+    // expanded children forgotten): events on their way would come twice.
     Subscribe subscribe = 3;
     Unsubscribe unsubscribe = 4;
     // A page of the session's items older than the client has.
@@ -203,14 +208,20 @@ message Reply {
     OlderPage older = 4;
     ComputerReply computer = 5;
     // Refused by pircd before reaching the agent, with Rejection's codes:
-    // 2 busy: another answer to the same request is with the agent now;
-    //   send it again once the request changes (retryable). If the agent
-    //   refuses that answer, the request is open again.
+    // 2 busy, retryable:
+    //   - another answer to the same request is with the agent now; send
+    //     it again once the request changes. If the agent refuses that
+    //     answer, the request is open again;
+    //   - the session's agent is reconnecting (its link closed, or moved
+    //     to another while this was with it): send it again in a moment,
+    //     under the same idempotency key. It may have run: the agent
+    //     answers a key it took with its first reply.
     // 4 the session, or the request, is gone.
     // 6 conflict: the request was answered first (RequestClosed says by
     //   whom), or the answer names a revision the request no longer has
     //   (Request.revision).
-    // 7 too many: subscriptions on the channel, sends in flight.
+    // 7 too many: subscriptions on the channel, sends in flight, uploads
+    //   waiting for a prompt (Upload).
     // 8 not offered: an action not listed or not available; a request,
     //   an option, a setting or a command marked at_computer; a setting
     //   value not among its values; a request kind the session does not

@@ -129,3 +129,55 @@ test("an event of a later minor than the client's: the session whole (reason 6),
     mock.timers.reset();
   }
 });
+
+test("snapshots in parts are each link's: one link's parts never join another's", () => {
+  const { m } = host();
+  const a = link("i");
+  const b = link("i");
+  m.adapterConnected(a);
+  m.adapterFrame(a, snap("s", { info: { sessionId: "s", name: "A" }, run: "r1", items: [{ id: "a1", order: "1", user: { text: "x" } }] }, true));
+  // B connects while A is between parts: A's parts go on.
+  m.adapterConnected(b);
+  m.adapterFrame(a, snap("s", { items: [{ id: "a2", order: "2", user: { text: "y" } }] }));
+  assert.deepEqual(m.held().find((h) => h.session === "s")!.state.items.map((x) => x.id), ["a1", "a2"]);
+  // A starts another, dies part way; B sends the session whole: B's alone.
+  m.adapterFrame(a, snap("t", { info: { sessionId: "t", name: "A" }, run: "r1", items: [{ id: "x1", order: "1", user: { text: "x" } }] }, true));
+  m.adapterClosed(a);
+  m.adapterFrame(b, snap("t", { info: { sessionId: "t", name: "B" }, run: "rB", items: [{ id: "b1", order: "1", user: { text: "b" } }] }));
+  const t = m.held().find((h) => h.session === "t")!;
+  assert.deepEqual([t.state.info?.name, t.state.items.map((x) => x.id)], ["B", ["b1"]]);
+});
+
+test("a session another link is part way through sending whole stays past the closed link's grace", () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const { m, changes } = host();
+    const a = link("i");
+    const b = link("i");
+    m.adapterConnected(a);
+    m.adapterFrame(a, snap("s", { info: { sessionId: "s" }, run: "r1" }));
+    m.adapterConnected(b);
+    mock.timers.tick(ADAPTER_GRACE_MS + 10);
+    m.adapterFrame(b, snap("s", { info: { sessionId: "s" }, run: "r2" }, true));
+    m.adapterClosed(a);
+    mock.timers.tick(ADAPTER_GRACE_MS + 10);
+    m.adapterFrame(b, snap("s", { items: [] }));
+    assert.ok(!changes.some((c) => c.kind === "ended"));
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("a reload: what was in flight with the closed link is answered busy, and today's history asked in the gap at once", async () => {
+  const { m } = host();
+  const a = link("i");
+  m.adapterConnected(a);
+  m.adapterFrame(a, snap("s", { info: { sessionId: "s" }, run: "r1" }));
+  let reply = "";
+  m.sessionCommand("i", "s", fromJson(SessionCommandSchema, { idempotencyKey: "k", prompt: { text: "hi" } }), { key: new Uint8Array(32), name: "c", done: (r) => (reply = r.$typeName === "pirc.v2alpha1.Rejection" ? `rejected ${r.code}` : r.body.case === "rejection" ? `rejected ${r.body.value.code}` : String(r.body.case)) });
+  m.adapterClosed(a);
+  assert.equal(reply, "rejected 2");
+  const at = Date.now();
+  assert.equal(await m.older("i", "s", 100n, 10), undefined);
+  assert.ok(Date.now() - at < 500);
+});

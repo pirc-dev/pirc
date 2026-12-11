@@ -82,6 +82,9 @@ export class ClaudeSession {
   private commandNames: Set<string> | undefined;
   private lastReply = "";
   private pending = new Map<string, Pending>();
+  // Asks a client's answer is on its way to: the plugin's close of one
+  // waits for the answer's reply, which says who answered it.
+  private answering = new Map<string, { closed?: number }>();
   private costSoFar = 0;
   private spent = 0;
   private name = "";
@@ -180,13 +183,26 @@ export class ClaudeSession {
       case "commands":
         if (Array.isArray(e.commands)) this.listCommands(e.commands);
         return;
+      case "effort": {
+        // Chosen at the terminal: a level we know, or not known.
+        const level = String(e.level ?? "");
+        this.effort = (EFFORTS as readonly string[]).includes(level) ? level : "";
+        this.model.infoChange({ effortLabel: this.effort });
+        return this.settings();
+      }
       case "ask_closed":
-        this.pending.delete(String(e.id));
+      {
+        const id = String(e.id);
         // Given up on as the turn was stopped: withdrawn; else the
         // terminal answered it (a background agent's may close after the
         // turn ended).
-        this.model.closeRequest(String(e.id), this.stopping ? WITHDRAWN : ANSWERED_OUTSIDE);
+        const outcome = this.stopping ? WITHDRAWN : ANSWERED_OUTSIDE;
+        const a = this.answering.get(id);
+        if (a) return void (a.closed = outcome);
+        this.pending.delete(id);
+        this.model.closeRequest(id, outcome);
         return this.state();
+      }
       case "end":
         return this.model.ended(1);
     }
@@ -209,6 +225,8 @@ export class ClaudeSession {
       modelLabel: this.current.name,
       deliveries: [1, 2],
       currency: "USD",
+      // The plugin left the oldest rows out, or all of them.
+      historyPartial: h.historyPartial === true,
     });
     this.settings();
     this.actions();
@@ -378,7 +396,12 @@ export class ClaudeSession {
           summary: ch.input !== undefined ? summarize(name, ch.input) : (was?.summary ?? name),
           description: ch.input !== undefined ? said(ch.input) : (was?.description ?? ""),
           // Made again once the result says whether a write made the file.
-          changes: ch.input !== undefined || (was && !was.inputCut) ? changesOf(name, ch.input ?? was!.input, ch.output ?? was?.output) : (was?.changes ?? []),
+          // One whose input was cut keeps its diff; a write's result
+          // still says whether it made the file.
+          changes:
+            ch.input !== undefined || (was && !was.inputCut)
+              ? changesOf(name, ch.input ?? was!.input, ch.output ?? was?.output)
+              : (was?.changes ?? []).map((c) => (name === "Write" && ch.output !== undefined ? { ...c, kind: writeKind(ch.output) } : c)),
           ...(ch.input !== undefined ? inOut(ch.input, undefined) : { input: was?.input ?? "", inputCut: was?.inputCut ?? false }),
           ...(ch.output !== undefined ? { output: cutText(ch.output)[0], outputCut: cutText(ch.output)[1] } : { output: was?.output ?? "", outputCut: was?.outputCut ?? false }),
           cancellable: ch.status === 2,
@@ -556,6 +579,12 @@ export class ClaudeSession {
     if (a.dismiss) return { behavior: "deny", message: "Dismissed from PiRC.", interrupt: true };
     if (p.questions) {
       const answers: Record<string, string> = {};
+      // Every question is required: one left blank is not an answer.
+      const blank = p.questions.findIndex((_, i) => {
+        const f = a.fields.find((x) => x.questionId === `q${i}`);
+        return !f || (!f.optionIds.length && !f.text.trim());
+      });
+      if (blank >= 0) throw new Refused(INVALID, `"${p.questions[blank].question}" has no answer`);
       p.questions.forEach((q, i) => {
         const f = a.fields.find((x) => x.questionId === `q${i}`);
         if (!f) return;
@@ -613,7 +642,22 @@ export class ClaudeSession {
       },
       answer: async (a, r, client) => {
         const decision = this.decide(r, a);
-        await must({ c: "answer", id: r.id, decision });
+        if (this.answering.has(r.id)) throw new Refused(BUSY, "an answer to that is already on its way");
+        const held = { closed: undefined as number | undefined };
+        this.answering.set(r.id, held);
+        try {
+          await must({ c: "answer", id: r.id, decision });
+        } catch (err) {
+          // Refused: closed as the plugin said, if it said so meanwhile.
+          if (held.closed !== undefined) {
+            this.pending.delete(r.id);
+            this.model.closeRequest(r.id, held.closed);
+            this.state();
+          }
+          throw err;
+        } finally {
+          this.answering.delete(r.id);
+        }
         this.pending.delete(r.id);
         this.model.closeRequest(r.id, a.dismiss ? DISMISSED : ANSWERED, client);
         this.state();
@@ -737,7 +781,8 @@ function changesOf(name: string, input: string, output?: string): FileChange[] {
   const i = parsed(input);
   const path = typeof i.file_path === "string" ? i.file_path : "";
   if (!path) return [];
-  const lines = (s: unknown, mark: string) => (typeof s === "string" && s !== "" ? s.split("\n").map((l) => mark + l) : []);
+  // A last newline ends the last line; it starts none.
+  const lines = (s: unknown, mark: string) => (typeof s === "string" && s !== "" ? s.replace(/\n$/, "").split("\n").map((l) => mark + l) : []);
   // Where in the file is not known: each hunk is numbered from line 1.
   const hunk = (o: unknown, n: unknown) => {
     const old = lines(o, "-");
@@ -750,9 +795,13 @@ function changesOf(name: string, input: string, output?: string): FileChange[] {
   else if (name === "Write") diff = hunk("", i.content);
   else return [];
   const c = fileChange(path, `--- ${path}\n+++ ${path}\n${diff}`);
-  // A write makes the file unless its result says it was there.
-  if (name === "Write") c.kind = output !== undefined && /^\s*The file .* has been updated/i.test(output) ? 3 : 1;
+  if (name === "Write") c.kind = writeKind(output);
   return [c];
+}
+
+// A write makes the file unless its result says it was there.
+function writeKind(output: string | undefined): number {
+  return output !== undefined && /^\s*The file .* has been updated/i.test(output) ? 3 : 1;
 }
 
 function summarize(name: string, input: string): string {

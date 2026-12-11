@@ -52,10 +52,15 @@ const NOTICE: Record<number, NoticeKind> = { 1: NoticeKind.FINISHED, 2: NoticeKi
 const SELECT_MAX = 64;
 // A tool result's text, at most, as today's pis cut it.
 const RESULT_MAX = 64 * 1024;
+/**
+ * The smallest frame v2 is served over: an item of 512 KiB (session.proto)
+ * with room for its frame. A relay whose frames are smaller gets today's
+ * protocol only.
+ */
+export const V2_FRAME_MIN = 640 * 1024;
 // Old clients' prompts carry this before their request ID as the
 // command's idempotency key, so the user message names the request.
 export const V1_KEY = "v1:";
-
 
 /** What a derivation needs of pircd. */
 export interface DeriveContext {
@@ -198,7 +203,9 @@ export class Derivation {
       updateAvailable: part && (part.status === 2 || part.status === 3) ? c.pircdVersion : "",
       notificationsMuted: info?.muted ?? false,
       latestMessage: latest?.text ? { fromUser: latest.from !== 0, text: latest.text, at: latest.at ? ms(latest.at) : undefined } : undefined,
-      models: [2],
+      // v2 only where its frames fit: a self-hosted relay with small ones
+      // carries today's protocol alone.
+      models: this.ctx.budget() >= V2_FRAME_MIN ? [2] : [],
     });
   }
 
@@ -518,6 +525,9 @@ export class Derivation {
       if (v.case === "option") {
         const o = opts[v.value as number];
         if (!o) return bad("no such option");
+        // Today's note with an option that takes a written reply is that
+        // reply ("No, and tell Claude what to do differently").
+        if ("takesReply" in o && o.takesReply && a.note.trim()) return cmd({ case: "answer", value: { requestId: r.id, revision: r.revision, optionId: o.id, reply: a.note } });
         return answer({ optionId: o.id });
       }
       if (v.case === "text" && k.case === "planReview" && k.value.takesReply) return answer({ reply: v.value as string });

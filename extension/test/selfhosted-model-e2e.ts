@@ -123,7 +123,7 @@ try {
   const ref2 = { instance: s2.ref.instanceId, session: s2.ref.sessionId };
   sendV2(s2.ref, "x1", { send: { clientSeq: "1", ref: ref2, subscribe: {} } });
   const snap = await until("pi2's snapshot", () => v2.find((x) => x.f.body.case === "snapshot"));
-  assert.equal(key(snap.on), key(s2.ref), "on pi2's session");
+  assert.equal(key(snap.on), key(own.ref), "on the computer's session, as every v2 frame");
   assert.ok(v2.some((x) => x.f.body.case === "reply"));
   sendV2(s2.ref, "x2", { send: { clientSeq: "2", ref: ref2, command: { idempotencyKey: "k1", prompt: { text: "hello from v2" } } } });
   await until("pi2's model asked", () => pi2.modelRequests.length > 0);

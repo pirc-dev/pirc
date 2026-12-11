@@ -23,8 +23,19 @@ const S: {
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 
 function send($: any, o: object) {
-  if (S.token === undefined) return
-  $.process.send({ token: S.token, text: JSON.stringify(o) + '\n' }).catch((err: unknown) => $.ui.log(`pirc: a line to the bridge was lost: ${String(err)}`))
+  void sent($, o)
+}
+
+// The same, saying whether the line went.
+async function sent($: any, o: object): Promise<boolean> {
+  if (S.token === undefined) return false
+  try {
+    await $.process.send({ token: S.token, text: JSON.stringify(o) + '\n' })
+    return true
+  } catch (err) {
+    $.ui.log(`pirc: a line to the bridge was lost: ${String(err)}`)
+    return false
+  }
 }
 
 // An answer's fate, told to the bridge: taken, or beaten to it.
@@ -213,7 +224,11 @@ export const register: Register = on => {
   on('command.run', async ($, e, next) => {
     if (e.origin?.kind !== 'plugin') {
       if (e.command === 'model') S.model = undefined
-      if (e.command === 'effort') S.effort = undefined
+      if (e.command === 'effort') {
+        S.effort = undefined
+        // What clients show as the current level: the one typed, if any.
+        send($, { t: 'effort', level: e.args.trim().split(/\s+/)[0] ?? '' })
+      }
     }
     return next(e)
   })
@@ -376,17 +391,22 @@ async function hello($: any) {
   // A ranged read, as only one names each row's uuid: what the bridge finds
   // each one's time by.
   const got = await $.session.messages({ last: 4096 }).catch(() => [])
-  const history = trimmed(Array.isArray(got) ? got : [])
-  send($, {
+  const rows = Array.isArray(got) ? got : []
+  const history = trimmed(rows)
+  const hello = {
     t: 'hello',
     sessionId: await $.session.id(),
     cwd: await $.session.cwd(),
     transcript: info.transcriptPath ?? '',
     model: await $.session.model(),
     history,
+    // Rows left out: past the 4096 read, or past the budget.
+    historyPartial: history.length < rows.length || rows.length >= 4096,
     // The slash commands Claude Code has: what typed text would run.
     commands: await commands($),
-  })
+  }
+  // Too big after all: the session is shared still, without its past.
+  if (!(await sent($, hello)) && history.length) await sent($, { ...hello, history: [], historyPartial: true })
 }
 
 async function commands($: any) {
@@ -404,12 +424,31 @@ function trimmed(rows: any[]): any[] {
     role: r.role,
     text: cut(r.text) ?? '',
     uuid: r.uuid,
-    toolUses: (r.toolUses ?? []).map((u: any) => ({ tool_use_id: u.tool_use_id ?? u.id, tool: u.tool ?? u.name, input: u.input, text: cut(u.text), isError: u.isError })),
+    toolUses: (r.toolUses ?? []).map((u: any) => ({ tool_use_id: u.tool_use_id ?? u.id, tool: u.tool ?? u.name, input: cutAll(u.input), text: cut(u.text), isError: u.isError })),
   }))
   let size = 0
   for (let i = out.length - 1; i >= 0; i--) {
-    size += JSON.stringify(out[i]).length
+    size += utf8Bytes(JSON.stringify(out[i]))
     if (size > HELLO_BUDGET) return out.slice(i + 1)
   }
   return out
+}
+
+// A tool's input with each text in it cut, as a write's content can be
+// megabytes.
+function cutAll(v: unknown, depth = 0): unknown {
+  if (typeof v === 'string') return v.slice(0, TEXT_MAX)
+  if (depth > 4 || v === null || typeof v !== 'object') return v
+  if (Array.isArray(v)) return v.map(x => cutAll(x, depth + 1))
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cutAll(x, depth + 1)]))
+}
+
+// A line's size as sent: UTF-8 bytes, not UTF-16 units.
+function utf8Bytes(s: string): number {
+  let n = 0
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i)
+    n += c < 0x80 ? 1 : c < 0x800 ? 2 : c >= 0xd800 && c <= 0xdfff ? 2 : 3
+  }
+  return n
 }

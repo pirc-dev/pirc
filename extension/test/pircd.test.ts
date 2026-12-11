@@ -317,3 +317,9 @@ describe("pircd processes", { concurrency: true }, () => {
     b.l.close();
   });
 });
+
+test("the pircd a pi starts: PIRC_MODEL either way, a registration token only with the model", () => {
+  const env = { PATH: "/bin", PIRC_MODEL: "0", PIRC_TOKEN: "t", OTHER: "x" };
+  assert.deepEqual(cleanEnv(env), { PATH: "/bin", PIRC_MODEL: "0" });
+  assert.deepEqual(cleanEnv(env, true), { PATH: "/bin", PIRC_MODEL: "0", PIRC_TOKEN: "t" });
+});

@@ -410,3 +410,55 @@ test("Fable review round 4: an ask closed after a stopped turn is answered outsi
   const closed = sent.flatMap((e) => (e.body.case === "requestClosed" ? [e.body.value.outcome] : []));
   assert.deepEqual(closed, [2]);
 });
+
+test("Fable review round 5: an answer the ask took closes as the client's, though the plugin's close comes first; a refused one as the plugin said", async () => {
+  for (const [dismiss, ok, want] of [[false, true, [1, "phone"]], [true, true, [6, "phone"]], [false, false, [2, ""]]] as const) {
+    let c!: ClaudeSession;
+    const r = bare((x) => {
+      // The plugin's two lines in one read: its close before its reply.
+      if (x.c === "answer") c.onLine({ t: "ask_closed", id: "q1" });
+      return ok ? { ok: true, text: "" } : { ok: false, text: "conflict: answered first" };
+    });
+    c = r.c;
+    c.onLine({ t: "turn_start" });
+    c.onLine({ t: "ask", id: "q1", tool: "Bash", input: { command: "make" }, suggestions: [] });
+    const q = r.flush().requests[0];
+    const reply = await r.cmd({ case: "answer", value: { requestId: q.id, revision: q.revision, ...(dismiss ? { dismiss: true } : { optionId: "yes" }) } });
+    assert.equal(reply.body.case, ok ? "accepted" : "rejection");
+    r.flush();
+    const closed = r.sent.flatMap((e) => (e.body.case === "requestClosed" ? [[e.body.value.outcome, e.body.value.answeredBy]] : []));
+    assert.deepEqual(closed, [want]);
+  }
+});
+
+test("Fable review round 5: a question left blank is refused; a write's lines and kind; effort set at the terminal; a partial history", async () => {
+  const { c, flush, cmd, plugin } = bare(() => ({ ok: true, text: "" }));
+  c.onLine({ t: "turn_start" });
+  c.onLine({ t: "ask", id: "q2", tool: "AskUserQuestion", input: { questions: [{ question: "Which?", header: "Pick", options: [{ label: "a" }, { label: "b" }], multiSelect: false }] }, suggestions: [] });
+  const q = flush().requests[0];
+  const r = await cmd({ case: "answer", value: { requestId: q.id, revision: q.revision } });
+  assert.ok(r.body.case === "rejection" && r.body.value.code === 1);
+  assert.ok(!plugin.some((x) => x.c === "answer"));
+  // Ten lines, the last ended: ten added.
+  c.onLine({ t: "tool_start", id: "toolu_w1", key: "w1", name: "Write", input: { file_path: "/w/ten", content: "x\n".repeat(10) } });
+  // Over the input cap, to a file that was there.
+  c.onLine({ t: "tool_start", id: "toolu_w2", key: "w2", name: "Write", input: { file_path: "/w/big", content: "y".repeat(80_000) } });
+  c.onLine({ t: "tool_end", key: "w2", name: "Write", text: "The file /w/big has been updated successfully." });
+  const tool = (id: string) => {
+    const it = flush().items.find((i) => i.id === id);
+    assert.ok(it?.kind.case === "tool");
+    return it.kind.value;
+  };
+  const ten = tool("toolu_w1").changes[0];
+  assert.equal(ten.added, 10);
+  assert.ok(ten.patch.includes("@@ -0,0 +1,10 @@"));
+  assert.ok(tool("toolu_w2").inputCut);
+  assert.equal(tool("toolu_w2").changes[0].kind, 3);
+  c.onLine({ t: "effort", level: "max" });
+  assert.equal(flush().settings?.settings.find((s) => s.id === "effort")?.current, "max");
+  c.onLine({ t: "effort", level: "" });
+  assert.equal(flush().settings?.settings.find((s) => s.id === "effort")?.known, false);
+  const p = bare(() => ({ ok: true, text: "" }));
+  p.c.onLine({ t: "hello", sessionId: "s3", cwd: "/w", transcript: "", model: "claude-sonnet-5-5", history: [], historyPartial: true });
+  assert.equal(p.flush().info?.historyPartial, true);
+});
