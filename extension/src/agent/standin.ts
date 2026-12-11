@@ -458,7 +458,8 @@ export function standIn(agent: Agent, first: Model) {
       // installed runs (pircd/builds.ts); agent.version is the PiRC release.
       ...(agent.pircd ? { build: { version: agent.version, file: agent.pircd } } : {}),
       ...(agent.model && pircdSettings(config).model ? { maxVersion: 4 } : {}),
-      env: cleanEnv(process.env),
+      // The model's settings reach the pircd it starts only with the model on.
+      env: cleanEnv(process.env, !!agent.model && pircdSettings(config).model),
       systemd: process.platform === "linux" && existsSync(`/run/user/${userInfo().uid}/systemd/private`),
       cwd: userInfo().homedir,
       log: (line) => host.log(line),
