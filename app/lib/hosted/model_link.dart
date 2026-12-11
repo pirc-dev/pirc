@@ -1,8 +1,8 @@
 // A computer's sessions over the session protocol v2 (pirc.v2alpha1,
 // channel.proto), on a channel to its host endpoint once its ListState
 // says it serves v2: the hello, the computer, every session's info, the
-// watched sessions subscribed and held whole as the model's state
-// (core/session_state.dart), their older items paged in, and commands to a
+// watched sessions subscribed and held as the model's state
+// (core/session_state.dart), each snapshot whole, their older items paged in, and commands to a
 // session or to the computer. The app's screens read the state itself;
 // nothing is turned into today's protocol. The web's counterpart is
 // web/core/hosted/model.ts.
@@ -57,10 +57,9 @@ abstract class V2Channel {
 }
 
 class _Parts {
-  _Parts(this.epoch, this.seq, this.dropOlder, this.state);
+  _Parts(this.epoch, this.seq, this.state);
   final String epoch;
   final Int64 seq;
-  final bool dropOlder;
   final SessionState state;
 }
 
@@ -196,7 +195,7 @@ class ModelLink {
         if (h == null || !h.watched || h.draining > 0) return;
         final p = h.parts;
         if (p == null) {
-          h.parts = _Parts(s.epoch, s.seq, s.dropOlder, s.hasState() ? s.state.deepCopy() : SessionState());
+          h.parts = _Parts(s.epoch, s.seq, s.hasState() ? s.state.deepCopy() : SessionState());
         } else {
           p.state.items.addAll(s.state.items);
           for (final MapEntry(:key, :value) in s.state.childItems.entries) {
@@ -244,9 +243,10 @@ class ModelLink {
 
   _Held _hold(String instance, String session) => _held.putIfAbsent(_key(instance, session), () => _Held(instance, session));
 
-  // A session whole, by the keep rule (channel.proto, Snapshot).
+  // A session whole: its state replaces what was held, older items paged
+  // in included (channel.proto, Snapshot).
   void _snapshot(_Held h, _Parts p) {
-    final s = applySnapshot(h.state, p.state, p.dropOlder);
+    final s = p.state;
     h.current = true;
     h.state = s;
     h.epoch = p.epoch;
@@ -266,10 +266,8 @@ class ModelLink {
     h.watched = true;
     h.current = false;
     h.parts = null;
-    // From where its copy stands, so that pircd says whether an older item
-    // it holds may have changed meanwhile (Snapshot.drop_older). After an
-    // Unsubscribe the session comes whole, so the state waits for that
-    // snapshot before it is current.
+    // From where its copy stands. After an Unsubscribe the session comes
+    // whole, so the state waits for that snapshot before it is current.
     final from = h.state != null && h.epoch.isNotEmpty ? Position(epoch: h.epoch, seq: h.seq) : null;
     unawaited(_ask(instance, session, Send(subscribe: Subscribe(from: from))).then((r) {
       if (r == null || r.whichResult() != Reply_Result.rejected) return;
@@ -279,8 +277,8 @@ class ModelLink {
     }));
   }
 
-  /// No more of a session's events. Its state is kept for the keep rule of
-  /// the next snapshot, not shown.
+  /// No more of a session's events. Its state is kept for its position on
+  /// the next subscribe, not shown.
   void unwatch(String instance, String session) {
     final h = _held[_key(instance, session)];
     if (h == null || !h.watched) return;

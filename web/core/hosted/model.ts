@@ -18,7 +18,6 @@ import {
   HostFrameSchema,
   SessionReplySchema,
   SessionStateSchema,
-  applySnapshot,
   emptyState,
   reduce,
   type Computer,
@@ -76,7 +75,7 @@ interface Held {
   d: Derivation;
   watched: boolean;
   // A snapshot in parts, until its last.
-  parts?: { epoch: string; seq: bigint; reason: number; dropOlder: boolean; state: SessionState };
+  parts?: { epoch: string; seq: bigint; reason: number; state: SessionState };
   // Today's history requests waiting for the session's first snapshot.
   waiting: { m: SessionMessage; deliver: (m: SessionMessage) => void }[];
   // The requests closed lately, newest last (the state keeps only open ones).
@@ -220,7 +219,7 @@ export class ModelLink {
         const h = this.held.get(key(ref.instance, ref.session));
         if (!h?.watched || h.draining) return;
         const s = b.value;
-        if (!h.parts) h.parts = { epoch: s.epoch, seq: s.seq, reason: s.reason, dropOlder: s.dropOlder, state: s.state ?? emptyState() };
+        if (!h.parts) h.parts = { epoch: s.epoch, seq: s.seq, reason: s.reason, state: s.state ?? emptyState() };
         else {
           const more = s.state ?? emptyState();
           h.parts.state.items.push(...more.items);
@@ -233,7 +232,7 @@ export class ModelLink {
         if (s.more) return;
         const p = h.parts;
         h.parts = undefined;
-        return this.snapshot(h, p.epoch, p.seq, p.state, p.dropOlder);
+        return this.snapshot(h, p.epoch, p.seq, p.state);
       }
       case "changes": {
         const ref = b.value.ref;
@@ -275,12 +274,9 @@ export class ModelLink {
     return h;
   }
 
-  // A session whole: the items the client held before the snapshot's first
-  // are kept when it holds that item too, from the same run
-  // (channel.proto, Snapshot), unless pircd says one of them may have
-  // changed meanwhile (drop_older).
-  private snapshot(h: Held, epoch: string, seq: bigint, snap: SessionState, dropOlder = false): void {
-    const s = applySnapshot(h.state, snap, dropOlder);
+  // A session whole: its state replaces what was held, older items paged
+  // in included (channel.proto, Snapshot).
+  private snapshot(h: Held, epoch: string, seq: bigint, s: SessionState): void {
     const fresh = !h.started;
     h.started = true;
     h.current = true;
@@ -329,10 +325,8 @@ export class ModelLink {
     h.watched = true;
     h.current = false;
     h.parts = undefined;
-    // From where its copy stands, so that pircd says whether an older item
-    // it holds may have changed meanwhile (Snapshot.drop_older). After an
-    // Unsubscribe the session comes whole, so the state waits for that
-    // snapshot before it is current.
+    // From where its copy stands. After an Unsubscribe the session comes
+    // whole, so the state waits for that snapshot before it is current.
     const from = h.state && h.epoch ? { epoch: h.epoch, seq: h.seq } : undefined;
     void this.ask(instance, session, { case: "subscribe", value: { from } }).then((r) => {
       if (r?.case === "rejected") {
@@ -343,7 +337,7 @@ export class ModelLink {
     return true;
   }
 
-  /** No more of a session's events. Its state is kept for the keep rule of the next snapshot, not shown. */
+  /** No more of a session's events. Its state is kept for its position on the next subscribe, not shown. */
   unwatch(instance: string, session: string): boolean {
     const h = this.held.get(key(instance, session));
     if (!h?.watched) return true;

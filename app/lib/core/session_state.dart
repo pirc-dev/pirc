@@ -219,32 +219,3 @@ SessionState reduce(SessionState from, Iterable<SessionEvent> events, {bool allC
   }
   return s;
 }
-
-/// What a client holds after a Snapshot (channel.proto, Snapshot): the
-/// snapshot's state, each list it carries joined with the items the client
-/// held from before that list's first, by the keep rule. The client keeps
-/// those older items only when it holds the list's first item too, the
-/// items came from the same run, the list has items, and `dropOlder` is
-/// not set; then the list's floor is the oldest kept, and its more_before
-/// the client's own. Otherwise the list is the snapshot's whole.
-SessionState applySnapshot(SessionState? held, SessionState snap, bool dropOlder) {
-  final s = snap.deepCopy();
-  if (held == null || dropOlder || held.run != snap.run) return s;
-  void join(_List? mine, _List theirs) {
-    if (mine == null || theirs.items.isEmpty) return;
-    final first = theirs.items.first;
-    if (!mine.items.any((it) => it.id == first.id)) return;
-    final older = [for (final it in mine.items) if (_before(it, first)) it.deepCopy()];
-    if (older.isEmpty) return;
-    theirs.items.insertAll(0, older);
-    theirs.moreBefore = mine.moreBefore;
-    theirs.floorOrder = mine.moreBefore ? older.first.order : Int64.ZERO;
-  }
-
-  join(_Own(held), _Own(s));
-  for (final MapEntry(:key, :value) in s.childItems.entries) {
-    final mine = held.childItems[key];
-    join(mine == null ? null : _Child(mine), _Child(value));
-  }
-  return s;
-}

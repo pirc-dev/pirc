@@ -1,7 +1,6 @@
 // The app's v2 link (lib/hosted/model_link.dart) against frames as pircd
 // sends them: a session's info, a snapshot in parts, changes reduced onto
-// it, a re-watch from its position kept by the keep rule, older items paged
-// in, commands answered by client_seq, and a closed channel failing what
+// it, a re-watch from its position taken whole, older items paged in, commands answered by client_seq, and a closed channel failing what
 // waits.
 import 'dart:typed_data';
 
@@ -84,7 +83,7 @@ void main() {
     expect(link.closings('pi-a', 's1').single.title, 'Run it?');
   });
 
-  test('unwatched: shown from its info, its frames dropped; watched again from its position, older items kept', () async {
+  test('unwatched: shown from its info, its frames dropped; watched again from its position, its snapshot whole', () async {
     host(HostFrame(session: SessionEntry(ref: ref, info: SessionInfo(title: 'one'))));
     link.watch('pi-a', 's1');
     final sub = ch.lastSend.clientSeq;
@@ -109,16 +108,9 @@ void main() {
 
     host(HostFrame(snapshot: Snapshot(ref: ref, epoch: 'e1', seq: Int64(7), state: SessionState(run: 'r1', moreBefore: true, floorOrder: Int64(3), items: [user('u3', 3, 'three'), agent('a4', 4, 'four')]))));
     final s = link.state('pi-a', 's1')!;
-    expect(ids(s), ['u1', 'a1', 'u3', 'a4'], reason: 'the keep rule kept what it held before u3');
-    expect(s.floorOrder, Int64(1));
-
-    // With drop_older, nothing older is kept.
-    link.unwatch('pi-a', 's1');
-    reply(Reply(clientSeq: ch.lastSend.clientSeq, done: Done()));
-    await Future<void>.delayed(Duration.zero);
-    link.watch('pi-a', 's1');
-    host(HostFrame(snapshot: Snapshot(ref: ref, epoch: 'e1', seq: Int64(8), dropOlder: true, state: SessionState(run: 'r1', moreBefore: true, floorOrder: Int64(3), items: [user('u3', 3, 'three'), agent('a4', 4, 'four')]))));
-    expect(ids(link.state('pi-a', 's1')), ['u3', 'a4']);
+    expect(ids(s), ['u3', 'a4'], reason: 'whole: what it held before is not kept');
+    expect(s.floorOrder, Int64(3));
+    expect(link.hasOlder('pi-a', 's1'), isTrue);
   });
 
   test('older items are paged in before the oldest held, and the floor moves', () async {
