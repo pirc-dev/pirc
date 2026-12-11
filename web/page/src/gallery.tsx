@@ -12,6 +12,7 @@ import { createRoot } from "react-dom/client";
 import type { Answer, Body, CommandName } from "../../core/api.ts";
 import type { ModelChoice } from "../../core/results.ts";
 import type { AttachmentView, ChatItem, ChatView, DeviceView, ExtensionUiView, ImageView, PendingHostView, QuestionView, SessionView } from "../../core/view.ts";
+import type { SessionModel } from "../../core/model.ts";
 import { Banner, Layout, Splash, useWide } from "./App.tsx";
 import { Chat } from "./Chat.tsx";
 import "./index.css";
@@ -56,18 +57,26 @@ const session = (host: string, group: string | undefined, window: string, o: Par
   };
 };
 
+// A session on the session model, run by another agent than pi.
+const runs = (id: string, name: string, o: Partial<SessionModel> = {}): SessionModel => ({
+  agent: { id, name, version: "" },
+  status: 1, waitingFor: 0, waitingText: "", stopReason: 1, error: "", title: "", runsAt: 1, modelLabel: "", effortLabel: "",
+  deliveries: [], historyPartial: false, requests: [], settings: [], actions: [], children: [], commands: [], limits: [], notices: [],
+  ...o,
+});
+
 // Named by pi's /name, or else by the first message; two windows hold
 // two agents each.
 const sessions: SessionView[] = [
   session("studio", "work", "api", { name: "Migrations for orgs", said: "All 42 tests pass. I left the migration unapplied.", ago: 12 }),
-  session("studio", "work", "api", { first: "Why is the users endpoint slow on cold start?", said: "The pool warms on first request; I moved it to boot.", ago: 40 }),
+  session("studio", "work", "api", { first: "Why is the users endpoint slow on cold start?", said: "The pool warms on first request; I moved it to boot.", ago: 40, sessionModel: runs("claude-code", "Claude Code") }),
   session("studio", "work", "web", { name: "Bundle diet", said: "The bundle is down to 182 kB. Open a PR?", ago: 3 }),
   // Its extension takes files as well as images.
   session("studio", "work", "relay", { name: "Reconnect after sleep", working: true, said: "Go with B and add a test for it", you: true, ago: 1, requests: ["prompt", "attachment_chunk"] }),
-  session("studio", "work", "relay", { first: "Review the relay's half-open handling", working: true, said: "Reading the passkey code next.", ago: 2 }),
+  session("studio", "work", "relay", { first: "Review the relay's half-open handling", working: true, said: "Reading the passkey code next.", ago: 2, sessionModel: runs("claude-code", "Claude Code", { status: 2 }) }),
   session("studio", "work", "docs", { first: "Tidy the README's install section", said: "thanks, that's all for today", you: true, ago: 180 }),
   session("studio", "work", "billing", { name: "Invoice template", said: "Updated the invoice template and its snapshot.", ago: 60 * 24 * 2 }),
-  session("studio", "infra", "backups", { name: "Restic check", said: "Restic snapshot verified: 2.1 GB, 0 errors.", ago: 25 }),
+  session("studio", "infra", "backups", { name: "Restic check", said: "Restic snapshot verified: 2.1 GB, 0 errors.", ago: 25, sessionModel: runs("codex", "Codex") }),
   session("studio", "infra", "terraform", { first: "Plan the DNS changes for the new relay", compacting: true, usage: { cost: 4.12, contextWindow: 1_000_000 }, said: "Planning 3 changes to dns.tf", ago: 1 }),
   session("studio", "infra", "grafana", { name: "Relay latency panel", said: "Added the relay latency panel.", ago: 300 }),
   session("studio", "notes", "journal", { first: "Add Sunday's entry", said: "Added Sunday's entry.", ago: 60 * 24 }),

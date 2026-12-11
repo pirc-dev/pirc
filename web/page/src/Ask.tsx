@@ -19,6 +19,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { QuestionnaireReplyBody } from "../../core/api.ts";
 import type { QuestionnaireItemView, QuestionView, SessionView } from "../../core/view.ts";
+import { agentName } from "./agents.tsx";
 import { parts, type Part } from "./asked.ts";
 import type { Run } from "./chat.ts";
 import { where } from "./names.ts";
@@ -36,6 +37,7 @@ const primary = "edge min-h-12 w-full rounded-[13px] bg-accent px-4 text-[15.5px
 const field = "w-full min-w-0 rounded-[14px] border border-rule bg-paper px-3 py-2.5 text-base text-ink outline-none placeholder:text-ink3 focus:border-accent cards:bg-card native:rounded-xl cockpit:rounded-[10px] cockpit:text-[15px] touch:text-base! new:rounded-[13px] new:text-[15px]";
 
 export function Ask(p: { q: QuestionView; more: number; session: SessionView; run: Run }) {
+  const agent = agentName(p.session);
   const q = p.q;
   const [note, setNote] = useState("");
   const [text, setText] = useState("");
@@ -113,21 +115,21 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
       <input
         value={note}
         onChange={(e) => setNote(e.target.value)}
-        placeholder="Add a note for pi"
-        aria-label="A note for pi"
+        placeholder={`Add a note for ${agent}`}
+        aria-label={`A note for ${agent}`}
         enterKeyHint="done"
         className={field}
       />
-      {note.trim() && <p className="-mt-1 text-[12.5px] text-ink3">pi gets the note with your answer.</p>}
+      {note.trim() && <p className="-mt-1 text-[12.5px] text-ink3">{agent} gets the note with your answer.</p>}
     </>
   );
   return (
-    <section ref={self} tabIndex={-1} data-own-keys className="flex flex-col gap-2.5 outline-none new:rounded-[22px] new:bg-card new:p-4 new:pt-2 new:shadow-[0_8px_30px_rgb(20_20_40/0.14)] new:ring-[0.5px] new:ring-rule" aria-label="pi asks" role="group">
+    <section ref={self} tabIndex={-1} data-own-keys className="flex flex-col gap-2.5 outline-none new:rounded-[22px] new:bg-card new:p-4 new:pt-2 new:shadow-[0_8px_30px_rgb(20_20_40/0.14)] new:ring-[0.5px] new:ring-rule" aria-label={`${agent} asks`} role="group">
       {stopping && (
         <Sheet title="Stop the turn?" close={() => setStopping(false)}>
           <div className="flex flex-col gap-3.5 px-5">
             <p className="font-read text-[17px] leading-relaxed text-ink2 cards:text-[15.5px] cockpit:text-[15px]">
-              The question is dismissed, unanswered, and pi stops what it is doing.
+              The question is dismissed, unanswered, and {agent} stops what it is doing.
             </p>
             <Answers cancel={() => setStopping(false)} label="Dismiss and stop turn" danger go={() => {
               setStopping(false);
@@ -139,7 +141,7 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
       <div className="flex min-h-8 items-center gap-2">
         <span className="flex items-center gap-1.5 text-[12px] font-semibold tracking-[0.04em] text-accent uppercase cockpit:font-mono cockpit:tracking-normal new:flex-none new:text-[11px] new:whitespace-nowrap new:text-attn">
           <span className="size-[7px] rounded-full bg-current" aria-hidden="true" />
-          {q.answerable ? "pi asks" : "pi asks in its terminal"}
+          {q.answerable ? `${agent} asks` : `${agent} asks in its terminal`}
         </span>
         {p.more > 0 && <span className="text-[12.5px] text-ink3 new:min-w-0 new:truncate">{p.more} more after this one</span>}
         {q.answerable && (
@@ -151,20 +153,20 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
       {/* A questionnaire's questions are its title, each in its step. */}
       {items.length === 0 && (
         <div className="flex max-h-[45vh] flex-col gap-1.5 overflow-y-auto [overflow-wrap:anywhere]">
-          <p className="text-[16px] font-semibold text-ink new:text-[17px] new:tracking-[-0.025em]">{first || (q.answerable ? "pi asks" : "A dialog in pi's terminal")}</p>
+          <p className="text-[16px] font-semibold text-ink new:text-[17px] new:tracking-[-0.025em]">{first || (q.answerable ? `${agent} asks` : `A dialog in ${agent}'s terminal`)}</p>
           <Body parts={body} />
         </div>
       )}
       {!q.answerable && (
         <>
           <div className="flex flex-col gap-0.5 text-[14px] text-ink2">
-            <p>Only pi's terminal can answer this. Once it does, the box to write in comes back here.</p>
+            <p>Only {agent}'s terminal can answer this. Once it does, the box to write in comes back here.</p>
             <p className="text-[12.5px] text-ink3 [overflow-wrap:anywhere]">{[where(p.session), p.session.cwd].filter(Boolean).join(" · ")}</p>
           </div>
           <button className="edge inline-flex h-9 items-center gap-2 self-start rounded-full px-3.5 text-sm font-semibold text-block ring-1 ring-block ring-inset cards:bg-block-wash cards:ring-0 native:rounded-xl cockpit:rounded-[10px] cockpit:bg-block-wash cockpit:font-ui" onClick={() => void p.run("abort", {})}>
             <span className="size-[9px] rounded-[1.5px] bg-current" aria-hidden="true" />Stop turn
           </button>
-          <p className="-mt-1 text-[12.5px] text-ink3">Stop turn ends pi's turn; the dialog stays in the terminal until it is answered there.</p>
+          <p className="-mt-1 text-[12.5px] text-ink3">Stop turn ends {agent}'s turn; the dialog stays in the terminal until it is answered there.</p>
         </>
       )}
       {q.answerable && q.kind === "confirm" && (

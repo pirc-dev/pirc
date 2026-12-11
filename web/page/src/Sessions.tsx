@@ -12,6 +12,7 @@ import { useLayer } from "./layer.ts";
 import { screenKeyboard } from "./viewport.ts";
 import { launchable, LaunchSheet } from "./Launch.tsx";
 import { connected, type Launcher, launchPlaces, unavailable, unlaunchable } from "./beside.ts";
+import { AgentMark, agentOf } from "./agents.tsx";
 import { Icon } from "./icons.tsx";
 import { Marked } from "./Marked.tsx";
 import { resubscribe } from "./Notify.tsx";
@@ -970,7 +971,7 @@ function NoAgents(p: { host: string; launcher: Launcher; now: number; start: () 
   );
 }
 
-// New's row: pi's mark on a tile, a dot on its corner for what needs you
+// New's row: its agent's mark on a tile, a dot on its corner for what needs you
 // (orange, it asks; green, something new); the name, and when it last had
 // a message or three pulsing dots while pi works; under them, what pi asks
 // or the latest message, after where it runs in a search. Beside the chat
@@ -981,7 +982,7 @@ function CardRow(p: { session: SessionView; news: boolean; matched?: Set<number>
   const said = q ? q.title : s.last ? `${s.last.who === "user" ? "You: " : ""}${s.last.text}` : "";
   return (
     <span className="col-span-full flex min-w-0 items-center gap-3">
-      <PiTile dot={q ? "asking" : p.news ? "done" : undefined} small={p.dense} />
+      <AgentTile agent={agentOf(s)} dot={q ? "asking" : p.news ? "done" : undefined} small={p.dense} />
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-2.5">
           <span className={`min-w-0 flex-1 truncate ${p.dense ? "text-[14px]" : "text-base"} tracking-[-0.012em] ${q || p.news ? "font-semibold" : ""}`}>{p.matched ? <Marked text={title(s)} offset={0} positions={p.matched} /> : title(s)}</span>
@@ -998,12 +999,12 @@ function CardRow(p: { session: SessionView; news: boolean; matched?: Set<number>
   );
 }
 
-// pi's mark, its pixel P and i, on a tile: dark on a light page, light on
-// a dark one.
-function PiTile(p: { dot?: "asking" | "done"; small?: boolean }) {
+// The session's agent's mark on a tile: dark on a light page, light on a
+// dark one.
+function AgentTile(p: { agent: string; dot?: "asking" | "done"; small?: boolean }) {
   return (
     <span className={`relative grid flex-none place-items-center bg-ink text-paper ${p.small ? "size-[30px] rounded-[9px]" : "size-[34px] rounded-[10px]"}`}>
-      <svg viewBox="0 0 4 4" className="size-3.5 fill-current [shape-rendering:crispEdges]" aria-hidden="true"><path d="M0 0h3v1H0zM0 1h1v3H0zM2 1h1v1H2zM1 2h1v1H1zM3 2h1v2H3z" /></svg>
+      <AgentMark agent={p.agent} className={p.agent === "pi" ? "size-3.5" : "size-[17px]"} />
       {p.dot && <span className={`absolute -top-[3px] -right-[3px] size-[11px] rounded-full ring-2 ring-card ${p.dot === "asking" ? "bg-attn" : "bg-brand"}`} aria-hidden="true" />}
     </span>
   );
