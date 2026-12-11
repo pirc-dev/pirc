@@ -333,24 +333,33 @@ export class Carry {
   // holds, after pages of older items from the adapter, until there are
   // `limit` (every one for 0, up to HISTORY_PAGES pages).
   private async modelHistory(instance: string, session: string, d: Derivation, r: { limit: number; afterEntryId: string }, id: string, deliver: (m: SessionMessage) => void): Promise<void> {
-    const older: Item[] = [];
+    let older: Item[] = [];
     let more = true;
     // pircd's items as the first pass found them, and those after: what
-    // its copy drops meanwhile (it keeps only the latest) stays in.
+    // its copy drops meanwhile (it keeps only the latest) stays in, and
+    // what it still holds is taken as it is now.
     let base: Item[] | undefined;
     let floor = 0n;
     let run = "";
     const held = (): SessionState | undefined => {
       const now = this.model.state(instance, session);
       if (!now) return undefined;
-      // Renumbered (a new run): taken afresh.
-      if (!base || now.run !== run) {
+      const current = new Map(now.items.map((it) => [it.id, it]));
+      const first = now.items[0]?.order;
+      // Taken afresh, the older pages too, when renumbered (a new run) or
+      // when an item gone was not cut away by age but removed (a Truncate,
+      // a Replace): it stood among the items pircd holds now.
+      if (!base || now.run !== run || base.some((it) => !current.has(it.id) && (first === undefined || it.order >= first))) {
+        if (base) {
+          older = [];
+          more = true;
+        }
         base = now.items.slice();
         floor = now.floorOrder;
         run = now.run;
       }
       const last = base.at(-1)?.order ?? -1n;
-      return { ...now, items: [...base, ...now.items.filter((it) => it.order > last)], floorOrder: floor };
+      return { ...now, items: [...base.map((it) => current.get(it.id) ?? it), ...now.items.filter((it) => it.order > last)], floorOrder: floor };
     };
     for (let i = 0; i < HISTORY_PAGES; i++) {
       const state = held();
