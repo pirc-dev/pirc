@@ -441,15 +441,16 @@ export class ModelLink {
       if (!v.truncated || v.fromEntry || cut || (r.limit > 0 && v.items.length >= r.limit) || !more) return deliver(page);
       const before = older[0]?.order ?? state.floorOrder;
       const got = await this.ask(h.instance, h.session, { case: "older", value: { limit: HISTORY_PAGE, beforeOrder: before, run: state.run, childId: "" } });
-      if (got?.case !== "older" || got.value.run !== state.run) break;
+      if (got?.case !== "older") break;
       const p: OlderPage = got.value;
       // By the client's rule (applyOlder): a page asked for before the list
       // was cut, or that no longer ends where it was asked from, is not
-      // taken; the pages so far go too, and it starts again from the list
-      // as it is now.
-      if (h.cuts !== cuts || p.beforeOrder !== before) {
+      // taken, and the pages so far go too. It starts again from the list
+      // as it is now, unless that has nothing older or is of another run.
+      if (h.cuts !== cuts || p.beforeOrder !== before || p.run !== state.run) {
         older = [];
         more = true;
+        if (!h.state?.moreBefore || p.run !== h.state.run) break;
         continue;
       }
       older.unshift(...p.items);

@@ -39,7 +39,7 @@ void main() {
           s = state(snap['state']);
         } else if (st['older'] case final Map<String, Object?> o) {
           final page = OlderPage()..mergeFromProto3Json(o['page']);
-          expect(applyOlder(s, page, o['changed'] == true), o['taken'] == true, reason: '${f.path} step $i: taken');
+          expect(applyOlder(s, page, o['changed'] == true).name, o['result'], reason: '${f.path} step $i: result');
         } else if (st['event'] != null) {
           applyEvent(s, SessionEvent()..mergeFromProto3Json(st['event']), allChildren: all);
         } else if (st['state'] != null) {

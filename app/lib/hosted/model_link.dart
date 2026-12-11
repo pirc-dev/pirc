@@ -329,11 +329,15 @@ class ModelLink {
         final now = h.state;
         if (now == null || !h.current) return false;
         final cut = h.cuts != cuts || h.childCuts[childId] != childCuts;
-        if (applyOlder(now, r.older, cut)) {
-          changed?.call(instance, session);
-          return true;
+        switch (applyOlder(now, r.older, cut)) {
+          case OlderResult.taken:
+            changed?.call(instance, session);
+            return true;
+          case OlderResult.done:
+            return false;
+          case OlderResult.again:
+            continue;
         }
-        if (r.older.run != now.run) return false;
       }
       return false;
     } finally {

@@ -64,3 +64,30 @@ test("a page of older items asked for before a snapshot is not taken; the histor
   for (const gone of ["i5", "i10", "i11", "i14"]) assert.ok(!ids.includes(`"${gone}`) && !ids.includes(gone + '"'), `${gone} is not in the history: ${ids}`);
   for (const kept of ["i12", "i13", "i20"]) assert.ok(ids.includes(kept), `${kept} is in the history: ${ids}`);
 });
+
+test("a page not taken is not asked again when the list has nothing older now: the history is answered from it", async () => {
+  const sent: ClientFrame[] = [];
+  const frames: SessionFrame[] = [];
+  const channel = { sendV2: (b: Uint8Array) => (sent.push(fromBinary(ClientFrameSchema, b)), true), close: () => {} } as unknown as ClientChannel;
+  const link = new ModelLink({ channel, frame: (f) => frames.push(create(SessionFrameSchema, f)) });
+  const host = (f: Init) => link.receive(toBinary(HostFrameSchema, create(HostFrameSchema, f)));
+  const ref = { instance: "pi-a", session: "s1" };
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  link.start();
+  host({ body: { case: "session", value: { ref, info: { title: "one" } } } });
+  link.watch("pi-a", "s1");
+  host({ body: { case: "snapshot", value: { ref, epoch: "e1", seq: 1n, state: { run: "r1", moreBefore: true, floorOrder: 10n, items: [item("i10", 10)] } } } });
+  link.sendSession("pi-a", "s1", toBinary(SessionMessageSchema, create(SessionMessageSchema, { body: { case: "historyRequest", value: { requestId: "h1", limit: 0 } } })));
+  await tick();
+  const ask = sent.at(-1)!.body;
+  assert.ok(ask.case === "send" && ask.value.body.case === "older");
+  host({ body: { case: "snapshot", value: { ref, epoch: "e1", seq: 2n, state: { run: "r1", items: [item("i1", 1), item("i2", 2)] } } } });
+  const asks = sent.length;
+  host({ body: { case: "reply", value: { clientSeq: ask.value.clientSeq, result: { case: "older", value: { run: "r1", beforeOrder: 10n, items: [item("i5", 5)] } } } } });
+  await tick();
+  assert.equal(sent.length, asks, "not asked again");
+  const answers = frames.filter((f) => f.body.case === "message").map((f) => fromBinary(SessionMessageSchema, f.body.value as Uint8Array)).filter((x) => x.body.case === "history");
+  assert.equal(answers.length, 1);
+  const ids = JSON.stringify(answers[0]!.body.value, (_k, v) => (typeof v === "bigint" ? String(v) : v));
+  assert.ok(ids.includes("i1") && ids.includes("i2") && !ids.includes("i5"), ids);
+});
