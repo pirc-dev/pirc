@@ -2,7 +2,7 @@
   "about": "An adapter that sends a session whole while pircd runs (it reconnected after a reload): pircd replaces its copy, ends its window there, and sends every subscriber the session whole, reason 5 (adapter), at the next seq. A position from before it gets a snapshot, not changes. Its run is new (the adapter restarted), so a client keeps none of its older items: they may have other orders now.",
   "steps": [
     {"adapter": {"instance": "pi-a", "snapshot": {"session": "s1", "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "items": [{"id": "i1", "order": "1", "text": "fix the tests"}], "run": "run1"}}}},
-    {"computer": [{"listState": {"counter": "2", "models": [2]}}]},
+    {"computer": [{"listState": {"counter": "2", "models": [2], "countsApart": true}}]},
     {"client": {"v2": {"hello": {"models": [2]}}}},
     {"computer": [{"v2": {"welcome": {"model": 2, "epoch": "e1", "pircdVersion": "0.6.0", "minor": 5, "client": "dev-a"}}}, {"v2": {"computer": {"name": "laptop", "models": [2], "pircdVersion": "0.6.0"}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s1"}, "info": {"sessionId": "s1", "title": "fix the tests"}}}}, {"v2": {"listed": {}}}]},
     {"client": {"v2": {"send": {"clientSeq": "1", "ref": {"instance": "pi-a", "session": "s1"}, "subscribe": {}}}}},
@@ -12,7 +12,7 @@
     {"adapter": {"instance": "pi-a", "snapshot": {"session": "s1", "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "items": [{"id": "i1", "order": "1", "text": "fix the tests"}, {"id": "i2", "order": "2", "text": "on it"}, {"id": "i3", "order": "3", "text": "reloaded"}], "run": "run2"}}}},
     {"computer": [{"v2": {"snapshot": {"ref": {"instance": "pi-a", "session": "s1"}, "epoch": "e1", "seq": "2", "reason": 5, "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "items": [{"id": "i1", "order": "1", "text": "fix the tests"}, {"id": "i2", "order": "2", "text": "on it"}, {"id": "i3", "order": "3", "text": "reloaded"}], "run": "run2"}}}}]},
     {"open": "b"},
-    {"computer": [{"listState": {"counter": "2", "models": [2]}}], "on": "b"},
+    {"computer": [{"listState": {"counter": "2", "models": [2], "countsApart": true}}], "on": "b"},
     {"client": {"v2": {"hello": {"models": [2]}}}, "on": "b"},
     {"computer": [{"v2": {"welcome": {"model": 2, "epoch": "e1", "pircdVersion": "0.6.0", "minor": 5, "client": "dev-a"}}}, {"v2": {"computer": {"name": "laptop", "models": [2], "pircdVersion": "0.6.0"}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s1"}, "info": {"sessionId": "s1", "title": "fix the tests"}}}}, {"v2": {"listed": {}}}], "on": "b"},
     {"client": {"v2": {"send": {"clientSeq": "1", "ref": {"instance": "pi-a", "session": "s1"}, "subscribe": {"from": {"epoch": "e1", "seq": "1"}}}}}, "on": "b"},

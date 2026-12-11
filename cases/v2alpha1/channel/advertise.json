@@ -2,7 +2,7 @@
   "about": "pircd says it serves v2 in list_state; a client that says hello gets the welcome (with the epoch, and its own name as pircd will use it), the computer, every session and the list's end; nothing of today's protocol on that channel from then on, and nothing of a session it has not subscribed to but its info.",
   "steps": [
     {"adapter": {"instance": "pi-a", "snapshot": {"session": "s1", "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "items": [{"id": "i1", "order": "1", "text": "fix the tests"}], "run": "run1"}}}},
-    {"computer": [{"listState": {"counter": "2", "models": [2]}}]},
+    {"computer": [{"listState": {"counter": "2", "models": [2], "countsApart": true}}]},
     {"client": {"v2": {"hello": {"models": [2]}}}},
     {"computer": [{"v2": {"welcome": {"model": 2, "epoch": "e1", "pircdVersion": "0.6.0", "minor": 5, "client": "dev-a"}}}, {"v2": {"computer": {"name": "laptop", "models": [2], "pircdVersion": "0.6.0"}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s1"}, "info": {"sessionId": "s1", "title": "fix the tests"}}}}, {"v2": {"listed": {}}}]},
     {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "i2", "order": "2", "text": "on it"}}]}}},

@@ -31,7 +31,7 @@
         {
           "listState": {
             "counter": "2"
-          }
+          , "countsApart": true}
         },
         {
           "session": {

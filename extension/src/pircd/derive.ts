@@ -228,7 +228,8 @@ export class Derivation {
   changed(s: SessionState): SessionAnnouncement | undefined {
     const a = this.announcement(s);
     const b = toBinary(SessionAnnouncementSchema, a);
-    if (this.announced && Buffer.compare(Buffer.from(b), Buffer.from(this.announced)) === 0) return undefined;
+    const was = this.announced;
+    if (was && b.length === was.length && b.every((x, i) => x === was[i])) return undefined;
     this.announced = b;
     return a;
   }

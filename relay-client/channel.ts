@@ -21,6 +21,27 @@ export const FRAME_MAX = (1 << 20) + 4096;
 /** The flag of a frame's last piece. */
 export const LAST = 1;
 const MORE = 0;
+/** The flag of a count apart from the frames (channel.proto, counts_apart). */
+export const COUNT = 2;
+
+/** A count of `n` messages taken, as one piece flagged COUNT. */
+export function countPiece(n: bigint): Uint8Array {
+  const f = toBinary(ChannelFrameSchema, create(ChannelFrameSchema, { body: { case: "received", value: n } }));
+  const p = new Uint8Array(1 + f.length);
+  p[0] = COUNT;
+  p.set(f, 1);
+  return p;
+}
+
+/** A piece flagged COUNT: the count it holds, or undefined when it is not one. */
+export function countOf(piece: Uint8Array): bigint | undefined {
+  try {
+    const f = fromBinary(ChannelFrameSchema, piece.subarray(1));
+    return f.body.case === "received" ? f.body.value : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 // Flow, the same both ways (channel.proto): each side keeps at most 16 Noise
 // messages and 256 KiB in flight beyond what the other has counted with
@@ -145,6 +166,9 @@ export class ClientChannel {
   private taken = 0n;
   private sinceMessages = 0;
   private sinceBytes = 0;
+  // Counts flagged COUNT both ways (channel.proto): the computer offered
+  // it and this side said so.
+  private apart = false;
 
   constructor(private readonly o: ClientChannelOptions) {
     this.handshake = o.noise.ikInitiator({ staticKey: o.staticKey, responderKey: o.hostChannelKey, accountId: o.accountId });
@@ -230,6 +254,12 @@ export class ClientChannel {
     if (!r.ok) return this.close(ErrorCode.PERMISSION_DENIED, "a message did not decrypt");
     const plain = r.plaintext;
     this.taken += 1n;
+    // A count apart from the frames: not joined, and not counted back.
+    if (plain[0] === COUNT) {
+      const n = this.apart ? countOf(plain) : undefined;
+      if (n === undefined) return this.close(ErrorCode.INVALID, "a bad piece");
+      return this.ack(n);
+    }
     const whole = this.joiner.empty && plain.length > 0 && plain[0] === LAST;
     const frame = this.joiner.push(plain);
     if (frame === "invalid") return this.close(ErrorCode.INVALID, "a bad piece");
@@ -268,6 +298,11 @@ export class ClientChannel {
       }
       this.phase = "ready";
       clearTimeout(this.timer);
+      // Counts apart from the frames, said before anything else is sent.
+      if (f.body.value.countsApart) {
+        this.transmit(pieces(toBinary(ChannelFrameSchema, create(ChannelFrameSchema, { body: { case: "countsApart", value: true } })))[0], true);
+        this.apart = true;
+      }
       this.hostCounter = f.body.value.counter;
       this.o.events.listState(this, f.body.value.counter, f.body.value.list.length ? f.body.value.list.slice() : undefined);
       return true;
@@ -281,7 +316,7 @@ export class ClientChannel {
   private count(): void {
     this.sinceMessages = 0;
     this.sinceBytes = 0;
-    this.transmit(pieces(toBinary(ChannelFrameSchema, create(ChannelFrameSchema, { body: { case: "received", value: this.taken } })))[0], false);
+    this.transmit(this.apart ? countPiece(this.taken) : pieces(toBinary(ChannelFrameSchema, create(ChannelFrameSchema, { body: { case: "received", value: this.taken } })))[0], false);
   }
 
   private ack(n: bigint): void {

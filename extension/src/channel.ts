@@ -12,7 +12,7 @@ import type { Handshake, Noise, StaticKey, Transport } from "@pirc/e2e/noise";
 import { ErrorCode } from "@pirc/protocol";
 import { ChannelFrameSchema, FrameSchema, ResyncSchema, SessionFrameSchema, type ChannelFrame, type Device, type Frame, type SessionFrame } from "@pirc/protocol/v1alpha2";
 import { ClientFrameSchema, HostFrameSchema, type ClientFrame, type HostFrame } from "@pirc/protocol/v2";
-import { ACK_BYTES, ACK_MESSAGES, FRAME_MAX, Joiner, LAST, pieces, QUEUE_BYTES, WINDOW_BYTES, WINDOW_MESSAGES } from "@pirc/relay-client/channel";
+import { ACK_BYTES, ACK_MESSAGES, COUNT, countOf, countPiece, FRAME_MAX, Joiner, LAST, pieces, QUEUE_BYTES, WINDOW_BYTES, WINDOW_MESSAGES } from "@pirc/relay-client/channel";
 
 import { clientByChannelKey, type HeldList, type Offered } from "./account.ts";
 
@@ -153,6 +153,11 @@ export class Channel {
   private taken = 0n;
   private sinceMessages = 0;
   private sinceBytes = 0;
+  // Counts flagged COUNT both ways (channel.proto): offered in the list
+  // state, and the client said so.
+  private apart = false;
+  // Whether the client sent a frame after the list state.
+  private said = false;
 
   constructor(
     readonly id: bigint,
@@ -226,6 +231,12 @@ export class Channel {
       const r = t.receive(m);
       if (!r.ok) return this.close(ErrorCode.PERMISSION_DENIED);
       this.taken++;
+      // A count apart from the frames: not joined, and not counted back.
+      if (r.plaintext[0] === COUNT) {
+        const n = this.apart ? countOf(r.plaintext) : undefined;
+        if (n === undefined) return this.close(ErrorCode.INVALID);
+        return this.ack(n);
+      }
       const whole = this.joiner.empty && r.plaintext[0] === LAST;
       const frame = this.joiner.push(r.plaintext);
       if (frame === "invalid") return this.close(ErrorCode.INVALID);
@@ -243,8 +254,8 @@ export class Channel {
   private count(): void {
     this.sinceMessages = 0;
     this.sinceBytes = 0;
-    const [p] = pieces(toBinary(ChannelFrameSchema, create(ChannelFrameSchema, { body: { case: "received", value: this.taken } })));
-    this.transmit(p, false);
+    const [p] = this.apart ? [countPiece(this.taken)] : pieces(toBinary(ChannelFrameSchema, create(ChannelFrameSchema, { body: { case: "received", value: this.taken } })));
+    this.transmit(p!, false);
   }
 
   // Acts on a whole frame; false for a count of the client's.
@@ -271,15 +282,22 @@ export class Channel {
       this.client = client;
       this.state = "ready";
       clearTimeout(this.timer);
-      this.send(create(ChannelFrameSchema, { body: { case: "listState", value: { counter: newest.counter, list: newest.counter > clientCounter ? newest.bytes : new Uint8Array(0), models: this.endpoint ? (this.host.models ?? []) : [] } } }));
+      this.send(create(ChannelFrameSchema, { body: { case: "listState", value: { counter: newest.counter, list: newest.counter > clientCounter ? newest.bytes : new Uint8Array(0), models: this.endpoint ? (this.host.models ?? []) : [], countsApart: true } } }));
       this.host.ready(this);
       return true;
     }
     if (this.state !== "ready") return true;
+    // The client's first frame after the list state, or none.
+    const first = !this.said;
+    this.said = true;
     switch (b.case) {
       case "received":
         this.ack(b.value);
         return false;
+      case "countsApart":
+        if (!first || !b.value) break;
+        this.apart = true;
+        return true;
       case "session":
         if (!b.value.sessionId || this.speaks === 2) break;
         this.speaks = 1;

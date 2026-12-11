@@ -7,6 +7,8 @@ import type { Handshake, Noise, Transport } from "@pirc/e2e/noise";
 import { SessionAnnouncementSchema, SessionMessageSchema, type SessionAnnouncement, type SessionMessage } from "@pirc/protocol";
 import { ChannelFrameSchema, type ChannelFrame } from "@pirc/protocol/v1alpha2";
 
+import { COUNT, countOf, countPiece } from "@pirc/relay-client/channel";
+
 import { ACK_BYTES, ACK_MESSAGES, Joiner, pieces } from "../src/channel.ts";
 
 type Received = { sessionId: string; instanceId: string } & ({ message: SessionMessage } | { announcement: SessionAnnouncement } | { resync: true });
@@ -18,6 +20,7 @@ export class ChannelClient {
   private taken = 0n;
   private since = 0;
   private sinceBytes = 0;
+  private apart = false;
   readonly frames: ChannelFrame[] = [];
   /** The computer's counts of this client's messages. */
   readonly counted: bigint[] = [];
@@ -31,6 +34,8 @@ export class ChannelClient {
     private readonly out: (message: Uint8Array) => void,
     /** False to never count, for tests of the window. */
     public counts = true,
+    /** Whether it takes counts apart from the frames when offered (channel.proto, counts_apart). */
+    private readonly offersApart = false,
   ) {
     this.handshake = noise.ikInitiator({ staticKey: noise.staticKey(channelSecret), responderKey: computerChannelKey, accountId });
   }
@@ -52,6 +57,12 @@ export class ChannelClient {
     const r = this.transport.receive(m);
     if (!r.ok) throw new Error(`receive: ${r.reason}`);
     this.taken++;
+    if (r.plaintext[0] === COUNT) {
+      const n = this.apart ? countOf(r.plaintext) : undefined;
+      if (n === undefined) throw new Error("a bad piece");
+      this.counted.push(n);
+      return;
+    }
     const whole = r.plaintext[0] === 1;
     const f = this.joiner.push(r.plaintext);
     if (f === "invalid") throw new Error("a bad piece");
@@ -61,11 +72,16 @@ export class ChannelClient {
       return;
     }
     if (frame) this.frames.push(frame);
+    if (frame?.body.case === "listState" && frame.body.value.countsApart && this.offersApart) {
+      this.send(create(ChannelFrameSchema, { body: { case: "countsApart", value: true } }));
+      this.apart = true;
+    }
     this.since++;
     this.sinceBytes += m.length;
     if (this.counts && (this.since >= ACK_MESSAGES || this.sinceBytes >= ACK_BYTES)) {
       this.since = this.sinceBytes = 0;
-      this.send(create(ChannelFrameSchema, { body: { case: "received", value: this.taken } }));
+      if (this.apart) this.raw(countPiece(this.taken));
+      else this.send(create(ChannelFrameSchema, { body: { case: "received", value: this.taken } }));
     }
   }
 

@@ -44,7 +44,7 @@ class PlainChannel extends ClientChannel {
   }
 
   answer(): void {
-    this.give({ case: "listState", value: { $typeName: "pirc.v1alpha2.ListState", counter: 2n, list: new Uint8Array(), models: [] } });
+    this.give({ case: "listState", value: { $typeName: "pirc.v1alpha2.ListState", counter: 2n, list: new Uint8Array(), models: [], countsApart: false } });
   }
 
   // What it sent since the last look, in short.
