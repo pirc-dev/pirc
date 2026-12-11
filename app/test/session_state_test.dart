@@ -1,6 +1,7 @@
 // Every case in cases/v2alpha1/session/, as protocol/test/session-cases.test.ts
-// runs them against the TypeScript: the reducer applied to its events must
-// hold exactly the state each "state" step gives.
+// runs them against the TypeScript: the reducer applied to its events, and
+// each snapshot taken whole, must hold exactly the state each "state" step
+// gives.
 import 'dart:convert';
 import 'dart:io';
 
@@ -32,6 +33,9 @@ void main() {
         final st = steps[i] as Map<String, Object?>;
         if (st['start'] != null) {
           s = state(st['start']);
+        } else if (st['snapshot'] case final Map<String, Object?> snap) {
+          // The client takes a snapshot's state whole.
+          s = state(snap['state']);
         } else if (st['event'] != null) {
           applyEvent(s, SessionEvent()..mergeFromProto3Json(st['event']), allChildren: all);
         } else if (st['state'] != null) {
