@@ -12,7 +12,7 @@ import { createRoot } from "react-dom/client";
 import type { Answer, Body, CommandName } from "../../core/api.ts";
 import type { ModelChoice } from "../../core/results.ts";
 import type { AttachmentView, ChatItem, ChatView, DeviceView, ExtensionUiView, ImageView, PendingHostView, QuestionView, SessionView } from "../../core/view.ts";
-import type { SessionModel } from "../../core/model.ts";
+import type { OptionView, RequestView, SessionModel } from "../../core/model.ts";
 import { Banner, Layout, Splash, useWide } from "./App.tsx";
 import { Chat } from "./Chat.tsx";
 import "./index.css";
@@ -348,7 +348,8 @@ const notify = new URLSearchParams(location.search).get("notify") ?? "off";
   }) as typeof api.call;
 }
 
-// The question on screen=asks, by &ask=guard|select|confirm|input|editor|questionnaire|plan;
+// The question on screen=asks, by &ask=guard|select|confirm|input|editor|questionnaire|plan|permission|review;
+// permission and review are Claude Code's, from the session model;
 // guard is pi-automode's, asked before a command runs, which the chat
 // shows waiting.
 const QUESTIONS: Record<string, QuestionView> = {
@@ -357,6 +358,9 @@ const QUESTIONS: Record<string, QuestionView> = {
   confirm: { id: "q-confirm", kind: "confirm", title: "Delete 14 files?", message: "build/ and dist/ go; nothing else is touched.", answerable: true, askedAt: 0 },
   input: { id: "q-input", kind: "input", title: "Name for the new branch", placeholder: "e.g. fix/login", answerable: true, askedAt: 0 },
   editor: { id: "q-editor", kind: "editor", title: "Edit the commit message", answerable: false, askedAt: 0 },
+  // As today's protocol derives them: the options not only at the computer.
+  permission: { id: "r-perm#1", kind: "select", title: "Bash", message: "Claude wants to run a command", options: ["Yes", "Yes, and don't ask again for ssh web-2:*", "No, and tell Claude what to do differently"], answerable: true, askedAt: 0 },
+  review: { id: "r-plan#1", kind: "select", title: "Ready to code?", message: "Claude has written up a plan", options: ["Tell Claude what to change"], answerable: true, askedAt: 0 },
   // pi-plan-mode's, once its plan is drafted, the plan in the chat above.
   plan: { id: "q-plan", kind: "select", title: "Proposed plan ready. What next?", options: ["Implement here", "Save for later", "Stay in Plan mode", "Discard plan and exit"], answerable: true, askedAt: 0 },
   questionnaire: {
@@ -378,7 +382,24 @@ const strip: ExtensionUiView = {
 };
 const asked = new URLSearchParams(location.search).get("ask") ?? "guard";
 const asking = QUESTIONS[asked] ?? QUESTIONS.guard;
-if (screen === "asks") sessions[3] = { ...sessions[3], working: true, questions: [asking, ...(asked === "guard" ? [] : [QUESTIONS.confirm])] };
+// The same two as the session model has them, in Claude Code's terms.
+const opt = (id: string, label: string, kind: number, o: Partial<OptionView> = {}): OptionView => ({ id, label, description: "", kind, rule: "", effect: "", atComputer: false, takesReply: false, ...o });
+const REQUESTS: Record<string, RequestView> = {
+  permission: {
+    id: "r-perm", revision: 1, itemId: "", childId: "", title: "Bash", text: "Claude wants to run a command", expiresAt: 0, blocking: true, atComputer: false,
+    kind: { case: "permission", subject: 1, target: "ssh web-2 'grep -r 502 /srv/api/logs'", folder: "~/src/api", options: [opt("yes", "Yes", 1), opt("always", "Yes, and don't ask again for ssh web-2:*", 3, { rule: "Bash(ssh web-2:*)" }), opt("no", "No, and tell Claude what to do differently", 4, { takesReply: true })] },
+  },
+  review: {
+    id: "r-plan", revision: 1, itemId: "", childId: "", title: "Ready to code?", text: "Claude has written up a plan", expiresAt: 0, blocking: true, atComputer: false,
+    kind: { case: "planReview", plan: "## Find the 502s\n\n1. Grep the api logs on web-2 for 502s in the last day\n2. Group them by upstream\n3. Report the top three with a sample request each", path: "~/.claude/plans/find-502s.md", takesReply: true, options: [opt("approve", "Approve", 1, { atComputer: true }), opt("change", "Tell Claude what to change", 4, { takesReply: true })] },
+  },
+};
+if (screen === "asks") sessions[3] = {
+  ...sessions[3],
+  working: true,
+  questions: [asking, ...(asked === "guard" ? [] : [QUESTIONS.confirm])],
+  ...(REQUESTS[asked] ? { sessionModel: runs("claude-code", "Claude Code", { status: 3, waitingFor: 1, requests: [REQUESTS[asked]] }) } : {}),
+};
 // The chat a question holds up: its command, not yet run.
 const planned = tool("plan_mode_complete", {}, "## Tiny todo app\n\nA single-file Python CLI that keeps todos in `todo.json`.\n\n### Commands\n\n- `add <text>` adds a task\n- `list` shows them, open first\n- `done <id>` marks one done\n- `rm <id>` removes one\n\n### Storage\n\n`todo.json` in the current folder, written whole on each change; a missing file is an empty list.\n\n### Checks\n\nRun each command in a scratch folder and compare the output.");
 const waiting: ChatItem[] = [

@@ -17,14 +17,17 @@
 // words; Back and Next; on the last, a note for the whole and Send, which
 // says what is still unanswered. As the apps' (question.dart).
 import { useEffect, useRef, useState } from "react";
+import Markdown from "react-markdown";
 import type { QuestionnaireReplyBody } from "../../core/api.ts";
 import type { QuestionnaireItemView, QuestionView, SessionView } from "../../core/view.ts";
+import type { OptionView, RequestView } from "../../core/model.ts";
 import { agentName } from "./agents.tsx";
 import { parts, type Part } from "./asked.ts";
 import type { Run } from "./chat.ts";
 import { where } from "./names.ts";
 import { typing, useKey, useKeys } from "./keys.ts";
 import { layerOpen } from "./layer.ts";
+import { useMarkdown } from "./Markdown.tsx";
 import { Answers, Sheet } from "./Sheet.tsx";
 
 // An answer is tinted with the accent: a grey fill is what a button that
@@ -39,6 +42,10 @@ const field = "w-full min-w-0 rounded-[14px] border border-rule bg-paper px-3 py
 export function Ask(p: { q: QuestionView; more: number; session: SessionView; run: Run }) {
   const agent = agentName(p.session);
   const q = p.q;
+  // The request as the session model has it, when the computer speaks it:
+  // its options in the agent's terms (model.ts).
+  const req = p.session.sessionModel?.requests.find((r) => `${r.id}#${r.revision}` === q.id);
+  const own = req && (req.kind.case === "permission" || req.kind.case === "planReview") ? req.kind : undefined;
   const [note, setNote] = useState("");
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
@@ -47,11 +54,11 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
   const [stopping, setStopping] = useState(false);
   // A questionnaire's: the options picked and the own words, by question.
   const [picked, setPicked] = useState<Record<number, number[]>>({});
-  const [own, setOwn] = useState<Record<number, string>>({});
+  const [ownWords, setOwn] = useState<Record<number, string>>({});
   const items = q.kind === "questionnaire" ? q.items ?? [] : [];
   // The question shown, a step at a time.
   const [at, setAt] = useState(0);
-  const answered = (i: number) => (picked[i]?.length ?? 0) > 0 || Boolean(own[i]?.trim());
+  const answered = (i: number) => (picked[i]?.length ?? 0) > 0 || Boolean(ownWords[i]?.trim());
   const pick = (i: number, option: number) => {
     const multi = items[i]?.multiSelect;
     setPicked((was) => {
@@ -72,8 +79,8 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
     if (words.trim() && !items[i]?.multiSelect) setPicked((was) => ({ ...was, [i]: [] }));
   };
   // One reply for each question, once each has an option or words.
-  const replies: QuestionnaireReplyBody[] | undefined = items.every((_, i) => (picked[i]?.length ?? 0) > 0 || own[i]?.trim())
-    ? items.map((_, i) => ({ options: picked[i] ?? [], text: own[i]?.trim() ?? "" }))
+  const replies: QuestionnaireReplyBody[] | undefined = items.every((_, i) => (picked[i]?.length ?? 0) > 0 || ownWords[i]?.trim())
+    ? items.map((_, i) => ({ options: picked[i] ?? [], text: ownWords[i]?.trim() ?? "" }))
     : undefined;
   const answer = async (body: { option?: number; confirmed?: boolean; text?: string; questionnaire?: { replies: QuestionnaireReplyBody[] }; dismissed?: boolean }) => {
     setSending(true);
@@ -115,7 +122,7 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
       <input
         value={note}
         onChange={(e) => setNote(e.target.value)}
-        placeholder={`Add a note for ${agent}`}
+        placeholder={own?.options.some((o) => o.takesReply && !o.atComputer) ? `What ${agent} should do instead, with a refusal` : `Add a note for ${agent}`}
         aria-label={`A note for ${agent}`}
         enterKeyHint="done"
         className={field}
@@ -178,7 +185,38 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
           </div>
         </>
       )}
-      {q.answerable && q.kind === "select" && (
+      {own && <Asked agent={agent} req={own} />}
+      {q.answerable && q.kind === "select" && own && (
+        <>
+          <div className="flex max-h-[35vh] flex-col gap-2 overflow-y-auto">
+            {numbered(own.options).filter(({ o }) => !(own.case === "planReview" && own.takesReply && o.takesReply)).map(({ o, n }) => (
+              <button
+                key={o.id}
+                className={`${choice} flex flex-col items-start py-2.5 text-left font-medium [overflow-wrap:anywhere] new:rounded-[13px] new:bg-wash new:font-normal new:hover:bg-wash2`}
+                disabled={sending || n === undefined}
+                onClick={() => n !== undefined && void answer({ option: n })}
+                aria-keyshortcuts={n !== undefined && n < 9 ? String(n + 1) : undefined}
+              >
+                <span className="flex items-baseline">
+                  {n !== undefined && <span className="mr-2.5 text-ink3 tabular-nums new:font-mono new:text-[13px] new:font-semibold">{n + 1}</span>}
+                  <span className={o.kind >= 4 && o.kind <= 6 ? "text-block" : ""}>{o.label}</span>
+                </span>
+                {optionSub(o) && <span className={`text-[12.5px] font-normal text-ink3 ${n !== undefined ? "ml-[1.4rem]" : ""}`}>{optionSub(o)}</span>}
+              </button>
+            ))}
+          </div>
+          {own.case === "planReview" && own.takesReply ? (
+            <form className="flex flex-col gap-2" onSubmit={(e) => {
+              e.preventDefault();
+              if (!sending && text.trim()) void answer({ text });
+            }}>
+              <input value={text} onChange={(e) => setText(e.target.value)} aria-label={`What ${agent} should change`} placeholder={`Tell ${agent} what to change`} enterKeyHint="send" className={field} />
+              {text.trim() && <button className={primary} disabled={sending}>Send</button>}
+            </form>
+          ) : noteField}
+        </>
+      )}
+      {q.answerable && q.kind === "select" && !own && (
         <>
           <div className="flex max-h-[35vh] flex-col gap-2 overflow-y-auto">
             {(q.options ?? []).map((o, i) => (
@@ -210,7 +248,7 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
             </ol>
           )}
           <div className="flex max-h-[50vh] flex-col overflow-y-auto">
-            <Questionnaire key={at} n={at} item={items[at]} picked={picked[at] ?? []} own={own[at] ?? ""} disabled={sending} pick={(o) => pick(at, o)} write={(w) => write(at, w)} />
+            <Questionnaire key={at} n={at} item={items[at]} picked={picked[at] ?? []} own={ownWords[at] ?? ""} disabled={sending} pick={(o) => pick(at, o)} write={(w) => write(at, w)} />
           </div>
           {at === items.length - 1 && noteField}
           <div className="flex gap-2">
@@ -329,4 +367,42 @@ function Body(p: { parts: Part[] }) {
     }
   }
   return <>{out}</>;
+}
+
+// The options as the agent words them, each numbered as today's protocol
+// counts them (those answered only at the computer are left out of the
+// count, and shown, not offered).
+function numbered(options: OptionView[]): { o: OptionView; n: number | undefined }[] {
+  let n = 0;
+  return options.map((o) => ({ o, n: o.atComputer ? undefined : n++ }));
+}
+
+// What an option says beside its label: only at the computer, the rule an
+// "always" saves, what else it changes, its description.
+function optionSub(o: OptionView): string {
+  return [o.atComputer ? "Only at the computer" : "", o.rule ? `Saves the rule ${o.rule}` : "", o.effect, o.description].filter(Boolean).join(" · ");
+}
+
+// What a permission asks about, and the plan a review is of.
+const SUBJECT: Record<number, string> = { 1: "Command", 2: "File", 3: "Host", 4: "Access", 5: "MCP tool" };
+function Asked(p: { agent: string; req: Extract<RequestView["kind"], { case: "permission" | "planReview" }> }) {
+  const markdown = useMarkdown();
+  const r = p.req;
+  if (r.case === "permission") {
+    if (!r.target) return null;
+    return (
+      <div className="flex flex-col gap-1">
+        <span className="text-[11.5px] font-semibold tracking-[0.04em] text-ink3 uppercase">{SUBJECT[r.subject] ?? "About"}</span>
+        <pre className="max-h-[25vh] overflow-auto rounded-[10px] bg-wash px-3 py-2 font-mono text-[13px] leading-snug whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">{r.target}</pre>
+        {r.folder && <span className="text-[12.5px] text-ink3 [overflow-wrap:anywhere]">in {r.folder}</span>}
+      </div>
+    );
+  }
+  if (!r.plan) return null;
+  return (
+    <div className="prose-chat max-h-[40vh] overflow-y-auto rounded-[12px] bg-wash px-3.5 py-2.5" aria-label={`${p.agent}'s plan`}>
+      <Markdown {...markdown}>{r.plan}</Markdown>
+      {r.path && <p className="mt-1 text-[12px] text-ink3 [overflow-wrap:anywhere]">{r.path}</p>}
+    </div>
+  );
 }
