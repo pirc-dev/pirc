@@ -651,7 +651,10 @@ export class HostedSessions implements ClientChannelEvents {
         changed: (instance, session) => this.o.modelChanged?.(link, instance, session),
         log: this.o.log,
       });
-      if (link.start()) p.model = link;
+      if (link.start()) {
+        p.model = link;
+        this.o.log?.(`hosted: channel to ${p.instanceId} speaks v2`);
+      }
     }
     const wire = p.model ?? ch;
     // Watches first, so that the histories asked after them are followed
