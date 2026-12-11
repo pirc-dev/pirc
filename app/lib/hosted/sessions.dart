@@ -52,6 +52,7 @@ import 'account.dart';
 import 'channel.dart';
 import 'connection.dart';
 import 'keys.dart';
+import 'model_link.dart';
 
 /// How long a process's channel stays open after its last session ends.
 const idleClose = Duration(seconds: 10);
@@ -125,6 +126,20 @@ class _Process {
 
   /// Held among [held] is something the person asked, not only a history.
   var urgent = false;
+
+  /// On a host endpoint's channel that speaks the session protocol v2:
+  /// its sessions, held as the session model.
+  ModelLink? model;
+}
+
+// A link's way to its channel.
+class _LinkChannel implements V2Channel {
+  _LinkChannel(this.ch);
+  final HostedChannel ch;
+  @override
+  bool sendV2(Uint8List frame) => ch.sendV2(frame);
+  @override
+  void fault(String why) => ch.close(ErrorCode.ERROR_CODE_INVALID, why);
 }
 
 /// The relay's Error for a request.
@@ -159,6 +174,8 @@ class HostedSessions implements ChannelEvents {
     this.onReady,
     this.onResync,
     this.hostEndpoints = true,
+    this.model = false,
+    this.onModel,
     Int64 Function()? now,
   }) : _now = now ?? (() => Int64(DateTime.now().millisecondsSinceEpoch)) {
     _boxSecret = main.box.secretKey.extractBytes();
@@ -207,7 +224,28 @@ class HostedSessions implements ChannelEvents {
   /// opens every channel by the pi's instance, as apps from before host
   /// endpoints do, which the relay routes (tests of that routing).
   final bool hostEndpoints;
+
+  /// Whether a host endpoint that serves the session protocol v2 is spoken
+  /// to in it: its sessions then reach [onModel], not the Client.
+  final bool model;
+
+  /// A computer's v2 link, or a session of it, changed (instance and
+  /// session null: the computer, or the link opened or ended).
+  final void Function(Uint8List hostKey, ModelLink link, String? instance, String? session)? onModel;
+
   final Int64 Function() _now;
+
+  /// The v2 links open, one per computer whose host endpoint speaks v2.
+  List<({Uint8List hostKey, ModelLink link})> get models => [
+        for (final p in _processes.values)
+          if (p.model case final m? when !m.closed) (hostKey: p.hostKey, link: m),
+      ];
+
+  /// The v2 link that holds a session, if one does.
+  ModelLink? modelOf(common.SessionRef ref) {
+    final m = _endpointOf(ref)?.model;
+    return m == null || m.closed ? null : m;
+  }
 
   late final Uint8List _boxSecret;
   late final StreamSubscription<HeldList> _listSub;
@@ -650,8 +688,20 @@ class HostedSessions implements ChannelEvents {
     final want = p.watched.length > watchMax ? p.watched.sublist(p.watched.length - watchMax) : p.watched;
     for (final k in [...p.watching.where((k) => !want.contains(k))]) {
       final (instance, sessionId) = _split(k);
-      ch.watch(instance, sessionId, false);
+      if (p.model case final m?) {
+        m.unwatch(instance, sessionId);
+      } else {
+        ch.watch(instance, sessionId, false);
+      }
       p.watching.remove(k);
+    }
+    if (p.model case final m?) {
+      for (final k in want) {
+        if (!p.watching.add(k)) continue;
+        final (instance, sessionId) = _split(k);
+        m.watch(instance, sessionId);
+      }
+      return;
     }
     for (final k in want) {
       if (p.watching.contains(k)) continue;
@@ -811,9 +861,48 @@ class HostedSessions implements ChannelEvents {
     if (had == null || counter > had) _confirmed[k] = counter;
   }
 
-  // The app speaks today's protocol on its channels: no v2 frame comes.
   @override
-  void v2Frame(HostedChannel ch, Uint8List frame) {}
+  void v2Frame(HostedChannel ch, Uint8List frame) => _of(ch)?.model?.receive(frame);
+
+  // A host endpoint's channel that speaks v2: its link, which says hello.
+  void _openModel(_Process p, HostedChannel ch) {
+    late final ModelLink link;
+    link = ModelLink(
+      _LinkChannel(ch),
+      changed: (instance, session) {
+        if (!identical(p.model, link)) return;
+        if (instance != null && session != null) _modelSession(p, instance, session);
+        onModel?.call(p.hostKey, link, instance, session);
+      },
+      log: debugPrint,
+    );
+    p.model = link;
+    if (!link.start()) {
+      p.model = null;
+      return;
+    }
+    onModel?.call(p.hostKey, link, null, null);
+  }
+
+  // A v2 session listed or gone: known to the channel's watches and idling
+  // as an announced one is.
+  void _modelSession(_Process p, String instance, String session) {
+    final key = _sessionKey(instance, session);
+    final listed = p.model!.sessions().any((x) => x.instance == instance && x.session == session);
+    if (!listed) {
+      p.sessions.remove(key);
+      p.watched.remove(key);
+      p.watching.remove(key);
+      _idleSoon(p);
+      return;
+    }
+    if (p.sessions.containsKey(key)) return;
+    if (hostEndpoints) _route[_processId(p.hostKey, instance)] = p.instanceId;
+    p.sessions[key] = _Session(common.SessionRef(hostKey: p.hostKey, sessionId: session, instanceId: instance));
+    p.idle?.cancel();
+    p.idle = null;
+    _syncWatches(p);
+  }
 
   @override
   void listState(HostedChannel ch, Int64 counter, Uint8List? newer) {
@@ -829,6 +918,7 @@ class HostedSessions implements ChannelEvents {
     p.backoff = reopenMin;
     if (newer != null) unawaited(_take(newer, fromRelay: false));
     p.urgent = false;
+    if (p.host && model && ch.models.contains(2)) _openModel(p, ch);
     if (p.host) {
       // Watches belong to the channel: sent on each new one. Each one
       // sends its session's held history and asks for what it missed.
@@ -895,6 +985,14 @@ class HostedSessions implements ChannelEvents {
     p.channel = null;
     p.asked.clear();
     p.watching.clear();
+    final link = p.model;
+    p.model = null;
+    if (link != null) {
+      link.close();
+      // Its sessions are known again from the next channel's link.
+      p.sessions.clear();
+      onModel?.call(p.hostKey, link, null, null);
+    }
     _keep(p);
     if (!_connected || !identical(_processes[_processId(p.hostKey, p.instanceId)], p)) return;
     if (_wanted(p)) _later(p);
@@ -908,6 +1006,12 @@ class HostedSessions implements ChannelEvents {
     final ch = p.channel;
     p.channel = null;
     ch?.close(ErrorCode.ERROR_CODE_PERMISSION_DENIED, why);
+    final link = p.model;
+    p.model = null;
+    if (link != null) {
+      link.close();
+      onModel?.call(p.hostKey, link, null, null);
+    }
     for (final s in p.sessions.values) {
       toClient(v1.Frame(sessionEnded: v1.SessionEnded(session: s.ref)));
     }

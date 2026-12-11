@@ -1,0 +1,127 @@
+// A computer in a hosted account whose sessions pircd serves on the
+// session protocol v2, for the app's tests (app/test/hosted_model_test.dart):
+// it joins as `/pirc join` does, starts a real pircd, and connects one
+// stand-in agent over the local link at version 4, instance "pi-a", with a
+// session "s-a" titled "first" holding older items enough to page. It
+// prints the code's text on one line, then "joined", then "ready" once its
+// session is in pircd, and "prompt <text>" for each prompt, which it
+// answers with the user's item and an agent's "echo <text>". From stdin it
+// takes "say <text>", an agent message as the session's next item, and
+// "ask <title>", a permission request.
+//
+//   node --experimental-transform-types --no-warnings extension/test/hosted-model.ts <origin>
+import { spawn, type ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { connect, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+
+import { create } from "@bufbuild/protobuf";
+import { load as loadE2e } from "@pirc/e2e";
+import { load as loadNoise } from "@pirc/e2e/noise";
+import { ManifestSchema, type PircdFrame } from "@pirc/protocol/local";
+import { wsSocket } from "@pirc/relay-client/hosted-ws";
+
+import { writeAccount } from "../src/account.ts";
+import { pircdSettings } from "../src/config.ts";
+import { ComputerJoin } from "../src/join.ts";
+import { PID_FILE, pircdPaths, readRecord } from "../src/pircd/files.ts";
+import { ModelAdapter } from "../src/model/adapter.ts";
+import { ModelSession } from "../src/model/session.ts";
+import { decodePircd, encodePi, readFrames, type PiFrameKind } from "../src/pircd/wire.ts";
+
+const SRC = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
+const [origin] = process.argv.slice(2);
+const out = (s: string) => process.stdout.write(`${s}\n`);
+const e2e = await loadE2e();
+const noise = await loadNoise();
+const j = new ComputerJoin({ origin, e2e, noise, open: wsSocket, random: (n) => new Uint8Array(randomBytes(n)), log: () => {} });
+out(j.text);
+let joined;
+try {
+  joined = await j.start();
+} catch (e) {
+  out(`failed: ${(e as Error).message}`);
+  process.exit(0);
+}
+const folder = mkdtempSync(join(tmpdir(), "pirc-pircd-"));
+writeAccount(join(folder, "account"), joined.secrets, joined.info, joined.lists);
+const config = join(folder, "host.json");
+writeFileSync(config, JSON.stringify({ pircd: true, pircdIdleSeconds: 3, pircdSocketDir: join(folder, "run"), pircdStateDir: join(folder, "state"), label: "model box", model: true }));
+const paths = pircdPaths(config, pircdSettings(config));
+out("joined");
+
+const pircd: ChildProcess = spawn(process.execPath, ["--experimental-transform-types", "--no-warnings", join(SRC, "pircd-cli.ts")], {
+  env: { PATH: process.env.PATH!, HOME: process.env.HOME!, PIRC_CONFIG: config },
+  stdio: "ignore",
+});
+
+async function connectWhenUp(): Promise<Socket> {
+  const deadline = Date.now() + 15_000;
+  for (;;) {
+    const s = await new Promise<Socket | undefined>((resolve) => {
+      const c = connect(readRecord(join(paths.stateDir, PID_FILE))?.socket || paths.socket);
+      c.once("connect", () => resolve(c));
+      c.once("error", () => resolve(undefined));
+    });
+    if (s) return s;
+    if (Date.now() > deadline) throw new Error("pircd did not listen");
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+const socket = await connectWhenUp();
+const send = (k: PiFrameKind) => socket.write(encodePi(k));
+const adapter = new ModelAdapter(
+  { sendFrame: (f) => (send(f as PiFrameKind), true) },
+  () => create(ManifestSchema, { agent: { id: "stand-in", name: "Stand-in", version: "1", adapterVersion: "1" }, minor: 5 }),
+);
+let n = 0;
+const id = () => `i${++n}`;
+const session: ModelSession = new ModelSession({
+  sessionId: "s-a",
+  emit: adapter.emitter("s-a"),
+  run: "r1",
+  handler: {
+    async prompt(p) {
+      out(`prompt ${p.text}`);
+      const u = session.item({ id: id(), kind: { case: "user", value: { text: p.text } } });
+      session.item({ id: id(), kind: { case: "agent", value: { blocks: [{ kind: 1, text: `echo ${p.text}` }] } } });
+      session.flush();
+      return u.id;
+    },
+    async answer(a, r) {
+      out(`answer ${r.title} ${a.optionId}`);
+    },
+    async setSetting() {},
+    async action() {},
+  },
+});
+session.info({ title: "first", folder: "/work", state: { status: 1 } });
+for (let i = 0; i < 260; i++) session.item({ id: id(), kind: { case: "agent", value: { blocks: [{ kind: 1, text: `old ${i}` }] } } });
+session.flush();
+adapter.add(session);
+readFrames(socket, decodePircd, (f: PircdFrame) => {
+  if (f.kind.case === "ping") return send({ case: "pong", value: { id: f.kind.value.id } });
+  if (f.kind.case === "welcome") {
+    adapter.onConnected();
+    return out("ready");
+  }
+  adapter.onFrame(f);
+}, () => {});
+send({ case: "hello", value: { minVersion: 1, maxVersion: 4, instanceId: "pi-a", extensionVersion: "test", pid: process.pid } });
+
+createInterface({ input: process.stdin })
+  .on("line", (line) => {
+    const [cmd, ...rest] = line.split(" ");
+    if (cmd === "say") session.item({ id: id(), kind: { case: "agent", value: { blocks: [{ kind: 1, text: rest.join(" ") }] } } });
+    if (cmd === "ask") session.request({ id: id(), title: rest.join(" "), blocking: true, kind: { case: "permission", value: { subject: 1, target: "make", options: [{ id: "yes", label: "Yes" }, { id: "no", label: "No" }] } } });
+    session.flush();
+  })
+  .on("close", () => {
+    pircd.kill("SIGTERM");
+    process.exit(0);
+  });
