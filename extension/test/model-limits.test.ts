@@ -204,3 +204,55 @@ test("an upload part's kept reply is answered only while the upload holds it", (
   m.sessionCommand("i", "s", part("u2", "U", 1000), from as never);
   assert.deepEqual(log, ["up: accepted", "up: accepted", "up: accepted", "up: rejected 1"]);
 });
+
+test("pircd's copy keeps a running tool past its caps, and a snapshot says to drop older items when one cut away changed since the client's copy", () => {
+  const { m, a, got, send } = setup();
+  const batch = (from: number, n: number) => m.adapterFrame(a, pi({ events: { sessionId: "s", events: Array.from({ length: n }, (_, i) => ({ item: { id: `u${from + i}`, order: String(10 + from + i), user: { text: "x" } } })) } }));
+  m.adapterFrame(a, pi({ events: { sessionId: "s", events: [{ item: { id: "bg", order: "1", tool: { name: "bash", input: "{}", status: 2 } } }] } }));
+  batch(0, 1100);
+  assert.equal(m.held()[0]!.state.items[0]!.id, "bg", "running: kept");
+  const at = got.filter((f) => f.body.case === "changes").at(-1)!;
+  const seq = at.body.case === "changes" ? at.body.value.seq : 0n;
+  // The client goes; meanwhile the tool ends and is cut away.
+  send({ send: { clientSeq: "2", ref: { instance: "i", session: "s" }, unsubscribe: {} } });
+  m.adapterFrame(a, pi({ events: { sessionId: "s", events: [{ item: { id: "bg", order: "1", tool: { name: "bash", input: "{}", status: 3, output: "done" } } }] } }));
+  batch(1100, 1);
+  assert.notEqual(m.held()[0]!.state.items[0]!.id, "bg");
+  got.length = 0;
+  send({ send: { clientSeq: "3", ref: { instance: "i", session: "s" }, subscribe: { from: { epoch: "E", seq: String(seq) } } } });
+  const snap = got.find((f) => f.body.case === "snapshot")!;
+  assert.ok(snap.body.case === "snapshot" && snap.body.value.dropOlder);
+});
+
+test("a snapshot to a client whose copy stands after every change to what was cut keeps its older items", () => {
+  const { m, a, got, send } = setup();
+  m.adapterFrame(a, pi({ events: { sessionId: "s", events: Array.from({ length: 1100 }, (_, i) => ({ item: { id: `u${i}`, order: String(i + 1), user: { text: "x" } } })) } }));
+  const at = got.filter((f) => f.body.case === "changes").at(-1)!;
+  const seq = at.body.case === "changes" ? at.body.value.seq : 0n;
+  send({ send: { clientSeq: "2", ref: { instance: "i", session: "s" }, unsubscribe: {} } });
+  got.length = 0;
+  send({ send: { clientSeq: "3", ref: { instance: "i", session: "s" }, subscribe: { from: { epoch: "E", seq: String(seq) } } } });
+  const snap = got.find((f) => f.body.case === "snapshot")!;
+  assert.ok(snap.body.case === "snapshot" && !snap.body.value.dropOlder);
+});
+
+test("unsubscribe, then subscribe from a position: the session whole, not a change on its way again", () => {
+  const { m, a, got, send } = setup();
+  m.adapterFrame(a, pi({ events: { sessionId: "s", events: [{ item: { id: "m", order: "1", user: { text: "x" } } }] } }));
+  const at = got.find((f) => f.body.case === "changes")!;
+  const seq = at.body.case === "changes" ? at.body.value.seq : 0n;
+  send({ send: { clientSeq: "2", ref: { instance: "i", session: "s" }, unsubscribe: {} } });
+  got.length = 0;
+  send({ send: { clientSeq: "3", ref: { instance: "i", session: "s" }, subscribe: { from: { epoch: "E", seq: String(seq - 1n) } } } });
+  assert.deepEqual(got.map((f) => f.body.case), ["reply", "snapshot"]);
+});
+
+test("an append to a child's item pircd cut away goes only where the child is expanded", () => {
+  const { m, a, got } = setup();
+  m.adapterFrame(a, pi({ snapshot: { sessionId: "s", state: { info: { sessionId: "s" }, run: "r1", children: [{ id: "c1", hasItems: true }], childItems: { c1: { items: [{ id: "ca", order: "1", childId: "c1", agent: { blocks: [{ kind: 1, text: "" }], stopReason: 1 } }] } } } } }));
+  m.adapterFrame(a, pi({ events: { sessionId: "s", events: Array.from({ length: 520 }, (_, i) => ({ item: { id: `ci${i}`, order: String(10 + i), childId: "c1", user: { text: "x" } } })) } }));
+  assert.ok(!m.held()[0]!.state.childItems.c1!.items.some((x) => x.id === "ca"));
+  got.length = 0;
+  m.adapterFrame(a, pi({ events: { sessionId: "s", events: [{ append: { itemId: "ca", block: 0, kind: 1, text: "child text" } }] } }));
+  assert.ok(!got.some((f) => f.body.case === "changes" && f.body.value.events.length > 0));
+});

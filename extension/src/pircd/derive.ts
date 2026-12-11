@@ -158,7 +158,25 @@ export class Derivation {
 
   private track(it: Item): void {
     if (it.kind.case === "agent" && it.kind.value.stopReason) this.finished.add(it.id);
-    if (it.kind.case === "tool") this.tools.set(it.id, { status: it.kind.value.status, output: it.kind.value.output });
+    if (it.kind.case === "tool") this.seen(it.id, it.kind.value.status, it.kind.value.output);
+  }
+
+  // A tool's status, and its output while it runs (to tell new progress):
+  // an ended one's is not needed again.
+  private seen(id: string, status: number, output: string): void {
+    this.tools.set(id, { status, output: status === 3 || status === 4 || status === 5 ? "" : output });
+  }
+
+  // What is kept of items pircd no longer holds (its copy keeps only the
+  // latest) goes, once it outnumbers what is held.
+  private prune(s: SessionState): void {
+    let held = s.items.length;
+    for (const l of Object.values(s.childItems)) held += l.items.length;
+    if (this.tools.size + this.finished.size <= 2 * held + 64) return;
+    const ids = new Set(s.items.map((it) => it.id));
+    for (const l of Object.values(s.childItems)) for (const it of l.items) ids.add(it.id);
+    for (const id of this.tools.keys()) if (!ids.has(id)) this.tools.delete(id);
+    for (const id of this.finished) if (!ids.has(id)) this.finished.delete(id);
   }
 
   // --- The announcement -------------------------------------------------------
@@ -357,7 +375,7 @@ export class Derivation {
         if (ended && !(seen && (seen.status === 3 || seen.status === 4 || seen.status === 5))) {
           out.push({ ...base, entryId: `${it.id}:result`, body: { case: "toolResult", value: { toolCallId: it.id, isError: t.status !== 3, text: t.output.slice(0, RESULT_MAX), durationMs: t.durationMs ? Number(t.durationMs) : undefined, exitCode: t.exitCode, diff: t.changes.map((c) => c.patch).filter(Boolean).join("\n"), images: t.images.map((x) => ({ mimeType: x.mediaType, data: x.inline })) } } });
         }
-        if (live) this.tools.set(it.id, { status: t.status, output: t.output });
+        if (live) this.seen(it.id, t.status, t.output);
         return out;
       }
       case "compacted":
@@ -380,7 +398,9 @@ export class Derivation {
   /** Today's events for a batch of the model's (events()). */
   derive(s: SessionState, events: SessionEvent[]): SessionMessage[] {
     this.progress = [];
-    return this.events(s, events);
+    const out = this.events(s, events);
+    this.prune(s);
+    return out;
   }
 
   // --- History -----------------------------------------------------------------

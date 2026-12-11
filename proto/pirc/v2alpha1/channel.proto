@@ -23,7 +23,12 @@ syntax = "proto3";
 //   INVALID. With no channel to tell a client gone, pircd forgets one it
 //   has not heard from in an hour, and the longest quiet past 256 at
 //   once, sending it an error (INVALID, "say hello again"): a client that
-//   only listens says hello again then, and takes the session whole.
+//   only listens says hello again then, and takes the session whole. So
+//   too when a frame could not reach it (the computer's connection went):
+//   it gets that error once the connection is back, and what was sent
+//   meanwhile comes whole after its hello. With nothing to pace a
+//   snapshot's parts, a snapshot there holds a session's latest items
+//   within two of the relay's frames, the rest an Older away.
 //
 // A client that speaks v2 to a computer that does not is served today's
 // protocol, as before; pircd derives it from the model for clients that
@@ -145,8 +150,9 @@ message Send {
     // Send this session to this channel, whole or from the position
     // given, then its events, until unsubscribed or the channel ends. At
     // most 8 sessions per channel: a ninth is rejected, 7. A session
-    // subscribed already comes whole again, whatever the position (its
-    // expanded children forgotten): events on their way would come twice.
+    // subscribed already, or unsubscribed before on this channel, comes
+    // whole again whatever the position (its expanded children forgotten):
+    // events on their way would come twice.
     Subscribe subscribe = 3;
     Unsubscribe unsubscribe = 4;
     // A page of the session's items older than the client has.
@@ -296,6 +302,13 @@ message Snapshot {
   // more of child_items, every other field empty and ignored. The parts follow each other on the
   // channel with nothing between.
   bool more = 7;
+  // The client keeps none of its items from before the snapshot's first,
+  // whatever the keep rule above says: one of them may have changed since
+  // its copy stood (pircd's copy keeps only the latest items, and one it
+  // cut away changed after; or pircd cannot tell, as after a restart or
+  // the adapter sending the session whole). Its floor and more_before are
+  // the snapshot's. Set only in the first part.
+  bool drop_older = 8;
 }
 
 // A subscribed session's events, in order. pircd numbers every event of a

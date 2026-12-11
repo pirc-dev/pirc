@@ -10,7 +10,10 @@ import { OptionSchema } from "@pirc/protocol/session";
 
 import { cutText, fileChange } from "../pi/items.ts";
 import { nextNumber, noticeText, plainText } from "../notice.ts";
-import { ANSWERED, ANSWERED_OUTSIDE, BUSY, CONFLICT, INVALID, DISMISSED, ModelSession, NOT_OFFERED, Refused, WITHDRAWN, type Handler } from "../model/session.ts";
+import { ANSWERED, ANSWERED_OUTSIDE, BUSY, CONFLICT, INVALID, DISMISSED, ModelSession, NOT_OFFERED, Refused, TIMED_OUT, WITHDRAWN, type Handler } from "../model/session.ts";
+
+// How long an answer waits for the plugin to say whether the ask took it.
+export const ANSWER_WAIT_MS = 30_000;
 
 export type Model = { provider: string; id: string; name: string; reasoning: boolean; contextWindow: number; input: string[] };
 
@@ -123,7 +126,7 @@ export class ClaudeSession {
       case "hello":
         return this.hello(e);
       case "user":
-        return this.user(String(e.text ?? ""), 1);
+        return this.user(String(e.text ?? ""), fromOrigin(String(e.origin ?? "composer")));
       case "turn_start":
         this.turn++;
         this.aborted = false;
@@ -211,6 +214,7 @@ export class ClaudeSession {
   private hello(h: Record<string, any>): void {
     const id = typeof h.model === "string" ? h.model : String(h.model?.id ?? "");
     this.current = this.modelNamed(id) ?? this.current;
+    if (EFFORTS.includes(String(h.effort ?? ""))) this.effort = String(h.effort);
     this.transcript = String(h.transcript ?? "");
     this.model = new ModelSession({ sessionId: String(h.sessionId), emit: this.o.emit, handler: this.handler(), now: this.o.now });
     this.name = this.o.title(this.transcript) ?? "";
@@ -223,6 +227,7 @@ export class ClaudeSession {
       startedAt: BigInt(this.now()),
       state: { status: 1 },
       modelLabel: this.current.name,
+      effortLabel: this.effort,
       deliveries: [1, 2],
       currency: "USD",
       // The plugin left the oldest rows out, or all of them.
@@ -234,7 +239,7 @@ export class ClaudeSession {
     this.history(h.history ?? []);
   }
 
-  private history(rows: { role: string; text: string; uuid?: string; toolUses?: { tool_use_id: string; tool: string; input: unknown; text?: string; isError?: boolean }[] }[]): void {
+  private history(rows: { role: string; text: string; uuid?: string; toolUses?: { tool_use_id: string; tool: string; input: unknown; counts?: unknown; text?: string; isError?: boolean }[] }[]): void {
     let n = 0;
     // When each was written, from the transcript; a row it lacks takes the
     // time of the one before.
@@ -268,7 +273,8 @@ export class ClaudeSession {
               status: u.text === undefined ? 5 : u.isError ? 4 : 3,
               summary: summarize(u.tool, input),
               description: said(input),
-              changes: changesOf(u.tool, input, u.text),
+              // Counted by the plugin before it cut the input.
+              changes: changesOf(u.tool, input, u.text).map((c) => (Array.isArray(u.counts) ? { ...c, added: Number(u.counts[0]) || 0, removed: Number(u.counts[1]) || 0 } : c)),
               ...inOut(input, u.text ?? ""),
             },
           },
@@ -579,16 +585,15 @@ export class ClaudeSession {
     if (a.dismiss) return { behavior: "deny", message: "Dismissed from PiRC.", interrupt: true };
     if (p.questions) {
       const answers: Record<string, string> = {};
-      // Every question is required: one left blank is not an answer.
-      const blank = p.questions.findIndex((_, i) => {
-        const f = a.fields.find((x) => x.questionId === `q${i}`);
-        return !f || (!f.optionIds.length && !f.text.trim());
-      });
-      if (blank >= 0) throw new Refused(INVALID, `"${p.questions[blank].question}" has no answer`);
       p.questions.forEach((q, i) => {
         const f = a.fields.find((x) => x.questionId === `q${i}`);
-        if (!f) return;
-        const picked = [...f.optionIds.map((o) => q.options[Number(o.slice(1))]?.label).filter(Boolean), ...(f.text.trim() ? [f.text.trim()] : [])].join(", ");
+        // Every question is required, its choices its own, and one choice
+        // only unless it takes several.
+        const labels = (f?.optionIds ?? []).map((o) => (/^o\d+$/.test(o) ? q.options[Number(o.slice(1))]?.label : undefined));
+        if (labels.some((l) => l === undefined)) throw new Refused(INVALID, `no such choice for "${q.question}"`);
+        if (!q.multiSelect && labels.length > 1) throw new Refused(INVALID, `"${q.question}" takes one choice`);
+        if (!f || (!labels.length && !f.text.trim())) throw new Refused(INVALID, `"${q.question}" has no answer`);
+        const picked = [...labels, ...(f.text.trim() ? [f.text.trim()] : [])].join(", ");
         answers[q.question] = f.note.trim() ? `${picked} (${f.note.trim()})` : picked;
       });
       if (a.note.trim() && p.questions.length) {
@@ -645,8 +650,15 @@ export class ClaudeSession {
         if (this.answering.has(r.id)) throw new Refused(BUSY, "an answer to that is already on its way");
         const held = { closed: undefined as number | undefined };
         this.answering.set(r.id, held);
+        let timer: NodeJS.Timeout | undefined;
         try {
-          await must({ c: "answer", id: r.id, decision });
+          // A reply that never comes leaves the answer's fate unknown: the
+          // ask is closed as the plugin said, if it did.
+          const late = new Promise<never>((_, no) => {
+            timer = setTimeout(() => no(new Refused(TIMED_OUT, "Claude Code did not say whether it took the answer")), ANSWER_WAIT_MS);
+            timer.unref?.();
+          });
+          await Promise.race([must({ c: "answer", id: r.id, decision }), late]);
         } catch (err) {
           // Refused: closed as the plugin said, if it said so meanwhile.
           if (held.closed !== undefined) {
@@ -656,6 +668,7 @@ export class ClaudeSession {
           }
           throw err;
         } finally {
+          clearTimeout(timer);
           this.answering.delete(r.id);
         }
         this.pending.delete(r.id);
@@ -766,6 +779,15 @@ function parsed(input: string): Record<string, unknown> {
   } catch {
     return {};
   }
+}
+
+// Who sent a prompt, by Claude Code's origin: 1 the person at the
+// terminal; 3 no person (a schedule, a background task, another agent);
+// 0 not known, as a person through Claude Code's own remote is neither.
+function fromOrigin(kind: string): number {
+  if (kind === "composer") return 1;
+  if (kind === "bridge" || kind === "unclassified" || kind === "") return 0;
+  return 3;
 }
 
 // What the agent says a call is for: the `description` most of Claude

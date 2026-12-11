@@ -8,7 +8,7 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { errorReply, ErrorCode, FrameSchema, messageRequestId, sameBytes, SessionAnnouncementSchema, SessionMessageSchema, type Frame, type SessionMessage, type SessionRef } from "@pirc/protocol";
 import { ClientFrameSchema, HostFrameSchema, type HostFrame } from "@pirc/protocol/v2";
-import { loadOrCreateKey, RelayConnection, type ConnectionState } from "@pirc/relay-client";
+import { loadOrCreateKey, RelayConnection, type ConnectionOptions, type ConnectionState } from "@pirc/relay-client";
 
 import type { HostConfig } from "../config.ts";
 import { HOSTED_PAYLOAD_BYTES, type Carried, type HostedStatus } from "../hosted.ts";
@@ -39,15 +39,13 @@ export interface SelfRelaySink {
 }
 
 interface Conn {
-  conn: RelayConnection;
+  conn: Pick<RelayConnection, "start" | "stop" | "send" | "current">;
   ready: boolean;
   sessions: Set<string>;
   linger?: ReturnType<typeof setTimeout>;
 }
 
-// A v2 client: what is about the computer and its list of sessions
-// reaches it on the computer's session, a subscription's frames on the
-// session they are about.
+// A v2 client: every frame reaches it on the computer's session.
 class SelfClient implements ModelChannel {
   state = "open";
   at = Date.now();
@@ -64,7 +62,10 @@ class SelfClient implements ModelChannel {
   // crossing another connection's.
   sendV2(_key: string, f: HostFrame): boolean {
     if (this.state === "closed") return false;
-    return this.relay.toClient(this.client.signingKey, create(SessionMessageSchema, { body: { case: "v2", value: toBinary(HostFrameSchema, f) } }));
+    if (this.relay.toClient(this.client.signingKey, create(SessionMessageSchema, { body: { case: "v2", value: toBinary(HostFrameSchema, f) } }))) return true;
+    // Not sent: what follows would leave a gap it cannot see.
+    this.relay.lose(this);
+    return false;
   }
 
   close(): void {
@@ -78,6 +79,10 @@ class SelfClient implements ModelChannel {
 export class SelfRelay {
   private readonly conns = new Map<string, Conn>();
   private readonly clients = new Map<string, SelfClient>();
+  // v2 clients ended when the computer's connection went: frames to them
+  // were lost meanwhile, so each is told to say hello again once it is
+  // back.
+  private readonly lost = new Set<string>();
   private key?: ReturnType<typeof loadOrCreateKey>;
   private stopped = false;
   readonly info: { origin: string };
@@ -87,6 +92,8 @@ export class SelfRelay {
     private readonly config: HostConfig,
     private readonly version: string,
     private readonly sink: SelfRelaySink,
+    // How a connection to the relay is made: a stand-in in tests.
+    private readonly connect: (o: ConnectionOptions) => Pick<RelayConnection, "start" | "stop" | "send" | "current"> = (o) => new RelayConnection(o),
   ) {
     this.info = { origin: config.relay ?? "" };
   }
@@ -168,6 +175,15 @@ export class SelfRelay {
     return k.conn.send(create(FrameSchema, { body: { case: "routed", value: { session: this.ref(i, this.sink.computerSession()), clientKey, payload: toBinary(SessionMessageSchema, m) } } }));
   }
 
+  /** A client a frame could not reach: ended, and told to say hello again once the computer's connection is up. */
+  lose(c: SelfClient): void {
+    c.state = "closed";
+    const key = Buffer.from(c.client.signingKey).toString("hex");
+    if (this.clients.get(key) === c) this.clients.delete(key);
+    if (this.conns.get(this.sink.instanceId)?.ready) this.toClient(c.client.signingKey, errorReply("", ErrorCode.INVALID, "pircd ended this client's v2 conversation: say hello again"));
+    else if (this.lost.size < CLIENTS_MAX) this.lost.add(key);
+  }
+
   forget(c: SelfClient): void {
     const key = Buffer.from(c.client.signingKey).toString("hex");
     if (this.clients.get(key) === c) this.clients.delete(key);
@@ -182,7 +198,7 @@ export class SelfRelay {
     const had = this.conns.get(instance);
     if (had) return had;
     const k: Conn = { ready: false, sessions: new Set(), conn: undefined! };
-    k.conn = new RelayConnection({
+    k.conn = this.connect({
       url: this.config.relay!,
       role: "host",
       key: this.key,
@@ -210,7 +226,20 @@ export class SelfRelay {
   private onState(instance: string, k: Conn, s: ConnectionState): void {
     const was = k.ready;
     k.ready = s.kind === "ready";
-    if (instance === this.sink.instanceId) this.sink.onStatus(statusOf(s));
+    if (instance === this.sink.instanceId) {
+      if (was && !k.ready) {
+        for (const [key, c] of this.clients) {
+          c.state = "closed";
+          if (this.lost.size < CLIENTS_MAX) this.lost.add(key);
+        }
+        this.clients.clear();
+      }
+      if (k.ready && !was) {
+        for (const key of this.lost) this.toClient(Buffer.from(key, "hex"), errorReply("", ErrorCode.INVALID, "pircd ended this client's v2 conversation: say hello again"));
+        this.lost.clear();
+      }
+      this.sink.onStatus(statusOf(s));
+    }
     else if (s.kind !== "connecting") this.sink.log(`relay, for ${instance}: ${s.kind}${"reason" in s ? `: ${s.reason}` : ""}`);
     // A connection that came back announces its sessions again: the relay
     // ended them when it closed. The computer's own are announced by

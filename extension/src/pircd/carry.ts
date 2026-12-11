@@ -6,7 +6,7 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { accepted, errorReply, ErrorCode, messageRequestId, SessionOrigin, SessionAnnouncementSchema, SessionMessageSchema, type SessionAnnouncement, type SessionMessage } from "@pirc/protocol";
 import { RelayMode, RelayStateSchema, type LaunchReport, type PiFrame, type RelayState } from "@pirc/protocol/local";
-import { SessionReplySchema, type Attachment, type ComputerReply, type Item, type Rejection } from "@pirc/protocol/v2";
+import { SessionReplySchema, type Attachment, type ComputerReply, type Item, type Rejection, type SessionState } from "@pirc/protocol/v2";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -127,6 +127,8 @@ export class Carry {
       onSession: (e) => this.modelSession(e),
       log: o.log,
       frameBytes: () => this.hosted?.maxPayloadBytes ?? HOSTED_PAYLOAD_BYTES,
+      // A self-hosted relay queues a few frames toward a client at most.
+      snapshotBytes: () => (this.hosted instanceof SelfRelay ? 2 * this.hosted.maxPayloadBytes : undefined),
       invalidCode: ErrorCode.INVALID,
     });
     this.service = service = new ComputerService({
@@ -333,8 +335,25 @@ export class Carry {
   private async modelHistory(instance: string, session: string, d: Derivation, r: { limit: number; afterEntryId: string }, id: string, deliver: (m: SessionMessage) => void): Promise<void> {
     const older: Item[] = [];
     let more = true;
+    // pircd's items as the first pass found them, and those after: what
+    // its copy drops meanwhile (it keeps only the latest) stays in.
+    let base: Item[] | undefined;
+    let floor = 0n;
+    let run = "";
+    const held = (): SessionState | undefined => {
+      const now = this.model.state(instance, session);
+      if (!now) return undefined;
+      // Renumbered (a new run): taken afresh.
+      if (!base || now.run !== run) {
+        base = now.items.slice();
+        floor = now.floorOrder;
+        run = now.run;
+      }
+      const last = base.at(-1)?.order ?? -1n;
+      return { ...now, items: [...base, ...now.items.filter((it) => it.order > last)], floorOrder: floor };
+    };
     for (let i = 0; i < HISTORY_PAGES; i++) {
-      const state = this.model.state(instance, session);
+      const state = held();
       if (!state) return deliver(errorReply(id, ErrorCode.SESSION_GONE, "the session has ended"));
       const { m: h, cut } = d.historyOf(state, id, r.limit, r.afterEntryId, older, more);
       const v = h.body.value as { items: unknown[]; truncated: boolean; fromEntry: boolean };
@@ -347,7 +366,7 @@ export class Carry {
       older.unshift(...page.items);
       more = page.moreBefore && page.items.length > 0;
     }
-    const state = this.model.state(instance, session);
+    const state = held();
     if (!state) return deliver(errorReply(id, ErrorCode.SESSION_GONE, "the session has ended"));
     deliver(d.history(state, id, r.limit, r.afterEntryId, older, more));
   }
