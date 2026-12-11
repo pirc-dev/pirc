@@ -894,12 +894,11 @@ export class ModelHost {
     const c = this.clients.get(ch);
     const h = this.sessions.get(keyOf(instance, session));
     const key = keyOf(instance, session);
-    // This snapshot is the one due: it takes any reason waiting for it.
-    const was = c?.reasons.get(key);
+    // This snapshot is the one due, of reason 4: no reason waits for another.
     c?.reasons.delete(key);
     const sub = h && c?.subs.get(h.key);
     if (!h || !sub) return [];
-    return this.snapshotFrames(h, sub, was !== undefined && UNPLACED.has(was) && !UNPLACED.has(reason) ? was : reason);
+    return this.snapshotFrames(h, sub, reason);
   }
 
   private reply(c: Client, clientSeq: bigint, key: string, result: ReplyResult): void {

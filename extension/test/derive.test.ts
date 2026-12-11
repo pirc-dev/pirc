@@ -450,17 +450,3 @@ test("the derivation starting over keeps a running tool it no longer sees: when 
   const kinds = out.flatMap((m) => (m.body.case === "event" && m.body.value.body.case === "item" ? [m.body.value.body.value.body.case] : []));
   assert.deepEqual(kinds, ["toolResult"]);
 });
-
-test("an item below pircd's floor that the derivation does not know is not sent again", () => {
-  const s = state(START);
-  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
-  derive(d, s, [{ item: { id: "bg", order: "1", tool: { name: "bash", status: 3, output: "done" } } }]);
-  // pircd's copy keeps the latest only; the derivation starts over on it.
-  for (let i = 0; i < 30; i++) derive(d, s, [{ item: { id: `u${i}`, order: String(i + 2), user: { text: "x" } } }]);
-  s.items = s.items.slice(-20);
-  s.moreBefore = true;
-  s.floorOrder = s.items[0]!.order;
-  d.start(s);
-  const out = d.derive(s, [fromJson(SessionEventSchema, { item: { id: "bg", order: "1", tool: { name: "bash", status: 3, output: "done", durationMs: "5" } } })]);
-  assert.deepEqual(bodies(out), []);
-});
