@@ -54,6 +54,7 @@ function rig() {
     prompt: { submit: async () => ({}) },
     session: { info: async () => ({ transcriptPath: "" }), messages: async () => [], id: async () => "s1", cwd: async () => "/w", model: async () => "claude-sonnet-5-5", usage: async () => undefined, compact: async () => {} },
     turn: { abort: async () => {} },
+    clock: { now: async () => Date.now(), sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) },
     ui: { log: () => {}, status: () => {}, toast: () => {} },
   };
   const hook = (name: string) => hooks.get(name);
@@ -94,6 +95,13 @@ test("a prompt Claude Code blocks is refused to the client, and one typed and bl
   };
   const run = await r.cmd({ case: "prompt", value: { command: "review", text: "x" } });
   assert.ok(run.body.case === "rejection" && run.body.value.message.includes("not now"));
+  // Its prompt.submit raised just after the run resolves: still heard.
+  r.$.command.run = async ({ command, args }: { command: string; args: string }) => {
+    setTimeout(() => void r.hook("prompt.submit")(r.$, { text: `/${command} ${args}`, command: { name: command, args }, origin: { kind: "plugin", name: "pirc" } }, async () => ({ drop: "later" })), 5);
+    return {};
+  };
+  const after = await r.cmd({ case: "prompt", value: { command: "review", text: "y" } });
+  assert.ok(after.body.case === "rejection" && after.body.value.message.includes("later"));
   await r.hook("prompt.submit")(r.$, { text: "typed, then blocked", origin: { kind: "composer" } }, async () => ({ drop: "blocked" }));
   await r.tick();
   assert.deepEqual(r.users(), []);

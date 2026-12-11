@@ -437,3 +437,16 @@ test("the derivation keeps a running tool pircd no longer holds: when it ends, i
   const kinds = out.flatMap((m) => (m.body.case === "event" && m.body.value.body.case === "item" ? [m.body.value.body.value.body.case] : []));
   assert.deepEqual(kinds, ["toolResult"]);
 });
+
+test("the derivation starting over keeps a running tool it no longer sees: when it ends, its call is not sent again", () => {
+  const s = state(START);
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
+  d.start(s);
+  derive(d, s, [{ item: { id: "bg", order: "1", tool: { name: "bash", status: 2 } } }, { item: { id: "u1", order: "2", user: { text: "x" } } }]);
+  // The adapter reconnects with its latest items only.
+  s.items = s.items.slice(-1);
+  d.start(s);
+  const out = derive(d, s, [{ item: { id: "bg", order: "1", tool: { name: "bash", status: 3, output: "done" } } }]);
+  const kinds = out.flatMap((m) => (m.body.case === "event" && m.body.value.body.case === "item" ? [m.body.value.body.value.body.case] : []));
+  assert.deepEqual(kinds, ["toolResult"]);
+});

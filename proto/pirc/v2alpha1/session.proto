@@ -55,7 +55,7 @@
 // included), so that no two items of a list share an order. An
 // item's order may change only in a new run of the adapter (it restarts
 // and reads the files again): SessionState.run changes with it, and a
-// holder keeps nothing of a run before (channel.proto, the keep rule). Item ids are unique for the session's whole life,
+// holder keeps nothing of a run before (a client takes a snapshot whole, channel.proto). Item ids are unique for the session's whole life,
 // across restarts of the adapter.
 //
 // The floor. A holder that has not got the earliest items keeps

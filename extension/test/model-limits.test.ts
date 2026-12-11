@@ -205,51 +205,13 @@ test("an upload part's kept reply is answered only while the upload holds it", (
   assert.deepEqual(log, ["up: accepted", "up: accepted", "up: accepted", "up: rejected 1"]);
 });
 
-test("pircd's copy keeps a running tool past its caps, and a snapshot says to drop older items when one cut away changed since the client's copy", () => {
-  const { m, a, got, send } = setup();
-  const batch = (from: number, n: number) => m.adapterFrame(a, pi({ events: { sessionId: "s", events: Array.from({ length: n }, (_, i) => ({ item: { id: `u${from + i}`, order: String(10 + from + i), user: { text: "x" } } })) } }));
-  m.adapterFrame(a, pi({ events: { sessionId: "s", events: [{ item: { id: "bg", order: "1", tool: { name: "bash", input: "{}", status: 2 } } }] } }));
-  batch(0, 1100);
-  assert.equal(m.held()[0]!.state.items[0]!.id, "bg", "running: kept");
-  const at = got.filter((f) => f.body.case === "changes").at(-1)!;
-  const seq = at.body.case === "changes" ? at.body.value.seq : 0n;
-  // The client goes; meanwhile the tool ends and is cut away.
-  send({ send: { clientSeq: "2", ref: { instance: "i", session: "s" }, unsubscribe: {} } });
-  m.adapterFrame(a, pi({ events: { sessionId: "s", events: [{ item: { id: "bg", order: "1", tool: { name: "bash", input: "{}", status: 3, output: "done" } } }] } }));
-  batch(1100, 1);
-  assert.notEqual(m.held()[0]!.state.items[0]!.id, "bg");
-  got.length = 0;
-  send({ send: { clientSeq: "3", ref: { instance: "i", session: "s" }, subscribe: { from: { epoch: "E", seq: String(seq) } } } });
-  const snap = got.find((f) => f.body.case === "snapshot")!;
-  assert.ok(snap.body.case === "snapshot" && snap.body.value.dropOlder);
-});
-
-test("a snapshot of a list pircd never cut lets the client keep its older items; one of a list it cut says to drop them", () => {
-  const { m, a, got, send } = setup();
-  const resub = (n: number) => {
-    send({ send: { clientSeq: String(2 * n), ref: { instance: "i", session: "s" }, unsubscribe: {} } });
-    got.length = 0;
-    send({ send: { clientSeq: String(2 * n + 1), ref: { instance: "i", session: "s" }, subscribe: { from: { epoch: "E", seq: "1" } } } });
-    const snap = got.find((f) => f.body.case === "snapshot")!;
-    return snap.body.case === "snapshot" && snap.body.value.dropOlder;
-  };
-  m.adapterFrame(a, pi({ events: { sessionId: "s", events: Array.from({ length: 10 }, (_, i) => ({ item: { id: `u${i}`, order: String(i + 1), user: { text: "x" } } })) } }));
-  assert.equal(resub(1), false);
-  m.adapterFrame(a, pi({ events: { sessionId: "s", events: Array.from({ length: 1100 }, (_, i) => ({ item: { id: `v${i}`, order: String(100 + i), user: { text: "x" } } })) } }));
-  assert.equal(resub(2), true);
-});
-
-test("a cut child's list says to drop older items only where the child is expanded", () => {
+test("pircd's copy keeps a running tool past its caps", () => {
   const { m, a } = setup();
-  m.adapterFrame(a, pi({ events: { sessionId: "s", events: [{ child: { id: "c1", hasItems: true } }, ...Array.from({ length: 520 }, (_, i) => ({ item: { id: `ci${i}`, order: String(10 + i), childId: "c1", user: { text: "x" } } }))] } }));
-  const h = [...(m as unknown as { sessions: Map<string, unknown> }).sessions.values()][0];
-  const frames = (m as unknown as { snapshotFrames: (h: unknown, sub: unknown, reason: number) => HostFrame[] }).snapshotFrames.bind(m);
-  const drop = (expanded: string[]) => {
-    const f = frames(h, { expanded: new Set(expanded) }, 3)[0]!;
-    return f.body.case === "snapshot" && f.body.value.dropOlder;
-  };
-  assert.equal(drop([]), false, "the session's own list was not cut");
-  assert.equal(drop(["c1"]), true);
+  m.adapterFrame(a, pi({ events: { sessionId: "s", events: [{ item: { id: "bg", order: "1", tool: { name: "bash", input: "{}", status: 2 } } }] } }));
+  m.adapterFrame(a, pi({ events: { sessionId: "s", events: Array.from({ length: 1100 }, (_, i) => ({ item: { id: `u${i}`, order: String(10 + i), user: { text: "x" } } })) } }));
+  assert.equal(m.held()[0]!.state.items[0]!.id, "bg", "running: kept");
+  m.adapterFrame(a, pi({ events: { sessionId: "s", events: [{ item: { id: "bg", order: "1", tool: { name: "bash", input: "{}", status: 3 } } }, { item: { id: "u9999", order: "9999", user: { text: "x" } } }] } }));
+  assert.notEqual(m.held()[0]!.state.items[0]!.id, "bg", "ended: cut");
 });
 
 test("a subscribe after an unsubscribe counts toward the channel's cap", () => {
@@ -285,7 +247,7 @@ test("an append to a child's item pircd cut away goes only where the child is ex
   assert.ok(!got.some((f) => f.body.case === "changes" && f.body.value.events.length > 0));
 });
 
-test("a subscribe after an unsubscribe, from another epoch's position, says to drop older items", () => {
+test("a subscribe after an unsubscribe, from another epoch's position, comes with that position's reason", () => {
   const { got, send } = setup();
   send({ send: { clientSeq: "2", ref: { instance: "i", session: "s" }, unsubscribe: {} } });
   send({ send: { clientSeq: "3", ref: { instance: "i", session: "s" }, subscribe: { from: { epoch: "OLD", seq: "5" } } } });
@@ -293,5 +255,36 @@ test("a subscribe after an unsubscribe, from another epoch's position, says to d
   got.length = 0;
   send({ send: { clientSeq: "5", ref: { instance: "i", session: "s" }, subscribe: { from: { epoch: "OLD", seq: "5" } } } });
   const snap = got.find((f) => f.body.case === "snapshot")!;
-  assert.ok(snap.body.case === "snapshot" && snap.body.value.reason === 2 && snap.body.value.dropOlder);
+  assert.ok(snap.body.case === "snapshot" && snap.body.value.reason === 2);
+});
+
+test("a refused subscribe leaves an unsubscribed session to come whole", () => {
+  const { m, a, got, send } = setup();
+  for (let i = 1; i <= 8; i++) m.adapterFrame(a, pi({ snapshot: { sessionId: `s${i}`, state: { info: { sessionId: `s${i}` }, run: "r1" } } }));
+  m.adapterFrame(a, pi({ events: { sessionId: "s", events: [{ item: { id: "m", order: "1", user: { text: "x" } } }] } }));
+  const at = got.find((f) => f.body.case === "changes")!;
+  const seq = String(at.body.case === "changes" ? at.body.value.seq - 1n : 0n);
+  send({ send: { clientSeq: "2", ref: { instance: "i", session: "s" }, unsubscribe: {} } });
+  for (let i = 1; i <= 8; i++) send({ send: { clientSeq: String(10 + i), ref: { instance: "i", session: `s${i}` }, subscribe: {} } });
+  send({ send: { clientSeq: "30", ref: { instance: "i", session: "s" }, subscribe: { from: { epoch: "E", seq } } } });
+  send({ send: { clientSeq: "31", ref: { instance: "i", session: "s1" }, unsubscribe: {} } });
+  got.length = 0;
+  send({ send: { clientSeq: "32", ref: { instance: "i", session: "s" }, subscribe: { from: { epoch: "E", seq } } } });
+  assert.ok(got.some((f) => f.body.case === "snapshot"), got.map((f) => f.body.case).join(" "));
+});
+
+test("a snapshot waiting its turn keeps a reason that says pircd could not place the client's copy", () => {
+  const m = new ModelHost({ pircdVersion: "dev", computer: () => create(ComputerSchema), log: () => {}, invalidCode: 4, epoch: "E" });
+  const a = { instance: "i", send() {} };
+  m.adapterConnected(a);
+  m.adapterFrame(a, pi({ snapshot: { sessionId: "s", state: { info: { sessionId: "s" }, run: "r1" } } }));
+  const got: HostFrame[] = [];
+  const waiting: (() => HostFrame[])[] = [];
+  const ch = { state: "ready", client: { signingKey: new Uint8Array(32).fill(1) }, sendV2: (_k: string, f: HostFrame) => (got.push(f), true), sendWhole: (_k: string, make: () => HostFrame[]) => (waiting.length || waiting.push(make), true), close: () => {} };
+  const send = (j: JsonValue) => m.clientFrame(ch as never, fromJson(ClientFrameSchema, j));
+  send({ hello: { models: [2] } });
+  send({ send: { clientSeq: "1", ref: { instance: "i", session: "s" }, subscribe: {} } });
+  m.adapterFrame(a, pi({ snapshot: { sessionId: "s", state: { info: { sessionId: "s" }, run: "r2" } } }));
+  const f = waiting[0]!()[0]!;
+  assert.ok(f.body.case === "snapshot" && f.body.value.reason === 5, `reason ${f.body.case === "snapshot" ? f.body.value.reason : "-"}`);
 });

@@ -20,8 +20,8 @@ const S: {
   calls: number
   // Why the command this plugin is running was blocked, if it was: seen at
   // its own prompt.submit, as $.command.run does not say.
-  dropped: string | undefined
-} = { token: undefined, turnId: undefined, model: undefined, effort: undefined, planFile: undefined, asks: new Set(), answers: new Map(), replies: new Map(), calls: 0, dropped: undefined }
+  dropped: Map<string, string>
+} = { token: undefined, turnId: undefined, model: undefined, effort: undefined, planFile: undefined, asks: new Set(), answers: new Map(), replies: new Map(), calls: 0, dropped: new Map() }
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 
@@ -72,12 +72,19 @@ async function handle($: any, c: any) {
         S.effort = EFFORTS.includes(c.level) ? c.level : undefined
         break
       // A client's slash command: a skill, the person's own, a plugin's.
-      case 'run':
-        S.dropped = undefined
+      case 'run': {
+        // Its block is told by its own prompt.submit, by name and args, so
+        // two runs in flight are not mixed up; a moment's wait lets one
+        // raised just after the run resolves be heard.
+        const key = `${c.command} ${c.args ?? ''}`
+        S.dropped.delete(key)
         text = (await $.command.run({ command: c.command, args: c.args ?? '' }))?.text ?? ''
-        if (S.dropped !== undefined) [ok, text] = [false, `blocked: ${S.dropped}`]
-        S.dropped = undefined
+        if (!S.dropped.has(key)) await $.clock.sleep(50).catch(() => {})
+        const why = S.dropped.get(key)
+        S.dropped.delete(key)
+        if (why !== undefined) [ok, text] = [false, `blocked: ${why}`]
         break
+      }
       case 'rename':
         text = (await $.command.run({ command: 'rename', args: c.name }))?.text ?? ''
         break
@@ -270,7 +277,7 @@ export const register: Register = on => {
     // block is the client's to hear of.
     const own = (e as any).origin?.kind === 'plugin' && (e as any).origin?.name === 'pirc'
     if (own) {
-      if (r?.drop !== undefined) S.dropped = String(r.drop)
+      if (r?.drop !== undefined && e.command) S.dropped.set(`${e.command.name} ${e.command.args}`, String(r.drop))
       return r
     }
     // Blocked: it never went in.

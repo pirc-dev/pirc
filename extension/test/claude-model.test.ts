@@ -583,3 +583,32 @@ test("Fable review round 7: people elsewhere are not known, not 'no person'; a c
   }
   assert.equal(lost.flush().requests.length, 0);
 });
+
+test("Fable review round 8: an unknown sender previews as a person; only a choice's own id; an answer unheard of for long gives way to another", async () => {
+  const { c, flush, cmd, plugin } = bare(() => ({ ok: true, text: "" }));
+  c.onLine({ t: "user", text: "via sdk", origin: "sdk" });
+  assert.equal(flush().info?.latest?.from, 1);
+  c.onLine({ t: "turn_start" });
+  c.onLine({ t: "ask", id: "q8", tool: "AskUserQuestion", input: { questions: [{ question: "Many?", options: [{ label: "x" }, { label: "y" }], multiSelect: true }] }, suggestions: [] });
+  const q = flush().requests[0];
+  const r = await cmd({ case: "answer", value: { requestId: q.id, revision: q.revision, fields: [{ questionId: "q0", optionIds: ["o0", "o00"] }] } });
+  assert.ok(r.body.case === "rejection" && r.body.value.code === 1);
+  assert.ok(!plugin.some((x) => x.c === "answer"));
+  let n = 0;
+  const lost = bare((x) => (x.c === "answer" && n++ === 0 ? (new Promise(() => {}) as never) : { ok: true, text: "" }));
+  lost.c.onLine({ t: "turn_start" });
+  lost.c.onLine({ t: "ask", id: "q9", tool: "Bash", input: { command: "make" }, suggestions: [] });
+  const q9 = lost.flush().requests[0];
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const done = lost.cmd({ case: "answer", value: { requestId: q9.id, revision: q9.revision, optionId: "yes" } });
+    await new Promise((res) => setImmediate(res));
+    mock.timers.tick(30_001);
+    await done;
+    mock.timers.tick(120_001);
+  } finally {
+    mock.timers.reset();
+  }
+  const again = await lost.cmd({ case: "answer", value: { requestId: q9.id, revision: q9.revision, optionId: "yes" } });
+  assert.equal(again.body.case, "accepted");
+});
