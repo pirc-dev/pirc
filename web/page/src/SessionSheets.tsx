@@ -1,10 +1,12 @@
 // The session's sheets: its actions, resuming a saved session, switching
 // branches, and going back or forking from a message.
-import { agentName, agentOf } from "./agents.tsx";
 import { useEffect, useState } from "react";
 import { THINKING_NAMES } from "@pirc/protocol";
 import type { Branch, ModelChoice, PastSession } from "../../core/results.ts";
+import type { ActionView, SessionModel } from "../../core/model.ts";
 import type { SessionView, UserItem } from "../../core/view.ts";
+import { agentName, agentOf } from "./agents.tsx";
+import { SettingsGroups } from "./AgentSettings.tsx";
 import { live } from "./live.ts";
 import { Icon } from "./icons.tsx";
 import { useLayer } from "./layer.ts";
@@ -94,6 +96,9 @@ export function Actions(p: {
   }, []);
   const current = s.model ? `${s.model.provider}/${s.model.id}` : "";
   const busy = s.working || s.compacting;
+  // A session on the session model: its menu is the agent's settings and
+  // actions (ModelMenu).
+  const m = s.sessionModel?.actions.length ? s.sessionModel : undefined;
   const act: Run = async (name, body) => {
     p.close();
     return p.run(name, body);
@@ -180,6 +185,8 @@ export function Actions(p: {
           }} />
         </SheetGroup>
       )}
+      {m ? <ModelMenu session={s} model={m} busy={busy} cost={cost} close={p.close} say={p.say} run={p.run} go={setMode} /> : (
+      <>
       <SheetGroup>
         <SheetRow
           label="Model"
@@ -244,10 +251,12 @@ export function Actions(p: {
         {takes(s, "list_past_sessions") && <SheetRow label="Resume" sub={`The sessions ${agent} lists for /resume`} disabled={busy} onClick={() => setMode("resume")} />}
         {takes(s, "new_session") && <SheetRow label="Clear conversation" sub={`Asks ${agent} for a new session${hint("/new")}`} danger disabled={busy} onClick={() => setMode("new")} />}
       </SheetGroup>
+      </>
+      )}
       <SheetGroup>
         {s.launcher && p.open && <SheetRow label="New agent" sub={`Another ${agent} beside this one, in ${besideWhere(s)}`} onClick={() => setMode("launch")} />}
         {!s.launcher && s.launcherUnavailable && p.open && <SheetRow label="New agent" sub={`Unavailable: ${s.launcherUnavailable}`} disabled />}
-        {takes(s, "stop") && <SheetRow label={`Quit ${agent}`} sub={busy ? "Stop the turn first" : agent === "pi" ? "Ends this pi, as /quit does" : `Ends this ${agent}`} danger disabled={busy} onClick={() => setMode("stop")} />}
+        {!m && takes(s, "stop") && <SheetRow label={`Quit ${agent}`} sub={busy ? "Stop the turn first" : agent === "pi" ? "Ends this pi, as /quit does" : `Ends this ${agent}`} danger disabled={busy} onClick={() => setMode("stop")} />}
       </SheetGroup>
       {picking && (
         <ModelPicker
@@ -393,3 +402,55 @@ function Branches(p: { session: SessionView; close: () => void; go: (x: Branch, 
 // pi's command for an action, said after it (" (/tree)"), for pi alone:
 // another agent's commands differ.
 const hintOf = (s: SessionView) => (command: string) => (agentOf(s) === "pi" ? ` (${command})` : "");
+
+// The actions the menu takes over from today's rows, by the model's ids
+// (core/model.ts, ActionView), with the sheet each opens or the request
+// it sends; "stop" is the turn's Stop, in the box. Those that take an item
+// (fork, rewind, navigate) or a folder are offered from a message or not
+// at all here.
+const SHEETS: Record<string, "rename" | "resume" | "branches" | "new" | "stop"> = { rename: "rename", resume: "resume", branches: "branches", clear: "new", quit: "stop" };
+const ELSEWHERE = new Set(["stop", "fork", "rewind", "navigate", "undo", "redo", "background", "cancel", "move"]);
+
+// A session on the session model: its settings, what it has used of its
+// limits, and its actions as the agent lists them, each unavailable one
+// saying why and one only the computer takes shown, not offered.
+function ModelMenu(p: { session: SessionView; model: SessionModel; busy: boolean; cost?: string; close: () => void; say: (s: string) => void; run: Run; go: (m: "rename" | "resume" | "branches" | "new" | "stop") => void }) {
+  const s = p.session;
+  const m = p.model;
+  const act = async (a: ActionView) => {
+    p.close();
+    if (a.id === "mute" || a.id === "unmute") return void p.run("mute", { muted: a.id === "mute" });
+    if (a.id === "compact") return void p.run("compact", {});
+    const r = await live.model(s.id, { action: { id: a.id } }).catch(() => undefined);
+    if (r && !r.ok) p.say(`${a.label}: ${r.message}`);
+  };
+  const shown = m.actions.filter((a) => !ELSEWHERE.has(a.id) && !(a.takes.length && !SHEETS[a.id] && a.id !== "compact"));
+  return (
+    <>
+      <SettingsGroups session={s} after={p.close} />
+      <SheetGroup>
+        <SheetRow label="Cost and context" value={p.cost && <span className="text-[14.5px] text-ink2 tabular-nums">{p.cost}</span>} />
+        {m.limits.map((l) => (
+          <SheetRow key={l.window} label={limitName(l.window)} sub={l.resetsAt ? `Resets ${new Date(l.resetsAt).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}` : undefined} value={<span className={`text-[14.5px] tabular-nums ${l.status === 3 ? "text-block" : l.status === 2 ? "text-attn" : "text-ink2"}`}>{l.usedPercent}% used</span>} />
+        ))}
+      </SheetGroup>
+      <SheetGroup>
+        {shown.map((a) => (
+          <SheetRow
+            key={a.id}
+            label={a.label}
+            sub={a.atComputer ? "Only at the computer" : !a.available ? capital(a.unavailableReason) || "Not now" : undefined}
+            danger={a.id === "quit" || a.id === "clear"}
+            disabled={a.atComputer || !a.available}
+            onClick={() => (SHEETS[a.id] ? p.go(SHEETS[a.id]) : void act(a))}
+          />
+        ))}
+      </SheetGroup>
+    </>
+  );
+}
+
+// A limit's window in words: the agent's own name for one not known.
+const limitName = (w: string) => (w === "five_hour" ? "Five-hour limit" : w === "seven_day" ? "Weekly limit" : w === "spend" ? "Spending limit" : w.replace(/_/g, " "));
+
+const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);

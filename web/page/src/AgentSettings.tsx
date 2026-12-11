@@ -128,29 +128,39 @@ export function SettingsSheetChip(p: { session: SessionView }) {
       </button>
       {open && (
         <Sheet title="Settings" sub="This session's, as its agent has them" close={sheet.close}>
-          {all.map((x) => (
-            <div key={x.id}>
-              <p className="px-5 pt-3 pb-1.5 text-[13px] font-semibold text-ink3 cards:px-6">{x.name}{x.atComputer ? " · only at the computer" : ""}</p>
-              <SheetGroup>
-                {(x.kind === 2 ? ON_OFF : valuesOf(x, all)).map((v) => (
-                  <SheetRow
-                    key={v.id}
-                    label={v.label}
-                    sub={v.description || undefined}
-                    checked={x.current === v.id}
-                    disabled={x.atComputer}
-                    onClick={() => {
-                      sheet.close();
-                      set(p.session, x, v.id);
-                    }}
-                  />
-                ))}
-              </SheetGroup>
-              {unknownNote(x) && <p className="px-5 pt-1 text-[12px] text-ink3">{unknownNote(x)}</p>}
-            </div>
-          ))}
+          <SettingsGroups session={p.session} after={sheet.close} />
         </Sheet>
       )}
+    </>
+  );
+}
+
+/** Each setting with its values to pick from, in a sheet; `after` runs once one is picked. */
+export function SettingsGroups(p: { session: SessionView; after: () => void }) {
+  const all = boxSettings(p.session);
+  return (
+    <>
+      {all.map((x) => (
+        <div key={x.id}>
+          <p className="px-5 pt-3 pb-1.5 text-[13px] font-semibold text-ink3 cards:px-6">{x.name}{x.atComputer ? " · only at the computer" : ""}</p>
+          <SheetGroup>
+            {(x.kind === 2 ? ON_OFF : valuesOf(x, all)).map((v) => (
+              <SheetRow
+                key={v.id}
+                label={v.label}
+                sub={v.description || undefined}
+                checked={x.current === v.id}
+                disabled={x.atComputer}
+                onClick={() => {
+                  p.after();
+                  set(p.session, x, v.id);
+                }}
+              />
+            ))}
+          </SheetGroup>
+          {unknownNote(x) && <p className="px-5 pt-1 text-[12px] text-ink3">{unknownNote(x)}</p>}
+        </div>
+      ))}
     </>
   );
 }
