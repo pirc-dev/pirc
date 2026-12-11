@@ -403,8 +403,11 @@ test("Fable review round 5: a template pi refuses, or holds while it compacts, c
   }
 });
 
-test("Fable review round 6: a prompt pi took too long to start is still the client's when it does", async () => {
-  for (const [value, echo] of [[{ text: "hello" }, "hello"], [{ command: "review", text: "now" }, "Review the code carefully: now"]] as const) {
+test("Fable review rounds 6 and 7: a prompt pi took too long to start is still the client's when it does; a template that timed out claims no message typed at the computer", async () => {
+  for (const [value, echo, want] of [
+    [{ text: "hello" }, "hello", [2, "phone", "k-1"]],
+    [{ command: "review", text: "now" }, "unrelated, typed at the terminal", [1, "", ""]],
+  ] as const) {
     const { pi, live, state, cmd } = await setup();
     mock.timers.enable({ apis: ["setTimeout"] });
     const done = cmd({ case: "prompt", value }, "k-1");
@@ -422,7 +425,7 @@ test("Fable review round 6: a prompt pi took too long to start is still the clie
     await wait(50);
     const it = state().items.find((i) => i.kind.case === "user");
     assert.ok(it?.kind.case === "user");
-    assert.deepEqual([it.kind.value.from, it.kind.value.client, it.kind.value.idempotencyKey], [2, "phone", "k-1"]);
+    assert.deepEqual([it.kind.value.from, it.kind.value.client, it.kind.value.idempotencyKey], want);
     live.dispose();
   }
 });

@@ -1,0 +1,19 @@
+{
+  "about": "A client's keep rule on a snapshot (channel.proto, Snapshot). Holding i1, a running tool and i3, a snapshot from i3 keeps i1 and the tool before it, the client's floor and more_before staying its own. With drop_older (pircd cut items that may have changed since, such as that tool ending) it keeps nothing older and takes the snapshot whole. So too when the client does not hold the snapshot's first item, when the run differs, and when the snapshot has no items.",
+  "steps": [
+    {"start": {"items": [{"id": "i1", "order": "1", "user": {"text": "one"}}, {"id": "bg", "order": "2", "tool": {"name": "Bash", "status": 2}}, {"id": "i3", "order": "3", "user": {"text": "three"}}], "run": "r1", "moreBefore": true, "floorOrder": "1"}},
+    {"snapshot": {"state": {"items": [{"id": "i3", "order": "3", "user": {"text": "three"}}, {"id": "i4", "order": "4", "user": {"text": "four"}}], "run": "r1", "moreBefore": true, "floorOrder": "3"}}},
+    {"state": {"items": [{"id": "i1", "order": "1", "user": {"text": "one"}}, {"id": "bg", "order": "2", "tool": {"name": "Bash", "status": 2}}, {"id": "i3", "order": "3", "user": {"text": "three"}}, {"id": "i4", "order": "4", "user": {"text": "four"}}], "run": "r1", "moreBefore": true, "floorOrder": "1"}},
+    {"snapshot": {"state": {"items": [{"id": "i3", "order": "3", "user": {"text": "three"}}, {"id": "i4", "order": "4", "user": {"text": "four"}}], "run": "r1", "moreBefore": true, "floorOrder": "3"}, "dropOlder": true}},
+    {"state": {"items": [{"id": "i3", "order": "3", "user": {"text": "three"}}, {"id": "i4", "order": "4", "user": {"text": "four"}}], "run": "r1", "moreBefore": true, "floorOrder": "3"}},
+    {"start": {"items": [{"id": "i1", "order": "1", "user": {"text": "one"}}, {"id": "bg", "order": "2", "tool": {"name": "Bash", "status": 2}}, {"id": "i3", "order": "3", "user": {"text": "three"}}], "run": "r1", "moreBefore": true, "floorOrder": "1"}},
+    {"snapshot": {"state": {"items": [{"id": "i4", "order": "4", "user": {"text": "four"}}], "run": "r1", "moreBefore": true, "floorOrder": "4"}}},
+    {"state": {"items": [{"id": "i4", "order": "4", "user": {"text": "four"}}], "run": "r1", "moreBefore": true, "floorOrder": "4"}},
+    {"start": {"items": [{"id": "i1", "order": "1", "user": {"text": "one"}}, {"id": "bg", "order": "2", "tool": {"name": "Bash", "status": 2}}, {"id": "i3", "order": "3", "user": {"text": "three"}}], "run": "r1", "moreBefore": true, "floorOrder": "1"}},
+    {"snapshot": {"state": {"items": [{"id": "i3", "order": "30", "user": {"text": "three"}}], "run": "r2", "moreBefore": true, "floorOrder": "30"}}},
+    {"state": {"items": [{"id": "i3", "order": "30", "user": {"text": "three"}}], "run": "r2", "moreBefore": true, "floorOrder": "30"}},
+    {"start": {"items": [{"id": "i1", "order": "1", "user": {"text": "one"}}, {"id": "bg", "order": "2", "tool": {"name": "Bash", "status": 2}}, {"id": "i3", "order": "3", "user": {"text": "three"}}], "run": "r1", "moreBefore": true, "floorOrder": "1"}},
+    {"snapshot": {"state": {"run": "r1"}}},
+    {"state": {"run": "r1"}}
+  ]
+}

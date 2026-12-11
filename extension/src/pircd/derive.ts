@@ -175,7 +175,8 @@ export class Derivation {
     if (this.tools.size + this.finished.size <= 2 * held + 64) return;
     const ids = new Set(s.items.map((it) => it.id));
     for (const l of Object.values(s.childItems)) for (const it of l.items) ids.add(it.id);
-    for (const id of this.tools.keys()) if (!ids.has(id)) this.tools.delete(id);
+    // A tool still running is kept: when it ends, its call is not sent again.
+    for (const [id, t] of this.tools) if (!ids.has(id) && (t.status === 3 || t.status === 4 || t.status === 5)) this.tools.delete(id);
     for (const id of this.finished) if (!ids.has(id)) this.finished.delete(id);
   }
 

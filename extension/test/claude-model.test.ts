@@ -515,3 +515,71 @@ test("Fable review round 6: who sent a prompt, by its origin; history's counts; 
   }
   assert.equal(lost.flush().requests.length, 0);
 });
+
+test("Fable review round 7: people elsewhere are not known, not 'no person'; a choice twice, or one beside text, is refused; a late reply still settles the answer", async () => {
+  const { c, flush, cmd } = bare(() => ({ ok: true, text: "" }));
+  for (const [origin, want] of [["sdk", 0], ["channel", 0], ["plugin", 0], ["auto-continuation", 0], ["scheduled-trigger", 3], ["peer", 3]] as const) {
+    c.onLine({ t: "user", text: `via ${origin}`, origin });
+    const it = flush().items.find((i) => i.kind.case === "user" && i.kind.value.text === `via ${origin}`);
+    assert.ok(it?.kind.case === "user");
+    assert.equal(it.kind.value.from, want, origin);
+  }
+  c.onLine({ t: "turn_start" });
+  c.onLine({ t: "ask", id: "q5", tool: "AskUserQuestion", input: { questions: [
+    { question: "One?", options: [{ label: "a" }, { label: "b" }], multiSelect: false },
+    { question: "Many?", options: [{ label: "x" }, { label: "y" }], multiSelect: true },
+  ] }, suggestions: [] });
+  const q = flush().requests[0];
+  for (const fields of [
+    [{ questionId: "q0", optionIds: ["o0"], text: "my words" }, { questionId: "q1", optionIds: ["o0"] }],
+    [{ questionId: "q0", optionIds: ["o0"] }, { questionId: "q1", optionIds: ["o0", "o0"] }],
+  ]) {
+    const r = await cmd({ case: "answer", value: { requestId: q.id, revision: q.revision, fields } });
+    assert.ok(r.body.case === "rejection" && r.body.value.code === 1);
+  }
+  // The reply comes after the client was told it timed out.
+  let answered!: (r: { ok: boolean; text: string }) => void;
+  const late = bare((x) => (x.c === "answer" ? (new Promise((res) => (answered = res)) as never) : { ok: true, text: "" }));
+  late.c.onLine({ t: "turn_start" });
+  late.c.onLine({ t: "ask", id: "q6", tool: "Bash", input: { command: "make" }, suggestions: [] });
+  const q6 = late.flush().requests[0];
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const done = late.cmd({ case: "answer", value: { requestId: q6.id, revision: q6.revision, optionId: "yes" } });
+    await new Promise((r) => setImmediate(r));
+    mock.timers.tick(30_001);
+    const r = await done;
+    assert.ok(r.body.case === "rejection" && r.body.value.code === 3);
+    // Asked again meanwhile: the first is still on its way.
+    const again = await late.cmd({ case: "answer", value: { requestId: q6.id, revision: q6.revision, optionId: "yes" } });
+    assert.ok(again.body.case === "rejection" && again.body.value.code === 2);
+    answered({ ok: true, text: "" });
+    late.c.onLine({ t: "ask_closed", id: "q6" });
+    await new Promise((r) => setImmediate(r));
+  } finally {
+    mock.timers.reset();
+  }
+  late.flush();
+  const closed = late.sent.flatMap((e) => (e.body.case === "requestClosed" ? [[e.body.value.outcome, e.body.value.answeredBy]] : []));
+  assert.deepEqual(closed, [[1, "phone"]]);
+  // The plugin's close comes after the timeout and its reply is lost.
+  let k!: ClaudeSession;
+  const lost = bare((x) => (x.c === "answer" ? (new Promise(() => {}) as never) : { ok: true, text: "" }));
+  k = lost.c;
+  k.onLine({ t: "turn_start" });
+  k.onLine({ t: "ask", id: "q7", tool: "Bash", input: { command: "make" }, suggestions: [] });
+  const q7 = lost.flush().requests[0];
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const done = lost.cmd({ case: "answer", value: { requestId: q7.id, revision: q7.revision, optionId: "yes" } });
+    await new Promise((r) => setImmediate(r));
+    mock.timers.tick(30_001);
+    await done;
+    k.onLine({ t: "ask_closed", id: "q7" });
+    assert.equal(lost.flush().requests.length, 1);
+    mock.timers.tick(2_001);
+  } finally {
+    mock.timers.reset();
+  }
+  assert.equal(lost.flush().requests.length, 0);
+});

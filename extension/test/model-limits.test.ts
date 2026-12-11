@@ -224,16 +224,44 @@ test("pircd's copy keeps a running tool past its caps, and a snapshot says to dr
   assert.ok(snap.body.case === "snapshot" && snap.body.value.dropOlder);
 });
 
-test("a snapshot to a client whose copy stands after every change to what was cut keeps its older items", () => {
+test("a snapshot of a list pircd never cut lets the client keep its older items; one of a list it cut says to drop them", () => {
   const { m, a, got, send } = setup();
-  m.adapterFrame(a, pi({ events: { sessionId: "s", events: Array.from({ length: 1100 }, (_, i) => ({ item: { id: `u${i}`, order: String(i + 1), user: { text: "x" } } })) } }));
-  const at = got.filter((f) => f.body.case === "changes").at(-1)!;
-  const seq = at.body.case === "changes" ? at.body.value.seq : 0n;
-  send({ send: { clientSeq: "2", ref: { instance: "i", session: "s" }, unsubscribe: {} } });
+  const resub = (n: number) => {
+    send({ send: { clientSeq: String(2 * n), ref: { instance: "i", session: "s" }, unsubscribe: {} } });
+    got.length = 0;
+    send({ send: { clientSeq: String(2 * n + 1), ref: { instance: "i", session: "s" }, subscribe: { from: { epoch: "E", seq: "1" } } } });
+    const snap = got.find((f) => f.body.case === "snapshot")!;
+    return snap.body.case === "snapshot" && snap.body.value.dropOlder;
+  };
+  m.adapterFrame(a, pi({ events: { sessionId: "s", events: Array.from({ length: 10 }, (_, i) => ({ item: { id: `u${i}`, order: String(i + 1), user: { text: "x" } } })) } }));
+  assert.equal(resub(1), false);
+  m.adapterFrame(a, pi({ events: { sessionId: "s", events: Array.from({ length: 1100 }, (_, i) => ({ item: { id: `v${i}`, order: String(100 + i), user: { text: "x" } } })) } }));
+  assert.equal(resub(2), true);
+});
+
+test("a cut child's list says to drop older items only where the child is expanded", () => {
+  const { m, a } = setup();
+  m.adapterFrame(a, pi({ events: { sessionId: "s", events: [{ child: { id: "c1", hasItems: true } }, ...Array.from({ length: 520 }, (_, i) => ({ item: { id: `ci${i}`, order: String(10 + i), childId: "c1", user: { text: "x" } } }))] } }));
+  const h = [...(m as unknown as { sessions: Map<string, unknown> }).sessions.values()][0];
+  const frames = (m as unknown as { snapshotFrames: (h: unknown, sub: unknown, reason: number) => HostFrame[] }).snapshotFrames.bind(m);
+  const drop = (expanded: string[]) => {
+    const f = frames(h, { expanded: new Set(expanded) }, 3)[0]!;
+    return f.body.case === "snapshot" && f.body.value.dropOlder;
+  };
+  assert.equal(drop([]), false, "the session's own list was not cut");
+  assert.equal(drop(["c1"]), true);
+});
+
+test("a subscribe after an unsubscribe counts toward the channel's cap", () => {
+  const { m, a, got, send } = setup();
+  for (let i = 1; i <= 8; i++) m.adapterFrame(a, pi({ snapshot: { sessionId: `s${i}`, state: { info: { sessionId: `s${i}` }, run: "r1" } } }));
+  for (let i = 1; i <= 7; i++) send({ send: { clientSeq: String(10 + i), ref: { instance: "i", session: `s${i}` }, subscribe: {} } });
+  send({ send: { clientSeq: "30", ref: { instance: "i", session: "s1" }, unsubscribe: {} } });
+  send({ send: { clientSeq: "31", ref: { instance: "i", session: "s8" }, subscribe: {} } });
   got.length = 0;
-  send({ send: { clientSeq: "3", ref: { instance: "i", session: "s" }, subscribe: { from: { epoch: "E", seq: String(seq) } } } });
-  const snap = got.find((f) => f.body.case === "snapshot")!;
-  assert.ok(snap.body.case === "snapshot" && !snap.body.value.dropOlder);
+  send({ send: { clientSeq: "32", ref: { instance: "i", session: "s1" }, subscribe: {} } });
+  const r = got.find((f) => f.body.case === "reply")!;
+  assert.ok(r.body.case === "reply" && r.body.value.result.case === "rejected" && r.body.value.result.value.code === 7, "the ninth refused");
 });
 
 test("unsubscribe, then subscribe from a position: the session whole, not a change on its way again", () => {
@@ -255,4 +283,15 @@ test("an append to a child's item pircd cut away goes only where the child is ex
   got.length = 0;
   m.adapterFrame(a, pi({ events: { sessionId: "s", events: [{ append: { itemId: "ca", block: 0, kind: 1, text: "child text" } }] } }));
   assert.ok(!got.some((f) => f.body.case === "changes" && f.body.value.events.length > 0));
+});
+
+test("a subscribe after an unsubscribe, from another epoch's position, says to drop older items", () => {
+  const { got, send } = setup();
+  send({ send: { clientSeq: "2", ref: { instance: "i", session: "s" }, unsubscribe: {} } });
+  send({ send: { clientSeq: "3", ref: { instance: "i", session: "s" }, subscribe: { from: { epoch: "OLD", seq: "5" } } } });
+  send({ send: { clientSeq: "4", ref: { instance: "i", session: "s" }, unsubscribe: {} } });
+  got.length = 0;
+  send({ send: { clientSeq: "5", ref: { instance: "i", session: "s" }, subscribe: { from: { epoch: "OLD", seq: "5" } } } });
+  const snap = got.find((f) => f.body.case === "snapshot")!;
+  assert.ok(snap.body.case === "snapshot" && snap.body.value.reason === 2 && snap.body.value.dropOlder);
 });
