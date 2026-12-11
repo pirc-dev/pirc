@@ -811,6 +811,10 @@ class HostedSessions implements ChannelEvents {
     if (had == null || counter > had) _confirmed[k] = counter;
   }
 
+  // The app speaks today's protocol on its channels: no v2 frame comes.
+  @override
+  void v2Frame(HostedChannel ch, Uint8List frame) {}
+
   @override
   void listState(HostedChannel ch, Int64 counter, Uint8List? newer) {
     _confirm(ch.hostKey, counter);

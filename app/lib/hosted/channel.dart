@@ -25,6 +25,27 @@ const frameMax = (1 << 20) + 4096;
 const _last = 1;
 const _more = 0;
 
+/// The flag of a count apart from the frames (channel.proto, counts_apart).
+const countFlag = 2;
+
+/// A count of [n] messages taken, as one piece flagged [countFlag].
+Uint8List countPiece(Int64 n) {
+  final f = ChannelFrame(received: n).writeToBuffer();
+  return Uint8List(1 + f.length)
+    ..[0] = countFlag
+    ..setRange(1, 1 + f.length, f);
+}
+
+/// A piece flagged [countFlag]: the count it holds, or null when it is not one.
+Int64? countOf(Uint8List piece) {
+  try {
+    final f = ChannelFrame.fromBuffer(Uint8List.sublistView(piece, 1));
+    return f.whichBody() == ChannelFrame_Body.received ? f.received : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 // Flow, as extension/src/channel.ts has it: at most 16 Noise messages and
 // 256 KiB in flight beyond the other side's count; a count once 8 messages
 // or 128 KiB were taken since the last. `received` itself is outside the
@@ -100,6 +121,10 @@ abstract class ChannelEvents {
   /// A session's frame from the computer.
   void session(HostedChannel ch, SessionFrame s);
 
+  /// A session protocol v2 frame (a HostFrame) from the computer, once the
+  /// channel speaks v2.
+  void v2Frame(HostedChannel ch, Uint8List frame) {}
+
   /// The channel is over, with why, for the log.
   void closed(HostedChannel ch, String why);
 }
@@ -161,6 +186,20 @@ class HostedChannel {
   /// Whether OpenChannel went to the relay.
   var sentOpen = false;
 
+  /// The versions of the session protocol the computer serves (ListState.models).
+  List<int> models = const [];
+
+  /// Whether this channel carries the session protocol v2 only: the client
+  /// sent a v2 frame.
+  var speaksV2 = false;
+
+  // The computer's first v2 frame came: it took the hello.
+  var _heardV2 = false;
+
+  // Counts flagged countFlag both ways (channel.proto): the computer offered
+  // it and this side said so.
+  var _apart = false;
+
   bool get ready => phase == ChannelPhase.ready;
   bool get over => phase == ChannelPhase.closed;
 
@@ -208,6 +247,12 @@ class HostedChannel {
     if (!r.ok) return close(ErrorCode.ERROR_CODE_PERMISSION_DENIED, 'a message did not decrypt');
     final plain = r.plaintext!;
     _taken += 1;
+    // A count apart from the frames: not joined, and not counted back.
+    if (plain.isNotEmpty && plain[0] == countFlag) {
+      final n = _apart ? countOf(plain) : null;
+      if (n == null) return close(ErrorCode.ERROR_CODE_INVALID, 'a bad piece');
+      return _ack(n);
+    }
     final whole = _joiner.empty && plain.isNotEmpty && plain[0] == _last;
     final Uint8List? frame;
     try {
@@ -245,11 +290,27 @@ class HostedChannel {
       }
       phase = ChannelPhase.ready;
       _timer.cancel();
+      // Counts apart from the frames, said before anything else is sent.
+      if (f.listState.countsApart) {
+        _transmit(pieces(ChannelFrame(countsApart: true).writeToBuffer()).single, windowed: true);
+        _apart = true;
+      }
+      models = [...f.listState.models];
       hostCounter = f.listState.counter;
       events.listState(this, f.listState.counter, f.listState.list.isEmpty ? null : Uint8List.fromList(f.listState.list));
       return true;
     }
     if (phase != ChannelPhase.ready) return true;
+    if (speaksV2) {
+      if (f.whichBody() == ChannelFrame_Body.v2) {
+        _heardV2 = true;
+        events.v2Frame(this, Uint8List.fromList(f.v2));
+      } else if (_heardV2 || !f.hasSession()) {
+        close(ErrorCode.ERROR_CODE_INVALID, 'a frame of today\'s protocol on a v2 channel');
+      }
+      // Today's frames the computer sent before it took the hello are dropped.
+      return true;
+    }
     if (f.hasSession() && f.session.sessionId.isNotEmpty) {
       events.session(this, f.session);
     } else {
@@ -261,7 +322,7 @@ class HostedChannel {
   void _count() {
     _sinceMessages = 0;
     _sinceBytes = 0;
-    _transmit(pieces(ChannelFrame(received: _taken).writeToBuffer()).single, windowed: false);
+    _transmit(_apart ? countPiece(_taken) : pieces(ChannelFrame(received: _taken).writeToBuffer()).single, windowed: false);
   }
 
   void _ack(Int64 n) {
@@ -283,14 +344,25 @@ class HostedChannel {
   /// [instanceId] names the session's pi, on a channel to a host
   /// endpoint's own instance; empty on a channel to a pi.
   bool sendSession(String sessionId, Uint8List message, {String instanceId = ''}) =>
+      !speaksV2 &&
       _send(ChannelFrame(session: SessionFrame(sessionId: sessionId, instanceId: instanceId, message: message)));
 
   /// Watches a session of a host endpoint ([on]), or stops: its messages
   /// come to this channel only while watched. Never on a channel to a pi,
   /// which ends it.
   bool watch(String instanceId, String sessionId, bool on) {
+    if (speaksV2) return false;
     final w = Watch(instanceId: instanceId, sessionId: sessionId);
     return _send(on ? ChannelFrame(watch: w) : ChannelFrame(unwatch: w));
+  }
+
+  /// Sends a session protocol v2 frame (a ClientFrame, the first its
+  /// hello); only when the computer serves v2 (ListState.models has 2).
+  /// From then on the channel carries v2 frames only, both ways.
+  bool sendV2(Uint8List frame) {
+    if (!ready || !models.contains(2)) return false;
+    speaksV2 = true;
+    return _send(ChannelFrame(v2: frame));
   }
 
   bool _send(ChannelFrame f) {
