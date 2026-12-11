@@ -55,6 +55,13 @@ async function handle($: any, c: any) {
         void reportUsage($)
         break
       case 'answer':
+        // Only one still asked: one answered at the terminal, or given up
+        // on, was answered first.
+        if (!S.asks.has(c.id) || S.answers.has(c.id)) {
+          ok = false
+          text = 'conflict: answered first'
+          break
+        }
         S.answers.set(c.id, c.decision)
         break
       case 'status':
@@ -172,10 +179,11 @@ export const register: Register = on => {
     const opened = await $.process.open({ argv: ['/usr/bin/env', 'node', bridge] })
     S.token = opened.token
     void loop($).catch(err => $.ui.log(`pirc: ${String(err)}`))
+    // Its own command first, so that hello lists it.
+    await $.command.register({ name: 'pirc', description: 'PiRC: join this computer to your account', argumentHint: 'join [--replace]' }).catch(() => {})
     await hello($)
     void reportUsage($)
     $.ui.status('PiRC: starting')
-    await $.command.register({ name: 'pirc', description: 'PiRC: join this computer to your account', argumentHint: 'join [--replace]' }).catch(() => {})
     return r
   })
 
@@ -280,6 +288,8 @@ export const register: Register = on => {
     const x: any = e
     if (x.agentId === undefined) {
       send($, { t: 'turn_end', aborted: x.isAborted === true, reason: x.reason })
+      // Commands that came since (an MCP server's prompts, a skill).
+      void commands($).then(list => send($, { t: 'commands', commands: list }))
       S.turnId = undefined
       void reportUsage($)
     }
@@ -305,6 +315,13 @@ export const register: Register = on => {
     const id = Math.random().toString(36).slice(2, 10)
     const input: any = e.tool_input
     S.asks.add(id)
+    // Asked no more: answered at the terminal or given up on. Clients stop
+    // showing it, and a later answer is refused.
+    const gone = () => {
+      if (S.asks.delete(id)) send($, { t: 'ask_closed', id })
+      S.answers.delete(id)
+    }
+    next.signal.addEventListener('abort', gone, { once: true })
     send($, {
       t: 'ask',
       id,
@@ -330,11 +347,8 @@ export const register: Register = on => {
     } catch (err) {
       $.ui.log(`pirc: waiting for an answer failed: ${String(err)}`)
     }
-    // Given up on (the turn stopped) or answered at the terminal: clients
-    // stop showing it.
-    if (S.asks.has(id)) send($, { t: 'ask_closed', id })
-    S.asks.delete(id)
-    S.answers.delete(id)
+    gone()
+    next.signal.removeEventListener('abort', gone)
     return next(e)
   })
 }
@@ -343,7 +357,10 @@ export const register: Register = on => {
 // after a /clear or a resume puts another in its place.
 async function hello($: any) {
   const info = await $.session.info()
-  const history = await $.session.messages().catch(() => [])
+  // A ranged read, as only one names each row's uuid: what the bridge finds
+  // each one's time by.
+  const got = await $.session.messages({ last: 4096 }).catch(() => [])
+  const history = Array.isArray(got) ? got : []
   send($, {
     t: 'hello',
     sessionId: await $.session.id(),
@@ -352,6 +369,10 @@ async function hello($: any) {
     model: await $.session.model(),
     history,
     // The slash commands Claude Code has: what typed text would run.
-    commands: (await $.command.list().catch(() => [])).map((c: any) => ({ name: c.name, description: c.description, source: c.source })),
+    commands: await commands($),
   })
+}
+
+async function commands($: any) {
+  return (await $.command.list().catch(() => [])).map((c: any) => ({ name: c.name, description: c.description, source: c.source }))
 }

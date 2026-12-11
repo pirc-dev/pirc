@@ -151,10 +151,13 @@ export class ModelAdapter {
         const { sessionId, number } = k.value;
         if (number > (this.pushed.get(sessionId) ?? 0n)) this.pushed.set(sessionId, number);
         if (this.pushed.size > 256) this.pushed.delete(this.pushed.keys().next().value!);
-        return true;
+        // Below version 4 it is today's Announce that says it: left to it.
+        return this.connected;
       }
       case "snapshotRequest": {
-        const s = this.sessions.get(k.value.sessionId);
+        // No session named: every one.
+        if (!k.value.sessionId) for (const s of this.sessions.values()) this.snapshot(s, k.value.id);
+        const s = k.value.sessionId ? this.sessions.get(k.value.sessionId) : undefined;
         if (s) this.snapshot(s, k.value.id);
         return true;
       }

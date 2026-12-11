@@ -87,7 +87,7 @@ export class PiModel {
     if (this.senders.size > 4096) this.senders.delete(this.senders.keys().next().value!);
   }
   // Clients' prompts by Live's request id: who sent each, its key, its item.
-  private prompts = new Map<string, { client: string; idempotencyKey: string; itemId?: string; got?: () => void }>();
+  private prompts = new Map<string, { client: string; idempotencyKey: string; itemId?: string; got?: () => void; expands?: boolean }>();
 
   constructor(
     private readonly live: LiveLike,
@@ -252,7 +252,8 @@ export class PiModel {
       const own = it.kind.case === "tool" ? it.id : id;
       // A client's prompt: who sent it and its key, as session.proto asks.
       if (b.case === "userMessage" && it.kind.case === "user") {
-        const sent = this.prompts.get(b.value.requestId);
+        // Not matched: the oldest client command that expands, still unseen.
+        const sent = this.prompts.get(b.value.requestId) ?? (!b.value.requestId ? [...this.prompts.values()].find((x) => x.expands && !x.itemId) : undefined);
         if (sent) {
           Object.assign(it.kind.value, { from: 2, client: sent.client, idempotencyKey: sent.idempotencyKey });
           this.remember(own, { from: 2, client: sent.client, idempotencyKey: sent.idempotencyKey });
@@ -278,8 +279,6 @@ export class PiModel {
   /** Reads pi's announcement afresh: what changed while no one was told. */
   refresh(): void {
     this.announce(this.live.announcement());
-    // A /reload may have brought other extensions' commands.
-    void this.loadCommands();
   }
 
   private announce(a: SessionAnnouncement): void {
@@ -395,7 +394,11 @@ export class PiModel {
         const requestId = this.rid();
         // pi idle as it is sent: the prompt starts a run, and is saved.
         const idle = !this.announced?.working;
-        this.prompts.set(requestId, { client, idempotencyKey });
+        // A prompt template or a skill: pi echoes the text it expands to,
+        // not the command, so its message is matched by that.
+        const name = /^\/([^\s]+)/.exec(text)?.[1];
+        const expands = !!name && this.model.state.commands?.commands.some((c) => c.name === name && (c.kind === 3 || c.kind === 6));
+        this.prompts.set(requestId, { client, idempotencyKey, expands });
         try {
           await this.must({ case: "prompt", value: { requestId, text, images, delivery } } as never, files);
           // An idle pi takes a plain prompt, then saves it: its item comes
@@ -440,7 +443,7 @@ export class PiModel {
             if (this.live.questionEnded?.(q.id) !== undefined) throw new Refused(CONFLICT, "that question was answered first");
             throw e;
           });
-          this.model.closeRequest(r.id, ANSWERED, client);
+          this.model.closeRequest(r.id, a.dismiss ? DISMISSED : ANSWERED, client);
         } finally {
           this.answering.delete(r.id);
         }

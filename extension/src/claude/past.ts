@@ -129,7 +129,10 @@ export function pastSessions(list: ListPastSessions, root = PROJECTS, skip: (id:
       }
     }
   }
-  const { sessions, next } = page(files.map((f) => ({ ...f, modifiedAt: BigInt(Math.floor(f.mtime)) })), list);
+  // Folders whose names differ only by "/", "." or "-" share a project
+  // directory: each session's own folder says which it is.
+  const mine = list.folder ? files.filter((f) => [list.folder, ""].includes(head(f.path).cwd)) : files;
+  const { sessions, next } = page(mine.map((f) => ({ ...f, modifiedAt: BigInt(Math.floor(f.mtime)) })), list);
   return {
     agent: "claude-code",
     next,

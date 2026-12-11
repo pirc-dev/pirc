@@ -27,6 +27,9 @@ test("a /clear does not end the bridge: the next hello is the session in its pla
     await new Promise((r) => setTimeout(r, 500));
     line({ t: "end", reason: "clear" });
     line(hello("22222222-2222-4222-8222-222222222222"));
+    // A fork's hello, with no end before it, and the same session's again.
+    line(hello("33333333-3333-4333-8333-333333333333"));
+    line(hello("33333333-3333-4333-8333-333333333333"));
     await new Promise((r) => setTimeout(r, 1500));
     assert.equal(exited, false, "the bridge went on after the /clear");
     line({ t: "end", reason: "prompt_input_exit" });

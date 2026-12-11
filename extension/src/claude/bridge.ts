@@ -301,13 +301,15 @@ function start(h: { sessionId: string; cwd: string; transcript: string; model: u
   const id = typeof h.model === "string" ? h.model : String((h.model as { id?: string })?.id ?? "");
   s.state.model = MODELS.find((m) => m.id === id || id.includes(m.name.split(" ")[0].toLowerCase())) ?? s.state.model;
   const session = { sessionId: h.sessionId, cwd: h.cwd, file: h.transcript, name: titleOf(h.transcript) };
-  if (replacing) {
-    // A /clear or a resume: the process goes on under this session.
+  // The same session's hello again: nothing to start.
+  if (s.state.sessionId === h.sessionId) return;
+  if (replacing || s.state.sessionId) {
+    // A /clear, a resume or a fork: the process goes on under this session.
     const r = replacing;
     replacing = undefined;
-    clearTimeout(r.timer);
+    if (r) clearTimeout(r.timer);
     calls.clear();
-    return s.replace(session, r.reason === "clear" ? "new" : "resume", () => loadHistory(h.history ?? []));
+    return s.replace(session, r?.reason === "clear" ? "new" : "resume", () => loadHistory(h.history ?? []));
   }
   loadHistory(h.history ?? []);
   s.start(session);
@@ -401,11 +403,15 @@ let ending: string | undefined;
 function modelLine(e: Record<string, any>): void {
   if (e.t === "reply") return;
   try {
-    // The session a /clear or resume ended, when the next one says hello:
-    // ended for it, named by it.
-    if (e.t === "hello" && claude && ending) {
+    // Another session's hello (after a /clear, a resume, a fork: with an
+    // end before it or not): the one it replaces ends, named by it. The
+    // same session's again changes nothing.
+    let replaces: string | undefined;
+    if (e.t === "hello" && claude) {
+      if (String(e.sessionId ?? "") === claude.model.sessionId) return;
+      replaces = claude.model.sessionId;
       claude.model.ended(ending === "clear" ? 2 : 3, String(e.sessionId ?? ""));
-      adapter.remove(claude.model.sessionId);
+      adapter.remove(replaces);
       claude = undefined;
       ending = undefined;
     }
@@ -419,6 +425,14 @@ function modelLine(e: Record<string, any>): void {
         savePhoto,
         title: titleOf,
         stamps: stampsOf,
+        readPlan: (path) => {
+          try {
+            return readFileSync(path, "utf8");
+          } catch {
+            return undefined;
+          }
+        },
+        replaces,
       });
       c.onLine(e);
       claude = c;

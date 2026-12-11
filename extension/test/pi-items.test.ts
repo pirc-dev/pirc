@@ -49,3 +49,8 @@ test("a compaction is a Compacted item; text is cut at 64 KiB in UTF-8 bytes, ne
   assert.equal(s, "é".repeat(TEXT_MAX / 2));
   assert.deepEqual(cutText("short"), ["short", false]);
 });
+
+test("Fable review round 3: a changed line that begins -- or ++ counts", async () => {
+  const { diffCounts } = await import("../src/pi/items.ts");
+  assert.deepEqual(diffCounts("--- a\n+++ b\n@@ -1,2 +1,2 @@\n--x\n-y\n++x\n+y"), { added: 2, removed: 2 });
+});

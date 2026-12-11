@@ -296,3 +296,70 @@ test("stampsOf reads each message's time by uuid from a transcript, skipping lin
     rmSync(d, { recursive: true, force: true });
   }
 });
+
+// A session whose plugin answers as `reply` says, for one test.
+function bare(reply: (x: Record<string, unknown>) => { ok: boolean; text: string }, more: Partial<ConstructorParameters<typeof ClaudeSession>[0]> = {}) {
+  const sent: SessionEvent[] = [];
+  const plugin: Record<string, unknown>[] = [];
+  const c = new ClaudeSession({
+    version: "1", models: MODELS, emit: (b) => sent.push(...b), savePhoto: () => "/p", title: () => undefined,
+    command: async (x) => (plugin.push(x), reply(x)),
+    ...more,
+  });
+  c.onLine({ t: "hello", sessionId: "s2", cwd: "/w", transcript: "/t.jsonl", model: "claude-sonnet-5-5", history: [] });
+  const flush = () => (c.model.flush(), reduce(emptyState(), sent));
+  const cmd = (body: any) => c.model.command(create(SessionCommandSchema, { body }), "phone");
+  return { c, flush, cmd, plugin };
+}
+
+test("Fable review round 3: a step's calls, named by place only, are the calls it streamed; a running call stays running", () => {
+  const { c, flush } = bare(() => ({ ok: true, text: "" }));
+  c.onLine({ t: "turn_start" });
+  c.onLine({ t: "step_start", model: "claude-sonnet-5-5" });
+  c.onLine({ t: "tool_block", block: 0, id: "toolu_A", name: "Bash" });
+  c.onLine({ t: "tool_start", id: "toolu_A", key: "k", name: "Bash", input: { command: "make" } });
+  c.onLine({ t: "tool_block", block: 1, id: "toolu_B", name: "Read" });
+  c.onLine({ t: "step_end", answer: "", stopReason: "tool_use", usage: {}, toolUses: [{ name: "Bash", input: { command: "make" } }, { name: "Read", input: { file_path: "/w/x" } }] });
+  const tools = flush().items.filter((i) => i.kind.case === "tool").map((i) => [i.id, i.kind.case === "tool" && i.kind.value.status, i.kind.case === "tool" && i.kind.value.summary]);
+  assert.deepEqual(tools, [["toolu_A", 2, "make"], ["toolu_B", 1, "/w/x"]]);
+});
+
+test("Fable review round 3: an answer the terminal beat is CONFLICT; a dismiss closes as dismissed; a failed turn stops as failed", async () => {
+  const { c, flush, cmd } = bare((x) => (x.c === "answer" && x.id === "late" ? { ok: false, text: "conflict: answered first" } : { ok: true, text: "" }));
+  c.onLine({ t: "turn_start" });
+  c.onLine({ t: "ask", id: "late", tool: "Bash", input: { command: "ls" } });
+  const r = await cmd({ case: "answer", value: { requestId: "late", revision: 1, optionId: "yes" } });
+  assert.equal(r.body.case === "rejection" && r.body.value.code, 6);
+  c.onLine({ t: "ask_closed", id: "late" });
+  c.onLine({ t: "ask", id: "d", tool: "Bash", input: { command: "ls" } });
+  await cmd({ case: "answer", value: { requestId: "d", revision: 1, dismiss: true } });
+  c.onLine({ t: "turn_end", aborted: false, reason: "error" });
+  const s = flush();
+  assert.equal(s.info?.state?.stopReason, 3);
+  assert.ok(!s.requests.some((q) => q.id === "d"));
+});
+
+test("Fable review round 3: a model chosen at the terminal shows; a plan read from its file; the session says what it replaced", () => {
+  const { c, flush } = bare(() => ({ ok: true, text: "" }), { readPlan: (p) => (p === "/plans/p.md" ? "1. step" : undefined), replaces: "s1" });
+  c.onLine({ t: "turn_start" });
+  c.onLine({ t: "step_start", model: "claude-opus-5-5" });
+  c.onLine({ t: "ask", id: "p", tool: "ExitPlanMode", input: {}, planFile: "/plans/p.md" });
+  const s = flush();
+  assert.equal(s.info?.modelLabel, "Opus 5.5");
+  assert.equal(s.settings?.settings.find((x) => x.id === "model")?.current, "claude-opus-5-5");
+  const plan = s.requests.find((q) => q.id === "p");
+  assert.ok(plan?.kind.case === "planReview");
+  assert.equal(plan.kind.value.plan, "1. step");
+  assert.equal(s.info?.replaces, "s1");
+});
+
+test("Fable review round 3: commands said after hello are known, and a hunk has a unified header", () => {
+  const { c, flush } = bare(() => ({ ok: true, text: "" }));
+  c.onLine({ t: "commands", commands: [{ name: "pirc", description: "join", source: "plugin" }] });
+  assert.deepEqual(flush().commands?.commands.map((x) => x.name), ["pirc"]);
+  c.onLine({ t: "turn_start" });
+  c.onLine({ t: "tool_start", id: "toolu_e", key: "e", name: "Edit", input: { file_path: "/a", old_string: "a", new_string: "b\nc" } });
+  const t = flush().items.find((i) => i.id === "toolu_e");
+  assert.ok(t?.kind.case === "tool");
+  assert.match(t.kind.value.changes[0].patch, /^@@ -1,1 \+1,2 @@$/m);
+});

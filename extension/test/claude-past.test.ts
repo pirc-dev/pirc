@@ -40,3 +40,10 @@ test("one folder's only, and the running session left out", () => {
   assert.equal(titleOf(other), undefined);
   assert.equal(titleOf(join(root, "missing.jsonl")), undefined);
 });
+
+test("Fable review round 3: folders that share a project directory are told apart by each session's own", () => {
+  transcript("/w/my-app", "c1", [{ ...user("dash"), cwd: "/w/my-app" }], 1_800_000_200);
+  transcript("/w/my/app", "c2", [{ ...user("slash"), cwd: "/w/my/app" }], 1_800_000_300);
+  const p = pastSessions(create(ListPastSessionsSchema, { folder: "/w/my-app" }), root);
+  assert.deepEqual(p.sessions?.map((s) => s.id), ["c1"]);
+});

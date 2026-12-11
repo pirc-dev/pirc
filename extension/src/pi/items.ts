@@ -69,8 +69,13 @@ export function fileChange(path: string, diff: string): FileChange {
 export function diffCounts(diff: string): { added: number; removed: number } {
   let added = 0;
   let removed = 0;
-  for (const l of diff.split("\n")) {
-    if (l.startsWith("+++") || l.startsWith("---")) continue;
+  // The file names come before the first hunk; within one, a line "---"
+  // or "+++" is a changed line that begins "--" or "++".
+  const lines = diff.split("\n");
+  const first = lines.findIndex((l) => l.startsWith("@@"));
+  for (const l of first >= 0 ? lines.slice(first) : lines) {
+    if (first < 0 && (l.startsWith("+++ ") || l.startsWith("--- "))) continue;
+    if (l.startsWith("@@")) continue;
     if (l.startsWith("+")) added++;
     else if (l.startsWith("-")) removed++;
   }

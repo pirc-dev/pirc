@@ -774,7 +774,8 @@ export class Host implements Sink {
   async pastSessions(list: ListPastSessions): Promise<MessageInitShape<typeof PastSessionsSchema>> {
     const live = this.live;
     if (!live) throw new Refused(GONE, "no pi session runs here");
-    const all = (await live.listPast(!list.folder))
+    // pi lists its own folder's alone, or every folder's.
+    const all = (await live.listPast(!list.folder || list.folder !== live.cwd))
       .filter((x) => x.id !== live.sessionId && (!list.folder || x.cwd === list.folder))
       .map((x) => ({ id: x.path, title: x.name ?? "", folder: x.cwd, firstPrompt: x.firstMessage, createdAt: BigInt(ms(x.created)), modifiedAt: BigInt(ms(x.modified)), messages: x.messageCount }));
     return { agent: "pi", ...page(all, list) };

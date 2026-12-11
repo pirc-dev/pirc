@@ -323,3 +323,19 @@ test("Fable review round 2: a steered prompt is answered at once; a call that ne
   assert.equal(again.kind.value.status, 5);
   live.dispose();
 });
+
+test("Fable review round 3: a client's prompt template is the client's, though pi echoes the text it expands to", async () => {
+  const { pi, live, state, cmd } = await setup();
+  const done = cmd({ case: "prompt", value: { command: "review", text: "now" } }, "k-9");
+  await wait(10);
+  live.onWorking(true);
+  const u = user("Review the code carefully: now");
+  live.onMessageEnd(u);
+  pi.persist(u);
+  await done;
+  await wait(20);
+  const it = state().items.find((i) => i.kind.case === "user");
+  assert.ok(it?.kind.case === "user");
+  assert.deepEqual([it.kind.value.from, it.kind.value.client, it.kind.value.idempotencyKey], [2, "phone", "k-9"]);
+  live.dispose();
+});

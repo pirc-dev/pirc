@@ -10,7 +10,7 @@ import { OptionSchema } from "@pirc/protocol/session";
 
 import { cutText, fileChange } from "../pi/items.ts";
 import { nextNumber, noticeText, plainText } from "../notice.ts";
-import { ANSWERED, ANSWERED_OUTSIDE, BUSY, INVALID, ModelSession, NOT_OFFERED, Refused, type Handler } from "../model/session.ts";
+import { ANSWERED, ANSWERED_OUTSIDE, BUSY, CONFLICT, INVALID, DISMISSED, ModelSession, NOT_OFFERED, Refused, WITHDRAWN, type Handler } from "../model/session.ts";
 
 export type Model = { provider: string; id: string; name: string; reasoning: boolean; contextWindow: number; input: string[] };
 
@@ -44,6 +44,10 @@ export interface ClaudeOptions {
   savePhoto: (sessionId: string, data: Uint8Array, mediaType: string) => string;
   /** The session's name from its transcript, as Claude Code titles it. */
   title: (transcript: string) => string | undefined;
+  /** A plan file's text; undefined when it cannot be read. */
+  readPlan?: (path: string) => string | undefined;
+  /** The session this one took the place of in the process (a /clear, a resume). */
+  replaces?: string;
   /** When each message of the transcript was written, by uuid. */
   stamps?: (transcript: string) => Map<string, number>;
   now?: () => number;
@@ -117,6 +121,7 @@ export class ClaudeSession {
       case "turn_start":
         this.turn++;
         this.aborted = false;
+        this.failed = false;
         return this.setWorking(true);
       case "step_start":
         return this.stepStart(typeof e.model === "string" ? e.model : this.current.id);
@@ -125,6 +130,7 @@ export class ClaudeSession {
       case "step_end":
         return this.stepEnd(e);
       case "tool_block":
+        if (typeof e.id === "string" && e.id) this.stepTools.push(e.id);
         return this.toolItem(String(e.id), String(e.name), { status: 1 });
       case "tool_start":
         this.calls.set(String(e.key), String(e.id));
@@ -154,7 +160,8 @@ export class ClaudeSession {
         // A step stopped without its step_end still gives what it held.
         if (this.agentItem) this.model.release(this.agentItem);
         this.aborted = this.aborted || e.aborted === true;
-        this.turnLeft(e.reason === "error" || e.reason === "refusal");
+        this.failed = e.aborted !== true && (e.reason === "error" || e.reason === "refusal");
+        this.turnLeft(this.failed);
         // A turn that ended, not stopped, is worth a notification: a
         // failed one as failed; one that said nothing, none.
         if (e.aborted !== true) {
@@ -166,9 +173,15 @@ export class ClaudeSession {
         return this.setWorking(false);
       case "ask":
         return this.ask(e);
+      case "commands":
+        if (Array.isArray(e.commands)) this.listCommands(e.commands);
+        return;
       case "ask_closed":
         this.pending.delete(String(e.id));
-        this.model.closeRequest(String(e.id), ANSWERED_OUTSIDE);
+        // Given up on as the turn was stopped: withdrawn; else the
+        // terminal answered it (a background agent's may close after the
+        // turn ended).
+        this.model.closeRequest(String(e.id), this.aborted ? WITHDRAWN : ANSWERED_OUTSIDE);
         return this.state();
       case "end":
         return this.model.ended(1);
@@ -184,6 +197,7 @@ export class ClaudeSession {
     this.model.info({
       agent: { id: "claude-code", name: "Claude Code", adapterVersion: this.o.version },
       name: this.name,
+      replaces: this.o.replaces ?? "",
       folder: String(h.cwd ?? ""),
       runsAt: 1,
       startedAt: BigInt(this.now()),
@@ -233,13 +247,26 @@ export class ClaudeSession {
 
   // The step's reply item is made with its first text, so that a step
   // that only calls a tool leaves no empty message.
+  // Whether the last turn failed (an error, a refusal).
+  private failed = false;
+  // The ids of the calls the step streams, in order.
+  private stepTools: string[] = [];
+
   private stepStart(model: string): void {
     if (this.agentItem) this.model.release(this.agentItem);
     this.step++;
     this.stepModel = model;
+    // A model chosen at the terminal (/model) shows here first.
+    const m = this.o.models.find((x) => x.id === model);
+    if (m && m.id !== this.current.id) {
+      this.current = m;
+      this.model.infoChange({ modelLabel: m.name });
+      this.settings();
+    }
     this.agentItem = this.id(`a${this.turn}.${this.step}`);
     this.blocks.clear();
     this.nextBlock = 0;
+    this.stepTools = [];
   }
 
   private delta(kind: number, index: number, text: string): void {
@@ -294,15 +321,23 @@ export class ClaudeSession {
         this.model.infoChange({ latest: { from: 0, text: text.slice(0, 300), at: BigInt(this.now()) } });
       }
     }
-    for (const t of e.toolUses ?? []) this.toolItem(String(t.id), String(t.name), { status: 1, input: JSON.stringify(t.input ?? {}) });
+    // The step's result names its calls by place only: each is the call
+    // streamed in that place.
+    (e.toolUses ?? []).forEach((t: Record<string, unknown>, i: number) => {
+      const id = typeof t.id === "string" && t.id ? t.id : this.stepTools[i];
+      if (id) this.toolItem(id, String(t.name), { status: 1, input: JSON.stringify(t.input ?? {}) });
+    });
     this.agentItem = "";
   }
 
   private toolItem(id: string, name: string, ch: { status: number; input?: string; output?: string }): void {
+    if (!id || id === "undefined") return;
     const it = this.held(id);
     const was = it?.kind.case === "tool" ? it.kind.value : undefined;
-    // A finished call never goes back to pending or running.
+    // A call never goes back: a finished one to pending or running, a
+    // running one to pending (its input is kept).
     if (was && was.status >= 3 && ch.status < 3) return;
+    if (was && was.status === 2 && ch.status === 1) ch = { ...ch, status: 2 };
     this.model.item({
       id,
       turnId: it?.turnId || this.turnId(),
@@ -352,7 +387,7 @@ export class ClaudeSession {
         ? { status: 3, waitingFor: 2, waitingText: this.waitingOn }
         : this.working
           ? { status: 2 }
-          : { status: 1, stopReason: this.turn ? (this.aborted ? 2 : 1) : 0 };
+          : { status: 1, stopReason: this.turn ? (this.aborted ? 2 : this.failed ? 3 : 1) : 0 };
     this.model.infoChange({ state, openRequests: this.model.state.requests.length });
   }
 
@@ -396,7 +431,10 @@ export class ClaudeSession {
     const input = (a.input ?? {}) as Record<string, unknown>;
     if (tool === "AskUserQuestion" && Array.isArray(input.questions)) return this.form(id, input.questions as Q[]);
     if (tool === "ExitPlanMode") {
-      const plan = cutText(typeof input.plan === "string" ? input.plan.trim() : "")[0];
+      // The plan as the call gives it, else its file.
+      let text = typeof input.plan === "string" ? input.plan.trim() : "";
+      if (!text && typeof a.planFile === "string" && a.planFile) text = this.o.readPlan?.(a.planFile)?.trim() ?? "";
+      const plan = cutText(text)[0];
       // Claude Code takes a plugin's "change it" for a plan, never its
       // approval: that is the person's at the computer.
       this.pending.set(id, { tool, decisions: new Map([["change", { behavior: "deny" }]]) });
@@ -518,6 +556,7 @@ export class ClaudeSession {
     const plugin: PluginCommand = (c) => this.o.command(c);
     const must = async (c: Record<string, unknown>) => {
       const r = await plugin(c);
+      if (!r.ok && r.text?.startsWith("conflict")) throw new Refused(CONFLICT, "that was answered first, at the computer");
       if (!r.ok) throw new Error(r.text || "Claude Code refused it");
       return r;
     };
@@ -548,7 +587,7 @@ export class ClaudeSession {
         const decision = this.decide(r, a);
         await must({ c: "answer", id: r.id, decision });
         this.pending.delete(r.id);
-        this.model.closeRequest(r.id, ANSWERED, client);
+        this.model.closeRequest(r.id, a.dismiss ? DISMISSED : ANSWERED, client);
         this.state();
       },
       setSetting: async (id, value) => {
@@ -565,10 +604,15 @@ export class ClaudeSession {
       },
       action: async (a) => {
         switch (a.id) {
-          case "stop":
+          case "stop": {
+            const was = this.aborted;
             this.aborted = true;
-            await must({ c: "abort" });
+            await must({ c: "abort" }).catch((e) => {
+              this.aborted = was;
+              throw e;
+            });
             return;
+          }
           case "compact":
             this.model.infoChange({ state: { status: 4 } });
             try {
@@ -667,7 +711,12 @@ function changesOf(name: string, input: string, output?: string): FileChange[] {
   const path = typeof i.file_path === "string" ? i.file_path : "";
   if (!path) return [];
   const lines = (s: unknown, mark: string) => (typeof s === "string" && s !== "" ? s.split("\n").map((l) => mark + l) : []);
-  const hunk = (o: unknown, n: unknown) => ["@@ @@", ...lines(o, "-"), ...lines(n, "+")].join("\n");
+  // Where in the file is not known: each hunk is numbered from line 1.
+  const hunk = (o: unknown, n: unknown) => {
+    const old = lines(o, "-");
+    const now = lines(n, "+");
+    return [`@@ -1,${old.length} +1,${now.length} @@`, ...old, ...now].join("\n");
+  };
   let diff = "";
   if (name === "Edit") diff = hunk(i.old_string, i.new_string);
   else if (name === "MultiEdit" && Array.isArray(i.edits)) diff = (i.edits as Record<string, unknown>[]).map((e) => hunk(e.old_string, e.new_string)).join("\n");

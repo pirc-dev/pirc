@@ -154,3 +154,8 @@ test("a notice pircd pushed is said in the session's Snapshots after, so a pircd
   assert.ok(again?.case === "snapshot");
   assert.equal(again.value.pushed, 7n);
 });
+
+test("Fable review round 3: a Pushed while not on version 4 is left to today's code", () => {
+  const { a } = rig();
+  assert.equal(a.onFrame(create(PircdFrameSchema, { kind: { case: "pushed", value: { sessionId: "s1", number: 2n } } })), false);
+});

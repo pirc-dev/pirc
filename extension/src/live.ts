@@ -1360,6 +1360,11 @@ export class Live {
   }
 
   /** Every past session, here or in every folder. */
+  /** The folder pi runs in. */
+  get cwd(): string {
+    return this.ctx.cwd;
+  }
+
   listPast(allFolders: boolean): Promise<SessionInfo[]> {
     return pastSessions(this.ctx, allFolders);
   }
