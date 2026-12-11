@@ -227,7 +227,7 @@ Future<PircModel> fixture(WidgetTester tester) async {
       result('c1', now - 8 * m),
       call('c2', 'edit', '{"path":"package.json"}', now - 8 * m),
       result('c2', now - 8 * m),
-      call('c3', 'bash', '{"command":"sh/check.sh"}', now - 7 * m),
+      call('c3', 'bash', '{"command":"sh/check.sh","description":"Run every check"}', now - 7 * m),
     ],
     'i2': [user('fix the flaky tests', now - 30 * m, entry: 'e2'), reply('a2', [ContentBlock(text: 'The fixture is rewritten by each run. I can regenerate it.')], now - 3 * m)],
     'i3': [user('update the docs for 0.2', now - 60 * m, entry: 'e3'), reply('a3', [ContentBlock(text: markdownReply)], now - 40 * m)],
@@ -3874,7 +3874,7 @@ void main() {
     await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('tools_light.png')));
     await tester.tap(find.bySemanticsLabel(RegExp('^Copy all the calls')));
     await tester.pump();
-    expect(await copied(), allOf(startsWith('### Read package.json (0 lines)'), contains('### sh/check.sh (failed · exit 1 · 41s)\n```\n\$ sh/check.sh\n```')));
+    expect(await copied(), allOf(startsWith('### Read package.json (0 lines)'), contains('### Run every check (failed · exit 1 · 41s)\n```\n\$ sh/check.sh\n```')));
     await tester.pump(const Duration(seconds: 2));
     // The failed check opened at its start: the tool's name over it, its
     // command whole, its output, and its details.

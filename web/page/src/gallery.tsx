@@ -175,7 +175,7 @@ const working: ChatItem[] = [
     { kind: "extension", id: `i${i}`, turnId: "", at: at(), type: "subagent-notify", text: "**reviewer** finished: 3 issues.\n\n- Token not rotated on refresh (`auth.ts:88`)\n- No rate limit on `/login`\n- A stale comment in `session.ts`", images: [] },
     reply("There are **18,204** users; 312 have no email.", { stop: "aborted" }),
     reply("", { stop: "error", error: "overloaded (529)" }),
-    tool("bash", { command: "npm test -- relay/reconnect" }, undefined, false, "✓ reconnects after sleep (812 ms)\n… 3 more"),
+    tool("bash", { command: "npm test -- relay/reconnect", description: "Run the reconnect tests" }, undefined, false, "✓ reconnects after sleep (812 ms)\n… 3 more"),
     { kind: "assistant", id: `i${i}`, turnId: "", at: at(), blocks: [{ kind: "text", text: "The replace path works in the unit test. Now I am checking that the old tab gets a clean `4000` close instead of an error, so that its" }], streaming: true },
   ] as ChatItem[]).map((x) => ({ ...x, turnId: "t2" })),
 ];

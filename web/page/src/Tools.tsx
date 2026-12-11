@@ -50,7 +50,14 @@ function Line(p: { t: ToolItem; waiting: boolean; open: () => void }) {
   return (
     <button className="flex min-h-10 w-full items-center gap-2.5 rounded-md px-2.5 text-left hover:bg-wash" onClick={p.open}>
       <Icon name={ICON[row.kind]} className={`size-4 ${row.failed ? "text-del" : !p.t.result ? "animate-pulse text-ink3" : "text-ink3"}`} />
-      <What row={row} />
+      {row.said
+        ? (
+          <span className="flex min-w-0 flex-1 flex-col py-1.5">
+            <span className="truncate text-[13.5px]">{row.said}</span>
+            <span className="flex text-ink3"><What row={row} /></span>
+          </span>
+        )
+        : <What row={row} />}
       <Result t={p.t} row={row} waiting={p.waiting} />
     </button>
   );
@@ -181,7 +188,7 @@ export function ToolsView(p: { tools: ToolItem[]; at?: string; setAt: (id: strin
           ? <button className={btn} onClick={() => p.setAt(undefined)} aria-label={`All ${p.tools.length} calls`}><Icon name="back" className="size-5" /></button>
           : <span className="w-2" />}
         <div className="flex min-w-0 flex-1 flex-col items-center text-center">
-          <span className={`max-w-full truncate ${row.mono ? "font-mono text-[13px]" : "text-[14px]"} font-semibold`}>{row.kind === "run" ? t.name || "Command" : row.mono ? row.what : `${row.verb} ${row.what}`}</span>
+          <span className={`max-w-full truncate ${row.mono && !row.said ? "font-mono text-[13px]" : "text-[14px]"} font-semibold`}>{row.said ?? (row.kind === "run" ? t.name || "Command" : row.mono ? row.what : `${row.verb} ${row.what}`)}</span>
           <span className="flex max-w-full items-center gap-1.5 truncate text-[12px] text-ink3">
             <Result t={t} row={row} waiting={p.waiting === t.id && !t.result} />
             {p.tools.length > 1 && <span>· {i + 1} of {p.tools.length}</span>}

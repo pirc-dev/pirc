@@ -189,10 +189,10 @@ class _ToolsViewState extends State<ToolsView> {
         Expanded(
           child: Column(children: [
             Text(
-              row.kind == ToolKind.run ? (t.name.isEmpty ? 'Command' : t.name) : row.mono ? row.what : '${row.verb} ${row.what}',
+              saidOf(t) ?? (row.kind == ToolKind.run ? (t.name.isEmpty ? 'Command' : t.name) : row.mono ? row.what : '${row.verb} ${row.what}'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: row.mono ? look.mono(size: TextSize.footnote, weight: FontWeight.w600) : look.text(size: TextSize.callout, weight: FontWeight.w600),
+              style: row.mono && saidOf(t) == null ? look.mono(size: TextSize.footnote, weight: FontWeight.w600) : look.text(size: TextSize.callout, weight: FontWeight.w600),
             ),
             const SizedBox(height: 2),
             Row(mainAxisSize: MainAxisSize.min, children: [
@@ -405,6 +405,7 @@ class _Line extends StatelessWidget {
   Widget build(BuildContext context) {
     final look = Look.of(context);
     final row = rowOf(t);
+    final said = saidOf(t);
     final what = row.mono
         ? Text.rich(
             TextSpan(children: [
@@ -432,7 +433,17 @@ class _Line extends StatelessWidget {
           child: Row(children: [
             LineIcon(_icons[row.kind]!, size: 16, color: row.failed ? look.del : look.ink3),
             const SizedBox(width: 10),
-            Expanded(child: what),
+            Expanded(
+              child: said == null
+                  ? what
+                  : Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(said, maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.footnote)),
+                        DefaultTextStyle.merge(style: TextStyle(color: look.ink3), child: what),
+                      ]),
+                    ),
+            ),
             const SizedBox(width: 10),
             _Result(t, row: row, waiting: waiting, now: now),
           ]),
