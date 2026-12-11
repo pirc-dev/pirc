@@ -210,11 +210,10 @@ class _ToolsViewState extends State<ToolsView> {
     );
   }
 
-  // A part of an opened call: a heading that stays in sight while its part
-  // scrolls under it, with Copy, left out of what is selected; under it,
-  // its text, selectable.
+  // A part of an opened call: a heading with Copy, scrolling with it, left
+  // out of what is selected; under it, its text, selectable.
   Widget _part(Look look, Color ground, String title, {bool first = false, String? note, String? copy, VoidCallback? full, Key? key, required Widget child}) => SliverMainAxisGroup(slivers: [
-        PinnedHeaderSliver(
+        SliverToBoxAdapter(
           child: Container(
             constraints: const BoxConstraints(minHeight: 36),
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -270,7 +269,7 @@ class _ToolsViewState extends State<ToolsView> {
           r != null ? 'Output' : 'Output so far',
           note: lines.isEmpty ? null : '${lines.length} ${lines.length == 1 ? 'line' : 'lines'}',
           copy: lines.isEmpty ? null : outputText(t),
-          full: lines.isEmpty
+          full: !_long(lines)
               ? null
               : () {
                   final end = ScrollController();
@@ -498,6 +497,10 @@ class _Diff extends StatelessWidget {
     ]);
   }
 }
+
+// Output long enough to want the whole screen: more lines, or more text,
+// than the sheet shows at half height.
+bool _long(List<String> lines) => lines.length > 12 || lines.join('\n').length > 1000;
 
 // A word in the size of Copy, as a button, left out of a selection.
 class _TextButton extends StatelessWidget {

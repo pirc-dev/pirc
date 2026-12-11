@@ -3889,15 +3889,7 @@ void main() {
     expect(find.text('Took'), findsOneWidget);
     expect(find.text(' · 3 of 3'), findsOneWidget);
     await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('tool_failed_light.png')));
-    // Its output full screen, wrapped, with Copy; closed, the call again.
-    await tester.tap(find.bySemanticsLabel('Full screen'));
-    await tester.pumpAndSettle();
-    expect(find.byType(FullScreen), findsOneWidget);
-    expect(find.text('Turn the phone sideways to see more'), findsNothing);
-    expect(find.descendant(of: find.byType(FullScreen), matching: find.byType(CopyButton)), findsOneWidget);
-    await tester.tap(find.bySemanticsLabel('Close').last);
-    await tester.pumpAndSettle();
-    expect(find.text(' · 3 of 3'), findsOneWidget);
+    expect(find.text('Full screen'), findsNothing, reason: 'four lines need no more room');
     // The one before: the edit, its arguments; and the one after again.
     await tester.tap(find.bySemanticsLabel('The call before'));
     await tester.pumpAndSettle();
@@ -3959,9 +3951,23 @@ void main() {
     expect(panel.top, 0, reason: 'beside the whole chat');
     expect(tester.getRect(find.text('Calling 3 tools')).right, lessThan(panel.left), reason: 'the chat beside it, not under it');
     expect(find.bySemanticsLabel('Full height'), findsNothing, reason: 'no sheet');
+    // Its output grown long: full screen, wrapped, with Copy.
+    model.client.onFrame(Frame(routed: Routed(
+      session: SessionRef(hostKey: hostKey, sessionId: 's-i1', instanceId: 'i1'),
+      payload: SessionMessage(event: SessionEvent(seq: Int64(3), at: ts(now), toolProgress: ToolProgress(toolCallId: 'c3', text: [for (var i = 1; i <= 20; i++) 'ok  pirc.dev/pkg$i  0.${i}s'].join('\n')))).writeToBuffer(),
+    )));
+    await tester.pump();
     await tester.tap(find.text('sh/check.sh'));
     await tester.pumpAndSettle();
     expect(find.text('Output so far'), findsOneWidget);
+    await tester.tap(find.text('Full screen'));
+    await tester.pumpAndSettle();
+    expect(find.byType(FullScreen), findsOneWidget);
+    expect(find.text('Turn the phone sideways to see more'), findsNothing);
+    expect(find.descendant(of: find.byType(FullScreen), matching: find.byType(CopyButton)), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Close').last);
+    await tester.pumpAndSettle();
+    expect(find.byType(FullScreen), findsNothing);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
     await tester.pump();
     expect(find.text(' · 2 of 3'), findsOneWidget, reason: '← steps back');

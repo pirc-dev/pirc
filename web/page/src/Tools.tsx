@@ -56,12 +56,11 @@ function Line(p: { t: ToolItem; waiting: boolean; open: () => void }) {
   );
 }
 
-// A part of an opened call: a heading that stays in sight while its part
-// scrolls under it, with Copy.
+// A part of an opened call: a heading with Copy, scrolling with its part.
 function Part(p: { title: string; note?: string; copy?: () => string; label?: string; full?: () => void; children: React.ReactNode; partRef?: React.Ref<HTMLElement> }) {
   return (
     <section ref={p.partRef} className="border-t border-rule first:border-t-0">
-      <div className="sticky top-0 z-10 flex min-h-9 items-center gap-2 bg-inherit px-4 text-[12.5px]">
+      <div className="flex min-h-9 items-center gap-2 px-4 text-[12.5px]">
         <span className="font-semibold text-ink2">{p.title}</span>
         {p.note && <span className="min-w-0 truncate text-ink3">{p.note}</span>}
         <span className="flex-1" />
@@ -72,6 +71,10 @@ function Part(p: { title: string; note?: string; copy?: () => string; label?: st
     </section>
   );
 }
+
+// Output long enough to want the whole screen: more lines, or more text,
+// than the sheet shows at half height.
+const long = (lines: string[]) => lines.length > 12 || lines.join("\n").length > 1000;
 
 const pre = "font-mono text-[12.5px] leading-[1.55] whitespace-pre-wrap [overflow-wrap:anywhere]";
 
@@ -112,7 +115,7 @@ function Call(p: { t: ToolItem; waiting: boolean; outRef: React.Ref<HTMLElement>
           ? <Part title="Changes"><DiffView diff={diff} path={typeof a.path === "string" ? a.path : typeof a.file_path === "string" ? a.file_path : undefined} /></Part>
           : <Part title="Arguments" copy={() => argsText(t)}><div className={`${pre} text-ink2`}>{argsText(t)}</div></Part>}
       {!diff && (
-        <Part title={r ? "Output" : "Output so far"} note={lines.length ? `${lines.length} ${lines.length === 1 ? "line" : "lines"}` : undefined} copy={lines.length ? () => outputText(t) : undefined} full={lines.length ? screen.open : undefined} partRef={p.outRef}>
+        <Part title={r ? "Output" : "Output so far"} note={lines.length ? `${lines.length} ${lines.length === 1 ? "line" : "lines"}` : undefined} copy={lines.length ? () => outputText(t) : undefined} full={long(lines) ? screen.open : undefined} partRef={p.outRef}>
           {lines.length === 0
             ? <p className="text-[12.5px] text-ink3">{r ? "No output." : "Nothing yet."}</p>
             : output}
