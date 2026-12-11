@@ -288,3 +288,29 @@ test("a snapshot waiting its turn keeps a reason that says pircd could not place
   const f = waiting[0]!()[0]!;
   assert.ok(f.body.case === "snapshot" && f.body.value.reason === 5, `reason ${f.body.case === "snapshot" ? f.body.value.reason : "-"}`);
 });
+
+test("a reason waiting for a snapshot is used up by the one made for a slow client, not left for a later one", () => {
+  const m = new ModelHost({ pircdVersion: "dev", computer: () => create(ComputerSchema), log: () => {}, invalidCode: 4, epoch: "E" });
+  const a = { instance: "i", send() {} };
+  m.adapterConnected(a);
+  m.adapterFrame(a, pi({ snapshot: { sessionId: "s", state: { info: { sessionId: "s" }, run: "r1" } } }));
+  const got: HostFrame[] = [];
+  let due = false;
+  const ch = { state: "ready", client: { signingKey: new Uint8Array(32).fill(1) }, sendV2: (_k: string, f: HostFrame) => (got.push(f), true), sendWhole: (_k: string, make: () => HostFrame[]) => (due ? true : (got.push(...make()), true)), close: () => {} };
+  const send = (j: JsonValue) => m.clientFrame(ch as never, fromJson(ClientFrameSchema, j));
+  send({ hello: { models: [2] } });
+  send({ send: { clientSeq: "1", ref: { instance: "i", session: "s" }, subscribe: {} } });
+  // The channel has a slow client's snapshot due: the adapter's resync waits for it.
+  due = true;
+  m.adapterFrame(a, pi({ snapshot: { sessionId: "s", state: { info: { sessionId: "s" }, run: "r2" } } }));
+  const slow = m.stale(ch as never, "i", "s", 4)[0]!;
+  assert.ok(slow.body.case === "snapshot" && slow.body.value.reason === 4);
+  due = false;
+  m.adapterFrame(a, pi({ events: { sessionId: "s", events: [{ item: { id: "m", order: "1", user: { text: "x" } } }] } }));
+  const at = got.filter((f) => f.body.case === "changes").at(-1)!;
+  const seq = String(at.body.case === "changes" ? at.body.value.seq : 0n);
+  got.length = 0;
+  send({ send: { clientSeq: "3", ref: { instance: "i", session: "s" }, subscribe: { from: { epoch: "E", seq } } } });
+  const f = got.find((x) => x.body.case === "snapshot")!;
+  assert.ok(f.body.case === "snapshot" && f.body.value.reason === 1, `reason ${f.body.case === "snapshot" ? f.body.value.reason : "-"}`);
+});

@@ -274,7 +274,8 @@ message OlderPage {
 // A snapshot holds the session's latest items, not always all of them
 // (more_before, floor_order). The client takes its state whole: each list
 // it carries replaces the client's own, older items it paged in
-// included, which an Older page brings back. Items pircd no longer holds
+// included, which an Older page brings back, and a child's list it does
+// not carry is dropped (Expand brings it back). Items pircd no longer holds
 // may have changed since the client got them (a tool ending), and a
 // compaction, a rewind or a new run of the adapter may have replaced
 // them, so none is kept.
