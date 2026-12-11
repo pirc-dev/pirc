@@ -252,11 +252,15 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // Prompts typed here; a prompt the bridge sent is not heard (re-entry), and
-  // the bridge shows it itself.
+  // Prompts typed here, slash commands as typed, and those no person typed;
+  // a prompt the bridge sent is not heard (re-entry), and the bridge shows
+  // it itself.
   on('prompt.submit', async ($, e, next) => {
     const r = await next(e)
-    if (!e.isMeta && e.command === undefined) send($, { t: 'user', text: e.text, images: e.attachments?.length ?? 0 })
+    if (!e.isMeta) {
+      const text = e.command ? `/${e.command.name}${e.command.args ? ` ${e.command.args}` : ''}` : e.text
+      send($, { t: 'user', text, images: e.attachments?.length ?? 0, origin: e.origin?.kind ?? '' })
+    }
     return r
   })
 
@@ -398,7 +402,9 @@ async function hello($: any) {
     sessionId: await $.session.id(),
     cwd: await $.session.cwd(),
     transcript: info.transcriptPath ?? '',
-    model: await $.session.model(),
+    // A client's choice still applies after a /clear or a resume.
+    model: S.model ?? (await $.session.model()),
+    effort: S.effort ?? '',
     history,
     // Rows left out: past the 4096 read, or past the budget.
     historyPartial: history.length < rows.length || rows.length >= 4096,
@@ -424,21 +430,43 @@ function trimmed(rows: any[]): any[] {
     role: r.role,
     text: cut(r.text) ?? '',
     uuid: r.uuid,
-    toolUses: (r.toolUses ?? []).map((u: any) => ({ tool_use_id: u.tool_use_id ?? u.id, tool: u.tool ?? u.name, input: cutAll(u.input), text: cut(u.text), isError: u.isError })),
+    toolUses: (r.toolUses ?? []).map((u: any) => ({ tool_use_id: u.tool_use_id ?? u.id, tool: u.tool ?? u.name, input: cutAll(u.input), counts: counts(u.input), text: cut(u.text), isError: u.isError })),
   }))
   let size = 0
   for (let i = out.length - 1; i >= 0; i--) {
-    size += utf8Bytes(JSON.stringify(out[i]))
+    let n = utf8Bytes(JSON.stringify(out[i]))
+    // A row too big even cut (texts nested past cutAll's reach, or very
+    // many): kept with its tools' inputs left out, rather than ending the
+    // history there.
+    if (n > ROW_MAX) {
+      const r = out[i]!
+      r.text = r.text.slice(0, 4096)
+      r.toolUses = r.toolUses.map((u: any) => ({ ...u, input: {}, text: typeof u.text === 'string' ? u.text.slice(0, 4096) : u.text }))
+      n = utf8Bytes(JSON.stringify(r))
+    }
+    size += n
     if (size > HELLO_BUDGET) return out.slice(i + 1)
   }
   return out
+}
+const ROW_MAX = 512 * 1024
+
+// An edit's or a write's lines added and removed, counted before its input
+// is cut, as the cut text would count fewer.
+function counts(input: any): [number, number] | undefined {
+  const n = (t: unknown) => (typeof t === 'string' && t !== '' ? t.replace(/\n$/, '').split('\n').length : 0)
+  if (!input || typeof input !== 'object') return undefined
+  if (typeof input.content === 'string') return [n(input.content), 0]
+  const edits: any[] = Array.isArray(input.edits) ? input.edits : typeof input.new_string === 'string' || typeof input.old_string === 'string' ? [input] : []
+  if (!edits.length) return undefined
+  return edits.reduce((t: [number, number], e: any) => [t[0] + n(e?.new_string), t[1] + n(e?.old_string)], [0, 0])
 }
 
 // A tool's input with each text in it cut, as a write's content can be
 // megabytes.
 function cutAll(v: unknown, depth = 0): unknown {
   if (typeof v === 'string') return v.slice(0, TEXT_MAX)
-  if (depth > 4 || v === null || typeof v !== 'object') return v
+  if (depth > 16 || v === null || typeof v !== 'object') return depth > 16 ? undefined : v
   if (Array.isArray(v)) return v.map(x => cutAll(x, depth + 1))
   return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cutAll(x, depth + 1)]))
 }

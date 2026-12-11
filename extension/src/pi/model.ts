@@ -413,8 +413,10 @@ export class PiModel {
           try {
             await this.must({ case: "prompt", value: { requestId, text, images, delivery } } as never, files);
           } catch (e) {
-            // Refused: no message of pi's is this prompt's.
-            this.prompts.delete(requestId);
+            // Timed out: pi was sent it and may start it yet, so its
+            // message is still the client's. Refused before it went: no
+            // message of pi's is this prompt's.
+            if (!(e instanceof Refused && e.code === TIMED_OUT)) this.prompts.delete(requestId);
             throw e;
           }
           // An idle pi takes a plain prompt, then saves it: its item comes

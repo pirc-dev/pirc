@@ -2,7 +2,7 @@
 // as claude-code/plugin/hooks/register.ts sends them.
 import { create } from "@bufbuild/protobuf";
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { emptyState, reduce, SessionCommandSchema, type SessionEvent } from "@pirc/protocol/session";
 import { ClaudeSession, type Model } from "../src/claude/model.ts";
 
@@ -461,4 +461,57 @@ test("Fable review round 5: a question left blank is refused; a write's lines an
   const p = bare(() => ({ ok: true, text: "" }));
   p.c.onLine({ t: "hello", sessionId: "s3", cwd: "/w", transcript: "", model: "claude-sonnet-5-5", history: [], historyPartial: true });
   assert.equal(p.flush().info?.historyPartial, true);
+});
+
+test("Fable review round 6: who sent a prompt, by its origin; history's counts; choices checked; effort at hello; an answer with no reply times out", async () => {
+  const { c, flush, cmd, plugin } = bare(() => ({ ok: true, text: "" }));
+  c.onLine({ t: "user", text: "typed", origin: "composer" });
+  c.onLine({ t: "user", text: "<task-notification>done</task-notification>", origin: "task-notification" });
+  c.onLine({ t: "user", text: "old plugin" });
+  c.onLine({ t: "user", text: "from Claude's remote", origin: "bridge" });
+  const from = (t: string) => {
+    const it = flush().items.find((i) => i.kind.case === "user" && i.kind.value.text === t);
+    assert.ok(it?.kind.case === "user");
+    return it.kind.value.from;
+  };
+  assert.deepEqual([from("typed"), from("<task-notification>done</task-notification>"), from("old plugin"), from("from Claude's remote")], [1, 3, 1, 0]);
+  c.onLine({ t: "turn_start" });
+  c.onLine({ t: "ask", id: "q3", tool: "AskUserQuestion", input: { questions: [{ question: "Which?", options: [{ label: "a" }, { label: "b" }], multiSelect: false }] }, suggestions: [] });
+  const q = flush().requests[0];
+  for (const optionIds of [["o7"], ["bogus"], ["o0", "o1"]]) {
+    const r = await cmd({ case: "answer", value: { requestId: q.id, revision: q.revision, fields: [{ questionId: "q0", optionIds }] } });
+    assert.ok(r.body.case === "rejection" && r.body.value.code === 1, String(optionIds));
+  }
+  assert.ok(!plugin.some((x) => x.c === "answer"));
+  const h = bare(() => ({ ok: true, text: "" }));
+  h.c.onLine({ t: "hello", sessionId: "s4", cwd: "/w", transcript: "", model: "claude-sonnet-5-5", effort: "high", history: [
+    { role: "user", text: "write it" },
+    { role: "assistant", text: "", toolUses: [{ tool_use_id: "toolu_h", tool: "Write", input: { file_path: "/w/f", content: "z\n".repeat(30) }, counts: [30_000, 0], text: "File created" }] },
+  ] });
+  const s = h.flush();
+  assert.equal(s.settings?.settings.find((x) => x.id === "effort")?.current, "high");
+  const w = s.items.find((i) => i.id === "toolu_h");
+  assert.ok(w?.kind.case === "tool");
+  assert.equal(w.kind.value.changes[0].added, 30_000);
+  // The plugin closes the ask, and its reply to the answer is lost.
+  let k!: ClaudeSession;
+  const lost = bare((x) => {
+    if (x.c === "answer") k.onLine({ t: "ask_closed", id: "q4" });
+    return new Promise(() => {}) as never;
+  });
+  k = lost.c;
+  k.onLine({ t: "turn_start" });
+  k.onLine({ t: "ask", id: "q4", tool: "Bash", input: { command: "make" }, suggestions: [] });
+  const q4 = lost.flush().requests[0];
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const done = lost.cmd({ case: "answer", value: { requestId: q4.id, revision: q4.revision, optionId: "yes" } });
+    await new Promise((r) => setImmediate(r));
+    mock.timers.tick(30_001);
+    const r = await done;
+    assert.ok(r.body.case === "rejection" && r.body.value.code === 3);
+  } finally {
+    mock.timers.reset();
+  }
+  assert.equal(lost.flush().requests.length, 0);
 });
