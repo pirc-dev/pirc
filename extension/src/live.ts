@@ -1043,6 +1043,11 @@ export class Live {
 
   // Whether text runs an extension command, which pi handles at once, even
   // mid-run, and which starts no run.
+  /** The names of pi's slash commands now, an extension's or a template's. */
+  commandNames(): Set<string> {
+    return new Set(this.pi.getCommands().map((c) => c.name));
+  }
+
   private isCommand(text: string): boolean {
     const name = commandName(text);
     if (name === undefined) return false;

@@ -14,14 +14,25 @@ const S: {
   planFile: string | undefined
   asks: Set<string>
   answers: Map<string, Answer | 'closed'>
+  // The bridge's request for each answer given, replied to once the ask
+  // takes it, or refused if it goes first.
+  replies: Map<string, number>
   calls: number
-} = { token: undefined, turnId: undefined, model: undefined, effort: undefined, planFile: undefined, asks: new Set(), answers: new Map(), calls: 0 }
+} = { token: undefined, turnId: undefined, model: undefined, effort: undefined, planFile: undefined, asks: new Set(), answers: new Map(), replies: new Map(), calls: 0 }
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 
 function send($: any, o: object) {
   if (S.token === undefined) return
-  $.process.send({ token: S.token, text: JSON.stringify(o) + '\n' }).catch(() => {})
+  $.process.send({ token: S.token, text: JSON.stringify(o) + '\n' }).catch((err: unknown) => $.ui.log(`pirc: a line to the bridge was lost: ${String(err)}`))
+}
+
+// An answer's fate, told to the bridge: taken, or beaten to it.
+function settle($: any, id: string, taken: boolean) {
+  const rid = S.replies.get(id)
+  if (rid === undefined) return
+  S.replies.delete(id)
+  send($, taken ? { t: 'reply', rid, ok: true, text: '' } : { t: 'reply', rid, ok: false, text: 'conflict: answered first' })
 }
 
 async function handle($: any, c: any) {
@@ -63,7 +74,9 @@ async function handle($: any, c: any) {
           break
         }
         S.answers.set(c.id, c.decision)
-        break
+        // Replied to when the ask takes it (settle).
+        if (c.rid !== undefined) S.replies.set(c.id, c.rid)
+        return
       case 'status':
         $.ui.status(c.text)
         break
@@ -301,6 +314,7 @@ export const register: Register = on => {
     if (e.status !== 'waiting') {
       for (const id of S.asks) {
         S.answers.set(id, 'closed')
+        settle($, id, false)
         send($, { t: 'ask_closed', id })
       }
       S.asks.clear()
@@ -318,6 +332,7 @@ export const register: Register = on => {
     // Asked no more: answered at the terminal or given up on. Clients stop
     // showing it, and a later answer is refused.
     const gone = () => {
+      settle($, id, false)
       if (S.asks.delete(id)) send($, { t: 'ask_closed', id })
       S.answers.delete(id)
     }
@@ -337,6 +352,7 @@ export const register: Register = on => {
         if (a !== undefined) {
           S.asks.delete(id)
           S.answers.delete(id)
+          settle($, id, true)
           send($, { t: 'ask_closed', id })
           if (a.behavior === 'deny') return { decision: { behavior: 'deny', message: a.message ?? 'Denied from PiRC.', ...(a.interrupt ? { interrupt: true } : {}) } }
           if (a.answers) return { decision: { behavior: 'allow', updatedInput: { ...input, answers: a.answers } } }
@@ -360,7 +376,7 @@ async function hello($: any) {
   // A ranged read, as only one names each row's uuid: what the bridge finds
   // each one's time by.
   const got = await $.session.messages({ last: 4096 }).catch(() => [])
-  const history = Array.isArray(got) ? got : []
+  const history = trimmed(Array.isArray(got) ? got : [])
   send($, {
     t: 'hello',
     sessionId: await $.session.id(),
@@ -375,4 +391,25 @@ async function hello($: any) {
 
 async function commands($: any) {
   return (await $.command.list().catch(() => [])).map((c: any) => ({ name: c.name, description: c.description, source: c.source }))
+}
+
+// The history as the bridge reads it, small enough for one line to it
+// (`$.process.send` takes 4 MiB at most): each text cut, the oldest rows
+// left out past the budget.
+const TEXT_MAX = 64 * 1024
+const HELLO_BUDGET = 3 * 1024 * 1024
+function trimmed(rows: any[]): any[] {
+  const cut = (t: unknown) => (typeof t === 'string' ? t.slice(0, TEXT_MAX) : undefined)
+  const out = rows.map(r => ({
+    role: r.role,
+    text: cut(r.text) ?? '',
+    uuid: r.uuid,
+    toolUses: (r.toolUses ?? []).map((u: any) => ({ tool_use_id: u.tool_use_id ?? u.id, tool: u.tool ?? u.name, input: u.input, text: cut(u.text), isError: u.isError })),
+  }))
+  let size = 0
+  for (let i = out.length - 1; i >= 0; i--) {
+    size += JSON.stringify(out[i]).length
+    if (size > HELLO_BUDGET) return out.slice(i + 1)
+  }
+  return out
 }

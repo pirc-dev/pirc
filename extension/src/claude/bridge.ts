@@ -301,8 +301,12 @@ function start(h: { sessionId: string; cwd: string; transcript: string; model: u
   const id = typeof h.model === "string" ? h.model : String((h.model as { id?: string })?.id ?? "");
   s.state.model = MODELS.find((m) => m.id === id || id.includes(m.name.split(" ")[0].toLowerCase())) ?? s.state.model;
   const session = { sessionId: h.sessionId, cwd: h.cwd, file: h.transcript, name: titleOf(h.transcript) };
-  // The same session's hello again: nothing to start.
-  if (s.state.sessionId === h.sessionId) return;
+  // The same session's hello again (a resume of itself): it goes on.
+  if (s.state.sessionId === h.sessionId) {
+    if (replacing) clearTimeout(replacing.timer);
+    replacing = undefined;
+    return;
+  }
   if (replacing || s.state.sessionId) {
     // A /clear, a resume or a fork: the process goes on under this session.
     const r = replacing;
@@ -381,12 +385,11 @@ function onLine(e: Record<string, any>): void {
       return s.closeQuestion(e.id);
     case "end":
       if (e.reason === "clear" || e.reason === "resume") {
+        // With no session in its place in a while, the old one goes on:
+        // Claude Code runs yet (stdin open), and its end ends the bridge.
         replacing = {
           reason: e.reason,
-          timer: setTimeout(() => {
-            s.end();
-            setTimeout(() => process.exit(0), 500).unref();
-          }, REPLACED_WAIT_MS),
+          timer: setTimeout(() => (replacing = undefined), REPLACED_WAIT_MS),
         };
         return;
       }
@@ -408,7 +411,10 @@ function modelLine(e: Record<string, any>): void {
     // same session's again changes nothing.
     let replaces: string | undefined;
     if (e.t === "hello" && claude) {
-      if (String(e.sessionId ?? "") === claude.model.sessionId) return;
+      if (String(e.sessionId ?? "") === claude.model.sessionId) {
+        ending = undefined;
+        return;
+      }
       replaces = claude.model.sessionId;
       claude.model.ended(ending === "clear" ? 2 : 3, String(e.sessionId ?? ""));
       adapter.remove(replaces);

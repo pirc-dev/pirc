@@ -339,3 +339,32 @@ test("Fable review round 3: a client's prompt template is the client's, though p
   assert.deepEqual([it.kind.value.from, it.kind.value.client, it.kind.value.idempotencyKey], [2, "phone", "k-9"]);
   live.dispose();
 });
+
+test("Fable review round 4: a client's dismiss closes as dismissed; a template queued behind a run leaves a typed message the computer's; commands are read again after a run", async () => {
+  const { pi, sink, live, state, cmd, sent } = await setup();
+  sink.dialogs = new Questions(() => live.onAnnouncementChanged());
+  const one = sink.dialogs.ask({ kind: QuestionKind.SELECT, title: "Which?", options: ["a", "b"] }, undefined, () => new Promise<string>(() => {}));
+  const r = state().requests[0];
+  await cmd({ case: "answer", value: { requestId: r.id, revision: r.revision, dismiss: true } });
+  await one;
+  state();
+  const closed = sent.flatMap((e) => (e.body.case === "requestClosed" ? [[e.body.value.outcome, e.body.value.answeredBy]] : []));
+  assert.deepEqual(closed, [[6, "phone"]]);
+  // pi busy: the template is queued; a message typed meanwhile is pi's own.
+  live.onWorking(true);
+  await wait(10);
+  void cmd({ case: "prompt", value: { command: "review", text: "now", delivery: 3 } }, "k-9");
+  await wait(10);
+  const typed = user("typed at the terminal");
+  live.onMessageEnd(typed);
+  pi.persist(typed);
+  await wait(20);
+  const it = state().items.find((i) => i.kind.case === "user" && i.kind.value.text === "typed at the terminal");
+  assert.ok(it?.kind.case === "user");
+  assert.equal(it.kind.value.client, "");
+  pi.commands = [...pi.commands, { name: "deploy", source: "extension", description: "ship" }];
+  live.onWorking(false);
+  await wait(30);
+  assert.ok(state().commands?.commands.some((c) => c.name === "deploy"));
+  live.dispose();
+});

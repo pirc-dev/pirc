@@ -155,6 +155,12 @@ export class ModelSession {
     v.name = this.mask(v.name);
     v.title = this.mask(v.title);
     v.firstPrompt = this.mask(v.firstPrompt);
+    // What a notification shows, and what the state says.
+    if (v.notice) v.notice.text = this.mask(v.notice.text);
+    if (v.state) {
+      v.state.waitingText = this.mask(v.state.waitingText);
+      v.state.error = this.mask(v.state.error);
+    }
     if (this.state.info && equals(SessionInfoSchema, this.state.info, v)) return;
     this.ev({ case: "info", value: v });
   }
@@ -361,7 +367,14 @@ export class ModelSession {
     this.whole("actions", ActionsSchema, create(ActionsSchema, v), this.state.actions);
   }
   panels(v: MessageInitShape<typeof PanelsSchema>): void {
-    this.whole("panels", PanelsSchema, create(PanelsSchema, v), this.state.panels);
+    const p = create(PanelsSchema, v);
+    for (const w of p.widgets) w.lines = w.lines.map((l) => this.mask(l));
+    for (const s of p.statuses) s.text = this.mask(s.text);
+    for (const n of p.notices) {
+      n.title = this.mask(n.title);
+      n.text = this.mask(n.text);
+    }
+    this.whole("panels", PanelsSchema, p, this.state.panels);
   }
   commands(v: MessageInitShape<typeof CommandsSchema>): void {
     this.whole("commands", CommandsSchema, create(CommandsSchema, v), this.state.commands);
@@ -431,6 +444,10 @@ export class ModelSession {
     else if (k.case === "compacted") k.value.summary = this.mask(k.value.summary);
     else if (k.case === "branchSummary") k.value.summary = this.mask(k.value.summary);
     else if (k.case === "custom") k.value.markdown = this.mask(k.value.markdown);
+    else if (k.case === "plan") {
+      for (const st of k.value.steps) st.text = this.mask(st.text);
+      k.value.document = this.mask(k.value.document);
+    }
     if (k.case === "agent") k.value.error = this.mask(k.value.error);
     it.title = this.mask(it.title);
   }

@@ -1,6 +1,6 @@
 // Claude Code's past sessions from its transcripts' folders.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -46,4 +46,15 @@ test("Fable review round 3: folders that share a project directory are told apar
   transcript("/w/my/app", "c2", [{ ...user("slash"), cwd: "/w/my/app" }], 1_800_000_300);
   const p = pastSessions(create(ListPastSessionsSchema, { folder: "/w/my-app" }), root);
   assert.deepEqual(p.sessions?.map((s) => s.id), ["c1"]);
+});
+
+test("Fable review round 4: an unreadable transcript is listed without its head, not a failed listing", () => {
+  const p = transcript("/w/locked", "z1", [user("x")], 1_800_000_400);
+  chmodSync(p, 0o000);
+  try {
+    const got = pastSessions(create(ListPastSessionsSchema, { folder: "/w/locked" }), root);
+    assert.deepEqual(got.sessions?.map((s) => s.id), ["z1"]);
+  } finally {
+    chmodSync(p, 0o600);
+  }
 });

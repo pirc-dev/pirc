@@ -309,7 +309,7 @@ function bare(reply: (x: Record<string, unknown>) => { ok: boolean; text: string
   c.onLine({ t: "hello", sessionId: "s2", cwd: "/w", transcript: "/t.jsonl", model: "claude-sonnet-5-5", history: [] });
   const flush = () => (c.model.flush(), reduce(emptyState(), sent));
   const cmd = (body: any) => c.model.command(create(SessionCommandSchema, { body }), "phone");
-  return { c, flush, cmd, plugin };
+  return { c, flush, cmd, plugin, sent };
 }
 
 test("Fable review round 3: a step's calls, named by place only, are the calls it streamed; a running call stays running", () => {
@@ -362,4 +362,51 @@ test("Fable review round 3: commands said after hello are known, and a hunk has 
   const t = flush().items.find((i) => i.id === "toolu_e");
   assert.ok(t?.kind.case === "tool");
   assert.match(t.kind.value.changes[0].patch, /^@@ -1,1 \+1,2 @@$/m);
+});
+
+test("Fable review round 4: history calls are whole; a model with a suffix shows; a new file named 'updated' is made; /pirc runs at the computer; a full context window is a limit", () => {
+  const sent: SessionEvent[] = [];
+  const c = new ClaudeSession({ version: "1", models: MODELS, emit: (b) => sent.push(...b), savePhoto: () => "/p", title: () => undefined, command: async () => ({ ok: true, text: "" }) });
+  c.onLine({ t: "hello", sessionId: "s3", cwd: "/w", transcript: "/t.jsonl", model: "claude-sonnet-5-5", commands: [{ name: "pirc", description: "join", source: "plugin" }], history: [
+    { role: "user", text: "fix it" },
+    { role: "assistant", text: "", toolUses: [{ tool_use_id: "toolu_h", tool: "Edit", input: { file_path: "/w/a.ts", old_string: "a", new_string: "b", description: "fix" }, text: "ok" }] },
+  ] });
+  c.onLine({ t: "turn_start" });
+  c.onLine({ t: "step_start", model: "claude-opus-5-5[1m]" });
+  c.onLine({ t: "tool_start", id: "toolu_w", key: "w", name: "Write", input: { file_path: "/w/updated-notes.md", content: "x" } });
+  c.onLine({ t: "tool_end", key: "w", name: "Write", text: "File created successfully at: /w/updated-notes.md", isError: false });
+  c.onLine({ t: "step_end", answer: "out of room", stopReason: "model_context_window_exceeded", usage: {}, toolUses: [] });
+  c.model.flush();
+  const s = reduce(emptyState(), sent);
+  const h = s.items.find((i) => i.id === "toolu_h");
+  assert.ok(h?.kind.case === "tool");
+  assert.deepEqual([h.kind.value.summary, h.kind.value.description, h.kind.value.changes.length, h.turnId !== ""], ["/w/a.ts", "fix", 1, true]);
+  assert.equal(s.info?.modelLabel, "Opus 5.5");
+  const w = s.items.find((i) => i.id === "toolu_w");
+  assert.ok(w?.kind.case === "tool");
+  assert.equal(w.kind.value.changes[0].kind, 1);
+  assert.match(w.kind.value.changes[0].patch, /^@@ -0,0 \+1,1 @@$/m);
+  assert.equal(s.commands?.commands.find((x) => x.name === "pirc")?.atComputer, true);
+  const reply = s.items.filter((i) => i.kind.case === "agent").at(-1);
+  assert.ok(reply?.kind.case === "agent");
+  assert.equal(reply.kind.value.stopReason, 4);
+});
+
+test("Fable review round 4: an ask closed after a stopped turn is answered outside; a stop the turn outran leaves it finished", async () => {
+  const { c, flush, cmd, sent } = bare(() => ({ ok: true, text: "" }));
+  c.onLine({ t: "turn_start" });
+  await cmd({ case: "action", value: { id: "stop" } });
+  c.onLine({ t: "turn_end", aborted: false, reason: "answer" });
+  let s = flush();
+  assert.equal(s.info?.state?.stopReason, 1);
+  c.onLine({ t: "turn_start" });
+  await cmd({ case: "action", value: { id: "stop" } });
+  c.onLine({ t: "turn_end", aborted: true, reason: "aborted" });
+  assert.equal(flush().info?.state?.stopReason, 2);
+  c.onLine({ t: "ask", id: "bg", tool: "Bash", input: { command: "ls" } });
+  c.onLine({ t: "ask_closed", id: "bg" });
+  s = flush();
+  assert.ok(!s.requests.some((q) => q.id === "bg"));
+  const closed = sent.flatMap((e) => (e.body.case === "requestClosed" ? [e.body.value.outcome] : []));
+  assert.deepEqual(closed, [2]);
 });

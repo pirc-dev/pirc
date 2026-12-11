@@ -80,7 +80,14 @@ function head(path: string): { cwd: string; firstPrompt: string; createdAt: numb
   let cwd = "";
   let firstPrompt = "";
   let createdAt = 0;
-  for (const line of read(path, false, HEAD).split("\n")) {
+  let text = "";
+  try {
+    text = read(path, false, HEAD);
+  } catch {
+    // Unreadable, or gone since it was listed: a session with no head.
+    return { cwd, firstPrompt, createdAt };
+  }
+  for (const line of text.split("\n")) {
     if (!line.startsWith("{")) continue;
     let j: Record<string, any>;
     try {

@@ -17,7 +17,7 @@ export type Model = { provider: string; id: string; name: string; reasoning: boo
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 
 // Claude Code's stop reasons as AgentMessage.stop_reason.
-const STOP: Record<string, number> = { end_turn: 1, stop_sequence: 1, pause_turn: 1, tool_use: 2, max_tokens: 4, refusal: 5 };
+const STOP: Record<string, number> = { end_turn: 1, stop_sequence: 1, pause_turn: 1, tool_use: 2, max_tokens: 4, model_context_window_exceeded: 4, refusal: 5 };
 
 // Claude Code's tools as ToolCall.kind.
 const TOOL_KIND: Record<string, number> = {
@@ -64,6 +64,9 @@ export class ClaudeSession {
   private effort = "";
   private working = false;
   private aborted = false;
+  // A stop asked for and taken, until the turn ends: asks given up on
+  // meanwhile are withdrawn.
+  private stopping = false;
   private waitingOn = "";
   private turn = 0;
   private step = 0;
@@ -159,7 +162,8 @@ export class ClaudeSession {
       case "turn_end":
         // A step stopped without its step_end still gives what it held.
         if (this.agentItem) this.model.release(this.agentItem);
-        this.aborted = this.aborted || e.aborted === true;
+        this.aborted = e.aborted === true;
+        this.stopping = false;
         this.failed = e.aborted !== true && (e.reason === "error" || e.reason === "refusal");
         this.turnLeft(this.failed);
         // A turn that ended, not stopped, is worth a notification: a
@@ -181,7 +185,7 @@ export class ClaudeSession {
         // Given up on as the turn was stopped: withdrawn; else the
         // terminal answered it (a background agent's may close after the
         // turn ended).
-        this.model.closeRequest(String(e.id), this.aborted ? WITHDRAWN : ANSWERED_OUTSIDE);
+        this.model.closeRequest(String(e.id), this.stopping ? WITHDRAWN : ANSWERED_OUTSIDE);
         return this.state();
       case "end":
         return this.model.ended(1);
@@ -190,7 +194,7 @@ export class ClaudeSession {
 
   private hello(h: Record<string, any>): void {
     const id = typeof h.model === "string" ? h.model : String(h.model?.id ?? "");
-    this.current = this.o.models.find((m) => m.id === id || id.includes(m.name.split(" ")[0].toLowerCase())) ?? this.current;
+    this.current = this.modelNamed(id) ?? this.current;
     this.transcript = String(h.transcript ?? "");
     this.model = new ModelSession({ sessionId: String(h.sessionId), emit: this.o.emit, handler: this.handler(), now: this.o.now });
     this.name = this.o.title(this.transcript) ?? "";
@@ -218,21 +222,38 @@ export class ClaudeSession {
     // time of the one before.
     const stamps = rows.length && this.o.stamps ? this.o.stamps(this.transcript) : new Map<string, number>();
     let at = 0n;
+    let turns = 0;
+    let turnId = "";
     for (const r of rows) {
       const t = r.uuid ? stamps.get(r.uuid) : undefined;
       if (t) at = BigInt(t);
       if (r.role === "user") {
         const text = typed(r.text ?? "");
-        if (text) this.model.item({ id: this.id(`h${n++}`), at, ...this.cut(text, (t) => ({ kind: { case: "user", value: { text: t, from: 0 } } })) });
+        // Each prompt typed starts a turn of the history.
+        if (text) turnId = `h${++turns}`;
+        if (text) this.model.item({ id: this.id(`h${n++}`), turnId, at, ...this.cut(text, (t) => ({ kind: { case: "user", value: { text: t, from: 0 } } })) });
         continue;
       }
       const uses = r.toolUses ?? [];
-      if (r.text) this.model.item({ id: this.id(`h${n++}`), at, ...this.cut(r.text, (t) => ({ kind: { case: "agent", value: { blocks: [{ kind: 1, text: t }], stopReason: uses.length ? 2 : 1 } } })) });
+      if (r.text) this.model.item({ id: this.id(`h${n++}`), turnId, at, ...this.cut(r.text, (t) => ({ kind: { case: "agent", value: { blocks: [{ kind: 1, text: t }], stopReason: uses.length ? 2 : 1 } } })) });
       for (const u of uses) {
+        const input = JSON.stringify(u.input ?? {});
         this.model.item({
           id: u.tool_use_id,
+          turnId,
           at,
-          kind: { case: "tool", value: { name: u.tool, kind: TOOL_KIND[u.tool] ?? 10, status: u.text === undefined ? 5 : u.isError ? 4 : 3, ...inOut(JSON.stringify(u.input ?? {}), u.text ?? "") } },
+          kind: {
+            case: "tool",
+            value: {
+              name: u.tool,
+              kind: TOOL_KIND[u.tool] ?? 10,
+              status: u.text === undefined ? 5 : u.isError ? 4 : 3,
+              summary: summarize(u.tool, input),
+              description: said(input),
+              changes: changesOf(u.tool, input, u.text),
+              ...inOut(input, u.text ?? ""),
+            },
+          },
         });
       }
     }
@@ -247,6 +268,12 @@ export class ClaudeSession {
 
   // The step's reply item is made with its first text, so that a step
   // that only calls a tool leaves no empty message.
+  // A model as Claude Code names it: its id, perhaps with a suffix
+  // ("[1m]"), or an alias ("opus").
+  private modelNamed(id: string): Model | undefined {
+    return this.o.models.find((m) => m.id === id) ?? this.o.models.find((m) => id.startsWith(m.id)) ?? this.o.models.find((m) => id.includes(m.name.split(" ")[0].toLowerCase()));
+  }
+
   // Whether the last turn failed (an error, a refusal).
   private failed = false;
   // The ids of the calls the step streams, in order.
@@ -257,7 +284,7 @@ export class ClaudeSession {
     this.step++;
     this.stepModel = model;
     // A model chosen at the terminal (/model) shows here first.
-    const m = this.o.models.find((x) => x.id === model);
+    const m = this.modelNamed(model);
     if (m && m.id !== this.current.id) {
       this.current = m;
       this.model.infoChange({ modelLabel: m.name });
@@ -478,7 +505,8 @@ export class ClaudeSession {
         name: String(c.name),
         description: String(c.description ?? ""),
         kind: KIND[c.source ?? ""] ?? 4,
-        atComputer: (c.source ?? "builtin") === "builtin",
+        // PiRC's own /pirc joins the computer: there only.
+        atComputer: (c.source ?? "builtin") === "builtin" || c.name === "pirc",
         action: ACTION[c.name] ?? "",
       })),
     });
@@ -605,10 +633,9 @@ export class ClaudeSession {
       action: async (a) => {
         switch (a.id) {
           case "stop": {
-            const was = this.aborted;
-            this.aborted = true;
+            this.stopping = true;
             await must({ c: "abort" }).catch((e) => {
-              this.aborted = was;
+              this.stopping = false;
               throw e;
             });
             return;
@@ -715,7 +742,7 @@ function changesOf(name: string, input: string, output?: string): FileChange[] {
   const hunk = (o: unknown, n: unknown) => {
     const old = lines(o, "-");
     const now = lines(n, "+");
-    return [`@@ -1,${old.length} +1,${now.length} @@`, ...old, ...now].join("\n");
+    return [`@@ -${old.length ? 1 : 0},${old.length} +${now.length ? 1 : 0},${now.length} @@`, ...old, ...now].join("\n");
   };
   let diff = "";
   if (name === "Edit") diff = hunk(i.old_string, i.new_string);
@@ -724,7 +751,7 @@ function changesOf(name: string, input: string, output?: string): FileChange[] {
   else return [];
   const c = fileChange(path, `--- ${path}\n+++ ${path}\n${diff}`);
   // A write makes the file unless its result says it was there.
-  if (name === "Write") c.kind = output !== undefined && /updated/i.test(output) ? 3 : 1;
+  if (name === "Write") c.kind = output !== undefined && /^\s*The file .* has been updated/i.test(output) ? 3 : 1;
   return [c];
 }
 

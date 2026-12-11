@@ -30,6 +30,8 @@ import { cutText, fileChange, modelItems } from "./items.ts";
 
 /** What PiModel needs of Live. */
 export interface LiveLike {
+  /** pi's slash commands now (a /reload may bring others). */
+  commandNames?(): Set<string>;
   onRequest(m: SessionMessage, respond: (reply: SessionMessage) => void, files?: Saved[]): void;
   /** The branch whole, as items. */
   branchItems(): ConversationItem[];
@@ -75,7 +77,8 @@ export class PiModel {
   private commandNames = new Set<string>();
   private questions = new Map<string, Question>();
   // Requests a client's answer is being given to, and by whom.
-  private answering = new Map<string, string>();
+  // The client answering each request, and whether it dismissed it.
+  private answering = new Map<string, { client: string; dismiss: boolean }>();
   // A streamed reply's item id (Live's message id) to pi's entry id, once
   // pi has saved it: what navigate and fork name.
   private entryOf = new Map<string, string>();
@@ -205,6 +208,10 @@ export class PiModel {
             if (it.kind.case === "tool" && it.kind.value.status <= 2) this.model.item({ ...it, kind: { case: "tool", value: { ...it.kind.value, status: 5, cancellable: false } } });
           }
           this.running.clear();
+          // A run's echoes are in: a command still unseen made none.
+          for (const p of this.prompts.values()) p.expands = false;
+          // A /reload, an extension, may have brought other commands.
+          void this.loadCommands();
         }
         return this.state();
       case "announcement":
@@ -358,7 +365,7 @@ export class PiModel {
       if (now.has(id)) continue;
       const how = this.live.questionEnded?.(id);
       const by = this.answering.get(id);
-      if (how === "client") this.model.closeRequest(id, ANSWERED, by ?? "");
+      if (how === "client") this.model.closeRequest(id, by?.dismiss ? DISMISSED : ANSWERED, by?.client ?? "");
       else if (how === "dismissed") this.model.closeRequest(id, DISMISSED);
       else if (how === "withdrawn") this.model.closeRequest(id, WITHDRAWN);
       else if (how === "expired") this.model.closeRequest(id, EXPIRED);
@@ -397,7 +404,9 @@ export class PiModel {
         // A prompt template or a skill: pi echoes the text it expands to,
         // not the command, so its message is matched by that.
         const name = /^\/([^\s]+)/.exec(text)?.[1];
-        const expands = !!name && this.model.state.commands?.commands.some((c) => c.name === name && (c.kind === 3 || c.kind === 6));
+        // Only one sent to an idle pi, which starts the run with it: one
+        // queued behind a run could be beaten by a message typed meanwhile.
+        const expands = idle && delivery === Delivery.UNSPECIFIED && !!name && this.model.state.commands?.commands.some((c) => c.name === name && (c.kind === 3 || c.kind === 6));
         this.prompts.set(requestId, { client, idempotencyKey, expands });
         try {
           await this.must({ case: "prompt", value: { requestId, text, images, delivery } } as never, files);
@@ -436,7 +445,7 @@ export class PiModel {
       answer: async (a, r, client) => {
         const q = this.questions.get(r.id);
         if (!q) throw new Refused(GONE, "that question is no longer open");
-        this.answering.set(r.id, client);
+        this.answering.set(r.id, { client, dismiss: a.dismiss });
         try {
           await this.must({ case: "answer", value: { requestId: this.rid(), questionId: q.id, note: a.note, value: answerValue(q, a) } } as never).catch((e) => {
             // Answered at pi's terminal, or closed, first.
@@ -492,7 +501,7 @@ export class PiModel {
       },
       isCommandText: (text) => {
         const m = /^\/(\S+)/.exec(text.trim());
-        return !!m && (this.commandNames.has(m[1]) || BUILTIN_COMMANDS.has(m[1]));
+        return !!m && ((this.live.commandNames?.() ?? this.commandNames).has(m[1]) || BUILTIN_COMMANDS.has(m[1]));
       },
     };
   }
