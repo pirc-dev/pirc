@@ -390,6 +390,7 @@ const QUESTIONS: Record<string, QuestionView> = {
   // As today's protocol derives them: the options not only at the computer.
   permission: { id: "r-perm#1", kind: "select", title: "Bash", message: "Claude wants to run a command", options: ["Yes", "Yes, and don't ask again for ssh web-2:*", "No, and tell Claude what to do differently"], answerable: true, askedAt: 0 },
   review: { id: "r-plan#1", kind: "select", title: "Ready to code?", message: "Claude has written up a plan", options: ["Tell Claude what to change"], answerable: true, askedAt: 0 },
+  secret: { id: "r-key#1", kind: "custom", title: "Unlock the deploy key", message: "The key is encrypted", answerable: false, askedAt: 0 },
   // pi-plan-mode's, once its plan is drafted, the plan in the chat above.
   plan: { id: "q-plan", kind: "select", title: "Proposed plan ready. What next?", options: ["Implement here", "Save for later", "Stay in Plan mode", "Discard plan and exit"], answerable: true, askedAt: 0 },
   questionnaire: {
@@ -421,6 +422,13 @@ const REQUESTS: Record<string, RequestView> = {
   review: {
     id: "r-plan", revision: 1, itemId: "", childId: "", title: "Ready to code?", text: "Claude has written up a plan", expiresAt: 0, blocking: true, atComputer: false,
     kind: { case: "planReview", plan: "## Find the 502s\n\n1. Grep the api logs on web-2 for 502s in the last day\n2. Group them by upstream\n3. Report the top three with a sample request each", path: "~/.claude/plans/find-502s.md", takesReply: true, options: [opt("approve", "Approve", 1, { atComputer: true }), opt("change", "Tell Claude what to change", 4, { takesReply: true })] },
+  },
+  secret: {
+    id: "r-key", revision: 1, itemId: "", childId: "", title: "Unlock the deploy key", text: "The key is encrypted", expiresAt: 0, blocking: true, atComputer: false,
+    kind: { case: "form", questions: [
+      { id: "pass", header: "Passphrase", text: "For ~/.ssh/deploy_ed25519", kind: 1, options: [], other: false, secret: true, required: true },
+      { id: "remember", header: "Keep it unlocked", text: "", kind: 4, options: [opt("turn", "For this turn", 0), opt("session", "For the session", 0)], other: false, secret: false, required: false },
+    ] },
   },
 };
 if (screen === "asks") sessions[3] = {

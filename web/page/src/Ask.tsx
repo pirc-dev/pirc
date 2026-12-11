@@ -21,6 +21,7 @@ import Markdown from "react-markdown";
 import type { QuestionnaireReplyBody } from "../../core/api.ts";
 import type { QuestionnaireItemView, QuestionView, SessionView } from "../../core/view.ts";
 import type { OptionView, RequestView } from "../../core/model.ts";
+import { live } from "./live.ts";
 import { agentName } from "./agents.tsx";
 import { parts, type Part } from "./asked.ts";
 import type { Run } from "./chat.ts";
@@ -46,6 +47,10 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
   // its options in the agent's terms (model.ts).
   const req = p.session.sessionModel?.requests.find((r) => `${r.id}#${r.revision}` === q.id);
   const own = req && (req.kind.case === "permission" || req.kind.case === "planReview") ? req.kind : undefined;
+  // A form today's protocol cannot carry (a secret, or text with other
+  // questions): answered over the session model, whole.
+  const form = req && !q.answerable && !req.atComputer && req.kind.case === "form" ? { req, questions: req.kind.questions } : undefined;
+  const answerable = q.answerable || Boolean(form);
   const [note, setNote] = useState("");
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
@@ -140,7 +145,8 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
             </p>
             <Answers cancel={() => setStopping(false)} label="Dismiss and stop turn" danger go={() => {
               setStopping(false);
-              void answer({ dismissed: true });
+              if (form) void live.model(p.session.id, { answer: { requestId: form.req.id, revision: form.req.revision, dismiss: true } }).catch(() => {});
+              else void answer({ dismissed: true });
             }} />
           </div>
         </Sheet>
@@ -148,10 +154,10 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
       <div className="flex min-h-8 items-center gap-2">
         <span className="flex items-center gap-1.5 text-[12px] font-semibold tracking-[0.04em] text-accent uppercase cockpit:font-mono cockpit:tracking-normal new:flex-none new:text-[11px] new:whitespace-nowrap new:text-attn">
           <span className="size-[7px] rounded-full bg-current" aria-hidden="true" />
-          {q.answerable ? `${agent} asks` : `${agent} asks in its terminal`}
+          {answerable ? `${agent} asks` : `${agent} asks in its terminal`}
         </span>
         {p.more > 0 && <span className="text-[12.5px] text-ink3 new:min-w-0 new:truncate">{p.more} more after this one</span>}
-        {q.answerable && (
+        {answerable && (
           <button className="-my-1.5 ml-auto min-h-11 px-1 text-[14px] font-medium text-block hover:underline disabled:opacity-40 new:flex-none new:text-[13px] new:whitespace-nowrap" disabled={sending} aria-haspopup="dialog" onClick={() => setStopping(true)}>
             Dismiss and stop turn
           </button>
@@ -160,11 +166,12 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
       {/* A questionnaire's questions are its title, each in its step. */}
       {items.length === 0 && (
         <div className="flex max-h-[45vh] flex-col gap-1.5 overflow-y-auto [overflow-wrap:anywhere]">
-          <p className="text-[16px] font-semibold text-ink new:text-[17px] new:tracking-[-0.025em]">{first || (q.answerable ? `${agent} asks` : `A dialog in ${agent}'s terminal`)}</p>
+          <p className="text-[16px] font-semibold text-ink new:text-[17px] new:tracking-[-0.025em]">{first || (answerable ? `${agent} asks` : `A dialog in ${agent}'s terminal`)}</p>
           <Body parts={body} />
         </div>
       )}
-      {!q.answerable && (
+      {form && <ModelForm session={p.session} req={form.req} questions={form.questions} />}
+      {!answerable && (
         <>
           <div className="flex flex-col gap-0.5 text-[14px] text-ink2">
             <p>Only {agent}'s terminal can answer this. Once it does, the box to write in comes back here.</p>
@@ -404,5 +411,79 @@ function Asked(p: { agent: string; req: Extract<RequestView["kind"], { case: "pe
       <Markdown {...markdown}>{r.plan}</Markdown>
       {r.path && <p className="mt-1 text-[12px] text-ink3 [overflow-wrap:anywhere]">{r.path}</p>}
     </div>
+  );
+}
+
+type FormQuestion = Extract<RequestView["kind"], { case: "form" }>["questions"][number];
+
+// A form over the session model: each question in its kind, a secret one
+// masked and never kept past sending; answered whole, its answer going
+// only to the agent.
+function ModelForm(p: { session: SessionView; req: RequestView; questions: FormQuestion[] }) {
+  const [values, setValues] = useState<Record<string, string[]>>({});
+  const [other, setOther] = useState<Record<string, string>>({});
+  const [sending, setSending] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const val = (q: FormQuestion) => values[q.id] ?? [];
+  const put = (q: FormQuestion, v: string[]) => setValues((was) => ({ ...was, [q.id]: v }));
+  const done = (q: FormQuestion) => !q.required || val(q).some((x) => x.trim()) || Boolean(other[q.id]?.trim());
+  const ready = p.questions.every(done);
+  const send = async () => {
+    setSending(true);
+    setProblem(undefined);
+    const fields = p.questions.map((q) => {
+      const v = val(q);
+      return q.kind >= 4 ? { questionId: q.id, optionIds: v, text: other[q.id] ?? "" } : { questionId: q.id, text: v[0] ?? "" };
+    });
+    const r = await live.model(p.session.id, { answer: { requestId: p.req.id, revision: p.req.revision, fields } }).catch((e: Error) => ({ ok: false as const, code: "", message: e.message }));
+    // A secret is not kept once sent, answered or not.
+    setValues((was) => Object.fromEntries(Object.entries(was).filter(([id]) => !p.questions.find((q) => q.id === id)?.secret)));
+    setSending(false);
+    if (!r.ok) setProblem(r.message);
+  };
+  return (
+    <form className="flex max-h-[50vh] flex-col gap-3 overflow-y-auto" onSubmit={(e) => {
+      e.preventDefault();
+      if (ready && !sending) void send();
+    }}>
+      {p.questions.map((q) => (
+        <fieldset key={q.id} className="flex flex-col gap-1.5">
+          <legend className="mb-1 text-[14px] font-semibold text-ink">{q.header || q.text}{q.required ? "" : <span className="font-normal text-ink3"> · optional</span>}</legend>
+          {q.header && q.text && <p className="text-[13.5px] text-ink2">{q.text}</p>}
+          {(q.kind === 1 || q.kind === 2) && (
+            <input
+              type={q.secret ? "password" : q.kind === 2 ? "number" : "text"}
+              autoComplete={q.secret ? "off" : undefined}
+              autoCapitalize="off"
+              value={val(q)[0] ?? ""}
+              onChange={(e) => put(q, [e.target.value])}
+              aria-label={q.header || q.text}
+              className={field}
+            />
+          )}
+          {q.secret && <p className="text-[12px] text-ink3">Sent once to the agent, not kept on this device or shown again</p>}
+          {q.kind === 3 && (
+            <div className="grid grid-cols-2 gap-2">
+              {["false", "true"].map((x) => (
+                <button key={x} type="button" aria-pressed={val(q)[0] === x} className={`${choice} aria-pressed:ring-2 aria-pressed:ring-accent`} onClick={() => put(q, [x])}>{x === "true" ? "Yes" : "No"}</button>
+              ))}
+            </div>
+          )}
+          {q.kind >= 4 && q.options.map((o) => {
+            const on = val(q).includes(o.id);
+            return (
+              <button key={o.id} type="button" aria-pressed={on} className={`${choice} flex flex-col items-start justify-center py-2 text-left aria-pressed:ring-2 aria-pressed:ring-accent`}
+                onClick={() => put(q, q.kind === 5 ? (on ? val(q).filter((x) => x !== o.id) : [...val(q), o.id]) : [o.id])}>
+                <span>{o.label}</span>
+                {o.description && <span className="text-[12.5px] font-normal text-ink2">{o.description}</span>}
+              </button>
+            );
+          })}
+          {q.kind >= 4 && q.other && <input value={other[q.id] ?? ""} onChange={(e) => setOther((was) => ({ ...was, [q.id]: e.target.value }))} placeholder="Something else" aria-label={`${q.header || q.text}: something else`} className={field} />}
+        </fieldset>
+      ))}
+      {problem && <p className="text-[13.5px] text-block" role="alert">{problem}</p>}
+      <button className={primary} disabled={!ready || sending}>Send</button>
+    </form>
   );
 }
