@@ -65,6 +65,14 @@ const runs = (id: string, name: string, o: Partial<SessionModel> = {}): SessionM
   ...o,
 });
 
+// Claude Code's settings as its adapter gives them: the model and effort
+// for this session; its permission mode, changed only at the computer.
+const CLAUDE_SETTINGS: SessionModel["settings"] = [
+  { id: "model", name: "Model", category: 1, scope: 1, kind: 1, current: "opus", known: true, atComputer: false, values: [{ id: "opus", label: "Opus 5.5", description: "Most capable", group: "", forModels: [] }, { id: "sonnet", label: "Sonnet 5.5", description: "Fast, for everyday tasks", group: "", forModels: [] }, { id: "haiku", label: "Haiku 5.5", description: "Fastest", group: "", forModels: [] }] },
+  { id: "effort", name: "Effort", category: 2, scope: 1, kind: 1, current: "high", known: true, atComputer: false, values: ["low", "medium", "high", "max"].map((x) => ({ id: x, label: x, description: "", group: "", forModels: [] })) },
+  { id: "mode", name: "Mode", category: 3, scope: 1, kind: 1, current: "default", known: true, atComputer: true, values: [{ id: "default", label: "Ask before edits", description: "", group: "", forModels: [] }, { id: "acceptEdits", label: "Accept edits", description: "", group: "", forModels: [] }, { id: "plan", label: "Plan", description: "", group: "", forModels: [] }] },
+];
+
 // Named by pi's /name, or else by the first message; two windows hold
 // two agents each.
 const sessions: SessionView[] = [
@@ -73,7 +81,7 @@ const sessions: SessionView[] = [
   session("studio", "work", "web", { name: "Bundle diet", said: "The bundle is down to 182 kB. Open a PR?", ago: 3 }),
   // Its extension takes files as well as images.
   session("studio", "work", "relay", { name: "Reconnect after sleep", working: true, said: "Go with B and add a test for it", you: true, ago: 1, requests: ["prompt", "attachment_chunk"] }),
-  session("studio", "work", "relay", { first: "Review the relay's half-open handling", working: true, said: "Reading the passkey code next.", ago: 2, sessionModel: runs("claude-code", "Claude Code", { status: 2 }) }),
+  session("studio", "work", "relay", { first: "Review the relay's half-open handling", working: true, said: "Reading the passkey code next.", ago: 2, sessionModel: runs("claude-code", "Claude Code", { status: 2, settings: CLAUDE_SETTINGS }) }),
   session("studio", "work", "docs", { first: "Tidy the README's install section", said: "thanks, that's all for today", you: true, ago: 180 }),
   session("studio", "work", "billing", { name: "Invoice template", said: "Updated the invoice template and its snapshot.", ago: 60 * 24 * 2 }),
   session("studio", "infra", "backups", { name: "Restic check", said: "Restic snapshot verified: 2.1 GB, 0 errors.", ago: 25, sessionModel: runs("codex", "Codex") }),

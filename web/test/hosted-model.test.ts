@@ -23,6 +23,9 @@ import { accountFolder, accountId, alice, computer, phone, v1, version } from ".
 import { signer, signUp, until } from "../../extension/test/hosted-kit.ts";
 import { Harness, startHostedRelay, startPi } from "../../test/harness.ts";
 import { Client } from "../core/client.ts";
+import { create } from "@bufbuild/protobuf";
+import { SessionCommandSchema } from "@pirc/protocol/v2";
+
 import { HostedSessions } from "../core/hosted/sessions.ts";
 import { sessionModel } from "../core/model.ts";
 
@@ -131,6 +134,12 @@ test("the web app's Client speaks v2 to pircd and shows both pis' sessions", { s
       assert.equal(v.sessionModel?.agent?.id, "pi", JSON.stringify(v.sessionModel));
       await until(`${v.id} idle`, () => client.snapshot().sessions.find((x) => x.id === v.id)?.sessionModel?.status === 1, 30_000);
     }
+    // A setting changed by a command of the model's own: pi's model, as
+    // the composer's chip sends it, shows in the session's view.
+    const refA = client.refOf(a.id)!;
+    const set = await sessions.modelOf(refA)!.command(refA.instanceId, refA.sessionId, create(SessionCommandSchema, { body: { case: "setSetting", value: { id: "model", value: "fake/fake-2" } } }));
+    assert.equal(set.body.case, "accepted", JSON.stringify(set.body));
+    await until("the model changed", () => client.snapshot().sessions.find((x) => x.id === a.id)?.sessionModel?.settings.find((x) => x.id === "model")?.current === "fake/fake-2", 30_000);
     // A prompt after the reply, and its answer, through the same link.
     const again = await client.ask(a.id, { case: "prompt", value: { requestId: client.id(), text: "again a" } });
     assert.equal(again.body.case, "accepted", JSON.stringify(again.body));

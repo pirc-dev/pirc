@@ -791,6 +791,11 @@ export class Client {
     this.o.onEvent({ type: "session", session: s.view });
   }
 
+  /** The session a view shows now, by its relay reference; undefined when there is none. */
+  refOf(id: string): SessionRef | undefined {
+    return this.sessions.get(id)?.ref;
+  }
+
   /**
    * What the session model says of a process's session (model.ts), or
    * nothing: given with its view from then on, while it runs that session.

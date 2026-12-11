@@ -30,6 +30,7 @@ import {
   type Reply,
   type SessionCommand,
   type SessionInfo,
+  type SessionReply,
   type SessionState,
 } from "@pirc/protocol/v2";
 import { SendSchema } from "@pirc/protocol/v2";
@@ -311,6 +312,19 @@ export class ModelLink {
     h.parts = undefined;
     void this.ask(instance, session, { case: "unsubscribe", value: {} });
     return true;
+  }
+
+  /**
+   * A command of the session model's own (session.proto, SessionCommand):
+   * what today's protocol cannot say, as a setting, an action, a child's
+   * stop, a queued message's change. Under a key of its own unless it has
+   * one; its reply, or why not.
+   */
+  async command(instance: string, session: string, cmd: SessionCommand): Promise<SessionReply> {
+    if (!cmd.idempotencyKey) cmd.idempotencyKey = randomKey();
+    const r = await this.ask(instance, session, { case: "command", value: cmd });
+    if (r?.case === "command") return r.value;
+    return create(SessionReplySchema, { body: { case: "rejection", value: r?.case === "rejected" ? r.value : rejection(4, "the channel closed") } });
   }
 
   /** Today's request to a session, as the Client sends it: carried out on v2, answered in today's protocol. */

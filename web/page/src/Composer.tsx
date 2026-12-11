@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ExtensionUiView, SessionView } from "../../core/view.ts";
 import { useAgentName } from "./agents.tsx";
+import { boxSettings, SettingChips, SettingsSheetChip } from "./AgentSettings.tsx";
 import { useNow } from "./time.ts";
 import { type Run } from "./chat.ts";
 import { Ask } from "./Ask.tsx";
@@ -276,14 +277,20 @@ export function Composer(p: {
             )}
           {pocket && (
             <>
-              <ModelSheetChip session={p.session} run={p.run} />
+              {boxSettings(p.session).length ? <SettingsSheetChip session={p.session} /> : <ModelSheetChip session={p.session} run={p.run} />}
               <span className="order-4 flex-1" />
             </>
           )}
           {desk && (
             <>
-              <ModelChip session={p.session} run={p.run} />
-              {p.session.thinking && <ThinkingChip session={p.session} run={p.run} />}
+              {boxSettings(p.session).length
+                ? <SettingChips session={p.session} className={CHIP} />
+                : (
+                  <>
+                    <ModelChip session={p.session} run={p.run} />
+                    {p.session.thinking && <ThinkingChip session={p.session} run={p.run} />}
+                  </>
+                )}
               <span className="order-4 flex-1" />
               {keys && !busy && <span className="order-4 mr-1.5 text-[11.5px] text-ink3">↵ send · ⇧↵ new line</span>}
             </>

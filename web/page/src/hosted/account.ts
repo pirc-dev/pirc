@@ -7,7 +7,8 @@
 // two versions with one counter. It follows the stored record too: another
 // tab's newer list, ending or leaving reaches it at once, and it reads the
 // record again at each login.
-import { fromBinary } from "@bufbuild/protobuf";
+import { fromBinary, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
+import { SessionCommandSchema, SessionReplySchema, type SessionCommand } from "@pirc/protocol/v2";
 import { ROLE_COMPUTER, type E2e } from "@pirc/e2e";
 import type { Noise, SodiumStaticKey } from "@pirc/e2e/noise";
 import { ListBodySchema, type ListBody } from "@pirc/protocol/v1alpha2";
@@ -20,6 +21,9 @@ import { Engine } from "./engine.ts";
 import { listsSelf } from "./offer.ts";
 import { current, keepNames, namesSeen, offerList, onChange, secretOf, signWith, type Held } from "./store.ts";
 
+
+// A Rejection's code (session.proto) as the page's error codes (core/api.ts).
+const REJECTION: Record<number, string> = { 1: "INVALID", 2: "BUSY", 3: "TIMEOUT", 4: "SESSION_GONE", 5: "PI_FAILED", 6: "CONFLICT", 7: "RATE_LIMITED", 8: "UNSUPPORTED" };
 export type Status =
   | { kind: "connecting" }
   | { kind: "connected"; computers: number }
@@ -122,6 +126,20 @@ export class BrowserAccount {
         }
       },
     });
+    this.engine.model = async (id, command) => {
+      const ref = this.engine.client.refOf(id);
+      const link = ref && this.sessions?.modelOf(ref);
+      if (!ref || !link) return { ok: false, code: "UNSUPPORTED", message: "this computer does not speak the session model" };
+      let cmd: SessionCommand;
+      try {
+        cmd = fromJson(SessionCommandSchema, command as JsonValue);
+      } catch (e) {
+        return { ok: false, code: "INVALID", message: (e as Error).message };
+      }
+      const r = await link.command(ref.instanceId, ref.sessionId, cmd);
+      if (r.body.case === "rejection") return { ok: false, code: REJECTION[r.body.value.code] ?? "FAILED", message: r.body.value.message };
+      return { ok: true, reply: toJson(SessionReplySchema, r) };
+    };
     this.sessions.view(this.engine.viewed);
     this.engine.onViewing = (id) => this.sessions?.view(id);
     this.unwatch = onChange(() => this.reread());

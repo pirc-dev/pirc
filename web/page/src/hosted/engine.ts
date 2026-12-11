@@ -22,6 +22,12 @@ export class Engine {
   readonly client: Client;
   private readonly app = new Hono();
   private readonly images = new Map<string, string>();
+  /**
+   * Carries out a command of the session model's own for a session the
+   * page shows (account.ts): its reply in Protocol Buffers' JSON form, or
+   * why not.
+   */
+  model: (id: string, command: unknown) => Promise<{ ok: true; reply: unknown } | { ok: false; code: string; message: string }> = async () => ({ ok: false, code: "UNSUPPORTED", message: "this computer does not speak the session model" });
   /** The chat the page shows, as it last asked for its snapshot; onViewing hears of each. */
   viewed: string | undefined;
   onViewing: (chatId: string | undefined) => void = () => {};
@@ -35,6 +41,13 @@ export class Engine {
       this.viewed = c.req.query("chat") || undefined;
       this.onViewing(this.viewed);
       await next();
+    });
+    // A command of the session model's own (core/model.ts), answered with
+    // the stream's position once done, as the other commands are.
+    this.app.post("/api/sessions/:id/model", async (c) => {
+      const body = (await c.req.json().catch(() => ({}))) as { command?: unknown };
+      const r = await this.model(c.req.param("id"), body.command);
+      return c.json({ ...r, id: this.log.id(this.log.seq) });
     });
     sessionApi(this.app, { client: this.client, log: this.log, guard: () => async (_c, next) => next(), alive: () => () => true });
     for (const path of ["/api/hosts/*", "/api/devices/*", "/api/push", "/api/push/*"]) this.app.all(path, (c) => c.json({ ok: false, code: "UNSUPPORTED", message: NOT_HERE, error: NOT_HERE }, 501));

@@ -714,6 +714,11 @@ export class HostedSessions implements ClientChannelEvents {
     this.of(ch)?.model?.receive(frame);
   }
 
+  /** The v2 link a session is reached through, when its computer speaks v2. */
+  modelOf(ref: SessionRef): ModelLink | undefined {
+    return this.processOf(ref)?.model;
+  }
+
   /** The v2 links open now, one per computer that speaks it. */
   models(): ModelLink[] {
     return [...this.processes.values()].flatMap((p) => (p.model ? [p.model] : []));
