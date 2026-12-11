@@ -36,6 +36,7 @@ import {
 
 import { FILE_CHUNK, FILES_REQUEST, type RelayAnswer } from "./api.ts";
 import { ImageStore, type StoredImage } from "./images.ts";
+import type { SessionModel } from "./model.ts";
 import { applyToChat, lastOf, type ChatItem, type ChatView, type LastView, type DeviceView, type ExtensionUiView, type ModelView, type NoticeView, type PendingHostView, type PlaceView, type QuestionView, type RelayView, type SessionView, type Snapshot, type ViewEvent } from "./view.ts";
 
 // How long a process may be without a session before it is gone: a
@@ -108,6 +109,8 @@ interface Live {
   unsaved: number;
   // The latest message its host's announcement gave, if any.
   said?: LastView;
+  // What the session model says of it (model.ts), for the session it names.
+  model?: { sessionId: string; view: SessionModel };
 }
 
 interface Pending {
@@ -485,7 +488,8 @@ export class Client {
     // holds.
     const kept = s && s.ref.sessionId === ref.sessionId ? lastOf(s.chat.items) ?? s.view.last : undefined;
     const last = newer(announced.last, kept);
-    const view = { ...announced, ...(last ? { last } : {}) };
+    const sessionModel = s?.model?.sessionId === ref.sessionId ? s.model.view : undefined;
+    const view = { ...announced, ...(last ? { last } : {}), ...(sessionModel ? { sessionModel } : {}) };
     if (!s) {
       const live: Live = { view, ref, chat: this.seeded(ref.sessionId), lastSeq: undefined, buffered: [], historyId: undefined, endTimer: undefined, unsaved: 0, said: announced.last };
       this.sessions.set(id, live);
@@ -784,6 +788,21 @@ export class Client {
     if (JSON.stringify(last) === JSON.stringify(s.view.last)) return;
     const { last: _, ...rest } = s.view;
     s.view = last ? { ...rest, last } : rest;
+    this.o.onEvent({ type: "session", session: s.view });
+  }
+
+  /**
+   * What the session model says of a process's session (model.ts), or
+   * nothing: given with its view from then on, while it runs that session.
+   */
+  setModel(hostKey: Uint8Array, instanceId: string, sessionId: string, model: SessionModel | undefined): void {
+    const id = viewId({ $typeName: "pirc.v1alpha1.SessionRef", hostKey, instanceId, sessionId });
+    const s = this.sessions.get(id);
+    if (!s || s.ref.sessionId !== sessionId) return;
+    s.model = model ? { sessionId, view: model } : undefined;
+    const { sessionModel: had, ...rest } = s.view;
+    if (JSON.stringify(had) === JSON.stringify(model)) return;
+    s.view = model ? { ...rest, sessionModel: model } : rest;
     this.o.onEvent({ type: "session", session: s.view });
   }
 

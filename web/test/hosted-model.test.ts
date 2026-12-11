@@ -24,6 +24,7 @@ import { signer, signUp, until } from "../../extension/test/hosted-kit.ts";
 import { Harness, startHostedRelay, startPi } from "../../test/harness.ts";
 import { Client } from "../core/client.ts";
 import { HostedSessions } from "../core/hosted/sessions.ts";
+import { sessionModel } from "../core/model.ts";
 
 const tools = (() => {
   try {
@@ -77,7 +78,13 @@ test("the web app's Client speaks v2 to pircd and shows both pis' sessions", { s
     relayState: (s) => client.onState(s),
     resync: (ref) => client.resync(ref),
     channel: (o) => (opened.push(o.instanceId), new ClientChannel(o)),
-    log: process.env.DEBUG_MODEL ? (m) => console.log(m) : undefined,
+    modelChanged: (hostKey, link, instance, session) => {
+      for (const x of link.sessions()) {
+        if ((instance && x.instance !== instance) || (session && x.session !== session)) continue;
+        const st = link.state(x.instance, x.session);
+        client.setModel(hostKey, x.instance, x.session, st ? sessionModel(st) : undefined);
+      }
+    },
   });
   conn.start();
   try {
@@ -117,6 +124,12 @@ test("the web app's Client speaks v2 to pircd and shows both pis' sessions", { s
     for (const x of held) {
       const st = links[0]!.state(x.instance, x.session);
       assert.ok(st?.items.some((it) => it.kind.case === "agent"), `${x.session}: its reply in the state`);
+    }
+    // The page's view of each says what the model does: the agent, and
+    // that its turn ended.
+    for (const v of client.snapshot().sessions.filter((x) => x.cwd !== "")) {
+      assert.equal(v.sessionModel?.agent?.id, "pi", JSON.stringify(v.sessionModel));
+      await until(`${v.id} idle`, () => client.snapshot().sessions.find((x) => x.id === v.id)?.sessionModel?.status === 1, 30_000);
     }
     // A prompt after the reply, and its answer, through the same link.
     const again = await client.ask(a.id, { case: "prompt", value: { requestId: client.id(), text: "again a" } });

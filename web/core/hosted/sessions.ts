@@ -151,7 +151,7 @@ export interface HostedSessionsOptions {
   /** Whether to speak the session protocol v2 to a host endpoint that serves it (model.ts); on by default. */
   model?: boolean;
   /** A computer's v2 state changed (ModelLink), for what the page reads of it. */
-  modelChanged?(link: ModelLink, instance: string | undefined, session: string | undefined): void;
+  modelChanged?(hostKey: Uint8Array, link: ModelLink, instance: string | undefined, session: string | undefined): void;
 }
 
 interface Session {
@@ -648,7 +648,7 @@ export class HostedSessions implements ClientChannelEvents {
       const link: ModelLink = new ModelLink({
         channel: ch,
         frame: (f) => this.session(ch, f),
-        changed: (instance, session) => this.o.modelChanged?.(link, instance, session),
+        changed: (instance, session) => this.o.modelChanged?.(p.hostKey, link, instance, session),
         log: this.o.log,
       });
       if (link.start()) {

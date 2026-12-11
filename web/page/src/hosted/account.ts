@@ -14,6 +14,7 @@ import { ListBodySchema, type ListBody } from "@pirc/protocol/v1alpha2";
 import { browserSocket, HostedConnection, type OpenSocket } from "@pirc/relay-client/hosted";
 
 import { HostedSessions, type HostedList } from "../../../core/hosted/sessions.ts";
+import { sessionModel } from "../../../core/model.ts";
 import type { RelayView } from "../../../core/view.ts";
 import { Engine } from "./engine.ts";
 import { listsSelf } from "./offer.ts";
@@ -113,6 +114,13 @@ export class BrowserAccount {
       },
       log: this.o.log,
       resync: (ref) => this.engine.client.resync(ref),
+      modelChanged: (hostKey, link, instance, session) => {
+        for (const x of link.sessions()) {
+          if ((instance && x.instance !== instance) || (session && x.session !== session)) continue;
+          const st = link.state(x.instance, x.session);
+          this.engine.client.setModel(hostKey, x.instance, x.session, st ? sessionModel(st) : undefined);
+        }
+      },
     });
     this.sessions.view(this.engine.viewed);
     this.engine.onViewing = (id) => this.sessions?.view(id);

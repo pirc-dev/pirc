@@ -1,0 +1,175 @@
+// What the page shows of a session on the session model (pirc.v2alpha1,
+// session.proto) beyond what today's protocol says: the agent, why it
+// waits or stopped, its requests in the agent's own terms, its settings,
+// queue, actions, children, commands and limits. Plain JSON, carried on the
+// session's view (view.ts, SessionView.sessionModel); open values stay numbers, as
+// session.proto has them, so a value a later model adds reaches the page,
+// which shows it by its label. Nothing here runs only on Node.
+import type { Option as OptionMsg, Request as RequestMsg, SessionState } from "@pirc/protocol/v2";
+
+export interface SessionModel {
+  agent?: { id: string; name: string; version: string };
+  // State.status: 1 idle, 2 working, 3 waiting for the person, 4
+  // compacting, 5 starting, 6 unknown.
+  status: number;
+  // When waiting: 1 a request, 2 a dialog at the computer, 3 a limit, 4 a
+  // background task; with the agent's words for it.
+  waitingFor: number;
+  waitingText: string;
+  // When idle after a turn: 1 ended, 2 stopped, 3 failed, 4 a limit.
+  stopReason: number;
+  error: string;
+  title: string;
+  // 1 this computer, 2 the vendor's cloud.
+  runsAt: number;
+  modelLabel: string;
+  effortLabel: string;
+  // Prompt.delivery values the session takes.
+  deliveries: number[];
+  historyPartial: boolean;
+  requests: RequestView[];
+  settings: SettingView[];
+  queue?: { entries: { id: string; text: string; delivery: number; editable: boolean }[]; complete: boolean };
+  actions: ActionView[];
+  children: ChildView[];
+  commands: { name: string; description: string; kind: number; argumentHint: string; atComputer: boolean; action: string }[];
+  limits: { window: string; usedPercent: number; resetsAt: number; status: number }[];
+  notices: { id: string; severity: number; title: string; text: string }[];
+}
+
+export interface OptionView {
+  id: string;
+  label: string;
+  description: string;
+  // 1 allow once, 2 for the session, 3 always (saves `rule`), 4 reject,
+  // 5 reject always, 6 reject and stop; 0 the agent's own.
+  kind: number;
+  rule: string;
+  effect: string;
+  atComputer: boolean;
+  takesReply: boolean;
+}
+
+export interface RequestView {
+  id: string;
+  revision: number;
+  itemId: string;
+  childId: string;
+  title: string;
+  text: string;
+  expiresAt: number;
+  blocking: boolean;
+  atComputer: boolean;
+  // Which kind, with its own parts; "other" for one this client does not
+  // know, shown by title and text.
+  kind:
+    | { case: "permission"; subject: number; target: string; folder: string; options: OptionView[] }
+    | { case: "form"; questions: { id: string; header: string; text: string; kind: number; options: OptionView[]; other: boolean; secret: boolean; required: boolean }[] }
+    | { case: "picker"; entries: OptionView[]; other: boolean }
+    | { case: "url"; url: string }
+    | { case: "planReview"; plan: string; path: string; options: OptionView[]; takesReply: boolean }
+    | { case: "other" };
+}
+
+export interface SettingView {
+  id: string;
+  name: string;
+  // 1 model, 2 effort, 3 mode, 4 speed, 0 other.
+  category: number;
+  // 1 this session, 2 the agent's saved default.
+  scope: number;
+  // 1 one of the values, 2 on or off, 3 text.
+  kind: number;
+  values: { id: string; label: string; description: string; group: string; forModels: string[] }[];
+  current: string;
+  known: boolean;
+  atComputer: boolean;
+}
+
+export interface ActionView {
+  id: string;
+  label: string;
+  available: boolean;
+  unavailableReason: string;
+  atComputer: boolean;
+  takes: number[];
+}
+
+export interface ChildView {
+  id: string;
+  parentId: string;
+  // 1 subagent, 2 teammate, 3 background shell, 4 background task, 5 monitor.
+  kind: number;
+  title: string;
+  detail: string;
+  status: number;
+  model: string;
+  canStop: boolean;
+  canMessage: boolean;
+  hasItems: boolean;
+  cost?: number;
+}
+
+const option = (o: OptionMsg): OptionView => ({ id: o.id, label: o.label, description: o.description, kind: o.kind, rule: o.rule, effect: o.effect, atComputer: o.atComputer, takesReply: o.takesReply });
+
+function request(r: RequestMsg): RequestView {
+  const k = r.kind;
+  const kind: RequestView["kind"] =
+    k.case === "permission" ? { case: "permission", subject: k.value.subject, target: k.value.target, folder: k.value.folder, options: k.value.options.map(option) }
+    : k.case === "form" ? { case: "form", questions: k.value.questions.map((q) => ({ id: q.id, header: q.header, text: q.text, kind: q.kind, options: q.options.map(option), other: q.other, secret: q.secret, required: q.required })) }
+    : k.case === "picker" ? { case: "picker", entries: k.value.entries.map(option), other: k.value.other }
+    : k.case === "url" ? { case: "url", url: k.value.url }
+    : k.case === "planReview" ? { case: "planReview", plan: k.value.plan, path: k.value.path, options: k.value.options.map(option), takesReply: k.value.takesReply }
+    : { case: "other" };
+  return { id: r.id, revision: r.revision, itemId: r.itemId, childId: r.childId, title: r.title, text: r.text, expiresAt: Number(r.expiresAt), blocking: r.blocking, atComputer: r.atComputer, kind };
+}
+
+/** The page's view of a session's model state. */
+export function sessionModel(s: SessionState): SessionModel {
+  const info = s.info;
+  const st = info?.state;
+  return {
+    agent: info?.agent ? { id: info.agent.id, name: info.agent.name, version: info.agent.version } : undefined,
+    status: st?.status ?? 0,
+    waitingFor: st?.waitingFor ?? 0,
+    waitingText: st?.waitingText ?? "",
+    stopReason: st?.stopReason ?? 0,
+    error: st?.error ?? "",
+    title: info?.title ?? "",
+    runsAt: info?.runsAt ?? 0,
+    modelLabel: info?.modelLabel ?? "",
+    effortLabel: info?.effortLabel ?? "",
+    deliveries: [...(info?.deliveries ?? [])],
+    historyPartial: info?.historyPartial ?? false,
+    requests: s.requests.map(request),
+    settings: (s.settings?.settings ?? []).map((x) => ({
+      id: x.id,
+      name: x.name,
+      category: x.category,
+      scope: x.scope,
+      kind: x.kind,
+      values: x.values.map((v) => ({ id: v.id, label: v.label, description: v.description, group: v.group, forModels: [...v.forModels] })),
+      current: x.current,
+      known: x.known,
+      atComputer: x.atComputer,
+    })),
+    queue: s.queue ? { entries: s.queue.entries.map((e) => ({ id: e.id, text: e.text, delivery: e.delivery, editable: e.editable })), complete: s.queue.complete } : undefined,
+    actions: (s.actions?.actions ?? []).map((a) => ({ id: a.id, label: a.label, available: a.available, unavailableReason: a.unavailableReason, atComputer: a.atComputer, takes: [...a.takes] })),
+    children: s.children.map((c) => ({
+      id: c.id,
+      parentId: c.parentId,
+      kind: c.kind,
+      title: c.title,
+      detail: c.detail,
+      status: c.state?.status ?? 0,
+      model: c.model,
+      canStop: c.canStop,
+      canMessage: c.canMessage,
+      hasItems: c.hasItems,
+      cost: c.cost,
+    })),
+    commands: (s.commands?.commands ?? []).map((c) => ({ name: c.name, description: c.description, kind: c.kind, argumentHint: c.argumentHint, atComputer: c.atComputer, action: c.action })),
+    limits: (s.usage?.limits ?? []).map((l) => ({ window: l.window, usedPercent: l.usedPercent, resetsAt: Number(l.resetsAt), status: l.status })),
+    notices: (s.panels?.notices ?? []).map((n) => ({ id: n.id, severity: n.severity, title: n.title, text: n.text })),
+  };
+}
