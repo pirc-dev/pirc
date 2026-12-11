@@ -229,19 +229,21 @@ export interface Page {
 }
 
 /**
- * A client takes an Older page (channel.proto, OlderPage): put before the
- * list's items when it still ends where the list begins, from the same
- * run, and the client applied no Snapshot, Replace or Truncate (nor
- * ChildItems of that child) since it asked (`changed`). Whether it was
- * taken: if not, the client asks again.
+ * What a client does with an Older page (channel.proto, OlderPage):
+ * "taken", its items put before the list's; "again", ignored, and the
+ * client asks again from where its list begins now; "done", ignored, with
+ * nothing to ask for (the list is no longer held, has nothing before, or
+ * its items are of another run). `changed`: the client applied a
+ * Snapshot, Replace or Truncate (or ChildItems of the page's child) since
+ * asking.
  */
-export function applyOlder(s: SessionState, p: Page, changed: boolean): boolean {
+export function applyOlder(s: SessionState, p: Page, changed: boolean): "taken" | "again" | "done" {
   const l: List | undefined = p.childId ? s.childItems[p.childId] : s;
-  if (!l || changed || p.run !== s.run || !l.moreBefore) return false;
-  if (p.beforeOrder !== (l.items[0]?.order ?? l.floorOrder)) return false;
+  if (!l || !l.moreBefore || p.run !== s.run) return "done";
+  if (changed || p.beforeOrder !== (l.items[0]?.order ?? l.floorOrder)) return "again";
   const have = ids(l.items);
   l.items = [...p.items.filter((it) => !have.has(it.id) && it.order < p.beforeOrder).map((it) => clone(ItemSchema, it)), ...l.items];
   l.moreBefore = p.moreBefore;
   l.floorOrder = p.moreBefore ? p.floorOrder : 0n;
-  return true;
+  return "taken";
 }

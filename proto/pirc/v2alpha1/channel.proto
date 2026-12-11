@@ -252,12 +252,18 @@ message OlderPage {
   // The request's Older.before_order and child_id, as it gave them.
   uint64 before_order = 5;
   string child_id = 6;
-  // A client takes a page only if it still ends where the client's list
-  // begins: before_order is the order of the oldest item the client holds
-  // of that list (its floor_order when it holds none), and the client has
-  // applied no Snapshot, Replace or Truncate (nor, for a child's page,
-  // ChildItems of that child) since it sent the request. Otherwise its
-  // list changed meanwhile, and it ignores the page and asks again.
+  // A client takes a page only when it still holds that list, the list
+  // has more_before, the page is of the run its items are, the page's
+  // before_order is the order of the oldest item it holds of that list
+  // (its floor_order when it holds none), and it has applied no Snapshot,
+  // Replace or Truncate (nor, for a child's page, ChildItems of that
+  // child) since it sent the request. It then puts the page's items before
+  // the list's, leaving out any it holds already and any at or after
+  // before_order, and takes the page's more_before and floor_order.
+  // Otherwise it ignores the page, and asks again (from where its list
+  // begins now) only if the list is still held, has more_before and is of
+  // the page's run. protocol/session.ts applyOlder is this rule.
+  // cases/v2alpha1/session/older.json pins it.
 }
 
 // Open values: 1 NEW, the client gave no position; 2 EPOCH, pircd
