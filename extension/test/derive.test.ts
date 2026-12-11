@@ -409,3 +409,17 @@ test("v2 is announced only where its frames fit", () => {
   const big = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
   assert.deepEqual([small.announcement(state(START)).models, big.announcement(state(START)).models], [[], [2]]);
 });
+
+test("the derivation keeps no ended tool's output, and nothing of items pircd no longer holds", () => {
+  const s = state(START);
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
+  d.start(s);
+  for (let i = 0; i < 300; i++) {
+    derive(d, s, [{ item: { id: `t${i}`, order: String(i + 1), tool: { name: "bash", status: 3, output: "y".repeat(1000) } } }]);
+    // pircd's copy keeps the latest only.
+    if (s.items.length > 20) s.items = s.items.slice(-20);
+  }
+  const tools = (d as unknown as { tools: Map<string, { output: string }> }).tools;
+  assert.ok(tools.size <= 2 * 20 + 64, `${tools.size} kept`);
+  assert.ok([...tools.values()].every((t) => t.output === ""));
+});

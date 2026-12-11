@@ -16,7 +16,7 @@
     {"adapter": {"instance": "pi-a", "snapshot": {"session": "s1", "state": {"info": {"sessionId": "s1"}, "items": [{"id": "b6", "order": "6", "user": {"text": "b6"}}], "run": "run1"}}}},
     {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "n7", "order": "7", "user": {"text": "seven"}}}]}}},
     {"take": true},
-    {"computer": [{"v2": {"changes": {"ref": {"instance": "pi-a", "session": "s1"}, "seq": "1", "events": [{"item": {"id": "b1", "order": "1", "filler": 900000}}]}}}, {"v2": {"snapshot": {"ref": {"instance": "pi-a", "session": "s1"}, "epoch": "e1", "seq": "8", "reason": 4, "state": {"info": {"sessionId": "s1"}, "items": [{"id": "b6", "order": "6", "user": {"text": "b6"}}, {"id": "n7", "order": "7", "user": {"text": "seven"}}], "run": "run1"}}}}]},
+    {"computer": [{"v2": {"changes": {"ref": {"instance": "pi-a", "session": "s1"}, "seq": "1", "events": [{"item": {"id": "b1", "order": "1", "filler": 900000}}]}}}, {"v2": {"snapshot": {"ref": {"instance": "pi-a", "session": "s1"}, "epoch": "e1", "seq": "8", "reason": 4, "state": {"info": {"sessionId": "s1"}, "items": [{"id": "b6", "order": "6", "user": {"text": "b6"}}, {"id": "n7", "order": "7", "user": {"text": "seven"}}], "run": "run1"}, "dropOlder": true}}}]},
     {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "n8", "order": "8", "user": {"text": "eight"}}}]}}},
     {"computer": [{"v2": {"changes": {"ref": {"instance": "pi-a", "session": "s1"}, "seq": "9", "events": [{"item": {"id": "n8", "order": "8", "user": {"text": "eight"}}}]}}}]}
   ]
