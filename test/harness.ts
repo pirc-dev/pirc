@@ -206,7 +206,9 @@ export async function startPi(h: Harness, relay: Relay | undefined, hostToken: s
   // As a package, PiRC loads in every pi of this agent folder, as a person
   // has it installed: also in the pis it launches.
   const extension = o.extension || process.env.PIRC_E2E_EXTENSION || join(repo, "extension");
-  writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ compaction: { keepRecentTokens: 1 }, ...(o.asPackage && { packages: [extension], defaultProvider: "fake", defaultModel: "fake-1" }) }));
+  // radiusIntroShown: pi 1.9 opens a sign-in dialog at its first start
+  // otherwise, which takes the keys the tests type.
+  writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ compaction: { keepRecentTokens: 1 }, radiusIntroShown: true, ...(o.asPackage && { packages: [extension], defaultProvider: "fake", defaultModel: "fake-1" }) }));
   const work = join(h.dir, `${name}-work`);
   mkdirSync(work);
   const config = o.config ?? join(h.dir, `${name}-host.json`);
