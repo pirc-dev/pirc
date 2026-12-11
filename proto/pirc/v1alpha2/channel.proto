@@ -16,6 +16,12 @@
 // for a frame's last piece and 0 for a piece with more to come, then at
 // most 65,518 bytes of the frame. A frame is at most 1 MiB and 4 KiB; a
 // larger one, or any other first byte, ends the channel.
+//
+// Once both sides said so (ListState.counts_apart, then the client's
+// counts_apart), a count goes as one piece flagged 2: a whole ChannelFrame
+// holding only `received`, apart from the frames, which it may come in the
+// middle of. Before that, and with a side that never says so, a count is
+// a frame of its own like any other.
 syntax = "proto3";
 
 package pirc.v1alpha2;
@@ -66,6 +72,10 @@ message ChannelFrame {
     // from then on the channel carries only these, and a frame of any
     // other kind but `received` ends it, INVALID.
     bytes v2 = 7;
+    // Client to computer, once, its first frame after list_state and only
+    // when list_state's counts_apart is set: it takes counts flagged 2 and
+    // sends its own so from now on (the header). Its value is true.
+    bool counts_apart = 8;
   }
 }
 
@@ -85,6 +95,9 @@ message ListState {
   // sends a v2 frame only when 2 is here: an older pircd ends the channel
   // on a frame it does not know.
   repeated uint32 models = 3;
+  // That the computer takes counts flagged 2, and sends its own so once
+  // the client says it does too (ChannelFrame.counts_apart).
+  bool counts_apart = 4;
 }
 
 message SessionFrame {

@@ -2,7 +2,7 @@
   "about": "Subscribing on a new channel with the same epoch and a seq still in pircd's window: only the events after it, no snapshot.",
   "steps": [
     {"adapter": {"instance": "pi-a", "snapshot": {"session": "s1", "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "items": [{"id": "i1", "order": "1", "text": "fix the tests"}], "run": "run1"}}}},
-    {"computer": [{"listState": {"counter": "2", "models": [2]}}]},
+    {"computer": [{"listState": {"counter": "2", "models": [2], "countsApart": true}}]},
     {"client": {"v2": {"hello": {"models": [2]}}}},
     {"computer": [{"v2": {"welcome": {"model": 2, "epoch": "e1", "pircdVersion": "0.6.0", "minor": 5, "client": "dev-a"}}}, {"v2": {"computer": {"name": "laptop", "models": [2], "pircdVersion": "0.6.0"}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s1"}, "info": {"sessionId": "s1", "title": "fix the tests"}}}}, {"v2": {"listed": {}}}]},
     {"client": {"v2": {"send": {"clientSeq": "1", "ref": {"instance": "pi-a", "session": "s1"}, "subscribe": {}}}}},
@@ -10,7 +10,7 @@
     {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "i2", "order": "2", "text": "on it"}}]}}},
     {"computer": [{"v2": {"changes": {"ref": {"instance": "pi-a", "session": "s1"}, "seq": "1", "events": [{"item": {"id": "i2", "order": "2", "text": "on it"}}]}}}]},
     {"open": "b"},
-    {"computer": [{"listState": {"counter": "2", "models": [2]}}], "on": "b"},
+    {"computer": [{"listState": {"counter": "2", "models": [2], "countsApart": true}}], "on": "b"},
     {"client": {"v2": {"hello": {"models": [2]}}}, "on": "b"},
     {"computer": [{"v2": {"welcome": {"model": 2, "epoch": "e1", "pircdVersion": "0.6.0", "minor": 5, "client": "dev-a"}}}, {"v2": {"computer": {"name": "laptop", "models": [2], "pircdVersion": "0.6.0"}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s1"}, "info": {"sessionId": "s1", "title": "fix the tests"}}}}, {"v2": {"listed": {}}}], "on": "b"},
     {"adapter": {"instance": "pi-a", "events": {"session": "s1", "events": [{"item": {"id": "i3", "order": "3", "text": "done"}}]}}},

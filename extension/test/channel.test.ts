@@ -6,6 +6,7 @@ import { load } from "@pirc/e2e";
 import { load as loadNoise } from "@pirc/e2e/noise";
 import { ErrorCode, SessionMessageSchema } from "@pirc/protocol";
 import { ChannelFrameSchema, FrameSchema, type Frame, type SessionFrame } from "@pirc/protocol/v1alpha2";
+import { countPiece } from "@pirc/relay-client/channel";
 
 import { keysOf, ListFolder, listsSelf, selfDevice } from "../src/account.ts";
 import { Channels, FRAME_MAX, Joiner, MAX_WAITING, PIECE_DATA_MAX, pieces, QUEUE_BYTES, WINDOW_BYTES, WINDOW_MESSAGES, type Channel, type ChannelHost } from "../src/channel.ts";
@@ -69,11 +70,11 @@ function rig(lists: { counter: bigint; bytes: Uint8Array }[]) {
   const channels = new Channels(host);
   let next = 1n;
   // A client opening a channel; its messages delivered as the process sends them.
-  async function open(name: string, opts: { counts?: boolean; list?: Uint8Array; secret?: Uint8Array } = {}) {
+  async function open(name: string, opts: { counts?: boolean; list?: Uint8Array; secret?: Uint8Array; apart?: boolean } = {}) {
     const id = next++;
     const client = new ChannelClient(noise, opts.secret ?? channelSecret(name), computer.channelKey, accountId, (m) => {
       channels.onFrame(create(FrameSchema, { body: { case: "channelMessage", value: { channelId: id, message: m } } }));
-    }, opts.counts ?? true);
+    }, opts.counts ?? true, opts.apart ?? false);
     let seen = sent.length;
     const deliver = async () => {
       for (; seen < sent.length; seen++) {
@@ -177,6 +178,36 @@ test("a newer list closes the channels of clients it no longer has", async () =>
   assert.equal(b.closed(), ErrorCode.PERMISSION_DENIED);
   assert.equal(a.closed(), undefined);
   assert.equal(a2.closed(), undefined);
+});
+
+test("counts apart from the frames: offered, taken once said first, refused otherwise", async () => {
+  const r = rig([{ counter: 2n, bytes: v2 }]);
+  // A client that says so: its counts flagged 2 are taken, and the computer's come so.
+  const a = await r.open("alice", { apart: true });
+  a.client.sendList(v2);
+  await r.settle();
+  await a.deliver();
+  assert.equal(a.client.frames[0]?.body.case === "listState" && a.client.frames[0].body.value.countsApart, true);
+  for (let i = 0; i < 10; i++) a.client.request("s1", create(SessionMessageSchema, { body: { case: "listPastSessions", value: { requestId: `r${i}` } } }));
+  await r.settle();
+  await a.deliver();
+  assert.equal(a.closed(), undefined);
+  assert.ok(a.client.counted.length > 0, "the computer's count, flagged 2");
+  // One that never said so: a piece flagged 2 ends the channel.
+  const b = await r.open("alice");
+  b.client.sendList(v2);
+  await r.settle();
+  b.client.raw(countPiece(1n));
+  await r.settle();
+  assert.equal(b.closed(), ErrorCode.INVALID);
+  // Said after another frame: ends it too.
+  const c = await r.open("alice");
+  c.client.sendList(v2);
+  await r.settle();
+  c.client.request("s1", create(SessionMessageSchema, { body: { case: "listPastSessions", value: { requestId: "r" } } }));
+  c.client.send(create(ChannelFrameSchema, { body: { case: "countsApart", value: true } }));
+  await r.settle();
+  assert.equal(c.closed(), ErrorCode.INVALID);
 });
 
 test("a bad message 1, a bad message, a bad piece: the channel ends", async () => {

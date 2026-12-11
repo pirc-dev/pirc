@@ -1,8 +1,9 @@
 // A v2 client's channel under load (channel.ts with pircd/model.ts): a
 // session larger than the queue's cap opens while events stream, a
 // snapshot waiting its turn is made when the replies behind it fill the
-// queue, and a snapshot waiting for a session that ended and came back
-// is the new session's.
+// queue, a snapshot waiting for a session that ended and came back is
+// the new session's, and with counts apart from the frames a count may
+// come between a frame's pieces.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -20,7 +21,7 @@ import { ModelHost } from "../src/pircd/model.ts";
 import * as fx from "./account-fixture.ts";
 import { ChannelClient } from "./channel-client.ts";
 const pi = (j: JsonValue) => fromJson(PiFrameSchema, j);
-async function make() {
+async function make(apart = false) {
   const noise = await loadNoise();
   const e2e = await loadE2e();
   const keys = keysOf(fx.computerSecrets, (s: Uint8Array) => noise.staticKey(s).publicKey);
@@ -41,7 +42,7 @@ async function make() {
   };
   const channels = new Channels(host as never);
   const id = 1n;
-  const client = new ChannelClient(noise, fx.channelSecret("alice"), fx.computer.channelKey, fx.accountId, (m: Uint8Array) => channels.onFrame(create(FrameSchema, { body: { case: "channelMessage", value: { channelId: id, message: m } } })));
+  const client = new ChannelClient(noise, fx.channelSecret("alice"), fx.computer.channelKey, fx.accountId, (m: Uint8Array) => channels.onFrame(create(FrameSchema, { body: { case: "channelMessage", value: { channelId: id, message: m } } })), true, apart);
   let delivered = 0;
   const settle = async () => { for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r)); };
   const deliver = async () => {
@@ -146,4 +147,30 @@ test("a snapshot waiting for a session that ended and came back is the new sessi
   const seen = t.frames().slice(2).map((f) => (f.body.case === "reply" ? `reply ${f.body.value.clientSeq} ${f.body.value.result.case}` : f.body.case === "snapshot" ? `snapshot(${f.body.value.state?.info?.name})` : f.body.case));
   assert.ok(seen.includes("snapshot(three)"));
   assert.ok(seen.indexOf("snapshot(three)") < seen.lastIndexOf("changes"));
+});
+
+test("with counts apart, a count between a frame's pieces is no part of it", async () => {
+  const t = await make(true);
+  t.model.adapterFrame(t.a, pi({ snapshot: { sessionId: "s", state: { info: { sessionId: "s" }, run: "r1", moreBefore: true, floorOrder: "5000", items: [{ id: "z", order: "5000", user: { text: "hi" } }] } } }));
+  t.v2({ hello: { models: [2] } });
+  await t.deliver();
+  t.v2({ send: { clientSeq: "1", ref: { instance: "i", session: "s" }, subscribe: {} } });
+  t.v2({ send: { clientSeq: "2", ref: { instance: "i", session: "s" }, older: { beforeOrder: "5000", limit: 200, run: "r1" } } });
+  await t.deliver();
+  const q = t.toAdapter.find((k) => k.case === "historyRequest");
+  // The page on its way, its pieces filling the window...
+  t.client.counts = false;
+  t.model.adapterFrame(t.a, pi({ historyPage: { id: String(q.value.id), run: "r1", moreBefore: true, items: Array.from({ length: 15 }, (_, i) => ({ id: `p${i}`, order: String(i + 1), user: { text: "x".repeat(60 * 1024) } })) } }));
+  await t.deliver();
+  // ...while the client uploads: the computer counts it part way through the page.
+  const up = (offset: number) => t.v2({ send: { clientSeq: String(100 + offset), ref: { instance: "i", session: "s" }, command: { upload: { ref: "f1", offset: String(offset), size: String(1 << 20), data: Buffer.alloc(120 * 1024).toString("base64"), last: false, name: "f", mediaType: "x/y" } } } });
+  up(0);
+  up(120 * 1024);
+  await t.deliver();
+  t.client.counts = true;
+  t.ack();
+  await t.deliver();
+  assert.ok(t.client.counted.length > 0);
+  assert.equal(t.frames().filter((f) => f.body.case === "reply" && f.body.value.result.case === "older").length, 1);
+  assert.equal(t.closed(), null);
 });
