@@ -381,7 +381,6 @@ export class ClientChannel {
   /** Stops a session's messages from a host endpoint. */
   unwatch(instanceId: string, sessionId: string): boolean {
     if (this.speaksV2) return false;
-    if (this.speaksV2) return false;
     return this.sendFrame(create(ChannelFrameSchema, { body: { case: "unwatch", value: { instanceId, sessionId } } }));
   }
 
