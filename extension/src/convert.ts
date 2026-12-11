@@ -1,6 +1,6 @@
 // pi's messages and session entries as session.proto conversation items.
 // Pure functions, tested without a running pi.
-import { create, toBinary } from "@bufbuild/protobuf";
+import { create } from "@bufbuild/protobuf";
 import { timestampFromDate, timestampFromMs, timestampMs, type Timestamp } from "@bufbuild/protobuf/wkt";
 import type { MessageEndEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
 import {
@@ -416,47 +416,7 @@ export function firstLine(text: string): string {
   return line.length > FIRST_CHARS ? `${line.slice(0, FIRST_CHARS - 1)}…` : line;
 }
 
-// The item cut down until it encodes in at most `budget` bytes: first its
-// images are left out (empty data), then its texts are clipped further.
-// Every event and the newest History item must fit in a frame; an item too
-// big to send would otherwise be lost with no trace.
-export function fitItem(item: ConversationItem, budget: number): ConversationItem {
-  let size = toBinary(ConversationItemSchema, item).length;
-  if (size <= budget) return item;
-  const b = item.body;
-  if ((b.case === "userMessage" || b.case === "toolResult" || b.case === "extensionMessage") && b.value.images.some((i) => i.data.length > 0)) {
-    for (const i of b.value.images) i.data = new Uint8Array();
-    size = toBinary(ConversationItemSchema, item).length;
-  }
-  for (let round = 0; size > budget && round < 8; round++) {
-    // Each text keeps its share of what the budget allows.
-    const cut = (t: string) => clip(t, Math.max(64, Math.floor((t.length * budget) / size / 2)));
-    switch (b.case) {
-      case "userMessage":
-        b.value.text = cut(b.value.text);
-        break;
-      case "assistantMessage":
-        for (const c of b.value.content) if (typeof c.body.value === "string") c.body.value = cut(c.body.value);
-        break;
-      case "toolCall":
-        b.value.argumentsJson = cut(b.value.argumentsJson);
-        break;
-      case "toolResult":
-        b.value.text = cut(b.value.text);
-        b.value.diff = cut(b.value.diff);
-        break;
-      case "compaction":
-      case "branchSummary":
-        b.value.summary = cut(b.value.summary);
-        break;
-      case "extensionMessage":
-        b.value.text = cut(b.value.text);
-        break;
-    }
-    size = toBinary(ConversationItemSchema, item).length;
-  }
-  return item;
-}
+export { fitItem, fitting } from "./fit.ts";
 
 // A notification as History places it: after the entry that came before
 // it, or first when none had (after ""). pi does not keep notifications.

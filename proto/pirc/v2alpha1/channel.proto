@@ -296,7 +296,7 @@ message Snapshot {
 // subscriber: one that holds none of an unexpanded child's items finds
 // nothing of them to drop. A subscribe within the window gets these with no
 // snapshot. pircd keeps a window of each session's events, at least the
-// last 1024 or 4 MiB, whichever holds more.
+// last 1024 or 4 MiB, whichever holds more, and no more than 16 MiB.
 message Changes {
   SessionRef ref = 1;
   uint64 seq = 2;

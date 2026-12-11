@@ -51,7 +51,7 @@ const bodies = (ms: SessionMessage[]) => ms.map((m) => (m.body.case === "event" 
 const seqs = (ms: SessionMessage[]) => ms.map((m) => (m.body.case === "event" ? m.body.value.seq : -1n));
 
 test("the announcement from the state and the computer", () => {
-  const d = new Derivation("cc-1", "s1", { computer: () => computer }, 1000n);
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 1000n);
   const a = d.announcement(state(START));
   assert.equal(a.name, "tests");
   assert.equal(a.cwd, "/w/app");
@@ -75,7 +75,7 @@ test("the announcement from the state and the computer", () => {
 });
 
 test("an agent's reply: deltas while it streams, then the message whole; numbered one by one", () => {
-  const d = new Derivation("cc-1", "s1", { computer: () => computer }, 1000n);
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 1000n);
   const s = state(START);
   d.start(s);
   d.changed(s);
@@ -92,7 +92,7 @@ test("an agent's reply: deltas while it streams, then the message whole; numbere
 });
 
 test("a tool call: the call, its progress, its result; a child's items are not shown", () => {
-  const d = new Derivation("cc-1", "s1", { computer: () => computer }, 0n);
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
   const s = state(START);
   d.start(s);
   d.changed(s);
@@ -110,7 +110,7 @@ test("a tool call: the call, its progress, its result; a child's items are not s
 });
 
 test("a rewind is a branch change; working is said when it changes; the announcement again when it changed", () => {
-  const d = new Derivation("cc-1", "s1", { computer: () => computer }, 0n);
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
   const s = state(START);
   d.start(s);
   d.changed(s);
@@ -120,7 +120,7 @@ test("a rewind is a branch change; working is said when it changes; the announce
 });
 
 test("requests as questions, and an old client's answer by the option shown, at the revision it was shown", () => {
-  const d = new Derivation("cc-1", "s1", { computer: () => computer }, 0n);
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
   const s = state({
     ...(START as object),
     requests: [
@@ -157,7 +157,7 @@ test("requests as questions, and an old client's answer by the option shown, at 
 });
 
 test("settings: the session's own model and thinking level, never a saved default", () => {
-  const d = new Derivation("cc-1", "s1", { computer: () => computer }, 0n);
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
   const s = state(START);
   const t = d.translate(fromJson(SessionMessageSchema, { setModel: { requestId: "m1", model: { provider: "anthropic", id: "sonnet" } } }), s);
   assert.ok(t.kind === "command" && t.command.body.case === "setSetting" && t.command.body.value.value === "anthropic/sonnet");
@@ -174,7 +174,7 @@ test("settings: the session's own model and thinking level, never a saved defaul
 });
 
 test("the history from pircd's copy, at the seq the client goes on from", () => {
-  const d = new Derivation("cc-1", "s1", { computer: () => computer }, 500n);
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 500n);
   const s = state({
     ...(START as object),
     items: [
@@ -220,7 +220,7 @@ test("a session held from a windowed Replace: today's history pages older items 
   m.adapterConnected(a);
   m.adapterFrame(a, fromJson(PiFrameSchema, { snapshot: { sessionId: "s1", state: { ...(START as object), moreBefore: true, floorOrder: "10", items: [{ id: "a10", order: "10", agent: { blocks: [{ kind: 1, text: "latest" }], stopReason: 1 } }] } } }));
   const s = m.state("cc-1", "s1")!;
-  const d = new Derivation("cc-1", "s1", { computer: () => computer }, 0n);
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
   d.start(s);
   const held = d.history(s, "h1", 200, "");
   assert.ok(held.body.case === "history" && held.body.value.truncated && held.body.value.items.length === 1, "pircd's copy alone says there is more");
@@ -233,4 +233,134 @@ test("a session held from a windowed Replace: today's history pages older items 
   assert.ok(all.body.case === "history");
   assert.deepEqual(all.body.value.items.map((i) => i.body.case), ["userMessage", "assistantMessage"]);
   assert.equal(all.body.value.truncated, false);
+});
+
+const hreq = (limit: number, after = "") => create(SessionMessageSchema, { body: { case: "historyRequest", value: { requestId: "h", limit, afterEntryId: after } } });
+const historyOf = (d: Derivation, s: SessionState, limit: number, after = "") => {
+  const t = d.translate(hreq(limit, after), s);
+  assert.ok(t.kind === "reply" && t.reply.body.case === "history");
+  return t.reply.body.value;
+};
+
+test("a history asked while a reply streams leaves it out, and its deltas and end still come", () => {
+  const s = state({ ...(START as object), info: { sessionId: "s1", state: { status: 2 } } });
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
+  d.start(s);
+  derive(d, s, [{ item: { id: "u1", order: "1", user: { text: "hi" } } }, { item: { id: "m1", order: "2", agent: {} } }]);
+  derive(d, s, [{ append: { itemId: "m1", block: 0, kind: 1, text: "Hel" } }]);
+  assert.deepEqual(historyOf(d, s, 200).items.map((i) => i.entryId), ["u1"]);
+  assert.deepEqual(bodies(derive(d, s, [{ append: { itemId: "m1", block: 0, kind: 1, text: "lo" } }])), ["assistantDelta"]);
+  const end = derive(d, s, [{ item: { id: "m1", order: "2", agent: { blocks: [{ kind: 1, text: "Hello" }], stopReason: 1 } } }]);
+  assert.deepEqual(bodies(end).slice(0, 1), ["item"]);
+});
+
+test("catching up after a tool call seen running gives its result", () => {
+  const s = state(START);
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
+  d.start(s);
+  derive(d, s, [{ item: { id: "t1", order: "1", tool: { name: "bash", input: "{}", status: 2 } } }]);
+  derive(d, s, [{ item: { id: "t1", order: "1", tool: { name: "bash", input: "{}", status: 3, output: "done" } } }]);
+  const h = historyOf(d, s, 200, "t1");
+  assert.equal(h.fromEntry, true);
+  assert.deepEqual(h.items.map((i) => i.entryId), ["t1:result"]);
+});
+
+test("more than the limit after the client's entry: the latest, replacing what it has", () => {
+  const items = Array.from({ length: 10 }, (_, i) => ({ id: `u${i + 1}`, order: String(i + 1), user: { text: `p${i + 1}` } }));
+  const s = state({ ...(START as object), items });
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
+  d.start(s);
+  const h = historyOf(d, s, 3, "u2");
+  assert.equal(h.fromEntry, false);
+  assert.equal(h.truncated, true);
+  assert.deepEqual(h.items.map((i) => i.entryId), ["u8", "u9", "u10"]);
+  const few = historyOf(d, s, 3, "u8");
+  assert.equal(few.fromEntry, true);
+  assert.deepEqual(few.items.map((i) => i.entryId), ["u9", "u10"]);
+});
+
+test("a history fits the frame: the oldest dropped, truncated said", async () => {
+  const { toBinary } = await import("@bufbuild/protobuf");
+  const items = Array.from({ length: 100 }, (_, i) => ({ id: `t${i + 1}`, order: String(i + 1), tool: { name: "read", input: "{}", status: 3, output: "x".repeat(20000) } }));
+  const s = state({ ...(START as object), items });
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
+  d.start(s);
+  const t = d.translate(hreq(200), s);
+  assert.ok(t.kind === "reply" && t.reply.body.case === "history");
+  assert.ok(toBinary(SessionMessageSchema, t.reply).length <= (1 << 20) - 1024);
+  assert.equal(t.reply.body.value.truncated, true);
+  assert.equal(t.reply.body.value.items.at(-1)?.entryId, "t100:result");
+});
+
+test("an old client's launch from a model session runs under its request's ID, beside that session", async () => {
+  const { ModelHost } = await import("../src/pircd/model.ts");
+  const { ComputerService } = await import("../src/pircd/computer.ts");
+  const { PiFrameSchema } = await import("@pirc/protocol/local");
+  const m = new ModelHost({ pircdVersion: "dev", computer: () => computer, log: () => {}, invalidCode: 4 });
+  const a = { instance: "pi-1", send: () => {} };
+  m.adapterConnected(a);
+  m.adapterFrame(a, fromJson(PiFrameSchema, { manifest: { agent: { id: "pi", name: "pi", adapterVersion: "1.0.0" }, launchCommand: ["pi"] } }));
+  const launched: { launchId: string; beside?: string }[] = [];
+  const svc = new ComputerService({ name: "c", hostname: "h", pircdVersion: "dev", model: m, launchers: () => [{ id: "tmux", name: "tmux" }], launcher: () => "tmux", folder: (g: string) => ({ path: g }), launch: async (l) => void launched.push(l), newLaunchId: () => "RANDOM" });
+  const s = state({ info: { sessionId: "s1", agent: { id: "pi", name: "pi" } } });
+  const d = new Derivation("pi-1", "s1", { computer: () => svc.computer(), budget: () => 1 << 20 }, 0n);
+  const t = d.translate(create(SessionMessageSchema, { body: { case: "launch", value: { requestId: "REQ-1", cwd: "/tmp", name: "" } } }), s);
+  assert.ok(t.kind === "computer");
+  assert.equal(t.launchId, "REQ-1");
+  const r = await svc.request(t.request, "client", { launchId: t.launchId!, beside: "pi-1" });
+  assert.ok(r.$typeName === "pirc.v2alpha1.ComputerReply" && r.body.case === "launched" && r.body.value.launchId === "REQ-1");
+  assert.deepEqual([launched[0]?.launchId, launched[0]?.beside], ["REQ-1", "pi-1"]);
+});
+
+test("pictures: a prompt's inline images and a tool's, as today's images, left out when too big for the frame", () => {
+  const s = state(START);
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 64 * 1024 }, 0n);
+  d.start(s);
+  const png = Buffer.from("png-bytes").toString("base64");
+  const big = Buffer.alloc(100 * 1024).toString("base64");
+  const out = derive(d, s, [
+    { item: { id: "u1", order: "1", user: { text: "look", attachments: [{ name: "a.png", mediaType: "image/png", size: "9", inline: png }, { name: "notes.txt", mediaType: "text/plain", size: "5", ref: "r1" }] } } },
+    { item: { id: "t1", order: "2", tool: { name: "screenshot", input: "{}", status: 3, output: "ok", images: [{ name: "s.png", mediaType: "image/png", size: "102400", inline: big }] } } },
+  ]);
+  const items = out.flatMap((m) => (m.body.case === "event" && m.body.value.body.case === "item" ? [m.body.value.body.value] : []));
+  const u = items[0]!.body;
+  assert.ok(u.case === "userMessage");
+  assert.deepEqual(u.value.images.map((i) => [i.mimeType, Buffer.from(i.data).toString()]), [["image/png", "png-bytes"]]);
+  assert.deepEqual(u.value.attachments.map((a) => a.name), ["notes.txt"]);
+  const r = items.find((i) => i.body.case === "toolResult")!.body;
+  assert.ok(r.case === "toolResult");
+  assert.equal(r.value.images.length, 1);
+  assert.equal(r.value.images[0]!.data.length, 0, "a placeholder: too big for the frame");
+});
+
+test("the computer is made once for a while, and afresh when its agents change", async () => {
+  const { ModelHost } = await import("../src/pircd/model.ts");
+  const { ComputerService } = await import("../src/pircd/computer.ts");
+  const m = new ModelHost({ pircdVersion: "dev", computer: () => computer, log: () => {}, invalidCode: 4 });
+  let looked = 0;
+  let now = 0;
+  const svc = new ComputerService({ name: "c", hostname: "h", pircdVersion: "dev", model: m, launchers: () => (looked++, []), launcher: () => "", folder: (g: string) => ({ path: g }), launch: async () => {}, newLaunchId: () => "x", now: () => now });
+  svc.computer();
+  svc.computer();
+  assert.equal(looked, 1);
+  svc.changed();
+  svc.computer();
+  assert.equal(looked, 2);
+  now += 5000;
+  svc.computer();
+  assert.equal(looked, 3);
+});
+
+test("an old client's '/name args' naming one of the session's commands runs it", () => {
+  const s = state({ ...(START as object), commands: { commands: [{ name: "review", kind: 6 }, { name: "skill:deploy", kind: 3 }, { name: "login", kind: 1, atComputer: true }] } });
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
+  const prompt = (text: string) => {
+    const t = d.translate(create(SessionMessageSchema, { body: { case: "prompt", value: { requestId: "r", text } } }), s);
+    assert.ok(t.kind === "command" && t.command.body.case === "prompt");
+    return [t.command.body.value.command, t.command.body.value.text];
+  };
+  assert.deepEqual(prompt("/review the diff\nand the tests"), ["review", "the diff\nand the tests"]);
+  assert.deepEqual(prompt("/skill:deploy"), ["skill:deploy", ""]);
+  assert.deepEqual(prompt("/login"), ["", "/login"], "at the computer: left as text");
+  assert.deepEqual(prompt("/etc/hosts is broken"), ["", "/etc/hosts is broken"]);
 });

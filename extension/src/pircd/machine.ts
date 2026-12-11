@@ -269,7 +269,7 @@ export class Machine {
   }
 
   // The pi named, with the command and settings of the newest pi of its group.
-  private besideGroup(named: Reporter, reporting: Reporter[]): Report {
+  besideGroup(named: Reporter, reporting: Reporter[]): Report {
     const group = groupOf(named.report!);
     const same = reporting.filter((p) => groupOf(p.report!) === group).sort((a, b) => (b.reportedAt ?? 0) - (a.reportedAt ?? 0))[0];
     return same?.report ?? named.report!;

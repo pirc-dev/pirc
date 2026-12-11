@@ -62,16 +62,17 @@ old and new clients alike.
 
 | model event | v1alpha1 |
 |---|---|
-| `item` UserMessage | ConversationItem.user_message; `request_id` from the command's, when a client of this protocol sent it |
+| `item` UserMessage | ConversationItem.user_message; `request_id` from the command's, when a client of this protocol sent it; attachments that are images with their bytes inline as `images`, the rest as `attachments` |
 | `item` AgentMessage | assistant_message: blocks kind 1 and 2 as text and thinking; stop_reason 1→STOP, 2→TOOL_USE, 3→ABORTED, 4→LENGTH, 5→ERROR; usage |
 | `append` | AssistantDelta, `message_id` the item's ID |
 | `item` ToolCall, first seen | tool_call: name, `arguments_json` from `input` |
 | `item` ToolCall, running, output changed | ToolProgress with the output so far |
-| `item` ToolCall, status 3, 4 or 5 | tool_result: `is_error` for 4 and 5, text from output, duration, exit code; `diff` fetched from the adapter (ItemDetail part 3) when `changes` is set, cut as today |
+| `item` ToolCall, status 3, 4 or 5 | tool_result: `is_error` for 4 and 5, text from output, duration, exit code, `images` from its images' inline bytes; `diff` empty, as the model's FileChange carries no patch |
 | `item` Compacted | compaction |
 | `item` BranchSummary | branch_summary |
 | `item` Custom, CommandRun | extension_message (`type` the label or the command's name, text the markdown or output) |
 | `item` Plan | extension_message `plan`, its steps or document as text |
+| any item | cut to fit a frame as today: images left out (empty data), then texts clipped |
 | `item` of a child, Child, ChildRemoved | nothing: old clients show no children |
 | `truncate`, `replace` | BranchChanged (the last item's ID): today's clients fetch the history again, as on a move in pi's tree |
 | `request`, `request_closed` | the announcement again, its questions changed |
@@ -103,9 +104,9 @@ numbers what it sends them itself, apart from the model's numbers:
 
 | v1alpha1 request | model command |
 |---|---|
-| prompt | Prompt (delivery 1, or 2 and 3 by today's `deliver_as`); attachments as today's chunks |
+| prompt | Prompt (delivery 1, or 2 and 3 by today's `deliver_as`); attachments as today's chunks, a client's waiting at most 10 MiB together as today. Text `/name args` naming one of the session's commands not `at_computer` is Prompt `command` `name` with `args` as its text |
 | abort | RunAction `stop` |
-| history_request | answered by pircd from its copy |
+| history_request | answered by pircd from its copy, after older items from the adapter when it holds only the latest; a reply still streaming left out. With `after_entry_id`: the items after that entry, `from_entry` set, when it is found among them, no more than `limit` follow, and they fit one frame; else the latest `limit` that fit, `truncated` when any were left out |
 | list_models, set_model | the values of the setting of category 1 and scope 1 (the session's); SetSetting on it. Never a saved default (scope 2): with no session-scope model setting, INVALID |
 | set_thinking_level | SetSetting on the setting of category 2 and scope 1, the same way |
 | compact | RunAction `compact` with the instructions as text |
@@ -118,7 +119,7 @@ numbers what it sends them itself, apart from the model's numbers:
 | navigate_tree | RunAction `navigate` (the item, summarize) |
 | list_tree | ListBranches: each Branch as today's (`leaf_item_id` as `leaf_id`, `latest` as `last`, `items` as `message_count`, `modified_at` as a time) |
 | stop | RunAction `quit` |
-| launch, check_folder, list_past_sessions | the computer's Launch (the session's agent), CheckFolder, ListPastSessions |
+| launch, check_folder, list_past_sessions | the computer's Launch (the session's agent; under the request's ID as its launch ID, beside the session's pi), CheckFolder, ListPastSessions |
 | answer | Answer, the option by the index among those shown, and the revision from the Question's id: a derived Question's id is the request's id and its revision (`r1#2`), so pircd checks the revision the old client was shown, not the latest. A request changed since is refused (INVALID, "the question changed") rather than answered |
 | set_muted | RunAction `mute` or `unmute`, by `muted` |
 

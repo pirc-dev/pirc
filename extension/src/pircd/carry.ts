@@ -12,7 +12,8 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { hostname } from "node:os";
 
-import { Hosted, type Carried, type HostedStatus } from "../hosted.ts";
+import { ATTACHMENTS_MAX } from "../attachments.ts";
+import { Hosted, HOSTED_PAYLOAD_BYTES, type Carried, type HostedStatus } from "../hosted.ts";
 import type { Report } from "../launching.ts";
 import type { Machine, Reporter } from "./machine.ts";
 import { LAUNCH_ENV, launchName } from "../launch.ts";
@@ -71,6 +72,8 @@ export interface CarryOptions {
   // carries the model's sessions there, each instance on a connection of
   // its own, and the computer's session always.
   selfHosted?: HostConfig;
+  // The session model off: clients are offered none. On when unset.
+  model?: boolean;
 }
 
 export class Carry {
@@ -97,12 +100,15 @@ export class Carry {
   // clients' attachments in pieces, by client and ID.
   private readonly derived = new Map<string, { d: Derivation; pushed: bigint }>();
   private readonly origins = new Map<string, SessionOrigin>();
-  private readonly chunks = new Map<string, { parts: Uint8Array[]; size: number; at: number }>();
+  private readonly chunks = new Map<string, { parts: Uint8Array[]; size: number; at: number; failed?: string }>();
   // Today's event numbers start above everything an earlier pircd sent.
   private readonly seqBase = BigInt(Date.now()) * 1024n;
 
   constructor(private readonly o: CarryOptions) {
-    if (o.machine) o.machine.onChange = () => this.announceOwn();
+    if (o.machine) o.machine.onChange = () => {
+      this.service.changed();
+      this.announceOwn();
+    };
     const version = o.version ?? "dev";
     const path = () => process.env.PATH ?? "";
     let service!: ComputerService;
@@ -110,7 +116,10 @@ export class Carry {
       pircdVersion: version,
       computer: () => service.computer(),
       computerRequest: (r, client) => service.request(r, client),
-      agentsChanged: () => this.model.computerChanged(),
+      agentsChanged: () => {
+        service.changed();
+        this.model.computerChanged();
+      },
       catalogue: (agent) => this.catalogue(agent),
       onSession: (e) => this.modelSession(e),
       log: o.log,
@@ -157,7 +166,7 @@ export class Carry {
         onStatus: (s) => this.onStatus(s),
         log: (m) => this.o.log(m),
         fail: (where, e) => this.o.log(`${where}: ${(e as Error)?.message ?? e}`),
-        model: this.model,
+        model: this.o.model === false ? undefined : this.model,
       },
       { rescanMs: this.o.rescanMs },
     );
@@ -187,11 +196,11 @@ export class Carry {
     const key = `${e.instance}\n${e.session}`;
     const carried = this.mode === RelayMode.CARRIED;
     if (e.kind === "new") {
-      const d = new Derivation(e.instance, e.session, { computer: () => this.service.computer() }, this.seqBase);
+      const d = new Derivation(e.instance, e.session, { computer: () => this.service.computer(), budget: () => this.hosted?.maxPayloadBytes ?? HOSTED_PAYLOAD_BYTES }, this.seqBase);
       d.origin = this.origins.get(key) ?? (e.state.info?.replaces ? SessionOrigin.NEW : SessionOrigin.STARTUP);
       this.origins.delete(key);
       d.start(e.state);
-      this.derived.set(key, { d, pushed: e.state.info?.notice?.number ?? 0n });
+      this.derived.set(key, { d, pushed: e.pushed ?? 0n });
       d.changed(e.state);
       return this.announceModel(e.instance, e.session);
     }
@@ -203,6 +212,7 @@ export class Carry {
       if (carried) this.hosted?.end({ instanceId: e.instance, sessionId: e.session });
       return;
     }
+    if (e.pushed && e.pushed > k.pushed) k.pushed = e.pushed;
     const out = e.kind === "resync" ? k.d.resynced(e.state) : k.d.derive(e.state, e.events ?? []);
     let announce = false;
     for (const m of out) {
@@ -223,7 +233,10 @@ export class Carry {
     const number = a.notice?.number;
     const fresh = number !== undefined && number > k.pushed;
     const push = fresh && !a.notificationsMuted;
-    if (this.hosted.announce({ instanceId: instance, sessionId: session, announcement: () => a }, push) && fresh) k.pushed = number!;
+    if (this.hosted.announce({ instanceId: instance, sessionId: session, announcement: () => a }, push) && fresh) {
+      k.pushed = number!;
+      this.model.pushed(instance, session, number!);
+    }
   }
 
   // An old client's request for a model session.
@@ -241,7 +254,15 @@ export class Carry {
       const old = Date.now() - 10 * 60_000;
       for (const [x, v] of this.chunks) if (v.at < old) this.chunks.delete(x);
       const had = this.chunks.get(at) ?? { parts: [], size: 0, at: Date.now() };
-      if (Number(c.offset) !== had.size || had.size + c.data.length > 20 << 20) return void this.chunks.delete(at);
+      if (had.failed) return;
+      if (Number(c.offset) !== had.size) return void this.chunks.delete(at);
+      // A client's files waiting, together, as today's pis take them.
+      let pending = 0;
+      for (const [x, v] of this.chunks) if (x.startsWith(`${who}\n`)) pending += v.size;
+      if (pending + c.data.length > ATTACHMENTS_MAX) {
+        this.chunks.set(at, { parts: [], size: 0, at: had.at, failed: `its files are over ${ATTACHMENTS_MAX / (1024 * 1024)} MiB` });
+        return;
+      }
       had.parts.push(c.data);
       had.size += c.data.length;
       this.chunks.set(at, had);
@@ -252,7 +273,7 @@ export class Carry {
     if (t.kind === "reply") return deliver(t.reply);
     if (t.kind === "none") return;
     if (t.kind === "computer") {
-      void this.service.request(t.request, clientName(clientKey)).then((r) => deliver(computerReplyV1(id, r)));
+      void this.service.request(t.request, clientName(clientKey), t.launchId ? { launchId: t.launchId, beside: instance } : undefined).then((r) => deliver(computerReplyV1(id, r)));
       return;
     }
     const cmd = t.command;
@@ -260,6 +281,10 @@ export class Carry {
       for (const a of cmd.body.value.attachments) {
         if (!a.ref) continue;
         const c = this.chunks.get(`${who}\n${a.ref}`);
+        if (c?.failed) {
+          this.chunks.delete(`${who}\n${a.ref}`);
+          return deliver(errorReply(id, ErrorCode.INVALID, `the attachment ${a.name} was not taken: ${c.failed}`));
+        }
         if (!c || c.size !== Number(a.size)) return deliver(errorReply(id, ErrorCode.INVALID, `the attachment ${a.name} did not arrive whole: send it again`));
         a.inline = Buffer.concat(c.parts);
         this.chunks.delete(`${who}\n${a.ref}`);
@@ -282,9 +307,11 @@ export class Carry {
     for (let i = 0; i < HISTORY_PAGES; i++) {
       const state = this.model.state(instance, session);
       if (!state) return deliver(errorReply(id, ErrorCode.SESSION_GONE, "the session has ended"));
-      const h = d.history(state, id, r.limit, r.afterEntryId, older, more);
+      const { m: h, cut } = d.historyOf(state, id, r.limit, r.afterEntryId, older, more);
       const v = h.body.value as { items: unknown[]; truncated: boolean; fromEntry: boolean };
-      if (!v.truncated || v.fromEntry || (r.limit > 0 && v.items.length >= r.limit) || !more) return deliver(h);
+      // Older pages would not help: what follows the entry was found, the
+      // limit is reached, or the frame is full.
+      if (!v.truncated || v.fromEntry || cut || (r.limit > 0 && v.items.length >= r.limit) || !more) return deliver(h);
       const before = older[0]?.order ?? state.floorOrder;
       const page = await this.model.older(instance, session, before, HISTORY_PAGE);
       if (!page) break;
@@ -311,7 +338,7 @@ export class Carry {
       return;
     }
     if (!this.o.machine) throw new Error("this pircd does not launch");
-    await this.o.machine.launchAgent(this.newestReport(), l.launcher, command, { ...m.launchEnv }, { cwd: l.path, name: launchName(l.name), launchId: l.launchId });
+    await this.o.machine.launchAgent(this.reportBeside(l.beside), l.launcher, command, { ...m.launchEnv }, { cwd: l.path, name: launchName(l.name), launchId: l.launchId });
   }
 
   // Runs an agent's catalogue to list its past sessions: false if no
@@ -454,6 +481,15 @@ export class Carry {
     return { sessionId: m.sessionId, announcement: () => m.announcement(this.newestReport()) };
   }
 
+  // The settings a launch beside an instance takes: the newest pi of its
+  // group, else the newest pi.
+  private reportBeside(instance: string | undefined): Report | undefined {
+    const reporting = [...this.pis].filter((p) => p.report);
+    const named = reporting.find((p) => p.instanceId === instance);
+    if (!named || !this.o.machine) return this.newestReport();
+    return this.o.machine.besideGroup(named, reporting);
+  }
+
   private newestReport(): Report | undefined {
     let best: CarriedPi | undefined;
     for (const p of this.pis) if (p.report && (!best || (p.reportedAt ?? 0) > (best.reportedAt ?? 0))) best = p;
@@ -528,7 +564,7 @@ export class Carry {
   // Whether a session carrying this launch ID is announced here.
   private announced(launchId: string): boolean {
     for (const p of this.pis) for (const k of p.sessions.values()) if (k.announcement.launchId === launchId) return true;
-    return false;
+    return this.model.held().some((h) => h.state.info?.launchId === launchId);
   }
 
   private toPi(pi: CarriedPi, sessionId: string, clientKey: Uint8Array, m: SessionMessage, deliver: (m: SessionMessage) => void): void {

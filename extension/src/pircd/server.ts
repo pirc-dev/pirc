@@ -14,7 +14,7 @@ import { folderIdentity, hasAccount } from "../account.ts";
 import type { Carry, CarriedPi } from "./carry.ts";
 import { clearStale, createRecord, INSTANCE_FILE, LOG_FILE, PID_FILE, privateDir, processId, readRecord, removeRecordOf, type PircdPaths, type PidRecord, type ProcessReader, thisSystem, alive } from "./files.ts";
 import type { AdapterLink } from "./model.ts";
-import { chooseVersion, decodePi, encodePircd, LOCAL_MAX_VERSION, LOCAL_MIN_VERSION, MODEL_MINOR, readFrames, type PircdFrameKind } from "./wire.ts";
+import { chooseVersion, decodePi, encodePircd, LOCAL_LEGACY_MAX_VERSION, LOCAL_MAX_VERSION, LOCAL_MIN_VERSION, MODEL_MINOR, readFrames, type PircdFrameKind } from "./wire.ts";
 
 export const PING_MS = 15_000;
 export const MISSED_PINGS = 3;
@@ -35,6 +35,9 @@ export interface PircdOptions {
   idleMs: number;
   // None on a self-hosted relay: the welcome then names no account.
   account?: Served;
+  // The session model off (host.json "model"): pis are taken at local
+  // version 3 at most. On when unset.
+  model?: boolean;
   // Why pircd should go now, checked every 10 seconds: on a self-hosted
   // relay, host.json names another relay or none.
   moved?: () => string | undefined;
@@ -235,7 +238,7 @@ export class Pircd {
     const k = f.kind;
     if (pi.version === undefined) {
       if (k.case !== "hello") return void pi.socket.destroy();
-      const v = chooseVersion(k.value.minVersion, k.value.maxVersion);
+      const v = chooseVersion(k.value.minVersion, k.value.maxVersion, LOCAL_MIN_VERSION, this.o.model === false ? LOCAL_LEGACY_MAX_VERSION : LOCAL_MAX_VERSION);
       if (v === undefined) {
         const older = k.value.maxVersion < LOCAL_MIN_VERSION;
         this.send(pi, { case: "refused", value: { minVersion: LOCAL_MIN_VERSION, maxVersion: LOCAL_MAX_VERSION, reason: older ? "this pi's PiRC is older than pircd's: /reload it" : "pircd is older than this pi's PiRC: /pirc pircd restart" } });

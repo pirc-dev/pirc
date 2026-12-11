@@ -43,7 +43,8 @@ function main(): void {
   privateDir(paths.stateDir, uid);
   const log = fileLog(paths.stateDir);
   try {
-    handOver(buildsDir(paths.stateDir), (line) => log(`${new Date().toISOString()} ${line}`));
+    // With the session model, which other packages' pircds share.
+    if (settings.model) handOver(buildsDir(paths.stateDir), (line) => log(`${new Date().toISOString()} ${line}`));
   } catch (e) {
     if (e instanceof HandedOver) return;
     throw e;
@@ -159,12 +160,13 @@ function main(): void {
   }
   const info = readInfo(dir);
   const signingKey = signingKeyOf(readSecrets(dir).signing);
-  const updated = updatedCheck(buildsDir(paths.stateDir));
+  const updated = updatedCheck(buildsDir(paths.stateDir), settings.model);
   const pircd = new Pircd({
     paths,
     version: VERSION,
     idleMs: settings.idleMs,
     account: { accountId: info.accountId, signingKey },
+    model: settings.model,
     accountDir: dir,
     enabled: () => pircdSettings(config).enabled,
     updated,
@@ -174,7 +176,7 @@ function main(): void {
     service,
     launcher: () => pircdSettings(config).launcher,
     everyCheck,
-    carry: (instanceId, ended) => new Carry({ accountDir: dir, instanceId, computerName: loadConfig().label, log: stamp, ended, machine: machineFor(instanceId), version: VERSION }),
+    carry: (instanceId, ended) => new Carry({ accountDir: dir, instanceId, computerName: loadConfig().label, log: stamp, ended, machine: machineFor(instanceId), version: VERSION, model: settings.model }),
   });
   void pircd.start().catch(fail);
 }
@@ -211,11 +213,11 @@ class HandedOver extends Error {}
 
 // A different build at the path it runs from, newer or older, takes over;
 // so does a newer build of another package (pircd/builds.ts).
-function updatedCheck(dir: string): () => boolean {
+function updatedCheck(dir: string, builds = true): () => boolean {
   const entry = process.argv[1]!;
   const built = statSync(entry);
   return () => {
-    if (newerInstalled(dir, VERSION)) return true;
+    if (builds && newerInstalled(dir, VERSION)) return true;
     try {
       const now = statSync(entry);
       return now.mtimeMs !== built.mtimeMs || now.size !== built.size;
@@ -234,7 +236,7 @@ function selfHosted(host: ReturnType<typeof loadConfig>, machineFor: (instanceId
   machine.onChange = () => s.announce();
   s.start();
   log(`pircd ${VERSION}: the launcher on the self-hosted relay ${host.relay}, instance ${instanceId}`);
-  const updated = updatedCheck(buildsDir(paths.stateDir));
+  const updated = updatedCheck(buildsDir(paths.stateDir), false);
   let launch = JSON.stringify(pircdSettings(config).launch);
   const stop = (code: number, why: string) => {
     log(`stopping: ${why}`);

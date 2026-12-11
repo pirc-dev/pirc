@@ -11,7 +11,7 @@ import { ClientFrameSchema, HostFrameSchema, type HostFrame } from "@pirc/protoc
 import { loadOrCreateKey, RelayConnection, type ConnectionState } from "@pirc/relay-client";
 
 import type { HostConfig } from "../config.ts";
-import type { Carried, HostedStatus } from "../hosted.ts";
+import { HOSTED_PAYLOAD_BYTES, type Carried, type HostedStatus } from "../hosted.ts";
 import type { ModelChannel, ModelHost } from "./model.ts";
 
 // How long an instance's connection stays once its last session ended: a
@@ -111,6 +111,16 @@ export class SelfRelay {
 
   get channelCount(): number {
     return this.clients.size;
+  }
+
+  /** The most bytes a message to a client may take: under the smallest frame the relay takes. */
+  get maxPayloadBytes(): number {
+    let max = HOSTED_PAYLOAD_BYTES;
+    for (const k of this.conns.values()) {
+      const s = k.conn.current;
+      if (s.kind === "ready") max = Math.min(max, s.maxFrameBytes - 4096);
+    }
+    return max;
   }
 
   announce(c: Carried, push = false): boolean {
@@ -243,19 +253,23 @@ export class SelfRelay {
         c.state = "closed";
         this.clients.delete(key);
       }
-      this.expire();
       c = new SelfClient(this, clientKey);
       this.clients.set(key, c);
     }
     if (!c) return reply(errorReply(messageRequestId(m), ErrorCode.INVALID, "say hello first"));
     c.at = Date.now();
+    // The clients stay in the order they were last heard from, so the
+    // idle ones are first.
+    this.clients.delete(key);
+    this.clients.set(key, c);
+    this.expire();
     this.sink.model.clientFrame(c, f);
   }
 
   private expire(): void {
     const old = Date.now() - CLIENT_IDLE_MS;
     for (const [key, c] of this.clients) {
-      if (c.at >= old && this.clients.size < CLIENTS_MAX) break;
+      if (c.at >= old && this.clients.size <= CLIENTS_MAX) break;
       c.state = "closed";
       this.clients.delete(key);
     }

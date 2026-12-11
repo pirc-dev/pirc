@@ -57,6 +57,7 @@ import {
   firstLine,
   firstPrompt,
   fitItem,
+  fitting,
   branches,
   historyItems,
   lastTurnId,
@@ -1409,18 +1410,6 @@ export function pastSessionsReply(requestId: string, all: SessionInfo[], current
   return fitting(shown.slice().reverse(), budget, (kept) => create(SessionMessageSchema, {
     body: { case: "pastSessions", value: { requestId, sessions: kept.slice().reverse(), truncated: kept.length < shown.length } },
   }));
-}
-
-// The message build makes of as many of items as fit in budget, dropping
-// the oldest (the first) an eighth at a time.
-function fitting<T>(items: T[], budget: number, build: (kept: T[]) => SessionMessage): SessionMessage {
-  let kept = items;
-  let m = build(kept);
-  while (kept.length > 0 && toBinary(SessionMessageSchema, m).length > budget) {
-    kept = kept.slice(Math.max(1, Math.floor(kept.length / 8)));
-    m = build(kept);
-  }
-  return m;
 }
 
 export function errorText(e: unknown): string {

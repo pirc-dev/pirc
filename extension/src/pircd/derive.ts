@@ -26,6 +26,7 @@ import {
   type SessionAnnouncement,
   type SessionMessage,
 } from "@pirc/protocol";
+import { fitItem, fitting } from "../fit.ts";
 import {
   ComputerRequestSchema,
   SessionCommandSchema,
@@ -59,13 +60,15 @@ export const V1_KEY = "v1:";
 /** What a derivation needs of pircd. */
 export interface DeriveContext {
   computer(): Computer;
+  /** The most bytes a message to a client may take. */
+  budget(): number;
 }
 
 /** An old client's request, as pircd carries it out. */
 export type Translated =
   | { kind: "command"; command: SessionCommand }
   | { kind: "reply"; reply: SessionMessage }
-  | { kind: "computer"; request: ComputerRequest }
+  | { kind: "computer"; request: ComputerRequest; launchId?: string }
   | { kind: "none" };
 
 const ms = (v: bigint | number) => timestampFromMs(Number(v));
@@ -251,7 +254,8 @@ export class Derivation {
         case "item": {
           const it = b.value;
           if (it.childId) break;
-          for (const ci of this.items(it, true)) out.push(this.event({ case: "item", value: ci }, Number(it.at) || undefined));
+          // Each fits a frame: images left out, then texts cut.
+          for (const ci of this.items(it, true)) out.push(this.event({ case: "item", value: fitItem(create(ConversationItemSchema, ci), this.ctx.budget() - 1280) }, Number(it.at) || undefined));
           break;
         }
         case "append": {
@@ -302,12 +306,16 @@ export class Derivation {
     switch (k.case) {
       case "user": {
         const key = k.value.idempotencyKey;
-        return [{ ...base, body: { case: "userMessage", value: { text: k.value.text, requestId: key.startsWith(V1_KEY) ? key.slice(V1_KEY.length) : "", attachments: k.value.attachments.map((x) => ({ id: x.ref, name: x.name, mimeType: x.mediaType, size: x.size })) } } }];
+        // Pictures sent inline are today's images; other files, attachments.
+        const picture = (x: { mediaType: string; inline: Uint8Array }) => x.mediaType.startsWith("image/") && x.inline.length > 0;
+        const images = k.value.attachments.filter(picture).map((x) => ({ mimeType: x.mediaType, data: x.inline }));
+        const files = k.value.attachments.filter((x) => !picture(x)).map((x) => ({ id: x.ref, name: x.name, mimeType: x.mediaType, size: x.size }));
+        return [{ ...base, body: { case: "userMessage", value: { text: k.value.text, images, requestId: key.startsWith(V1_KEY) ? key.slice(V1_KEY.length) : "", attachments: files } } }];
       }
       case "agent": {
         const m = k.value;
         if (live && (!m.stopReason || this.finished.has(it.id))) return [];
-        this.finished.add(it.id);
+        if (live) this.finished.add(it.id);
         return [
           {
             ...base,
@@ -336,7 +344,7 @@ export class Derivation {
           this.progress.push({ id: it.id, turnId: it.turnId, text: t.output });
         }
         if (ended && !(seen && (seen.status === 3 || seen.status === 4 || seen.status === 5))) {
-          out.push({ ...base, entryId: `${it.id}:result`, body: { case: "toolResult", value: { toolCallId: it.id, isError: t.status !== 3, text: t.output.slice(0, RESULT_MAX), durationMs: t.durationMs ? Number(t.durationMs) : undefined, exitCode: t.exitCode } } });
+          out.push({ ...base, entryId: `${it.id}:result`, body: { case: "toolResult", value: { toolCallId: it.id, isError: t.status !== 3, text: t.output.slice(0, RESULT_MAX), durationMs: t.durationMs ? Number(t.durationMs) : undefined, exitCode: t.exitCode, images: t.images.map((x) => ({ mimeType: x.mediaType, data: x.inline })) } } });
         }
         if (live) this.tools.set(it.id, { status: t.status, output: t.output });
         return out;
@@ -378,37 +386,37 @@ export class Derivation {
 
   /**
    * Today's History from pircd's copy, after `older` items the adapter
-   * gave from before it (when pircd holds only the latest): the latest
-   * `limit` items, or those after one.
+   * gave from before it (when pircd holds only the latest), within the
+   * frame's budget: those after the client's last entry, when no more than
+   * `limit` follow and they fit whole; else the latest `limit` items, which
+   * replace what the client has. A reply still streaming is left out: its
+   * deltas and its end come as events.
    */
   history(s: SessionState, requestId: string, limit: number, afterEntryId: string, older: Item[] = [], olderMore = s.moreBefore): SessionMessage {
-    let items = [...older, ...s.items].filter((it) => !it.childId);
-    let fromEntry = false;
-    if (afterEntryId) {
-      const at = items.findIndex((it) => it.id === afterEntryId);
-      if (at >= 0) {
-        items = items.slice(at + 1);
-        fromEntry = true;
-      }
-    }
-    const all = items.flatMap((it) => this.items(it, false));
-    const max = limit > 0 ? limit : all.length;
-    const truncated = all.length > max || (older.length ? olderMore : s.moreBefore);
-    const kept = all.slice(Math.max(0, all.length - max)).map((x) => create(ConversationItemSchema, x));
+    return this.historyOf(s, requestId, limit, afterEntryId, older, olderMore).m;
+  }
+
+  /** The History, and whether the budget cut it shorter than `limit`. */
+  historyOf(s: SessionState, requestId: string, limit: number, afterEntryId: string, older: Item[] = [], olderMore = s.moreBefore): { m: SessionMessage; cut: boolean } {
+    const budget = this.ctx.budget() - 1024;
+    const all = [...older, ...s.items]
+      .filter((it) => !it.childId && !(it.kind.case === "agent" && !it.kind.value.stopReason))
+      .flatMap((it) => this.items(it, false))
+      .map((x) => fitItem(create(ConversationItemSchema, x), budget - 256));
     const p = s.panels;
-    return create(SessionMessageSchema, {
-      body: {
-        case: "history",
-        value: {
-          requestId,
-          items: kept as ConversationItem[],
-          seq: this.seq,
-          truncated,
-          fromEntry,
-          extensionUi: p ? { widgets: p.widgets.map((w) => ({ key: w.key, lines: w.lines, belowEditor: w.placement === 2 })), statuses: p.statuses.map((x) => ({ key: x.key, text: x.text })) } : undefined,
-        },
-      },
-    });
+    const extensionUi = p ? { widgets: p.widgets.map((w) => ({ key: w.key, lines: w.lines, belowEditor: w.placement === 2 })), statuses: p.statuses.map((x) => ({ key: x.key, text: x.text })) } : undefined;
+    const build = (items: ConversationItem[], fromEntry: boolean, truncated: boolean) =>
+      create(SessionMessageSchema, { body: { case: "history", value: { requestId, items, seq: this.seq, truncated, fromEntry, extensionUi } } });
+    const at = afterEntryId ? all.findLastIndex((i) => i.entryId === afterEntryId) : -1;
+    if (at >= 0 && (limit === 0 || all.length - at - 1 <= limit)) {
+      const after = all.slice(at + 1);
+      const m = fitting(after, budget, (kept) => build(kept, true, false));
+      if (m.body.case === "history" && m.body.value.items.length === after.length) return { m, cut: false };
+    }
+    const more = older.length ? olderMore : s.moreBefore;
+    const items = limit > 0 ? all.slice(-limit) : all;
+    const m = fitting(items, budget, (kept) => build(kept, false, kept.length < all.length || more));
+    return { m, cut: m.body.case === "history" && m.body.value.items.length < items.length };
   }
 
   // --- What old clients ask --------------------------------------------------------
@@ -427,6 +435,11 @@ export class Derivation {
       case "prompt": {
         const attachments = [...b.value.images.map((im, i) => ({ name: `image-${i + 1}`, mediaType: im.mimeType, size: BigInt(im.data.length), inline: im.data })), ...b.value.attachments.map((a) => ({ name: a.name, mediaType: a.mimeType, size: a.size, ref: a.id }))];
         const delivery = b.value.delivery === 1 ? 2 : b.value.delivery === 2 ? 3 : 1;
+        // "/name args" naming one of the session's commands runs it, with
+        // the rest as its arguments, as today's pis take it.
+        const slash = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(b.value.text);
+        const named = slash && (s.commands?.commands ?? []).find((c) => c.name === slash[1] && !c.atComputer);
+        if (named) return cmd({ case: "prompt", value: { command: named.name, text: slash![2] ?? "", attachments, delivery } });
         return cmd({ case: "prompt", value: { text: b.value.text, attachments, delivery } });
       }
       case "abort":
@@ -484,7 +497,7 @@ export class Derivation {
       case "answer":
         return this.answer(id, b.value, s, cmd);
       case "launch":
-        return { kind: "computer", request: create(ComputerRequestSchema, { idempotencyKey: `${V1_KEY}${id}`, body: { case: "launch", value: { agent: s.info?.agent?.id ?? "", folder: b.value.cwd, name: b.value.name } } }) };
+        return { kind: "computer", request: create(ComputerRequestSchema, { idempotencyKey: `${V1_KEY}${id}`, body: { case: "launch", value: { agent: s.info?.agent?.id ?? "", folder: b.value.cwd, name: b.value.name } } }), launchId: id };
       case "checkFolder":
         return { kind: "computer", request: create(ComputerRequestSchema, { body: { case: "checkFolder", value: { folder: b.value.path } } }) };
       case "listPastSessions":

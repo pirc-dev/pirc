@@ -303,6 +303,11 @@ export class Hosted implements ChannelHost {
     return this.channels.size;
   }
 
+  /** The most bytes a message to a client may take. */
+  get maxPayloadBytes(): number {
+    return HOSTED_PAYLOAD_BYTES;
+  }
+
   sendFrame(f: Frame): boolean {
     return this.conn.send(f);
   }

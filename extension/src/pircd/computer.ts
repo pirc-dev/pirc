@@ -28,6 +28,14 @@ export interface AgentLaunch {
   resume?: string;
   launchId: string;
   manifest?: Manifest;
+  // The agent instance whose session asked: the new one opens beside it.
+  beside?: string;
+}
+
+/** How today's clients' launches go: under their request's ID, beside their session. */
+export interface LaunchAs {
+  launchId: string;
+  beside: string;
 }
 
 export interface ComputerOptions {
@@ -57,6 +65,9 @@ export function checkFolder(given: string, home?: string): { path: string } | { 
   const full = g === "~" || g.startsWith("~/") ? undefined : g;
   return { problem: full ? f.problem : f.problem.replace(/: .*$/, `: ${g}`) };
 }
+
+// How long a computer made is used for, unless it changes sooner.
+const COMPUTER_KEPT_MS = 2000;
 
 const reject = (code: number, message: string): Rejection => create(RejectionSchema, { code, message });
 
@@ -105,12 +116,26 @@ export class ComputerService {
     this.now = o.now ?? Date.now;
   }
 
+  // The computer made last, and when: finding the launchers reads PATH
+  // and host.json, too slow for every event sent.
+  private made?: { at: number; computer: Computer };
+
   computer(): Computer {
-    return this.o.describe?.() ?? computerOf(this.o, this.o.model.agents());
+    if (this.o.describe) return this.o.describe();
+    const now = this.now();
+    if (this.made && now - this.made.at < COMPUTER_KEPT_MS) return this.made.computer;
+    const computer = computerOf(this.o, this.o.model.agents());
+    this.made = { at: now, computer };
+    return computer;
+  }
+
+  /** The agents or the launcher changed: the computer is made afresh. */
+  changed(): void {
+    this.made = undefined;
   }
 
   /** A client's request (ModelOptions.computerRequest). */
-  request(r: ComputerRequest, client: string): Promise<ComputerReply | Rejection> {
+  request(r: ComputerRequest, client: string, as?: LaunchAs): Promise<ComputerReply | Rejection> {
     const b = r.body;
     switch (b.case) {
       case "checkFolder": {
@@ -128,7 +153,7 @@ export class ComputerService {
         });
       }
       case "launch":
-        return this.once(client, r.idempotencyKey, () => this.launch(b.value.agent, b.value.folder, b.value.launcher, b.value.name));
+        return this.once(client, r.idempotencyKey, () => this.launch(b.value.agent, b.value.folder, b.value.launcher, b.value.name, undefined, as));
       case "resume": {
         const folder = this.folders.get(`${b.value.agent}\n${b.value.past}`);
         if (folder === undefined) return Promise.resolve(reject(INVALID, "list the agent's past sessions first: this one is not known here"));
@@ -142,7 +167,7 @@ export class ComputerService {
     return this.computer().agents.find((a) => a.agent?.id === id);
   }
 
-  private async launch(agent: string, folder: string, launcher: string, name: string, resume?: string): Promise<ComputerReply | Rejection> {
+  private async launch(agent: string, folder: string, launcher: string, name: string, resume?: string, as?: LaunchAs): Promise<ComputerReply | Rejection> {
     const known = this.agent(agent);
     if (!known) return reject(INVALID, `no agent ${agent} on this computer`);
     if (!known.launch) return reject(NOT_OFFERED, known.why || `${agent} cannot be launched here`);
@@ -151,10 +176,10 @@ export class ComputerService {
     const c = this.computer();
     const by = launcher || c.launcher;
     if (!known.headless && !c.launchers.some((l) => l.id === by)) return reject(INVALID, `no launcher ${by} on this computer`);
-    const launchId = this.o.newLaunchId();
+    const launchId = as?.launchId || this.o.newLaunchId();
     const manifest = this.o.model.agents().find((m) => m.agent?.id === agent);
     try {
-      await this.o.launch({ agent, folder, path: f.path, launcher: known.headless ? "" : by, name, resume, launchId, manifest });
+      await this.o.launch({ agent, folder, path: f.path, launcher: known.headless ? "" : by, name, resume, launchId, manifest, beside: as?.beside });
     } catch (e) {
       return reject(INVALID, (e as Error).message);
     }
