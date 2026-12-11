@@ -37,6 +37,32 @@ function read(path: string, fromEnd: boolean, max: number): string {
  * The session's name: the one `claude -n` or /rename set, else the title
  * Claude Code gave the conversation itself, both kept in the transcript.
  */
+/** When each message of a transcript was written, by its uuid. */
+export function stampsOf(transcript: string): Map<string, number> {
+  const out = new Map<string, number>();
+  let text = "";
+  try {
+    text = read(transcript, true, STAMPS);
+  } catch {
+    return out;
+  }
+  for (const line of text.split("\n")) {
+    if (!line.startsWith("{") || !line.includes('"timestamp"')) continue;
+    try {
+      const j = JSON.parse(line) as { uuid?: unknown; timestamp?: unknown };
+      const at = typeof j.timestamp === "string" ? Date.parse(j.timestamp) : NaN;
+      if (typeof j.uuid === "string" && at > 0) out.set(j.uuid, at);
+    } catch {
+      // A line cut by the read's start, or one still being written.
+    }
+  }
+  return out;
+}
+
+// The most of a transcript read for its times: its end, where a
+// resumed session's history is.
+const STAMPS = 32 * 1024 * 1024;
+
 export function titleOf(transcript: string): string | undefined {
   let name: string | undefined;
   let made: string | undefined;

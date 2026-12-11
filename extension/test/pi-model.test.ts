@@ -244,6 +244,9 @@ test("Fable review: a call with input past the cap keeps its summary, paths and 
   const t = s.items.find((i) => i.id === "tc1");
   assert.ok(t?.kind.case === "tool");
   assert.deepEqual([t.kind.value.summary, t.kind.value.paths, t.kind.value.changes.length], ["/w/big.txt", ["/w/big.txt"], 1]);
+  const change = t.kind.value.changes[0];
+  assert.equal(change.kind, 3, "an edit modifies");
+  assert.ok(change.patch.length > 0 && change.patch.length <= 16 * 1024, "with its patch, cut");
   const cut = s.items.find((i) => i.id === "tc9");
   assert.ok(cut?.kind.case === "tool");
   assert.deepEqual([cut.kind.value.status, cut.kind.value.cancellable], [5, false]);

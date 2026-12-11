@@ -138,3 +138,19 @@ test("the Manifest is sent again when it changes, on a connection only", () => {
   assert.ok(m[1].case === "manifest");
   assert.deepEqual(m[1].value.launchCommand, ["pi"]);
 });
+
+test("a notice pircd pushed is said in the session's Snapshots after, so a pircd that restarts pushes it once", () => {
+  const { a, sent, down, upAgain } = rig();
+  a.onConnected();
+  const first = sent.find((f) => f.case === "snapshot");
+  assert.ok(first?.case === "snapshot");
+  assert.equal(first.value.pushed, 0n);
+  assert.equal(a.onFrame(create(PircdFrameSchema, { kind: { case: "pushed", value: { sessionId: "s1", number: 7n } } })), true);
+  a.onFrame(create(PircdFrameSchema, { kind: { case: "pushed", value: { sessionId: "s1", number: 3n } } }));
+  down();
+  upAgain();
+  a.onConnected();
+  const again = sent.filter((f) => f.case === "snapshot").at(-1);
+  assert.ok(again?.case === "snapshot");
+  assert.equal(again.value.pushed, 7n);
+});

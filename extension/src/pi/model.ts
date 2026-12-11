@@ -26,7 +26,7 @@ import { findItem, SessionReplySchema } from "@pirc/protocol/session";
 
 import { ANSWERED, ANSWERED_OUTSIDE, BUSY, DISMISSED, EXPIRED, WITHDRAWN, CONFLICT, FAILED, GONE, INVALID, ModelSession, NOT_OFFERED, RATE_LIMITED, Refused, TIMED_OUT, type Handler } from "../model/session.ts";
 import { BUILTIN_COMMANDS, PROMPT_ECHO_MS } from "../live.ts";
-import { cutText, diffCounts, modelItems } from "./items.ts";
+import { cutText, fileChange, modelItems } from "./items.ts";
 
 /** What PiModel needs of Live. */
 export interface LiveLike {
@@ -241,7 +241,7 @@ export class PiModel {
         Object.assign(merged.kind.value, { name: was.name, kind: was.kind, summary: was.summary, input: was.input, inputCut: was.inputCut, paths: was.paths });
         const r = b.value;
         if (r.diff && was.paths[0] && !merged.kind.value.changes.length) {
-          merged.kind.value.changes = [{ $typeName: "pirc.v2alpha1.FileChange", path: was.paths[0], kind: 2, movePath: "", ...diffCounts(r.diff) }];
+          merged.kind.value.changes = [fileChange(was.paths[0], r.diff)];
         }
       }
       return void this.model.item({ ...merged, id: call.id, turnId: call.turnId, at: call.at, order: call.order });
@@ -435,7 +435,11 @@ export class PiModel {
         if (!q) throw new Refused(GONE, "that question is no longer open");
         this.answering.set(r.id, client);
         try {
-          await this.must({ case: "answer", value: { requestId: this.rid(), questionId: q.id, note: a.note, value: answerValue(q, a) } } as never);
+          await this.must({ case: "answer", value: { requestId: this.rid(), questionId: q.id, note: a.note, value: answerValue(q, a) } } as never).catch((e) => {
+            // Answered at pi's terminal, or closed, first.
+            if (this.live.questionEnded?.(q.id) !== undefined) throw new Refused(CONFLICT, "that question was answered first");
+            throw e;
+          });
           this.model.closeRequest(r.id, ANSWERED, client);
         } finally {
           this.answering.delete(r.id);

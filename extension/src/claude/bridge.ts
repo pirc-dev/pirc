@@ -21,7 +21,7 @@ import { ModelAdapter } from "../model/adapter.ts";
 import type { PiFrameKind } from "../pircd/wire.ts";
 import { MODEL_MINOR } from "../pircd/wire.ts";
 import { ClaudeSession } from "./model.ts";
-import { pastSessions, titleOf } from "./past.ts";
+import { pastSessions, stampsOf, titleOf } from "./past.ts";
 
 declare const PIRC_VERSION: string;
 const VERSION = typeof PIRC_VERSION === "string" ? PIRC_VERSION : "dev";
@@ -418,6 +418,7 @@ function modelLine(e: Record<string, any>): void {
         emit: (b) => adapter.emitter(c.model.sessionId)(b),
         savePhoto,
         title: titleOf,
+        stamps: stampsOf,
       });
       c.onLine(e);
       claude = c;

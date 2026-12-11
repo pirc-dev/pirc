@@ -22,12 +22,13 @@ function rig() {
     emit: (b) => sent.push(...b),
     savePhoto: (_s, _d, m) => `/tmp/photo.${m.split("/")[1]}`,
     title: () => "fix the build",
+    stamps: () => new Map([["u-1", 1_700_000_000_000], ["a-1", 1_700_000_005_000]]),
     now: () => (t += 7),
   });
   c.onLine({ t: "hello", sessionId: "s1", cwd: "/w", transcript: "/t.jsonl", model: "claude-sonnet-5-5", history: [
-    { role: "user", text: "<command-name>/model</command-name><command-args>opus</command-args>" },
+    { role: "user", uuid: "u-1", text: "<command-name>/model</command-name><command-args>opus</command-args>" },
     { role: "user", text: "<local-command-stdout>Set model</local-command-stdout>" },
-    { role: "assistant", text: "Looking.", toolUses: [{ tool_use_id: "toolu_1", tool: "Bash", input: { command: "ls" }, text: "a\nb" }] },
+    { role: "assistant", uuid: "a-1", text: "Looking.", toolUses: [{ tool_use_id: "toolu_1", tool: "Bash", input: { command: "ls" }, text: "a\nb" }] },
   ] });
   const cmd = (body: any, key = "") => c.model.command(create(SessionCommandSchema, { idempotencyKey: key, body }), "phone");
   const flush = () => { c.model.flush(); return reduce(emptyState(), sent); };
@@ -244,4 +245,54 @@ test("Fable review round 2: Claude Code's commands are listed; a skill runs from
   assert.deepEqual(plugin.at(-1), { c: "run", command: "deploy", args: "to staging" });
   const clear = await cmd({ case: "prompt", value: { command: "clear" } });
   assert.equal(clear.body.case === "rejection" && clear.body.value.code, 8);
+});
+
+test("a call says what the agent says it is for; an edit and a write carry their files with a patch, a write made or updated as its result says", () => {
+  const { c, flush } = rig();
+  c.onLine({ t: "turn_start" });
+  c.onLine({ t: "tool_start", id: "toolu_b", key: "b", name: "Bash", input: { command: "make test", description: "Run the tests" } });
+  c.onLine({ t: "tool_start", id: "toolu_e", key: "e", name: "Edit", input: { file_path: "/w/a.ts", old_string: "x = 1", new_string: "x = 2\ny = 3" } });
+  c.onLine({ t: "tool_start", id: "toolu_w", key: "w", name: "Write", input: { file_path: "/w/b.ts", content: "new" } });
+  c.onLine({ t: "tool_end", key: "w", name: "Write", text: "The file /w/b.ts has been updated successfully.", isError: false });
+  const s = flush();
+  const tool = (id: string) => {
+    const it = s.items.find((i) => i.id === id);
+    assert.ok(it?.kind.case === "tool");
+    return it.kind.value;
+  };
+  assert.deepEqual([tool("toolu_b").summary, tool("toolu_b").description], ["make test", "Run the tests"]);
+  const e = tool("toolu_e").changes[0];
+  assert.deepEqual([e.path, e.kind, e.added, e.removed], ["/w/a.ts", 3, 2, 1]);
+  assert.match(e.patch, /^-x = 1$/m);
+  assert.match(e.patch, /^\+y = 3$/m);
+  assert.deepEqual([tool("toolu_w").changes[0].kind, tool("toolu_w").changes[0].added], [3, 1]);
+});
+
+test("Fable review round 2: history items carry when they were written; a prompt typed between turns is the next turn's", () => {
+  const { c, flush } = rig();
+  let s = flush();
+  assert.deepEqual(s.items.map((i) => i.at), [1_700_000_000_000n, 1_700_000_005_000n, 1_700_000_005_000n]);
+  c.onLine({ t: "turn_start" });
+  c.onLine({ t: "turn_end", aborted: false, reason: "answer" });
+  c.onLine({ t: "user", text: "next thing" });
+  c.onLine({ t: "turn_start" });
+  s = flush();
+  const typed = s.items.find((i) => i.kind.case === "user" && i.kind.value.text === "next thing");
+  assert.equal(typed?.turnId, "t2");
+});
+
+test("stampsOf reads each message's time by uuid from a transcript, skipping lines it cannot parse", async () => {
+  const { stampsOf } = await import("../src/claude/past.ts");
+  const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const d = mkdtempSync(join(tmpdir(), "pirc-stamps-"));
+  try {
+    const f = join(d, "t.jsonl");
+    writeFileSync(f, ['{"type":"user","uuid":"u1","timestamp":"2026-12-01T10:00:00.000Z"}', '{"cut', '{"type":"summary"}', '{"type":"assistant","uuid":"a1","timestamp":"2026-12-01T10:00:05.000Z"}'].join("\n"));
+    assert.deepEqual([...stampsOf(f)], [["u1", Date.parse("2026-12-01T10:00:00Z")], ["a1", Date.parse("2026-12-01T10:00:05Z")]]);
+    assert.equal(stampsOf(join(d, "none.jsonl")).size, 0);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
 });

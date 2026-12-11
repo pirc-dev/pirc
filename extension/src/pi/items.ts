@@ -6,7 +6,7 @@
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { StopReason, type ConversationItem, type Image } from "@pirc/protocol";
-import { ItemSchema, type Attachment, type Item } from "@pirc/protocol/session";
+import { ItemSchema, type Attachment, type FileChange, type Item } from "@pirc/protocol/session";
 
 import { orderOf } from "../model/session.ts";
 
@@ -57,6 +57,15 @@ function at(c: ConversationItem): number {
 }
 
 // A unified diff's added and removed lines.
+// A patch as a FileChange carries it: cut to a few kilobytes.
+export const PATCH_MAX = 16 * 1024;
+
+/** A file an edit changed, with its diff. */
+export function fileChange(path: string, diff: string): FileChange {
+  const [patch, patchCut] = cutText(diff, PATCH_MAX);
+  return { $typeName: "pirc.v2alpha1.FileChange", path, kind: 3, movePath: "", ...diffCounts(diff), patch, patchCut };
+}
+
 export function diffCounts(diff: string): { added: number; removed: number } {
   let added = 0;
   let removed = 0;
@@ -173,7 +182,7 @@ export function modelItems(conv: readonly ConversationItem[], running: ReadonlyS
         tool.outputCut = outputCut;
         if (r.durationMs !== undefined) tool.durationMs = BigInt(r.durationMs);
         if (r.exitCode !== undefined) tool.exitCode = r.exitCode;
-        if (r.diff && tool.paths[0]) tool.changes = [{ $typeName: "pirc.v2alpha1.FileChange", path: tool.paths[0], kind: 2, movePath: "", ...diffCounts(r.diff) }];
+        if (r.diff && tool.paths[0]) tool.changes = [fileChange(tool.paths[0], r.diff)];
         tool.images = images(r.images);
         break;
       }

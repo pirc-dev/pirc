@@ -53,6 +53,9 @@ export class ModelAdapter {
   // Counts connections, so a reply knows the one its request came on.
   private connection = 0;
 
+  // The newest notice pircd pushed, by session.
+  private readonly pushed = new Map<string, bigint>();
+
   constructor(
     private readonly link: Link,
     private readonly manifest: () => Manifest,
@@ -118,7 +121,7 @@ export class ModelAdapter {
     parts.forEach((p, i) => {
       const ok = this.link.sendFrame({
         case: "snapshot",
-        value: create(SnapshotSchema, { sessionId: s.sessionId, state: p, requestId, more: i < parts.length - 1 }),
+        value: create(SnapshotSchema, { sessionId: s.sessionId, state: p, requestId, more: i < parts.length - 1, pushed: this.pushed.get(s.sessionId) ?? 0n }),
       });
       if (!ok) this.lost();
     });
@@ -140,6 +143,14 @@ export class ModelAdapter {
           this.log(`command: ${e}`);
           reply(rejection(FAILED, String(e)));
         });
+        return true;
+      }
+      // A notice pircd pushed: said in the session's Snapshots from now on,
+      // so that a pircd that restarts pushes it no more.
+      case "pushed": {
+        const { sessionId, number } = k.value;
+        if (number > (this.pushed.get(sessionId) ?? 0n)) this.pushed.set(sessionId, number);
+        if (this.pushed.size > 256) this.pushed.delete(this.pushed.keys().next().value!);
         return true;
       }
       case "snapshotRequest": {

@@ -451,6 +451,9 @@ message ToolCall {
   bool cancellable = 14;
   // Images in its result (a screenshot, an image read).
   repeated Attachment images = 15;
+  // What the agent says the call is for, in its words; empty when it says
+  // nothing.
+  string description = 16;
 }
 
 message FileChange {
@@ -460,7 +463,10 @@ message FileChange {
   string move_path = 3;
   uint32 added = 4;
   uint32 removed = 5;
-  // The patch is fetched with ItemDetail.
+  // The change as a unified diff, cut to a few kilobytes; `patch_cut` says
+  // there is more, fetched with ItemDetail. Empty when the agent gave none.
+  string patch = 6;
+  bool patch_cut = 7;
 }
 
 // A plan: a checklist, or a document. A plan the agent removed is upserted

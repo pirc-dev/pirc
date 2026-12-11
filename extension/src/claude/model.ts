@@ -4,11 +4,11 @@
 // link or process: bridge.ts feeds it lines and carries its commands, and
 // tests do the same.
 import { create } from "@bufbuild/protobuf";
-import type { Item, Option, Request } from "@pirc/protocol/session";
+import type { FileChange, Item, Option, Request } from "@pirc/protocol/session";
 import { findItem } from "@pirc/protocol/session";
 import { OptionSchema } from "@pirc/protocol/session";
 
-import { cutText } from "../pi/items.ts";
+import { cutText, fileChange } from "../pi/items.ts";
 import { nextNumber, noticeText, plainText } from "../notice.ts";
 import { ANSWERED, ANSWERED_OUTSIDE, BUSY, INVALID, ModelSession, NOT_OFFERED, Refused, type Handler } from "../model/session.ts";
 
@@ -44,6 +44,8 @@ export interface ClaudeOptions {
   savePhoto: (sessionId: string, data: Uint8Array, mediaType: string) => string;
   /** The session's name from its transcript, as Claude Code titles it. */
   title: (transcript: string) => string | undefined;
+  /** When each message of the transcript was written, by uuid. */
+  stamps?: (transcript: string) => Map<string, number>;
   now?: () => number;
 }
 
@@ -196,19 +198,26 @@ export class ClaudeSession {
     this.history(h.history ?? []);
   }
 
-  private history(rows: { role: string; text: string; toolUses?: { tool_use_id: string; tool: string; input: unknown; text?: string; isError?: boolean }[] }[]): void {
+  private history(rows: { role: string; text: string; uuid?: string; toolUses?: { tool_use_id: string; tool: string; input: unknown; text?: string; isError?: boolean }[] }[]): void {
     let n = 0;
+    // When each was written, from the transcript; a row it lacks takes the
+    // time of the one before.
+    const stamps = rows.length && this.o.stamps ? this.o.stamps(this.transcript) : new Map<string, number>();
+    let at = 0n;
     for (const r of rows) {
+      const t = r.uuid ? stamps.get(r.uuid) : undefined;
+      if (t) at = BigInt(t);
       if (r.role === "user") {
         const text = typed(r.text ?? "");
-        if (text) this.model.item({ id: this.id(`h${n++}`), ...this.cut(text, (t) => ({ kind: { case: "user", value: { text: t, from: 0 } } })) });
+        if (text) this.model.item({ id: this.id(`h${n++}`), at, ...this.cut(text, (t) => ({ kind: { case: "user", value: { text: t, from: 0 } } })) });
         continue;
       }
       const uses = r.toolUses ?? [];
-      if (r.text) this.model.item({ id: this.id(`h${n++}`), ...this.cut(r.text, (t) => ({ kind: { case: "agent", value: { blocks: [{ kind: 1, text: t }], stopReason: uses.length ? 2 : 1 } } })) });
+      if (r.text) this.model.item({ id: this.id(`h${n++}`), at, ...this.cut(r.text, (t) => ({ kind: { case: "agent", value: { blocks: [{ kind: 1, text: t }], stopReason: uses.length ? 2 : 1 } } })) });
       for (const u of uses) {
         this.model.item({
           id: u.tool_use_id,
+          at,
           kind: { case: "tool", value: { name: u.tool, kind: TOOL_KIND[u.tool] ?? 10, status: u.text === undefined ? 5 : u.isError ? 4 : 3, ...inOut(JSON.stringify(u.input ?? {}), u.text ?? "") } },
         });
       }
@@ -217,7 +226,8 @@ export class ClaudeSession {
 
   private user(text: string, from: number, client = "", idempotencyKey = ""): void {
     if (!text) return;
-    this.model.item({ id: this.id(`u${this.userN++}`), turnId: this.turnId(), at: BigInt(this.now()), ...this.cut(text, (t) => ({ kind: { case: "user", value: { text: t, from, client, idempotencyKey } } })) });
+    // Typed while no turn runs, it starts the next.
+    this.model.item({ id: this.id(`u${this.userN++}`), turnId: this.working ? this.turnId() : `t${this.turn + 1}`, at: BigInt(this.now()), ...this.cut(text, (t) => ({ kind: { case: "user", value: { text: t, from, client, idempotencyKey } } })) });
     this.model.infoChange({ latest: { from, text: text.slice(0, 300), at: BigInt(this.now()) } });
   }
 
@@ -304,6 +314,9 @@ export class ClaudeSession {
           kind: TOOL_KIND[name] ?? (name.startsWith("mcp__") ? 10 : 10),
           status: ch.status,
           summary: ch.input !== undefined ? summarize(name, ch.input) : (was?.summary ?? name),
+          description: ch.input !== undefined ? said(ch.input) : (was?.description ?? ""),
+          // Made again once the result says whether a write made the file.
+          changes: ch.input !== undefined || (was && !was.inputCut) ? changesOf(name, ch.input ?? was!.input, ch.output ?? was?.output) : (was?.changes ?? []),
           ...(ch.input !== undefined ? inOut(ch.input, undefined) : { input: was?.input ?? "", inputCut: was?.inputCut ?? false }),
           ...(ch.output !== undefined ? { output: cutText(ch.output)[0], outputCut: cutText(ch.output)[1] } : { output: was?.output ?? "", outputCut: was?.outputCut ?? false }),
           cancellable: ch.status === 2,
@@ -631,10 +644,45 @@ function describe(input: Record<string, unknown>): string {
   return typeof v === "string" ? v.slice(0, 300) : JSON.stringify(input).slice(0, 300);
 }
 
+function parsed(input: string): Record<string, unknown> {
+  try {
+    const i = JSON.parse(input || "{}");
+    return i && typeof i === "object" ? i : {};
+  } catch {
+    return {};
+  }
+}
+
+// What the agent says a call is for: the `description` most of Claude
+// Code's tools take.
+function said(input: string): string {
+  const d = parsed(input).description;
+  return typeof d === "string" ? cutText(d.trim(), 2048)[0] : "";
+}
+
+// The files an edit, a multi-edit or a write changes, with a diff made
+// from its input.
+function changesOf(name: string, input: string, output?: string): FileChange[] {
+  const i = parsed(input);
+  const path = typeof i.file_path === "string" ? i.file_path : "";
+  if (!path) return [];
+  const lines = (s: unknown, mark: string) => (typeof s === "string" && s !== "" ? s.split("\n").map((l) => mark + l) : []);
+  const hunk = (o: unknown, n: unknown) => ["@@ @@", ...lines(o, "-"), ...lines(n, "+")].join("\n");
+  let diff = "";
+  if (name === "Edit") diff = hunk(i.old_string, i.new_string);
+  else if (name === "MultiEdit" && Array.isArray(i.edits)) diff = (i.edits as Record<string, unknown>[]).map((e) => hunk(e.old_string, e.new_string)).join("\n");
+  else if (name === "Write") diff = hunk("", i.content);
+  else return [];
+  const c = fileChange(path, `--- ${path}\n+++ ${path}\n${diff}`);
+  // A write makes the file unless its result says it was there.
+  if (name === "Write") c.kind = output !== undefined && /updated/i.test(output) ? 3 : 1;
+  return [c];
+}
+
 function summarize(name: string, input: string): string {
   try {
     const i = JSON.parse(input || "{}") as Record<string, unknown>;
-    const v = i.description ?? i.command ?? i.file_path ?? i.url ?? i.pattern ?? i.query ?? i.path;
+    const v = i.command ?? i.file_path ?? i.url ?? i.pattern ?? i.query ?? i.path ?? i.description;
     return typeof v === "string" ? v.split("\n")[0].slice(0, 200) : name;
   } catch {
     return name;

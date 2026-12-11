@@ -424,6 +424,8 @@ export class ModelSession {
       k.value.input = this.mask(k.value.input);
       k.value.output = this.mask(k.value.output);
       k.value.summary = this.mask(k.value.summary);
+      k.value.description = this.mask(k.value.description);
+      for (const c of k.value.changes) c.patch = this.mask(c.patch);
     } else if (k.case === "user") k.value.text = this.mask(k.value.text);
     else if (k.case === "command") k.value.output = this.mask(k.value.output);
     else if (k.case === "compacted") k.value.summary = this.mask(k.value.summary);
