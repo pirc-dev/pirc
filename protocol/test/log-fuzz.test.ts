@@ -6,7 +6,7 @@
 // arriving late and in any order. Every client, once caught up, must show
 // exactly the agent's conversation, and at every moment hold only entries
 // that are on the agent's path as the client knows it.
-import { clone, create } from "@bufbuild/protobuf";
+import { clone, create, type MessageInitShape } from "@bufbuild/protobuf";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -33,7 +33,8 @@ function rng(seed: number) {
   return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32);
 }
 
-const ev = (body: LogEvent["body"]) => create(LogEventSchema, { body });
+const ev = (body: MessageInitShape<typeof LogEventSchema>["body"]) => create(LogEventSchema, { body });
+type Kind = MessageInitShape<typeof EntrySchema>["kind"];
 
 // The agent and its file: every entry it ever wrote, and where it stands.
 class Agent {
@@ -42,7 +43,7 @@ class Agent {
   live = create(LiveSchema);
   n = 0;
   constructor(private r: () => number, private emit: (e: LogEvent) => void) {}
-  private entry(kind: Entry["kind"], parent = this.leaf): Entry {
+  private entry(kind: Kind, parent = this.leaf): Entry {
     return create(EntrySchema, { id: `e${++this.n}`, parent, kind });
   }
   private append(es: Entry[], live = this.live) {
@@ -68,13 +69,13 @@ class Agent {
       }
       return;
     }
-    if (x < 0.25) this.append([this.entry({ case: "user", value: { text: `u${this.n}` } } as Entry["kind"])]);
+    if (x < 0.25) this.append([this.entry({ case: "user", value: { text: `u${this.n}` } })]);
     else if (x < 0.4) {
-      const reply = this.entry({ case: "agent", value: { blocks: [] } } as Entry["kind"]);
+      const reply = this.entry({ case: "agent", value: { blocks: [] } });
       this.live = create(LiveSchema, { reply, tools: this.live.tools });
       this.emit(ev({ case: "live", value: clone(LiveSchema, this.live) }));
     } else if (x < 0.55) {
-      const call = this.entry({ case: "call", value: { name: "bash" } } as Entry["kind"]);
+      const call = this.entry({ case: "call", value: { name: "bash" } });
       const t: Record<string, LiveTool> = { ...this.live.tools, [call.id]: create(LiveToolSchema, { status: 2 }) };
       this.append([call], create(LiveSchema, { tools: t }));
     } else if (x < 0.62 && tools.length) {
@@ -86,8 +87,8 @@ class Agent {
       const id = tools[Math.floor(this.r() * tools.length)]!;
       const t = { ...this.live.tools };
       delete t[id];
-      this.append([this.entry({ case: "result", value: { callId: id, status: 3 } } as Entry["kind"])], create(LiveSchema, { tools: t }));
-    } else if (x < 0.79) this.append([this.entry({ case: "compacted", value: { summary: "s" } } as Entry["kind"])]);
+      this.append([this.entry({ case: "result", value: { callId: id, status: 3 } })], create(LiveSchema, { tools: t }));
+    } else if (x < 0.79) this.append([this.entry({ case: "compacted", value: { summary: "s" } })]);
     else if (x < 0.84 && this.leaf && !tools.length) {
       // A rewind: back some entries along the path.
       const p = pathOf(this.file, this.leaf);
@@ -98,7 +99,7 @@ class Agent {
       const ids = [...this.file.keys()];
       this.leaf = ids[Math.floor(this.r() * ids.length)]!;
       this.emit(ev({ case: "moved", value: { leaf: this.leaf } }));
-    } else this.append([this.entry({ case: "user", value: { text: `u${this.n}` } } as Entry["kind"])]);
+    } else this.append([this.entry({ case: "user", value: { text: `u${this.n}` } })]);
   }
   // The adapter answers a page from the file.
   page(upto: string, limit: number): Page {
@@ -230,5 +231,5 @@ test("log model: every client equals the agent, under everything at once", () =>
     checks += o.checks;
     entries += o.entries;
   }
-  console.log(`300 runs of 3000 steps: ${checks} checks, ${entries} entries written`);
+  console.log(`${Number(process.env.SEEDS ?? 300)} runs of 3000 steps: ${checks} checks, ${entries} entries written`);
 });

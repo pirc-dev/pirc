@@ -91,6 +91,7 @@ message LiveTool {
   string output = 2;
   string child_id = 3;
   bool cancellable = 4;
+  string turn_id = 5;
 }
 
 // What a holder keeps of the conversation.
