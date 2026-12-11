@@ -95,6 +95,9 @@ interface Item {
   // A snapshot's part with more to come: the next goes straight after it,
   // no other session's frame between (channel.proto Snapshot.more).
   glued?: boolean;
+  // A part of a snapshot made: counted apart from the cap (madeBytes),
+  // its size bound by the session's.
+  made?: boolean;
 }
 
 // One session's frames in a channel (key "" for the channel's own).
@@ -136,6 +139,7 @@ export class Channel {
   // pircd.
   private pieces: Uint8Array[] = [];
   private otherBytes = 0;
+  private madeBytes = 0;
   // Requests waiting for room for their answers.
   private held: [SessionFrame, string][] = [];
   // Every message sent and not yet counted by the client, with its size,
@@ -539,7 +543,9 @@ export class Channel {
     let key: string | undefined;
     let q: Queue | undefined;
     // Sessions whose turn holds only a snapshot to make while there is no
-    // room for it: passed over until an ack makes room.
+    // room for it: passed over while another session has a frame to go;
+    // when none has, the first is made all the same, as what fills the
+    // queue may be behind it.
     let passed = 0;
     for (;;) {
       key = this.turns.shift();
@@ -547,9 +553,9 @@ export class Channel {
       q = this.queues.get(key);
       // A session whose broadcasts were dropped may have nothing left.
       if (!q?.items.length) continue;
-      if (!q.items[0]!.make || this.room()) break;
+      if (!q.items[0]!.make || this.room() || passed >= this.turns.length + 1) break;
       this.turns.push(key);
-      if (++passed >= this.turns.length) return undefined;
+      passed++;
     }
     let item = q.items.shift()!;
     if (item.make) {
@@ -559,17 +565,18 @@ export class Channel {
         if (q.items.length) this.turns.push(key);
         return this.next();
       }
-      const rest = made.slice(1).map((bytes, i) => ({ bytes, broadcast: false, glued: i < made.length - 2 }));
+      const rest = made.slice(1).map((bytes, i) => ({ bytes, broadcast: false, glued: i < made.length - 2, made: true }));
       q.items.unshift(...rest);
       for (const r of rest) {
         this.queued += r.bytes.length;
-        this.otherBytes += r.bytes.length;
+        this.madeBytes += r.bytes.length;
       }
-      item = { bytes: made[0]!, broadcast: false, glued: made.length > 1 };
+      item = { bytes: made[0]!, broadcast: false, glued: made.length > 1, made: true };
       this.queued += item.bytes.length;
-      this.otherBytes += item.bytes.length;
+      this.madeBytes += item.bytes.length;
     }
     if (item.broadcast) q.broadcastBytes -= item.bytes.length;
+    else if (item.made) this.madeBytes -= item.bytes.length;
     else this.otherBytes -= item.bytes.length;
     this.queued -= item.bytes.length;
     if (item.glued && q.items.length) this.turns.unshift(key);

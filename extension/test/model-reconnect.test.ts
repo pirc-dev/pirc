@@ -21,7 +21,7 @@ function host() {
   return { m, changes };
 }
 
-test("a command sent to a link replaced before it closed is answered, gone", () => {
+test("a command sent to a link a snapshot took the session from is answered busy, to send again", () => {
   const { m } = host();
   const a1 = link("i");
   const a2 = link("i");
@@ -31,8 +31,8 @@ test("a command sent to a link replaced before it closed is answered, gone", () 
   m.sessionCommand("i", "s", fromJson(SessionCommandSchema, { idempotencyKey: "k", prompt: { text: "hi" } }), { key: new Uint8Array(32), name: "c", done: (r) => (reply = r.$typeName === "pirc.v2alpha1.Rejection" ? `rejected ${r.code}` : r.body.case === "rejection" ? `rejected ${r.body.value.code}` : String(r.body.case)) });
   m.adapterConnected(a2);
   m.adapterFrame(a2, snap("s", { info: { sessionId: "s" }, run: "r2" }));
+  assert.equal(reply, "rejected 2");
   m.adapterClosed(a1);
-  assert.equal(reply, "rejected 4");
 });
 
 test("a session the link that came back does not send again ended while it was down", () => {

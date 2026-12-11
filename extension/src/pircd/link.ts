@@ -540,10 +540,14 @@ function same(a: Uint8Array, b: Uint8Array): boolean {
   return a.length === b.length && a.every((x, i) => x === b[i]);
 }
 
-/** The environment pircd starts with: nothing of the pi that happened to start it. */
-export function cleanEnv(env: NodeJS.ProcessEnv): Record<string, string> {
+/**
+ * The environment pircd starts with: nothing of the pi that happened to
+ * start it. With the session model, its setting and a registration token
+ * too: that pircd enrols on a self-hosted relay.
+ */
+export function cleanEnv(env: NodeJS.ProcessEnv, model = false): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const k of ["PATH", "HOME", "USER", "LANG", "TMPDIR", "PIRC_CONFIG", "PIRC_PIRCD", "PIRC_MODEL", "PIRC_TOKEN"]) {
+  for (const k of ["PATH", "HOME", "USER", "LANG", "TMPDIR", "PIRC_CONFIG", "PIRC_PIRCD", ...(model ? ["PIRC_MODEL", "PIRC_TOKEN"] : [])]) {
     const v = env[k];
     if (v) out[k] = v;
   }

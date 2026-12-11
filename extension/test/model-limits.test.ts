@@ -6,7 +6,7 @@
 // Older in flight is answered when its session ends, and an instance's
 // sessions stay while one of its links is open.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 
 import { create, fromJson, toBinary, type JsonValue } from "@bufbuild/protobuf";
 import { PiFrameSchema } from "@pirc/protocol/local";
@@ -101,4 +101,71 @@ test("an instance's sessions stay while one of its links is open", async () => {
   m.adapterClosed(a2);
   await new Promise((r) => setTimeout(r, 2200));
   assert.equal(m.held().length, 1);
+});
+
+const sender = (n: number, log: string[], tag: string) => ({
+  key: new Uint8Array(32).fill(n),
+  name: `c${n}`,
+  done: (r: { $typeName: string; code?: number; body?: { case?: string; value?: { code?: number } } }) =>
+    void log.push(`${tag}: ${r.$typeName === "pirc.v2alpha1.Rejection" ? `rejected ${r.code}` : r.body?.case === "rejection" ? `rejected ${r.body.value?.code}` : r.body?.case}`),
+});
+
+test("a device's unfinished uploads are held by their declared size", () => {
+  const { m } = setup();
+  const log: string[] = [];
+  const from = sender(7, log, "up");
+  const part = (ref: string, offset: number, n: number) => fromJson(SessionCommandSchema, { upload: { ref, offset: String(offset), size: String(19 << 20), data: Buffer.alloc(n).toString("base64"), last: false, name: "f", mediaType: "x/y" } });
+  for (let i = 0; i < 4; i++) m.sessionCommand("i", "s", part(`u${i}`, 0, 1), from as never);
+  for (let i = 0; i < 4; i++) m.sessionCommand("i", "s", part(`u${i}`, 1, 1024), from as never);
+  // Each start made room by evicting the one before: only the newest is held.
+  assert.deepEqual(log.slice(4), ["up: rejected 1", "up: rejected 1", "up: rejected 1", "up: accepted"]);
+});
+
+test("an answer refused clears no later answer's hold", () => {
+  const { m, a, toAdapter } = setup();
+  const req = (rev: number) => m.adapterFrame(a, pi({ events: { sessionId: "s", events: [{ request: { id: "q1", revision: rev, permission: { options: [{ id: "y", label: "Yes" }] } } }] } }));
+  req(1);
+  const log: string[] = [];
+  const answer = (n: number, rev: number, tag: string) => m.sessionCommand("i", "s", fromJson(SessionCommandSchema, { idempotencyKey: tag, answer: { requestId: "q1", revision: rev, optionId: "y" } }), sender(n, log, tag) as never);
+  answer(1, 1, "A");
+  const idA = toAdapter.filter((k) => k.case === "command").at(-1)!.value.id;
+  req(2);
+  answer(2, 2, "B");
+  m.adapterFrame(a, pi({ commandReply: { id: String(idA), reply: { rejection: { code: 6, message: "stale" } } } }));
+  answer(3, 2, "C");
+  assert.deepEqual(log, ["A: rejected 6", "C: rejected 2"]);
+  assert.equal(toAdapter.filter((k) => k.case === "command").length, 2);
+});
+
+test("a command or Older while the session's link is closed is refused busy; one sent to a link a snapshot moved from is too", async () => {
+  const { m, a, send, got } = setup();
+  const log: string[] = [];
+  m.adapterClosed(a);
+  m.sessionCommand("i", "s", fromJson(SessionCommandSchema, { idempotencyKey: "p1", prompt: { text: "hi" } }), sender(1, log, "prompt") as never);
+  send({ send: { clientSeq: "9", ref: { instance: "i", session: "s" }, older: { beforeOrder: "100", limit: 10, run: "r1" } } });
+  assert.deepEqual(log, ["prompt: rejected 2"]);
+  const r = got.find((f) => f.body.case === "reply" && f.body.value.clientSeq === 9n)!;
+  assert.ok(r.body.case === "reply" && r.body.value.result.case === "rejected" && r.body.value.result.value.code === 2);
+  const sentTo: { case: string }[] = [];
+  const a2 = { instance: "i", send: (k: unknown) => void sentTo.push(k as { case: string }) };
+  m.adapterConnected(a2);
+  m.adapterFrame(a2, pi({ snapshot: { sessionId: "s", state: { info: { sessionId: "s" }, run: "r2" } } }));
+  m.sessionCommand("i", "s", fromJson(SessionCommandSchema, { idempotencyKey: "p1", prompt: { text: "hi" } }), sender(1, log, "again") as never);
+  assert.equal(sentTo.filter((k) => k.case === "command").length, 1, "the resend goes to the new link");
+});
+
+test("a link's sessions end after the grace while another link of its instance stays open", () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const { m, a } = setup();
+    const a2 = { instance: "i", send: () => {} };
+    m.adapterConnected(a2);
+    m.adapterFrame(a2, pi({ snapshot: { sessionId: "t", state: { info: { sessionId: "t" }, run: "r1" } } }));
+    mock.timers.tick(3000);
+    m.adapterClosed(a);
+    mock.timers.tick(3000);
+    assert.deepEqual(m.held().map((h) => h.session), ["t"]);
+  } finally {
+    mock.timers.reset();
+  }
 });

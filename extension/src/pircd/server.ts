@@ -238,10 +238,11 @@ export class Pircd {
     const k = f.kind;
     if (pi.version === undefined) {
       if (k.case !== "hello") return void pi.socket.destroy();
-      const v = chooseVersion(k.value.minVersion, k.value.maxVersion, LOCAL_MIN_VERSION, this.o.model === false ? LOCAL_LEGACY_MAX_VERSION : LOCAL_MAX_VERSION);
+      const max = this.o.model === false ? LOCAL_LEGACY_MAX_VERSION : LOCAL_MAX_VERSION;
+      const v = chooseVersion(k.value.minVersion, k.value.maxVersion, LOCAL_MIN_VERSION, max);
       if (v === undefined) {
         const older = k.value.maxVersion < LOCAL_MIN_VERSION;
-        this.send(pi, { case: "refused", value: { minVersion: LOCAL_MIN_VERSION, maxVersion: LOCAL_MAX_VERSION, reason: older ? "this pi's PiRC is older than pircd's: /reload it" : "pircd is older than this pi's PiRC: /pirc pircd restart" } });
+        this.send(pi, { case: "refused", value: { minVersion: LOCAL_MIN_VERSION, maxVersion: max, reason: older ? "this pi's PiRC is older than pircd's: /reload it" : "pircd is older than this pi's PiRC: /pirc pircd restart" } });
         pi.socket.end();
         return;
       }

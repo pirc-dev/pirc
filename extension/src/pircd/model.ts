@@ -66,6 +66,7 @@ export const ADAPTER_GRACE_MS = 2_000;
 // What one HostFrame may hold, below the channel's frame cap with room for
 // its framing.
 const FRAME_ROOM = (1 << 20) - 64 * 1024;
+const FRAME_SPARE = 64 * 1024;
 const CLOSED_KEPT = 256;
 // How long a page of older items for today's clients is waited for.
 const HISTORY_WAIT_MS = 10_000;
@@ -143,6 +144,9 @@ export interface ModelOptions {
   // resume): its reply, or a rejection.
   computerRequest?: (r: ComputerRequest, client: string) => Promise<ComputerReply | Rejection>;
   log: (line: string) => void;
+  // The most bytes a client's frame may take where they go (a self-hosted
+  // relay's smallest frame); a frame then has room within it.
+  frameBytes?: () => number;
   // The adapters' manifests changed (one connected, said which agent it
   // runs, or went): the computer is made again.
   agentsChanged?: () => void;
@@ -218,6 +222,8 @@ interface Pending {
   held: Held;
   // The link it went to: only that one answers it.
   adapter: AdapterLink;
+  // Its id with the adapter.
+  id: bigint;
   waiters: Waiter[];
   dedupe?: string;
   answer?: string;
@@ -340,11 +346,19 @@ export class ModelHost {
     const open = this.links.get(a.instance);
     open?.delete(a);
     if (!open?.size) this.links.delete(a.instance);
-    if (this.adapters.get(a.instance) !== a) return;
     // Another link of the instance still open (two at once, a reload):
-    // it is the instance's now, and nothing goes.
+    // it is the instance's now, and what this one held goes after the
+    // grace unless a snapshot moved it there.
     const other = open?.size ? [...open].at(-1) : undefined;
-    if (other) return void this.adapters.set(a.instance, other);
+    if (other) {
+      if (this.adapters.get(a.instance) === a) this.adapters.set(a.instance, other);
+      const t = setTimeout(() => {
+        for (const h of [...this.sessions.values()]) if (h.adapter === a) this.end(h, 0, "");
+      }, ADAPTER_GRACE_MS);
+      t.unref?.();
+      return;
+    }
+    if (this.adapters.get(a.instance) !== a) return;
     this.adapters.delete(a.instance);
     const t = setTimeout(() => {
       this.gone.delete(a.instance);
@@ -428,7 +442,7 @@ export class ModelHost {
         let more = k.value.moreBefore;
         let size = 0;
         let from = items.length;
-        while (from > 0 && (from === items.length || size + toBinary(ItemSchema, items[from - 1]!).length + 6 <= FRAME_ROOM)) size += toBinary(ItemSchema, items[--from]!).length + 6;
+        while (from > 0 && (from === items.length || size + toBinary(ItemSchema, items[from - 1]!).length + 6 <= this.room())) size += toBinary(ItemSchema, items[--from]!).length + 6;
         if (from > 0) {
           items = items.slice(from);
           more = true;
@@ -450,6 +464,15 @@ export class ModelHost {
       for (const c of this.live()) this.entry(c, h);
       this.o.onSession?.({ kind: "new", instance: h.instance, session: h.session, state: h.state, pushed });
       return;
+    }
+    // Taken over by another link: what went to the one before for it is
+    // answered there no more.
+    if (h.adapter !== a) {
+      for (const [id, p] of this.pending) {
+        if (p.held !== h || p.adapter !== h.adapter) continue;
+        this.pending.delete(id);
+        this.settle(p, create(SessionReplySchema, { body: { case: "rejection", value: rejection(BUSY, "the session's agent reconnected: send it again") } }), false);
+      }
     }
     h.adapter = a;
     const infoChanged = !equals(SessionInfoSchema, h.state.info ?? create(SessionInfoSchema), state.info ?? create(SessionInfoSchema));
@@ -504,7 +527,7 @@ export class ModelHost {
     }
     // An event over a frame (a Replace, a big item) goes as the session
     // whole, and a position before it can be caught up only so.
-    const big = numbered.some((w) => w.size > FRAME_ROOM);
+    const big = numbered.some((w) => w.size > this.room());
     if (big) {
       h.window = [];
       h.windowBytes = 0;
@@ -561,6 +584,17 @@ export class ModelHost {
       this.history.set(id, { clientSeq: 0n, run: h.state.run, key: h.key, adapter: h.adapter, done: (p) => (clearTimeout(t), done(p)) });
       h.adapter.send({ case: "historyRequest", value: { id, sessionId: session, beforeOrder, limit, childId: "", run: h.state.run } });
     });
+  }
+
+  // The most a frame to a client takes here.
+  private room(): number {
+    const max = this.o.frameBytes?.();
+    return max === undefined ? FRAME_ROOM : Math.min(FRAME_ROOM, max - FRAME_SPARE);
+  }
+
+  // Whether the link a session is on is open.
+  private linked(h: Held): boolean {
+    return this.links.get(h.instance)?.has(h.adapter) === true;
   }
 
   /** A session's state as pircd holds it. */
@@ -641,9 +675,11 @@ export class ModelHost {
   // The session whole for a subscriber, made when its turn comes: its
   // subscription then, if it still has one.
   private whole(c: Client, h: Held, reason: number): void {
+    // The session as held then: one that ended and came back is the new one.
     const make = () => {
       const sub = c.subs.get(h.key);
-      return sub && this.sessions.get(h.key) === h ? this.snapshotFrames(h, sub, reason) : [];
+      const now = this.sessions.get(h.key);
+      return sub && now ? this.snapshotFrames(now, sub, reason) : [];
     };
     if (c.ch.sendWhole) c.ch.sendWhole(h.key, make);
     else for (const f of make()) c.ch.sendV2(h.key, f);
@@ -688,7 +724,7 @@ export class ModelHost {
         if (events.length) seq = w.seq;
         continue;
       }
-      if (events.length && size + w.size > FRAME_ROOM) flush();
+      if (events.length && size + w.size > this.room()) flush();
       events.push(w.event);
       size += w.size;
       seq = w.seq;
@@ -705,7 +741,7 @@ export class ModelHost {
     state.childItems = {};
     for (const id of sub.expanded) if (h.state.childItems[id]) state.childItems[id] = clone(ItemListSchema, h.state.childItems[id]!);
     const frame = (s: SessionState, more: boolean) => host({ case: "snapshot", value: { ref, epoch: this.epoch, seq: h.seq, reason, state: s, more } });
-    if (toBinary(HostFrameSchema, frame(state, false)).length <= FRAME_ROOM) return [frame(state, false)];
+    if (toBinary(HostFrameSchema, frame(state, false)).length <= this.room()) return [frame(state, false)];
     // Parts: the first with everything but the items, then the items,
     // oldest first, each part's as many as fit.
     const all: Item[] = [...state.items];
@@ -718,7 +754,7 @@ export class ModelHost {
     let size = toBinary(SessionStateSchema, first).length;
     const add = (it: Item, child?: string) => {
       const n = toBinary(SessionEventSchema, create(SessionEventSchema, { body: { case: "item", value: it } })).length;
-      if (size + n > FRAME_ROOM && (cur.items.length || Object.keys(cur.childItems).length)) {
+      if (size + n > this.room() && (cur.items.length || Object.keys(cur.childItems).length)) {
         cur = create(SessionStateSchema);
         parts.push(cur);
         size = 0;
@@ -808,7 +844,7 @@ export class ModelHost {
         // Its latest items that fit a frame; the client asks for the rest (Older).
         let size = toBinary(ItemListSchema, list).length;
         let cut = 0;
-        while (size > FRAME_ROOM && cut < list.items.length - 1) size -= toBinary(ItemSchema, list.items[cut++]!).length + 6;
+        while (size > this.room() && cut < list.items.length - 1) size -= toBinary(ItemSchema, list.items[cut++]!).length + 6;
         if (cut) {
           list.items = list.items.slice(cut);
           list.moreBefore = true;
@@ -820,6 +856,7 @@ export class ModelHost {
       }
       case "older": {
         if (b.value.run !== h.state.run) return this.reject(c, s.clientSeq, key, CONFLICT, "the session's items were renumbered: take its snapshot");
+        if (!this.linked(h)) return this.reject(c, s.clientSeq, key, BUSY, "the session's agent is reconnecting: ask again in a moment");
         const id = ++this.nextId;
         this.history.set(id, { c, clientSeq: s.clientSeq, run: b.value.run, key, adapter: h.adapter });
         h.adapter.send({ case: "historyRequest", value: { id, sessionId: h.session, beforeOrder: b.value.beforeOrder, limit: b.value.limit, childId: b.value.childId, run: b.value.run } });
@@ -888,6 +925,9 @@ export class ModelHost {
       if (it) return from.done(create(SessionReplySchema, { body: { case: "accepted", value: { itemId: it.id } } }));
     }
     if (b.case === "upload") return this.upload(keyHex, dedupe, b.value, from.done);
+    // Its link closed and none took it over yet (a reload's grace): the
+    // client sends it again, not kept under its key.
+    if (!this.linked(h)) return no(BUSY, "the session's agent is reconnecting: send it again in a moment");
     let answer: string | undefined;
     let uploads: string[] | undefined;
     if (b.case === "answer") {
@@ -919,7 +959,7 @@ export class ModelHost {
       }
     }
     const id = ++this.nextId;
-    const p: Pending = { held: h, adapter: h.adapter, waiters: [from.done], dedupe, answer, uploads };
+    const p: Pending = { held: h, adapter: h.adapter, id, waiters: [from.done], dedupe, answer, uploads };
     this.pending.set(id, p);
     if (dedupe) this.waiting.set(dedupe, p);
     if (answer) h.answering.set(answer, id);
@@ -931,7 +971,9 @@ export class ModelHost {
   private settle(p: Pending, reply: SessionReply, fromAdapter: boolean): void {
     if (p.dedupe) this.waiting.delete(p.dedupe);
     const ran = fromAdapter && reply.body.case !== "rejection";
-    if (p.answer && !ran) p.held.answering.delete(p.answer);
+    // An answer that did not get through lets the next one go, unless a
+    // later answer holds the request now.
+    if (p.answer && !ran && p.held.answering.get(p.answer) === p.id) p.held.answering.delete(p.answer);
     if (ran && p.dedupe) this.replies.set(p.dedupe, { reply, at: this.now() });
     if (ran) for (const u of p.uploads ?? []) this.uploads.delete(u);
     for (const w of p.waiters) w(reply);
@@ -944,18 +986,25 @@ export class ModelHost {
     let held = this.uploads.get(key);
     if (u.offset === 0n) {
       if (u.size > BigInt(UPLOAD_MAX)) return bad("an upload is 20 MiB at most");
-      // A device's uploads waiting for their prompt, together: no more than
-      // one prompt takes. Unfinished ones count what came, and the oldest
-      // of them make room, a client's abandoned send.
-      const mine = [...this.uploads].filter(([k]) => k !== key && k.startsWith(`${keyHex}\n`));
-      let waiting = mine.reduce((n, [, x]) => n + (x.done ? x.size : x.received), 0);
-      for (const [k, x] of mine) {
-        if (waiting + Number(u.size) <= UPLOAD_MAX) break;
-        if (x.done) continue;
-        this.uploads.delete(k);
-        waiting -= x.received;
+      // A device's uploads waiting for their prompt, together, each by the
+      // size it declared: no more than one prompt takes. The oldest
+      // unfinished ones (a client's abandoned sends) make room, only when
+      // that makes enough.
+      this.uploads.delete(key);
+      const mine = [...this.uploads].filter(([k]) => k.startsWith(`${keyHex}\n`));
+      const over = mine.reduce((n, [, x]) => n + x.size, 0) + Number(u.size) - UPLOAD_MAX;
+      if (over > 0) {
+        const go: string[] = [];
+        let freed = 0;
+        for (const [k, x] of mine) {
+          if (freed >= over) break;
+          if (x.done) continue;
+          go.push(k);
+          freed += x.size;
+        }
+        if (freed < over) return done(rejection(TOO_MANY, "uploads waiting for a prompt are 20 MiB at most together: send the prompt first"));
+        for (const k of go) this.uploads.delete(k);
       }
-      if (waiting + Number(u.size) > UPLOAD_MAX) return done(rejection(TOO_MANY, "uploads waiting for a prompt are 20 MiB at most together: send the prompt first"));
       held = { parts: [], received: 0, size: Number(u.size), name: u.name, mediaType: u.mediaType, done: false, at: this.now() };
       this.uploads.set(key, held);
     }

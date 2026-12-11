@@ -200,7 +200,7 @@ function linkPircd(root: string, again = false): void {
     // One pircd per computer, the newest build: with the model, which the
     // agents' other packages share.
     ...(settings.model ? { build: { version: EXTENSION_VERSION, file: join(root, "pircd.js") } } : {}),
-    env: cleanEnv(process.env),
+    env: cleanEnv(process.env, settings.model),
     cwd: userInfo().homedir,
     systemd: process.platform === "linux" && existsSync(`/run/user/${uid}/systemd/private`),
     startService: async () => {

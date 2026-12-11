@@ -126,6 +126,7 @@ export class Carry {
       catalogue: (agent) => this.catalogue(agent),
       onSession: (e) => this.modelSession(e),
       log: o.log,
+      frameBytes: () => this.hosted?.maxPayloadBytes ?? HOSTED_PAYLOAD_BYTES,
       invalidCode: ErrorCode.INVALID,
     });
     this.service = service = new ComputerService({
