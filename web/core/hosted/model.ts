@@ -18,6 +18,7 @@ import {
   HostFrameSchema,
   SessionReplySchema,
   SessionStateSchema,
+  applySnapshot,
   emptyState,
   reduce,
   type Computer,
@@ -278,17 +279,8 @@ export class ModelLink {
   // are kept when it holds that item too, from the same run
   // (channel.proto, Snapshot), unless pircd says one of them may have
   // changed meanwhile (drop_older).
-  private snapshot(h: Held, epoch: string, seq: bigint, s: SessionState, dropOlder = false): void {
-    const had = h.state;
-    if (had && !dropOlder && had.run === s.run && s.items.length) {
-      const first = s.items[0]!.id;
-      const at = had.items.findIndex((it) => it.id === first);
-      if (at > 0) {
-        s.items = [...had.items.slice(0, at), ...s.items];
-        s.floorOrder = had.items[0]!.order;
-        s.moreBefore = had.moreBefore;
-      }
-    }
+  private snapshot(h: Held, epoch: string, seq: bigint, snap: SessionState, dropOlder = false): void {
+    const s = applySnapshot(h.state, snap, dropOlder);
     const fresh = !h.started;
     h.started = true;
     h.current = true;
