@@ -5,10 +5,12 @@
 // tests do the same.
 import { create } from "@bufbuild/protobuf";
 import type { Item, Option, Request } from "@pirc/protocol/session";
+import { findItem } from "@pirc/protocol/session";
 import { OptionSchema } from "@pirc/protocol/session";
 
 import { cutText } from "../pi/items.ts";
-import { ANSWERED, ANSWERED_OUTSIDE, BUSY, INVALID, ModelSession, NOT_OFFERED, Refused, type Handler } from "../model/session.ts";
+import { nextNumber, noticeText, plainText } from "../notice.ts";
+import { ANSWERED, ANSWERED_OUTSIDE, BUSY, INVALID, ModelSession, NOT_OFFERED, Refused, WITHDRAWN, type Handler } from "../model/session.ts";
 
 export type Model = { provider: string; id: string; name: string; reasoning: boolean; contextWindow: number; input: string[] };
 
@@ -65,6 +67,11 @@ export class ClaudeSession {
   private blocks = new Map<number, number>();
   private nextBlock = 0;
   private calls = new Map<string, string>();
+  private noticeNumber: bigint | undefined;
+  private compactions = 0;
+  // Claude Code's slash commands, as the plugin's hello names them.
+  private commandNames: Set<string> | undefined;
+  private lastReply = "";
   private pending = new Map<string, Pending>();
   private costSoFar = 0;
   private spent = 0;
@@ -133,10 +140,22 @@ export class ClaudeSession {
       case "state":
         this.waitingOn = e.status === "waiting" ? String(e.waitingFor ?? "you") : "";
         return this.state();
+      case "compacted": {
+        const [summary] = cutText(String(e.summary ?? ""));
+        this.model.item({
+          id: this.id(`c${++this.compactions}`), at: BigInt(this.now()), title: "Compacted",
+          kind: { case: "compacted", value: { summary, tokensBefore: BigInt(Number(e.tokensBefore) || 0), tokensAfter: BigInt(Number(e.tokensAfter) || 0), trigger: e.auto ? 2 : 1 } },
+        });
+        return;
+      }
       case "turn_end":
         // A step stopped without its step_end still gives what it held.
         if (this.agentItem) this.model.release(this.agentItem);
         this.aborted = this.aborted || e.aborted === true;
+        this.turnLeft();
+        // A turn that ended, not stopped, is worth a notification.
+        if (e.aborted !== true) this.notify(1, this.lastReply);
+        this.lastReply = "";
         this.rename();
         return this.setWorking(false);
       case "ask":
@@ -154,6 +173,7 @@ export class ClaudeSession {
     const id = typeof h.model === "string" ? h.model : String(h.model?.id ?? "");
     this.current = this.o.models.find((m) => m.id === id || id.includes(m.name.split(" ")[0].toLowerCase())) ?? this.current;
     this.transcript = String(h.transcript ?? "");
+    if (Array.isArray(h.commands)) this.commandNames = new Set(h.commands.map(String));
     this.model = new ModelSession({ sessionId: String(h.sessionId), emit: this.o.emit, handler: this.handler(), now: this.o.now });
     this.name = this.o.title(this.transcript) ?? "";
     this.model.info({
@@ -220,8 +240,7 @@ export class ClaudeSession {
   }
 
   private held(id: string): Item | undefined {
-    for (const l of [this.model.state, ...Object.values(this.model.state.childItems)]) for (const it of l.items) if (it.id === id) return it;
-    return undefined;
+    return findItem(this.model.state, id);
   }
 
   private stepEnd(e: Record<string, any>): void {
@@ -256,7 +275,10 @@ export class ClaudeSession {
         },
       });
       const text = blocks.filter((b) => b.kind === 1).map((b) => b.text).join("\n");
-      if (text) this.model.infoChange({ latest: { from: 0, text: text.slice(0, 300), at: BigInt(this.now()) } });
+      if (text) {
+        this.lastReply = text;
+        this.model.infoChange({ latest: { from: 0, text: text.slice(0, 300), at: BigInt(this.now()) } });
+      }
     }
     for (const t of e.toolUses ?? []) this.toolItem(String(t.id), String(t.name), { status: 1, input: JSON.stringify(t.input ?? {}) });
     this.agentItem = "";
@@ -365,6 +387,7 @@ export class ClaudeSession {
         id, title: "Claude's plan is ready", blocking: true,
         kind: { case: "planReview", value: { plan, path: String(a.planFile ?? ""), takesReply: true, options: [opt("approve", "Approve", 1, { atComputer: true }), opt("change", "Tell Claude what to change", 4, { takesReply: true })] } },
       });
+      this.notify(5, "Claude's plan is ready");
       return this.state();
     }
     const decisions = new Map<string, Decision>([["yes", { behavior: "allow" }]]);
@@ -383,7 +406,31 @@ export class ClaudeSession {
       id, title: `Allow ${tool}?`, text: target, blocking: true,
       kind: { case: "permission", value: { subject: subjectOf(tool), target, options } },
     });
+    this.notify(4, `Allow ${tool}? ${target}`);
     this.state();
+  }
+
+  // A notice a notification may show: its number rises with each.
+  private notify(kind: number, text: string): void {
+    this.noticeNumber = nextNumber(this.noticeNumber, this.now());
+    this.model.infoChange({ notice: { number: this.noticeNumber, kind, text: noticeText(plainText(text)) } });
+  }
+
+  // What a turn that ended leaves open: a call still going was cut off,
+  // a reply still streaming stopped, a question no longer asked.
+  private turnLeft(): void {
+    for (const it of this.model.state.items) {
+      if (it.kind.case === "tool" && (it.kind.value.status === 1 || it.kind.value.status === 2)) {
+        this.model.item({ ...it, kind: { case: "tool", value: { ...it.kind.value, status: 5, cancellable: false } } });
+      } else if (it.kind.case === "agent" && !it.kind.value.stopReason && it.id === this.agentItem) {
+        this.model.item({ ...it, kind: { case: "agent", value: { ...it.kind.value, stopReason: 3 } } });
+      }
+    }
+    for (const id of [...this.pending.keys()]) {
+      this.pending.delete(id);
+      this.model.closeRequest(id, WITHDRAWN);
+    }
+    this.agentItem = "";
   }
 
   private form(id: string, qs: Q[]): void {
@@ -400,6 +447,7 @@ export class ClaudeSession {
         },
       },
     });
+    this.notify(3, qs[0]?.question ?? "Claude has a question");
     this.state();
   }
 
@@ -442,16 +490,15 @@ export class ClaudeSession {
     };
     return {
       prompt: async (p, client, key) => {
-        let text = p.text;
-        for (const at of p.attachments) {
-          if (!at.mediaType.startsWith("image/")) throw new Refused(NOT_OFFERED, "Claude Code takes photos only");
-          text += `\n\n[Photo from PiRC: ${this.o.savePhoto(this.model.sessionId, at.inline, at.mediaType)}]`;
-        }
-        text = text.trim();
-        if (!text) throw new Refused(INVALID, "an empty prompt");
+        // Refused before any photo is saved: a refused prompt leaves none.
+        if (p.attachments.some((at) => !at.mediaType.startsWith("image/"))) throw new Refused(NOT_OFFERED, "Claude Code takes photos only");
+        if (!p.text.trim() && !p.attachments.length) throw new Refused(INVALID, "an empty prompt");
         if (p.delivery > 2) throw new Refused(NOT_OFFERED, "Claude Code takes a prompt now or into the turn under way");
         const steer = p.delivery === 2;
         if (this.working && !steer) throw new Refused(BUSY, "Claude is working: steer, or wait for the turn to end");
+        let text = p.text;
+        for (const at of p.attachments) text += `\n\n[Photo from PiRC: ${this.o.savePhoto(this.model.sessionId, at.inline, at.mediaType)}]`;
+        text = text.trim();
         await must({ c: "prompt", text, wait: steer ? false : undefined });
         // The plugin does not hear its own prompt back: the item is ours.
         this.user(text, 2, client, key);
@@ -503,7 +550,12 @@ export class ClaudeSession {
             return;
         }
       },
-      isCommandText: (text) => /^\/[a-z][\w:-]*(\s|$)/i.test(text.trim()),
+      // Only a command Claude Code has: "/tmp is full" is a prompt. A
+      // plugin that does not say which it has: anything shaped like one.
+      isCommandText: (text) => {
+        const name = /^\/([a-z][\w:-]*)(\s|$)/i.exec(text.trim())?.[1];
+        return !!name && (!this.commandNames || this.commandNames.has(name));
+      },
     };
   }
 }

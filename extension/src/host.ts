@@ -273,7 +273,7 @@ export class Host implements Sink {
     this.showStatus();
   }
 
-  unbind(pi: ExtensionAPI, reason: SessionShutdownEvent["reason"]): void {
+  unbind(pi: ExtensionAPI, reason: SessionShutdownEvent["reason"], targetSessionFile?: string): void {
     const live = this.liveFor(pi);
     if (!live) return;
     this.live = undefined;
@@ -285,7 +285,7 @@ export class Host implements Sink {
     }
     this.previousSessionId = live.sessionId;
     live.onShutdown(reason);
-    this.endSession(live);
+    this.endSession(live, endedOf(reason, targetSessionFile));
     if (reason === "quit") {
       this.conn?.stop();
       this.hosted?.stop();
@@ -294,7 +294,7 @@ export class Host implements Sink {
     }
   }
 
-  private endSession(live: Live): void {
+  private endSession(live: Live, ended: { reason: number; replacedBy: string } = { reason: 1, replacedBy: "" }): void {
     this.seqs.set(live.sessionId, live.lastSeq);
     this.notices.set(live.sessionId, live.notice);
     live.dispose();
@@ -308,9 +308,12 @@ export class Host implements Sink {
       // Ended on the adapter it is on, whether or not the link is up: a
       // reconnect does not bring it back.
       this.models.delete(live);
-      m.model.model.ended(1);
+      m.model.model.ended(ended.reason, ended.replacedBy);
       m.adapter.remove(live.sessionId);
-    } else if (this.carrier) this.carrier.send({ case: "sessionGone", value: { sessionId: live.sessionId } });
+    }
+    // And where it is told otherwise now, if the link fell back meanwhile.
+    if (m && this.carrier?.model) return;
+    if (this.carrier) this.carrier.send({ case: "sessionGone", value: { sessionId: live.sessionId } });
     else if (this.hosted) this.hosted.end(live);
     else this.conn?.send(create(FrameSchema, { body: { case: "sessionEnd", value: { session: live.ref } } }));
   }
@@ -810,7 +813,9 @@ export class Host implements Sink {
     // On the session model the announcement is an event (broadcast above);
     // the session's Snapshot goes once it has been read whole.
     if (c?.model) {
-      this.modelOf(live, c.model);
+      // Dialogs, place and launchers that changed while the link was down
+      // told no one: the model reads them now.
+      this.modelOf(live, c.model).refresh();
       this.announced();
       return;
     }
@@ -1023,4 +1028,13 @@ export class Host implements Sink {
 function ms(d: Date | undefined): number {
   const t = d?.getTime();
   return t !== undefined && Number.isFinite(t) ? t : 0;
+}
+
+// The session model's Ended for pi's shutdown reason: a new session is a
+// clear; a resume or fork puts another in its place, named by its file.
+function endedOf(reason: string, file?: string): { reason: number; replacedBy: string } {
+  const replacedBy = /_([0-9a-f-]{36})\.jsonl$/.exec(file ?? "")?.[1] ?? "";
+  if (reason === "new") return { reason: 2, replacedBy };
+  if (reason === "resume" || reason === "fork") return { reason: 3, replacedBy };
+  return { reason: 1, replacedBy: "" };
 }

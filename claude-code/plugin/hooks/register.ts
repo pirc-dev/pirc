@@ -177,6 +177,8 @@ export const register: Register = on => {
       transcript: info.transcriptPath ?? '',
       model: await $.session.model(),
       history,
+      // The slash commands Claude Code has: what typed text would run.
+      commands: (await $.command.list().catch(() => [])).map((c: any) => c.name),
     })
     void reportUsage($)
     $.ui.status('PiRC: starting')
@@ -259,6 +261,17 @@ export const register: Register = on => {
     if (main) send($, { t: 'tool_start', id, key, name: e.tool, input })
     const r = await next(e)
     if (main) send($, { t: 'tool_end', key, name: e.tool, ...summary(r) })
+    return r
+  })
+
+  // A compaction of the main conversation, once done: its summary (the
+  // first message it leaves) and sizes, for clients' history.
+  on('session.compact', async ($, e, next) => {
+    const r: any = await next(e)
+    const x: any = e
+    if (x.agentId === undefined && x.trigger !== 'precompute' && r && !r.skip) {
+      send($, { t: 'compacted', summary: String(r.messages?.[0]?.text ?? ''), tokensBefore: r.tokensBefore, tokensAfter: r.tokensAfter, auto: x.trigger === 'auto' })
+    }
     return r
   })
 

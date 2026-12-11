@@ -152,8 +152,18 @@ function linkPircd(root: string, again = false): void {
   // offers it: one adapter for this link, its sessions kept across
   // reconnects.
   let model: ModelAdapter | undefined;
+  // How pircd starts a pi, for its Manifest: known a moment later, and
+  // sent again then.
   let launch: string[] = [];
-  void proc.host.piCommand().then((c) => (launch = c), () => {});
+  if (settings.model) {
+    void proc.host.piCommand().then(
+      (c) => {
+        launch = c;
+        model?.manifestChanged();
+      },
+      () => {},
+    );
+  }
   const adapter = () =>
     (model ??= new ModelAdapter(
       { sendFrame: (f) => link.sendFrame(f as PiFrameKind) },
@@ -380,7 +390,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   pi.on("session_shutdown", (e) => {
     if (!active) return;
     try {
-      proc.host.unbind(pi, e.reason);
+      proc.host.unbind(pi, e.reason, e.targetSessionFile);
     } catch (err) {
       proc.host.fail("session_shutdown", err);
     }

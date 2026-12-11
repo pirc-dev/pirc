@@ -57,7 +57,7 @@ function at(c: ConversationItem): number {
 }
 
 // A unified diff's added and removed lines.
-function diffCounts(diff: string): { added: number; removed: number } {
+export function diffCounts(diff: string): { added: number; removed: number } {
   let added = 0;
   let removed = 0;
   for (const l of diff.split("\n")) {

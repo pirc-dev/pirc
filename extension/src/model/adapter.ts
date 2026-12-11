@@ -50,6 +50,8 @@ export class ModelAdapter {
   // The sessions whose Snapshot went on this connection.
   private shown = new Set<string>();
   private connected = false;
+  // Counts connections, so a reply knows the one its request came on.
+  private connection = 0;
 
   constructor(
     private readonly link: Link,
@@ -79,6 +81,7 @@ export class ModelAdapter {
 
   /** The link connected at version 4 (again). */
   onConnected(): void {
+    this.connection++;
     this.connected = true;
     this.shown.clear();
     if (!this.link.sendFrame({ case: "manifest", value: this.manifest() })) return this.lost();
@@ -89,6 +92,17 @@ export class ModelAdapter {
   lost(): void {
     this.connected = false;
     this.shown.clear();
+  }
+
+  /** What the Manifest says changed (pircd takes the latest). */
+  manifestChanged(): void {
+    if (this.connected && !this.link.sendFrame({ case: "manifest", value: this.manifest() })) this.lost();
+  }
+
+  // Sends a reply to a request of the connection now up only: another
+  // pircd numbers its requests afresh, and would take it for one of its own.
+  private replyOn(connection: number, f: ModelFrame): void {
+    if (connection === this.connection && this.connected) this.link.sendFrame(f);
   }
 
   private snapshot(s: ModelSession, requestId: bigint): void {
@@ -118,7 +132,8 @@ export class ModelAdapter {
       case "command": {
         const c = k.value;
         const s = this.sessions.get(c.sessionId);
-        const reply = (r: ReturnType<typeof rejection>) => this.link.sendFrame({ case: "commandReply", value: create(CommandReplySchema, { id: c.id, reply: r }) });
+        const on = this.connection;
+        const reply = (r: ReturnType<typeof rejection>) => this.replyOn(on, { case: "commandReply", value: create(CommandReplySchema, { id: c.id, reply: r }) });
         if (!s) reply(rejection(GONE, "that session has ended"));
         else if (!c.command) reply(rejection(NOT_OFFERED, "no command"));
         else void s.command(c.command, c.client).then(reply, (e) => {
@@ -150,8 +165,9 @@ export class ModelAdapter {
       }
       case "pastSessionsRequest": {
         const { id, list } = k.value;
+        const on = this.connection;
         const reply = (result: MessageInitShape<typeof PastSessionsReplySchema>["result"]) =>
-          this.link.sendFrame({ case: "pastSessionsReply", value: create(PastSessionsReplySchema, { id, result }) });
+          this.replyOn(on, { case: "pastSessionsReply", value: create(PastSessionsReplySchema, { id, result }) });
         const no = (code: number, message: string) => reply({ case: "rejected", value: { code, message } });
         if (!this.pastSessions || !list) no(NOT_OFFERED, "this agent lists no past sessions");
         else

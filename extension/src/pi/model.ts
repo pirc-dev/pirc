@@ -21,10 +21,11 @@ import {
   type SessionMessage,
 } from "@pirc/protocol";
 import type { Item, SessionCommand, SessionReply } from "@pirc/protocol/session";
+import { findItem } from "@pirc/protocol/session";
 
 import { ANSWERED, ANSWERED_OUTSIDE, BUSY, DISMISSED, EXPIRED, WITHDRAWN, CONFLICT, FAILED, GONE, INVALID, ModelSession, NOT_OFFERED, RATE_LIMITED, Refused, TIMED_OUT, type Handler } from "../model/session.ts";
 import { BUILTIN_COMMANDS } from "../live.ts";
-import { cutText, modelItems } from "./items.ts";
+import { cutText, diffCounts, modelItems } from "./items.ts";
 
 /** What PiModel needs of Live. */
 export interface LiveLike {
@@ -76,7 +77,7 @@ export class PiModel {
   // pi has saved it: what navigate and fork name.
   private entryOf = new Map<string, string>();
   // Clients' prompts by Live's request id: who sent each, its key, its item.
-  private prompts = new Map<string, { client: string; idempotencyKey: string; itemId?: string }>();
+  private prompts = new Map<string, { client: string; idempotencyKey: string; itemId?: string; got?: () => void }>();
 
   constructor(
     private readonly live: LiveLike,
@@ -111,8 +112,17 @@ export class PiModel {
 
   private reload(): void {
     this.blocks.clear();
+    // A streamed reply keeps the id it streamed under while it is on the
+    // branch: clients holding it by that id still find it.
+    const streamed = new Map([...this.entryOf].map(([id, entry]) => [entry, id]));
     this.entryOf.clear();
-    this.model.replace(this.items(this.live.branchItems()));
+    const items = this.items(this.live.branchItems()).map((it) => {
+      const id = streamed.get(it.id);
+      if (!id) return it;
+      this.entryOf.set(id, it.id);
+      return { ...it, id };
+    });
+    this.model.replace(items);
   }
 
   private items(conv: ConversationItem[]): Item[] {
@@ -175,7 +185,14 @@ export class PiModel {
         return void this.model.item({ ...it, kind: { case: "tool", value: { ...it.kind.value, status: 2, cancellable: true, output, outputCut } } });
       }
       case "workingChanged":
-        if (!b.value.working) this.running.clear();
+        if (!b.value.working) {
+          // A call still going when the run stopped was cut off.
+          for (const id of this.running) {
+            const it = this.held(id);
+            if (it?.kind.case === "tool" && it.kind.value.status <= 2) this.model.item({ ...it, kind: { case: "tool", value: { ...it.kind.value, status: 5, cancellable: false } } });
+          }
+          this.running.clear();
+        }
         return this.state();
       case "announcement":
         return this.announce(b.value);
@@ -190,8 +207,7 @@ export class PiModel {
   }
 
   private held(id: string): Item | undefined {
-    for (const l of [this.model.state, ...Object.values(this.model.state.childItems)]) for (const it of l.items) if (it.id === id) return it;
-    return undefined;
+    return findItem(this.model.state, id);
   }
 
   private item(c: ConversationItem): void {
@@ -205,6 +221,16 @@ export class PiModel {
         { ...c, entryId: c.entryId, body: { case: "toolCall", value: { $typeName: "pirc.v1alpha1.ToolCall", toolCallId: call.id, toolName: call.kind.value.name, argumentsJson: call.kind.value.input } } } as ConversationItem,
         c,
       ]);
+      // What the call said of itself stays: its input may have been cut,
+      // and no longer read as what it was.
+      if (merged.kind.case === "tool") {
+        const was = call.kind.value;
+        Object.assign(merged.kind.value, { name: was.name, kind: was.kind, summary: was.summary, input: was.input, inputCut: was.inputCut, paths: was.paths });
+        const r = b.value;
+        if (r.diff && was.paths[0] && !merged.kind.value.changes.length) {
+          merged.kind.value.changes = [{ $typeName: "pirc.v2alpha1.FileChange", path: was.paths[0], kind: 2, movePath: "", ...diffCounts(r.diff) }];
+        }
+      }
       return void this.model.item({ ...merged, id: call.id, turnId: call.turnId, at: call.at, order: call.order });
     }
     // A streamed reply keeps the id its deltas came under.
@@ -217,6 +243,10 @@ export class PiModel {
         if (sent) {
           Object.assign(it.kind.value, { from: 2, client: sent.client, idempotencyKey: sent.idempotencyKey });
           sent.itemId = own;
+          sent.got?.();
+        } else if (!b.value.requestId) {
+          // Seen as it was sent, and no client's: typed at the computer.
+          it.kind.value.from = 1;
         }
       }
       const was = this.held(own);
@@ -228,6 +258,11 @@ export class PiModel {
       this.blocks.delete(id);
       if (c.entryId && c.entryId !== id) this.entryOf.set(id, c.entryId);
     }
+  }
+
+  /** Reads pi's announcement afresh: what changed while no one was told. */
+  refresh(): void {
+    this.announce(this.live.announcement());
   }
 
   private announce(a: SessionAnnouncement): void {
@@ -249,6 +284,11 @@ export class PiModel {
       muted: a.notificationsMuted,
       launchId: a.launchId,
       deliveries: [1, 2, 3],
+      // What a notification shows, and where the terminal is: as pi's.
+      notice: a.notice?.number ? { number: a.notice.number, kind: a.notice.kind, text: a.notice.text } : undefined,
+      place: a.place
+        ? { kind: a.place.kind, group: a.place.group, groupNumber: a.place.groupNumber, window: a.place.window, windowNumber: a.place.windowNumber, pane: a.place.pane, display: a.place.display }
+        : undefined,
     });
     this.model.usage({ contextTokens: a.contextTokens ?? 0n, contextWindow: a.contextWindow, cost: a.cost, currency: "USD", wholeSession: true });
     this.questionsChanged(a.questions);
@@ -331,6 +371,10 @@ export class PiModel {
         this.prompts.set(requestId, { client, idempotencyKey });
         try {
           await this.must({ case: "prompt", value: { requestId, text, images, delivery } } as never);
+          // pi takes the prompt, then saves it: its item comes a moment
+          // later, or (steered, queued) once pi reaches it.
+          const sent = this.prompts.get(requestId);
+          if (sent && !sent.itemId) await new Promise<void>((res) => ((sent.got = res), setTimeout(res, 2000).unref?.()));
           return this.prompts.get(requestId)?.itemId;
         } finally {
           // Its item, if pi echoed it later, still says who sent it.

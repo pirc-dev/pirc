@@ -85,10 +85,15 @@ test("past sessions are listed by the adapter's lister, or refused without one",
   const sent: ModelFrame[] = [];
   const link = { sendFrame: (f: ModelFrame) => (sent.push(f), true) };
   const req = create(PircdFrameSchema, { kind: { case: "pastSessionsRequest", value: { id: 9n, list: { agent: "pi", max: 1 } } } });
-  new ModelAdapter(link, () => create(ManifestSchema)).onFrame(req);
-  new ModelAdapter(link, () => create(ManifestSchema), undefined, async (l) => ({ agent: l.agent, sessions: [{ id: "/s/1.jsonl", title: "one" }], next: "1" })).onFrame(req);
+  for (const a of [
+    new ModelAdapter(link, () => create(ManifestSchema)),
+    new ModelAdapter(link, () => create(ManifestSchema), undefined, async (l) => ({ agent: l.agent, sessions: [{ id: "/s/1.jsonl", title: "one" }], next: "1" })),
+  ]) {
+    a.onConnected();
+    a.onFrame(req);
+  }
   await new Promise((r) => setTimeout(r, 0));
-  const replies = sent.map((f) => (f.case === "pastSessionsReply" ? f.value : undefined)!);
+  const replies = sent.flatMap((f) => (f.case === "pastSessionsReply" ? [f.value] : []));
   assert.equal(replies[0].result.case === "rejected" && replies[0].result.value.code, 8);
   assert.ok(replies[1].result.case === "sessions");
   assert.deepEqual([replies[1].id, replies[1].result.value.sessions[0].id, replies[1].result.value.next], [9n, "/s/1.jsonl", "1"]);
@@ -103,4 +108,33 @@ test("a history page stays within the byte budget, so a page of big items fits a
   assert.ok(page?.case === "historyPage");
   assert.ok(page.value.items.length > 0 && page.value.items.length < 200 && page.value.moreBefore);
   assert.ok(toBinary(HistoryPageSchema, page.value).length <= 4 * 1024 * 1024 + 70_000);
+});
+
+test("a reply to a command from an earlier connection is not sent on the next: that pircd numbers its own afresh", async () => {
+  const sent: ModelFrame[] = [];
+  let finish!: () => void;
+  const a = new ModelAdapter({ sendFrame: (f) => (sent.push(f), true) }, () => create(ManifestSchema, { minor: 5 }));
+  const handler = { prompt: () => new Promise<string>((r) => (finish = () => r("u1"))), async answer() {}, async setSetting() {}, async action() {} };
+  a.add(new ModelSession({ sessionId: "s1", emit: a.emitter("s1"), handler, run: "r1" }));
+  a.onConnected();
+  a.onFrame(create(PircdFrameSchema, { kind: { case: "command", value: { id: 1n, sessionId: "s1", client: "phone", command: create(SessionCommandSchema, { body: { case: "prompt", value: { text: "go" } } }) } } }));
+  a.lost();
+  a.onConnected();
+  finish();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(sent.filter((f) => f.case === "commandReply").length, 0);
+});
+
+test("the Manifest is sent again when it changes, on a connection only", () => {
+  const sent: ModelFrame[] = [];
+  let launch: string[] = [];
+  const a = new ModelAdapter({ sendFrame: (f) => (sent.push(f), true) }, () => create(ManifestSchema, { launchCommand: launch, minor: 5 }));
+  a.manifestChanged();
+  a.onConnected();
+  launch = ["pi"];
+  a.manifestChanged();
+  const m = sent.filter((f) => f.case === "manifest");
+  assert.equal(m.length, 2);
+  assert.ok(m[1].case === "manifest");
+  assert.deepEqual(m[1].value.launchCommand, ["pi"]);
 });

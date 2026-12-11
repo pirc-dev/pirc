@@ -18,6 +18,7 @@
 import { clone, create, equals, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { randomBytes } from "node:crypto";
 import {
+  findItem,
   AcceptedSchema,
   ActionsSchema,
   type Answer,
@@ -171,8 +172,7 @@ export class ModelSession {
   private top = 0n;
 
   private find(id: string): Item | undefined {
-    for (const l of [this.state, ...Object.values(this.state.childItems)]) for (const it of l.items) if (it.id === id) return it;
-    return undefined;
+    return findItem(this.state, id);
   }
 
   /**
@@ -327,7 +327,16 @@ export class ModelSession {
       if (same) return held;
       r.revision = held.revision + 1;
     } else r.revision = Math.max(1, (this.revisions.get(r.id) ?? 0) + 1);
+    this.revisions.delete(r.id);
     this.revisions.set(r.id, r.revision);
+    // Closed long ago, one is not reopened: the last few are enough.
+    if (this.revisions.size > 512) {
+      const open = new Set(this.state.requests.map((x) => x.id));
+      for (const id of this.revisions.keys()) {
+        if (this.revisions.size <= 256) break;
+        if (!open.has(id) && id !== r.id) this.revisions.delete(id);
+      }
+    }
     this.ev({ case: "request", value: r });
     return r;
   }

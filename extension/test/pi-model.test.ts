@@ -9,7 +9,7 @@ import { emptyState, reduce, SessionCommandSchema, type SessionEvent } from "@pi
 import { Live } from "../src/live.ts";
 import { PiModel } from "../src/pi/model.ts";
 import { Questions } from "../src/questions.ts";
-import { assistant, FakePi, FakeSink, user } from "./fake-pi.ts";
+import { assistant, FakePi, FakeSink, usage, user } from "./fake-pi.ts";
 
 async function setup() {
   const pi = new FakePi();
@@ -172,5 +172,87 @@ test("third review: a dialog Escaped at pi's terminal closes as dismissed, one p
   live.onAnnouncementChanged();
   const closed = sent.flatMap((e) => (e.body.case === "requestClosed" ? [e.body.value.outcome] : []));
   assert.deepEqual(closed, [6, 4]);
+  live.dispose();
+});
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+test("Fable review: a finished turn's notice and pi's place are in the info, for pushes and the way to the terminal", async () => {
+  const { pi, live, state, sink } = await setup();
+  sink.place = () => ({ $typeName: "pirc.v1alpha1.Place", kind: "rex", group: "agents", window: "w1", pane: "", display: "" }) as never;
+  const u = user("hi");
+  live.onMessageEnd(u);
+  pi.persist(u);
+  live.onWorking(true);
+  const a = assistant("done it");
+  live.onMessageStart(a);
+  live.onMessageEnd(a);
+  pi.persist(a);
+  live.onWorking(false);
+  live.onAnnouncementChanged();
+  await wait(20);
+  const info = state().info;
+  assert.ok(info?.notice && info.notice.number > 0n);
+  assert.deepEqual([info.notice.kind, info.notice.text], [1, "done it"]);
+  live.dispose();
+});
+
+test("Fable review: a prompt's reply names its item, though pi saves it after taking the prompt", async () => {
+  const { pi, live, cmd } = await setup();
+  const done = cmd({ case: "prompt", value: { text: "from the phone" } }, "k-1");
+  await wait(10);
+  const u = user("from the phone");
+  live.onMessageEnd(u);
+  live.onWorking(true);
+  await wait(10);
+  pi.persist(u);
+  live.onMessageStart(assistant("x"));
+  const reply = await done;
+  assert.ok(reply.body.case === "accepted");
+  assert.notEqual(reply.body.value.itemId, "");
+  live.dispose();
+});
+
+test("Fable review: a call with input past the cap keeps its summary, paths and changes when its result comes; a call cut off by a stop is cancelled", async () => {
+  const { pi, live, state } = await setup();
+  live.onWorking(true);
+  const big = "x".repeat(70 * 1024);
+  const a = { role: "assistant", content: [{ type: "toolCall", id: "tc1", name: "edit", arguments: { path: "/w/big.txt", oldText: "a", newText: big } }], api: "x", provider: "p", model: "m", usage, stopReason: "toolUse", timestamp: 0 } as never;
+  live.onMessageStart(a);
+  live.onMessageEnd(a);
+  pi.persist(a);
+  live.onToolStart("tc1");
+  live.onToolEnd("tc1");
+  const r = { role: "toolResult", toolCallId: "tc1", toolName: "edit", content: [{ type: "text", text: "ok" }], isError: false, details: { patch: "--- a\n+++ b\n+x\n" }, timestamp: 0 } as never;
+  live.onMessageEnd(r);
+  pi.persist(r);
+  const b = { role: "assistant", content: [{ type: "toolCall", id: "tc9", name: "bash", arguments: { command: "sleep 100" } }], api: "x", provider: "p", model: "m", usage, stopReason: "toolUse", timestamp: 0 } as never;
+  live.onMessageStart(b);
+  live.onMessageEnd(b);
+  pi.persist(b);
+  live.onToolStart("tc9");
+  live.onToolUpdate({ toolCallId: "tc9", partialResult: { content: [{ type: "text", text: "..." }] } } as never);
+  await wait(20);
+  live.onToolEnd("tc9");
+  live.onWorking(false);
+  await wait(30);
+  const s = state();
+  const t = s.items.find((i) => i.id === "tc1");
+  assert.ok(t?.kind.case === "tool");
+  assert.deepEqual([t.kind.value.summary, t.kind.value.paths, t.kind.value.changes.length], ["/w/big.txt", ["/w/big.txt"], 1]);
+  const cut = s.items.find((i) => i.id === "tc9");
+  assert.ok(cut?.kind.case === "tool");
+  assert.deepEqual([cut.kind.value.status, cut.kind.value.cancellable], [5, false]);
+  live.dispose();
+});
+
+test("Fable review: refresh() reads a dialog opened while no one was told", async () => {
+  const { sink, live, model, state } = await setup();
+  sink.dialogs = new Questions(() => {});
+  void sink.dialogs.ask({ kind: QuestionKind.SELECT, title: "Which?", options: ["a"] }, undefined, () => new Promise(() => {}));
+  live.onQuestionsChanged();
+  assert.equal(state().requests.length, 0);
+  model.refresh();
+  assert.equal(state().requests.length, 1);
   live.dispose();
 });

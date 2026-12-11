@@ -169,3 +169,54 @@ test("review fixes: a closed ask ends the wait, a failed answer can be retried, 
   assert.ok(bytes(t.kind.value.input) <= 64 * 1024 && t.kind.value.inputCut);
   assert.ok(bytes(t.kind.value.output) <= 64 * 1024 && t.kind.value.outputCut);
 });
+
+test("Fable review: a turn that ends raises a notice, a question or permission raises its own, each numbered higher; a stopped turn raises none", () => {
+  const { c, flush } = rig();
+  c.onLine({ t: "turn_start" });
+  c.onLine({ t: "step_start", model: "claude-sonnet-5-5" });
+  c.onLine({ t: "delta", index: 0, kind: "text", text: "All **done** here." });
+  c.onLine({ t: "step_end", stopReason: "end_turn" });
+  c.onLine({ t: "turn_end", aborted: false });
+  const first = flush().info?.notice;
+  assert.deepEqual([first?.kind, first?.text], [1, "All done here."]);
+  c.onLine({ t: "turn_start" });
+  c.onLine({ t: "ask", id: "p1", tool: "Bash", input: { command: "ls" }, suggestions: [] });
+  const second = flush().info?.notice;
+  assert.ok(second && first && second.number > first.number && second.kind === 4);
+  c.onLine({ t: "turn_end", aborted: true });
+  assert.equal(flush().info?.notice?.number, second.number);
+});
+
+test("Fable review: a turn stopped with a call still going cancels it, and withdraws a question still open", () => {
+  const { c, flush } = rig();
+  c.onLine({ t: "turn_start" });
+  c.onLine({ t: "step_start", model: "claude-sonnet-5-5" });
+  c.onLine({ t: "tool_block", id: "toolu_9", name: "Bash" });
+  c.onLine({ t: "step_end", stopReason: "tool_use", toolUses: [{ id: "toolu_9", name: "Bash", input: { command: "sleep 100" } }] });
+  c.onLine({ t: "tool_start", id: "toolu_9", key: "t9", name: "Bash", input: { command: "sleep 100" } });
+  c.onLine({ t: "ask", id: "p2", tool: "Bash", input: { command: "rm x" }, suggestions: [] });
+  c.onLine({ t: "turn_end", aborted: true });
+  const s = flush();
+  const t = s.items.filter((i) => i.kind.case === "tool").at(-1);
+  assert.ok(t?.kind.case === "tool");
+  assert.deepEqual([t.kind.value.status, t.kind.value.cancellable], [5, false]);
+  assert.equal(s.requests.length, 0);
+  assert.notEqual(s.info?.state?.status, 3);
+});
+
+test("Fable review: slash text is refused only when it names a command Claude Code has", async () => {
+  const { c, cmd } = rig();
+  c.onLine({ t: "hello", sessionId: "s1", cwd: "/w", transcript: "/t.jsonl", model: "claude-sonnet-5-5", history: [], commands: ["clear", "compact"] });
+  const path = await cmd({ case: "prompt", value: { text: "/tmp is full, clean it up" } });
+  assert.equal(path.body.case, "accepted");
+  const clear = await cmd({ case: "prompt", value: { text: "/clear" } });
+  assert.equal(clear.body.case === "rejection" && clear.body.value.code, 8);
+});
+
+test("Fable review: a compaction is an item, with its summary and sizes", () => {
+  const { c, flush } = rig();
+  c.onLine({ t: "compacted", summary: "We fixed the build.", tokensBefore: 90000, tokensAfter: 12000, auto: true });
+  const it = flush().items.at(-1);
+  assert.ok(it?.kind.case === "compacted");
+  assert.deepEqual([it.kind.value.summary, it.kind.value.tokensBefore, it.kind.value.tokensAfter, it.kind.value.trigger], ["We fixed the build.", 90000n, 12000n, 2]);
+});

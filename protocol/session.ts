@@ -47,21 +47,57 @@ function lists(s: SessionState): List[] {
   return [s, ...Object.values(s.childItems)];
 }
 
-function find(s: SessionState, id: string): Item | undefined {
-  for (const l of lists(s)) for (const it of l.items) if (it.id === id) return it;
+// Each list's items by id, so that a long session is not read through for
+// every item. A list changed elsewhere (a holder appending its pages) has
+// another length, and is indexed afresh.
+const index = new WeakMap<Item[], Map<string, Item>>();
+
+function ids(items: Item[]): Map<string, Item> {
+  let m = index.get(items);
+  if (!m || m.size !== items.length) {
+    m = new Map(items.map((it) => [it.id, it]));
+    index.set(items, m);
+  }
+  return m;
+}
+
+// Where `it` stands in `items`, sorted as they are: the first not before it.
+function position(items: Item[], it: Item): number {
+  let lo = 0, hi = items.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (before(items[mid], it)) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** The item of `id`, in the session's list or a child's. */
+export function findItem(s: SessionState, id: string): Item | undefined {
+  for (const l of lists(s)) {
+    const it = ids(l.items).get(id);
+    if (it) return it;
+  }
   return undefined;
 }
 
+const find = findItem;
+
 function upsert(l: List, it: Item) {
-  const at = l.items.findIndex((x) => x.id === it.id);
-  if (at >= 0) {
+  const m = ids(l.items);
+  const was = m.get(it.id);
+  if (was) {
+    let at = position(l.items, was);
+    if (l.items[at] !== was) at = l.items.indexOf(was);
     l.items[at] = it;
+    m.set(it.id, it);
     return;
   }
   if (l.moreBefore && it.order < l.floorOrder) return;
   let pos = l.items.length;
   while (pos > 0 && before(it, l.items[pos - 1])) pos--;
   l.items.splice(pos, 0, it);
+  m.set(it.id, it);
 }
 
 function removeChild(s: SessionState, id: string) {

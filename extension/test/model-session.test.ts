@@ -305,3 +305,18 @@ test("fuzz: whatever the secrets, chunks and block order, holders end with the m
     for (const e of w.sent) if (e.body.case === "append") for (const s of secrets) assert.ok(!e.body.value.text.includes(s), ctx);
   }
 });
+
+test("Fable review: a long session's items are found by id, not read through: 20,000 added, then replaced twice, in well under a second each", () => {
+  const { s } = make();
+  const items = Array.from({ length: 20_000 }, (_, i) => ({ id: `i${i}`, order: orderOf(1_800_000_000_000 + i, 0), kind: { case: "user" as const, value: { text: "x" } } }));
+  let t = performance.now();
+  for (const it of items) s.item(it);
+  s.flush();
+  const added = performance.now() - t;
+  t = performance.now();
+  s.replace(items);
+  s.replace(items);
+  s.flush();
+  const replaced = performance.now() - t;
+  assert.ok(added < 1000 && replaced < 2000, `added in ${added} ms, replaced in ${replaced} ms`);
+});
