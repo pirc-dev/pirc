@@ -4,7 +4,8 @@
 // them; and the messages queued for it from other devices or the
 // computer, each to change, take back or send now where the agent allows.
 // Messages queued from this device show already as its own pending ones.
-// And a line for a question that closed other than by this device's answer.
+// And a line for a question that closed other than by this device's answer,
+// and the notices the agent keeps beside the conversation, current ones only.
 import { useState } from "react";
 
 import type { ChildView, SessionModel } from "../../core/model.ts";
@@ -37,9 +38,15 @@ export function Running(p: { session: SessionView }) {
   const closing = last && !last.mine && last.requestId !== seen && now - last.at < CLOSING_MS ? last : undefined;
   const children = m.children.filter((c) => !c.parentId && (live_(c) || failed(c)));
   const queued = m.queue?.entries.filter((e) => !e.mine) ?? [];
-  if (!children.length && !queued.length && !closing) return null;
+  if (!children.length && !queued.length && !closing && !m.notices.length) return null;
   return (
     <div className="flex flex-col gap-1.5">
+      {m.notices.map((n) => (
+        <div key={n.id} className={`flex flex-col gap-0.5 rounded-[14px] px-3 py-2 text-[13px] ring-1 ring-inset ${n.severity === 3 ? "bg-block-wash text-block ring-block/30" : n.severity === 2 ? "text-attn ring-attn/40" : "text-ink2 ring-rule"}`} role={n.severity === 3 ? "alert" : "status"}>
+          {n.title && <span className="font-semibold">{n.title}</span>}
+          {n.text && <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{n.text}</span>}
+        </div>
+      ))}
       {closing && (
         <p className="flex items-center gap-2 rounded-[14px] bg-wash px-3 py-2 text-[13px] text-ink2" role="status">
           <span className="min-w-0 flex-1">{closedWords(closing, agentName(p.session))}</span>
