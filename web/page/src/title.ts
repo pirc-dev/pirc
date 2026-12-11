@@ -3,16 +3,23 @@
 // news, as the list counts them (Status.tsx, counted), so that a tab in the
 // background says when pi is asking. "(2) docs · PiRC".
 
+/**
+ * Whether a session asks the person something: a question held, or, on the
+ * session model, its state waiting on a request (a session not watched is
+ * held by its info alone, without its requests).
+ */
+export const asks = (s: { questions?: unknown[]; sessionModel?: { status: number; waitingFor: number } }) => Boolean(s.questions?.length) || (s.sessionModel?.status === 3 && s.sessionModel.waitingFor === 1);
+
 // The sessions asking something, or done with news unread (seen.ts).
-export function waiting(sessions: { id: string; questions?: unknown[] }[], news: Set<string>): number {
-  return sessions.filter((s) => s.questions?.length || news.has(s.id)).length;
+export function waiting(sessions: ({ id: string } & Parameters<typeof asks>[0])[], news: Set<string>): number {
+  return sessions.filter((s) => asks(s) || news.has(s.id)).length;
 }
 
 // Those waiting, as the empty chat pane lists them: the ones asking
 // first, then those with news, each the most recent first.
-export function waitingList<S extends { id: string; questions?: unknown[]; last?: { at: number } }>(sessions: S[], news: Set<string>): S[] {
+export function waitingList<S extends { id: string; last?: { at: number } } & Parameters<typeof asks>[0]>(sessions: S[], news: Set<string>): S[] {
   const recent = (a: S, b: S) => (b.last?.at ?? 0) - (a.last?.at ?? 0);
-  return [...sessions.filter((s) => s.questions?.length).sort(recent), ...sessions.filter((s) => !s.questions?.length && news.has(s.id)).sort(recent)];
+  return [...sessions.filter((s) => asks(s)).sort(recent), ...sessions.filter((s) => !asks(s) && news.has(s.id)).sort(recent)];
 }
 
 // "2 sessions are waiting for you".

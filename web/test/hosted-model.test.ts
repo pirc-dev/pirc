@@ -103,6 +103,9 @@ test("the web app's Client speaks v2 to pircd and shows both pis' sessions", { s
     const reply = await client.ask(a.id, { case: "prompt", value: { requestId: client.id(), text: "hello a" } });
     assert.equal(reply.body.case, "accepted", JSON.stringify(reply.body));
     await until("a's reply, streamed", () => client.chat(a.id)?.items.some((i) => i.kind === "assistant"), 30_000);
+    // Watched, the session's announcement is the state's whole: what it
+    // takes, as its actions and settings say (derive.ts, requests).
+    await until("a's announcement from its state", () => Boolean(client.snapshot().sessions.find((x) => x.id === a.id)?.requests?.includes("set_model")), 10_000);
 
     // The other, not viewed: its prompt is answered through the same channel.
     const replyB = await client.ask(b.id, { case: "prompt", value: { requestId: client.id(), text: "hello b" } });

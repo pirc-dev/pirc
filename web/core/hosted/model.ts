@@ -80,6 +80,14 @@ interface Held {
   waiting: { m: SessionMessage; deliver: (m: SessionMessage) => void }[];
   // The requests closed lately, newest last (the state keeps only open ones).
   closed: Closed[];
+  // The state is the session's now: a snapshot came since the last watch.
+  // Until then it is not shown, read or used for history.
+  current: boolean;
+  // Unsubscribes not answered yet: frames of the subscription before them
+  // may still be on their way, and are dropped.
+  draining: number;
+  // Today's events have been started for the Client (Derivation.start).
+  started: boolean;
 }
 
 /** A request that no longer waits, with what it asked and how it ended (session.proto, RequestClosed). */
@@ -134,10 +142,16 @@ export class ModelLink {
     this.replies.clear();
   }
 
-  /** A session's state, once subscribed; its info alone before. */
+  /** A session's state while subscribed; its info alone else; nothing once the link closed. */
   state(instance: string, session: string): SessionState | undefined {
+    if (this.closed) return undefined;
     const h = this.held.get(key(instance, session));
-    return h?.state ?? (h?.info ? create(SessionStateSchema, { info: h.info }) : undefined);
+    return h && this.shown(h);
+  }
+
+  // What is shown of a session: its state when current, else its info.
+  private shown(h: Held): SessionState | undefined {
+    return h.current && h.state ? h.state : h.info ? create(SessionStateSchema, { info: h.info }) : undefined;
   }
 
   /** The requests of a session closed lately, newest last. */
@@ -203,7 +217,7 @@ export class ModelLink {
         const ref = b.value.ref;
         if (!ref) return;
         const h = this.held.get(key(ref.instance, ref.session));
-        if (!h?.watched) return;
+        if (!h?.watched || h.draining) return;
         const s = b.value;
         if (!h.parts) h.parts = { epoch: s.epoch, seq: s.seq, reason: s.reason, state: s.state ?? emptyState() };
         else {
@@ -224,7 +238,7 @@ export class ModelLink {
         const ref = b.value.ref;
         if (!ref) return;
         const h = this.held.get(key(ref.instance, ref.session));
-        if (!h?.state || !h.watched) return;
+        if (!h?.state || !h.watched || !h.current || h.draining) return;
         const events = b.value.events;
         for (const e of events) {
           if (e.body.case !== "requestClosed") continue;
@@ -242,7 +256,7 @@ export class ModelLink {
       case "childItems": {
         const ref = b.value.ref;
         const h = ref && this.held.get(key(ref.instance, ref.session));
-        if (!h?.state || !b.value.list) return;
+        if (!h?.state || !h.current || !h.watched || h.draining || !b.value.list) return;
         h.state.childItems[b.value.childId] = b.value.list;
         return this.o.changed?.(h.instance, h.session);
       }
@@ -254,7 +268,7 @@ export class ModelLink {
     let h = this.held.get(k);
     if (!h) {
       const d = new Derivation(instance, session, { computer: () => this.computer ?? create(ComputerSchema), budget: () => BUDGET }, 0n);
-      h = { instance, session, info: undefined, state: undefined, epoch: "", seq: 0n, d, watched: false, waiting: [], closed: [] };
+      h = { instance, session, info: undefined, state: undefined, epoch: "", seq: 0n, d, watched: false, waiting: [], closed: [], current: false, draining: 0, started: false };
       this.held.set(k, h);
     }
     return h;
@@ -274,15 +288,15 @@ export class ModelLink {
         s.moreBefore = had.moreBefore;
       }
     }
-    const fresh = !had;
+    const fresh = !h.started;
+    h.started = true;
+    h.current = true;
     h.state = s;
     h.epoch = epoch;
     h.seq = seq;
     if (s.info) h.info = s.info;
-    if (fresh) {
-      h.d.start(s);
-      h.d.changed(s);
-    } else this.give(h, h.d.resynced(s));
+    if (fresh) h.d.start(s);
+    else this.give(h, h.d.resynced(s));
     this.announce(h);
     // The Client asks its history again for a session the computer resynced.
     if (!fresh) this.o.frame(create(SessionFrameSchema, { instanceId: h.instance, sessionId: h.session, body: { case: "resync", value: {} } }));
@@ -292,7 +306,7 @@ export class ModelLink {
 
   // Today's announcement of a session, when what it shows changed.
   private announce(h: Held): void {
-    const s = h.state ?? (h.info ? create(SessionStateSchema, { info: h.info }) : undefined);
+    const s = this.shown(h);
     if (!s) return;
     const a = h.d.changed(s);
     if (a) this.o.frame(create(SessionFrameSchema, { instanceId: h.instance, sessionId: h.session, body: { case: "announcement", value: toBinary(SessionAnnouncementSchema, a) } }));
@@ -320,8 +334,12 @@ export class ModelLink {
     const h = this.hold(instance, session);
     if (h.watched) return true;
     h.watched = true;
-    const from = h.state && h.epoch ? { epoch: h.epoch, seq: h.seq } : undefined;
-    void this.ask(instance, session, { case: "subscribe", value: { from } }).then((r) => {
+    h.current = false;
+    h.parts = undefined;
+    // Whole each time: what the client held may be behind events it was
+    // not sent while unsubscribed, and its keep rule (snapshot) keeps the
+    // older items it held.
+    void this.ask(instance, session, { case: "subscribe", value: {} }).then((r) => {
       if (r?.case === "rejected") {
         h.watched = false;
         this.o.log?.(`hosted: subscribing to ${session} refused: ${r.value.message}`);
@@ -330,13 +348,18 @@ export class ModelLink {
     return true;
   }
 
-  /** No more of a session's events. Its state is kept, to subscribe again from. */
+  /** No more of a session's events. Its state is kept for the keep rule of the next snapshot, not shown. */
   unwatch(instance: string, session: string): boolean {
     const h = this.held.get(key(instance, session));
     if (!h?.watched) return true;
     h.watched = false;
+    h.current = false;
     h.parts = undefined;
-    void this.ask(instance, session, { case: "unsubscribe", value: {} });
+    h.draining++;
+    void this.ask(instance, session, { case: "unsubscribe", value: {} }).finally(() => h.draining--);
+    // Shown from its info alone now, not its state as last held.
+    this.announce(h);
+    this.o.changed?.(h.instance, h.session);
     return true;
   }
 
@@ -381,13 +404,13 @@ export class ModelLink {
     if (m.body.case === "attachmentChunk") return this.piece(k, m.body.value);
     const h = this.held.get(k) ?? this.hold(instance, session);
     if (m.body.case === "historyRequest") {
-      if (!h.state) {
+      if (!h.current || !h.state) {
         h.waiting.push({ m, deliver });
         return;
       }
       return this.history(h, m, deliver);
     }
-    const state = h.state ?? (h.info ? create(SessionStateSchema, { info: h.info }) : emptyState());
+    const state = this.shown(h) ?? emptyState();
     const t = h.d.translate(m, state);
     if (t.kind === "reply") return deliver(t.reply);
     if (t.kind === "none") return;

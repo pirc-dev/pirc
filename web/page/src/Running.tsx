@@ -21,8 +21,16 @@ const live_ = (c: ChildView) => c.status >= 2 && c.status <= 5;
 const failed = (c: ChildView) => c.status === 1 && c.stopReason === 3;
 const said = (c: ChildView) => (c.status === 3 ? "waiting" : live_(c) ? "running" : failed(c) ? "failed" : c.stopReason === 2 ? "stopped" : "done");
 
+// Commands on their way, so that a second tap does not send one again
+// under a new key.
+const sending = new Set<string>();
+
 async function send(s: SessionView, command: Record<string, unknown>, said: (t: string) => void) {
+  const k = `${s.id} ${JSON.stringify(command)}`;
+  if (sending.has(k)) return;
+  sending.add(k);
   const r = await live.model(s.id, command).catch((e: Error) => ({ ok: false as const, code: "", message: e.message }));
+  sending.delete(k);
   if (!r.ok) said(r.message);
 }
 

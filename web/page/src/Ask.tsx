@@ -464,12 +464,13 @@ function ModelForm(p: { session: SessionView; req: RequestView; questions: FormQ
           {q.secret && <p className="text-[12px] text-ink3">Sent once to the agent, not kept on this device or shown again</p>}
           {q.kind === 3 && (
             <div className="grid grid-cols-2 gap-2">
-              {["false", "true"].map((x) => (
-                <button key={x} type="button" aria-pressed={val(q)[0] === x} className={`${choice} aria-pressed:ring-2 aria-pressed:ring-accent`} onClick={() => put(q, [x])}>{x === "true" ? "Yes" : "No"}</button>
+              {/* As today's confirm is carried (derive.ts): "yes" or "no". */}
+              {["no", "yes"].map((x) => (
+                <button key={x} type="button" aria-pressed={val(q)[0] === x} className={`${choice} aria-pressed:ring-2 aria-pressed:ring-accent`} onClick={() => put(q, [x])}>{x === "yes" ? "Yes" : "No"}</button>
               ))}
             </div>
           )}
-          {q.kind >= 4 && q.options.map((o) => {
+          {q.kind >= 4 && q.options.filter((o) => !o.atComputer).map((o) => {
             const on = val(q).includes(o.id);
             return (
               <button key={o.id} type="button" aria-pressed={on} className={`${choice} flex flex-col items-start justify-center py-2 text-left aria-pressed:ring-2 aria-pressed:ring-accent`}

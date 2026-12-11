@@ -89,7 +89,10 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
   // A computer's own entry (startsAgents) has no session model: its
   // agents are those any session of the same computer lists.
   const agents = [s, ...sessions].find((x) => x.sessionModel?.agentsHere.length && x.hostLabel === s.hostLabel && x.hostname === s.hostname)?.sessionModel?.agentsHere ?? [];
-  const [agent, setAgent] = useState(s.startsAgents ? "pi" : agentOf(s));
+  // A resume starts the ended session's own agent; else the one beside,
+  // or the first the computer can start.
+  const [picked, setAgent] = useState(p.resume ? agentOf(p.resume) : s.startsAgents ? "pi" : agentOf(s));
+  const agent = p.resume || agents.some((a) => a.id === picked && a.launch) ? picked : agents.find((a) => a.launch)?.id ?? picked;
   const chosenAgent = agents.find((a) => a.id === agent);
   const [state, setState] = useState<{ kind: "choosing" } | { kind: "starting"; requestId: string; cwd: string } | { kind: "resuming" } | { kind: "failed"; message: string }>({ kind: "choosing" });
   const opened = useRef(false);
@@ -360,7 +363,7 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
         )}
         {!choosing && unable.map((u) => <p key={u.host} className={note}>{`${u.host} cannot start one: ${u.why}.`}</p>)}
         <div className="px-5 pt-4 cards:px-3.5">
-          <button className="h-12 w-full rounded-full text-[15.5px] font-semibold text-paper bg-ink disabled:opacity-40 cards:h-13 cards:rounded-[14px] cards:bg-accent cards:text-on-accent cockpit:rounded-[10px] cockpit:bg-accent cockpit:text-on-accent new:bg-brand new:text-on-brand" disabled={!cwd || starting || (chosenAgent !== undefined && !chosenAgent.launch)}>{p.resume ? "Resume" : chosenAgent ? `Start ${chosenAgent.name || chosenAgent.id}` : "Start agent"}</button>
+          <button className="h-12 w-full rounded-full text-[15.5px] font-semibold text-paper bg-ink disabled:opacity-40 cards:h-13 cards:rounded-[14px] cards:bg-accent cards:text-on-accent cockpit:rounded-[10px] cockpit:bg-accent cockpit:text-on-accent new:bg-brand new:text-on-brand" disabled={!cwd || starting || (agents.length > 0 && !chosenAgent?.launch)}>{p.resume ? "Resume" : chosenAgent ? `Start ${chosenAgent.name || chosenAgent.id}` : "Start agent"}</button>
         </div>
       </form>
     </Sheet>

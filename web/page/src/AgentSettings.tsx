@@ -28,8 +28,18 @@ function valuesOf(x: SettingView, all: SettingView[]) {
 const labelOf = (x: SettingView) => (x.kind === 2 ? (x.current === "true" ? "on" : "off") : (x.values.find((v) => v.id === x.current)?.label ?? x.current));
 const ON_OFF = [{ id: "true", label: "on", description: "" }, { id: "false", label: "off", description: "" }];
 
-function set(s: SessionView, x: SettingView, value: string) {
-  if (value !== x.current) void live.model(s.id, { setSetting: { id: x.id, value } }).catch(() => {});
+// Sets it; `said` hears why when the agent refused it.
+function set(s: SessionView, x: SettingView, value: string, said: (t: string | undefined) => void) {
+  if (value === x.current) return;
+  said(undefined);
+  void live.model(s.id, { setSetting: { id: x.id, value } }).then(
+    (r) => !r.ok && said(`${x.name}: ${r.message}`),
+    (e: Error) => said(`${x.name}: ${e.message}`),
+  );
+}
+
+function Problem(p: { text?: string }) {
+  return p.text ? <p className="order-5 w-full px-1.5 text-[12.5px] text-block" role="alert">{p.text}</p> : null;
 }
 
 const unknownNote = (x: SettingView) => (x.known ? "" : "PiRC could not read all of them");
@@ -37,10 +47,11 @@ const unknownNote = (x: SettingView) => (x.known ? "" : "PiRC could not read all
 /** On a computer: a chip for each setting, each opening a menu of its values. */
 export function SettingChips(p: { session: SessionView; className: string }) {
   const all = boxSettings(p.session);
-  return <>{all.map((x) => <Chip key={x.id} session={p.session} setting={x} all={all} className={p.className} />)}</>;
+  const [problem, said] = useState<string>();
+  return <>{all.map((x) => <Chip key={x.id} session={p.session} setting={x} all={all} className={p.className} said={said} />)}<Problem text={problem} /></>;
 }
 
-function Chip(p: { session: SessionView; setting: SettingView; all: SettingView[]; className: string }) {
+function Chip(p: { session: SessionView; setting: SettingView; all: SettingView[]; className: string; said: (t: string | undefined) => void }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const x = p.setting;
@@ -79,7 +90,7 @@ function Chip(p: { session: SessionView; setting: SettingView; all: SettingView[
               className="flex min-h-8 w-full items-center gap-2 rounded-lg px-2.5 py-1 text-left text-[13px] text-ink hover:bg-wash focus-visible:bg-wash focus-visible:outline-none"
               onClick={() => {
                 setOpen(false);
-                set(p.session, x, v.id);
+                set(p.session, x, v.id, p.said);
               }}
             >
               <span className="min-w-0 flex-1">
@@ -110,6 +121,7 @@ function Chip(p: { session: SessionView; setting: SettingView; all: SettingView[
 /** On a phone: one button saying them all, opening a sheet with each. */
 export function SettingsSheetChip(p: { session: SessionView }) {
   const [open, setOpen] = useState(false);
+  const [problem, said] = useState<string>();
   const sheet = useLayer(open, () => setOpen(false));
   const all = boxSettings(p.session);
   return (
@@ -128,15 +140,16 @@ export function SettingsSheetChip(p: { session: SessionView }) {
       </button>
       {open && (
         <Sheet title="Settings" sub="This session's, as its agent has them" close={sheet.close}>
-          <SettingsGroups session={p.session} after={sheet.close} />
+          <SettingsGroups session={p.session} after={sheet.close} said={said} />
         </Sheet>
       )}
+      <Problem text={problem} />
     </>
   );
 }
 
 /** Each setting with its values to pick from, in a sheet; `after` runs once one is picked. */
-export function SettingsGroups(p: { session: SessionView; after: () => void }) {
+export function SettingsGroups(p: { session: SessionView; after: () => void; said: (t: string | undefined) => void }) {
   const all = boxSettings(p.session);
   return (
     <>
@@ -153,7 +166,7 @@ export function SettingsGroups(p: { session: SessionView; after: () => void }) {
                 disabled={x.atComputer}
                 onClick={() => {
                   p.after();
-                  set(p.session, x, v.id);
+                  set(p.session, x, v.id, p.said);
                 }}
               />
             ))}

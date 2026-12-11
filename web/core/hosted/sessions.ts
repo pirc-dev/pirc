@@ -593,8 +593,7 @@ export class HostedSessions implements ClientChannelEvents {
     if (!oldest) return false;
     const ch = oldest.channel!;
     oldest.channel = undefined;
-    oldest.model?.close();
-    oldest.model = undefined;
+    this.endModel(oldest);
     if (oldest.sessions.size) oldest.missed = true;
     this.o.log?.(`hosted: channel to ${oldest.instanceId} closed for ${p.instanceId}`);
     ch.close(ErrorCode.SESSION_GONE, "another session is viewed");
@@ -731,11 +730,20 @@ export class HostedSessions implements ClientChannelEvents {
     if (!p) return;
     this.o.log?.(`hosted: channel to ${p.instanceId} closed: ${why}`);
     p.channel = undefined;
-    p.model?.close();
-    p.model = undefined;
+    this.endModel(p);
     if (!this.connected || this.processes.get(processId(p.hostKey, p.instanceId)) !== p) return;
     if (p.sessions.size) p.missed = true;
     if (this.wanted(p)) this.later(p);
+  }
+
+  // Closes a process's v2 link, and takes what the page read from it
+  // away: its sessions are shown from today's announcements alone.
+  private endModel(p: Process): void {
+    const link = p.model;
+    p.model = undefined;
+    if (!link) return;
+    link.close();
+    this.o.modelChanged?.(p.hostKey, link, undefined, undefined);
   }
 
   // Ends a process's channel and its sessions.
@@ -746,8 +754,7 @@ export class HostedSessions implements ClientChannelEvents {
     for (const [pid, at] of [...this.via]) if (at === p.instanceId && pid.startsWith(`${hex(p.hostKey)} `)) this.via.delete(pid);
     const ch = p.channel;
     p.channel = undefined;
-    p.model?.close();
-    p.model = undefined;
+    this.endModel(p);
     ch?.close(ErrorCode.PERMISSION_DENIED, why);
     for (const s of p.sessions.values()) this.o.toClient(create(V1FrameSchema, { body: { case: "sessionEnded", value: { session: s.ref } } }));
     p.sessions.clear();
@@ -761,8 +768,7 @@ export class HostedSessions implements ClientChannelEvents {
       clearTimeout(p.reopen);
       const ch = p.channel;
       p.channel = undefined;
-      p.model?.close();
-      p.model = undefined;
+      this.endModel(p);
       ch?.close(ErrorCode.SESSION_GONE, why, tell);
     }
     this.processes.clear();

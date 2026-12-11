@@ -11,7 +11,7 @@ import { answered, type Pending as SentPending, quiet, settle, userIds } from ".
 import { markSeen } from "./seen.ts";
 import { AgentMark, AgentName, agentName, agentOf, useAgentName } from "./agents.tsx";
 import { folder, title, where } from "./names.ts";
-import { Status } from "./Status.tsx";
+import { asks, Status } from "./Status.tsx";
 import { useHold } from "./update.ts";
 import { type Run } from "./chat.ts";
 import { type Part, partKey, runs, signature, isPlan } from "../../core/chat.ts";
@@ -346,7 +346,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
               {fold && s
                 ? (
                   <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
-                    <Status on={s.working} compacting={s.compacting} asks={Boolean(s.questions?.length)} className="w-4 text-[15px]" />
+                    <Status on={s.working} compacting={s.compacting} asks={asks(s)} className="w-4 text-[15px]" />
                     <h1 className="min-w-0 flex-1 truncate font-read text-[17px] font-medium cards:font-ui cards:font-[650] native:font-semibold cockpit:font-mono cockpit:text-[15px] cockpit:font-bold">{title(s)}</h1>
                     {spend && <Spend usage={spend} className="text-[13px]" />}
                   </div>
@@ -370,7 +370,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
               {p.wide && <div className="pl-2"><SideToggle /></div>}
               <div className={`mx-auto w-full min-w-0 max-w-[40rem] ${p.wide ? "pt-1.5" : ""}`}>
                 <div className={`flex items-baseline gap-2 ${p.wide ? "" : "px-4"}`}>
-                  {s && <Status on={s.working} compacting={s.compacting} asks={Boolean(s.questions?.length)} className="w-4 text-[17px]" />}
+                  {s && <Status on={s.working} compacting={s.compacting} asks={asks(s)} className="w-4 text-[17px]" />}
                   <h1 className={`min-w-0 truncate font-read text-2xl font-medium tracking-[-0.01em] cards:text-xl cards:font-[650] native:text-lg native:font-semibold cockpit:font-mono cockpit:text-base cockpit:font-bold ${ended ? "" : "flex-1"}`}>{s ? title(s) : p.loading ? <Unknown /> : ended ? title(ended) : "Session ended"}</h1>
                   {ended && <EndedMark />}
                 </div>
@@ -1089,7 +1089,7 @@ function Sent(p: { at: number; read?: boolean; sending?: boolean }) {
 function HeaderState(p: { session: SessionView; since: number | undefined }) {
   const s = p.session;
   const now = useNow(s.working || s.compacting ? 1000 : 60_000);
-  if (s.questions?.length) return <span className="font-semibold text-attn"><span aria-hidden="true">● </span>Asking you</span>;
+  if (asks(s)) return <span className="font-semibold text-attn"><span aria-hidden="true">● </span>Asking you</span>;
   if (s.working || s.compacting) {
     const t = p.since === undefined ? -1 : Math.floor((now - p.since) / 1000);
     const took = t < 0 || t > 24 * 3600 ? "" : t >= 3600 ? ` · ${Math.floor(t / 3600)}h ${Math.floor(t / 60) % 60}m` : t >= 60 ? ` · ${Math.floor(t / 60)}m` : ` · ${t}s`;
