@@ -29,7 +29,9 @@ export interface SessionModel {
   historyPartial: boolean;
   requests: RequestView[];
   settings: SettingView[];
-  queue?: { entries: { id: string; text: string; delivery: number; editable: boolean }[]; complete: boolean };
+  // Messages waiting for the agent; `mine`, sent from this device (shown
+  // already as its own pending messages).
+  queue?: { entries: { id: string; text: string; delivery: number; editable: boolean; mine: boolean }[]; complete: boolean };
   actions: ActionView[];
   children: ChildView[];
   commands: { name: string; description: string; kind: number; argumentHint: string; atComputer: boolean; action: string }[];
@@ -102,7 +104,9 @@ export interface ChildView {
   kind: number;
   title: string;
   detail: string;
+  // State.status, and once idle how it ended (State.stop_reason).
   status: number;
+  stopReason: number;
   model: string;
   canStop: boolean;
   canMessage: boolean;
@@ -124,8 +128,8 @@ function request(r: RequestMsg): RequestView {
   return { id: r.id, revision: r.revision, itemId: r.itemId, childId: r.childId, title: r.title, text: r.text, expiresAt: Number(r.expiresAt), blocking: r.blocking, atComputer: r.atComputer, kind };
 }
 
-/** The page's view of a session's model state. */
-export function sessionModel(s: SessionState): SessionModel {
+/** The page's view of a session's model state; `client` is this device as pircd names it (HostWelcome.client). */
+export function sessionModel(s: SessionState, client = ""): SessionModel {
   const info = s.info;
   const st = info?.state;
   return {
@@ -153,7 +157,7 @@ export function sessionModel(s: SessionState): SessionModel {
       known: x.known,
       atComputer: x.atComputer,
     })),
-    queue: s.queue ? { entries: s.queue.entries.map((e) => ({ id: e.id, text: e.text, delivery: e.delivery, editable: e.editable })), complete: s.queue.complete } : undefined,
+    queue: s.queue ? { entries: s.queue.entries.map((e) => ({ id: e.id, text: e.text, delivery: e.delivery, editable: e.editable, mine: !!client && e.client === client })), complete: s.queue.complete } : undefined,
     actions: (s.actions?.actions ?? []).map((a) => ({ id: a.id, label: a.label, available: a.available, unavailableReason: a.unavailableReason, atComputer: a.atComputer, takes: [...a.takes] })),
     children: s.children.map((c) => ({
       id: c.id,
@@ -162,6 +166,7 @@ export function sessionModel(s: SessionState): SessionModel {
       title: c.title,
       detail: c.detail,
       status: c.state?.status ?? 0,
+      stopReason: c.state?.stopReason ?? 0,
       model: c.model,
       canStop: c.canStop,
       canMessage: c.canMessage,

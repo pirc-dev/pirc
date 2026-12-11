@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ExtensionUiView, SessionView } from "../../core/view.ts";
 import { useAgentName } from "./agents.tsx";
+import { Running } from "./Running.tsx";
 import { boxSettings, SettingChips, SettingsSheetChip } from "./AgentSettings.tsx";
 import { useNow } from "./time.ts";
 import { type Run } from "./chat.ts";
@@ -234,6 +235,7 @@ export function Composer(p: {
     <div className={shell}>
       <div className="@container mx-auto flex max-w-[40rem] flex-col gap-2.5">
         <ExtensionWidgets ui={p.ui} />
+        <Running session={p.session} />
         {busy && pocket && text.trim() && <p className="px-1 text-[12.5px] text-ink3">Hold Send to queue it for when the whole task is done</p>}
         {busy && !pocket && (
           <div className="flex items-center gap-2.5 text-[13.5px] text-ink2 cockpit:font-mono cockpit:text-xs">

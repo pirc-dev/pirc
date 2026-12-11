@@ -73,6 +73,14 @@ const CLAUDE_SETTINGS: SessionModel["settings"] = [
   { id: "mode", name: "Mode", category: 3, scope: 1, kind: 1, current: "default", known: true, atComputer: true, values: [{ id: "default", label: "Ask before edits", description: "", group: "", forModels: [] }, { id: "acceptEdits", label: "Accept edits", description: "", group: "", forModels: [] }, { id: "plan", label: "Plan", description: "", group: "", forModels: [] }] },
 ];
 
+// What Claude Code started beside the turn.
+const child = (id: string, kind: number, title: string, o: Partial<SessionModel["children"][number]> = {}) => ({ id, parentId: "", kind, title, detail: "", status: 2, stopReason: 0, model: "", canStop: true, canMessage: false, hasItems: false, ...o });
+const CLAUDE_CHILDREN: SessionModel["children"] = [
+  child("c1", 1, "Find the half-open paths", { detail: "Explore", model: "haiku", canMessage: true }),
+  child("c2", 3, "npm test -- --watch", { detail: "npm test -- --watch" }),
+  child("c3", 1, "Check the old close codes", { detail: "Explore", status: 1, stopReason: 1 }),
+];
+
 // Its actions as Claude Code's adapter lists them, while a turn runs.
 const action = (id: string, label: string, o: Partial<SessionModel["actions"][number]> = {}) => ({ id, label, available: true, unavailableReason: "", atComputer: false, takes: [], ...o });
 const CLAUDE_ACTIONS: SessionModel["actions"] = [
@@ -94,7 +102,7 @@ const sessions: SessionView[] = [
   session("studio", "work", "web", { name: "Bundle diet", said: "The bundle is down to 182 kB. Open a PR?", ago: 3 }),
   // Its extension takes files as well as images.
   session("studio", "work", "relay", { name: "Reconnect after sleep", working: true, said: "Go with B and add a test for it", you: true, ago: 1, requests: ["prompt", "attachment_chunk"] }),
-  session("studio", "work", "relay", { first: "Review the relay's half-open handling", working: true, said: "Reading the passkey code next.", ago: 2, sessionModel: runs("claude-code", "Claude Code", { status: 2, settings: CLAUDE_SETTINGS, actions: CLAUDE_ACTIONS, limits: [{ window: "five_hour", usedPercent: 64, resetsAt: now + 2 * 3600_000, status: 1 }, { window: "seven_day", usedPercent: 91, resetsAt: now + 3 * 86400_000, status: 2 }] }) }),
+  session("studio", "work", "relay", { first: "Review the relay's half-open handling", working: true, said: "Reading the passkey code next.", ago: 2, sessionModel: runs("claude-code", "Claude Code", { status: 2, settings: CLAUDE_SETTINGS, actions: CLAUDE_ACTIONS, children: CLAUDE_CHILDREN, queue: { complete: true, entries: [{ id: "q1", text: "Also check the reconnect backoff", delivery: 1, editable: true, mine: false }] }, limits: [{ window: "five_hour", usedPercent: 64, resetsAt: now + 2 * 3600_000, status: 1 }, { window: "seven_day", usedPercent: 91, resetsAt: now + 3 * 86400_000, status: 2 }] }) }),
   session("studio", "work", "docs", { first: "Tidy the README's install section", said: "thanks, that's all for today", you: true, ago: 180 }),
   session("studio", "work", "billing", { name: "Invoice template", said: "Updated the invoice template and its snapshot.", ago: 60 * 24 * 2 }),
   session("studio", "infra", "backups", { name: "Restic check", said: "Restic snapshot verified: 2.1 GB, 0 errors.", ago: 25, sessionModel: runs("codex", "Codex") }),
