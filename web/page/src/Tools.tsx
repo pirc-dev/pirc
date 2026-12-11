@@ -18,6 +18,7 @@ import { useModal } from "./modal.ts";
 import { useHold } from "./update.ts";
 import { clockOf, useNow } from "./time.ts";
 import { failing, passing } from "./Tool.tsx";
+import { FullScreen, useFullScreen } from "./Wide.tsx";
 
 const ICON: Record<ToolKind, "run" | "file" | "search" | "edit" | "web" | "tool"> = { run: "run", read: "file", find: "search", edit: "edit", web: "web", other: "tool" };
 
@@ -57,13 +58,14 @@ function Line(p: { t: ToolItem; waiting: boolean; open: () => void }) {
 
 // A part of an opened call: a heading that stays in sight while its part
 // scrolls under it, with Copy.
-function Part(p: { title: string; note?: string; copy?: () => string; label?: string; children: React.ReactNode; partRef?: React.Ref<HTMLElement> }) {
+function Part(p: { title: string; note?: string; copy?: () => string; label?: string; full?: () => void; children: React.ReactNode; partRef?: React.Ref<HTMLElement> }) {
   return (
     <section ref={p.partRef} className="border-t border-rule first:border-t-0">
       <div className="sticky top-0 z-10 flex min-h-9 items-center gap-2 bg-inherit px-4 text-[12.5px]">
         <span className="font-semibold text-ink2">{p.title}</span>
         {p.note && <span className="min-w-0 truncate text-ink3">{p.note}</span>}
         <span className="flex-1" />
+        {p.full && <button className="hit relative min-h-8 flex-none px-1.5 font-ui text-[12.5px] font-medium text-ink3 hover:text-ink" onClick={p.full}>Full screen</button>}
         {p.copy && <CopyButton text={p.copy} label={p.label ?? `Copy the ${p.title.toLowerCase()}`} />}
       </div>
       <div className="px-4 pb-3">{p.children}</div>
@@ -83,6 +85,18 @@ function Call(p: { t: ToolItem; waiting: boolean; outRef: React.Ref<HTMLElement>
   const shown = lines.length > 4000 ? ["…", ...lines.slice(-4000)] : lines;
   const a = argsOf(t);
   const cwd = typeof a.cwd === "string" ? a.cwd : typeof a.workdir === "string" ? a.workdir : undefined;
+  const output = (
+    <div className={pre}>
+      {shown.map((l, i) => <div key={i} className={r?.isError && command === undefined ? "text-del" : failing.test(l.trim()) ? "text-del" : passing.test(l.trim()) ? "text-add" : "text-ink2"}>{l || " "}</div>)}
+    </div>
+  );
+  const screen = useFullScreen();
+  const end = useRef<HTMLDivElement>(null);
+  // Full screen opens at the output's end, as the sheet's own scroll does
+  // not.
+  useLayoutEffect(() => {
+    if (screen.full && end.current) end.current.scrollTop = end.current.scrollHeight;
+  }, [screen.full]);
   const details: [string, React.ReactNode][] = [
     ["Tool", <span className="font-mono">{t.name || "tool"}</span>],
     ...(r?.exitCode !== undefined ? [["Exit code", <span className={r.exitCode ? "text-del" : ""}>{r.exitCode}</span>] as [string, React.ReactNode]] : []),
@@ -98,15 +112,16 @@ function Call(p: { t: ToolItem; waiting: boolean; outRef: React.Ref<HTMLElement>
           ? <Part title="Changes"><DiffView diff={diff} path={typeof a.path === "string" ? a.path : typeof a.file_path === "string" ? a.file_path : undefined} /></Part>
           : <Part title="Arguments" copy={() => argsText(t)}><div className={`${pre} text-ink2`}>{argsText(t)}</div></Part>}
       {!diff && (
-        <Part title={r ? "Output" : "Output so far"} note={lines.length ? `${lines.length} ${lines.length === 1 ? "line" : "lines"}` : undefined} copy={lines.length ? () => outputText(t) : undefined} partRef={p.outRef}>
+        <Part title={r ? "Output" : "Output so far"} note={lines.length ? `${lines.length} ${lines.length === 1 ? "line" : "lines"}` : undefined} copy={lines.length ? () => outputText(t) : undefined} full={lines.length ? screen.open : undefined} partRef={p.outRef}>
           {lines.length === 0
             ? <p className="text-[12.5px] text-ink3">{r ? "No output." : "Nothing yet."}</p>
-            : (
-              <div className={pre}>
-                {shown.map((l, i) => <div key={i} className={r?.isError && command === undefined ? "text-del" : failing.test(l.trim()) ? "text-del" : passing.test(l.trim()) ? "text-add" : "text-ink2"}>{l || " "}</div>)}
-              </div>
-            )}
+            : output}
           {r?.images?.length ? <div className="mt-2"><Thumbs images={r.images} /></div> : null}
+          {screen.full && (
+            <FullScreen label={r ? "Output" : "Output so far"} title={r ? "Output" : "Output so far"} close={screen.close} wraps bodyRef={end} actions={<CopyButton text={() => outputText(t)} label="Copy the output" />}>
+              {output}
+            </FullScreen>
+          )}
         </Part>
       )}
       <Part title="Details">
@@ -125,13 +140,13 @@ export function ToolsView(p: { tools: ToolItem[]; at?: string; setAt: (id: strin
   const body = useRef<HTMLDivElement>(null);
   const out = useRef<HTMLElement>(null);
   const [full, setFull] = useState(false);
-  // A call opened shows the end of its output, where the point mostly is;
-  // the list, its start.
+  // A call or the list opens at its start: a call's command in full, then
+  // its output.
   useLayoutEffect(() => {
     const el = body.current;
     if (!el) return;
-    if (t && out.current) el.scrollTop = Math.max(0, out.current.offsetTop + out.current.offsetHeight - el.clientHeight);
-    else el.scrollTop = 0;
+    el.scrollTop = 0;
+    atEnd.current = false;
     // On opening another call, not as its output grows.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.at]);
@@ -163,7 +178,7 @@ export function ToolsView(p: { tools: ToolItem[]; at?: string; setAt: (id: strin
           ? <button className={btn} onClick={() => p.setAt(undefined)} aria-label={`All ${p.tools.length} calls`}><Icon name="back" className="size-5" /></button>
           : <span className="w-2" />}
         <div className="flex min-w-0 flex-1 flex-col items-center text-center">
-          <span className={`max-w-full truncate ${row.mono ? "font-mono text-[13px]" : "text-[14px]"} font-semibold`}>{row.mono ? row.what : `${row.verb} ${row.what}`}</span>
+          <span className={`max-w-full truncate ${row.mono ? "font-mono text-[13px]" : "text-[14px]"} font-semibold`}>{row.kind === "run" ? t.name || "Command" : row.mono ? row.what : `${row.verb} ${row.what}`}</span>
           <span className="flex max-w-full items-center gap-1.5 truncate text-[12px] text-ink3">
             <Result t={t} row={row} waiting={p.waiting === t.id && !t.result} />
             {p.tools.length > 1 && <span>· {i + 1} of {p.tools.length}</span>}

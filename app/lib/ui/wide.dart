@@ -135,13 +135,18 @@ class FullScreenButton extends StatelessWidget {
 // [title] (a file's path, a tool's name) in the bar when the phone is not
 // upright.
 class FullScreen extends StatelessWidget {
-  const FullScreen({super.key, required this.look, required this.child, this.title});
+  const FullScreen({super.key, required this.look, required this.child, this.title, this.wraps = false, this.actions = const [], this.controller});
   final Look look;
   final Widget child;
   final String? title;
+  // Text that wraps needs no hint to turn the phone, and shows its title.
+  final bool wraps;
+  // In the bar, before Close.
+  final List<Widget> actions;
+  final ScrollController? controller;
 
-  static void open(BuildContext context, Look look, Widget child, {String? title}) =>
-      Navigator.of(context).push(pageRoute<void>(fullscreenDialog: true, builder: (_) => FullScreen(look: look, title: title, child: child)));
+  static void open(BuildContext context, Look look, Widget child, {String? title, bool wraps = false, List<Widget> actions = const [], ScrollController? controller}) =>
+      Navigator.of(context).push(pageRoute<void>(fullscreenDialog: true, builder: (_) => FullScreen(look: look, title: title, wraps: wraps, actions: actions, controller: controller, child: child)));
 
   @override
   Widget build(BuildContext context) {
@@ -156,7 +161,7 @@ class FullScreen extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 52),
             child: Row(children: [
-              if (portrait) ...[
+              if (portrait && !wraps) ...[
                 Transform.rotate(
                   angle: -0.52,
                   child: Container(width: 18, height: 26, decoration: BoxDecoration(borderRadius: BorderRadius.circular(4), border: Border.all(color: look.ink2, width: 1.3))),
@@ -165,6 +170,7 @@ class FullScreen extends StatelessWidget {
                 Expanded(child: Text('Turn the phone sideways to see more', style: look.text(size: TextSize.footnote, color: look.ink2))),
               ] else
                 Expanded(child: Text(title ?? '', style: look.mono(size: TextSize.footnote, color: look.ink2), maxLines: 1, overflow: TextOverflow.ellipsis)),
+              ...actions,
               Semantics(
                 button: true,
                 label: 'Close',
@@ -187,6 +193,7 @@ class FullScreen extends StatelessWidget {
         ),
         Expanded(
           child: SingleChildScrollView(
+            controller: controller,
             padding: EdgeInsets.fromLTRB(media.padding.left + 20, 20, media.padding.right + 20, media.padding.bottom + 20),
             child: child,
           ),

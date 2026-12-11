@@ -54,6 +54,7 @@ import 'package:pirc/ui/invite.dart';
 import 'package:pirc/ui/launch.dart';
 import 'package:pirc/ui/look.dart';
 import 'package:pirc/ui/markdown.dart';
+import 'package:pirc/ui/wide.dart' show FullScreen;
 import 'package:pirc/ui/paywall_screen.dart';
 import 'package:pirc/ui/relay_address.dart';
 import 'package:pirc/ui/sessions_screen.dart';
@@ -3875,10 +3876,11 @@ void main() {
     await tester.pump();
     expect(await copied(), allOf(startsWith('### Read package.json (0 lines)'), contains('### sh/check.sh (failed · exit 1 · 41s)\n```\n\$ sh/check.sh\n```')));
     await tester.pump(const Duration(seconds: 2));
-    // The failed check opened: its command, its output at its end, and its
-    // details.
+    // The failed check opened at its start: the tool's name over it, its
+    // command whole, its output, and its details.
     await tester.tap(find.text('sh/check.sh'));
     await tester.pumpAndSettle();
+    expect(find.text('bash'), findsWidgets, reason: 'the header names the tool, the command is under it whole');
     expect(find.text('Command'), findsOneWidget);
     expect(find.text('Output'), findsOneWidget);
     expect(find.text('4 lines'), findsOneWidget, reason: "pi's closing line left out");
@@ -3887,6 +3889,15 @@ void main() {
     expect(find.text('Took'), findsOneWidget);
     expect(find.text(' · 3 of 3'), findsOneWidget);
     await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('tool_failed_light.png')));
+    // Its output full screen, wrapped, with Copy; closed, the call again.
+    await tester.tap(find.bySemanticsLabel('Full screen'));
+    await tester.pumpAndSettle();
+    expect(find.byType(FullScreen), findsOneWidget);
+    expect(find.text('Turn the phone sideways to see more'), findsNothing);
+    expect(find.descendant(of: find.byType(FullScreen), matching: find.byType(CopyButton)), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Close').last);
+    await tester.pumpAndSettle();
+    expect(find.text(' · 3 of 3'), findsOneWidget);
     // The one before: the edit, its arguments; and the one after again.
     await tester.tap(find.bySemanticsLabel('The call before'));
     await tester.pumpAndSettle();

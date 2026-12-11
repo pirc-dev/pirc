@@ -168,7 +168,7 @@ const working: ChatItem[] = [
   ...([
     user("Go with B and add a test for it", [picture], [{ name: "relay-close-codes.md", mimeType: "text/markdown", size: 4_812 }, { name: "socket-trace.har", mimeType: "application/json", size: 1_480_000 }]),
     tool("edit", { path: "src/relay/socket.ts" }, "Successfully replaced 1 block(s) in src/relay/socket.ts.", false, undefined, { durationMs: 21, diff: patch }),
-    tool("bash", { command: "psql -c 'select count(*) from users'" }, "psql: error: connection refused\n\nCommand exited with code 2", true, undefined, { durationMs: 1_840, exitCode: 2 }),
+    tool("bash", { command: "psql -h db.internal -U app -d production -c 'select count(*) from users where email is null and created_at > now() - interval 30 days'" }, "psql: error: connection to server at db.internal (10.0.0.5), port 5432 failed: Connection refused. Is the server running on that host and accepting TCP/IP connections?\npsql: error: connection refused\n\nCommand exited with code 2", true, undefined, { durationMs: 1_840, exitCode: 2 }),
     { kind: "notification", id: `i${i}`, turnId: "", at: at(), level: "warning", text: "Auto mode blocked bash: psql -c 'drop table sessions'" },
     { kind: "notification", id: `i${i}`, turnId: "", at: at(), level: "info", text: "Context is 80% full; it compacts at 90%." },
     { kind: "notification", id: `i${i}`, turnId: "", at: at(), level: "error", text: "The classifier failed: overloaded (529)" },
