@@ -979,10 +979,11 @@ function NoAgents(p: { host: string; launcher: Launcher; now: number; start: () 
 function CardRow(p: { session: SessionView; news: boolean; matched?: Set<number>; time: string; at?: string; dense?: boolean }) {
   const s = p.session;
   const q = s.questions?.[0];
-  const said = q ? q.title : s.last ? `${s.last.who === "user" ? "You: " : ""}${s.last.text}` : "";
+  const waits = q ? undefined : waitsFor(s);
+  const said = q ? q.title : waits ? waits.text : s.last ? `${s.last.who === "user" ? "You: " : ""}${s.last.text}` : "";
   return (
     <span className="col-span-full flex min-w-0 items-center gap-3">
-      <AgentTile agent={agentOf(s)} dot={q ? "asking" : p.news ? "done" : undefined} small={p.dense} />
+      <AgentTile agent={agentOf(s)} dot={q || waits?.you ? "asking" : p.news ? "done" : undefined} small={p.dense} />
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-2.5">
           <span className={`min-w-0 flex-1 truncate ${p.dense ? "text-[14px]" : "text-base"} tracking-[-0.012em] ${q || p.news ? "font-semibold" : ""}`}>{p.matched ? <Marked text={title(s)} offset={0} positions={p.matched} /> : title(s)}</span>
@@ -990,13 +991,25 @@ function CardRow(p: { session: SessionView; news: boolean; matched?: Set<number>
           {s.working || s.compacting ? <Busy small={p.dense} /> : <span className={`flex-none ${p.dense ? "text-[12px]" : "text-[13px]"} text-ink3 tabular-nums`}>{p.time}</span>}
         </span>
         {(p.at || said) && (
-          <span className={`mt-px block truncate ${p.dense ? "text-[12.5px]" : "text-[13.5px]"} leading-snug ${q ? "text-ink2" : "text-ink3"}`}>
+          <span className={`mt-px block truncate ${p.dense ? "text-[12.5px]" : "text-[13.5px]"} leading-snug ${q || waits ? "text-ink2" : "text-ink3"}`}>
             {p.at && <span className="font-medium text-ink2">{p.at}</span>}{p.at && said && " · "}{said}
           </span>
         )}
       </span>
     </span>
   );
+}
+
+// What a session on the session model waits on other than a question here
+// (those are its questions): a dialog only its terminal answers, which
+// needs the person; a usage limit; a background task. In the agent's words
+// when it gave them.
+function waitsFor(s: SessionView): { text: string; you: boolean } | undefined {
+  const m = s.sessionModel;
+  if (m?.status !== 3 || m.waitingFor === 1) return undefined;
+  const said = m.waitingFor === 2 ? "A dialog waits in its terminal" : m.waitingFor === 3 ? "Waits for a usage limit" : m.waitingFor === 4 ? "Waits for a background task" : "Waits";
+  const text = !m.waitingText ? said : m.waitingFor === 2 ? `In its terminal: ${m.waitingText}` : `Waiting: ${m.waitingText}`;
+  return { text, you: m.waitingFor === 2 };
 }
 
 // The session's agent's mark on a tile: dark on a light page, light on a
