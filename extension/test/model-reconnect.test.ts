@@ -81,3 +81,51 @@ test("a session that ended and came back numbers on from where it ended", () => 
   m.clientFrame(ch as never, fromJson(ClientFrameSchema, { send: { clientSeq: "1", ref: { instance: "i", session: "s" }, subscribe: { from: { epoch: "E", seq: "1" } } } }));
   assert.ok(seen.length === 1 && seen[0]! > 1n, `a snapshot above the old life's seq, got ${seen}`);
 });
+
+test("a session ended for another on the same link (/clear, /resume): the old ends, the new one is held", () => {
+  const { m, changes } = host();
+  const a = link("i");
+  m.adapterConnected(a);
+  m.adapterFrame(a, snap("s1", { info: { sessionId: "s1" }, run: "r1" }));
+  m.adapterFrame(a, pi({ events: { sessionId: "s1", events: [{ ended: { reason: 2, replacedBy: "s2" } }] } }));
+  m.adapterFrame(a, snap("s2", { info: { sessionId: "s2", replaces: "s1" }, run: "r1" }));
+  assert.deepEqual(changes.map((c) => `${c.kind} ${c.session}${c.kind === "ended" ? ` ${c.reason} ${c.replacedBy}` : ""}`), ["new s1", "events s1", "ended s1 2 s2", "new s2"]);
+  assert.deepEqual(m.held().map((h) => h.session), ["s2"]);
+  m.adapterFrame(a, pi({ events: { sessionId: "s2", events: [{ item: { id: "u1", order: "1", user: { text: "hi" } } }] } }));
+  assert.equal(m.state("i", "s2")!.items.length, 1);
+  assert.equal(m.state("i", "s1"), undefined);
+});
+
+test("an event of a later minor than the client's: the session whole (reason 6), at most every five seconds, the events between waiting", async () => {
+  const { ITEM_MINOR, NEWER, NEWER_MS } = await import("../src/pircd/model.ts");
+  mock.timers.enable({ apis: ["setTimeout"] });
+  ITEM_MINOR.plan = 9;
+  try {
+    let now = 1_000_000;
+    const m = new ModelHost({ pircdVersion: "dev", computer: () => create(ComputerSchema), log: () => {}, invalidCode: 4, epoch: "E", now: () => now });
+    const a = link("i");
+    m.adapterConnected(a);
+    m.adapterFrame(a, snap("s", { info: { sessionId: "s" }, run: "r1" }));
+    const got: string[] = [];
+    const ch = { state: "ready", client: { signingKey: new Uint8Array(32).fill(1) }, sendV2: (_k: string, f: { body: { case: string; value: { reason?: number; events?: unknown[] } } }) => (got.push(f.body.case === "snapshot" ? `snapshot ${f.body.value.reason}` : f.body.case === "changes" ? `changes ${f.body.value.events!.length}` : f.body.case), true), close: () => {} };
+    m.clientFrame(ch as never, fromJson(ClientFrameSchema, { hello: { models: [2], minor: 3 } }));
+    m.clientFrame(ch as never, fromJson(ClientFrameSchema, { send: { clientSeq: "1", ref: { instance: "i", session: "s" }, subscribe: {} } }));
+    got.length = 0;
+    const ev = (j: JsonValue) => m.adapterFrame(a, pi({ events: { sessionId: "s", events: [j] } }));
+    ev({ item: { id: "u1", order: "1", user: { text: "hi" } } });
+    ev({ item: { id: "p1", order: "2", plan: { planId: "x" } } });
+    ev({ item: { id: "u2", order: "3", user: { text: "again" } } });
+    ev({ item: { id: "p2", order: "4", plan: { planId: "y" } } });
+    assert.deepEqual(got.filter((x) => x !== "entry"), ["changes 1", `snapshot ${NEWER}`, "changes 1"], "the second newer one waits");
+    ev({ item: { id: "u4", order: "6", user: { text: "waits too" } } });
+    assert.equal(got.filter((x) => x !== "entry").length, 3);
+    now += NEWER_MS;
+    mock.timers.tick(NEWER_MS);
+    assert.deepEqual(got.filter((x) => x !== "entry"), ["changes 1", `snapshot ${NEWER}`, "changes 1", `snapshot ${NEWER}`], "one snapshot covers what waited");
+    ev({ item: { id: "u3", order: "5", user: { text: "known" } } });
+    assert.equal(got.filter((x) => x !== "entry").at(-1), "changes 1");
+  } finally {
+    delete ITEM_MINOR.plan;
+    mock.timers.reset();
+  }
+});

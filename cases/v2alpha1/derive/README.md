@@ -67,7 +67,7 @@ old and new clients alike.
 | `append` | AssistantDelta, `message_id` the item's ID |
 | `item` ToolCall, first seen | tool_call: name, `arguments_json` from `input` |
 | `item` ToolCall, running, output changed | ToolProgress with the output so far |
-| `item` ToolCall, status 3, 4 or 5 | tool_result: `is_error` for 4 and 5, text from output, duration, exit code, `images` from its images' inline bytes; `diff` empty, as the model's FileChange carries no patch |
+| `item` ToolCall, status 3, 4 or 5 | tool_result: `is_error` for 4 and 5, text from output, duration, exit code, `images` from its images' inline bytes; `diff` its changes' patches, one after another |
 | `item` Compacted | compaction |
 | `item` BranchSummary | branch_summary |
 | `item` Custom, CommandRun | extension_message (`type` the label or the command's name, text the markdown or output) |

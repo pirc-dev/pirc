@@ -344,7 +344,7 @@ export class Derivation {
           this.progress.push({ id: it.id, turnId: it.turnId, text: t.output });
         }
         if (ended && !(seen && (seen.status === 3 || seen.status === 4 || seen.status === 5))) {
-          out.push({ ...base, entryId: `${it.id}:result`, body: { case: "toolResult", value: { toolCallId: it.id, isError: t.status !== 3, text: t.output.slice(0, RESULT_MAX), durationMs: t.durationMs ? Number(t.durationMs) : undefined, exitCode: t.exitCode, images: t.images.map((x) => ({ mimeType: x.mediaType, data: x.inline })) } } });
+          out.push({ ...base, entryId: `${it.id}:result`, body: { case: "toolResult", value: { toolCallId: it.id, isError: t.status !== 3, text: t.output.slice(0, RESULT_MAX), durationMs: t.durationMs ? Number(t.durationMs) : undefined, exitCode: t.exitCode, diff: t.changes.map((c) => c.patch).filter(Boolean).join("\n"), images: t.images.map((x) => ({ mimeType: x.mediaType, data: x.inline })) } } });
         }
         if (live) this.tools.set(it.id, { status: t.status, output: t.output });
         return out;

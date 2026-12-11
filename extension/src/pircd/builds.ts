@@ -7,11 +7,18 @@
 // pircd that finds a newer build than itself installed stops, so the pis
 // start the newer one. A build from source ("dev", or anything that is not
 // a release) is never put there and never handed over to.
-import { copyFileSync, existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 /** The file a build is kept as, in its release's folder. */
 export const BUILD_FILE = "pircd.js";
+/**
+ * Beside each build, the packages' bundles it was put there from, one per
+ * line with the size and time the bundle had: a build counts while one of
+ * them still has it, so a package downgraded or removed takes its build
+ * out of the running.
+ */
+export const SOURCES_FILE = "sources";
 /** Builds kept besides the newest, for pircds still running them. */
 const KEEP = 3;
 
@@ -69,8 +76,13 @@ export function compareReleases(a: string, b: string): number {
 export function publishBuild(dir: string, version: string, file: string): void {
   if (!isRelease(version) || !/\.m?js$/.test(file) || !existsSync(file)) return;
   const target = join(dir, version, BUILD_FILE);
-  if (existsSync(target)) return;
   mkdirSync(join(dir, version), { recursive: true, mode: 0o700 });
+  // A pircd running a build from the folder is no package of its own.
+  if (realpathSync(file).startsWith(`${realpathSync(dir)}/`)) return;
+  const st = statSync(file);
+  const line = `${realpathSync(file)}\t${st.size}\t${Math.trunc(st.mtimeMs)}`;
+  if (!sourcesOf(dir, version).includes(line)) appendFileSync(join(dir, version, SOURCES_FILE), `${line}\n`, { mode: 0o600 });
+  if (existsSync(target)) return;
   const temp = `${target}.${process.pid}.${Date.now()}`;
   copyFileSync(file, temp);
   try {
@@ -93,7 +105,7 @@ export function newestBuild(dir: string): { version: string; file: string } | un
   for (const v of names) {
     if (!isRelease(v)) continue;
     const file = join(dir, v, BUILD_FILE);
-    if (!existsSync(file)) continue;
+    if (!existsSync(file) || !vouched(dir, v)) continue;
     if (!best || compareReleases(v, best.version) > 0) best = { version: v, file };
   }
   return best;
@@ -118,10 +130,33 @@ export function pruneBuilds(dir: string, keep?: string): void {
     return;
   }
   names.sort((a, b) => compareReleases(b, a));
-  for (const v of names.slice(KEEP + 1)) {
+  // Those no package has any more go too.
+  const gone = names.filter((v) => !vouched(dir, v));
+  for (const v of [...names.filter((v) => !gone.includes(v)).slice(KEEP + 1), ...gone]) {
     if (v === keep) continue;
     rmSync(join(dir, v), { recursive: true, force: true });
   }
+}
+
+function sourcesOf(dir: string, version: string): string[] {
+  try {
+    return readFileSync(join(dir, version, SOURCES_FILE), "utf8").split("\n").filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+// Whether a package that put this build there still has it.
+function vouched(dir: string, version: string): boolean {
+  return sourcesOf(dir, version).some((l) => {
+    const [path, size, mtime] = l.split("\t");
+    try {
+      const st = statSync(path!);
+      return String(st.size) === size && String(Math.trunc(st.mtimeMs)) === mtime;
+    } catch {
+      return false;
+    }
+  });
 }
 
 /** Whether two paths name the same file. */

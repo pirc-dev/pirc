@@ -364,3 +364,13 @@ test("an old client's '/name args' naming one of the session's commands runs it"
   assert.deepEqual(prompt("/login"), ["", "/login"], "at the computer: left as text");
   assert.deepEqual(prompt("/etc/hosts is broken"), ["", "/etc/hosts is broken"]);
 });
+
+test("a file edit's patches as today's diff", () => {
+  const s = state(START);
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
+  d.start(s);
+  const out = derive(d, s, [{ item: { id: "t1", order: "1", tool: { name: "edit", input: "{}", status: 3, output: "ok", changes: [{ path: "a.ts", kind: 3, patch: "--- a.ts\n+++ a.ts\n@@ -1 +1 @@\n-x\n+y" }, { path: "b.ts", kind: 3 }] } } }]);
+  const r = out.flatMap((m) => (m.body.case === "event" && m.body.value.body.case === "item" ? [m.body.value.body.value.body] : [])).find((b) => b.case === "toolResult");
+  assert.ok(r?.case === "toolResult");
+  assert.equal(r.value.diff, "--- a.ts\n+++ a.ts\n@@ -1 +1 @@\n-x\n+y");
+});

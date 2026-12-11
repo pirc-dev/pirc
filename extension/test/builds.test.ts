@@ -86,3 +86,27 @@ test("an older build hands over to the newest, in its place", () => {
   const s = spawnSync(process.execPath, [...process.execArgv, join(dir, "0.9.0", BUILD_FILE), dir, "0.9.0"], { encoding: "utf8" });
   assert.equal(s.stdout.trim(), `newest ran with ${dir} 0.9.0`);
 });
+
+test("a build counts while a package that put it there still has it: a downgrade takes it out", async () => {
+  const { utimesSync } = await import("node:fs");
+  const dir = join(scratch, "downgrade");
+  const pkg = bundle("pkg-pircd.js", "// 1.2.0");
+  publishBuild(dir, "1.1.0", bundle("other-pircd.js", "// 1.1.0"));
+  publishBuild(dir, "1.2.0", pkg);
+  assert.equal(newestBuild(dir)?.version, "1.2.0");
+  writeFileSync(pkg, "// 1.0.0, downgraded");
+  utimesSync(pkg, new Date(), new Date(Date.now() + 5000));
+  assert.equal(newestBuild(dir)?.version, "1.1.0");
+  pruneBuilds(dir, "1.1.0");
+  assert.deepEqual(readdirSync(dir).sort(), ["1.1.0"]);
+});
+
+test("a build run from the folder does not vouch for itself", () => {
+  const dir = join(scratch, "self");
+  const pkg = bundle("self-pircd.js", "// 2.0.0");
+  publishBuild(dir, "2.0.0", pkg);
+  const copy = newestBuild(dir)!.file;
+  rmSync(pkg);
+  publishBuild(dir, "2.0.0", copy);
+  assert.equal(newestBuild(dir), undefined);
+});

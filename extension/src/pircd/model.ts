@@ -87,6 +87,23 @@ export const EPOCH = 2;
 export const WINDOW = 3;
 export const SLOW = 4;
 export const ADAPTER = 5;
+export const NEWER = 6;
+/** A subscriber gets a Snapshot of reason 6 at most this often per session. */
+export const NEWER_MS = 5_000;
+
+/**
+ * The event kinds and item kinds added after 2.0, by the minor that added
+ * them (ClientHello.minor): a client of an older minor gets the session
+ * whole in their place (Snapshot reason 6). None yet.
+ */
+export const EVENT_MINOR: Record<string, number> = {};
+export const ITEM_MINOR: Record<string, number> = {};
+
+function minorOf(e: SessionEvent): number {
+  const b = e.body;
+  const kind = EVENT_MINOR[b.case ?? ""] ?? 0;
+  return b.case === "item" ? Math.max(kind, ITEM_MINOR[b.value.kind.case ?? ""] ?? 0) : kind;
+}
 
 export interface SessionChange {
   kind: "new" | "resync" | "events" | "ended";
@@ -169,6 +186,10 @@ interface Held {
 
 interface Sub {
   expanded: Set<string>;
+  // The last Snapshot of reason 6, and the one waiting to follow it: the
+  // session's events wait meanwhile, and it covers them.
+  newerAt?: number;
+  newer?: NodeJS.Timeout;
 }
 
 interface Client {
@@ -459,7 +480,7 @@ export class ModelHost {
     }
     for (const c of this.live()) {
       const sub = c.subs.get(h.key);
-      if (sub) for (const f of this.changeFrames(h, sub, numbered)) c.ch.sendV2(h.key, f, true);
+      if (sub) this.changes(c, h, sub, numbered);
       if (info && !ended) this.entry(c, h);
     }
     this.o.onSession?.({ kind: "events", instance: h.instance, session: h.session, state: h.state, events });
@@ -575,6 +596,28 @@ export class ModelHost {
       return !child || sub.expanded.has(child);
     }
     return true;
+  }
+
+  // Numbered events for a subscriber: as changes, or, when one is of a
+  // later minor than the client knows, the session whole, at most every
+  // NEWER_MS, the events between waiting for it.
+  private changes(c: Client, h: Held, sub: Sub, numbered: Window[]): void {
+    if (sub.newer) return;
+    if (!numbered.some((w) => this.shown(h, sub, w.event) && minorOf(w.event) > c.minor)) {
+      for (const f of this.changeFrames(h, sub, numbered)) c.ch.sendV2(h.key, f, true);
+      return;
+    }
+    const whole = () => {
+      sub.newer = undefined;
+      const now = this.sessions.get(h.key);
+      if (now !== h || c.subs.get(h.key) !== sub || !this.clients.has(c.ch)) return;
+      sub.newerAt = this.now();
+      for (const f of this.snapshotFrames(h, sub, NEWER)) c.ch.sendV2(h.key, f);
+    };
+    const wait = sub.newerAt === undefined ? 0 : sub.newerAt + NEWER_MS - this.now();
+    if (wait <= 0) return whole();
+    sub.newer = setTimeout(whole, wait);
+    sub.newer.unref?.();
   }
 
   // Changes frames for numbered events: each frame's seq is its last
@@ -740,10 +783,7 @@ export class ModelHost {
     const sub: Sub = { expanded: new Set() };
     c.subs.set(h.key, sub);
     this.reply(c, clientSeq, h.key, { case: "done", value: {} });
-    if (from && from.epoch === this.epoch && from.seq >= h.base && from.seq <= h.seq) {
-      for (const f of this.changeFrames(h, sub, h.window.filter((w) => w.seq > from.seq))) c.ch.sendV2(h.key, f, true);
-      return;
-    }
+    if (from && from.epoch === this.epoch && from.seq >= h.base && from.seq <= h.seq) return this.changes(c, h, sub, h.window.filter((w) => w.seq > from.seq));
     const reason = !from || !from.epoch ? NEW : from.epoch !== this.epoch ? EPOCH : from.seq > h.seq ? NEW : from.seq < h.reset ? ADAPTER : WINDOW;
     for (const f of this.snapshotFrames(h, sub, reason)) c.ch.sendV2(h.key, f);
   }
