@@ -110,6 +110,14 @@ ToolRow _row(ToolKind kind, String what, {String? verb, bool mono = false, requi
   return (adds: adds, dels: dels);
 }
 
+// What the agent said the call is for, when it says: Claude Code's and
+// opencode's `description` ("Run the unit tests"), its first line.
+String? saidOf(ToolItem t) {
+  final d = argsOf(t)['description'];
+  final said = d is String ? d.trim().split('\n').first : '';
+  return said.isEmpty ? null : said;
+}
+
 ToolRow rowOf(ToolItem t) {
   final kind = kindOf(t);
   final a = argsOf(t);
@@ -200,7 +208,7 @@ String runMarkdown(List<ToolItem> tools) => [
         () {
           final row = rowOf(t);
           final command = commandOf(t);
-          final head = '### ${[row.verb, row.what].whereType<String>().where((s) => s.isNotEmpty).join(' ')}${row.result.isNotEmpty ? ' (${row.result})' : ''}';
+          final head = '### ${saidOf(t) ?? [row.verb, row.what].whereType<String>().where((s) => s.isNotEmpty).join(' ')}${row.result.isNotEmpty ? ' (${row.result})' : ''}';
           final diff = t.result?.diff;
           final lines = diff != null ? diff.replaceFirst(RegExp(r'\n$'), '').split('\n') : outputLines(t.result?.text ?? t.progress ?? '');
           return [

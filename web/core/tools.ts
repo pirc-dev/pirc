@@ -97,6 +97,9 @@ export interface Row {
   // An edit's lines added and removed.
   adds?: number;
   dels?: number;
+  // What the agent said the call is for, when it says: Claude Code's and
+  // opencode's `description` ("Run the unit tests").
+  said?: string;
 }
 
 const counted = (diff: string) => {
@@ -110,6 +113,13 @@ const counted = (diff: string) => {
 };
 
 export function rowOf(t: ToolItem): Row {
+  const d = argsOf(t).description;
+  const said = typeof d === "string" ? d.trim().split("\n")[0] : "";
+  const row = bare(t);
+  return said ? { ...row, said } : row;
+}
+
+function bare(t: ToolItem): Row {
   const kind = kindOf(t);
   const a = argsOf(t);
   const r = t.result;
@@ -176,7 +186,7 @@ export function runMarkdown(tools: ToolItem[]): string {
   };
   return tools.map((t) => {
     const row = rowOf(t);
-    const head = `### ${[row.verb, row.what].filter(Boolean).join(" ")}${row.result ? ` (${row.result})` : ""}`;
+    const head = `### ${row.said ?? [row.verb, row.what].filter(Boolean).join(" ")}${row.result ? ` (${row.result})` : ""}`;
     const parts = [head];
     if (row.kind !== "run" || !commandOf(t)) parts.push(fence(argsText(t)));
     else parts.push(fence(`$ ${commandOf(t)}`));

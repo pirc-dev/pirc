@@ -60,3 +60,12 @@ test("a run as Markdown: each call's command or arguments, its output, a long on
   assert.match(md, /^### make \(exit 0\)\n```\n\$ make\n```\n```\n… 10 lines before\nline 11\n/);
   assert.match(md, /### Searched x \(1 match\)\n```\n\{\n {2}"pattern": "x"\n\}\n```\n```\na:1: x\n```$/);
 });
+
+test("what the agent said a call is for: its line, the command under it; Copy all's heading", () => {
+  const t = call("Bash", { command: "npm test -- --run relay/", description: "Run the relay tests\nsecond line" }, { text: "ok", isError: false, exitCode: 0 });
+  const row = rowOf(t);
+  assert.equal(row.said, "Run the relay tests");
+  assert.equal(row.what, "npm test -- --run relay/");
+  assert.match(runMarkdown([t]), /^### Run the relay tests \(exit 0\)\n```\n\$ npm test -- --run relay\/\n```/);
+  assert.equal(rowOf(call("Bash", { command: "ls", description: "  " })).said, undefined);
+});

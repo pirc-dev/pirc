@@ -113,23 +113,27 @@ export function useFullScreen(): { open: () => void; full: boolean; close: () =>
 }
 
 // [title], when there is one to show (a file's path, a tool's name), in its
-// bar, where an upright phone shows the hint instead.
-export function FullScreen(p: { label: string; title?: string; close: () => void; children: React.ReactNode }) {
+// bar, where an upright phone shows the hint instead; text that [wraps]
+// needs no hint, and shows its title. [actions] go in the bar, before Close.
+export function FullScreen(p: { label: string; title?: string; close: () => void; children: React.ReactNode; wraps?: boolean; actions?: React.ReactNode; bodyRef?: React.Ref<HTMLDivElement> }) {
   const shut = useRef<HTMLButtonElement>(null);
   const screen = useRef<HTMLDivElement>(null);
   useModal(screen, { open: true, first: shut });
   return createPortal(
     <div ref={screen} className="fixed inset-0 z-50 flex flex-col bg-paper text-ink" role="dialog" aria-modal="true" aria-label={p.label}>
       <div className="flex min-h-13 items-center gap-2.5 border-b border-rule pt-[env(safe-area-inset-top)] pr-[max(0.5rem,env(safe-area-inset-right))] pl-[max(1.25rem,env(safe-area-inset-left))]">
-        <span className="hidden flex-1 items-center gap-2 text-[13px] text-ink2 portrait:flex">
-          <span className="h-[26px] w-[18px] flex-none -rotate-30 rounded border-[1.3px] border-current" />Turn the phone sideways to see more
-        </span>
-        <span className="min-w-0 flex-1 truncate font-mono text-[13px] text-ink2 portrait:hidden">{p.title}</span>
+        {!p.wraps && (
+          <span className="hidden flex-1 items-center gap-2 text-[13px] text-ink2 portrait:flex">
+            <span className="h-[26px] w-[18px] flex-none -rotate-30 rounded border-[1.3px] border-current" />Turn the phone sideways to see more
+          </span>
+        )}
+        <span className={`min-w-0 flex-1 truncate font-mono text-[13px] text-ink2 ${p.wraps ? "" : "portrait:hidden"}`}>{p.title}</span>
+        {p.actions}
         <button ref={shut} className="grid size-11 place-items-center text-xl cards:mr-1 cards:rounded-full cards:bg-wash cards:text-lg" onClick={p.close} aria-label="Close">
           <Icon name="close" />
         </button>
       </div>
-      <div className="prose-chat min-h-0 flex-1 overflow-auto pt-5 pr-[max(1.25rem,env(safe-area-inset-right))] pb-[max(1.25rem,env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))]">
+      <div ref={p.bodyRef} className="prose-chat min-h-0 flex-1 overflow-auto pt-5 pr-[max(1.25rem,env(safe-area-inset-right))] pb-[max(1.25rem,env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))]">
         {p.children}
       </div>
     </div>,

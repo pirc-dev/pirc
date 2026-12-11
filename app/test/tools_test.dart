@@ -64,4 +64,12 @@ void main() {
     expect(md, startsWith('### make (exit 0)\n```\n\$ make\n```\n```\n… 10 lines before\nline 11\n'));
     expect(md, endsWith('### Searched x (1 match)\n```\n{\n  "pattern": "x"\n}\n```\n```\na:1: x\n```'));
   });
+
+  test("what the agent said a call is for: its first line; Copy all's heading", () {
+    final t = call('Bash', {'command': 'npm test -- --run relay/', 'description': 'Run the relay tests\nsecond line'}, done('ok', exitCode: 0));
+    expect(saidOf(t), 'Run the relay tests');
+    expect(rowOf(t).what, 'npm test -- --run relay/');
+    expect(runMarkdown([t]), startsWith('### Run the relay tests (exit 0)\n```\n\$ npm test -- --run relay/\n```'));
+    expect(saidOf(call('Bash', {'command': 'ls', 'description': '  '})), isNull);
+  });
 }
