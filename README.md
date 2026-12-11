@@ -15,22 +15,53 @@ where each session runs and can open new ones beside it.
 
 ```
  pi + PiRC extension ─┐                 ┌─ PiRC app (iOS, Android)
- pi + PiRC extension ─┼──►  relay  ◄────┼─ web app (self-hosted)
+ pi + PiRC extension ─┼──►  relay  ◄────┼─ web app (app.pirc.dev, or your own)
  pi + PiRC extension ─┘                 └─ …
 ```
 
 - **The pi extension** puts every pi session on the machine on a relay.
 - **The relay** is the one place every machine and every client connects
-  to, each dialling out, so nothing needs to reach your machines. Each
-  registers with it once. One relay is one account: every client it admits
-  sees every machine it admits.
-- **The clients**: PiRC's app for iPhone, iPad and Android, and a web app
-  you run yourself.
+  to, each dialling out, so nothing needs to reach your machines.
+- **The clients**: PiRC's app for iPhone, iPad and Android, and the web
+  app for any browser.
 
-In this version the relay can read what passes through it: messages are
-not yet end-to-end encrypted. Run it yourself, on a machine you trust.
+There are two kinds of relay:
+
+- **PiRC's hosted relay**, `relay.pirc.dev`, is end-to-end encrypted. It
+  passes your sessions between your machines and your devices but cannot
+  read them, and it cannot add a device to your account: only your phone
+  can, and your machines check its signature. Sign-up is in the app.
+  How it works and how to check it:
+  [How PiRC's hosted relay keeps your sessions private](https://pirc.dev/security/),
+  and the design in [`docs/e2e.md`](docs/e2e.md).
+- **A relay of your own** is free and open source, and is not end-to-end
+  encrypted: it can read what passes through it, so run it on a machine
+  you trust. One relay is one account: every client it admits sees every
+  machine it admits.
 
 ## Getting started
+
+### With the hosted relay
+
+1. **Install the app** from the
+   [App Store](https://apps.apple.com/app/id6830395005) or
+   [Google Play](https://play.google.com/store/apps/details?id=dev.pirc.app),
+   and make an account. There is no email or password: the account is
+   your phone.
+2. **Install the extension** on every machine that runs pi:
+
+   ```sh
+   pi install npm:pirc-extension
+   ```
+
+3. **Join each machine.** In pi, run `/pirc join`. It shows a QR code:
+   scan it with the phone, which says what you are about to allow and
+   asks you to confirm. The machine's sessions appear.
+
+A browser joins the same way: open [app.pirc.dev](https://app.pirc.dev)
+and add it from the phone with the code it shows.
+
+### With a relay of your own
 
 The shortest way needs one machine with Docker and a public DNS name, with
 ports 80 and 443 open. Without Docker, on macOS, or on a private network
@@ -58,9 +89,6 @@ instead.
    pi.
 4. **Add your phone.** In the web app's Settings, "Add an app" shows a
    code. Scan it with PiRC's app ([`app/README.md`](app/README.md)).
-   The iPhone and iPad app is on the
-   [App Store](https://apps.apple.com/app/id6830395005), and the Android
-   app on [Google Play](https://play.google.com/store/apps/details?id=dev.pirc.app).
 
 Phones are woken through PiRC's push gateway, `push.pirc.dev`. It learns
 which relay woke which phone, and when, and nothing about your sessions

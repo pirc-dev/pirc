@@ -3,8 +3,16 @@
 The [pi](https://github.com/earendil-works/pi) extension of
 [PiRC](https://pirc.dev): it puts every interactive pi session on a PiRC
 relay, so that you can follow and drive it from a phone or another
-client. You need a relay of your own; PiRC's self-hosting guide covers
-running one,
+client.
+
+The quickest way is PiRC's hosted relay, which is end-to-end encrypted:
+install the PiRC app from the
+[App Store](https://apps.apple.com/app/id6830395005) or
+[Google Play](https://play.google.com/store/apps/details?id=dev.pirc.app),
+make an account, then run `/pirc join` in pi and scan the QR code it
+shows. How the encryption works:
+[pirc.dev/security](https://pirc.dev/security/). Or run a relay of your
+own, which is not end-to-end encrypted:
 [`docs/self-hosting.md`](https://github.com/pirc-dev/pirc/blob/master/docs/self-hosting.md).
 
 This repository holds releases only: the extension built into one file
@@ -24,8 +32,8 @@ release's own archive. Pin it to a release:
 pi install npm:pirc-extension@X.Y.Z
 ```
 
-To upgrade, upgrade your relay first, then install the newer version the
-same way. `pi update` keeps a pinned install where it is.
+To upgrade on a relay of your own, upgrade the relay first, then
+install the newer version the same way. `pi update` keeps a pinned install where it is.
 
 Or from this repository, with `git` and `npm`:
 
@@ -45,9 +53,10 @@ access to your machine, so that is the publisher's next release running
 there unseen, possibly ahead of your relay. Pin it, unless following along
 is what you want.
 
-## Enrol
+## Enrol on a relay of your own
 
-In pi:
+On the hosted relay, `/pirc join` is all it takes. On a relay of your
+own, in pi:
 
 ```
 /pirc enrol wss://<relay-address>:<port>
