@@ -750,7 +750,11 @@ export class Host implements Sink {
       return m.model;
     }
     const entry = {
-      model: new PiModel(live, { sessionId: live.sessionId, emit: (b) => entry.adapter.emitter(live.sessionId)(b) }),
+      model: new PiModel(live, {
+        sessionId: live.sessionId,
+        emit: (b) => entry.adapter.emitter(live.sessionId)(b),
+        saveFile: (client, name, mimeType, data) => this.uploads.saveWhole(live.sessionId, client, name, mimeType, data),
+      }),
       adapter,
       loaded: false,
     };

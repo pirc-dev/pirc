@@ -77,7 +77,9 @@ function summary(name: string, args: Record<string, unknown>): string {
  * The items of a branch's conversation items, in order. A tool call with no
  * result yet is pending (or `running` when the call id is in it).
  */
-export function modelItems(conv: readonly ConversationItem[], running: ReadonlySet<string> = new Set()): Item[] {
+// `working`: whether pi is in a run; out of one, a call with no result was
+// cut off (cancelled), not waiting to start.
+export function modelItems(conv: readonly ConversationItem[], running: ReadonlySet<string> = new Set(), working = true): Item[] {
   const out: Item[] = [];
   const tools = new Map<string, Item>();
   // The position of each item among those of the same millisecond.
@@ -103,7 +105,10 @@ export function modelItems(conv: readonly ConversationItem[], running: ReadonlyS
     switch (b.case) {
       case "userMessage": {
         const [text, cut] = cutText(b.value.text);
-        push({ ...base, id: c.entryId, order: order(ms), cut, kind: { case: "user", value: { text, attachments: images(b.value.images), from: 0 } } });
+        // A client's files, named as pi has them (the file stays on the
+        // computer): photos and files alike.
+        const files = b.value.attachments.map((f) => ({ $typeName: "pirc.v2alpha1.Attachment" as const, name: f.name, mediaType: f.mimeType, size: f.size, ref: "", inline: new Uint8Array() }));
+        push({ ...base, id: c.entryId, order: order(ms), cut, kind: { case: "user", value: { text, attachments: [...images(b.value.images), ...files], from: 0 } } });
         break;
       }
       case "assistantMessage": {
@@ -150,7 +155,7 @@ export function modelItems(conv: readonly ConversationItem[], running: ReadonlyS
           order: order(ms),
           kind: {
             case: "tool",
-            value: { name: t.toolName, kind: TOOL_KIND[t.toolName] ?? 10, status: running.has(t.toolCallId) ? 2 : 1, summary: summary(t.toolName, args), input, inputCut, paths: path ? [path] : [], cancellable: running.has(t.toolCallId) },
+            value: { name: t.toolName, kind: TOOL_KIND[t.toolName] ?? 10, status: running.has(t.toolCallId) ? 2 : working ? 1 : 5, summary: summary(t.toolName, args), input, inputCut, paths: path ? [path] : [], cancellable: running.has(t.toolCallId) },
           },
         });
         tools.set(t.toolCallId, it);

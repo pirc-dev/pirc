@@ -24,7 +24,11 @@ async function setup() {
     model?.onLive(m);
   };
   const live = new Live(pi.api(), pi.ctx(), sink, () => new Uint8Array(32), "i1", "startup", "", { pi: "t", extension: "t" });
-  model = new PiModel(live, { sessionId: "s1", emit: (b) => sent.push(...b) });
+  model = new PiModel(live, {
+    sessionId: "s1",
+    emit: (b) => sent.push(...b),
+    saveFile: (_client, name, mimeType, data) => ({ path: `/tmp/up/${name}`, name, mimeType, size: data.length }),
+  });
   await model.load();
   live.onAnnouncementChanged();
   const state = () => (model.model.flush(), reduce(emptyState(), sent));
@@ -254,5 +258,65 @@ test("Fable review: refresh() reads a dialog opened while no one was told", asyn
   assert.equal(state().requests.length, 0);
   model.refresh();
   assert.equal(state().requests.length, 1);
+  live.dispose();
+});
+
+test("Fable review round 2: Reload is pi/reload; the branches come from pi's tree; a file is saved and named in the prompt", async () => {
+  const { pi, live, state, cmd } = await setup();
+  assert.ok(state().actions?.actions.some((a) => a.id === "pi/reload"));
+  const u = user("hi");
+  live.onMessageEnd(u);
+  pi.persist(u);
+  const tree = await cmd({ case: "listBranches", value: {} });
+  assert.ok(tree.body.case === "branches");
+  assert.ok(tree.body.value.branches.length >= 1);
+  const filing = cmd({ case: "prompt", value: { text: "read this", attachments: [{ name: "a.pdf", mediaType: "application/pdf", size: 3n, inline: new Uint8Array([1, 2, 3]) }] } });
+  await wait(10);
+  const asked = pi.sent.at(-1)?.content;
+  assert.match(JSON.stringify(asked), /\/tmp\/up\/a\.pdf/);
+  const echo = user(typeof asked === "string" ? asked : "read this");
+  live.onMessageEnd(echo);
+  pi.persist(echo);
+  const filed = await filing;
+  assert.equal(filed.body.case, "accepted", JSON.stringify(filed.body.value));
+  live.dispose();
+});
+
+test("Fable review round 2: a steered prompt is answered at once; a call that never started is cancelled when the run stops; a sender survives a tree move", async () => {
+  const { pi, live, state, cmd } = await setup();
+  const first = cmd({ case: "prompt", value: { text: "go" } }, "k-1");
+  await wait(5);
+  const u = user("go");
+  live.onMessageEnd(u);
+  live.onWorking(true);
+  pi.persist(u);
+  await first;
+  await wait(10);
+  const steering = cmd({ case: "prompt", value: { text: "and also", delivery: 2 } });
+  await wait(10);
+  const said = user("and also");
+  const t = performance.now();
+  live.onMessageEnd(said);
+  pi.persist(said);
+  const steer = await steering;
+  assert.equal(steer.body.case, "accepted", JSON.stringify(steer.body.value));
+  assert.ok(performance.now() - t < 500, "answered once pi took it, with no wait of its own");
+  const a = { role: "assistant", content: [{ type: "toolCall", id: "tc5", name: "bash", arguments: { command: "ls" } }], api: "x", provider: "p", model: "m", usage, stopReason: "toolUse", timestamp: 0 } as never;
+  live.onMessageStart(a);
+  live.onMessageEnd(a);
+  pi.persist(a);
+  live.onWorking(false);
+  await wait(20);
+  const call = state().items.find((i) => i.id === "tc5");
+  assert.ok(call?.kind.case === "tool");
+  assert.equal(call.kind.value.status, 5);
+  live.onTree(null as never);
+  await wait(20);
+  const mine = state().items.find((i) => i.kind.case === "user");
+  assert.ok(mine?.kind.case === "user");
+  assert.deepEqual([mine.kind.value.from, mine.kind.value.client, mine.kind.value.idempotencyKey], [2, "phone", "k-1"]);
+  const again = state().items.find((i) => i.id === "tc5");
+  assert.ok(again?.kind.case === "tool");
+  assert.equal(again.kind.value.status, 5);
   live.dispose();
 });

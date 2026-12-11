@@ -10,7 +10,7 @@ import { OptionSchema } from "@pirc/protocol/session";
 
 import { cutText } from "../pi/items.ts";
 import { nextNumber, noticeText, plainText } from "../notice.ts";
-import { ANSWERED, ANSWERED_OUTSIDE, BUSY, INVALID, ModelSession, NOT_OFFERED, Refused, WITHDRAWN, type Handler } from "../model/session.ts";
+import { ANSWERED, ANSWERED_OUTSIDE, BUSY, INVALID, ModelSession, NOT_OFFERED, Refused, type Handler } from "../model/session.ts";
 
 export type Model = { provider: string; id: string; name: string; reasoning: boolean; contextWindow: number; input: string[] };
 
@@ -152,9 +152,13 @@ export class ClaudeSession {
         // A step stopped without its step_end still gives what it held.
         if (this.agentItem) this.model.release(this.agentItem);
         this.aborted = this.aborted || e.aborted === true;
-        this.turnLeft();
-        // A turn that ended, not stopped, is worth a notification.
-        if (e.aborted !== true) this.notify(1, this.lastReply);
+        this.turnLeft(e.reason === "error" || e.reason === "refusal");
+        // A turn that ended, not stopped, is worth a notification: a
+        // failed one as failed; one that said nothing, none.
+        if (e.aborted !== true) {
+          if (e.reason === "error" || e.reason === "refusal") this.notify(2, this.lastReply || (e.reason === "refusal" ? "Claude declined" : "The turn failed"));
+          else if (this.lastReply) this.notify(1, this.lastReply);
+        }
         this.lastReply = "";
         this.rename();
         return this.setWorking(false);
@@ -173,7 +177,6 @@ export class ClaudeSession {
     const id = typeof h.model === "string" ? h.model : String(h.model?.id ?? "");
     this.current = this.o.models.find((m) => m.id === id || id.includes(m.name.split(" ")[0].toLowerCase())) ?? this.current;
     this.transcript = String(h.transcript ?? "");
-    if (Array.isArray(h.commands)) this.commandNames = new Set(h.commands.map(String));
     this.model = new ModelSession({ sessionId: String(h.sessionId), emit: this.o.emit, handler: this.handler(), now: this.o.now });
     this.name = this.o.title(this.transcript) ?? "";
     this.model.info({
@@ -189,6 +192,7 @@ export class ClaudeSession {
     });
     this.settings();
     this.actions();
+    if (Array.isArray(h.commands)) this.listCommands(h.commands);
     this.history(h.history ?? []);
   }
 
@@ -410,25 +414,41 @@ export class ClaudeSession {
     this.state();
   }
 
+  // Claude Code's slash commands, for clients: its own built-in ones run
+  // at the computer (most are interactive), but for what an action does;
+  // skills, the person's own, plugins' and MCP prompts run from here.
+  private listCommands(list: unknown[]): void {
+    const all = list.map((c) => (typeof c === "string" ? { name: c, description: "", source: "builtin" } : (c as { name: string; description?: string; source?: string })));
+    this.commandNames = new Set(all.map((c) => String(c.name)));
+    const KIND: Record<string, number> = { builtin: 1, user: 2, plugin: 4, mcp: 5 };
+    const ACTION: Record<string, string> = { compact: "compact", rename: "rename", model: "", effort: "" };
+    this.model.commands({
+      commands: all.map((c) => ({
+        name: String(c.name),
+        description: String(c.description ?? ""),
+        kind: KIND[c.source ?? ""] ?? 4,
+        atComputer: (c.source ?? "builtin") === "builtin",
+        action: ACTION[c.name] ?? "",
+      })),
+    });
+  }
+
   // A notice a notification may show: its number rises with each.
   private notify(kind: number, text: string): void {
     this.noticeNumber = nextNumber(this.noticeNumber, this.now());
     this.model.infoChange({ notice: { number: this.noticeNumber, kind, text: noticeText(plainText(text)) } });
   }
 
-  // What a turn that ended leaves open: a call still going was cut off,
-  // a reply still streaming stopped, a question no longer asked.
-  private turnLeft(): void {
+  // What a turn that ended leaves open: a call still going was cut off, a
+  // reply still streaming stopped (or failed). A question stays: a
+  // background agent's may outlive the turn, and the plugin closes each.
+  private turnLeft(failed = false): void {
     for (const it of this.model.state.items) {
       if (it.kind.case === "tool" && (it.kind.value.status === 1 || it.kind.value.status === 2)) {
         this.model.item({ ...it, kind: { case: "tool", value: { ...it.kind.value, status: 5, cancellable: false } } });
       } else if (it.kind.case === "agent" && !it.kind.value.stopReason && it.id === this.agentItem) {
-        this.model.item({ ...it, kind: { case: "agent", value: { ...it.kind.value, stopReason: 3 } } });
+        this.model.item({ ...it, kind: { case: "agent", value: { ...it.kind.value, stopReason: failed ? 5 : 3 } } });
       }
-    }
-    for (const id of [...this.pending.keys()]) {
-      this.pending.delete(id);
-      this.model.closeRequest(id, WITHDRAWN);
     }
     this.agentItem = "";
   }
@@ -492,10 +512,17 @@ export class ClaudeSession {
       prompt: async (p, client, key) => {
         // Refused before any photo is saved: a refused prompt leaves none.
         if (p.attachments.some((at) => !at.mediaType.startsWith("image/"))) throw new Refused(NOT_OFFERED, "Claude Code takes photos only");
-        if (!p.text.trim() && !p.attachments.length) throw new Refused(INVALID, "an empty prompt");
+        if (!p.command && !p.text.trim() && !p.attachments.length) throw new Refused(INVALID, "an empty prompt");
         if (p.delivery > 2) throw new Refused(NOT_OFFERED, "Claude Code takes a prompt now or into the turn under way");
         const steer = p.delivery === 2;
         if (this.working && !steer) throw new Refused(BUSY, "Claude is working: steer, or wait for the turn to end");
+        // A listed command (ModelSession checked it runs from here).
+        if (p.command) {
+          if (p.attachments.length) throw new Refused(INVALID, "a command takes no photos");
+          await must({ c: "run", command: p.command, args: p.text });
+          this.user(`/${p.command}${p.text ? ` ${p.text}` : ""}`, 2, client, key);
+          return this.model.state.items[this.model.state.items.length - 1]?.id;
+        }
         let text = p.text;
         for (const at of p.attachments) text += `\n\n[Photo from PiRC: ${this.o.savePhoto(this.model.sessionId, at.inline, at.mediaType)}]`;
         text = text.trim();

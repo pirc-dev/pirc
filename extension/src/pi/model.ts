@@ -3,6 +3,7 @@
 // clients' commands become Live's requests, so that pi behaves the same
 // whichever protocol a client speaks. Live does what pi allows and checks
 // what pi needs; ModelSession adds the model's own checks before it.
+import type { Saved } from "../attachments.ts";
 import type { Ended } from "../questions.ts";
 import { create } from "@bufbuild/protobuf";
 import { timestampMs } from "@bufbuild/protobuf/wkt";
@@ -21,15 +22,15 @@ import {
   type SessionMessage,
 } from "@pirc/protocol";
 import type { Item, SessionCommand, SessionReply } from "@pirc/protocol/session";
-import { findItem } from "@pirc/protocol/session";
+import { findItem, SessionReplySchema } from "@pirc/protocol/session";
 
 import { ANSWERED, ANSWERED_OUTSIDE, BUSY, DISMISSED, EXPIRED, WITHDRAWN, CONFLICT, FAILED, GONE, INVALID, ModelSession, NOT_OFFERED, RATE_LIMITED, Refused, TIMED_OUT, type Handler } from "../model/session.ts";
-import { BUILTIN_COMMANDS } from "../live.ts";
+import { BUILTIN_COMMANDS, PROMPT_ECHO_MS } from "../live.ts";
 import { cutText, diffCounts, modelItems } from "./items.ts";
 
 /** What PiModel needs of Live. */
 export interface LiveLike {
-  onRequest(m: SessionMessage, respond: (reply: SessionMessage) => void): void;
+  onRequest(m: SessionMessage, respond: (reply: SessionMessage) => void, files?: Saved[]): void;
   /** The branch whole, as items. */
   branchItems(): ConversationItem[];
   announcement(): SessionAnnouncement;
@@ -60,6 +61,8 @@ export interface PiModelOptions {
   sessionId: string;
   emit: ConstructorParameters<typeof ModelSession>[0]["emit"];
   now?: () => number;
+  /** Saves a client's file (not a photo) where pi can read it. */
+  saveFile?: (client: string, name: string, mimeType: string, data: Uint8Array) => Saved;
 }
 
 export class PiModel {
@@ -76,12 +79,19 @@ export class PiModel {
   // A streamed reply's item id (Live's message id) to pi's entry id, once
   // pi has saved it: what navigate and fork name.
   private entryOf = new Map<string, string>();
+  // Who sent each prompt seen as it came, by item: the last few thousand.
+  private senders = new Map<string, { from: number; client: string; idempotencyKey: string }>();
+
+  private remember(id: string, who: { from: number; client: string; idempotencyKey: string }): void {
+    this.senders.set(id, who);
+    if (this.senders.size > 4096) this.senders.delete(this.senders.keys().next().value!);
+  }
   // Clients' prompts by Live's request id: who sent each, its key, its item.
   private prompts = new Map<string, { client: string; idempotencyKey: string; itemId?: string; got?: () => void }>();
 
   constructor(
     private readonly live: LiveLike,
-    o: PiModelOptions,
+    private readonly o: PiModelOptions,
   ) {
     this.model = new ModelSession({ sessionId: o.sessionId, emit: o.emit, handler: this.handler(), now: o.now });
   }
@@ -91,13 +101,13 @@ export class PiModel {
   }
 
   /** Live's request, answered: its reply. */
-  private ask(body: SessionMessage["body"]): Promise<SessionMessage> {
-    return new Promise((resolve) => this.live.onRequest(create(SessionMessageSchema, { body } as never), resolve));
+  private ask(body: SessionMessage["body"], files: Saved[] = []): Promise<SessionMessage> {
+    return new Promise((resolve) => this.live.onRequest(create(SessionMessageSchema, { body } as never), resolve, files));
   }
 
   /** Live's request, carried out, or Refused with its reason. */
-  private async must(body: SessionMessage["body"]): Promise<SessionMessage> {
-    const r = await this.ask(body);
+  private async must(body: SessionMessage["body"], files: Saved[] = []): Promise<SessionMessage> {
+    const r = await this.ask(body, files);
     if (r.body.case === "error") throw new Refused(CODE[r.body.value.code] ?? FAILED, r.body.value.message);
     return r;
   }
@@ -117,6 +127,9 @@ export class PiModel {
     const streamed = new Map([...this.entryOf].map(([id, entry]) => [entry, id]));
     this.entryOf.clear();
     const items = this.items(this.live.branchItems()).map((it) => {
+      // Who sent a prompt, as seen when it came: the branch does not say.
+      const sent = it.kind.case === "user" ? this.senders.get(it.id) : undefined;
+      if (sent && it.kind.case === "user") Object.assign(it.kind.value, sent);
       const id = streamed.get(it.id);
       if (!id) return it;
       this.entryOf.set(id, it.id);
@@ -126,7 +139,7 @@ export class PiModel {
   }
 
   private items(conv: ConversationItem[]): Item[] {
-    return modelItems(conv, this.running).map((it) => (it.id ? it : { ...it, id: `x${this.nextId++}` }));
+    return modelItems(conv, this.running, this.announced?.working ?? false).map((it) => (it.id ? it : { ...it, id: `x${this.nextId++}` }));
   }
 
   private async loadModels(): Promise<void> {
@@ -186,10 +199,10 @@ export class PiModel {
       }
       case "workingChanged":
         if (!b.value.working) {
-          // A call still going when the run stopped was cut off.
-          for (const id of this.running) {
-            const it = this.held(id);
-            if (it?.kind.case === "tool" && it.kind.value.status <= 2) this.model.item({ ...it, kind: { case: "tool", value: { ...it.kind.value, status: 5, cancellable: false } } });
+          // A call not done when the run stopped was cut off, whether it
+          // had started or not.
+          for (const it of this.model.state.items) {
+            if (it.kind.case === "tool" && it.kind.value.status <= 2) this.model.item({ ...it, kind: { case: "tool", value: { ...it.kind.value, status: 5, cancellable: false } } });
           }
           this.running.clear();
         }
@@ -242,11 +255,13 @@ export class PiModel {
         const sent = this.prompts.get(b.value.requestId);
         if (sent) {
           Object.assign(it.kind.value, { from: 2, client: sent.client, idempotencyKey: sent.idempotencyKey });
+          this.remember(own, { from: 2, client: sent.client, idempotencyKey: sent.idempotencyKey });
           sent.itemId = own;
           sent.got?.();
         } else if (!b.value.requestId) {
           // Seen as it was sent, and no client's: typed at the computer.
           it.kind.value.from = 1;
+          this.remember(own, { from: 1, client: "", idempotencyKey: "" });
         }
       }
       const was = this.held(own);
@@ -263,6 +278,8 @@ export class PiModel {
   /** Reads pi's announcement afresh: what changed while no one was told. */
   refresh(): void {
     this.announce(this.live.announcement());
+    // A /reload may have brought other extensions' commands.
+    void this.loadCommands();
   }
 
   private announce(a: SessionAnnouncement): void {
@@ -325,7 +342,7 @@ export class PiModel {
       { id: "clear", label: "New session", req: "new_session", available: idle, why: busy },
       { id: "resume", label: "Resume", req: "resume", available: idle, why: busy, takes: [3] },
       { id: "navigate", label: "Go to", req: "navigate_tree", available: idle, why: busy, takes: [1] },
-      { id: "reload", label: "Reload", req: "reload", available: idle, why: busy },
+      { id: "pi/reload", label: "Reload", req: "reload", available: idle, why: busy },
       { id: "quit", label: "Quit", req: "stop", available: true, why: "" },
       { id: a.notificationsMuted ? "unmute" : "mute", label: a.notificationsMuted ? "Unmute" : "Mute", req: "set_muted", available: true, why: "" },
     ];
@@ -363,23 +380,55 @@ export class PiModel {
         const text = p.command ? `/${p.command}${p.text ? ` ${p.text}` : ""}` : p.text;
         const delivery = p.delivery === 2 ? Delivery.STEER : p.delivery === 3 ? Delivery.FOLLOW_UP : Delivery.UNSPECIFIED;
         if (p.delivery > 3) throw new Refused(NOT_OFFERED, "pi takes a prompt now, steering, or queued after the turn");
-        const images = p.attachments.map((a) => {
-          if (!a.mediaType.startsWith("image/")) throw new Refused(NOT_OFFERED, "pi takes photos only");
-          return { $typeName: "pirc.v1alpha1.Image" as const, mimeType: a.mediaType, data: a.inline };
-        });
+        // Photos go to the model; other files are saved where pi reads
+        // them, and named in the prompt, as Live names a client's files.
+        const photos = p.attachments.filter((a) => a.mediaType.startsWith("image/"));
+        const others = p.attachments.filter((a) => !a.mediaType.startsWith("image/"));
+        if (others.length && !this.o.saveFile) throw new Refused(NOT_OFFERED, "pi takes photos only here");
+        const images = photos.map((a) => ({ $typeName: "pirc.v1alpha1.Image" as const, mimeType: a.mediaType, data: a.inline }));
+        let files: Saved[];
+        try {
+          files = others.map((a) => this.o.saveFile!(client, a.name, a.mediaType, a.inline));
+        } catch (e) {
+          throw new Refused(INVALID, e instanceof Error ? e.message : String(e));
+        }
         const requestId = this.rid();
+        // pi idle as it is sent: the prompt starts a run, and is saved.
+        const idle = !this.announced?.working;
         this.prompts.set(requestId, { client, idempotencyKey });
         try {
-          await this.must({ case: "prompt", value: { requestId, text, images, delivery } } as never);
-          // pi takes the prompt, then saves it: its item comes a moment
-          // later, or (steered, queued) once pi reaches it.
+          await this.must({ case: "prompt", value: { requestId, text, images, delivery } } as never, files);
+          // An idle pi takes a plain prompt, then saves it: its item comes
+          // a moment later. A steered or queued one waits for pi to reach
+          // it, and a command may make no item: those are answered now.
           const sent = this.prompts.get(requestId);
-          if (sent && !sent.itemId) await new Promise<void>((res) => ((sent.got = res), setTimeout(res, 2000).unref?.()));
+          const soon = idle && delivery === Delivery.UNSPECIFIED && !text.startsWith("/");
+          if (soon && sent && !sent.itemId) await new Promise<void>((res) => ((sent.got = res), setTimeout(res, 2000).unref?.()));
           return this.prompts.get(requestId)?.itemId;
         } finally {
-          // Its item, if pi echoed it later, still says who sent it.
-          setTimeout(() => this.prompts.delete(requestId), 60_000).unref?.();
+          // Its item, whenever pi reaches it, still says who sent it: for as
+          // long as Live matches a prompt to its echo.
+          setTimeout(() => this.prompts.delete(requestId), PROMPT_ECHO_MS).unref?.();
         }
+      },
+      // pi's tree: each branch by its last entry, as its item is named.
+      other: async (c) => {
+        if (c.body.case !== "listBranches") throw new Refused(NOT_OFFERED, "not offered by this agent");
+        const r = await this.must({ case: "listTree", value: { requestId: this.rid() } } as never);
+        if (r.body.case !== "tree") throw new Refused(FAILED, "pi gave no tree");
+        const named = new Map([...this.entryOf].map(([id, entry]) => [entry, id]));
+        return create(SessionReplySchema, {
+          body: {
+            case: "branches",
+            value: {
+              truncated: r.body.value.truncated,
+              branches: r.body.value.branches.map((b) => ({
+                leafItemId: named.get(b.leafId) ?? b.leafId, current: b.current, prompt: b.prompt, latest: b.last,
+                modifiedAt: b.modifiedAt ? BigInt(timestampMs(b.modifiedAt)) : 0n, items: b.messageCount,
+              })),
+            },
+          },
+        });
       },
       answer: async (a, r, client) => {
         const q = this.questions.get(r.id);
@@ -425,7 +474,7 @@ export class PiModel {
           case "navigate":
             if (!a.itemId) throw new Refused(INVALID, "go to which message?");
             return void (await this.must({ case: "navigateTree", value: { requestId, entryId: this.entryOf.get(a.itemId) ?? a.itemId, summarize: a.summarize } } as never));
-          case "reload":
+          case "pi/reload":
             return void (await this.must({ case: "reload", value: { requestId } } as never));
           case "quit":
             return void (await this.must({ case: "stop", value: { requestId } } as never));

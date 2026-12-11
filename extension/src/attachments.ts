@@ -5,7 +5,7 @@
 // which pi reads with its tools. The session's directory goes when the
 // session ends, and anything left a day old is swept when the extension
 // starts.
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, writeSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { Attachment, AttachmentChunk } from "@pirc/protocol";
@@ -203,6 +203,17 @@ export class Uploads {
     } finally {
       for (const k of keys) if (this.uploads.has(k)) this.drop(k);
     }
+  }
+
+  // A file that came whole (the session model's inline attachment), saved
+  // as one taken from its pieces is, within the same cap.
+  saveWhole(sessionId: string, client: string, name: string, mimeType: string, data: Uint8Array): Saved {
+    if (data.length > ATTACHMENTS_MAX) throw new Error(`its files are over ${ATTACHMENTS_MAX / (1024 * 1024)} MiB`);
+    const dir = join(this.sessionDir(sessionId), `${safeName(client).slice(0, 16)}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const path = join(dir, safeName(name || "file"));
+    writeFileSync(path, data, { mode: 0o600, flag: "wx" });
+    return { path, name: safeName(name || "file"), mimeType: safeMime(mimeType), size: data.length };
   }
 
   // The session's files and uploads, gone: it has ended.

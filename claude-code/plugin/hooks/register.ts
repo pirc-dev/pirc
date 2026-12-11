@@ -43,6 +43,10 @@ async function handle($: any, c: any) {
       case 'effort':
         S.effort = EFFORTS.includes(c.level) ? c.level : undefined
         break
+      // A client's slash command: a skill, the person's own, a plugin's.
+      case 'run':
+        text = (await $.command.run({ command: c.command, args: c.args ?? '' }))?.text ?? ''
+        break
       case 'rename':
         text = (await $.command.run({ command: 'rename', args: c.name }))?.text ?? ''
         break
@@ -168,18 +172,7 @@ export const register: Register = on => {
     const opened = await $.process.open({ argv: ['/usr/bin/env', 'node', bridge] })
     S.token = opened.token
     void loop($).catch(err => $.ui.log(`pirc: ${String(err)}`))
-    const info = await $.session.info()
-    const history = await $.session.messages().catch(() => [])
-    send($, {
-      t: 'hello',
-      sessionId: await $.session.id(),
-      cwd: await $.session.cwd(),
-      transcript: info.transcriptPath ?? '',
-      model: await $.session.model(),
-      history,
-      // The slash commands Claude Code has: what typed text would run.
-      commands: (await $.command.list().catch(() => [])).map((c: any) => c.name),
-    })
+    await hello($)
     void reportUsage($)
     $.ui.status('PiRC: starting')
     await $.command.register({ name: 'pirc', description: 'PiRC: join this computer to your account', argumentHint: 'join [--replace]' }).catch(() => {})
@@ -208,6 +201,14 @@ export const register: Register = on => {
   on('prompt.attachment', ($, e: any, next) => {
     if (!e.agentId && typeof e.detail?.planFilePath === 'string') S.planFile = e.detail.planFilePath
     return next(e)
+  })
+
+  // A /clear, a resume or a fork goes on in this process under another
+  // session, with no session.start: the bridge hears of it here.
+  on('classic.SessionStart', async ($, e: any, next) => {
+    const r = await next(e)
+    if (S.token && !e.agent_type && (e.source === 'clear' || e.source === 'resume' || e.source === 'fork')) await hello($).catch(err => $.ui.log(`pirc: ${String(err)}`))
+    return r
   })
 
   on('session.end', async ($, e, next) => {
@@ -278,7 +279,7 @@ export const register: Register = on => {
   on('turn.complete', ($, e, next) => {
     const x: any = e
     if (x.agentId === undefined) {
-      send($, { t: 'turn_end', aborted: x.isAborted === true })
+      send($, { t: 'turn_end', aborted: x.isAborted === true, reason: x.reason })
       S.turnId = undefined
       void reportUsage($)
     }
@@ -329,8 +330,28 @@ export const register: Register = on => {
     } catch (err) {
       $.ui.log(`pirc: waiting for an answer failed: ${String(err)}`)
     }
+    // Given up on (the turn stopped) or answered at the terminal: clients
+    // stop showing it.
+    if (S.asks.has(id)) send($, { t: 'ask_closed', id })
     S.asks.delete(id)
     S.answers.delete(id)
     return next(e)
+  })
+}
+
+// The session this process is on now, for the bridge: at the start, and
+// after a /clear or a resume puts another in its place.
+async function hello($: any) {
+  const info = await $.session.info()
+  const history = await $.session.messages().catch(() => [])
+  send($, {
+    t: 'hello',
+    sessionId: await $.session.id(),
+    cwd: await $.session.cwd(),
+    transcript: info.transcriptPath ?? '',
+    model: await $.session.model(),
+    history,
+    // The slash commands Claude Code has: what typed text would run.
+    commands: (await $.command.list().catch(() => [])).map((c: any) => ({ name: c.name, description: c.description, source: c.source })),
   })
 }

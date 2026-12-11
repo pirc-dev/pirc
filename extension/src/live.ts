@@ -136,7 +136,7 @@ const DELTA_MS = 50;
 const PROGRESS_MS = 250;
 // A prompt not seen echoed as a user message within this time is
 // forgotten (a command, or a prompt template that expanded).
-const PROMPT_ECHO_MS = 10 * 60_000;
+export const PROMPT_ECHO_MS = 10 * 60_000;
 // How long a prompt sent to an idle pi may take to start a run before the
 // client is told it timed out. pi refuses a prompt (no credentials, an
 // input handler that consumed it) only on its own screen.

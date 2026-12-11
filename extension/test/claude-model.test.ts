@@ -187,7 +187,7 @@ test("Fable review: a turn that ends raises a notice, a question or permission r
   assert.equal(flush().info?.notice?.number, second.number);
 });
 
-test("Fable review: a turn stopped with a call still going cancels it, and withdraws a question still open", () => {
+test("Fable review: a turn stopped with a call still going cancels it; a question stays until the plugin closes it (a background agent's may outlive the turn)", () => {
   const { c, flush } = rig();
   c.onLine({ t: "turn_start" });
   c.onLine({ t: "step_start", model: "claude-sonnet-5-5" });
@@ -196,10 +196,13 @@ test("Fable review: a turn stopped with a call still going cancels it, and withd
   c.onLine({ t: "tool_start", id: "toolu_9", key: "t9", name: "Bash", input: { command: "sleep 100" } });
   c.onLine({ t: "ask", id: "p2", tool: "Bash", input: { command: "rm x" }, suggestions: [] });
   c.onLine({ t: "turn_end", aborted: true });
-  const s = flush();
+  let s = flush();
   const t = s.items.filter((i) => i.kind.case === "tool").at(-1);
   assert.ok(t?.kind.case === "tool");
   assert.deepEqual([t.kind.value.status, t.kind.value.cancellable], [5, false]);
+  assert.equal(s.requests.length, 1);
+  c.onLine({ t: "ask_closed", id: "p2" });
+  s = flush();
   assert.equal(s.requests.length, 0);
   assert.notEqual(s.info?.state?.status, 3);
 });
@@ -219,4 +222,26 @@ test("Fable review: a compaction is an item, with its summary and sizes", () => 
   const it = flush().items.at(-1);
   assert.ok(it?.kind.case === "compacted");
   assert.deepEqual([it.kind.value.summary, it.kind.value.tokensBefore, it.kind.value.tokensAfter, it.kind.value.trigger], ["We fixed the build.", 90000n, 12000n, 2]);
+});
+
+test("Fable review round 2: a failed turn raises a failed notice; a turn that said nothing raises none", () => {
+  const { c, flush } = rig();
+  c.onLine({ t: "turn_start" });
+  c.onLine({ t: "turn_end", aborted: false, reason: "answer" });
+  assert.equal(flush().info?.notice, undefined);
+  c.onLine({ t: "turn_start" });
+  c.onLine({ t: "turn_end", aborted: false, reason: "error" });
+  assert.equal(flush().info?.notice?.kind, 2);
+});
+
+test("Fable review round 2: Claude Code's commands are listed; a skill runs from here through the plugin, a built-in one only at the computer", async () => {
+  const { c, cmd, plugin, flush } = rig();
+  c.onLine({ t: "hello", sessionId: "s1", cwd: "/w", transcript: "/t.jsonl", model: "claude-sonnet-5-5", history: [], commands: [{ name: "clear", description: "Clear", source: "builtin" }, { name: "deploy", description: "Ship it", source: "user" }] });
+  const listed = flush().commands?.commands.map((x) => [x.name, x.atComputer]);
+  assert.deepEqual(listed, [["clear", true], ["deploy", false]]);
+  const ran = await cmd({ case: "prompt", value: { command: "deploy", text: "to staging" } });
+  assert.equal(ran.body.case, "accepted");
+  assert.deepEqual(plugin.at(-1), { c: "run", command: "deploy", args: "to staging" });
+  const clear = await cmd({ case: "prompt", value: { command: "clear" } });
+  assert.equal(clear.body.case === "rejection" && clear.body.value.code, 8);
 });

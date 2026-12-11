@@ -300,9 +300,24 @@ function usage(e: { usd?: number; tokens?: number; window?: number }): void {
 function start(h: { sessionId: string; cwd: string; transcript: string; model: unknown; history: never[] }): void {
   const id = typeof h.model === "string" ? h.model : String((h.model as { id?: string })?.id ?? "");
   s.state.model = MODELS.find((m) => m.id === id || id.includes(m.name.split(" ")[0].toLowerCase())) ?? s.state.model;
+  const session = { sessionId: h.sessionId, cwd: h.cwd, file: h.transcript, name: titleOf(h.transcript) };
+  if (replacing) {
+    // A /clear or a resume: the process goes on under this session.
+    const r = replacing;
+    replacing = undefined;
+    clearTimeout(r.timer);
+    calls.clear();
+    return s.replace(session, r.reason === "clear" ? "new" : "resume", () => loadHistory(h.history ?? []));
+  }
   loadHistory(h.history ?? []);
-  s.start({ sessionId: h.sessionId, cwd: h.cwd, file: h.transcript, name: titleOf(h.transcript) });
+  s.start(session);
 }
+
+// A session that ended for another to take its place in this process (a
+// /clear, a resume): the next hello names it. With none in a while, the
+// process is taken to be going.
+let replacing: { reason: string; timer: NodeJS.Timeout } | undefined;
+const REPLACED_WAIT_MS = 30_000;
 
 const TRACE = process.env.PIRC_CLAUDE_TRACE;
 // The mod's key for each tool call running -> the call's id.
@@ -363,16 +378,37 @@ function onLine(e: Record<string, any>): void {
       s.closeQuestion(`${e.id}:instead`);
       return s.closeQuestion(e.id);
     case "end":
+      if (e.reason === "clear" || e.reason === "resume") {
+        replacing = {
+          reason: e.reason,
+          timer: setTimeout(() => {
+            s.end();
+            setTimeout(() => process.exit(0), 500).unref();
+          }, REPLACED_WAIT_MS),
+        };
+        return;
+      }
       s.end();
       setTimeout(() => process.exit(0), 500).unref();
       return;
   }
 }
 
+// Why the session on the model ended, while the one in its place is awaited.
+let ending: string | undefined;
+
 // Every line also to the session's model, made at hello.
 function modelLine(e: Record<string, any>): void {
   if (e.t === "reply") return;
   try {
+    // The session a /clear or resume ended, when the next one says hello:
+    // ended for it, named by it.
+    if (e.t === "hello" && claude && ending) {
+      claude.model.ended(ending === "clear" ? 2 : 3, String(e.sessionId ?? ""));
+      adapter.remove(claude.model.sessionId);
+      claude = undefined;
+      ending = undefined;
+    }
     // Only when the session may go on the model at all.
     if (e.t === "hello" && !claude && pircdSettings(configPath()).model) {
       const c = new ClaudeSession({
@@ -386,6 +422,12 @@ function modelLine(e: Record<string, any>): void {
       c.onLine(e);
       claude = c;
       adapter.add(c.model);
+      return;
+    }
+    if (e.t === "end" && claude && (e.reason === "clear" || e.reason === "resume")) {
+      // Ended once the session in its place is known (its hello), or as
+      // the process goes.
+      ending = e.reason;
       return;
     }
     claude?.onLine(e);

@@ -535,17 +535,42 @@ export function standIn(agent: Agent, first: Model) {
     // another extension's do.
     host.dialogs.listen(pi.events);
     host.bind(pi as never, ctx as never, { type: "session_start", reason: "startup" } as never);
-    const l = live();
-    if (l) {
-      const own = l.announcement.bind(l);
-      l.announcement = () => {
-        const a = own();
-        a.requests = a.requests.filter((r) => SUPPORTED.has(r));
-        return a;
-      };
-      l.onAnnouncementChanged();
-    }
+    announced();
     log(`session ${s.sessionId} in ${s.cwd}`);
+  }
+
+  // The session's announcement, with only the requests this agent takes.
+  function announced(): void {
+    const l = live();
+    if (!l) return;
+    const own = l.announcement.bind(l);
+    l.announcement = () => {
+      const a = own();
+      a.requests = a.requests.filter((r) => SUPPORTED.has(r));
+      return a;
+    };
+    l.onAnnouncementChanged();
+  }
+
+  /**
+   * Another session in this process in place of this one (a clear, a
+   * resume): the old one ends as pi's does for the reason, on the same link.
+   */
+  function replace(s: { sessionId: string; cwd: string; file: string; name?: string }, reason: "new" | "resume", fill: () => void = () => {}): void {
+    host.unbind(pi as never, reason);
+    entries.length = 0;
+    leaf = null;
+    // Its history, before it is bound, as at the start.
+    fill();
+    state.sessionId = s.sessionId;
+    state.cwd = s.cwd;
+    state.file = s.file;
+    state.name = s.name;
+    state.started = new Date().toISOString();
+    state.working = false;
+    host.bind(pi as never, ctx as never, { type: "session_start", reason } as never);
+    announced();
+    log(`session ${s.sessionId} in ${s.cwd} (${reason})`);
   }
 
   function end(): void {
@@ -559,6 +584,7 @@ export function standIn(agent: Agent, first: Model) {
     log,
     live,
     start,
+    replace,
     end,
     user,
     working,
