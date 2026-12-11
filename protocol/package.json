@@ -7,7 +7,8 @@
     "./v1alpha2": "./v1alpha2.ts",
     "./local": "./local.ts",
     "./session": "./session.ts",
-    "./v2": "./v2.ts"
+    "./v2": "./v2.ts",
+    "./log": "./log.ts"
   },
   "dependencies": {
     "@bufbuild/protobuf": "2.16.0"
