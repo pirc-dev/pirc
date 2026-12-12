@@ -505,6 +505,19 @@ async function claudeRun(): Promise<void> {
   await turn(x, "prompt 4");
   await check("after the stop and a turn");
 
+  step("Claude: a question, shown to the client and answered there");
+  await command(x, { prompt: { text: "Call the AskUserQuestion tool once to ask me: pick A or B (options A and B). Then reply with just the letter I picked." } }, "prompt q");
+  const q = await until("the question", () => x.s.requests.find((r) => r.kind.case !== "permission"), 120_000);
+  console.log(`  request ${q.kind.case}: ${q.title}; session state ${json(x.s.info?.state)}`);
+  assert.equal(x.s.info?.state?.status, 3, "the session waits for the person");
+  const qs = q.kind.case === "form" ? q.kind.value.questions : [];
+  const b = qs[0]?.options.find((o) => /^B$/.test(o.label));
+  assert.ok(b, `no option B in ${json(q.kind)}`);
+  await command(x, { answer: { requestId: q.id, revision: q.revision, fields: [{ questionId: qs[0]!.id, optionIds: [b.id] }] } }, "answer q");
+  await turn(x, "prompt q");
+  const said = conversation(x.s).entries.filter((e) => e.kind.case === "agent").at(-1);
+  console.log(`  replied: ${json(said?.kind.value)}`.slice(0, 200));
+
   step("Claude: a background shell, stopped from the client");
   // A sleep no other program runs, so that its process can be looked for.
   const nap = `sleep ${600 + (process.pid % 300)}.5`;
@@ -606,6 +619,31 @@ async function resumeRun(): Promise<void> {
   console.log(`  ${before} entries at first, ${entries.length} paged in; ${calls.length - lost.length} of ${calls.length} calls since the last compaction`);
   assert.deepEqual(lost.slice(0, 10), [], `calls the client never got (${lost.length})`);
   assert.equal(x.s.info?.historyPartial, false, "said to be partial");
+  // What Claude sent the person (SendUserFile, which only a session followed
+  // from another device has): a card, each image fetched by its ref.
+  // Claude Code may keep calls from before the boundary: each card is one
+  // of the transcript's calls, and each such call in the history has one.
+  const sentIds = new Set(lines.filter((l) => l.type === "assistant" && !l.isSidechain).flatMap((l) => (l.message?.content ?? []).filter((b: any) => b.type === "tool_use" && b.name === "SendUserFile").map((b: any) => b.id as string)));
+  const cards = entries.filter((e) => e.kind.case === "custom" && e.kind.value.label === "Sent to you");
+  const sentHeld = [...held].filter((id) => sentIds.has(id));
+  for (const c of cards) if (c.kind.case === "custom") console.log(`  card: ${json({ markdown: c.kind.value.markdown, images: c.kind.value.images.map((i) => [i.ref, Number(i.size), i.inline.length]) })}`);
+  console.log(`  ${sentIds.size} SendUserFile call(s) in the transcript, ${sentHeld.length} in the history, ${cards.length} card(s)`);
+  assert.equal(cards.length, sentHeld.length, "a card for each SendUserFile in the history");
+  for (const c of cards) {
+    if (c.kind.case !== "custom") continue;
+    for (const img of c.kind.value.images) {
+      let got = img.inline.length;
+      for (let more = !got; more; ) {
+        const r = await ask(x, { command: { idempotencyKey: `k${seq}`, detail: { ref: img.ref, part: 4, offset: String(got) } } }, "an image's bytes");
+        const v = r.body.case === "reply" ? r.body.value.result : undefined;
+        if (v?.case !== "command" || v.value.body.case !== "detail") throw new Error(`${img.ref}: ${json(v)}`);
+        got += v.value.body.value.data.length;
+        more = v.value.body.value.more;
+      }
+      assert.equal(got, Number(img.size), `${img.ref} whole`);
+      console.log(`  ${img.ref}: ${got} bytes`);
+    }
+  }
   keys("C-c");
   await sleep(300);
   keys("C-c");

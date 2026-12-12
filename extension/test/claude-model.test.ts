@@ -964,3 +964,50 @@ test("a stop Claude Code refuses reaches the client", async () => {
   assert.equal(r.body.case, "rejection");
   assert.match(JSON.stringify(r.body.value, (_k, v) => (typeof v === "bigint" ? String(v) : v)), /No task found/);
 });
+
+test("what Claude sends the person is a card: its images by ref, kept beside the photos; other files by name", async () => {
+  const sent: SessionEvent[] = [];
+  const kept: string[] = [];
+  const bytes = new Map([["/tmp/pirc-claude/s5/sent-abc.png", new Uint8Array(200_000)], ["/tmp/pirc-claude/s5/sent-def.png", new Uint8Array(10)]]);
+  const c = new ClaudeSession({
+    version: "1", models: MODELS, command: async () => ({ ok: true, text: "" }), emit: (b) => sent.push(...b), savePhoto: () => "", title: () => undefined,
+    readPhoto: (p) => bytes.get(p),
+    keepSent: (_s, p) => (kept.push(p), p.endsWith("big.png") ? "/tmp/pirc-claude/s5/sent-abc.png" : p.endsWith("small.png") ? "/tmp/pirc-claude/s5/sent-def.png" : undefined),
+  });
+  c.onLine({ t: "hello", sessionId: "s5", cwd: "/w", transcript: "", model: "claude-sonnet-5-5", history: [] });
+  c.onLine({ t: "turn_start" });
+  c.onLine({ t: "tool_start", id: "toolu_s", key: "k", name: "SendUserFile", input: { files: ["/w/big.png", "/w/small.png", "/w/notes.pdf"], caption: "The mockups" } });
+  c.onLine({ t: "tool_end", key: "k", name: "SendUserFile", text: "3 files delivered to user." });
+  c.model.flush();
+  const s = reduce(emptyState(), sent);
+  const card = s.entries.find((e) => e.kind.case === "custom");
+  assert.ok(card?.kind.case === "custom");
+  assert.equal(card.kind.value.label, "Sent to you");
+  assert.equal(card.kind.value.markdown, "The mockups\n- `notes.pdf`");
+  assert.deepEqual(kept, ["/w/big.png", "/w/small.png"]);
+  // The big one by ref alone, the small one with its bytes; each ref reads its copy.
+  assert.deepEqual(card.kind.value.images.map((x) => [x.mediaType, x.ref, x.inline.length, Number(x.size)]), [
+    ["image/png", "photo:sent-abc.png", 0, 200_000],
+    ["image/png", "photo:sent-def.png", 10, 10],
+  ]);
+  const r = await c.model.command(create(SessionCommandSchema, { body: { case: "detail", value: { ref: "photo:sent-abc.png", part: 4, offset: 0n } } }), "phone");
+  assert.equal(r.body.case, "detail");
+  // After the call's result, on the conversation.
+  const path = conversation(s).entries.map((e) => e.kind.case);
+  assert.deepEqual(path.slice(-3), ["call", "result", "custom"]);
+});
+
+test("a SendUserFile in the history is the same card", () => {
+  const sent: SessionEvent[] = [];
+  const c = new ClaudeSession({ version: "1", models: MODELS, command: async () => ({ ok: true, text: "" }), emit: (b) => sent.push(...b), savePhoto: () => "", title: () => undefined, readPhoto: () => new Uint8Array(5), keepSent: (_s, p) => `/tmp/pirc-claude/s6/sent-${p.length}.png` });
+  c.onLine({ t: "hello", sessionId: "s6", cwd: "/w", transcript: "", model: "claude-sonnet-5-5", history: [
+    { role: "user", text: "show me" },
+    { role: "assistant", text: "Here.", toolUses: [{ tool_use_id: "toolu_h", tool: "SendUserFile", input: { files: ["/w/a.png"] }, text: "1 file delivered to user." }] },
+  ] });
+  c.model.flush();
+  const s = reduce(emptyState(), sent);
+  const card = s.entries.find((e) => e.kind.case === "custom");
+  assert.ok(card?.kind.case === "custom");
+  assert.equal(card.kind.value.images.length, 1);
+  assert.equal(card.kind.value.markdown, "");
+});

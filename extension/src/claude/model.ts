@@ -51,6 +51,12 @@ export interface ClaudeOptions {
   savePhoto: (sessionId: string, data: Uint8Array, mediaType: string) => string;
   /** A photo savePhoto saved, read back for the history; undefined when gone. */
   readPhoto?: (path: string) => Uint8Array | undefined;
+  /**
+   * An image Claude sent the person (SendUserFile), kept beside the photos:
+   * the copy's path, which readPhoto reads; undefined when it is no image
+   * or cannot be read.
+   */
+  keepSent?: (sessionId: string, path: string) => string | undefined;
   /** The session's name from its transcript, as Claude Code titles it. */
   title: (transcript: string) => string | undefined;
   /** A plan file's text; undefined when it cannot be read. */
@@ -375,6 +381,8 @@ export class ClaudeSession {
         // Counted by the plugin before it cut the input.
         const changes = changesOf(u.tool, input, u.text).map((c) => (Array.isArray(u.counts) ? { ...c, added: Number(u.counts[0]) || 0, removed: Number(u.counts[1]) || 0 } : c));
         out.push(this.resultEntry(u.tool_use_id, u.isError === true, u.text, changes, turnId, at));
+        const sent = u.tool === "SendUserFile" && u.isError !== true ? this.sentEntry(u.tool_use_id, input, turnId, at) : undefined;
+        if (sent) out.push(sent);
       }
     }
     for (; begun && q < queued.length; q++) {
@@ -420,7 +428,29 @@ export class ClaudeSession {
     // Made from the call's input; a write's result says whether it made
     // the file.
     const changes = input !== undefined ? changesOf(name, input, output) : [];
-    this.model.write([this.resultEntry(id, isError, output, changes, this.turnId(), BigInt(this.now()))], { endTools: [callId] });
+    const sent = name === "SendUserFile" && !isError ? this.sentEntry(id, input ?? "{}", this.turnId(), BigInt(this.now())) : undefined;
+    this.model.write([this.resultEntry(id, isError, output, changes, this.turnId(), BigInt(this.now())), ...(sent ? [sent] : [])], { endTools: [callId] });
+  }
+
+  // What Claude sent the person (SendUserFile): its images, shown as
+  // images; its other files by name, as their bytes stay on the computer.
+  private sentEntry(toolUseId: string, input: string, turnId: string, at: bigint): MessageInitShape<typeof EntrySchema> | undefined {
+    let v: { files?: unknown; caption?: unknown };
+    try {
+      v = JSON.parse(input);
+    } catch {
+      return undefined;
+    }
+    const files = Array.isArray(v.files) ? v.files.filter((f): f is string => typeof f === "string" && f !== "") : [];
+    if (!files.length) return undefined;
+    const kept = files.map((f) => (IMAGE.test(f) ? this.o.keepSent?.(this.model.sessionId, f) : undefined));
+    const shown = files.flatMap((_f, i) => (kept[i] ? [kept[i]!] : []));
+    const rest = files.filter((_f, i) => !kept[i]);
+    const caption = typeof v.caption === "string" ? v.caption.trim() : "";
+    const markdown = [caption, ...rest.map((f) => `- \`${f.slice(f.lastIndexOf("/") + 1)}\``)].filter(Boolean).join("\n");
+    const attachments = images(shown.map((p) => ({ mimeType: photoType(p), data: this.o.readPhoto?.(p) ?? new Uint8Array() })), (i) => this.photoRef(shown[i]!));
+    const [md] = cutText(markdown);
+    return { id: `${this.callId(toolUseId)}:sent`, turnId, at, kind: { case: "custom", value: { label: SENT_LABEL, markdown: md, images: attachments } } };
   }
 
   /** A photo's ref, the same for the same file in every run. */
@@ -1031,6 +1061,10 @@ function summarize(name: string, input: string): string {
  * task's notice (its summary), another session's message (who sent it, and
  * its body). Undefined for any other prompt.
  */
+/** The label of what Claude sent the person, as a client's card names it. */
+export const SENT_LABEL = "Sent to you";
+const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
+
 export function noPerson(text: string): string | undefined {
   const tasks = [...text.matchAll(/<task-notification>([\s\S]*?)<\/task-notification>/g)];
   if (tasks.length && /^\s*<task-notification>/.test(text)) {

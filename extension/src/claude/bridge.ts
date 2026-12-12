@@ -5,7 +5,8 @@
 // clients ask goes back the same way on standard output. In between, a
 // stand-in for pi (agent/standin.ts) carries the session to the computer's
 // pircd as a pi session is carried.
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -105,6 +106,24 @@ function savePhoto(sessionId: string, data: Uint8Array, mediaType: string): stri
   const path = join(dir, `${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${ext}`);
   writeFileSync(path, data, { mode: 0o600 });
   return path;
+}
+// An image Claude sent the person, copied beside the photos under a name
+// from its bytes, so each is kept once; Claude's own file may go before a
+// client fetches it.
+const SENT_MAX = 20 << 20;
+function keepSent(sessionId: string, path: string): string | undefined {
+  try {
+    const data = readFileSync(path);
+    if (!data.length || data.length > SENT_MAX) return undefined;
+    const dir = join(PHOTOS, sessionId || "session");
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const ext = /\.([a-z0-9]+)$/i.exec(path)?.[1]?.toLowerCase() ?? "png";
+    const copy = join(dir, `sent-${createHash("sha256").update(data).digest("hex").slice(0, 24)}.${ext}`);
+    if (!existsSync(copy)) writeFileSync(copy, data, { mode: 0o600 });
+    return copy;
+  } catch {
+    return undefined;
+  }
 }
 // One of those photos, for the history; no other file is read.
 function readPhoto(path: string): Uint8Array | undefined {
@@ -459,6 +478,7 @@ function modelLine(e: Record<string, any>): void {
         emit: (b) => adapter.emitter(c.model.sessionId)(b),
         savePhoto,
         readPhoto,
+        keepSent,
         title: titleOf,
         stamps: stampsOf,
         queued: queuedOf,
