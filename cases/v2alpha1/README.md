@@ -15,7 +15,8 @@ schema; the schema is made to fit them, then every implementation is.
   children, the queue, actions) as every holder applies it
   (`protocol/session.ts`). A `snapshot` step is a client taking a
   Snapshot's state (applySnapshot: the entries it holds stay), a `page`
-  step a Page, a `childLog` step a ChildLog, and a `rows` step what the
+  step a Page, a `childLog` step a ChildLog, a `dropChildLog` step a
+  client that stops expanding a child (Expand off), and a `rows` step what the
   client shows of a log (`rows`: each call with its result, running while
   in Live, then the live reply; `missing`, the entry it would ask for
   next). `holder` is `client` when the holder keeps only the children it
@@ -35,7 +36,7 @@ Frames are Protocol Buffers' JSON form, 64-bit integers as strings.
   cases to `dev-a`, `dev-b`: the `client` pircd's welcome gives it, and
   the name in `UserMessage.client` and `RequestClosed.answered_by`.
 - Entries in channel cases carry only what the case needs; `"filler": n`
-  in any object stands for n letters `x` of its `text`, so that large ones
+  in any object stands for n letters `x` before its `text`, so that large ones
   fit in a file. What a client does with an entry is `session/`'s.
 
 ## Channel and computer cases

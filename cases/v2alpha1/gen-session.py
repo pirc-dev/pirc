@@ -80,15 +80,15 @@ write("turn.json",
 
 # --- reply size ---------------------------------------------------------------
 write("reply-size.json",
-  "A live reply's caps (session.proto, Size): a ReplyText that would take a block past 64 KiB (65536 UTF-8 bytes) is dropped and the reply marked cut, and every later one to it is dropped, even one that would fit. On another reply, a ninth block is dropped the same way. `filler: n` stands for n letters x.",
+  "A live reply's caps (session.proto, Size): a ReplyText that would take a block past 64 KiB (65536 UTF-8 bytes, not characters: é is two) is dropped and the reply marked cut, and every later one to it is dropped, even one that would fit. On another reply, a ninth block is dropped the same way. `filler: n` stands for n letters x before the text.",
   [ev(live={"replies": [E("r1", agent={})]}),
    ev(replyText={"replyId": "r1", "block": 0, "filler": 65530}),
-   ev(replyText={"replyId": "r1", "block": 0, "text": "xxxxxx"}),
-   state(live={"replies": [E("r1", agent={"blocks": [{"kind": 1, "filler": 65536}]})]}),
+   ev(replyText={"replyId": "r1", "block": 0, "text": "xxxxé"}),
+   state(live={"replies": [E("r1", agent={"blocks": [{"kind": 1, "filler": 65534, "text": "é"}]})]}),
    ev(replyText={"replyId": "r1", "block": 0, "text": "7"}),
-   state(live={"replies": [E("r1", cut=True, agent={"blocks": [{"kind": 1, "filler": 65536}]})]}),
+   state(live={"replies": [E("r1", cut=True, agent={"blocks": [{"kind": 1, "filler": 65534, "text": "é"}]})]}),
    ev(replyText={"replyId": "r1", "block": 1, "text": "after the cut"}),
-   state(live={"replies": [E("r1", cut=True, agent={"blocks": [{"kind": 1, "filler": 65536}]})]}),
+   state(live={"replies": [E("r1", cut=True, agent={"blocks": [{"kind": 1, "filler": 65534, "text": "é"}]})]}),
    ev(live={"replies": [E("r2", agent={"blocks": [{"kind": 1, "text": str(i)} for i in range(8)]})]}),
    ev(replyText={"replyId": "r2", "block": 8, "text": "ninth"}),
    ev(replyText={"replyId": "r2", "block": 0, "text": "!"}),
@@ -100,7 +100,7 @@ p1 = user("p1", "", "one"); q1 = agent("q1", "p1", (1, "1"))
 p2 = user("p2", "q1", "two"); q2 = agent("q2", "p2", (1, "2"))
 p3 = user("p3", "q1", "two, again"); q3 = agent("q3", "p3", (1, "2 again"))
 write("rewind.json",
-  "A rewind moves the leaf back to an entry written before; every entry stays held, and the conversation is the path from the new leaf. Moved's composerText is for the client's composer, not the state. A new prompt then starts a branch from there. A move back to the first branch needs nothing fetched: its entries are held. An entry sent again is the same entry, and is not taken twice.",
+  "A rewind moves the leaf back to an entry written before; every entry stays held, and the conversation is the path from the new leaf. Moved's composerText is for the client's composer, not the state. A new prompt then starts a branch from there. A move back to the first branch needs nothing fetched: its entries are held. An entry sent again is the same entry, and is not taken twice. A move to an empty leaf leaves no conversation shown. An Appended with no entries and no leaf leaves the leaf as it is, and takes its Live.",
   [appended([p1, q1, p2, q2]),
    rows([{"id": "p1"}, {"id": "q1"}, {"id": "p2"}, {"id": "q2"}]),
    moved("q1", composer="two"),
@@ -116,6 +116,9 @@ write("rewind.json",
    moved(""),
    state(entries=[p1, q1, p2, q2, p3, q3]),
    rows([]),
+   moved("q3"),
+   appended([], live={"tools": {"q3": {"status": 2}}}),
+   state(entries=[p1, q1, p2, q2, p3, q3], leaf="q3", live={"tools": {"q3": {"status": 2}}}),
   ])
 
 # --- compaction --------------------------------------------------------------
@@ -171,7 +174,7 @@ write("children.json",
 
 # --- children (client) ---------------------------------------------------------
 write("client-children.json",
-  "A client holds a child's log only once it expanded it (channel.proto ChildLog gave it the entries and leaf): Appended and Moved of other children are ignored, but for their Live, which every holder takes. A child with hasEntries gets no log at a client by itself. A snapshot that does not carry a child's leaf drops the client's entries of it (the channel no longer expands it).",
+  "A client holds a child's log only once it expanded it (channel.proto ChildLog gave it the entries and leaf): Appended and Moved of other children are ignored, but for their Live, which every holder takes. A child with hasEntries gets no log at a client by itself. A snapshot that does not carry a child's leaf drops the client's entries of it (the channel no longer expands it). A ChildLog keeps only that child's entries (m2 is sub2's). A client that stops expanding a child drops its entries and leaf, and a page or an Appended of it still on its way is ignored.",
   [ev(child=SUB1), ev(child=SUB2),
    appended([m2], child="sub2", live={"replies": [E("r5", childId="sub2", agent={})]}),
    state(children=[SUB1, SUB2], live={"replies": [E("r5", childId="sub2", agent={})]}),
@@ -183,6 +186,12 @@ write("client-children.json",
    rows([{"id": "m1"}, {"id": "n1"}], child="sub1"),
    rows([{"id": "r5", "running": True}], child="sub2"),
    {"snapshot": {"children": [SUB1, SUB2], "entries": [u1b], "leaf": "u1"}},
+   state(children=[SUB1, SUB2], entries=[u1b], leaf="u1"),
+   {"childLog": {"childId": "sub1", "entries": [m1, m2], "leaf": "m1"}},
+   state(children=[SUB1, SUB2], entries=[u1b, m1], leaf="u1", childLeaves={"sub1": "m1"}),
+   {"dropChildLog": "sub1"},
+   {"page": {"upto": "n1", "entries": [m1, n1]}},
+   appended([n1], child="sub1"),
    state(children=[SUB1, SUB2], entries=[u1b], leaf="u1"),
   ], holder="client")
 
@@ -228,3 +237,13 @@ write("stopped.json",
    ev(live={}),
    rows([{"id": "u1"}, {"id": "c3"}]),
    state(entries=[u1b, c3], leaf="c3", live={})])
+
+# --- a result held without its call --------------------------------------------------
+c4 = call("c4", "u1", "Bash", "make"); x4 = result("x4", "c4", "c4", "ok"); a4 = agent("a4", "x4", (1, "Built."))
+write("result-alone.json",
+  "A client holding a result whose call it has not paged in yet shows the result on its own, and the call it lacks is what it asks for. Once the page brings the call, the result goes with its call. A call with its result on the path is not running, even while Live still names it (the result is what ended it).",
+  [{"snapshot": {"entries": [x4, a4], "leaf": "a4", "live": {"tools": {"c4": {"status": 2}}}}},
+   rows([{"id": "x4"}, {"id": "a4"}], missing="c4"),
+   {"page": {"upto": "c4", "entries": [u1b, c4]}},
+   rows([{"id": "u1"}, {"id": "c4", "result": "x4"}, {"id": "a4"}]),
+  ], holder="client")

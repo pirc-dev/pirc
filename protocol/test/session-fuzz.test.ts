@@ -13,6 +13,7 @@ import { test } from "node:test";
 import {
   applyChildLog,
   applyEvent,
+  dropChildLog,
   applyPage,
   applySnapshot,
   conversation,
@@ -163,16 +164,22 @@ interface Client {
   asked: Set<string>;
 }
 
+// A client that stopped expanding the child takes nothing of it still on
+// its way (channel.proto, Expand).
 function take(c: Client, m: Msg) {
   if ("event" in m) applyEvent(c.s, m.event, clientHolder);
-  else if ("snapshot" in m) c.s = applySnapshot(c.s, m.snapshot);
-  else applyChildLog(c.s, CHILD, m.childLog.entries, m.childLog.leaf);
+  else if ("snapshot" in m) {
+    c.s = applySnapshot(c.s, m.snapshot);
+    if (!c.expands) dropChildLog(c.s, CHILD);
+  } else if (c.expands) applyChildLog(c.s, CHILD, m.childLog.entries, m.childLog.leaf);
 }
 
 function run(seed: number, steps: number, cap: number) {
   const r = rng(seed);
   let pircd = emptyState();
   const clients: Client[] = [0, 1, 2].map((i) => ({ s: emptyState(), up: false, expands: i === 0, inbox: [], asked: new Set() }));
+  // A child's page asked while expanded may come after the client stopped
+  // expanding it: it is ignored then.
   // Pages in flight: answered later, in any order.
   const flying: { c: Client; p: Page }[] = [];
   // pircd passes on what a client holds: an unexpanded child's entries
@@ -222,7 +229,14 @@ function run(seed: number, steps: number, cap: number) {
     const x = r();
     if (x < 0.55) agent.step();
     else if (x < 0.57) restartPircd();
-    else if (x < 0.62) {
+    else if (x < 0.58) {
+      // Client 0 stops expanding the subagent, or starts again: pircd
+      // sends the child's log, then its events.
+      const c = clients[0]!;
+      c.expands = !c.expands;
+      if (!c.expands) dropChildLog(c.s, CHILD);
+      else if (c.up) c.inbox.push({ childLog: { entries: conversation(pircd, CHILD).entries.map((e) => clone(EntrySchema, e)), leaf: pircd.childLeaves[CHILD] ?? "" } });
+    } else if (x < 0.62) {
       const c = clients[Math.floor(r() * clients.length)]!;
       if (c.up) {
         c.up = false;

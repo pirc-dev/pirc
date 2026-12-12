@@ -1,5 +1,5 @@
 {
-  "about": "A live reply's caps (session.proto, Size): a ReplyText that would take a block past 64 KiB (65536 UTF-8 bytes) is dropped and the reply marked cut, and every later one to it is dropped, even one that would fit. On another reply, a ninth block is dropped the same way. `filler: n` stands for n letters x.",
+  "about": "A live reply's caps (session.proto, Size): a ReplyText that would take a block past 64 KiB (65536 UTF-8 bytes, not characters: é is two) is dropped and the reply marked cut, and every later one to it is dropped, even one that would fit. On another reply, a ninth block is dropped the same way. `filler: n` stands for n letters x before the text.",
   "steps": [
     {
       "event": {
@@ -27,7 +27,7 @@
         "replyText": {
           "replyId": "r1",
           "block": 0,
-          "text": "xxxxxx"
+          "text": "xxxxé"
         }
       }
     },
@@ -41,7 +41,8 @@
                 "blocks": [
                   {
                     "kind": 1,
-                    "filler": 65536
+                    "filler": 65534,
+                    "text": "é"
                   }
                 ]
               }
@@ -70,7 +71,8 @@
                 "blocks": [
                   {
                     "kind": 1,
-                    "filler": 65536
+                    "filler": 65534,
+                    "text": "é"
                   }
                 ]
               }
@@ -99,7 +101,8 @@
                 "blocks": [
                   {
                     "kind": 1,
-                    "filler": 65536
+                    "filler": 65534,
+                    "text": "é"
                   }
                 ]
               }

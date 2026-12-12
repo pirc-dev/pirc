@@ -94,7 +94,11 @@ message SessionState {
   // when it has none.
   string leaf = 16;
   // Each child's leaf, by child id, for the children whose entries the
-  // holder has (empty: none yet).
+  // holder has (empty: none yet). pircd holds every child's: a Child with
+  // has_entries that it does not hold yet gets an empty leaf here. A client
+  // holds only the children it expanded: their leaves come with ChildLog
+  // (channel.proto) and with a Snapshot, and go when it stops expanding
+  // one, with the child's entries.
   map<string, string> child_leaves = 17;
   // What is still happening.
   Live live = 18;
@@ -188,8 +192,11 @@ message Appended {
 
 // The leaf of a log moved to an entry written before: a rewind, an undo, a
 // move to another branch of pi's tree. The holder asks for what it lacks of
-// the new path (channel.proto, Older).
+// the new path (channel.proto, Older). A holder that does not hold the
+// child's entries ignores it.
 message Moved {
+  // Empty: the log has no entries shown, as before its first (a rewind to
+  // the start).
   string leaf = 1;
   string child_id = 2;
   // Text to put back in the person's composer: the message a rewind or a
@@ -201,7 +208,9 @@ message Moved {
 // local.proto's HistoryRequest), `upto` included, oldest first; `more`:
 // entries before the first exist. Answered the same for good, so a client
 // takes it whenever it comes, after anything: it keeps each entry it does
-// not hold already (session.ts applyPage).
+// not hold already, but for one of a child whose entries it does not hold
+// (a client that stopped expanding it), which it ignores (session.ts
+// applyPage).
 // cases/v2alpha1/session/page.json pins it.
 message Page {
   string upto = 1;

@@ -193,6 +193,11 @@ message Older {
   string upto = 6;
 }
 
+// On: pircd sends the child's log (ChildLog), then its events. Off: the
+// client drops the child's entries and leaf as it sends it (session.ts
+// dropChildLog), and ignores what of them is still on its way: their
+// events and pages, a ChildLog, and the child's part of a Snapshot sent
+// before pircd took the Off (dropChildLog again after taking it).
 message Expand {
   string child_id = 1;
   bool on = 2;
@@ -253,10 +258,12 @@ message Done {}
 // expanded child stays current across a snapshot of any reason.
 //
 // A snapshot holds the latest entries of each path, not always all of them.
-// The client keeps the entries it holds (an entry never changes) and adds
-// the snapshot's, and takes everything else in the state whole: the
-// leaves, Live, requests, settings and the rest. It then asks for what it
-// lacks of a path it shows (Older).
+// The client keeps the entries it holds (an entry never changes), but for
+// those of a child whose leaf the snapshot does not carry (the channel does
+// not expand it), and adds the snapshot's; it takes everything else in the
+// state whole: the leaves, Live, requests, settings and the rest. It then
+// asks for what it lacks of a path it shows (Older). session.ts
+// applySnapshot is this rule.
 message Snapshot {
   SessionRef ref = 1;
   string epoch = 2;
