@@ -72,6 +72,16 @@ void main() {
     expect(live.blocks.single.text, 'so far');
   });
 
+  test("a user message no person sent is a quiet line, not the user's", () {
+    final s = SessionState(leaf: 'e2', entries: [
+      Entry(id: 'e1', user: UserMessage(text: 'hi', from: 2)),
+      Entry(id: 'e2', parent: 'e1', user: UserMessage(text: 'Task done: the build passed', from: 3)),
+    ]);
+    final items = chatOf(s, (_, _) => 'k').items;
+    expect(items[0], isA<UserItem>());
+    expect(items[1], isA<NotificationItem>().having((x) => x.text, 'text', 'Task done: the build passed').having((x) => x.level, 'level', 'info'));
+  });
+
   test('a path that reaches back past what is held is truncated', () {
     final s = SessionState(leaf: 'e2', entries: [Entry(id: 'e2', parent: 'e1', user: UserMessage(text: 'two'))]);
     expect(chatOf(s, keep).truncated, isTrue);

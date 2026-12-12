@@ -9,7 +9,7 @@ import { free, useKey, useKeys } from "./keys.ts";
 import { afterLayers, layerOpen, useLayer } from "./layer.ts";
 import { answered, type Pending as SentPending, quiet, settle, userIds } from "../../core/pending.ts";
 import { markSeen } from "./seen.ts";
-import { PhotosOf, rememberSent, sentUrl, usePhotos } from "./photos.ts";
+import { PhotosOf, rememberSent, sentUrl, useNoPerson, usePhotos } from "./photos.ts";
 import { AgentMark, AgentName, agentName, agentOf, agentText, useAgentName } from "./agents.tsx";
 import { folder, title, where } from "./names.ts";
 import { asks, Status } from "./Status.tsx";
@@ -413,7 +413,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
       )}
       <OpenTools.Provider value={openTools}>
       <Opened.Provider value={opened}>
-        <PhotosOf.Provider value={s ? { session: s.id, photos: s.sessionModel?.photos } : undefined}>
+        <PhotosOf.Provider value={s ? { session: s.id, photos: s.sessionModel?.photos, noPerson: s.sessionModel?.noPerson } : undefined}>
         <OfferFrom.Provider value={s ? offerFrom : undefined}>
           <Waiting.Provider value={s?.questions?.length && last?.kind === "tool" && !last.result ? last.id : undefined as string | undefined}>
             <Items
@@ -858,7 +858,7 @@ const Item = memo(function Item(p: { item: ChatItem }) {
   const it = p.item;
   switch (it.kind) {
     case "user":
-      return <User item={it} />;
+      return <UserOrNotice item={it} />;
     case "assistant":
       return <Assistant item={it} />;
     case "tool":
@@ -896,6 +896,12 @@ function Summary(p: { label: string; text: string }) {
       <p className="mt-2 border-l border-rule pl-3.5 font-read text-[15px] leading-relaxed text-ink2 italic whitespace-pre-wrap">{p.text}</p>
     </details>
   );
+}
+
+// A user message no person sent (a task's notice, another agent, a
+// schedule) is a quiet line, as a notification is; any other, the user's.
+function UserOrNotice(p: { item: UserItem }) {
+  return useNoPerson(p.item.entryId) ? <Notification level="info" text={p.item.text} /> : <User item={p.item} />;
 }
 
 // The user's message. Tapping it offers going back or a fork from there,

@@ -27,3 +27,20 @@ test("a refusal, an empty piece that says more, or nothing at all, is no photo",
   assert.equal(n, 1, "it stops at once rather than asking forever");
   assert.equal(await readPhoto(async () => ({ ok: true, reply: { detail: { more: false } } }), "s", photo), undefined);
 });
+
+test("the session model names a user message no person sent, and a photo to fetch", async () => {
+  const { create } = await import("@bufbuild/protobuf");
+  const { SessionStateSchema } = await import("@pirc/protocol/v2");
+  const { sessionModel } = await import("../core/model.ts");
+  const s = create(SessionStateSchema, {
+    leaf: "e3",
+    entries: [
+      { id: "e1", kind: { case: "user", value: { text: "hi", from: 2 } } },
+      { id: "e2", parent: "e1", kind: { case: "user", value: { text: "Task done", from: 3 } } },
+      { id: "e3", parent: "e2", kind: { case: "user", value: { text: "look", attachments: [{ name: "p.png", mediaType: "image/png", size: 99_000n, ref: "photo:p.png" }] } } },
+    ],
+  });
+  const m = sessionModel(s);
+  assert.deepEqual(m.noPerson, ["e2"]);
+  assert.deepEqual(m.photos, { e3: [{ ref: "photo:p.png", mediaType: "image/png", name: "p.png", size: 99_000 }] });
+});

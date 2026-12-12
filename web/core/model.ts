@@ -49,6 +49,9 @@ export interface SessionModel {
   // A user message's photos that came without their bytes, by its entry
   // id: each fetched by its ref (ItemDetail part 4).
   photos?: Record<string, PhotoRef[]>;
+  // The user messages no person sent (a task's notice, another agent, a
+  // schedule), by entry id: shown as a quiet line.
+  noPerson?: string[];
   // The agents its computer has, and whether each can be started there
   // (computer.proto, AgentInfo).
   agentsHere: { id: string; name: string; launch: boolean; why: string; headless: boolean }[];
@@ -205,6 +208,7 @@ export function sessionModel(s: SessionState, client = "", closed: { requestId: 
     closed: closed.map((c) => ({ requestId: c.requestId, title: c.title, outcome: c.outcome, mine: !!client && c.answeredBy === client, reason: c.reason, at: c.at })),
     agentsHere: (computer?.agents ?? []).map((a) => ({ id: a.agent?.id ?? "", name: a.agent?.name ?? "", launch: a.launch, why: a.why, headless: a.headless })),
     photos: photos(s),
+    noPerson: rows(s).rows.flatMap(({ entry: e }) => (e.kind.case === "user" && e.kind.value.from === 3 ? [e.id] : [])),
     tools: Object.fromEntries(
       rows(s).rows.flatMap(({ entry: e, result }) => {
         if (e.kind.case !== "call") return [];

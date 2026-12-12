@@ -9,7 +9,13 @@ import { readPhoto, type ModelCall } from "../../core/photos.ts";
 import { live } from "./live.ts";
 
 /** The chat's session and its photos to fetch, by entry id. */
-export const PhotosOf = createContext<{ session: string; photos: Record<string, PhotoRef[]> | undefined } | undefined>(undefined);
+export const PhotosOf = createContext<{ session: string; photos: Record<string, PhotoRef[]> | undefined; noPerson?: string[] } | undefined>(undefined);
+
+/** Whether no person sent the user message with this entry id. */
+export function useNoPerson(entryId: string | undefined): boolean {
+  const of = useContext(PhotosOf);
+  return !!entryId && !!of?.noPerson?.includes(entryId);
+}
 
 const fetched = new Map<string, Promise<string | undefined>>();
 

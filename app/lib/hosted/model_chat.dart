@@ -24,6 +24,9 @@ const v1Key = 'v1:';
 
 const _stop = {1: 'stop', 2: 'tool_use', 3: 'aborted', 4: 'length', 5: 'error'};
 
+/// UserMessage.from 3: no person sent it.
+const _noPerson = 3;
+
 /// ToolResult.status 3: it worked.
 const _done = 3;
 
@@ -67,6 +70,9 @@ ChatItem? itemOf(Row row, PutImage put, {LiveTool? live, FetchPhoto? photo}) {
   switch (e.whichKind()) {
     case Entry_Kind.user:
       final u = e.user;
+      // No person sent it (a task's notice, another agent, a schedule):
+      // a quiet line, not the user's message.
+      if (u.from == _noPerson) return NotificationItem(id: id, turnId: turn, at: at, level: 'info', text: u.text);
       final key = u.idempotencyKey;
       return UserItem(
         id: id,
