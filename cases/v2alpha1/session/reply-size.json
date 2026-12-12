@@ -1,0 +1,225 @@
+{
+  "about": "A live reply's caps (session.proto, Size): a ReplyText that would take a block past 64 KiB (65536 UTF-8 bytes) is dropped and the reply marked cut, and every later one to it is dropped, even one that would fit. On another reply, a ninth block is dropped the same way. `filler: n` stands for n letters x.",
+  "steps": [
+    {
+      "event": {
+        "live": {
+          "replies": [
+            {
+              "id": "r1",
+              "agent": {}
+            }
+          ]
+        }
+      }
+    },
+    {
+      "event": {
+        "replyText": {
+          "replyId": "r1",
+          "block": 0,
+          "filler": 65530
+        }
+      }
+    },
+    {
+      "event": {
+        "replyText": {
+          "replyId": "r1",
+          "block": 0,
+          "text": "xxxxxx"
+        }
+      }
+    },
+    {
+      "state": {
+        "live": {
+          "replies": [
+            {
+              "id": "r1",
+              "agent": {
+                "blocks": [
+                  {
+                    "kind": 1,
+                    "filler": 65536
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "event": {
+        "replyText": {
+          "replyId": "r1",
+          "block": 0,
+          "text": "7"
+        }
+      }
+    },
+    {
+      "state": {
+        "live": {
+          "replies": [
+            {
+              "id": "r1",
+              "cut": true,
+              "agent": {
+                "blocks": [
+                  {
+                    "kind": 1,
+                    "filler": 65536
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "event": {
+        "replyText": {
+          "replyId": "r1",
+          "block": 1,
+          "text": "after the cut"
+        }
+      }
+    },
+    {
+      "state": {
+        "live": {
+          "replies": [
+            {
+              "id": "r1",
+              "cut": true,
+              "agent": {
+                "blocks": [
+                  {
+                    "kind": 1,
+                    "filler": 65536
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "event": {
+        "live": {
+          "replies": [
+            {
+              "id": "r2",
+              "agent": {
+                "blocks": [
+                  {
+                    "kind": 1,
+                    "text": "0"
+                  },
+                  {
+                    "kind": 1,
+                    "text": "1"
+                  },
+                  {
+                    "kind": 1,
+                    "text": "2"
+                  },
+                  {
+                    "kind": 1,
+                    "text": "3"
+                  },
+                  {
+                    "kind": 1,
+                    "text": "4"
+                  },
+                  {
+                    "kind": 1,
+                    "text": "5"
+                  },
+                  {
+                    "kind": 1,
+                    "text": "6"
+                  },
+                  {
+                    "kind": 1,
+                    "text": "7"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "event": {
+        "replyText": {
+          "replyId": "r2",
+          "block": 8,
+          "text": "ninth"
+        }
+      }
+    },
+    {
+      "event": {
+        "replyText": {
+          "replyId": "r2",
+          "block": 0,
+          "text": "!"
+        }
+      }
+    },
+    {
+      "state": {
+        "live": {
+          "replies": [
+            {
+              "id": "r2",
+              "cut": true,
+              "agent": {
+                "blocks": [
+                  {
+                    "kind": 1,
+                    "text": "0"
+                  },
+                  {
+                    "kind": 1,
+                    "text": "1"
+                  },
+                  {
+                    "kind": 1,
+                    "text": "2"
+                  },
+                  {
+                    "kind": 1,
+                    "text": "3"
+                  },
+                  {
+                    "kind": 1,
+                    "text": "4"
+                  },
+                  {
+                    "kind": 1,
+                    "text": "5"
+                  },
+                  {
+                    "kind": 1,
+                    "text": "6"
+                  },
+                  {
+                    "kind": 1,
+                    "text": "7"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

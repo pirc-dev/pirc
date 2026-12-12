@@ -18,7 +18,7 @@ import type { Report } from "../launching.ts";
 import type { Machine, Reporter } from "./machine.ts";
 import { LAUNCH_ENV, launchName } from "../launch.ts";
 import { checkFolder, ComputerService, type AgentLaunch } from "./computer.ts";
-import { clientName, ModelHost, type SessionChange } from "./model.ts";
+import { clientName, final, ModelHost, type SessionChange } from "./model.ts";
 import { Derivation } from "./derive.ts";
 import { SelfRelay } from "./selfrelay.ts";
 import type { HostConfig } from "../config.ts";
@@ -340,23 +340,23 @@ export class Carry {
     // what it still holds is taken as it is now.
     let base: Item[] | undefined;
     let floor = 0n;
-    let run = "";
+    let shape: number | undefined;
     const held = (): SessionState | undefined => {
       const now = this.model.state(instance, session);
       if (!now) return undefined;
       const current = new Map(now.items.map((it) => [it.id, it]));
-      const first = now.items[0]?.order;
-      // Taken afresh, the older pages too, when renumbered (a new run) or
-      // when an item gone was not cut away by age but removed (a Truncate,
-      // a Replace): it stood among the items pircd holds now.
-      if (!base || now.run !== run || base.some((it) => !current.has(it.id) && (first === undefined || it.order >= first))) {
+      // Taken afresh, the older pages too, when the items were reshaped
+      // (a new run, a Replace, a Truncate), or an item still changing was
+      // cut away meanwhile: its latest form is the adapter's to give.
+      const at = this.model.shape(instance, session);
+      if (!base || at !== shape || base.some((it) => !final(it) && !current.has(it.id))) {
         if (base) {
           older = [];
           more = true;
         }
         base = now.items.slice();
         floor = now.floorOrder;
-        run = now.run;
+        shape = at;
       }
       const last = base.at(-1)?.order ?? -1n;
       return { ...now, items: [...base.map((it) => current.get(it.id) ?? it), ...now.items.filter((it) => it.order > last)], floorOrder: floor };

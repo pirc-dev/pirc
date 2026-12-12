@@ -60,8 +60,8 @@ export const HELD_BYTES = 8 << 20;
 const CHILD_HELD_ITEMS = 500;
 const CHILD_HELD_BYTES = 2 << 20;
 const CHILD_OF_MAX = 20_000;
-// An item that changes no more: a tool ended, a reply finished.
-const final = (it: Item) => {
+/** An item that changes no more: a tool ended, a reply finished. */
+export const final = (it: Item) => {
   const k = it.kind;
   if (k.case === "tool") return k.value.status === 3 || k.value.status === 4 || k.value.status === 5;
   if (k.case === "agent") return !!k.value.stopReason || !!it.cut;
@@ -255,6 +255,10 @@ interface Held {
   // Requests closed lately, and answers with the agent by request.
   closed: Set<string>;
   answering: Map<string, bigint>;
+  // Bumped, from a count across sessions, whenever the items are
+  // reshaped other than by adding to them and the trim: the adapter's
+  // snapshot, a Replace, a Truncate (ModelHost.shape).
+  shape: number;
 }
 
 interface Sub {
@@ -352,6 +356,8 @@ export class ModelHost {
   private readonly confirming = new Map<AdapterLink, NodeJS.Timeout>();
   private readonly pending = new Map<bigint, Pending>();
   private readonly history = new Map<bigint, { c?: Client; clientSeq: bigint; run: string; key: string; adapter: AdapterLink; beforeOrder?: bigint; childId?: string; done?: (p: { items: Item[]; moreBefore: boolean } | undefined) => void }>();
+  // The count Held.shape takes its numbers from.
+  private shapes = 0;
   private readonly replies = new Map<string, { reply: SessionReply; at: number }>();
   private readonly waiting = new Map<string, Pending>();
   private readonly uploads = new Map<string, Upload>();
@@ -533,7 +539,7 @@ export class ModelHost {
     let h = this.sessions.get(key);
     if (!h) {
       const from = (this.ended.get(key) ?? -1n) + 1n;
-      h = { key, instance: a.instance, session: sessionId, adapter: a, state, seq: from, base: from, reset: from, window: [], windowBytes: 0, childOf: new Map(), closed: new Set(), answering: new Map() };
+      h = { key, instance: a.instance, session: sessionId, adapter: a, state, seq: from, base: from, reset: from, window: [], windowBytes: 0, childOf: new Map(), closed: new Set(), answering: new Map(), shape: ++this.shapes };
       this.sessions.set(key, h);
       this.ended.delete(key);
       this.trim(h);
@@ -563,6 +569,7 @@ export class ModelHost {
     h.seq++;
     h.base = h.seq;
     h.reset = h.seq;
+    h.shape = ++this.shapes;
     h.window = [];
     h.windowBytes = 0;
     this.trim(h);
@@ -615,6 +622,7 @@ export class ModelHost {
         if (h.closed.size > CLOSED_KEPT) h.closed.delete(h.closed.values().next().value!);
       }
       if (b.case === "info") info = true;
+      if (b.case === "replace" || b.case === "truncate") h.shape = ++this.shapes;
       if (b.case === "ended") ended = b;
       const w = { seq: h.seq, event: e, size: toBinary(SessionEventSchema, e).length };
       numbered.push(w);
@@ -712,6 +720,15 @@ export class ModelHost {
   /** A session's state as pircd holds it. */
   state(instance: string, session: string): SessionState | undefined {
     return this.sessions.get(keyOf(instance, session))?.state;
+  }
+
+  /**
+   * A number that changes whenever the session's items are reshaped other
+   * than by adding to them and keeping the latest: a snapshot from the
+   * adapter, a Replace, a Truncate, the session ending and coming back.
+   */
+  shape(instance: string, session: string): number | undefined {
+    return this.sessions.get(keyOf(instance, session))?.shape;
   }
 
   /** Every session held. */

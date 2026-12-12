@@ -1,0 +1,181 @@
+{
+  "about": "A compaction appends an entry: the summary, and (pi) the first entry the agent keeps from before it. Nothing before it is removed: the client shows it as history the agent no longer holds.",
+  "steps": [
+    {
+      "event": {
+        "appended": {
+          "entries": [
+            {
+              "id": "u1",
+              "user": {
+                "text": "Fix the test",
+                "from": 1
+              }
+            },
+            {
+              "id": "a1",
+              "parent": "u1",
+              "agent": {
+                "blocks": [
+                  {
+                    "kind": 1,
+                    "text": "Fixed."
+                  }
+                ],
+                "stopReason": 1
+              }
+            },
+            {
+              "id": "u2",
+              "parent": "a1",
+              "user": {
+                "text": "Now the build",
+                "from": 1
+              }
+            },
+            {
+              "id": "a2",
+              "parent": "u2",
+              "agent": {
+                "blocks": [
+                  {
+                    "kind": 1,
+                    "text": "Building."
+                  }
+                ],
+                "stopReason": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "event": {
+        "appended": {
+          "entries": [
+            {
+              "id": "k1",
+              "parent": "a2",
+              "compacted": {
+                "summary": "Fixed the test; the build is next.",
+                "tokensBefore": "180000",
+                "tokensAfter": "9000",
+                "trigger": 2,
+                "firstKept": "u2"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "event": {
+        "appended": {
+          "entries": [
+            {
+              "id": "u3",
+              "parent": "k1",
+              "user": {
+                "text": "Go on",
+                "from": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "state": {
+        "entries": [
+          {
+            "id": "u1",
+            "user": {
+              "text": "Fix the test",
+              "from": 1
+            }
+          },
+          {
+            "id": "a1",
+            "parent": "u1",
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 1,
+                  "text": "Fixed."
+                }
+              ],
+              "stopReason": 1
+            }
+          },
+          {
+            "id": "u2",
+            "parent": "a1",
+            "user": {
+              "text": "Now the build",
+              "from": 1
+            }
+          },
+          {
+            "id": "a2",
+            "parent": "u2",
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 1,
+                  "text": "Building."
+                }
+              ],
+              "stopReason": 1
+            }
+          },
+          {
+            "id": "k1",
+            "parent": "a2",
+            "compacted": {
+              "summary": "Fixed the test; the build is next.",
+              "tokensBefore": "180000",
+              "tokensAfter": "9000",
+              "trigger": 2,
+              "firstKept": "u2"
+            }
+          },
+          {
+            "id": "u3",
+            "parent": "k1",
+            "user": {
+              "text": "Go on",
+              "from": 1
+            }
+          }
+        ],
+        "leaf": "u3"
+      }
+    },
+    {
+      "rows": {
+        "rows": [
+          {
+            "id": "u1"
+          },
+          {
+            "id": "a1"
+          },
+          {
+            "id": "u2"
+          },
+          {
+            "id": "a2"
+          },
+          {
+            "id": "k1"
+          },
+          {
+            "id": "u3"
+          }
+        ],
+        "missing": ""
+      }
+    }
+  ]
+}

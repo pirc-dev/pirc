@@ -1,0 +1,94 @@
+{
+  "about": "A call is running while Live holds it. The person stops the turn and the agent writes no result: the call leaves Live, and the client shows it as ended without a result, not as running.",
+  "steps": [
+    {
+      "event": {
+        "appended": {
+          "entries": [
+            {
+              "id": "u1",
+              "user": {
+                "text": "Fix the test",
+                "from": 1
+              }
+            },
+            {
+              "id": "c3",
+              "parent": "u1",
+              "call": {
+                "name": "Bash",
+                "kind": 6,
+                "summary": "sleep 100",
+                "input": "sleep 100"
+              }
+            }
+          ],
+          "live": {
+            "tools": {
+              "c3": {
+                "status": 2
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "rows": {
+        "rows": [
+          {
+            "id": "u1"
+          },
+          {
+            "id": "c3",
+            "running": true
+          }
+        ],
+        "missing": ""
+      }
+    },
+    {
+      "event": {
+        "live": {}
+      }
+    },
+    {
+      "rows": {
+        "rows": [
+          {
+            "id": "u1"
+          },
+          {
+            "id": "c3"
+          }
+        ],
+        "missing": ""
+      }
+    },
+    {
+      "state": {
+        "entries": [
+          {
+            "id": "u1",
+            "user": {
+              "text": "Fix the test",
+              "from": 1
+            }
+          },
+          {
+            "id": "c3",
+            "parent": "u1",
+            "call": {
+              "name": "Bash",
+              "kind": 6,
+              "summary": "sleep 100",
+              "input": "sleep 100"
+            }
+          }
+        ],
+        "leaf": "c3",
+        "live": {}
+      }
+    }
+  ]
+}

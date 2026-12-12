@@ -1,204 +1,455 @@
 {
-  "about": "A rewind keeps the items whose order is at or below Truncate.afterOrder, in every list: a child's items after that point go too. afterOrder 0 keeps none; a Truncate without afterOrder changes nothing.",
+  "about": "A rewind moves the leaf back to an entry written before; every entry stays held, and the conversation is the path from the new leaf. Moved's composerText is for the client's composer, not the state. A new prompt then starts a branch from there. A move back to the first branch needs nothing fetched: its entries are held. An entry sent again is the same entry, and is not taken twice.",
   "steps": [
     {
       "event": {
-        "child": {
-          "id": "sub1",
-          "kind": 1,
-          "title": "Look around",
-          "state": {
-            "status": 2
+        "appended": {
+          "entries": [
+            {
+              "id": "p1",
+              "user": {
+                "text": "one",
+                "from": 1
+              }
+            },
+            {
+              "id": "q1",
+              "parent": "p1",
+              "agent": {
+                "blocks": [
+                  {
+                    "kind": 1,
+                    "text": "1"
+                  }
+                ],
+                "stopReason": 1
+              }
+            },
+            {
+              "id": "p2",
+              "parent": "q1",
+              "user": {
+                "text": "two",
+                "from": 1
+              }
+            },
+            {
+              "id": "q2",
+              "parent": "p2",
+              "agent": {
+                "blocks": [
+                  {
+                    "kind": 1,
+                    "text": "2"
+                  }
+                ],
+                "stopReason": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "rows": {
+        "rows": [
+          {
+            "id": "p1"
           },
-          "hasItems": true
-        }
-      }
-    },
-    {
-      "event": {
-        "item": {
-          "id": "u1",
-          "order": "1",
-          "user": {
-            "text": "one"
+          {
+            "id": "q1"
+          },
+          {
+            "id": "p2"
+          },
+          {
+            "id": "q2"
           }
-        }
+        ],
+        "missing": ""
       }
     },
     {
       "event": {
-        "item": {
-          "id": "a1",
-          "order": "2",
-          "agent": {
-            "blocks": [
-              {
-                "kind": 1,
-                "text": "one"
-              }
-            ]
-          }
-        }
-      }
-    },
-    {
-      "event": {
-        "item": {
-          "id": "u2",
-          "order": "3",
-          "user": {
-            "text": "two"
-          }
-        }
-      }
-    },
-    {
-      "event": {
-        "item": {
-          "id": "k1",
-          "order": "4",
-          "childId": "sub1",
-          "agent": {
-            "blocks": [
-              {
-                "kind": 1,
-                "text": "child work"
-              }
-            ]
-          }
-        }
-      }
-    },
-    {
-      "event": {
-        "item": {
-          "id": "a2",
-          "order": "5",
-          "agent": {
-            "blocks": [
-              {
-                "kind": 1,
-                "text": "two"
-              }
-            ]
-          }
-        }
-      }
-    },
-    {
-      "event": {
-        "truncate": {
-          "afterOrder": "2",
+        "moved": {
+          "leaf": "q1",
           "composerText": "two"
         }
       }
     },
     {
       "state": {
-        "childItems": {
-          "sub1": {}
-        },
-        "children": [
+        "entries": [
           {
-            "id": "sub1",
-            "kind": 1,
-            "title": "Look around",
-            "state": {
-              "status": 2
-            },
-            "hasItems": true
-          }
-        ],
-        "items": [
-          {
-            "id": "u1",
-            "order": "1",
+            "id": "p1",
             "user": {
-              "text": "one"
+              "text": "one",
+              "from": 1
             }
           },
           {
-            "id": "a1",
-            "order": "2",
+            "id": "q1",
+            "parent": "p1",
             "agent": {
               "blocks": [
                 {
                   "kind": 1,
-                  "text": "one"
+                  "text": "1"
                 }
-              ]
-            }
-          }
-        ]
-      }
-    },
-    {
-      "event": {
-        "truncate": {}
-      }
-    },
-    {
-      "state": {
-        "childItems": {
-          "sub1": {}
-        },
-        "children": [
-          {
-            "id": "sub1",
-            "kind": 1,
-            "title": "Look around",
-            "state": {
-              "status": 2
-            },
-            "hasItems": true
-          }
-        ],
-        "items": [
-          {
-            "id": "u1",
-            "order": "1",
-            "user": {
-              "text": "one"
+              ],
+              "stopReason": 1
             }
           },
           {
-            "id": "a1",
-            "order": "2",
+            "id": "p2",
+            "parent": "q1",
+            "user": {
+              "text": "two",
+              "from": 1
+            }
+          },
+          {
+            "id": "q2",
+            "parent": "p2",
             "agent": {
               "blocks": [
                 {
                   "kind": 1,
-                  "text": "one"
+                  "text": "2"
                 }
-              ]
+              ],
+              "stopReason": 1
             }
           }
-        ]
+        ],
+        "leaf": "q1"
+      }
+    },
+    {
+      "rows": {
+        "rows": [
+          {
+            "id": "p1"
+          },
+          {
+            "id": "q1"
+          }
+        ],
+        "missing": ""
       }
     },
     {
       "event": {
-        "truncate": {
-          "afterOrder": "0"
+        "appended": {
+          "entries": [
+            {
+              "id": "p3",
+              "parent": "q1",
+              "user": {
+                "text": "two, again",
+                "from": 1
+              }
+            },
+            {
+              "id": "q3",
+              "parent": "p3",
+              "agent": {
+                "blocks": [
+                  {
+                    "kind": 1,
+                    "text": "2 again"
+                  }
+                ],
+                "stopReason": 1
+              }
+            }
+          ]
         }
       }
     },
     {
       "state": {
-        "childItems": {
-          "sub1": {}
-        },
-        "children": [
+        "entries": [
           {
-            "id": "sub1",
-            "kind": 1,
-            "title": "Look around",
-            "state": {
-              "status": 2
-            },
-            "hasItems": true
+            "id": "p1",
+            "user": {
+              "text": "one",
+              "from": 1
+            }
+          },
+          {
+            "id": "q1",
+            "parent": "p1",
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 1,
+                  "text": "1"
+                }
+              ],
+              "stopReason": 1
+            }
+          },
+          {
+            "id": "p2",
+            "parent": "q1",
+            "user": {
+              "text": "two",
+              "from": 1
+            }
+          },
+          {
+            "id": "q2",
+            "parent": "p2",
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 1,
+                  "text": "2"
+                }
+              ],
+              "stopReason": 1
+            }
+          },
+          {
+            "id": "p3",
+            "parent": "q1",
+            "user": {
+              "text": "two, again",
+              "from": 1
+            }
+          },
+          {
+            "id": "q3",
+            "parent": "p3",
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 1,
+                  "text": "2 again"
+                }
+              ],
+              "stopReason": 1
+            }
+          }
+        ],
+        "leaf": "q3"
+      }
+    },
+    {
+      "rows": {
+        "rows": [
+          {
+            "id": "p1"
+          },
+          {
+            "id": "q1"
+          },
+          {
+            "id": "p3"
+          },
+          {
+            "id": "q3"
+          }
+        ],
+        "missing": ""
+      }
+    },
+    {
+      "event": {
+        "moved": {
+          "leaf": "q2"
+        }
+      }
+    },
+    {
+      "rows": {
+        "rows": [
+          {
+            "id": "p1"
+          },
+          {
+            "id": "q1"
+          },
+          {
+            "id": "p2"
+          },
+          {
+            "id": "q2"
+          }
+        ],
+        "missing": ""
+      }
+    },
+    {
+      "event": {
+        "appended": {
+          "entries": [
+            {
+              "id": "q2",
+              "parent": "p2",
+              "agent": {
+                "blocks": [
+                  {
+                    "kind": 1,
+                    "text": "2"
+                  }
+                ],
+                "stopReason": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "state": {
+        "entries": [
+          {
+            "id": "p1",
+            "user": {
+              "text": "one",
+              "from": 1
+            }
+          },
+          {
+            "id": "q1",
+            "parent": "p1",
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 1,
+                  "text": "1"
+                }
+              ],
+              "stopReason": 1
+            }
+          },
+          {
+            "id": "p2",
+            "parent": "q1",
+            "user": {
+              "text": "two",
+              "from": 1
+            }
+          },
+          {
+            "id": "q2",
+            "parent": "p2",
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 1,
+                  "text": "2"
+                }
+              ],
+              "stopReason": 1
+            }
+          },
+          {
+            "id": "p3",
+            "parent": "q1",
+            "user": {
+              "text": "two, again",
+              "from": 1
+            }
+          },
+          {
+            "id": "q3",
+            "parent": "p3",
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 1,
+                  "text": "2 again"
+                }
+              ],
+              "stopReason": 1
+            }
+          }
+        ],
+        "leaf": "q2"
+      }
+    },
+    {
+      "event": {
+        "moved": {
+          "leaf": ""
+        }
+      }
+    },
+    {
+      "state": {
+        "entries": [
+          {
+            "id": "p1",
+            "user": {
+              "text": "one",
+              "from": 1
+            }
+          },
+          {
+            "id": "q1",
+            "parent": "p1",
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 1,
+                  "text": "1"
+                }
+              ],
+              "stopReason": 1
+            }
+          },
+          {
+            "id": "p2",
+            "parent": "q1",
+            "user": {
+              "text": "two",
+              "from": 1
+            }
+          },
+          {
+            "id": "q2",
+            "parent": "p2",
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 1,
+                  "text": "2"
+                }
+              ],
+              "stopReason": 1
+            }
+          },
+          {
+            "id": "p3",
+            "parent": "q1",
+            "user": {
+              "text": "two, again",
+              "from": 1
+            }
+          },
+          {
+            "id": "q3",
+            "parent": "p3",
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 1,
+                  "text": "2 again"
+                }
+              ],
+              "stopReason": 1
+            }
           }
         ]
+      }
+    },
+    {
+      "rows": {
+        "rows": [],
+        "missing": ""
       }
     }
   ]
