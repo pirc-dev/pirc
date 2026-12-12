@@ -22,7 +22,7 @@ import { ModelAdapter } from "../model/adapter.ts";
 import type { PiFrameKind } from "../pircd/wire.ts";
 import { MODEL_MINOR } from "../pircd/wire.ts";
 import { ClaudeSession, photoLine } from "./model.ts";
-import { pastSessions, stampsOf, titleOf } from "./past.ts";
+import { pastSessions, queuedOf, stampsOf, titleOf } from "./past.ts";
 
 declare const PIRC_VERSION: string;
 const VERSION = typeof PIRC_VERSION === "string" ? PIRC_VERSION : "dev";
@@ -455,6 +455,7 @@ function modelLine(e: Record<string, any>): void {
         readPhoto,
         title: titleOf,
         stamps: stampsOf,
+        queued: queuedOf,
         readPlan: (path) => {
           try {
             return readFileSync(path, "utf8");

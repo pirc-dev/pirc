@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { create } from "@bufbuild/protobuf";
 import { ListPastSessionsSchema } from "@pirc/protocol/v2";
 
-import { pastSessions, projectDir, titleOf } from "../src/claude/past.ts";
+import { pastSessions, projectDir, queuedOf, titleOf } from "../src/claude/past.ts";
 
 const root = mkdtempSync(join(tmpdir(), "pirc-claude-past-"));
 function transcript(folder: string, id: string, lines: object[], mtime: number) {
@@ -57,4 +57,19 @@ test("Fable review round 4: an unreadable transcript is listed without its head,
   } finally {
     chmodSync(p, 0o600);
   }
+});
+
+test("queuedOf: the messages sent while a turn ran, oldest first, a prompt of blocks by its text", () => {
+  const path = join(root, "queued.jsonl");
+  writeFileSync(path, [
+    { type: "user", timestamp: "2026-12-01T10:00:00.000Z", message: { role: "user", content: "typed" } },
+    { type: "attachment", timestamp: "2026-12-01T10:00:09.000Z", attachment: { type: "queued_command", prompt: [{ type: "text", text: "second" }], timestamp: "2026-12-01T10:00:08.000Z" } },
+    { type: "attachment", timestamp: "2026-12-01T10:00:05.000Z", attachment: { type: "queued_command", prompt: "first" } },
+    { type: "attachment", timestamp: "2026-12-01T10:00:06.000Z", attachment: { type: "edited_text_file", prompt: "not one" } },
+  ].map((l) => JSON.stringify(l)).join("\n") + "\n");
+  assert.deepEqual(queuedOf(path), [
+    { at: Date.parse("2026-12-01T10:00:05.000Z"), text: "first" },
+    { at: Date.parse("2026-12-01T10:00:08.000Z"), text: "second" },
+  ]);
+  assert.deepEqual(queuedOf(join(root, "none.jsonl")), []);
 });

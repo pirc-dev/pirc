@@ -59,6 +59,8 @@ export interface ClaudeOptions {
   replaces?: string;
   /** When each message of the transcript was written, by uuid. */
   stamps?: (transcript: string) => Map<string, number>;
+  /** The messages sent while a turn ran, oldest first, from the transcript. */
+  queued?: (transcript: string) => { at: number; text: string }[];
   /** Where Claude Code's terminal is (place.ts), if known. */
   place?: () => Place | undefined;
   now?: () => number;
@@ -309,21 +311,38 @@ export class ClaudeSession {
     let turns = 0;
     let turnId = "";
     const out: MessageInitShape<typeof EntrySchema>[] = [];
+    // A message sent while a turn ran: Claude Code keeps it beside the
+    // conversation, so the rows leave it out. Placed by its time, in the turn
+    // it came into; one from before the rows begin is not shown.
+    const queued = rows.length && this.o.queued ? this.o.queued(this.transcript) : [];
+    let q = 0;
+    const user = (raw: string, startsTurn: boolean) => {
+      // What no person sent says so, in a line, not as Claude Code's tags.
+      const told = noPerson(raw);
+      // A client's photos, named in the prompt, shown as photos.
+      const { text, paths } = photoPaths(told ?? typed(raw));
+      const found = paths.map((p) => this.o.readPhoto?.(p));
+      // A photo gone from its file has no bytes to fetch either.
+      const attachments = images(paths.map((p, i) => ({ mimeType: photoType(p), data: found[i] ?? new Uint8Array() })), (i) => (found[i] ? this.photoRef(paths[i]) : ""));
+      if (!text && !attachments.length) return;
+      if (startsTurn || !turnId) turnId = `h${++turns}`;
+      out.push({ id: this.id(`h${n++}`), turnId, at, ...this.cut(text, (t) => ({ kind: { case: "user" as const, value: { text: t, attachments, from: told !== undefined ? 3 : 0 } } })) });
+    };
+    let begun = false;
     for (const r of rows) {
       const t = r.uuid ? stamps.get(r.uuid) : undefined;
-      if (t) at = BigInt(t);
+      if (t) {
+        if (!begun) while (q < queued.length && queued[q].at < t) q++;
+        begun = true;
+        for (; q < queued.length && queued[q].at < t; q++) {
+          at = BigInt(queued[q].at);
+          user(queued[q].text, false);
+        }
+        at = BigInt(t);
+      }
       if (r.role === "user") {
-        // A client's photos, named in the prompt, shown as photos.
-        // What no person sent says so, in a line, not as Claude Code's tags.
-        const told = noPerson(r.text ?? "");
-        const { text, paths } = photoPaths(told ?? typed(r.text ?? ""));
-        const found = paths.map((p) => this.o.readPhoto?.(p));
-        // A photo gone from its file has no bytes to fetch either.
-        const attachments = images(paths.map((p, i) => ({ mimeType: photoType(p), data: found[i] ?? new Uint8Array() })), (i) => (found[i] ? this.photoRef(paths[i]) : ""));
-        if (!text && !attachments.length) continue;
         // Each prompt typed starts a turn of the history.
-        turnId = `h${++turns}`;
-        out.push({ id: this.id(`h${n++}`), turnId, at, ...this.cut(text, (t) => ({ kind: { case: "user" as const, value: { text: t, attachments, from: told !== undefined ? 3 : 0 } } })) });
+        user(r.text ?? "", true);
         continue;
       }
       const uses = r.toolUses ?? [];
@@ -337,6 +356,10 @@ export class ClaudeSession {
         const changes = changesOf(u.tool, input, u.text).map((c) => (Array.isArray(u.counts) ? { ...c, added: Number(u.counts[0]) || 0, removed: Number(u.counts[1]) || 0 } : c));
         out.push(this.resultEntry(u.tool_use_id, u.isError === true, u.text, changes, turnId, at));
       }
+    }
+    for (; begun && q < queued.length; q++) {
+      at = BigInt(queued[q].at);
+      user(queued[q].text, false);
     }
     this.model.write(out);
   }

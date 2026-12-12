@@ -59,6 +59,35 @@ export function stampsOf(transcript: string): Map<string, number> {
   return out;
 }
 
+/**
+ * The messages a transcript holds beside its conversation, sent while a turn
+ * ran (Claude Code's queued_command), oldest first, with their times.
+ */
+export function queuedOf(transcript: string): { at: number; text: string }[] {
+  const out: { at: number; text: string }[] = [];
+  let text = "";
+  try {
+    text = read(transcript, true, STAMPS);
+  } catch {
+    return out;
+  }
+  for (const line of text.split("\n")) {
+    if (!line.startsWith("{") || !line.includes('"queued_command"')) continue;
+    try {
+      const j = JSON.parse(line) as { attachment?: { type?: unknown; prompt?: unknown; timestamp?: unknown }; timestamp?: unknown };
+      const a = j.attachment;
+      if (a?.type !== "queued_command") continue;
+      const p = a.prompt;
+      const said = typeof p === "string" ? p : Array.isArray(p) ? p.filter((b) => b?.type === "text").map((b) => String(b.text ?? "")).join("\n") : "";
+      const at = Date.parse(String(a.timestamp ?? j.timestamp ?? ""));
+      if (said && at > 0) out.push({ at, text: said });
+    } catch {
+      // A line cut by the read's start, or one still being written.
+    }
+  }
+  return out.sort((x, y) => x.at - y.at);
+}
+
 // The most of a transcript read for its times: its end, where a
 // resumed session's history is.
 const STAMPS = 32 * 1024 * 1024;

@@ -897,3 +897,26 @@ test("a background task's notice and another session's message are no person's, 
   ]);
   assert.equal(s.info?.latest?.text, "reviewer: Please publish.");
 });
+
+test("a message sent while a turn ran is in the history, by its time, in that turn; one from before the rows begin is not", () => {
+  const sent: SessionEvent[] = [];
+  const c = new ClaudeSession({
+    version: "1", models: MODELS, emit: (b) => sent.push(...b), savePhoto: () => "/p", title: () => undefined, command: async () => ({ ok: true, text: "" }),
+    stamps: () => new Map([["u1", 1000], ["a1", 2000], ["a2", 4000]]),
+    queued: () => [{ at: 500, text: "too old" }, { at: 3000, text: "and this too" }, { at: 5000, text: '<task-notification><summary>Build done</summary></task-notification>' }],
+  });
+  c.onLine({ t: "hello", sessionId: "s1", cwd: "/w", transcript: "/t.jsonl", model: "claude-sonnet-5-5", history: [
+    { role: "user", uuid: "u1", text: "do it" },
+    { role: "assistant", uuid: "a1", text: "Doing." },
+    { role: "assistant", uuid: "a2", text: "Done, and that too." },
+  ] });
+  c.model.flush();
+  const s = reduce(emptyState(), sent);
+  assert.deepEqual(s.entries.map((e) => [e.kind.case, e.kind.case === "user" ? e.kind.value.text : "", e.turnId, Number(e.at)]), [
+    ["user", "do it", "h1", 1000],
+    ["agent", "", "h1", 2000],
+    ["user", "and this too", "h1", 3000],
+    ["agent", "", "h1", 4000],
+    ["user", "Build done", "h1", 5000],
+  ]);
+});
