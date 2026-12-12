@@ -515,6 +515,9 @@ export class PircdLink {
         removeRecordOf(this.pidPath, rec);
       } else clearStale(this.pidPath, this.sys);
       this.spawn();
+      // Held until it listens, as ensure() does: the other pis, which lost
+      // the one stopped, would otherwise each start one of their own meanwhile.
+      (await this.waitConnect(LISTEN_WAIT_MS))?.destroy();
     } finally {
       release();
     }
