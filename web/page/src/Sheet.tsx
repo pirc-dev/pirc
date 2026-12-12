@@ -78,7 +78,8 @@ export function Sheet(p: { title: string; sub?: string; done?: string; top?: boo
         }`}
       >
         {!p.top && <div className="mx-auto mb-2.5 h-1 w-9 rounded-full bg-wash2" />}
-        <div className="flex items-start justify-between gap-3 px-5 pt-1 pb-3">
+        {/* Done on the title's line, its tap target around it. */}
+        <div className="flex items-baseline justify-between gap-3 px-5 pt-1 pb-3">
           <div className="min-w-0">
             <h2 className="truncate font-read text-2xl cards:text-xl cards:font-[650] native:text-[17px] native:font-semibold cockpit:font-mono cockpit:text-base cockpit:font-bold">{p.title}</h2>
             {p.sub && <p className="mt-0.5 truncate text-[13px] text-ink2 cockpit:font-mono cockpit:text-[11.5px] cockpit:text-ink3">{p.sub}</p>}

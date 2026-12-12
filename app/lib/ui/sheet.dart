@@ -131,7 +131,8 @@ class _SheetState extends State<Sheet> with SingleTickerProviderStateMixin {
                     ),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(20, 4, 12, 12),
-                      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      // Done on the title's line, its tap target around it.
+                      child: Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
                         Expanded(
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Text(w.title, style: look.text(size: TextSize.body, weight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis),
