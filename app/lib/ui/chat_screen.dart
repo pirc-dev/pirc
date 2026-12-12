@@ -481,7 +481,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
     _spendFor = now;
     widget.model.act(widget.id, (r) => SessionMessage(statsRequest: StatsRequest(requestId: r))).then((r) {
       final u = Spend.fromStats(r, agent: agentNameOf(s.agent, s.agentName));
-      if (mounted && _spendFor == now && u != null) setState(() => _spend = u);
+      if (mounted && _spendFor == now && u != null) setState(() => _spend = u.text.isEmpty ? null : u);
     });
   }
 

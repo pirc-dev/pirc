@@ -101,7 +101,7 @@ const CLAUDE_ACTIONS: SessionModel["actions"] = [
 // two agents each.
 const sessions: SessionView[] = [
   session("studio", "work", "api", { name: "Migrations for orgs", said: "All 42 tests pass. I left the migration unapplied.", ago: 12 }),
-  session("studio", "work", "api", { first: "Why is the users endpoint slow on cold start?", said: "The pool warms on first request; I moved it to boot.", ago: 40, sessionModel: runs("claude-code", "Claude Code") }),
+  session("studio", "work", "api", { first: "Why is the users endpoint slow on cold start?", said: "The pool warms on first request; I moved it to boot.", ago: 40, sessionModel: runs("claude-code", "Claude Code", { usage: { contextWindow: 200_000 } }) }),
   session("studio", "work", "web", { name: "Bundle diet", said: "The bundle is down to 182 kB. Open a PR?", ago: 3 }),
   // Its extension takes files as well as images.
   session("studio", "work", "relay", { name: "Reconnect after sleep", working: true, said: "Go with B and add a test for it", you: true, ago: 1, requests: ["prompt", "attachment_chunk"], sessionModel: runs("pi", "pi", { status: 2, agentsHere: AGENTS_HERE, noPerson: ["e7"], children: [

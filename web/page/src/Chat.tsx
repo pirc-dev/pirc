@@ -41,7 +41,7 @@ import { Spend } from "./Usage.tsx";
 import { useLook } from "./look.ts";
 import { ChangesPanel, changesOf } from "./Changes.tsx";
 import { clockOf, useNow } from "./time.ts";
-import type { UsageOf } from "./usage.ts";
+import { spendText, type UsageOf } from "./usage.ts";
 
 type Pending = SentPending<Attachment, PickedFile>;
 
@@ -543,7 +543,9 @@ function useSpend(s: SessionView | undefined, reply: string | undefined): UsageO
       current = false;
     };
   }, [id, model, idle, reply, has]);
-  return s ? said ?? usage : undefined;
+  const u = s ? said ?? usage : undefined;
+  // With neither a context figure nor a cost there is nothing to show.
+  return u && spendText(u) ? u : undefined;
 }
 
 // Under the title, where it runs and the last part of its folder, then the

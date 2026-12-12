@@ -47,7 +47,7 @@ import 'package:pirc/ui/lock_screen.dart';
 import 'package:pirc/ui/scan_screen.dart';
 import 'package:pirc/ui/selectable.dart';
 import 'package:pirc/ui/spend_shown.dart';
-import 'package:pirc/ui/usage.dart' show ContextMeter, ContextRing, Spend, showUsage;
+import 'package:pirc/ui/usage.dart' show ContextMeter, ContextRing, Spend, SpendButton, showUsage;
 import 'package:pirc/ui/devices.dart';
 import 'package:pirc/ui/hosts.dart';
 import 'package:pirc/ui/files.dart';
@@ -174,6 +174,8 @@ export const major = () => Number(version.split(".")[0]);
 // A model with four sessions on two hosts, the first with a chat.
 // The frames the model sent, from the last fixture.
 var sent = <Frame>[];
+// The stats answer says nothing yet: no cost counted, no reply's context.
+var statsSayNothing = false;
 
 Future<PircModel> fixture(WidgetTester tester) async {
   sent = [];
@@ -184,7 +186,7 @@ Future<PircModel> fixture(WidgetTester tester) async {
       // pi's figures, as the gallery's, answered at once and not kept.
       final req = f.hasRouted() ? SessionMessage.fromBuffer(f.routed.payload) : null;
       if (req != null && req.hasStatsRequest()) {
-        final answer = SessionMessage(stats: Stats(
+        final answer = statsSayNothing ? SessionMessage(stats: Stats(requestId: req.statsRequest.requestId, contextWindow: Int64(200000))) : SessionMessage(stats: Stats(
           requestId: req.statsRequest.requestId,
           total: Usage(cost: 1.84, inputTokens: Int64(48210), outputTokens: Int64(9302), cacheReadTokens: Int64(310455)),
           contextTokens: Int64(122000),
@@ -2190,6 +2192,15 @@ void main() {
     spendShown.value = true;
     await tester.pump();
     expect(find.text('61% context · \$1.84'), findsOneWidget);
+  });
+
+  testWidgets("the header shows no context and cost, and no dot before them, while there is neither", (tester) async {
+    statsSayNothing = true;
+    addTearDown(() => statsSayNothing = false);
+    await docs(tester);
+    await tester.pump();
+    expect(find.byType(SpendButton), findsNothing);
+    expect(find.text(' · '), findsNothing);
   });
 
   testWidgets("context with no cost counted: the sheet says context only, once, in the agent's name", (tester) async {
