@@ -471,7 +471,8 @@ class Client {
     // The host's latest message, unless the chat here has a newer one; a
     // host before 0.5.2 says none, and the chat's stays.
     final last = said == null || (kept != null && kept.at > said.at) ? kept : said;
-    final view = _sessionView(id, e, a).withLast(last);
+    final agent = _agents[id];
+    final view = _sessionView(id, e, a).withLast(last).withAgent(agent?.session == ref.sessionId ? agent?.id : null, agent?.session == ref.sessionId ? agent?.name : null);
     if (s == null) {
       final live = _Live(view, ref, _seeded(ref.sessionId));
       _sessions[id] = live;
@@ -579,6 +580,22 @@ class Client {
     onEvent(ChatReset(s.view.id, s.chat));
     _updateLast(s);
   }
+
+  /// The agent a session runs, as its v2 link says, whether or not the
+  /// session is listed yet: its rows and chat show the agent's mark.
+  void modelAgent(SessionRef ref, String id, String name) {
+    final key = viewId(ref);
+    final had = _agents[key];
+    if (had != null && had.session == ref.sessionId && had.id == id && had.name == name) return;
+    _agents[key] = (session: ref.sessionId, id: id, name: name);
+    final s = _sessions[key];
+    if (s == null || s.ref.sessionId != ref.sessionId) return;
+    s.view = s.view.withAgent(id, name);
+    onEvent(SessionChanged(s.view));
+  }
+
+  // Each session's agent by its view's ID, from modelAgent.
+  final _agents = <String, ({String session, String id, String name})>{};
 
   /// Whether a session's chat comes from a v2 link (modelChat).
   bool isModel(String id) => _sessions[id]?.model ?? false;

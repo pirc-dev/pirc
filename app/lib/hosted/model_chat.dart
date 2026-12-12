@@ -147,6 +147,13 @@ class ModelChats {
   /// HostedSessions.onModel: a session's state changed (a computer's
   /// change, with no session, says nothing of a chat).
   void changed(Uint8List hostKey, ModelLink link, String? instance, String? session) {
+    // Each session's agent, for its row, watched or not.
+    for (final x in link.sessions()) {
+      final agent = x.info?.agent;
+      if (agent == null || agent.id.isEmpty) continue;
+      if ((instance != null && x.instance != instance) || (session != null && x.session != session)) continue;
+      client.modelAgent(common.SessionRef(hostKey: hostKey, instanceId: x.instance, sessionId: x.session), agent.id, agent.name);
+    }
     if (instance == null || session == null) return;
     _due['${hex(hostKey)} $instance $session'] = (link: link, ref: common.SessionRef(hostKey: hostKey, instanceId: instance, sessionId: session));
     _timer ??= Timer(wait, flush);

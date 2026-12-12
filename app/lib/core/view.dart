@@ -46,6 +46,8 @@ class SessionView {
     this.questions,
     this.notice,
     this.usage,
+    this.agent,
+    this.agentName,
   });
 
   final String id;
@@ -101,6 +103,10 @@ class SessionView {
   // What the session has cost and how full its context is (session.proto,
   // SessionAnnouncement); absent from extensions before 0.3.3.
   final SessionUsageView? usage;
+  // The agent it runs, by its id ("pi", "claude-code", ...) and name, as a
+  // computer serving it on v2 says (session.proto, Agent); null, pi.
+  final String? agent;
+  final String? agentName;
 
   SessionView withLast(LastView? last) => SessionView(
         id: id, sessionId: sessionId, hostLabel: hostLabel, hostname: hostname, name: name, first: first, cwd: cwd,
@@ -108,6 +114,16 @@ class SessionView {
         piVersion: piVersion, extensionVersion: extensionVersion, requests: requests, place: place,
         launcher: launcher, launchId: launchId, startsAgents: startsAgents, launcherLabel: launcherLabel,
         launcherDescription: launcherDescription, launcherUnavailable: launcherUnavailable, updateAvailable: updateAvailable, notificationsMuted: notificationsMuted, last: last, questions: questions, notice: notice, usage: usage,
+        agent: agent, agentName: agentName,
+      );
+
+  SessionView withAgent(String? agent, String? agentName) => SessionView(
+        id: id, sessionId: sessionId, hostLabel: hostLabel, hostname: hostname, name: name, first: first, cwd: cwd,
+        model: model, thinking: thinking, working: working, compacting: compacting, startedAt: startedAt,
+        piVersion: piVersion, extensionVersion: extensionVersion, requests: requests, place: place,
+        launcher: launcher, launchId: launchId, startsAgents: startsAgents, launcherLabel: launcherLabel,
+        launcherDescription: launcherDescription, launcherUnavailable: launcherUnavailable, updateAvailable: updateAvailable, notificationsMuted: notificationsMuted, last: last, questions: questions, notice: notice, usage: usage,
+        agent: agent, agentName: agentName,
       );
 
   factory SessionView.fromJson(Json j) => SessionView(
@@ -139,6 +155,8 @@ class SessionView {
         questions: _list(j['questions'], QuestionView.fromJson),
         notice: j['notice'] == null ? null : NoticeView.fromJson(j['notice'] as Json),
         usage: j['usage'] == null ? null : SessionUsageView.fromJson(j['usage'] as Json),
+        agent: j['agent'] as String?,
+        agentName: j['agentName'] as String?,
       );
 
   Json toJson() => _json({
@@ -170,6 +188,8 @@ class SessionView {
         'questions': questions?.map((q) => q.toJson()).toList(),
         'notice': notice?.toJson(),
         'usage': usage?.toJson(),
+        'agent': agent,
+        'agentName': agentName,
       });
 }
 

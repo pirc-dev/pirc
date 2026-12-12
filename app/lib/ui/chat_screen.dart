@@ -21,6 +21,7 @@ import '../core/chat.dart';
 import '../core/attachments.dart';
 import '../core/images.dart';
 import '../core/names.dart';
+import 'agent_mark.dart';
 import '../core/pending.dart';
 import '../core/said.dart';
 import '../core/tools.dart';
@@ -928,7 +929,10 @@ class _Header extends StatelessWidget {
             _EndedMark(),
             const Spacer(),
           ] else
-            Expanded(child: Text(s == null ? 'Session ended' : title(s), style: look.text(size: TextSize.body, weight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis)),
+            Expanded(child: Row(children: [
+              if (s != null) ...[_AgentOf(s), const SizedBox(width: 6)],
+              Flexible(child: Text(s == null ? 'Session ended' : title(s), style: look.text(size: TextSize.body, weight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis)),
+            ])),
           if (spend != null) ...[const SizedBox(width: 8), SpendButton(spend!, style: small)],
           ?more,
         ]),
@@ -936,7 +940,7 @@ class _Header extends StatelessWidget {
     }
     final badge = s == null ? null : StatusBadge(statusOf(s, news), compacting: s.compacting);
     final named = Text(s != null ? title(s) : ended != null ? title(ended!) : 'Session ended', style: look.text(size: TextSize.body, weight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis);
-    final name = s == null && ended != null ? Row(children: [Flexible(child: named), const SizedBox(width: 8), _EndedMark()]) : named;
+    final name = s == null && ended != null ? Row(children: [Flexible(child: named), const SizedBox(width: 8), _EndedMark()]) : s == null ? named : Row(children: [_AgentOf(s), const SizedBox(width: 6), Flexible(child: named)]);
     final placeLine = place.isEmpty ? null : _Place(session: s!, show: show);
     final modelLine = s == null || (model.isEmpty && spend == null)
         ? null
@@ -993,6 +997,7 @@ class _Header extends StatelessWidget {
               decoration: BoxDecoration(color: look.card, borderRadius: BorderRadius.circular(22), boxShadow: const [BoxShadow(color: Color(0x14141428), blurRadius: 12, offset: Offset(0, 2))]),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (s != null) ...[_AgentOf(s), const SizedBox(width: 6)],
                   Flexible(child: Text(s != null ? title(s) : ended != null ? title(ended!) : 'Session ended', style: look.text(size: TextSize.callout, weight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis)),
                   if (s == null && ended != null) ...[const SizedBox(width: 6), _EndedMark()],
                 ]),
@@ -1011,6 +1016,19 @@ class _Header extends StatelessWidget {
 // Under the title on a phone, what pi is doing, as the web page's
 // HeaderState: asking you, working and for how long, or done and when;
 // then the context and cost when shown.
+// The session's agent's mark beside its title, named for a screen reader.
+class _AgentOf extends StatelessWidget {
+  const _AgentOf(this.session);
+  final SessionView session;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: agentNameOf(session.agent, session.agentName),
+        excludeSemantics: true,
+        child: AgentMark(session.agent, color: Look.of(context).ink2, size: session.agent == null || session.agent == 'pi' ? 11 : 13),
+      );
+}
+
 class _HeaderState extends StatefulWidget {
   const _HeaderState({required this.session, required this.model, this.spend});
   final SessionView session;

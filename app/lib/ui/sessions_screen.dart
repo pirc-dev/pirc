@@ -24,6 +24,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../app/model.dart';
 import '../core/fuzzy.dart';
 import '../core/names.dart';
+import 'agent_mark.dart';
 import '../core/order.dart' show nextWaiting;
 import '../core/protocol.dart' show SessionMessage, SetMuted;
 import '../core/view.dart';
@@ -1007,7 +1008,7 @@ class _RowState extends State<_Row> {
           constraints: const BoxConstraints(minHeight: 44),
           padding: const EdgeInsets.fromLTRB(14, 11, 16, 11),
           child: Row(children: [
-            _PiTile(dot: status == Status.asking ? look.asks : widget.news ? look.fresh : null),
+            _PiTile(agent: s.agent, dot: status == Status.asking ? look.asks : widget.news ? look.fresh : null),
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
@@ -1074,10 +1075,12 @@ class _WithUsage extends StatelessWidget {
       );
 }
 
-// pi's mark, its pixel P and i, on a tile: dark on a light page, light on
-// a dark one; a dot on its corner for what needs you.
+// The session's agent's mark (pi's pixel P and i, Claude Code's burst, ...)
+// on a tile: dark on a light page, light on a dark one; a dot on its corner
+// for what needs you.
 class _PiTile extends StatelessWidget {
-  const _PiTile({this.dot});
+  const _PiTile({this.agent, this.dot});
+  final String? agent;
   final Color? dot;
 
   @override
@@ -1093,7 +1096,7 @@ class _PiTile extends StatelessWidget {
           height: 34,
           alignment: Alignment.center,
           decoration: BoxDecoration(color: look.ink, borderRadius: BorderRadius.circular(10)),
-          child: CustomPaint(size: const Size(14, 14), painter: _PiMark(look.page)),
+          child: AgentMark(agent, color: look.page, size: agent == null || agent == 'pi' ? 14 : 16),
         ),
         if (dot != null)
           Positioned(
@@ -1104,28 +1107,6 @@ class _PiTile extends StatelessWidget {
       ]),
     );
   }
-}
-
-// pi's logo on a four-by-four grid: the P's bar, stem and bowl, and the i.
-class _PiMark extends CustomPainter {
-  const _PiMark(this.color);
-  final Color color;
-
-  static const _cells = [(0, 0, 3, 1), (0, 1, 1, 3), (2, 1, 1, 1), (1, 2, 1, 1), (3, 2, 1, 2)];
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final u = size.width / 4;
-    final paint = Paint()
-      ..color = color
-      ..isAntiAlias = false;
-    for (final (x, y, w, h) in _cells) {
-      canvas.drawRect(Rect.fromLTWH(x * u, y * u, w * u, h * u), paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_PiMark old) => old.color != color;
 }
 
 // pi at work: three grey dots, pulsing one after another; still if the

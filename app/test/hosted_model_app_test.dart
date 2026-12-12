@@ -154,6 +154,8 @@ void main() {
     await tester.tap(find.byKey(ValueKey('swipe ${id()}')));
     await until(tester, () => find.byType(ChatScreen).evaluate().isNotEmpty && model(tester).client.isModel(id()!));
     expect(model(tester).client.isModel(id()!), isTrue, reason: 'from the link, not today\'s protocol');
+    // Its agent, from the link, for its row's and header's mark.
+    expect(model(tester).sessions.firstWhere((s) => s.id == id()).agent, 'pi');
 
     Future<void> say(String text) async {
       await tester.enterText(find.descendant(of: find.byType(ChatScreen), matching: find.byType(CupertinoTextField)), text);
