@@ -2,8 +2,8 @@
 // channel.proto), on a channel to its host endpoint once its ListState
 // says it serves v2: the hello, the computer, every session's info, the
 // watched sessions subscribed and held as the model's state
-// (core/session_state.dart), each snapshot whole, their older items paged in, and commands to a
-// session or to the computer. The app's screens read the state itself;
+// (core/session_state.dart), the entries before what each holds paged in,
+// and commands to a session or to the computer. The app's screens read the state itself;
 // nothing is turned into today's protocol. The web's counterpart is
 // web/core/hosted/model.ts.
 import 'dart:async';
@@ -21,7 +21,7 @@ import '../gen/pirc/v2alpha1/session.pb.dart';
 const model = 2;
 const minor = 0;
 
-/// Older items asked for at once.
+/// Older entries asked for at once.
 const olderPage = 200;
 
 /// An Upload command's data, at most: well inside a frame.
@@ -85,12 +85,11 @@ class _Held {
   // Unsubscribes not answered yet: frames of the subscription before them
   // may still be on their way, and are dropped.
   var draining = 0;
-  // A page of older items on its way, per list ('' the session's own).
+  // A page on its way, per log ('' the session's own).
   final paging = <String>{};
-  // Counts of what cut every list (Snapshot, Replace, Truncate), and of
-  // each child's ChildItems: a page asked for before one is not taken.
-  var cuts = 0;
-  final childCuts = <String, int>{};
+  // Children whose Expand off pircd has not answered yet: what of them is
+  // still on its way is ignored (channel.proto, Expand).
+  final dropping = <String, int>{};
 }
 
 /// A session's place: its pi and its ID on the computer.
@@ -201,15 +200,7 @@ class ModelLink {
         if (p == null) {
           h.parts = _Parts(s.epoch, s.seq, s.hasState() ? s.state.deepCopy() : SessionState());
         } else {
-          p.state.items.addAll(s.state.items);
-          for (final MapEntry(:key, :value) in s.state.childItems.entries) {
-            final had = p.state.childItems[key];
-            if (had != null) {
-              had.items.addAll(value.items);
-            } else {
-              p.state.childItems[key] = value;
-            }
-          }
+          p.state.entries.addAll(s.state.entries);
         }
         if (s.more) return;
         final whole = h.parts!;
@@ -228,19 +219,17 @@ class ModelLink {
           if (h.closed.length > closedKept) h.closed.removeAt(0);
         }
         for (final e in c.events) {
-          if (e.whichBody() == SessionEvent_Body.replace || e.whichBody() == SessionEvent_Body.truncate) h.cuts++;
           applyEvent(s, e, allChildren: false);
         }
         h.seq = c.seq;
         if (s.hasInfo()) h.info = s.info;
         changed?.call(h.instance, h.session);
-      case HostFrame_Body.childItems:
-        final c = f.childItems;
+      case HostFrame_Body.childLog:
+        final c = f.childLog;
         final h = _held[_key(c.ref.instance, c.ref.session)];
         final s = h?.state;
-        if (h == null || s == null || !h.current || !h.watched || h.draining > 0 || !c.hasList()) return;
-        s.childItems[c.childId] = c.list;
-        h.childCuts[c.childId] = (h.childCuts[c.childId] ?? 0) + 1;
+        if (h == null || s == null || !h.current || !h.watched || h.draining > 0 || h.dropping.containsKey(c.childId)) return;
+        applyChildLog(s, c.childId, c.entries, c.leaf);
         changed?.call(h.instance, h.session);
       case HostFrame_Body.notSet:
         return;
@@ -249,15 +238,18 @@ class ModelLink {
 
   _Held _hold(String instance, String session) => _held.putIfAbsent(_key(instance, session), () => _Held(instance, session));
 
-  // A session whole: its state replaces what was held, older items paged
-  // in included (channel.proto, Snapshot).
+  // A session whole: the entries held stay, the rest is the snapshot's
+  // (channel.proto, Snapshot).
   void _snapshot(_Held h, _Parts p) {
-    final s = p.state;
+    final had = h.state;
+    final s = had == null ? p.state : applySnapshot(had, p.state);
+    for (final c in h.dropping.keys) {
+      dropChildLog(s, c);
+    }
     h.current = true;
     h.state = s;
     h.epoch = p.epoch;
     h.seq = p.seq;
-    h.cuts++;
     if (s.hasInfo()) h.info = s.info;
     changed?.call(h.instance, h.session);
   }
@@ -296,65 +288,65 @@ class ModelLink {
     changed?.call(instance, session);
   }
 
-  /// Whether a list ('' the session's own, else a child's) has older items
-  /// to page in.
+  /// Whether the conversation ('' the session's own, else an expanded
+  /// child's) has entries before those held, to page in.
   bool hasOlder(String instance, String session, {String childId = ''}) {
     final h = _held[_key(instance, session)];
     final s = h?.state;
     if (h == null || s == null || !h.current) return false;
-    if (childId.isEmpty) return s.moreBefore;
-    return s.childItems[childId]?.moreBefore ?? false;
+    return conversation(s, childId).missing.isNotEmpty;
   }
 
-  /// Pages in a list's older items, one page, by the client's rule
-  /// (applyOlder): a page that no longer ends where the list begins is
-  /// asked for again from where it does, a few times. False when there was
-  /// none to ask for, or none was taken.
+  /// Pages in the entries before those held of a conversation, one page
+  /// (channel.proto Older). A page is right whenever it comes. False when
+  /// there was none to ask for, or none came.
   Future<bool> older(String instance, String session, {String childId = ''}) async {
     final h = _held[_key(instance, session)];
-    if (h == null || h.paging.contains(childId)) return false;
+    final s = h?.state;
+    if (h == null || s == null || !h.current || h.paging.contains(childId)) return false;
+    final upto = conversation(s, childId).missing;
+    if (upto.isEmpty) return false;
     h.paging.add(childId);
     try {
-      for (var tries = 0; tries < 3; tries++) {
-        final s = h.state;
-        if (s == null || !h.current) return false;
-        final ItemList? child = childId.isEmpty ? null : s.childItems[childId];
-        if (childId.isNotEmpty && child == null) return false;
-        final items = child?.items ?? s.items;
-        if (!(child?.moreBefore ?? s.moreBefore)) return false;
-        final before = items.isNotEmpty ? items.first.order : (child?.floorOrder ?? s.floorOrder);
-        final cuts = h.cuts, childCuts = h.childCuts[childId];
-        final r = await _ask(instance, session, Send(older: Older(limit: olderPage, beforeOrder: before, run: s.run, childId: childId)));
-        if (r == null || r.whichResult() != Reply_Result.older) return false;
-        final now = h.state;
-        if (now == null || !h.current) return false;
-        final cut = h.cuts != cuts || h.childCuts[childId] != childCuts;
-        switch (applyOlder(now, r.older, cut)) {
-          case OlderResult.taken:
-            changed?.call(instance, session);
-            return true;
-          case OlderResult.done:
-            return false;
-          case OlderResult.again:
-            continue;
-        }
-      }
-      return false;
+      final r = await _ask(instance, session, Send(older: Older(limit: olderPage, upto: upto)));
+      if (r == null || r.whichResult() != Reply_Result.older) return false;
+      final now = h.state;
+      if (now == null) return false;
+      applyPage(now, r.older);
+      changed?.call(instance, session);
+      return true;
     } finally {
       h.paging.remove(childId);
     }
   }
 
-  /// Asks for a child's items (on) or stops them (channel.proto, Expand);
-  /// its list comes as ChildItems.
+  /// Asks for a child's entries (on) or stops them (channel.proto, Expand);
+  /// its log comes as ChildLog.
   Future<bool> expand(String instance, String session, String childId, bool on) async {
-    final r = await _ask(instance, session, Send(expand: Expand(childId: childId, on: on)));
-    if (!on) {
-      _held[_key(instance, session)]?.state?.childItems.remove(childId);
+    final h = _held[_key(instance, session)];
+    if (!on && h != null) {
+      // Dropped as it is sent, and what of it is on its way ignored until
+      // pircd answers.
+      final s = h.state;
+      if (s != null) dropChildLog(s, childId);
+      h.dropping[childId] = (h.dropping[childId] ?? 0) + 1;
       changed?.call(instance, session);
     }
-    return r != null && r.whichResult() != Reply_Result.rejected;
+    try {
+      final r = await _ask(instance, session, Send(expand: Expand(childId: childId, on: on)));
+      return r != null && r.whichResult() != Reply_Result.rejected;
+    } finally {
+      if (!on && h != null) {
+        final n = h.dropping[childId]! - 1;
+        if (n > 0) {
+          h.dropping[childId] = n;
+        } else {
+          h.dropping.remove(childId);
+        }
+      }
+    }
   }
+
 
   /// A command to a session (session.proto, SessionCommand), under a key of
   /// its own unless it has one: its reply, or why not.

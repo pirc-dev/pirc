@@ -1,12 +1,14 @@
 // The app's v2 link (lib/hosted/model_link.dart) against frames as pircd
 // sends them: a session's info, a snapshot in parts, changes reduced onto
-// it, a re-watch from its position taken whole, older items paged in, commands answered by client_seq, and a closed channel failing what
-// waits.
+// it, a re-watch from its position keeping what it held, the entries before
+// those held paged in, an expanded child's log, commands answered by
+// client_seq, and a closed channel failing what waits.
 import 'dart:typed_data';
 
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:pirc/core/session_state.dart';
 import 'package:pirc/gen/pirc/v2alpha1/channel.pb.dart';
 import 'package:pirc/gen/pirc/v2alpha1/session.pb.dart';
 import 'package:pirc/hosted/model_link.dart';
@@ -29,9 +31,11 @@ class _Channel implements V2Channel {
 }
 
 final ref = SessionRef(instance: 'pi-a', session: 's1');
-Item user(String id, int order, String text) => Item(id: id, order: Int64(order), user: UserMessage(text: text));
-Item agent(String id, int order, String text) => Item(id: id, order: Int64(order), agent: AgentMessage(blocks: [AgentMessage_Block(kind: 1, text: text)]));
-List<String> ids(SessionState? s) => [for (final it in s?.items ?? <Item>[]) it.id];
+Entry user(String id, String parent, String text, {String childId = ''}) =>
+    Entry(id: id, parent: parent.isEmpty ? null : parent, childId: childId.isEmpty ? null : childId, user: UserMessage(text: text));
+Entry agent(String id, String parent, String text) => Entry(id: id, parent: parent, agent: AgentMessage(blocks: [AgentMessage_Block(kind: 1, text: text)]));
+// The conversation as shown: the path from the leaf.
+List<String> ids(SessionState? s, [String childId = '']) => [for (final r in s == null ? const <Row>[] : rows(s, childId).rows) r.entry.id];
 
 void main() {
   late _Channel ch;
@@ -54,109 +58,137 @@ void main() {
     host(HostFrame(session: SessionEntry(ref: ref, info: SessionInfo(title: 'one'))));
     expect(link.sessions().single.info?.title, 'one');
     expect(link.state('pi-a', 's1')?.info.title, 'one');
-    expect(link.state('pi-a', 's1')?.items, isEmpty);
+    expect(ids(link.state('pi-a', 's1')), isEmpty);
 
     link.watch('pi-a', 's1');
     expect(ch.lastSend.hasSubscribe(), isTrue);
     expect(ch.lastSend.subscribe.hasFrom(), isFalse, reason: 'nothing held: no position');
-    host(HostFrame(snapshot: Snapshot(ref: ref, epoch: 'e1', seq: Int64(3), more: true, state: SessionState(run: 'r1', items: [user('u1', 1, 'hi')]))));
+    host(HostFrame(snapshot: Snapshot(ref: ref, epoch: 'e1', seq: Int64(3), more: true, state: SessionState(leaf: 'a1', entries: [user('u1', '', 'hi')]))));
     expect(link.current('pi-a', 's1'), isFalse, reason: 'not whole until its last part');
-    host(HostFrame(snapshot: Snapshot(ref: ref, epoch: 'e1', seq: Int64(3), state: SessionState(items: [agent('a1', 2, 'hello')]))));
+    host(HostFrame(snapshot: Snapshot(ref: ref, epoch: 'e1', seq: Int64(3), state: SessionState(entries: [agent('a1', 'u1', 'hello')]))));
     expect(link.current('pi-a', 's1'), isTrue);
     expect(ids(link.state('pi-a', 's1')), ['u1', 'a1']);
-    expect(link.state('pi-a', 's1')!.run, 'r1');
+    expect(link.hasOlder('pi-a', 's1'), isFalse);
   });
 
   test('changes are reduced onto the state; a closed request is kept with its title', () {
     link.watch('pi-a', 's1');
-    host(HostFrame(snapshot: Snapshot(ref: ref, epoch: 'e1', seq: Int64(1), state: SessionState(run: 'r1', items: [user('u1', 1, 'hi')], requests: [Request(id: 'q1', title: 'Run it?')]))));
+    host(HostFrame(snapshot: Snapshot(ref: ref, epoch: 'e1', seq: Int64(1), state: SessionState(leaf: 'u1', entries: [user('u1', '', 'hi')], requests: [Request(id: 'q1', title: 'Run it?')]))));
     host(HostFrame(
         changes: Changes(ref: ref, seq: Int64(3), events: [
-      SessionEvent(item: agent('a1', 2, 'he')),
-      SessionEvent(append: ItemAppend(itemId: 'a1', block: 0, text: 'llo')),
+      SessionEvent(live: Live(replies: [Entry(id: 'r1', agent: AgentMessage(blocks: [AgentMessage_Block(kind: 1, text: 'he')]))])),
+      SessionEvent(replyText: ReplyText(replyId: 'r1', block: 0, text: 'llo')),
       SessionEvent(requestClosed: RequestClosed(requestId: 'q1', outcome: 1, answeredBy: 'phone')),
     ])));
     final s = link.state('pi-a', 's1')!;
-    expect(ids(s), ['u1', 'a1']);
-    expect(s.items[1].agent.blocks.single.text, 'hello');
+    expect(ids(s), ['u1', 'r1']);
+    expect(rows(s).rows.last.entry.agent.blocks.single.text, 'hello');
+    expect(rows(s).rows.last.running, isTrue);
     expect(s.requests, isEmpty);
     expect(link.closings('pi-a', 's1').single.title, 'Run it?');
+
+    host(HostFrame(changes: Changes(ref: ref, seq: Int64(4), events: [SessionEvent(appended: Appended(entries: [agent('a1', 'u1', 'hello')], live: Live()))])));
+    expect(ids(s), ['u1', 'a1'], reason: 'the reply left Live as it entered the log');
   });
 
-  test('unwatched: shown from its info, its frames dropped; watched again from its position, its snapshot whole', () async {
+  test('unwatched: shown from its info, its frames dropped; watched again from its position, its entries kept across the snapshot', () async {
     host(HostFrame(session: SessionEntry(ref: ref, info: SessionInfo(title: 'one'))));
     link.watch('pi-a', 's1');
     final sub = ch.lastSend.clientSeq;
     reply(Reply(clientSeq: sub, done: Done()));
-    host(HostFrame(snapshot: Snapshot(ref: ref, epoch: 'e1', seq: Int64(5), state: SessionState(run: 'r1', moreBefore: true, floorOrder: Int64(1), items: [user('u1', 1, 'one'), agent('a1', 2, 'two'), user('u3', 3, 'three')]))));
+    host(HostFrame(snapshot: Snapshot(ref: ref, epoch: 'e1', seq: Int64(5), state: SessionState(leaf: 'u3', entries: [user('u1', '', 'one'), agent('a2', 'u1', 'two'), user('u3', 'a2', 'three')]))));
 
     link.unwatch('pi-a', 's1');
     expect(ch.lastSend.hasUnsubscribe(), isTrue);
     final unsub = ch.lastSend.clientSeq;
-    expect(link.state('pi-a', 's1')!.items, isEmpty);
+    expect(ids(link.state('pi-a', 's1')), isEmpty, reason: 'not shown while unwatched');
     expect(link.state('pi-a', 's1')!.info.title, 'one');
 
     link.watch('pi-a', 's1');
     expect(ch.lastSend.subscribe.from.epoch, 'e1');
     expect(ch.lastSend.subscribe.from.seq, Int64(5));
-    // A frame of the old subscription, before the unsubscribe is answered: dropped.
-    host(HostFrame(changes: Changes(ref: ref, seq: Int64(6), events: [SessionEvent(item: user('late', 9, 'late'))])));
-    host(HostFrame(snapshot: Snapshot(ref: ref, epoch: 'e1', seq: Int64(6), state: SessionState(run: 'r1', items: [user('stale', 4, 'x')]))));
+    // Frames of the old subscription, before the unsubscribe is answered: dropped.
+    host(HostFrame(changes: Changes(ref: ref, seq: Int64(6), events: [SessionEvent(appended: Appended(entries: [user('late', 'u3', 'late')]))])));
+    host(HostFrame(snapshot: Snapshot(ref: ref, epoch: 'e1', seq: Int64(6), state: SessionState(leaf: 'stale', entries: [user('stale', 'u3', 'x')]))));
     expect(link.current('pi-a', 's1'), isFalse);
     reply(Reply(clientSeq: unsub, done: Done()));
     await Future<void>.delayed(Duration.zero);
 
-    host(HostFrame(snapshot: Snapshot(ref: ref, epoch: 'e1', seq: Int64(7), state: SessionState(run: 'r1', moreBefore: true, floorOrder: Int64(3), items: [user('u3', 3, 'three'), agent('a4', 4, 'four')]))));
+    // pircd holds only the latest entries: those held before stay, so the
+    // path is whole with nothing fetched.
+    host(HostFrame(snapshot: Snapshot(ref: ref, epoch: 'e1', seq: Int64(7), state: SessionState(leaf: 'a4', entries: [user('u3', 'a2', 'three'), agent('a4', 'u3', 'four')]))));
     final s = link.state('pi-a', 's1')!;
-    expect(ids(s), ['u3', 'a4'], reason: 'whole: what it held before is not kept');
-    expect(s.floorOrder, Int64(3));
-    expect(link.hasOlder('pi-a', 's1'), isTrue);
+    expect(ids(s), ['u1', 'a2', 'u3', 'a4']);
+    expect(s.entries.map((e) => e.id), isNot(contains('late')));
+    expect(link.hasOlder('pi-a', 's1'), isFalse);
   });
 
-  test('older items are paged in before the oldest held, and the floor moves; a page that no longer fits is asked again', () async {
+  test('the entries before those held are paged in, up to the one missing, one page at a time; a page is taken whenever it comes', () async {
     link.watch('pi-a', 's1');
-    host(HostFrame(snapshot: Snapshot(ref: ref, epoch: 'e1', seq: Int64(1), state: SessionState(run: 'r1', moreBefore: true, floorOrder: Int64(5), items: [user('u5', 5, 'five')]))));
+    host(HostFrame(snapshot: Snapshot(ref: ref, epoch: 'e1', seq: Int64(1), state: SessionState(leaf: 'u5', entries: [user('u5', 'a4', 'five')]))));
     expect(link.hasOlder('pi-a', 's1'), isTrue);
     final got = link.older('pi-a', 's1');
     final ask = ch.lastSend;
-    expect(ask.older.beforeOrder, Int64(5));
-    expect(ask.older.run, 'r1');
+    expect(ask.older.upto, 'a4');
+    expect(ask.older.limit, olderPage);
     expect(await link.older('pi-a', 's1'), isFalse, reason: 'one page at a time');
-    reply(Reply(clientSeq: ask.clientSeq, older: OlderPage(run: 'r1', beforeOrder: Int64(5), moreBefore: true, floorOrder: Int64(3), items: [user('u3', 3, 'three'), agent('a4', 4, 'four')])));
+
+    // The agent moves to a branch the client never had before the page comes:
+    // the page is still right, and kept; the next ask is for the new leaf.
+    host(HostFrame(changes: Changes(ref: ref, seq: Int64(2), events: [SessionEvent(moved: Moved(leaf: 'b4'))])));
+    expect(ids(link.state('pi-a', 's1')), isEmpty);
+    reply(Reply(clientSeq: ask.clientSeq, older: Page(upto: 'a4', entries: [user('u3', 'a2', 'three'), agent('a4', 'u3', 'four')], more: true)));
     expect(await got, isTrue);
-    final s = link.state('pi-a', 's1')!;
-    expect(ids(s), ['u3', 'a4', 'u5']);
-    expect(s.floorOrder, Int64(3));
+    expect(link.state('pi-a', 's1')!.entries.map((e) => e.id), ['u5', 'u3', 'a4']);
 
-    // A snapshot comes while a page is on its way: the page is not taken,
-    // and asked again from the snapshot's oldest item.
-    final late = link.older('pi-a', 's1');
-    final first = ch.lastSend;
-    expect(first.older.beforeOrder, Int64(3));
-    host(HostFrame(snapshot: Snapshot(ref: ref, epoch: 'e1', seq: Int64(2), state: SessionState(run: 'r1', moreBefore: true, floorOrder: Int64(5), items: [user('u5', 5, 'five')]))));
-    reply(Reply(clientSeq: first.clientSeq, older: OlderPage(run: 'r1', beforeOrder: Int64(3), items: [user('u1', 1, 'one')])));
-    await Future<void>.delayed(Duration.zero);
-    final again = ch.lastSend;
-    expect(again.clientSeq, isNot(first.clientSeq));
-    expect(again.older.beforeOrder, Int64(5));
-    // A page that does not end where the list begins: asked again too.
-    reply(Reply(clientSeq: again.clientSeq, older: OlderPage(run: 'r1', beforeOrder: Int64(4), items: [user('x', 2, 'x')])));
-    await Future<void>.delayed(Duration.zero);
-    final third = ch.lastSend;
-    expect(third.clientSeq, isNot(again.clientSeq));
-    reply(Reply(clientSeq: third.clientSeq, older: OlderPage(run: 'r1', beforeOrder: Int64(5), items: [user('u1', 1, 'one'), agent('a4', 4, 'four')])));
-    expect(await late, isTrue);
-    expect(ids(link.state('pi-a', 's1')), ['u1', 'a4', 'u5']);
+    final next = link.older('pi-a', 's1');
+    expect(ch.lastSend.older.upto, 'b4');
+    reply(Reply(clientSeq: ch.lastSend.clientSeq, older: Page(upto: 'b4', entries: [user('u1', '', 'one'), agent('a2', 'u1', 'two'), user('b4', 'a2', 'other')])));
+    expect(await next, isTrue);
+    expect(ids(link.state('pi-a', 's1')), ['u1', 'a2', 'b4']);
     expect(link.hasOlder('pi-a', 's1'), isFalse);
+    expect(await link.older('pi-a', 's1'), isFalse, reason: 'nothing to ask for');
 
-    // A page from another run is not taken, nor asked again.
-    link.state('pi-a', 's1')!.moreBefore = true;
-    final sent = ch.sent.length;
-    final other = link.older('pi-a', 's1');
-    reply(Reply(clientSeq: ch.lastSend.clientSeq, older: OlderPage(run: 'r2', beforeOrder: Int64(1), items: [user('y', 0, 'y')])));
-    expect(await other, isFalse);
-    expect(ch.sent.length, sent + 1);
-    expect(ids(link.state('pi-a', 's1')), ['u1', 'a4', 'u5']);
+    // Back to the first branch: held whole, nothing fetched.
+    host(HostFrame(changes: Changes(ref: ref, seq: Int64(3), events: [SessionEvent(moved: Moved(leaf: 'u5'))])));
+    expect(ids(link.state('pi-a', 's1')), ['u1', 'a2', 'u3', 'a4', 'u5']);
+  });
+
+  test('an expanded child\'s log comes as ChildLog and is paged like the session\'s; Expand off drops it at once, and what of it is on its way', () async {
+    link.watch('pi-a', 's1');
+    host(HostFrame(snapshot: Snapshot(ref: ref, epoch: 'e1', seq: Int64(1), state: SessionState(leaf: 'u1', entries: [user('u1', '', 'go')], children: [Child(id: 'k1', hasEntries: true)]))));
+    expect(link.hasOlder('pi-a', 's1', childId: 'k1'), isFalse, reason: 'not expanded');
+    final on = link.expand('pi-a', 's1', 'k1', true);
+    expect(ch.lastSend.expand.childId, 'k1');
+    reply(Reply(clientSeq: ch.lastSend.clientSeq, done: Done()));
+    expect(await on, isTrue);
+    host(HostFrame(childLog: ChildLog(ref: ref, childId: 'k1', seq: Int64(1), leaf: 'k3', entries: [user('k3', 'k2', 'three', childId: 'k1')])));
+    expect(ids(link.state('pi-a', 's1'), 'k1'), ['k3']);
+    expect(link.hasOlder('pi-a', 's1', childId: 'k1'), isTrue);
+    final page = link.older('pi-a', 's1', childId: 'k1');
+    expect(ch.lastSend.older.upto, 'k2');
+    reply(Reply(clientSeq: ch.lastSend.clientSeq, older: Page(upto: 'k2', entries: [user('k2', '', 'two', childId: 'k1')])));
+    expect(await page, isTrue);
+    expect(ids(link.state('pi-a', 's1'), 'k1'), ['k2', 'k3']);
+    expect(ids(link.state('pi-a', 's1')), ['u1'], reason: 'the session\'s own path is apart');
+
+    // Off: dropped as it is sent; what of it was on its way before pircd
+    // took the Off is ignored (a ChildLog, its part of a Snapshot).
+    final off = link.expand('pi-a', 's1', 'k1', false);
+    final offAsk = ch.lastSend.clientSeq;
+    expect(link.state('pi-a', 's1')!.entries.map((e) => e.id), ['u1']);
+    host(HostFrame(childLog: ChildLog(ref: ref, childId: 'k1', seq: Int64(2), leaf: 'k3', entries: [user('k3', 'k2', 'three', childId: 'k1')])));
+    expect(link.state('pi-a', 's1')!.childLeaves, isEmpty, reason: 'a ChildLog on its way is ignored');
+    host(HostFrame(snapshot: Snapshot(ref: ref, epoch: 'e1', seq: Int64(2), state: SessionState(leaf: 'u1', childLeaves: {'k1': 'k3'}.entries, entries: [user('u1', '', 'go'), user('k3', 'k2', 'three', childId: 'k1')]))));
+    final held = link.state('pi-a', 's1')!;
+    expect(held.entries.map((e) => e.id), ['u1']);
+    expect(held.childLeaves, isEmpty);
+    reply(Reply(clientSeq: offAsk, done: Done()));
+    expect(await off, isTrue);
+
+    // Once pircd answered, a ChildLog is taken again (an Expand on since).
+    host(HostFrame(childLog: ChildLog(ref: ref, childId: 'k1', seq: Int64(3), leaf: 'k3', entries: [user('k3', 'k2', 'three', childId: 'k1')])));
+    expect(ids(link.state('pi-a', 's1'), 'k1'), ['k3']);
   });
 
   test('a command gets its reply by client_seq under a key of its own; a prompt sends its files ahead in parts', () async {
@@ -164,8 +196,8 @@ void main() {
     final cmd = ch.lastSend;
     expect(cmd.ref.session, 's1');
     expect(cmd.command.idempotencyKey, hasLength(32));
-    reply(Reply(clientSeq: cmd.clientSeq, command: SessionReply(accepted: Accepted(itemId: 'u9'))));
-    expect((await r).accepted.itemId, 'u9');
+    reply(Reply(clientSeq: cmd.clientSeq, command: SessionReply(accepted: Accepted(entryId: 'u9'))));
+    expect((await r).accepted.entryId, 'u9');
 
     final data = Uint8List(uploadPart + 10);
     final p = link.prompt('pi-a', 's1', Prompt(text: 'look'), [(name: 'a.png', mediaType: 'image/png', data: data)]);

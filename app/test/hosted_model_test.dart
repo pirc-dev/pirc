@@ -2,9 +2,9 @@
 // the session protocol v2 on (HostedSessions.model), against the Go relay in
 // its hosted mode and a computer whose agent pircd serves on v2
 // (extension/test/hosted-model.ts). The session on screen is subscribed
-// through the app's link (lib/hosted/model_link.dart) and held whole: its
-// older items page in, a prompt is answered, a request is shown and
-// answered, and off screen then back it comes whole again.
+// through the app's link (lib/hosted/model_link.dart) and held: the
+// entries before those held page in, a prompt is answered, a request is shown and
+// answered, and off screen then back it is whole again.
 //
 // PIRC_TEST_RELAY, an origin such as wss://relay.example, runs it against
 // that relay, which must take test attestations and open sign-ups, instead
@@ -19,7 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sodium/sodium_sumo.dart';
 
 import 'package:pirc/core/client.dart';
-import 'package:pirc/core/protocol.dart' as v1;
+import 'package:pirc/core/session_state.dart';
 import 'package:pirc/core/view.dart';
 import 'package:pirc/gen/pirc/v2alpha1/session.pb.dart' as m;
 import 'package:pirc/e2e/list.dart';
@@ -33,6 +33,14 @@ import 'package:pirc/hosted/sessions.dart';
 
 import 'support/relay.dart';
 import 'support/ts_computer.dart';
+
+// The text of the agent's message in a row of the conversation shown
+// (negative: from the end).
+String? text(m.SessionState s, int at) {
+  final r = rows(s).rows;
+  final i = at < 0 ? r.length + at : at;
+  return i < 0 || i >= r.length ? null : r[i].entry.agent.blocks.firstOrNull?.text;
+}
 
 Uint8List _seed() => Uint8List.fromList(List.generate(32, (i) => (i * 7 + DateTime.now().microsecond) & 0xff));
 
@@ -119,7 +127,7 @@ void main() {
     }
   }
 
-  test('a v2 session on screen: held whole, older items paged in, a prompt and a request answered, back whole after off screen', () async {
+  test('a v2 session on screen: held, the entries before paged in, a prompt and a request answered, back whole after off screen', () async {
     final events = <ViewEvent>[];
     late final Client client;
     late final HostedSessions sessions;
@@ -159,24 +167,23 @@ void main() {
     await until('s-a whole', () => link.current('pi-a', 's-a') ? true : null);
     var s = link.state('pi-a', 's-a')!;
     expect(s.info.title, 'first');
-    expect(s.items.last.agent.blocks.single.text, 'old 259');
-    final shown = s.items.length;
-    expect(shown, lessThan(260), reason: 'a snapshot of the latest items');
-    expect(s.moreBefore, isTrue);
+    expect(text(s, -1), 'old 259');
+    expect(rows(s).rows.length, lessThan(260), reason: 'a snapshot of the latest entries');
+    expect(link.hasOlder('pi-a', 's-a'), isTrue);
 
-    // Older items, a page at a time, until the first.
+    // The entries before, a page at a time, until the first.
     while (link.hasOlder('pi-a', 's-a')) {
       expect(await link.older('pi-a', 's-a'), isTrue);
     }
     s = link.state('pi-a', 's-a')!;
-    expect(s.items.length, 260);
-    expect(s.items.first.agent.blocks.single.text, 'old 0');
+    expect(rows(s).rows.length, 260);
+    expect(text(s, 0), 'old 0');
 
     // A prompt: the agent's items stream in as changes.
     final r = await link.command('pi-a', 's-a', m.SessionCommand(prompt: m.Prompt(text: 'hi')));
     expect(r.hasAccepted(), isTrue, reason: r.rejection.message);
     await computer.until((l) => l == 'prompt hi');
-    await until('the echo', () => link.state('pi-a', 's-a')!.items.last.agent.blocks.firstOrNull?.text == 'echo hi' ? true : null);
+    await until('the echo', () => text(link.state('pi-a', 's-a')!, -1) == 'echo hi' ? true : null);
     expect(changed, contains('s-a'));
 
     // A request, shown and answered.
@@ -191,12 +198,12 @@ void main() {
     // unwatched, shown from its info; back on screen, whole again with what
     // came meanwhile.
     link.unwatch('pi-a', 's-a');
-    expect(link.state('pi-a', 's-a')!.items, isEmpty);
+    expect(rows(link.state('pi-a', 's-a')!).rows, isEmpty);
     computer.say('say while away');
     await Future<void>.delayed(const Duration(milliseconds: 300));
     link.watch('pi-a', 's-a');
-    await until('whole again', () => link.current('pi-a', 's-a') && link.state('pi-a', 's-a')!.items.last.agent.blocks.firstOrNull?.text == 'while away' ? true : null);
-    expect(link.state('pi-a', 's-a')!.items.where((it) => it.agent.blocks.firstOrNull?.text == 'echo hi'), hasLength(1));
+    await until('whole again', () => link.current('pi-a', 's-a') && text(link.state('pi-a', 's-a')!, -1) == 'while away' ? true : null);
+    expect(rows(link.state('pi-a', 's-a')!).rows.where((r) => r.entry.agent.blocks.firstOrNull?.text == 'echo hi'), hasLength(1));
     expect(events.whereType<ChatDelta>(), isEmpty, reason: "nothing of it reaches today's Client");
-  });
+  }, skip: 'pircd and the adapters do not give the log yet (pirc-setup docs/personal/plan-log-v2.md, parts 2 and 3)');
 }
