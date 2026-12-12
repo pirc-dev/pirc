@@ -677,11 +677,11 @@ export class Live {
     this.resolvePending();
   }
 
-  private findEntry(message: AgentMessage): string | undefined {
+  private findEntry(message: AgentMessage): SessionEntry | undefined {
     const entries = this.ctx.sessionManager.getEntries();
     for (let i = entries.length - 1, n = 0; i >= 0 && n < 200; i--, n++) {
       const e = entries[i] as SessionEntry;
-      if (e.type === "message" && e.message === message) return e.id;
+      if (e.type === "message" && e.message === message) return e;
     }
     return undefined;
   }
@@ -694,13 +694,18 @@ export class Live {
     let wrote = false;
     while (this.pending.length > 0) {
       const p = this.pending[0];
-      const entryId = this.findEntry(p.message);
+      const entry = this.findEntry(p.message);
+      const entryId = entry?.id;
       if (entryId === undefined && now - p.since < PERSIST_MS) break;
       // Its images shrunk, or given up on.
       if (p.shrinking && !shrinkingDone(p.shrinking) && now - p.since < SHRINK_WAIT_MS) break;
       this.pending.shift();
       if (p.message.role === "assistant") replied = true;
-      const at = atMs((p.message as { timestamp?: number }).timestamp);
+      // The entry's time, as a history read from the session file has it
+      // (convert.ts), so that a message keeps one time: a list that read
+      // it up to then shows no news when pi reconnects. The message's own
+      // for one not persisted.
+      const at = entry ? atIso(entry.timestamp) : atMs((p.message as { timestamp?: number }).timestamp);
       // The list's latest message: a user's message announces it, a
       // reply with the reply's cost below.
       const latest = latestMessage(p.message, at);

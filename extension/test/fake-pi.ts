@@ -43,9 +43,9 @@ export class FakePi {
 
   constructor(readonly sessionId = "s1") {}
 
-  persist(message: AgentMessage): string {
+  persist(message: AgentMessage, timestamp = "2026-10-22T00:00:00.000Z"): string {
     const id = `e${++this.n}`;
-    this.entries.push({ type: "message", id, parentId: null, timestamp: "2026-10-22T00:00:00.000Z", message } as SessionEntry);
+    this.entries.push({ type: "message", id, parentId: null, timestamp, message } as SessionEntry);
     return id;
   }
 

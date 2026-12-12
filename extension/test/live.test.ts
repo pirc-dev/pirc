@@ -745,7 +745,7 @@ test("the announcement has the latest message: from the session's file at start,
   const u = { ...user("deploy it\nnow"), timestamp: 1_000 } as AgentMessage;
   live.onMessageStart(u);
   live.onMessageEnd(u);
-  pi.persist(u);
+  pi.persist(u, "2026-10-22T00:00:09.000Z");
   const before = announcements(sink).length;
   const a = assistant("Deployed.");
   // The next event finds it persisted, and announces it by itself.
@@ -753,7 +753,14 @@ test("the announcement has the latest message: from the session's file at start,
   assert.ok(announcements(sink).length > before, "announced once the person's message was persisted");
   assert.deepEqual(announcements(sink).at(-1)?.latestMessage?.text, "deploy it");
   assert.deepEqual(latest(), [true, "deploy it"]);
-  assert.equal(live.announcement().latestMessage?.at?.seconds, 1n);
+  // The time its entry has in the session's file, not the message's own:
+  // read from the file again, after a reconnect, it is the same, so a list
+  // that read it shows no news.
+  const at = live.announcement().latestMessage?.at;
+  const again = new Live(pi.api(), pi.ctx(), new FakeSink(), () => new Uint8Array(32), "i2", "resume", "", { pi: "t", extension: "t" });
+  assert.deepEqual(at, again.announcement().latestMessage?.at);
+  assert.equal(at?.seconds, BigInt(Date.parse("2026-10-22T00:00:09.000Z") / 1000));
+  again.dispose();
   live.onMessageEnd(a);
   pi.persist(a);
   live.onWorking(false);
