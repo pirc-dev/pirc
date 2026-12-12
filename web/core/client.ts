@@ -37,7 +37,7 @@ import {
 import { FILE_CHUNK, FILES_REQUEST, type RelayAnswer } from "./api.ts";
 import { ImageStore, type StoredImage } from "./images.ts";
 import type { SessionModel } from "./model.ts";
-import { applyToChat, lastOf, type ChatItem, type ChatView, type LastView, type DeviceView, type ExtensionUiView, type ModelView, type NoticeView, type PendingHostView, type PlaceView, type QuestionView, type RelayView, type SessionView, type Snapshot, type ViewEvent } from "./view.ts";
+import { applyToChat, CHAT_LIMIT, lastOf, type ChatItem, type ChatView, type LastView, type DeviceView, type ExtensionUiView, type ModelView, type NoticeView, type PendingHostView, type PlaceView, type QuestionView, type RelayView, type SessionView, type Snapshot, type ViewEvent } from "./view.ts";
 
 // How long a process may be without a session before it is gone: a
 // session change ends one session and announces the next, and a process
@@ -605,6 +605,33 @@ export class Client {
       }
       this.applyHistory(s, m.body.value);
     });
+  }
+
+  /**
+   * Fetches the items before those a chat holds, when its history was cut,
+   * and puts them first: a longer history asked of the session, of which
+   * what comes before the chat's first item is kept. Up to CHAT_LIMIT
+   * items in all. Whether any came.
+   */
+  async older(id: string): Promise<boolean> {
+    const s = this.sessions.get(id);
+    const first = s?.chat.items[0];
+    if (!s || !first || !s.chat.truncated || s.chat.items.length >= CHAT_LIMIT) return false;
+    const requestId = this.newId();
+    const limit = Math.min(CHAT_LIMIT, s.chat.items.length + HISTORY_LIMIT);
+    const m = await this.request(s.ref, { case: "historyRequest", value: { requestId, limit } }, requestId);
+    if (this.sessions.get(id) !== s || m.body.case !== "history") return false;
+    // Made aside from the chat, which goes on as it was meanwhile.
+    const was = s.chat;
+    s.chat = { items: [], truncated: false, loading: false };
+    for (const it of m.body.value.items) this.applyItem(s, it, false);
+    const got = s.chat.items;
+    s.chat = was;
+    const head = s.chat.items[0];
+    const i = head ? got.findIndex((x) => x.id === head.id) : -1;
+    if (i <= 0) return false;
+    s.chat = { ...s.chat, items: [...got.slice(0, i), ...s.chat.items], truncated: m.body.value.truncated && s.chat.items.length + i < CHAT_LIMIT };
+    return true;
   }
 
   private applyHistory(s: Live, h: History): void {

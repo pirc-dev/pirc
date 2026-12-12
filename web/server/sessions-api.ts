@@ -295,13 +295,21 @@ export function sessionApi(app: Hono, o: SessionApiOptions): void {
   // them when its reader scrolls up (stream.ts, tailOf); id is the stream's
   // position they are as of. 409 when the chat no longer has that item: it
   // was reset, and the page loads it again.
-  app.get("/api/chat/:id/older", o.guard(false), (c) => {
-    const chat = o.client.chat(c.req.param("id"));
+  app.get("/api/chat/:id/older", o.guard(false), async (c) => {
+    const id = c.req.param("id");
+    let chat = o.client.chat(id);
     if (!chat) return c.json({ error: "no such session" }, 404);
     const before = c.req.query("before") ?? "";
-    const older = olderThan(chat, before);
+    let older = olderThan(chat, before);
     if (!older) return c.json({ error: "the chat no longer has that message" }, 409);
-    return c.json({ id: o.log.id(o.log.seq), ...older });
+    // At the start of what is held, of a history that was cut: the
+    // session is asked for the items before.
+    if (!older.earlier && chat.truncated && (await o.client.older(id))) {
+      chat = o.client.chat(id);
+      older = chat && olderThan(chat, before);
+      if (!chat || !older) return c.json({ error: "the chat no longer has that message" }, 409);
+    }
+    return c.json({ id: o.log.id(o.log.seq), ...older, earlier: older.earlier || chat.truncated });
   });
 
   // Written here rather than with Hono's streamSSE, whose

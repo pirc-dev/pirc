@@ -565,6 +565,31 @@ test("a page is sent a chat's latest items, and older ones a hundred at a time b
   assert.equal((await t.req(`/api/chat/${VID}/older?before=tc50`)).status, 401);
 });
 
+test("a chat whose history was cut asks its session for the items before, when the page has reached its start", async () => {
+  const t = setup();
+  await t.pair(new SoftAuthenticator());
+  t.client.onState({ state: "ready" });
+  t.client.onFrame(frameIn({ sessionList: { sessions: [{ session: REF, hostLabel: "laptop", announcement: { cwd: "/src/app", hostname: "laptop.local" } }] } }));
+  const at = "2026-10-25T10:00:00Z";
+  const msg = (i: number) => ({ entryId: `u${i}`, turnId: `u${i}`, at, userMessage: { text: `message ${i}` } });
+  const range = (a: number, b: number) => Array.from({ length: b - a }, (_, i) => msg(a + i));
+  t.client.onFrame(frameIn({ routed: { session: REF, message: { history: { requestId: "id-1", seq: "0", truncated: true, items: range(50, 100) } } } }));
+  await new Promise((r) => setImmediate(r));
+  t.sent.splice(0);
+  const snap = await (await t.req(`/api/snapshot?chat=${VID}`)).json() as { chat: { items: { id: string }[]; earlier: boolean } };
+  assert.deepEqual([snap.chat.items.length, snap.chat.earlier], [50, true]);
+
+  const asked = t.req(`/api/chat/${VID}/older?before=e-u50`);
+  await new Promise((r) => setImmediate(r));
+  const out = t.sent.splice(0).map(frameOut) as { routed: { message: { historyRequest?: { requestId: string; limit: number } } } }[];
+  assert.deepEqual(out.map((f) => f.routed.message.historyRequest), [{ requestId: "id-2", limit: 250 }]);
+  t.client.onFrame(frameIn({ routed: { session: REF, message: { history: { requestId: "id-2", seq: "0", items: range(0, 100) } } } }));
+  const older = await (await asked).json() as Older;
+  assert.deepEqual([older.items.length, older.items[0].id, older.items.at(-1)!.id, older.earlier], [50, "e-u0", "e-u49", false]);
+  assert.equal(t.client.chat(VID)!.items.length, 100);
+  assert.equal(t.client.chat(VID)!.truncated, false);
+});
+
 test("on the stream, a chat's reset carries its latest items, and a change to an item it had is marked old", async () => {
   const t = setup();
   await t.pair(new SoftAuthenticator());

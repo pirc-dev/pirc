@@ -26,7 +26,9 @@ export const TAIL = 100;
 // more before them, and turnAt when the turn under way started, when its
 // user message is among those left out.
 export function tailOf(chat: ChatView, n = TAIL): ChatView {
-  if (chat.items.length <= n) return chat;
+  // A history that was cut has more before it, which the session is asked
+  // for (Client.older).
+  if (chat.items.length <= n) return chat.truncated && chat.items.length ? { ...chat, earlier: true } : chat;
   const items = chat.items.slice(-n);
   const turn = items.at(-1)!.turnId;
   const start = turn && !items.some((x) => x.kind === "user" && x.turnId === turn)
