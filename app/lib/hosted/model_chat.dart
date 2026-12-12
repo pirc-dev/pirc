@@ -1,0 +1,187 @@
+// A v2 session's conversation as the chat screen's items (core/view.dart),
+// from the state the link holds (core/session_state.dart rows): the path
+// from the leaf, each tool call with its result or its output so far, then
+// the reply being written. The screens read it as they read a chat of
+// today's protocol; nothing is turned into today's messages.
+// extension/src/pircd/logderive.ts maps the same entries to today's items,
+// and this keeps to its choices: ids, stop reasons, images inline.
+import 'dart:async';
+import 'dart:typed_data';
+
+import '../core/client.dart';
+import '../core/protocol.dart' show hex;
+import '../core/session_state.dart';
+import '../core/view.dart';
+import '../gen/pirc/v1alpha1/common.pb.dart' as common;
+import '../gen/pirc/v2alpha1/session.pb.dart';
+import 'model_link.dart';
+
+/// The idempotency key of a prompt sent as one of today's requests: the
+/// request's ID after it.
+const v1Key = 'v1:';
+
+const _stop = {1: 'stop', 2: 'tool_use', 3: 'aborted', 4: 'length', 5: 'error'};
+
+/// ToolResult.status 3: it worked.
+const _done = 3;
+
+/// Keeps an image's bytes for the screens; its key.
+typedef PutImage = String Function(String mimeType, Uint8List data);
+
+ModelView? _model(String id) {
+  if (id.isEmpty) return null;
+  final at = id.indexOf('/');
+  return at > 0 ? ModelView(provider: id.substring(0, at), id: id.substring(at + 1), name: '') : ModelView(provider: '', id: id, name: '');
+}
+
+List<ImageView> _images(Iterable<Attachment> xs, PutImage put) => [
+      for (final x in xs)
+        if (x.mediaType.startsWith('image/')) ImageView(mimeType: x.mediaType, key: x.inline.isEmpty ? null : put(x.mediaType, Uint8List.fromList(x.inline))),
+    ];
+
+ToolResultView _result(ToolResult r, PutImage put) => ToolResultView(
+      text: r.output,
+      isError: r.status != _done,
+      durationMs: r.durationMs == 0 ? null : r.durationMs.toInt(),
+      exitCode: r.hasExitCode() ? r.exitCode : null,
+      diff: switch (r.changes.map((c) => c.patch).where((p) => p.isNotEmpty).join('\n')) { '' => null, final d => d },
+      images: _images(r.images, put),
+    );
+
+/// A row as the chat's item; null for an entry the chat does not show.
+ChatItem? itemOf(Row row, PutImage put, {LiveTool? live}) {
+  final e = row.entry;
+  final id = 'e-${e.id}';
+  final at = e.at.toInt();
+  final turn = e.turnId;
+  switch (e.whichKind()) {
+    case Entry_Kind.user:
+      final u = e.user;
+      final key = u.idempotencyKey;
+      return UserItem(
+        id: id,
+        entryId: e.id,
+        turnId: turn,
+        at: at,
+        text: u.text,
+        requestId: key.startsWith(v1Key) ? key.substring(v1Key.length) : null,
+        images: [for (final x in u.attachments) if (x.mediaType.startsWith('image/') && x.inline.isNotEmpty) ImageView(mimeType: x.mediaType, key: put(x.mediaType, Uint8List.fromList(x.inline)))],
+        attachments: [
+          for (final x in u.attachments)
+            if (!(x.mediaType.startsWith('image/') && x.inline.isNotEmpty)) AttachmentView(name: x.name, mimeType: x.mediaType, size: x.size.toInt()),
+        ],
+      );
+    case Entry_Kind.agent:
+      final m = e.agent;
+      final u = m.hasUsage() ? m.usage : null;
+      return AssistantItem(
+        // A reply being written keeps its live id as it becomes an entry.
+        id: row.running ? e.id : id,
+        entryId: row.running ? null : e.id,
+        turnId: turn,
+        at: at,
+        blocks: [for (final b in m.blocks) Block(kind: b.kind == 2 ? 'thinking' : 'text', text: b.text)],
+        streaming: row.running,
+        stop: _stop[m.stopReason],
+        error: m.error.isEmpty ? null : m.error,
+        model: _model(m.model),
+        usage: u == null
+            ? null
+            : UsageView(input: u.input.toInt(), output: u.output.toInt(), cacheRead: u.cacheRead.toInt(), cacheWrite: u.cacheWrite.toInt(), cost: u.hasCost() ? u.cost : 0),
+      );
+    case Entry_Kind.call:
+      final c = e.call;
+      return ToolItem(
+        id: e.id,
+        entryId: e.id,
+        turnId: turn,
+        at: at,
+        name: c.name,
+        args: c.input,
+        progress: row.running && live != null && live.output.isNotEmpty ? live.output : null,
+        result: row.result == null ? null : _result(row.result!.result, put),
+      );
+    case Entry_Kind.result:
+      // A result whose call is not held: shown on its own.
+      final r = e.result;
+      return ToolItem(id: r.callId, entryId: e.id, turnId: turn, at: at, name: '', args: '', result: _result(r, put));
+    case Entry_Kind.compacted:
+      return CompactionItem(id: id, entryId: e.id, turnId: turn, at: at, summary: e.compacted.summary, tokensBefore: e.compacted.tokensBefore.toInt());
+    case Entry_Kind.branchSummary:
+      return BranchSummaryItem(id: id, entryId: e.id, turnId: turn, at: at, summary: e.branchSummary.summary);
+    case Entry_Kind.custom:
+      return ExtensionItem(id: id, entryId: e.id, turnId: turn, at: at, type: e.custom.label, text: e.custom.markdown, images: _images(e.custom.images, put));
+    case Entry_Kind.command:
+      return ExtensionItem(id: id, entryId: e.id, turnId: turn, at: at, type: e.command.name, text: e.command.output, images: const []);
+    case Entry_Kind.notSet:
+      // A kind this app does not know: its fallback text, when it has one.
+      return e.text.isEmpty ? null : ExtensionItem(id: id, entryId: e.id, turnId: turn, at: at, type: e.title.isEmpty ? 'item' : e.title, text: e.text, images: const []);
+  }
+}
+
+/// The session's conversation as the chat: `truncated` while entries
+/// before those held exist, which the link pages in.
+ChatView chatOf(SessionState s, PutImage put) {
+  final r = rows(s);
+  final tools = s.hasLive() ? s.live.tools : const <String, LiveTool>{};
+  return ChatView(
+    items: [
+      for (final row in r.rows) ?itemOf(row, put, live: tools[row.entry.id]),
+    ],
+    truncated: r.missing.isNotEmpty,
+    loading: false,
+  );
+}
+
+/// Each change a v2 link says of a session, as that session's chat for the
+/// Client, at most once a frame: a reply streams as many changes. A chat
+/// with fewer than historyLimit items and more before them pages them in.
+class ModelChats {
+  ModelChats(this.client, {this.wait = const Duration(milliseconds: 16)});
+
+  final Client client;
+  final Duration wait;
+  final _due = <String, ({ModelLink link, common.SessionRef ref})>{};
+  Timer? _timer;
+
+  /// HostedSessions.onModel: a session's state changed (a computer's
+  /// change, with no session, says nothing of a chat).
+  void changed(Uint8List hostKey, ModelLink link, String? instance, String? session) {
+    // Each session's agent, for its row, watched or not.
+    for (final x in link.sessions()) {
+      final agent = x.info?.agent;
+      if (agent == null || agent.id.isEmpty) continue;
+      if ((instance != null && x.instance != instance) || (session != null && x.session != session)) continue;
+      client.modelAgent(common.SessionRef(hostKey: hostKey, instanceId: x.instance, sessionId: x.session), agent.id, agent.name);
+    }
+    if (instance == null || session == null) return;
+    _due['${hex(hostKey)} $instance $session'] = (link: link, ref: common.SessionRef(hostKey: hostKey, instanceId: instance, sessionId: session));
+    _timer ??= Timer(wait, flush);
+  }
+
+  /// Gives the Client every chat due now.
+  void flush() {
+    _timer?.cancel();
+    _timer = null;
+    final due = [..._due.values];
+    _due.clear();
+    for (final (:link, :ref) in due) {
+      // Only a state that is the session's now: one unwatched is shown
+      // from what the chat has.
+      if (link.closed || !link.current(ref.instanceId, ref.sessionId)) continue;
+      final s = link.state(ref.instanceId, ref.sessionId);
+      if (s == null) continue;
+      final chat = chatOf(s, client.putImage);
+      client.modelChat(ref, chat);
+      // As today's history: the latest historyLimit items, those before
+      // what is held paged in; each page is a change, and comes back here.
+      if (chat.truncated && chat.items.length < historyLimit) unawaited(link.older(ref.instanceId, ref.sessionId));
+    }
+  }
+
+  void dispose() {
+    _timer?.cancel();
+    _timer = null;
+    _due.clear();
+  }
+}

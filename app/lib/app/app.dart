@@ -20,6 +20,7 @@ import '../hosted/attest.dart';
 import '../hosted/names.dart' show forgetNames;
 import '../ui/connection.dart';
 import '../ui/hosted_account_screens.dart';
+import '../hosted/model_chat.dart' show ModelChats;
 import '../hosted/setup.dart';
 import 'awake.dart';
 import '../hosted/try_stores.dart' show hostedBuild;
@@ -187,12 +188,15 @@ class MemoryPrefs extends AppPrefs {
 }
 
 class PircApp extends StatefulWidget {
-  const PircApp({super.key, required this.store, required this.prefs, this.cache, this.drafts, this.scan, this.camera = false, this.protect = true, this.push, this.links, this.subscription, this.fontFamily, this.hosted = hostedBuild ? hostedRelay : null, this.attest = platformAttest, this.counter, this.storefront = hostedStorefront, this.proof = storeProof});
+  const PircApp({super.key, required this.store, required this.prefs, this.cache, this.drafts, this.scan, this.camera = false, this.protect = true, this.push, this.links, this.subscription, this.fontFamily, this.hosted = hostedBuild ? hostedRelay : null, this.attest = platformAttest, this.counter, this.storefront = hostedStorefront, this.proof = storeProof, this.model = modelBuild});
 
   // PiRC's hosted relay, offered at first run; none in a build without
   // PIRC_HOSTED.
   final String? hosted;
   final Attest attest;
+  // Sessions a computer serves on the session protocol v2 are held and
+  // shown from its state (HostedSessions.model).
+  final bool model;
   // The App Store's storefront country, and the store's proof of this
   // phone's subscription (hosted/attest.dart).
   final Future<String?> Function() storefront;
@@ -266,6 +270,8 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
   RelayConnection? _conn;
   // The hosted account's connection, in place of _conn.
   HostedRun? _hosted;
+  // The v2 sessions' chats handed to the Client; it goes with _hosted.
+  ModelChats? _chats;
   AppHostedDevices? _hostedDevices;
   AppHostedAccount? _hostedAccount;
   // The account as the last login said it: locked, its subscriptions.
@@ -559,6 +565,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
     _noModel.dispose();
     _conn?.stop();
     _hosted?.dispose();
+    _chats?.dispose();
     _notes?.dispose();
     _links?.cancel();
     _storeChanged?.cancel();
@@ -636,6 +643,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
     _inSettings = false;
     _conn?.stop();
     _hosted?.dispose();
+    _chats?.dispose();
     _notes?.detach();
     _holder?.forget();
     _settings!.key = null;
@@ -788,9 +796,12 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
   Future<void> _connectHosted(String relay, OpenAccount open) async {
     final e2e = await E2e.load();
     late final PircModel model;
+    late final ModelChats chats;
     final run = HostedRun(
       e2e: e2e,
       open: open,
+      model: widget.model,
+      onModel: (hostKey, link, instance, session) => chats.changed(hostKey, link, instance, session),
       toClient: (f) {
         _notes?.onFrame(f);
         model.client.onFrame(f);
@@ -834,10 +845,14 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
       onResync: (ref) => model.client.resync(ref),
     );
     model = PircModel(send: run.send, cache: widget.cache, publicKey: open.main.signing.publicKey, backlog: run.backlog, viewing: run.sessions.view);
+    chats = ModelChats(model.client);
+    _chats?.dispose();
+    _chats = chats;
     _notes?.attach(model, run.send);
     final key = await DeviceKey.fromSeed(open.mainSeed);
     if (!mounted) {
       run.dispose();
+      chats.dispose();
       return;
     }
     _settings!
@@ -1236,6 +1251,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
   Future<void> _removedOnce(String relay) async {
     _conn?.stop();
     _hosted?.dispose();
+    _chats?.dispose();
     _hosted = null;
     _hostedDevices = null;
     _hostedAccount = null;

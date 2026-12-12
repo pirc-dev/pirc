@@ -114,10 +114,15 @@ export type ClientChannelPhase = "opening" | "handshake" | "waiting" | "ready" |
 
 /** What a client's channel tells its owner. */
 export interface ClientChannelEvents {
-  /** The computer answered the list: its counter, and its newer list if it had one, unchecked. */
-  listState(ch: ClientChannel, counter: bigint, newer: Uint8Array | undefined): void;
+  /**
+   * The computer answered the list: its counter, its newer list if it had
+   * one, unchecked, and the session protocol versions it serves.
+   */
+  listState(ch: ClientChannel, counter: bigint, newer: Uint8Array | undefined, models: number[]): void;
   /** A session's frame from the computer. */
   session(ch: ClientChannel, s: SessionFrame): void;
+  /** A session protocol v2 frame (v2alpha1 HostFrame), once the client said hello. */
+  v2?(ch: ClientChannel, frame: Uint8Array): void;
   /** The channel is over, with why, for the log. */
   closed(ch: ClientChannel, why: string): void;
 }
@@ -148,6 +153,12 @@ export class ClientChannel {
   hostCounter: bigint | undefined;
   /** Whether OpenChannel went to the relay. */
   sentOpen = false;
+  /** The versions of the session protocol the computer serves (ListState.models). */
+  models: number[] = [];
+  /** Whether this channel carries the session protocol v2 only: the client sent a v2 frame. */
+  speaksV2 = false;
+  // The computer's first v2 frame came: it took the hello.
+  private heardV2 = false;
   private handshake: Handshake | undefined;
   private transport: Transport | undefined;
   private readonly joiner = new Joiner();
@@ -304,10 +315,19 @@ export class ClientChannel {
         this.apart = true;
       }
       this.hostCounter = f.body.value.counter;
-      this.o.events.listState(this, f.body.value.counter, f.body.value.list.length ? f.body.value.list.slice() : undefined);
+      this.models = [...f.body.value.models];
+      this.o.events.listState(this, f.body.value.counter, f.body.value.list.length ? f.body.value.list.slice() : undefined, this.models);
       return true;
     }
     if (this.phase !== "ready") return true;
+    if (this.speaksV2) {
+      if (f.body.case === "v2") {
+        this.heardV2 = true;
+        this.o.events.v2?.(this, f.body.value);
+      } else if (this.heardV2 || f.body.case !== "session") this.close(ErrorCode.INVALID, "a frame of today's protocol on a v2 channel");
+      // Today's frames the computer sent before it took the hello are dropped.
+      return true;
+    }
     if (f.body.case === "session" && f.body.value.sessionId) this.o.events.session(this, f.body.value);
     else this.close(ErrorCode.INVALID, "a frame out of place");
     return true;
@@ -337,16 +357,30 @@ export class ClientChannel {
    * on a computer not reading.
    */
   sendSession(instanceId: string, sessionId: string, message: Uint8Array): boolean {
+    if (this.speaksV2) return false;
     return this.sendFrame(create(ChannelFrameSchema, { body: { case: "session", value: { sessionId, instanceId, body: { case: "message", value: message } } } }));
+  }
+
+  /**
+   * Sends a session protocol v2 frame (a ClientFrame, the first its hello);
+   * only when the computer serves v2 (ListState.models has 2). From then
+   * on the channel carries v2 frames only, both ways.
+   */
+  sendV2(frame: Uint8Array): boolean {
+    if (!this.ready || !this.models.includes(2)) return false;
+    this.speaksV2 = true;
+    return this.sendFrame(create(ChannelFrameSchema, { body: { case: "v2", value: frame } }));
   }
 
   /** Asks a host endpoint for a session's messages (channel.proto, Watch); only on its own channel. */
   watch(instanceId: string, sessionId: string): boolean {
+    if (this.speaksV2) return false;
     return this.sendFrame(create(ChannelFrameSchema, { body: { case: "watch", value: { instanceId, sessionId } } }));
   }
 
   /** Stops a session's messages from a host endpoint. */
   unwatch(instanceId: string, sessionId: string): boolean {
+    if (this.speaksV2) return false;
     return this.sendFrame(create(ChannelFrameSchema, { body: { case: "unwatch", value: { instanceId, sessionId } } }));
   }
 

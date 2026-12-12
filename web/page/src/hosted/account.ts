@@ -7,18 +7,23 @@
 // two versions with one counter. It follows the stored record too: another
 // tab's newer list, ending or leaving reaches it at once, and it reads the
 // record again at each login.
-import { fromBinary } from "@bufbuild/protobuf";
+import { fromBinary, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
+import { ComputerReplySchema, ComputerRequestSchema, SessionCommandSchema, SessionReplySchema, type ComputerRequest, type SessionCommand } from "@pirc/protocol/v2";
 import { ROLE_COMPUTER, type E2e } from "@pirc/e2e";
 import type { Noise, SodiumStaticKey } from "@pirc/e2e/noise";
 import { ListBodySchema, type ListBody } from "@pirc/protocol/v1alpha2";
 import { browserSocket, HostedConnection, type OpenSocket } from "@pirc/relay-client/hosted";
 
 import { HostedSessions, type HostedList } from "../../../core/hosted/sessions.ts";
+import { sessionModel } from "../../../core/model.ts";
 import type { RelayView } from "../../../core/view.ts";
 import { Engine } from "./engine.ts";
 import { listsSelf } from "./offer.ts";
 import { current, keepNames, namesSeen, offerList, onChange, secretOf, signWith, type Held } from "./store.ts";
 
+
+// A Rejection's code (session.proto) as the page's error codes (core/api.ts).
+const REJECTION: Record<number, string> = { 1: "INVALID", 2: "BUSY", 3: "TIMEOUT", 4: "SESSION_GONE", 5: "PI_FAILED", 6: "CONFLICT", 7: "RATE_LIMITED", 8: "UNSUPPORTED" };
 export type Status =
   | { kind: "connecting" }
   | { kind: "connected"; computers: number }
@@ -113,7 +118,39 @@ export class BrowserAccount {
       },
       log: this.o.log,
       resync: (ref) => this.engine.client.resync(ref),
+      modelChanged: (hostKey, link, instance, session) => {
+        for (const x of link.sessions()) {
+          if ((instance && x.instance !== instance) || (session && x.session !== session)) continue;
+          const st = link.state(x.instance, x.session);
+          this.engine.client.setModel(hostKey, x.instance, x.session, st ? sessionModel(st, link.client, link.closings(x.instance, x.session), link.computer) : undefined);
+        }
+      },
     });
+    this.engine.model = async (id, command, computer) => {
+      const ref = this.engine.client.refOf(id);
+      const link = ref && this.sessions?.modelOf(ref);
+      if (!ref || !link) return { ok: false, code: "UNSUPPORTED", message: "this computer does not speak the session model" };
+      if (computer !== undefined) {
+        let req: ComputerRequest;
+        try {
+          req = fromJson(ComputerRequestSchema, computer as JsonValue);
+        } catch (e) {
+          return { ok: false, code: "INVALID", message: (e as Error).message };
+        }
+        const r = await link.computerRequest(req);
+        if (!r.ok) return { ok: false, code: REJECTION[r.rejection.code] ?? "FAILED", message: r.rejection.message };
+        return { ok: true, reply: toJson(ComputerReplySchema, r.reply) };
+      }
+      let cmd: SessionCommand;
+      try {
+        cmd = fromJson(SessionCommandSchema, command as JsonValue);
+      } catch (e) {
+        return { ok: false, code: "INVALID", message: (e as Error).message };
+      }
+      const r = await link.command(ref.instanceId, ref.sessionId, cmd);
+      if (r.body.case === "rejection") return { ok: false, code: REJECTION[r.body.value.code] ?? "FAILED", message: r.body.value.message };
+      return { ok: true, reply: toJson(SessionReplySchema, r) };
+    };
     this.sessions.view(this.engine.viewed);
     this.engine.onViewing = (id) => this.sessions?.view(id);
     this.unwatch = onChange(() => this.reread());

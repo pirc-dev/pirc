@@ -2,6 +2,7 @@
 // a short menu of its row, right-clicked or from its ⋯ with a mouse, held
 // on a touch screen, or with the menu key or Shift+F10. Each is a shortcut:
 // the chat's own menu (SessionSheets.tsx) has all of them but the read mark.
+import { agentName } from "./agents.tsx";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { SessionView } from "../../core/view.ts";
 import { title } from "./names.ts";
@@ -24,7 +25,7 @@ export function rowItems(s: SessionView, news: boolean, launches: boolean): RowI
   items.push({ act: "rename", label: "Rename…" });
   if (s.launcher && launches) items.push({ act: "launch", label: "New agent beside it…" });
   if (busy) items.push({ act: "abort", label: "Stop turn" });
-  if (takes(s, "stop")) items.push({ act: "stop", label: busy ? "Quit pi: stop the turn first" : "Quit pi…", danger: true, disabled: busy });
+  if (takes(s, "stop")) items.push({ act: "stop", label: busy ? `Quit ${agentName(s)}: stop the turn first` : `Quit ${agentName(s)}…`, danger: true, disabled: busy });
   return items;
 }
 

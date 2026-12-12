@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import { THINKING_NAMES } from "@pirc/protocol";
 import type { Branch, ModelChoice, PastSession } from "../../core/results.ts";
+import type { ActionView, SessionModel } from "../../core/model.ts";
 import type { SessionView, UserItem } from "../../core/view.ts";
+import { agentName, agentOf } from "./agents.tsx";
 import { live } from "./live.ts";
 import { Icon } from "./icons.tsx";
 import { useLayer } from "./layer.ts";
@@ -29,19 +31,21 @@ const movesInTree = (s: SessionView) => takes(s, "navigate_tree");
 export type FromMessage = "back" | "summary" | "fork";
 export function MessageSheet(p: { session: SessionView; item: UserItem; close: () => void; go: (how: FromMessage) => void }) {
   const s = p.session;
+  const agent = agentName(s);
+  const hint = hintOf(s);
   const busy = s.working || s.compacting;
   return (
     <Sheet title="From this message" close={p.close}>
       <p className="mx-5 mb-3 line-clamp-3 border-l-2 border-rule pl-3 font-read text-[15.5px] leading-snug whitespace-pre-wrap text-ink2">{p.item.text}</p>
-      {busy && <p className="px-5 pb-3 text-[14px] text-ink2 cards:px-3.5">pi is working; stop it first.</p>}
+      {busy && <p className="px-5 pb-3 text-[14px] text-ink2 cards:px-3.5">{agentName(s)} is working; stop it first.</p>}
       <SheetGroup>
         {movesInTree(s) && (
           <>
-            <SheetRow label="Go back to here" sub="Asks pi to go back to before this message (/tree)" disabled={busy} onClick={() => p.go("back")} />
-            <SheetRow label="Go back with a summary" sub="Asks pi to go back with a summary (/tree)" disabled={busy} onClick={() => p.go("summary")} />
+            <SheetRow label="Go back to here" sub={`Asks ${agentName(s)} to go back to before this message (/tree)`} disabled={busy} onClick={() => p.go("back")} />
+            <SheetRow label="Go back with a summary" sub={`Asks ${agentName(s)} to go back with a summary (/tree)`} disabled={busy} onClick={() => p.go("summary")} />
           </>
         )}
-        <SheetRow label="Fork from here" sub="Asks pi to fork before this message (/fork)" disabled={busy} onClick={() => p.go("fork")} />
+        <SheetRow label="Fork from here" sub={`Asks ${agent} to fork before this message${hint("/fork")}`} disabled={busy} onClick={() => p.go("fork")} />
       </SheetGroup>
     </Sheet>
   );
@@ -70,6 +74,8 @@ export function Actions(p: {
   const back = () => (p.start ? p.close() : setMode("menu"));
   const [name, setName] = useState(p.session.name || title(p.session));
   const s = p.session;
+  const agent = agentName(s);
+  const hint = hintOf(s);
   useEffect(() => {
     // From the list, none of the menu is shown.
     if (p.start) return;
@@ -89,6 +95,9 @@ export function Actions(p: {
   }, []);
   const current = s.model ? `${s.model.provider}/${s.model.id}` : "";
   const busy = s.working || s.compacting;
+  // A session on the session model: its menu is the agent's settings and
+  // actions (ModelMenu).
+  const m = s.sessionModel?.actions.length ? s.sessionModel : undefined;
   const act: Run = async (name, body) => {
     p.close();
     return p.run(name, body);
@@ -99,7 +108,7 @@ export function Actions(p: {
         <div className="flex flex-col gap-3.5 px-5">
           <p className="font-read text-[17px] leading-relaxed text-ink2 cards:text-[15.5px] cockpit:text-[15px]">
             {/* What PiRC does, and pi's command for it; what pi does then is pi's to say. */}
-            PiRC asks this pi for a new session, the action of pi's /new command. The chat here then starts empty.
+            PiRC asks this {agent} for a new session{agent === "pi" ? ", the action of pi's /new command" : ""}. The chat here then starts empty.
           </p>
           <Answers cancel={back} label="Clear" danger disabled={busy} go={() => void act("new", {})} />
         </div>
@@ -108,17 +117,17 @@ export function Actions(p: {
   }
   if (mode === "stop") {
     return (
-      <Sheet key="stop" title="Quit pi?" close={p.close}>
+      <Sheet key="stop" title={`Quit ${agent}?`} close={p.close}>
         <div className="flex flex-col gap-3.5 px-5">
           <p className="font-read text-[17px] leading-relaxed text-ink2 cards:text-[15.5px] cockpit:text-[15px]">
-            PiRC asks this pi to quit, the action of pi's /quit command. The session then leaves PiRC's list.
+            PiRC asks this {agent} to quit{agent === "pi" ? ", the action of pi's /quit command" : ""}. The session then leaves PiRC's list.
           </p>
-          {busy && <p className="text-[14px] text-ink2">pi is working; stop the turn first.</p>}
-          <Answers cancel={back} label="Quit pi" danger disabled={busy} go={async () => {
+          {busy && <p className="text-[14px] text-ink2">{agent} is working; stop the turn first.</p>}
+          <Answers cancel={back} label={`Quit ${agent}`} danger disabled={busy} go={async () => {
             p.close();
             const r = await live.command(s.id, "stop", {}).catch((e: Error) => ({ ok: false as const, code: "", message: e.message }));
             // An answer lost as pi exits is still a stop.
-            if (r.ok || r.code === "SESSION_GONE") p.say("pi has quit");
+            if (r.ok || r.code === "SESSION_GONE") p.say(`${agent} has quit`);
             else p.say(`${r.code ? `${r.code}: ` : ""}${r.message}`);
           }} />
         </div>
@@ -146,7 +155,7 @@ export function Actions(p: {
   }
   if (mode === "rename") {
     return (
-      <Sheet key="rename" title="Rename" sub="pi's name for the session, which the list shows" top close={p.close}>
+      <Sheet key="rename" title="Rename" sub={`${agent}'s name for the session, which the list shows`} top close={p.close}>
         <form className="flex flex-col gap-3.5 px-5" onSubmit={(e) => {
           e.preventDefault();
           if (name.trim()) void act("rename", { name });
@@ -175,6 +184,8 @@ export function Actions(p: {
           }} />
         </SheetGroup>
       )}
+      {m ? <ModelMenu session={s} model={m} busy={busy} cost={cost} close={p.close} say={p.say} run={p.run} go={setMode} /> : (
+      <>
       <SheetGroup>
         <SheetRow
           label="Model"
@@ -214,7 +225,7 @@ export function Actions(p: {
             p.say(`**$${cost}** so far · ${st.input.toLocaleString()} in, ${st.output.toLocaleString()} out, ${st.cacheRead.toLocaleString()} cached\n\nContext ${ctx}`);
           }
         }} />
-        <SheetRow label="Compact" sub="Asks pi to compact the conversation (/compact)" disabled={busy} onClick={() => void act("compact", {})} />
+        <SheetRow label="Compact" sub={`Asks ${agent} to compact the conversation${hint("/compact")}`} disabled={busy} onClick={() => void act("compact", {})} />
         <SheetRow label="Rename" onClick={() => setMode("rename")} />
         {s.requests?.includes("set_muted") && (
           <SheetRow
@@ -223,26 +234,28 @@ export function Actions(p: {
             onClick={() => void act("mute", { muted: !s.notificationsMuted })}
           />
         )}
-        {takes(s, "reload") && <SheetRow label="Reload" sub="Asks pi to reload (/reload)" disabled={busy} onClick={async () => {
+        {takes(s, "reload") && <SheetRow label="Reload" sub={`Asks ${agent} to reload${hint("/reload")}`} disabled={busy} onClick={async () => {
           p.close();
           const r = await p.run("reload", {});
-          if (r?.ok) p.say("pi is reloading");
+          if (r?.ok) p.say(`${agent} is reloading`);
         }} />}
       </SheetGroup>
       <SheetGroup>
-        {takes(s, "clone") && <SheetRow label="Clone" sub="Asks pi to clone the session (/clone)" disabled={busy} onClick={async () => {
+        {takes(s, "clone") && <SheetRow label="Clone" sub={`Asks ${agent} to clone the session${hint("/clone")}`} disabled={busy} onClick={async () => {
           p.close();
           const r = await p.run("clone", {});
-          if (r?.ok) p.say("pi cloned the session");
+          if (r?.ok) p.say(`${agent} cloned the session`);
         }} />}
-        {movesInTree(s) && <SheetRow label="Branches" sub="The branches pi lists for /tree" disabled={busy} onClick={() => setMode("branches")} />}
-        {takes(s, "list_past_sessions") && <SheetRow label="Resume" sub="The sessions pi lists for /resume" disabled={busy} onClick={() => setMode("resume")} />}
-        {takes(s, "new_session") && <SheetRow label="Clear conversation" sub="Asks pi for a new session (/new)" danger disabled={busy} onClick={() => setMode("new")} />}
+        {movesInTree(s) && <SheetRow label="Branches" sub={`The branches ${agent} lists for /tree`} disabled={busy} onClick={() => setMode("branches")} />}
+        {takes(s, "list_past_sessions") && <SheetRow label="Resume" sub={`The sessions ${agent} lists for /resume`} disabled={busy} onClick={() => setMode("resume")} />}
+        {takes(s, "new_session") && <SheetRow label="Clear conversation" sub={`Asks ${agent} for a new session${hint("/new")}`} danger disabled={busy} onClick={() => setMode("new")} />}
       </SheetGroup>
+      </>
+      )}
       <SheetGroup>
-        {s.launcher && p.open && <SheetRow label="New agent" sub={`Another pi beside this one, in ${besideWhere(s)}`} onClick={() => setMode("launch")} />}
+        {s.launcher && p.open && <SheetRow label="New agent" sub={`Another ${agent} beside this one, in ${besideWhere(s)}`} onClick={() => setMode("launch")} />}
         {!s.launcher && s.launcherUnavailable && p.open && <SheetRow label="New agent" sub={`Unavailable: ${s.launcherUnavailable}`} disabled />}
-        {takes(s, "stop") && <SheetRow label="Quit pi" sub={busy ? "Stop the turn first" : "Ends this pi, as /quit does"} danger disabled={busy} onClick={() => setMode("stop")} />}
+        {!m && takes(s, "stop") && <SheetRow label={`Quit ${agent}`} sub={busy ? "Stop the turn first" : agent === "pi" ? "Ends this pi, as /quit does" : `Ends this ${agent}`} danger disabled={busy} onClick={() => setMode("stop")} />}
       </SheetGroup>
       {picking && (
         <ModelPicker
@@ -269,6 +282,7 @@ function Resume(p: { session: SessionView; close: () => void; go: (x: PastSessio
   const [listed, setListed] = useState<Listed>();
   const now = useNow();
   const s = p.session;
+  const agent = agentName(s);
   useEffect(() => {
     let current = true;
     live.command(s.id, "past", { allFolders: all }).then((r) => {
@@ -293,13 +307,13 @@ function Resume(p: { session: SessionView; close: () => void; go: (x: PastSessio
   );
   const say = (text: string) => <p className="px-5 py-3 text-[14.5px] text-ink2 cards:px-3.5">{text}</p>;
   return (
-    <Sheet key="resume" title="Resume" sub={all ? "The sessions pi lists for /resume, in every folder" : s.cwd} done="Done" close={p.close}>
+    <Sheet key="resume" title="Resume" sub={all ? `The sessions ${agent} lists for /resume, in every folder` : s.cwd} done="Done" close={p.close}>
       <div className="mx-5 mb-3 flex gap-0.5 cards:mx-3 cards:rounded-[10px] cards:bg-wash cards:p-[3px]" role="group" aria-label="Which sessions">
         {scope(false, "This folder")}
         {scope(true, "All folders")}
       </div>
-      {busy && say("pi is working; stop it first.")}
-      {!shown ? say("Loading…") : "error" in shown ? say(`pi could not list its sessions: ${shown.error}`) : shown.sessions.length === 0 ? say(all ? "pi has no other saved sessions." : "pi has no other saved sessions in this folder.") : (
+      {busy && say(`${agent} is working; stop it first.`)}
+      {!shown ? say("Loading…") : "error" in shown ? say(`${agent} could not list its sessions: ${shown.error}`) : shown.sessions.length === 0 ? say(all ? `${agent} has no other saved sessions.` : `${agent} has no other saved sessions in this folder.`) : (
         <SheetGroup>
           {shown.sessions.map((x) => (
             <SheetRow
@@ -329,6 +343,8 @@ function Branches(p: { session: SessionView; close: () => void; go: (x: Branch, 
   const [picked, setPicked] = useState<Branch>();
   const now = useNow();
   const s = p.session;
+  const agent = agentName(s);
+  const hint = hintOf(s);
   useEffect(() => {
     let current = true;
     live.command(s.id, "branches", {}).then((r) => {
@@ -350,10 +366,10 @@ function Branches(p: { session: SessionView; close: () => void; go: (x: Branch, 
           <p className="line-clamp-2 font-read text-[15.5px] leading-snug">{branchTitle(picked)}</p>
           {picked.last && picked.last !== picked.prompt && <p className="mt-1 line-clamp-2 text-[13.5px]">{picked.last}</p>}
         </div>
-        {busy && say("pi is working; stop it first.")}
+        {busy && say(`${agent} is working; stop it first.`)}
         <SheetGroup>
-          <SheetRow label="Switch" sub="Asks pi to switch to this branch (/tree)" disabled={busy} onClick={() => p.go(picked, false)} />
-          <SheetRow label="Switch with a summary" sub="Asks pi to switch with a summary (/tree)" disabled={busy} onClick={() => p.go(picked, true)} />
+          <SheetRow label="Switch" sub={`Asks ${agent} to switch to this branch${hint("/tree")}`} disabled={busy} onClick={() => p.go(picked, false)} />
+          <SheetRow label="Switch with a summary" sub={`Asks ${agent} to switch with a summary${hint("/tree")}`} disabled={busy} onClick={() => p.go(picked, true)} />
         </SheetGroup>
       </Sheet>
     );
@@ -362,8 +378,8 @@ function Branches(p: { session: SessionView; close: () => void; go: (x: Branch, 
   const current = listed && "branches" in listed ? listed.branches.find((x) => x.current) : undefined;
   return (
     <Sheet key="branches" title="Branches" sub="Where the conversation went another way" done="Done" close={p.close}>
-      {busy && say("pi is working; stop it first.")}
-      {!listed ? say("Loading…") : "error" in listed ? say(`pi could not list the branches: ${listed.error}`) : (
+      {busy && say(`${agent} is working; stop it first.`)}
+      {!listed ? say("Loading…") : "error" in listed ? say(`${agent} could not list the branches: ${listed.error}`) : (
         <>
           {current && (
             <SheetGroup>
@@ -381,3 +397,58 @@ function Branches(p: { session: SessionView; close: () => void; go: (x: Branch, 
     </Sheet>
   );
 }
+
+// pi's command for an action, said after it (" (/tree)"), for pi alone:
+// another agent's commands differ.
+const hintOf = (s: SessionView) => (command: string) => (agentOf(s) === "pi" ? ` (${command})` : "");
+
+// The actions the menu takes over from today's rows, by the model's ids
+// (core/model.ts, ActionView), with the sheet each opens or the request
+// it sends; "stop" is the turn's Stop, in the box. Those that take an item
+// (fork, rewind, navigate) or a folder are offered from a message or not
+// at all here.
+const SHEETS: Record<string, "rename" | "resume" | "branches" | "new" | "stop"> = { rename: "rename", resume: "resume", branches: "branches", clear: "new", quit: "stop" };
+const ELSEWHERE = new Set(["stop", "fork", "rewind", "navigate", "undo", "redo", "background", "cancel", "move"]);
+
+// A session on the session model (its settings are the box's): what it has used of its
+// limits, and its actions as the agent lists them, each unavailable one
+// saying why and one only the computer takes shown, not offered.
+function ModelMenu(p: { session: SessionView; model: SessionModel; busy: boolean; cost?: string; close: () => void; say: (s: string) => void; run: Run; go: (m: "rename" | "resume" | "branches" | "new" | "stop") => void }) {
+  const s = p.session;
+  const m = p.model;
+  const act = async (a: ActionView) => {
+    p.close();
+    if (a.id === "mute" || a.id === "unmute") return void p.run("mute", { muted: a.id === "mute" });
+    if (a.id === "compact") return void p.run("compact", {});
+    const r = await live.model(s.id, { action: { id: a.id } }).catch(() => undefined);
+    if (r && !r.ok) p.say(`${a.label}: ${r.message}`);
+  };
+  const shown = m.actions.filter((a) => !ELSEWHERE.has(a.id) && !(a.takes.length && !SHEETS[a.id] && a.id !== "compact"));
+  return (
+    <>
+      <SheetGroup>
+        <SheetRow label="Cost and context" value={p.cost && <span className="text-[14.5px] text-ink2 tabular-nums">{p.cost}</span>} />
+        {m.limits.map((l) => (
+          <SheetRow key={l.window} label={limitName(l.window)} sub={l.resetsAt ? `Resets ${new Date(l.resetsAt).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}` : undefined} value={<span className={`text-[14.5px] tabular-nums ${l.status === 3 ? "text-block" : l.status === 2 ? "text-attn" : "text-ink2"}`}>{l.usedPercent}% used</span>} />
+        ))}
+      </SheetGroup>
+      <SheetGroup>
+        {shown.map((a) => (
+          <SheetRow
+            key={a.id}
+            label={a.label}
+            sub={a.atComputer ? "Only at the computer" : !a.available ? capital(a.unavailableReason) || "Not now" : undefined}
+            danger={a.id === "quit" || a.id === "clear"}
+            disabled={a.atComputer || !a.available}
+            onClick={() => (SHEETS[a.id] ? p.go(SHEETS[a.id]) : void act(a))}
+          />
+        ))}
+      </SheetGroup>
+    </>
+  );
+}
+
+// A limit's window in words: the agent's own name for one not known.
+const limitName = (w: string) => (w === "five_hour" ? "Five-hour limit" : w === "seven_day" ? "Weekly limit" : w === "spend" ? "Spending limit" : w.replace(/_/g, " "));
+
+const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);

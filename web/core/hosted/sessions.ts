@@ -55,6 +55,7 @@ import { ClientChannel, MAX_CLIENT_CHANNELS, type ClientChannelEvents, type Clie
 import type { HostedState } from "@pirc/relay-client/hosted";
 
 import type { RelayView } from "../view.ts";
+import { MODEL, ModelLink } from "./model.ts";
 
 /** How long a process's channel stays open after its last session ends. */
 export const IDLE_CLOSE_MS = 10_000;
@@ -147,6 +148,10 @@ export interface HostedSessionsOptions {
   resync?(ref: SessionRef): void;
   /** Makes a channel, for tests; a ClientChannel by default. */
   channel?(o: ClientChannelOptions): ClientChannel;
+  /** Whether to speak the session protocol v2 to a host endpoint that serves it (model.ts); on by default. */
+  model?: boolean;
+  /** A computer's v2 state changed (ModelLink), for what the page reads of it. */
+  modelChanged?(hostKey: Uint8Array, link: ModelLink, instance: string | undefined, session: string | undefined): void;
 }
 
 interface Session {
@@ -167,6 +172,8 @@ interface Process {
   // A host endpoint's sessions watched, by sessionKey, the one viewed last first.
   watched: string[];
   channel?: ClientChannel;
+  // The channel speaks the session protocol v2: its sessions go through this.
+  model?: ModelLink;
   held: [SessionRef, Uint8Array][];
   reopen?: ReturnType<typeof setTimeout>;
   idle?: ReturnType<typeof setTimeout>;
@@ -454,7 +461,7 @@ export class HostedSessions implements ClientChannelEvents {
     const at = p.watched.indexOf(k);
     if (at >= 0) {
       p.watched.splice(at, 1);
-      if (p.channel?.ready) p.channel.unwatch(ref.instanceId, ref.sessionId);
+      if (p.channel?.ready) (p.model ?? p.channel).unwatch(ref.instanceId, ref.sessionId);
     }
     const pid = processId(ref.hostKey, ref.instanceId);
     if (this.via.get(pid) === p.instanceId && ![...p.sessions.values()].some((s) => s.ref.instanceId === ref.instanceId)) this.via.delete(pid);
@@ -532,7 +539,7 @@ export class HostedSessions implements ClientChannelEvents {
       p.watched.unshift(k);
       return;
     }
-    const ch = p.channel?.ready ? p.channel : undefined;
+    const ch = p.channel?.ready ? (p.model ?? p.channel) : undefined;
     if (p.watched.length >= WATCH_MAX) {
       const out = p.sessions.get(p.watched.pop()!);
       if (ch && out) ch.unwatch(out.ref.instanceId, out.ref.sessionId);
@@ -586,6 +593,7 @@ export class HostedSessions implements ClientChannelEvents {
     if (!oldest) return false;
     const ch = oldest.channel!;
     oldest.channel = undefined;
+    this.endModel(oldest);
     if (oldest.sessions.size) oldest.missed = true;
     this.o.log?.(`hosted: channel to ${oldest.instanceId} closed for ${p.instanceId}`);
     ch.close(ErrorCode.SESSION_GONE, "another session is viewed");
@@ -629,18 +637,32 @@ export class HostedSessions implements ClientChannelEvents {
     return undefined;
   }
 
-  listState(ch: ClientChannel, _counter: bigint, newer: Uint8Array | undefined): void {
+  listState(ch: ClientChannel, _counter: bigint, newer: Uint8Array | undefined, models: number[] = []): void {
     const p = this.of(ch);
     if (!p) return;
     p.backoff = REOPEN_MIN_MS;
     if (newer) this.lists = this.lists.then(() => this.take(newer, false));
+    // A host endpoint that serves v2 is spoken to in v2, before anything else.
+    if (p.host && this.o.model !== false && models.includes(MODEL)) {
+      const link: ModelLink = new ModelLink({
+        channel: ch,
+        frame: (f) => this.session(ch, f),
+        changed: (instance, session) => this.o.modelChanged?.(p.hostKey, link, instance, session),
+        log: this.o.log,
+      });
+      if (link.start()) {
+        p.model = link;
+        this.o.log?.(`hosted: channel to ${p.instanceId} speaks v2`);
+      }
+    }
+    const wire = p.model ?? ch;
     // Watches first, so that the histories asked after them are followed
     // by every event.
     for (const k of p.watched) {
       const s = p.sessions.get(k);
-      if (s) ch.watch(s.ref.instanceId, s.ref.sessionId);
+      if (s) wire.watch(s.ref.instanceId, s.ref.sessionId);
     }
-    for (const [ref, m] of p.held) ch.sendSession(p.host ? ref.instanceId : "", ref.sessionId, m);
+    for (const [ref, m] of p.held) wire.sendSession(p.host ? ref.instanceId : "", ref.sessionId, m);
     p.held = [];
     p.urgent = false;
     if (p.missed) {
@@ -687,6 +709,20 @@ export class HostedSessions implements ClientChannelEvents {
     }
   }
 
+  v2(ch: ClientChannel, frame: Uint8Array): void {
+    this.of(ch)?.model?.receive(frame);
+  }
+
+  /** The v2 link a session is reached through, when its computer speaks v2. */
+  modelOf(ref: SessionRef): ModelLink | undefined {
+    return this.processOf(ref)?.model;
+  }
+
+  /** The v2 links open now, one per computer that speaks it. */
+  models(): ModelLink[] {
+    return [...this.processes.values()].flatMap((p) => (p.model ? [p.model] : []));
+  }
+
   closed(ch: ClientChannel, why: string): void {
     // Opened, and not answered yet: the relay's answer is closed when it comes.
     if (ch.id === undefined && ch.sentOpen && this.ready) this.abandoned.add(ch.requestId);
@@ -694,9 +730,20 @@ export class HostedSessions implements ClientChannelEvents {
     if (!p) return;
     this.o.log?.(`hosted: channel to ${p.instanceId} closed: ${why}`);
     p.channel = undefined;
+    this.endModel(p);
     if (!this.connected || this.processes.get(processId(p.hostKey, p.instanceId)) !== p) return;
     if (p.sessions.size) p.missed = true;
     if (this.wanted(p)) this.later(p);
+  }
+
+  // Closes a process's v2 link, and takes what the page read from it
+  // away: its sessions are shown from today's announcements alone.
+  private endModel(p: Process): void {
+    const link = p.model;
+    p.model = undefined;
+    if (!link) return;
+    link.close();
+    this.o.modelChanged?.(p.hostKey, link, undefined, undefined);
   }
 
   // Ends a process's channel and its sessions.
@@ -707,6 +754,7 @@ export class HostedSessions implements ClientChannelEvents {
     for (const [pid, at] of [...this.via]) if (at === p.instanceId && pid.startsWith(`${hex(p.hostKey)} `)) this.via.delete(pid);
     const ch = p.channel;
     p.channel = undefined;
+    this.endModel(p);
     ch?.close(ErrorCode.PERMISSION_DENIED, why);
     for (const s of p.sessions.values()) this.o.toClient(create(V1FrameSchema, { body: { case: "sessionEnded", value: { session: s.ref } } }));
     p.sessions.clear();
@@ -720,6 +768,7 @@ export class HostedSessions implements ClientChannelEvents {
       clearTimeout(p.reopen);
       const ch = p.channel;
       p.channel = undefined;
+      this.endModel(p);
       ch?.close(ErrorCode.SESSION_GONE, why, tell);
     }
     this.processes.clear();
@@ -823,7 +872,7 @@ export class HostedSessions implements ClientChannelEvents {
         }
         const p = this.process(ref.hostKey, ...this.target(ref), true);
         const ch = p.channel;
-        if (ch?.ready) return ch.sendSession(p.host ? ref.instanceId : "", ref.sessionId, b.value.payload);
+        if (ch?.ready) return (p.model ?? ch).sendSession(p.host ? ref.instanceId : "", ref.sessionId, b.value.payload);
         if (p.held.length >= HELD_MAX) return false;
         p.held.push([{ ...ref }, b.value.payload.slice()]);
         return true;

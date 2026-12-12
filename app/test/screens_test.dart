@@ -2139,7 +2139,10 @@ void main() {
     final actions = tester.getRect(find.bySemanticsLabel('Session actions'));
     expect(back.size, const Size(44, 44));
     expect(actions.size, const Size(44, 44));
-    expect((name.center.dx - 195).abs(), lessThan(2), reason: 'the title in the middle');
+    // The agent's mark before it, the two in the middle.
+    final mark = tester.getRect(find.bySemanticsLabel('pi'));
+    expect(name.left - mark.right, 6);
+    expect((mark.expandToInclude(name).center.dx - 195).abs(), lessThan(2), reason: 'the title in the middle');
     expect(find.textContaining(long), findsNothing);
     final cost = find.text('61% context · \$1.84');
     expect(cost, findsOneWidget, reason: 'under the title, as chosen in Settings');

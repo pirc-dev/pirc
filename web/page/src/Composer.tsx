@@ -2,6 +2,9 @@
 // has taken.
 import { useEffect, useRef, useState } from "react";
 import type { ExtensionUiView, SessionView } from "../../core/view.ts";
+import { useAgentName } from "./agents.tsx";
+import { Running } from "./Running.tsx";
+import { boxSettings, SettingChips, SettingsSheetChip } from "./AgentSettings.tsx";
 import { useNow } from "./time.ts";
 import { type Run } from "./chat.ts";
 import { Ask } from "./Ask.tsx";
@@ -100,6 +103,7 @@ export function Composer(p: {
   wide?: boolean;
   send: (delivery?: "steer" | "followUp") => void;
 }) {
+  const agent = useAgentName();
   const { text, setText } = p;
   const area = useRef<HTMLTextAreaElement>(null);
   const keyboard = useKeyboard();
@@ -231,6 +235,7 @@ export function Composer(p: {
     <div className={shell}>
       <div className="@container mx-auto flex max-w-[40rem] flex-col gap-2.5">
         <ExtensionWidgets ui={p.ui} />
+        <Running session={p.session} />
         {busy && pocket && text.trim() && <p className="px-1 text-[12.5px] text-ink3">Hold Send to queue it for when the whole task is done</p>}
         {busy && !pocket && (
           <div className="flex items-center gap-2.5 text-[13.5px] text-ink2 cockpit:font-mono cockpit:text-xs">
@@ -255,7 +260,7 @@ export function Composer(p: {
             <FileChips files={p.files} onRemove={(i) => p.setFiles((was) => was.filter((_, j) => j !== i))} />
           </div>
         )}
-        {(problem || blind) && <p className="text-[13.5px] text-block" role="alert">{problem ?? "The current model does not take images; pi will leave them out or the model will refuse them."}</p>}
+        {(problem || blind) && <p className="text-[13.5px] text-block" role="alert">{problem ?? `The current model does not take images; ${agent} will leave them out or the model will refuse them.`}</p>}
         <div className={desk ? "flex flex-wrap items-center gap-1 rounded-xl border border-rule bg-card p-1.5 shadow-[0_2px_10px_rgb(20_20_40/0.06)] focus-within:border-ink3/50" : pocket ? "flex flex-wrap items-center gap-1 rounded-[24px] bg-card px-2 pt-1.5 pb-2 shadow-[0_2px_12px_rgb(20_20_40/0.12)]" : "flex items-end gap-2.5 cards:gap-2"}>
           <input ref={picker} type="file" accept={takesFiles ? undefined : "image/*"} multiple hidden onChange={(e) => {
             void add([...(e.target.files ?? [])]);
@@ -274,14 +279,20 @@ export function Composer(p: {
             )}
           {pocket && (
             <>
-              <ModelSheetChip session={p.session} run={p.run} />
+              {boxSettings(p.session).length ? <SettingsSheetChip session={p.session} /> : <ModelSheetChip session={p.session} run={p.run} />}
               <span className="order-4 flex-1" />
             </>
           )}
           {desk && (
             <>
-              <ModelChip session={p.session} run={p.run} />
-              {p.session.thinking && <ThinkingChip session={p.session} run={p.run} />}
+              {boxSettings(p.session).length
+                ? <SettingChips session={p.session} className={CHIP} />
+                : (
+                  <>
+                    <ModelChip session={p.session} run={p.run} />
+                    {p.session.thinking && <ThinkingChip session={p.session} run={p.run} />}
+                  </>
+                )}
               <span className="order-4 flex-1" />
               {keys && !busy && <span className="order-4 mr-1.5 text-[11.5px] text-ink3">↵ send · ⇧↵ new line</span>}
             </>
@@ -321,7 +332,7 @@ export function Composer(p: {
               }
             }}
             enterKeyHint={keyboard ? "send" : "enter"}
-            placeholder={desk ? (busy ? "Message pi: it reads it after the step it is on" : "Message pi") : busy ? "Message pi now" : "Message"}
+            placeholder={desk ? (busy ? `Message ${agent}: it reads it after the step it is on` : `Message ${agent}`) : busy ? `Message ${agent} now` : "Message"}
             aria-label="Message"
             className={pocket ? "order-first min-h-10 min-w-0 basis-full resize-none bg-transparent px-2.5 pt-1.5 pb-1 text-base leading-[1.4] outline-none placeholder:text-ink3" : desk ? "order-first min-h-10 min-w-0 basis-full resize-none bg-transparent px-2 pt-1 pb-0.5 text-[15px] leading-[1.4] outline-none placeholder:text-ink3" : "min-h-11 min-w-0 flex-1 resize-none rounded-[22px] bg-wash px-4 py-[11px] text-base leading-[1.35] outline-none placeholder:text-ink3 focus:ring-[1.5px] focus:ring-accent native:focus:border-accent native:focus:ring-0 cockpit:focus:border-accent cockpit:focus:ring-0 cards:min-h-[46px] cards:rounded-[23px] cards:py-3 cards:text-[15.5px] native:min-h-[38px] native:rounded-[19px] native:border native:border-rule native:bg-card native:py-2 native:text-base cockpit:rounded-[10px] cockpit:border cockpit:border-rule cockpit:bg-card cockpit:px-3 cockpit:text-[15px] touch:text-base! new:min-h-9 new:rounded-none new:border-0 new:bg-transparent new:py-[7px] new:pr-1 new:pl-3 new:text-[15px] new:focus:ring-0"}
           />
@@ -359,6 +370,7 @@ function Key(p: { children: string }) {
 // as a messaging app offers other ways to send. Native's is a round arrow.
 function Send(p: { busy: boolean; empty: boolean; keys: boolean; send: (delivery?: "steer" | "followUp") => void }) {
   const [menu, setMenu] = useState(false);
+  const agent = useAgentName();
   const button = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const hold = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -394,7 +406,7 @@ function Send(p: { busy: boolean; empty: boolean; keys: boolean; send: (delivery
     <div ref={box} className="relative flex-none">
       {menu && (
         <div className="edge absolute right-0 bottom-full z-20 mb-2 w-64 overflow-hidden rounded-2xl bg-card text-left shadow-[0_8px_30px_rgb(0_0_0/0.18)] ring-1 ring-rule cards:rounded-[14px] cockpit:rounded-[10px]" role="menu" aria-label="Send">
-          {([["steer", "Send now", "pi reads it after the step it is on"], ["followUp", "Queue", "pi reads it when the whole task is done"]] as const).map(([d, label, sub]) => (
+          {([["steer", "Send now", `${agent} reads it after the step it is on`], ["followUp", "Queue", `${agent} reads it when the whole task is done`]] as const).map(([d, label, sub]) => (
             <button
               key={d}
               role="menuitem"
@@ -417,7 +429,7 @@ function Send(p: { busy: boolean; empty: boolean; keys: boolean; send: (delivery
         aria-label="Send"
         aria-haspopup={offers ? "menu" : undefined}
         aria-expanded={offers ? menu : undefined}
-        title={offers ? "pi reads it after the step it is on; hold, or right-click, to queue it for when the whole task is done" : undefined}
+        title={offers ? `${agent} reads it after the step it is on; hold, or right-click, to queue it for when the whole task is done` : undefined}
         onClick={() => {
           if (held.current) held.current = false;
           else p.send(p.busy ? "steer" : undefined);

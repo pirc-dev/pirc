@@ -3,6 +3,7 @@
 // the server sends it to the page as it is. The page and the server both
 // import this file; nothing here runs only on Node.
 import type { ThinkingName } from "@pirc/protocol";
+import type { SessionModel } from "./model.ts";
 
 // One pi process's session. The ID stays the same when the process moves
 // to another session (/new, resume, fork): the chat is reset instead.
@@ -68,6 +69,10 @@ export interface SessionView {
   // The dialogs pi shows in its terminal for extensions, waiting for the
   // person, oldest first; absent when there are none.
   questions?: QuestionView[];
+  // What the session model says of it beyond today's protocol: its agent,
+  // requests in the agent's terms, settings, children (model.ts); absent
+  // from a computer that does not speak v2.
+  sessionModel?: SessionModel;
   // The latest thing worth a notification the host has seen in the
   // session; absent before the first, from a host older than notices, or
   // of a kind this client does not know.

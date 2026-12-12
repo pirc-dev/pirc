@@ -16,7 +16,7 @@ import { setSideHidden, useSide } from "./side.ts";
 import { check } from "./update.ts";
 import { onSeen, withNews } from "./seen.ts";
 import { pageTitle, waiting, waitingList, waitingSaid } from "./title.ts";
-import { Status } from "./Status.tsx";
+import { asks, Status } from "./Status.tsx";
 import { hostOf } from "./beside.ts";
 import type { SessionView } from "../../core/view.ts";
 import { title } from "./names.ts";
@@ -240,10 +240,10 @@ function Choose(p: { waiting: SessionView[]; open?: (id: string) => void }) {
               {list.slice(0, SHOWN).map((s) => (
                 <li key={s.id} className="border-t border-rule first:border-t-0">
                   <button className="grid min-h-12 w-full grid-cols-[22px_minmax(0,1fr)] items-baseline gap-x-2.5 px-3 py-2 text-left hover:bg-wash cards:items-center native:grid-cols-[32px_minmax(0,1fr)] native:gap-x-3" onClick={() => p.open!(s.id)}>
-                    <Status on={s.working} compacting={s.compacting} asks={Boolean(s.questions?.length)} news className="w-[22px] text-[15px] leading-[1.35]" />
+                    <Status on={s.working} compacting={s.compacting} asks={asks(s)} news className="w-[22px] text-[15px] leading-[1.35]" />
                     <span className="min-w-0">
                       <span className="block truncate text-[15px] font-medium cockpit:font-mono cockpit:text-sm">{title(s)}</span>
-                      <span className="block truncate text-[12.5px] text-ink2 cockpit:font-mono cockpit:text-xs">{s.questions?.length ? "Asks you something" : "Finished"} · {hostOf(s)}</span>
+                      <span className="block truncate text-[12.5px] text-ink2 cockpit:font-mono cockpit:text-xs">{asks(s) ? "Asks you something" : "Finished"} · {hostOf(s)}</span>
                     </span>
                   </button>
                 </li>

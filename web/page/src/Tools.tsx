@@ -7,6 +7,7 @@
 // dragged up for all of it.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import type { ToolView } from "../../core/model.ts";
 import type { ToolItem } from "../../core/view.ts";
 import { took } from "../../core/chat.ts";
 import { argsText, argsOf, commandOf, outputLines, outputText, rowOf, runMarkdown, toolsSaid, type Row, type ToolKind } from "../../core/tools.ts";
@@ -45,8 +46,8 @@ function What(p: { row: Row }) {
     : <span className="min-w-0 flex-1 truncate text-[13.5px]">{p.row.verb} <span className="font-mono text-[12.5px]">{p.row.what}</span></span>;
 }
 
-function Line(p: { t: ToolItem; waiting: boolean; open: () => void }) {
-  const row = rowOf(p.t);
+function Line(p: { t: ToolItem; v?: ToolView; waiting: boolean; open: () => void }) {
+  const row = rowOf(p.t, p.v);
   return (
     <button className="flex min-h-10 w-full items-center gap-2.5 rounded-md px-2.5 text-left hover:bg-wash" onClick={p.open}>
       <Icon name={ICON[row.kind]} className={`size-4 ${row.failed ? "text-del" : !p.t.result ? "animate-pulse text-ink3" : "text-ink3"}`} />
@@ -143,10 +144,10 @@ function Call(p: { t: ToolItem; waiting: boolean; outRef: React.Ref<HTMLElement>
   );
 }
 
-export function ToolsView(p: { tools: ToolItem[]; at?: string; setAt: (id: string | undefined) => void; waiting?: string; wide: boolean; close: () => void }) {
+export function ToolsView(p: { tools: ToolItem[]; model?: Record<string, ToolView>; at?: string; setAt: (id: string | undefined) => void; waiting?: string; wide: boolean; close: () => void }) {
   const i = p.at === undefined ? -1 : p.tools.findIndex((t) => t.id === p.at);
   const t = i >= 0 ? p.tools[i] : undefined;
-  const failed = p.tools.filter((x) => rowOf(x).failed).length;
+  const failed = p.tools.filter((x) => rowOf(x, p.model?.[x.id]).failed).length;
   const body = useRef<HTMLDivElement>(null);
   const out = useRef<HTMLElement>(null);
   const [full, setFull] = useState(false);
@@ -180,7 +181,7 @@ export function ToolsView(p: { tools: ToolItem[]; at?: string; setAt: (id: strin
     return () => window.removeEventListener("keydown", key);
   });
   const btn = "grid size-10 flex-none place-items-center rounded-full text-ink2 hover:bg-wash hover:text-ink disabled:opacity-30";
-  const row = t && rowOf(t);
+  const row = t && rowOf(t, p.model?.[t.id]);
   const head = t && row
     ? (
       <div className="flex flex-none items-center gap-1 px-1.5 pb-2">
@@ -218,7 +219,7 @@ export function ToolsView(p: { tools: ToolItem[]; at?: string; setAt: (id: strin
         ? <Call key={t.id} t={t} waiting={p.waiting === t.id && !t.result} outRef={out} />
         : (
           <ul className="px-1.5 pb-3">
-            {p.tools.map((x) => <li key={x.id}><Line t={x} waiting={p.waiting === x.id && !x.result} open={() => p.setAt(x.id)} /></li>)}
+            {p.tools.map((x) => <li key={x.id}><Line t={x} v={p.model?.[x.id]} waiting={p.waiting === x.id && !x.result} open={() => p.setAt(x.id)} /></li>)}
           </ul>
         )}
     </div>

@@ -15,6 +15,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { SessionView } from "../../core/view.ts";
 import { afterLayers } from "./layer.ts";
 import { live } from "./live.ts";
+import { agentName, agentOf } from "./agents.tsx";
 import { Sheet, SheetGroup, SheetRow } from "./Sheet.tsx";
 import { hostOf } from "./beside.ts";
 import { rank } from "../../core/fuzzy.ts";
@@ -83,6 +84,16 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
   // recent once they come.
   const [chosen, setChosen] = useState(p.cwd ?? (p.beside.startsAgents ? "" : p.beside.cwd));
   const [name, setName] = useState("");
+  // The agent to start, on a computer that speaks the session model: any
+  // of those it has; else the one beside.
+  // A computer's own entry (startsAgents) has no session model: its
+  // agents are those any session of the same computer lists.
+  const agents = [s, ...sessions].find((x) => x.sessionModel?.agentsHere.length && x.hostLabel === s.hostLabel && x.hostname === s.hostname)?.sessionModel?.agentsHere ?? [];
+  // A resume starts the ended session's own agent; else the one beside,
+  // or the first the computer can start.
+  const [picked, setAgent] = useState(p.resume ? agentOf(p.resume) : s.startsAgents ? "pi" : agentOf(s));
+  const agent = p.resume || agents.some((a) => a.id === picked && a.launch) ? picked : agents.find((a) => a.launch)?.id ?? picked;
+  const chosenAgent = agents.find((a) => a.id === agent);
   const [state, setState] = useState<{ kind: "choosing" } | { kind: "starting"; requestId: string; cwd: string } | { kind: "resuming" } | { kind: "failed"; message: string }>({ kind: "choosing" });
   const opened = useRef(false);
 
@@ -169,7 +180,7 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
   }, [started]);
   useEffect(() => {
     if (state.kind !== "starting") return;
-    const t = setTimeout(() => setState({ kind: "failed", message: `pi opened in ${state.cwd} but has not connected yet; it shows in the list once it does.` }), CONNECT_MS);
+    const t = setTimeout(() => setState({ kind: "failed", message: `${chosenAgent?.name || agentName(s)} opened in ${state.cwd} but has not connected yet; it shows in the list once it does.` }), CONNECT_MS);
     return () => clearTimeout(t);
   }, [state]);
 
@@ -177,6 +188,15 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
     const requestId = crypto.randomUUID();
     setState({ kind: "starting", requestId, cwd });
     try {
+      if (agents.length) {
+        // Over the session model: the launch's ID comes back, and the new
+        // session announces it.
+        const r = await live.computer(s.id, { launch: { agent, folder: cwd, name: name.trim() || folderName(cwd) } });
+        if (!r.ok) return setState({ kind: "failed", message: r.message });
+        const id = (r.reply as { launched?: { launchId?: string } }).launched?.launchId;
+        if (id) setState({ kind: "starting", requestId: id, cwd });
+        return;
+      }
       const r = await live.command(s.id, "launch", { cwd, name: name.trim() || folderName(cwd), requestId });
       if (!r.ok) setState({ kind: "failed", message: r.message });
     } catch (e) {
@@ -285,7 +305,7 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
   return (
     <Sheet title={p.resume ? "Resume in a new agent" : "New agent"} sub={p.resume ? `In ${besideWhere(s)}` : undefined} done="Cancel" close={p.close}>
       {p.resume && !starting && state.kind !== "failed" && say(`A new pi opens in ${p.resume.cwd} and picks up this conversation.`)}
-      {state.kind === "starting" && say(`Opening pi in ${state.cwd}…`)}
+      {state.kind === "starting" && say(`Opening ${chosenAgent?.name || agentName(s)} in ${state.cwd}…`)}
       {state.kind === "resuming" && say("Resuming the conversation…")}
       {state.kind === "failed" && say(state.message, true)}
       <form className="flex flex-col" onSubmit={(e) => {
@@ -308,6 +328,25 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
             <span id="name-said" className="text-[13px] text-ink2">{"The session's name in the list, and its window's. Empty, the first message names it."}</span>
           </label>
         )}
+        {!p.resume && agents.length > 1 && (
+          <>
+            <p className={label}>Agent</p>
+            <SheetGroup>
+              <div role="radiogroup" aria-label="Agent">
+                {agents.map((a) => (
+                  <SheetRow
+                    key={a.id}
+                    label={a.name || a.id}
+                    sub={a.launch ? undefined : `Cannot start here: ${a.why}`}
+                    checked={a.id === agent}
+                    disabled={starting || !a.launch}
+                    onClick={() => setAgent(a.id)}
+                  />
+                ))}
+              </div>
+            </SheetGroup>
+          </>
+        )}
         {!p.resume && (
           <SheetGroup>
             <SheetRow
@@ -324,7 +363,7 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
         )}
         {!choosing && unable.map((u) => <p key={u.host} className={note}>{`${u.host} cannot start one: ${u.why}.`}</p>)}
         <div className="px-5 pt-4 cards:px-3.5">
-          <button className="h-12 w-full rounded-full text-[15.5px] font-semibold text-paper bg-ink disabled:opacity-40 cards:h-13 cards:rounded-[14px] cards:bg-accent cards:text-on-accent cockpit:rounded-[10px] cockpit:bg-accent cockpit:text-on-accent new:bg-brand new:text-on-brand" disabled={!cwd || starting}>{p.resume ? "Resume" : "Start agent"}</button>
+          <button className="h-12 w-full rounded-full text-[15.5px] font-semibold text-paper bg-ink disabled:opacity-40 cards:h-13 cards:rounded-[14px] cards:bg-accent cards:text-on-accent cockpit:rounded-[10px] cockpit:bg-accent cockpit:text-on-accent new:bg-brand new:text-on-brand" disabled={!cwd || starting || (agents.length > 0 && !chosenAgent?.launch)}>{p.resume ? "Resume" : chosenAgent ? `Start ${chosenAgent.name || chosenAgent.id}` : "Start agent"}</button>
         </div>
       </form>
     </Sheet>
