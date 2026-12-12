@@ -12,7 +12,7 @@ import { OptionSchema } from "@pirc/protocol/session";
 import { cutText, fileChange, images } from "../pi/items.ts";
 import { bytesAsked, bytesReply } from "../model/detail.ts";
 import { nextNumber, noticeText, plainText } from "../notice.ts";
-import { ANSWERED, ANSWERED_OUTSIDE, BUSY, CONFLICT, INVALID, DISMISSED, ModelSession, NOT_OFFERED, Refused, TIMED_OUT, WITHDRAWN, type Handler } from "../model/session.ts";
+import { ANSWERED, ANSWERED_OUTSIDE, BUSY, CONFLICT, INVALID, DISMISSED, GONE, ModelSession, NOT_OFFERED, Refused, TIMED_OUT, WITHDRAWN, type Handler } from "../model/session.ts";
 
 // How long an answer waits for the plugin to say whether the ask took it.
 export const ANSWER_WAIT_MS = 30_000;
@@ -263,9 +263,27 @@ export class ClaudeSession {
         this.model.closeRequest(id, outcome);
         return this.state();
       }
+      case "task":
+        return this.task(e);
+      case "task_end":
+        return this.model.childRemoved(String(e.id));
       case "end":
         return this.model.ended(1);
     }
+  }
+
+  // A background task the session runs, for clients to see and stop.
+  private task(t: Record<string, any>): void {
+    if (typeof t.id !== "string" || !t.id) return;
+    this.model.child({
+      id: t.id,
+      kind: [1, 3, 4, 5].includes(Number(t.kind)) ? Number(t.kind) : 4,
+      title: String(t.title ?? "") || "Background task",
+      detail: String(t.detail ?? ""),
+      model: typeof t.model === "string" ? t.model : "",
+      state: { status: 2 },
+      canStop: true,
+    });
   }
 
   /** The terminal's place changed: the info says the new one. */
@@ -300,6 +318,7 @@ export class ClaudeSession {
     this.actions();
     if (Array.isArray(h.commands)) this.listCommands(h.commands);
     this.history(h.history ?? []);
+    for (const t of Array.isArray(h.tasks) ? h.tasks : []) this.task(t);
   }
 
   private history(rows: { role: string; text: string; uuid?: string; toolUses?: { tool_use_id: string; tool: string; input: unknown; counts?: unknown; text?: string; isError?: boolean }[] }[]): void {
@@ -766,8 +785,16 @@ export class ClaudeSession {
       return r;
     };
     return {
-      // A client photo's bytes, from its file.
       other: async (c) => {
+        // A background task stopped: Claude Code's TaskStop.
+        if (c.body.case === "child") {
+          const { childId, change } = c.body.value;
+          if (change !== 1) throw new Refused(NOT_OFFERED, "Claude Code's background tasks take no messages");
+          if (!this.model.state.children.some((x) => x.id === childId)) throw new Refused(GONE, "that task has ended");
+          await must({ c: "stopTask", id: childId });
+          return;
+        }
+        // A client photo's bytes, from its file.
         const { ref, offset } = bytesAsked(c);
         const path = this.photos.get(ref);
         return bytesReply(path ? this.o.readPhoto?.(path) : undefined, path ? photoType(path) : "", offset);

@@ -499,6 +499,30 @@ async function claudeRun(): Promise<void> {
   await turn(x, "prompt 4");
   await check("after the stop and a turn");
 
+  step("Claude: a background shell, stopped from the client");
+  // A sleep no other program runs, so that its process can be looked for.
+  const nap = `sleep ${600 + (process.pid % 300)}.5`;
+  const napping = () => {
+    try {
+      return execFileSync("pgrep", ["-f", `^${nap.replace(".", "\\.")}$`], { encoding: "utf8" }).trim() !== "";
+    } catch {
+      return false;
+    }
+  };
+  await command(x, { prompt: { text: `Run exactly \`${nap}\` with the Bash tool with run_in_background set to true. Do not wait for it. Then reply with just the word started.` } }, "prompt 5");
+  await turn(x, "prompt 5");
+  const shell = await until("the shell, a child that stops", () => x.s.children.find((c) => c.kind === 3 && c.canStop && c.state?.status === 2), 30_000);
+  assert.ok(napping(), `${nap} is not running`);
+  console.log(`  child ${shell.id}: ${shell.title} (${shell.detail})`);
+  await command(x, { child: { childId: shell.id, change: 1 } }, "stop the shell");
+  await until("the shell gone for the client", () => !x.s.children.some((c) => c.id === shell.id), 30_000);
+  await until(`${nap} ended`, () => !napping(), 30_000);
+  // Stopped from here, the plugin's call is none of the model's.
+  assert.ok(!conversation(x.s).entries.some((e) => e.kind.case === "call" && e.kind.value.name === "TaskStop"), "a TaskStop call was shown");
+  await command(x, { prompt: { text: "Reply with just the word fine." } }, "prompt 6");
+  await turn(x, "prompt 6");
+  await check("after a background shell was stopped");
+
   step("Claude: quit; its session ends for the client");
   const t0 = Date.now();
   keys("C-c");

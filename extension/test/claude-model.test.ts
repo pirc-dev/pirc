@@ -920,3 +920,45 @@ test("a message sent while a turn ran is in the history, by its time, in that tu
     ["user", "Build done", "h1", 5000],
   ]);
 });
+
+test("background tasks are children a client stops: the plugin's TaskStop, then gone", async () => {
+  const { c, plugin, cmd, flush } = rig();
+  c.onLine({ t: "task", id: "b7x", kind: 3, title: "Run the tests", detail: "npm test" });
+  c.onLine({ t: "task", id: "a9", kind: 1, title: "Look around", detail: "Explore", model: "claude-haiku-5-5" });
+  let s = flush();
+  assert.deepEqual(s.children.map((x) => [x.id, x.kind, x.title, x.detail, x.state?.status, x.canStop]), [
+    ["b7x", 3, "Run the tests", "npm test", 2, true],
+    ["a9", 1, "Look around", "Explore", 2, true],
+  ]);
+  assert.equal(s.children[1]!.model, "claude-haiku-5-5");
+
+  const r = await cmd({ case: "child", value: { childId: "b7x", change: 1 } });
+  assert.equal(r.body.case, "accepted");
+  assert.deepEqual(plugin.at(-1), { c: "stopTask", id: "b7x" });
+  // Sending one a message is not offered; one gone is refused.
+  assert.equal((await cmd({ case: "child", value: { childId: "a9", change: 2, text: "hi" } })).body.case, "rejection");
+  c.onLine({ t: "task_end", id: "b7x" });
+  s = flush();
+  assert.deepEqual(s.children.map((x) => x.id), ["a9"]);
+  const gone = await cmd({ case: "child", value: { childId: "b7x", change: 1 } });
+  assert.equal(gone.body.case, "rejection");
+  assert.equal(plugin.filter((x) => x.c === "stopTask").length, 1);
+});
+
+test("a hello carries the tasks still running, as after a reload", () => {
+  const sent: SessionEvent[] = [];
+  const c = new ClaudeSession({ version: "1", models: MODELS, command: async () => ({ ok: true, text: "" }), emit: (b) => sent.push(...b), savePhoto: () => "", title: () => undefined });
+  c.onLine({ t: "hello", sessionId: "s2", cwd: "/w", transcript: "", model: "claude-sonnet-5-5", history: [], tasks: [{ id: "m1", kind: 5, title: "Watch the log", detail: "tail -f x" }] });
+  c.model.flush();
+  const s = reduce(emptyState(), sent);
+  assert.deepEqual(s.children.map((x) => [x.id, x.kind, x.title]), [["m1", 5, "Watch the log"]]);
+});
+
+test("a stop Claude Code refuses reaches the client", async () => {
+  const sent: SessionEvent[] = [];
+  const c = new ClaudeSession({ version: "1", models: MODELS, command: async () => ({ ok: false, text: "No task found with ID: b1" }), emit: (b) => sent.push(...b), savePhoto: () => "", title: () => undefined });
+  c.onLine({ t: "hello", sessionId: "s3", cwd: "/w", transcript: "", model: "claude-sonnet-5-5", history: [], tasks: [{ id: "b1", kind: 3, title: "x", detail: "x" }] });
+  const r = await c.model.command(create(SessionCommandSchema, { body: { case: "child", value: { childId: "b1", change: 1 } } }), "phone");
+  assert.equal(r.body.case, "rejection");
+  assert.match(JSON.stringify(r.body.value, (_k, v) => (typeof v === "bigint" ? String(v) : v)), /No task found/);
+});

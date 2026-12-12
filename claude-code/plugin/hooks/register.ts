@@ -3,6 +3,7 @@
 // at a time, and carries out what PiRC's clients ask, which the bridge sends
 // back the same way.
 import type { Register } from 'claude-code'
+import type { Task } from '../types'
 
 type Answer = { behavior: 'allow' | 'deny'; answers?: Record<string, string>; message?: string; interrupt?: boolean; updatedPermissions?: any[] }
 
@@ -109,6 +110,15 @@ async function handle($: any, c: any) {
         break
       // /reload-plugins ends this load and its bridge: the reply goes first,
       // and the bridge the reload starts says hello again.
+      // A background task stopped from a client: Claude Code's own TaskStop,
+      // as the model would call it.
+      case 'stopTask': {
+        const r: any = await $.tool.call({ tool: 'TaskStop', task_id: c.id })
+        if (r?.deny !== undefined) [ok, text] = [false, String(r.deny)]
+        else if (r?.isError) [ok, text] = [false, String(r.text ?? 'Claude Code could not stop it')]
+        else await taskEnded($, c.id)
+        break
+      }
       case 'reload':
         if (c.rid !== undefined) await sent($, { t: 'reply', rid: c.rid, ok: true, text: '' })
         void $.command.run({ command: 'reload-plugins', args: '' }).catch((err: unknown) => $.ui.log(`pirc: reload: ${String(err)}`))
@@ -288,6 +298,11 @@ export const register: Register = on => {
     }
     // Blocked: it never went in.
     if (r?.drop !== undefined) return r
+    // A background task's end, as its notice tells it.
+    for (const [, body = ''] of (e.text ?? '').matchAll(/<task-notification>([\s\S]*?)<\/task-notification>/g)) {
+      const id = /<task-id>([^<]*)<\/task-id>/.exec(body)?.[1]?.trim()
+      if (id) await taskEnded($, id)
+    }
     if (!e.isMeta) {
       const text = e.command ? `/${e.command.name}${e.command.args ? ` ${e.command.args}` : ''}` : e.text
       send($, { t: 'user', text, images: e.attachments?.length ?? 0, origin: e.origin?.kind ?? '' })
@@ -324,6 +339,8 @@ export const register: Register = on => {
   })
 
   on('tool.call', async ($, e, next) => {
+    // A call of this plugin's own (a client's stop) is not the model's.
+    if (next.origin?.plugin === 'pirc') return next(e)
     const main = (e as any).agentId === undefined
     const id = e.tool_use_id ?? ''
     const { tool: _tool, tool_use_id: _id, agentId: _agent, ...input } = e as any
@@ -333,7 +350,18 @@ export const register: Register = on => {
     if (main) send($, { t: 'tool_start', id, key, name: e.tool, input })
     const r = await next(e)
     if (main) send($, { t: 'tool_end', key, name: e.tool, ...summary(r) })
+    // A subagent's background work is the session's too.
+    const started = r?.isError ? undefined : taskOf(e.tool, e as any, r?.result)
+    if (started) await taskStarted($, started)
+    else if (e.tool === 'TaskStop' && !r?.isError && typeof (r?.result as any)?.task_id === 'string') await taskEnded($, (r!.result as any).task_id)
     return r
+  })
+
+  // The main turn's end: Claude Code's own list of the work still running,
+  // which settles any task whose end was not heard.
+  on('classic.Stop', async ($, e, next) => {
+    if (Array.isArray(e.background_tasks)) await tasksNow($, e.background_tasks)
+    return next(e)
   })
 
   // A compaction of the main conversation, once done: its summary (the
@@ -419,6 +447,67 @@ export const register: Register = on => {
   })
 }
 
+// --- background tasks ---------------------------------------------------------
+
+const TASKS = { plugin: 'pirc', key: 'tasks' } as const
+
+async function tasks($: any): Promise<Task[]> {
+  return (await $.state.get(TASKS)).value ?? []
+}
+
+// Changes to the list, one at a time: hooks run side by side.
+let changing: Promise<unknown> = Promise.resolve()
+function changeTasks($: any, fn: (held: Task[]) => Task[]): Promise<void> {
+  const run = changing.then(async () => {
+    const held = await tasks($)
+    const now = fn(held)
+    if (now === held) return
+    await $.state.set(TASKS, now)
+    for (const t of now) if (!held.some(x => x.id === t.id)) send($, { t: 'task', ...t })
+    for (const t of held) if (!now.some(x => x.id === t.id)) send($, { t: 'task_end', id: t.id })
+  })
+  changing = run.catch(() => {})
+  return run
+}
+
+function taskStarted($: any, t: Task) {
+  return changeTasks($, held => (held.some(x => x.id === t.id) ? held : [...held, t]))
+}
+
+function taskEnded($: any, id: string) {
+  return changeTasks($, held => (held.some(x => x.id === id) ? held.filter(x => x.id !== id) : held))
+}
+
+// What Claude Code says still runs: tasks not in it ended unheard, and one
+// in it not held (started before this plugin loaded) is added.
+function tasksNow($: any, list: any[]) {
+  const running = list.filter(b => b && typeof b.id === 'string' && (b.status === 'running' || b.status === 'pending'))
+  return changeTasks($, held => {
+    const now = held.filter(t => running.some(b => b.id === t.id))
+    for (const b of running)
+      if (!now.some(t => t.id === b.id)) now.push({ id: b.id, kind: TASK_KIND[b.type] ?? 4, title: String(b.description ?? '').slice(0, 300), detail: String(b.command ?? b.agent_type ?? b.name ?? b.tool ?? '').slice(0, 1000) })
+    return now.length === held.length && now.every((t, i) => t === held[i]) ? held : now
+  })
+}
+
+const TASK_KIND: Record<string, number> = { shell: 3, subagent: 1, monitor: 5, workflow: 4 }
+
+// The background task a call started, from its result: a shell run in the
+// background (or sent there), a subagent, a monitor, a workflow.
+function taskOf(tool: string, input: any, result: any): Task | undefined {
+  if (!result || typeof result !== 'object') return undefined
+  const text = (v: unknown, n: number) => (typeof v === 'string' ? v.slice(0, n) : '')
+  if (tool === 'Bash' && typeof result.backgroundTaskId === 'string')
+    return { id: result.backgroundTaskId, kind: 3, title: text(input.description, 300) || text(input.command, 300), detail: text(input.command, 1000) }
+  if (tool === 'Agent' && result.status === 'async_launched' && typeof result.agentId === 'string')
+    return { id: result.agentId, kind: 1, title: text(result.description, 300) || text(input.description, 300), detail: text(input.subagent_type, 100), ...(typeof result.resolvedModel === 'string' ? { model: result.resolvedModel } : {}) }
+  if (tool === 'Monitor' && typeof result.taskId === 'string')
+    return { id: result.taskId, kind: 5, title: text(input.description, 300) || 'Monitor', detail: text(input.command, 1000) }
+  if (tool === 'Workflow' && result.status === 'async_launched' && typeof result.taskId === 'string')
+    return { id: result.taskId, kind: 4, title: text(result.workflowName, 300) || 'Workflow', detail: '' }
+  return undefined
+}
+
 // The session this process is on now, for the bridge: at the start, and
 // after a /clear or a resume puts another in its place.
 async function hello($: any) {
@@ -441,6 +530,8 @@ async function hello($: any) {
     historyPartial: history.length < rows.length || rows.length >= 4096,
     // The slash commands Claude Code has: what typed text would run.
     commands: await commands($),
+    // The background tasks running.
+    tasks: await tasks($),
   }
   // Too big after all: the session is shared still, without its past.
   if (!(await sent($, hello)) && history.length) await sent($, { ...hello, history: [], historyPartial: true })

@@ -56,6 +56,12 @@ function rig() {
     turn: { abort: async () => {} },
     clock: { now: async () => Date.now(), sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) },
     ui: { log: () => {}, status: () => {}, toast: () => {} },
+    // The session's values, by key; versions are not checked here.
+    state: (() => {
+      const held = new Map<string, unknown>();
+      return { get: async (r: any) => ({ value: held.get(r.key), version: 0 }), set: async (r: any, v: unknown) => (held.set(r.key, v), { isSet: true, version: 0 }) };
+    })(),
+    tool: { call: async (_x: any): Promise<any> => ({ result: {}, text: "" }) },
   };
   const hook = (name: string) => hooks.get(name);
   const state = () => (c.model.flush(), reduce(emptyState(), sent));
@@ -134,4 +140,68 @@ test("Reload is answered first, then runs /reload-plugins, whose reload ends thi
   assert.equal(reply.body.case, "accepted");
   await r.tick();
   assert.deepEqual(order, ["reply true", "run /reload-plugins"]);
+});
+
+// A call as Claude Code hands the hook it: the model's, or a plugin's own.
+const asModel = (r: unknown) => Object.assign(async () => r, { origin: { plugin: "engine", tier: "core" } });
+
+test("a background shell is a child until its notice comes; a subagent's too, and Claude Code's list at the turn's end settles the rest", async () => {
+  const r = await started();
+  const kids = () => r.state().children.map((x) => [x.id, x.kind, x.title, x.detail]);
+  await r.hook("tool.call")(r.$, { tool: "Bash", tool_use_id: "toolu_1", command: "npm test", description: "Run the tests", run_in_background: true }, asModel({ result: { stdout: "", stderr: "", interrupted: false, backgroundTaskId: "b1" }, text: "Command running in background with ID: b1" }));
+  await r.hook("tool.call")(r.$, { tool: "Agent", tool_use_id: "toolu_2", agentId: "a0", description: "x", prompt: "x", subagent_type: "Explore", run_in_background: true }, asModel({ result: { status: "async_launched", agentId: "a1", description: "Look around", prompt: "x", outputFile: "/o" }, text: "" }));
+  await r.hook("tool.call")(r.$, { tool: "Bash", tool_use_id: "toolu_3", command: "ls" }, asModel({ result: { stdout: "a", stderr: "", interrupted: false }, text: "a" }));
+  await r.tick();
+  assert.deepEqual(kids(), [["b1", 3, "Run the tests", "npm test"], ["a1", 1, "Look around", "Explore"]]);
+
+  await r.hook("prompt.submit")(r.$, { text: "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n<summary>Background command \"Run the tests\" completed</summary>\n</task-notification>", origin: { kind: "task-notification" } }, async () => ({}));
+  await r.tick();
+  assert.deepEqual(kids().map((k) => k[0]), ["a1"]);
+
+  // At the turn's end Claude Code lists what runs: a1 ended unheard, m1 was
+  // started before the plugin loaded.
+  await r.hook("classic.Stop")(r.$, { hook_event_name: "Stop", background_tasks: [{ id: "m1", type: "monitor", status: "running", description: "Watch the log", tool: "Monitor" }, { id: "x", type: "shell", status: "completed", description: "done" }] }, async () => ({}));
+  await r.tick();
+  assert.deepEqual(kids(), [["m1", 5, "Watch the log", "Monitor"]]);
+});
+
+test("a client stops a background task through TaskStop, as the plugin's own call, not shown as the model's", async () => {
+  const r = await started();
+  await r.hook("tool.call")(r.$, { tool: "Bash", tool_use_id: "toolu_1", command: "sleep 600", run_in_background: true }, asModel({ result: { stdout: "", stderr: "", interrupted: false, backgroundTaskId: "b9" }, text: "" }));
+  await r.tick();
+  const asked: any[] = [];
+  r.$.tool.call = async (x: any) => {
+    asked.push(x);
+    // Claude Code runs the plugin's call through its hooks, this one's too.
+    return r.hook("tool.call")(r.$, { ...x, tool_use_id: "toolu_p" }, Object.assign(async () => ({ result: { message: "stopped", task_id: "b9", task_type: "local_bash" }, text: "" }), { origin: { plugin: "pirc", tier: "user" } }));
+  };
+  const before = r.state().entries.length;
+  const reply = await r.cmd({ case: "child", value: { childId: "b9", change: 1 } });
+  assert.equal(reply.body.case, "accepted");
+  assert.deepEqual(asked, [{ tool: "TaskStop", task_id: "b9" }]);
+  await r.tick();
+  assert.deepEqual(r.state().children, []);
+  assert.equal(r.state().entries.length, before);
+});
+
+test("a stop Claude Code refuses is refused to the client, and the task stays", async () => {
+  const r = await started();
+  await r.hook("tool.call")(r.$, { tool: "Monitor", tool_use_id: "toolu_1", description: "Watch", command: "tail -f x", timeout_ms: 1 }, asModel({ result: { taskId: "m2", timeoutMs: 1 }, text: "" }));
+  await r.tick();
+  r.$.tool.call = async () => ({ result: "No task found with ID: m2", text: "No task found with ID: m2", isError: true });
+  const reply = await r.cmd({ case: "child", value: { childId: "m2", change: 1 } });
+  assert.equal(reply.body.case, "rejection");
+  assert.deepEqual(r.state().children.map((x) => x.id), ["m2"]);
+});
+
+test("the tasks running come again in the hello of a reloaded plugin", async () => {
+  const r = await started();
+  await r.hook("tool.call")(r.$, { tool: "Bash", tool_use_id: "toolu_1", command: "make", run_in_background: true }, asModel({ result: { stdout: "", stderr: "", interrupted: false, backgroundTaskId: "b3" }, text: "" }));
+  await r.tick();
+  const lines: any[] = [];
+  const send = r.$.process.send;
+  r.$.process.send = async (x: { text: string }) => (lines.push(JSON.parse(x.text)), send(x));
+  await r.hook("session.start")(r.$, {}, async () => ({}));
+  await r.tick();
+  assert.deepEqual(lines.find((l) => l.t === "hello")?.tasks?.map((t: any) => t.id), ["b3"]);
 });
