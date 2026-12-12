@@ -9,6 +9,14 @@ import 'look.dart';
 
 const _kinds = ['', 'Subagent', 'Teammate', 'Background shell', 'Background task', 'Monitor'];
 
+// Whether a detail says more than the title: not when the title is it, or
+// the start of it.
+bool _more(String detail, String title) {
+  if (detail.isEmpty) return false;
+  final t = title.endsWith('…') ? title.substring(0, title.length - 1) : title;
+  return !detail.startsWith(t);
+}
+
 String _kind(ChildView c) => c.kind > 0 && c.kind < _kinds.length ? _kinds[c.kind] : '';
 
 String _said(ChildView c) => c.status == 3
@@ -109,9 +117,10 @@ class _Row extends StatelessWidget {
   Widget build(BuildContext context) {
     final look = Look.of(context);
     final c = child;
-    final what = [_kind(c), c.model, _said(c)].where((x) => x.isNotEmpty).join(' · ');
-    final sub = c.detail.isNotEmpty && c.detail != c.title ? '${c.detail} · $what' : what;
     final title = c.title.isEmpty ? _kind(c) : c.title;
+    // What it is and how it stands first, so a long command after it never
+    // hides them; the detail only when it says more than the title.
+    final sub = [_kind(c), c.model, _said(c), if (_more(c.detail, title)) c.detail].where((x) => x.isNotEmpty).join(' · ');
     return Container(
       decoration: BoxDecoration(border: Border(top: BorderSide(color: look.rule, width: 0.5))),
       padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),

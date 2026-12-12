@@ -21,6 +21,10 @@ const live_ = (c: ChildView) => c.status >= 2 && c.status <= 5;
 const failed = (c: ChildView) => c.status === 1 && c.stopReason === 3;
 const said = (c: ChildView) => (c.status === 3 ? "waiting" : live_(c) ? "running" : failed(c) ? "failed" : c.stopReason === 2 ? "stopped" : "done");
 
+// Whether a detail says more than the title: not when the title is it, or
+// the start of it.
+const more = (detail: string, title: string) => !!detail && !detail.startsWith(title.replace(/…$/, ""));
+
 // Commands on their way, so that a second tap does not send one again
 // under a new key.
 const sending = new Set<string>();
@@ -95,14 +99,16 @@ function Child(p: { session: SessionView; child: ChildView; said: (t: string) =>
   const c = p.child;
   const [writing, setWriting] = useState(false);
   const [text, setText] = useState("");
-  const what = [KIND[c.kind] ?? "", c.model, said(c)].filter(Boolean).join(" · ");
+  // What it is and how it stands first, so a long command after it never
+  // hides them; the detail only when it says more than the title.
+  const what = [KIND[c.kind] ?? "", c.model, said(c), more(c.detail, c.title) ? c.detail : ""].filter(Boolean).join(" · ");
   return (
     <li className="flex flex-col gap-1.5 border-t border-rule px-3 py-2 first:border-t-0">
       <div className="flex items-center gap-2">
         <span className={`size-2 flex-none rounded-full ${failed(c) ? "bg-block" : c.status === 3 ? "bg-attn" : "bg-work"}`} aria-hidden="true" />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[13.5px] font-medium text-ink">{c.title || KIND[c.kind]}</span>
-          <span className="block truncate text-[12px] text-ink3">{c.detail && c.detail !== c.title ? `${c.detail} · ${what}` : what}</span>
+          <span className="block truncate text-[12px] text-ink3">{what}</span>
         </span>
         {c.canMessage && live_(c) && <button className="hit relative rounded-full px-2.5 py-1 text-[12.5px] text-ink2 ring-1 ring-rule ring-inset hover:text-ink" aria-expanded={writing} onClick={() => setWriting(!writing)}>Message</button>}
         {c.canStop && live_(c) && <button className="hit relative rounded-full px-2.5 py-1 text-[12.5px] text-block ring-1 ring-block/40 ring-inset" aria-label={`Stop ${c.title}`} onClick={() => void send(p.session, { child: { childId: c.id, change: 1 } }, p.said)}>Stop</button>}

@@ -2679,11 +2679,14 @@ void main() {
       ChildView(id: 'b1', kind: 3, title: 'npm test', status: 2, canStop: true),
       ChildView(id: 'a1', kind: 1, title: 'Explore the relay', model: 'haiku', status: 2),
       ChildView(id: 'b2', kind: 3, title: 'build', status: 1, stopReason: 3),
+      ChildView(id: 'b3', kind: 3, title: 'S=/private/tmp/a-long-folder/…', detail: 'S=/private/tmp/a-long-folder/b73c9e8/x.sh --watch', status: 2),
+      ChildView(id: 'b4', kind: 3, title: 'Watch the logs', detail: 'tail -f app.log', status: 2),
     ]));
     await tester.pump();
     expect(find.text('Running beside it'), findsOneWidget);
-    expect(find.text('2 running'), findsOneWidget);
-    expect(find.text('Background shell · running'), findsOneWidget);
+    expect(find.text('4 running'), findsOneWidget);
+    expect(find.text('Background shell · running', skipOffstage: false), findsNWidgets(2), reason: 'its kind and state, not its command again');
+    expect(find.text('Background shell · running · tail -f app.log'), findsOneWidget, reason: 'the command, when the title is not it');
     expect(find.text('Subagent · haiku · running'), findsOneWidget);
     expect(find.text('Background shell · failed'), findsOneWidget);
     expect(find.bySemanticsLabel('Stop npm test'), findsOneWidget);
