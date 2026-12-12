@@ -188,12 +188,15 @@ class MemoryPrefs extends AppPrefs {
 }
 
 class PircApp extends StatefulWidget {
-  const PircApp({super.key, required this.store, required this.prefs, this.cache, this.drafts, this.scan, this.camera = false, this.protect = true, this.push, this.links, this.subscription, this.fontFamily, this.hosted = hostedBuild ? hostedRelay : null, this.attest = platformAttest, this.counter, this.storefront = hostedStorefront, this.proof = storeProof});
+  const PircApp({super.key, required this.store, required this.prefs, this.cache, this.drafts, this.scan, this.camera = false, this.protect = true, this.push, this.links, this.subscription, this.fontFamily, this.hosted = hostedBuild ? hostedRelay : null, this.attest = platformAttest, this.counter, this.storefront = hostedStorefront, this.proof = storeProof, this.model = modelBuild});
 
   // PiRC's hosted relay, offered at first run; none in a build without
   // PIRC_HOSTED.
   final String? hosted;
   final Attest attest;
+  // Sessions a computer serves on the session protocol v2 are held and
+  // shown from its state (HostedSessions.model).
+  final bool model;
   // The App Store's storefront country, and the store's proof of this
   // phone's subscription (hosted/attest.dart).
   final Future<String?> Function() storefront;
@@ -793,7 +796,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
     final run = HostedRun(
       e2e: e2e,
       open: open,
-      model: modelBuild,
+      model: widget.model,
       onModel: (hostKey, link, instance, session) => chats.changed(hostKey, link, instance, session),
       toClient: (f) {
         _notes?.onFrame(f);

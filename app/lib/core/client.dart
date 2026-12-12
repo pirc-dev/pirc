@@ -580,6 +580,9 @@ class Client {
     _updateLast(s);
   }
 
+  /// Whether a session's chat comes from a v2 link (modelChat).
+  bool isModel(String id) => _sessions[id]?.model ?? false;
+
   /// Keeps an image of a v2 session's chat; its key.
   String putImage(String mimeType, Uint8List data) => _images.put(mimeType, data);
 
