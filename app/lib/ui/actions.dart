@@ -247,8 +247,8 @@ class _ActionsState extends State<SessionActions> {
                 _close();
                 final r = await widget.model.act(widget.id, (r) => SessionMessage(stop: Stop(requestId: r)));
                 // An answer lost as pi exits is still a stop.
-                widget.say(r.ok || r.code == 'SESSION_GONE' ? 'pi has quit' : '${r.code.isEmpty ? '' : '${r.code}: '}${r.message}');
-              }, busyNote: 'pi is working; stop the turn first.'),
+                widget.say(r.ok || r.code == 'SESSION_GONE' ? '${_agent(s)} has quit' : '${r.code.isEmpty ? '' : '${r.code}: '}${r.message}');
+              }, busyNote: '${_agent(s)} is working; stop the turn first.'),
           };
         },
       );
@@ -326,13 +326,13 @@ class _ActionsState extends State<SessionActions> {
         if (takes(s, 'clone'))
           SheetRow(
             label: 'Clone',
-            sub: "Asks pi to clone the session (/clone)",
+            sub: 'Asks ${_agent(s)} to clone the session${_hint(s, '/clone')}',
             disabled: busy,
-            onTap: () => _act((r) => SessionMessage(clone_20: Clone(requestId: r)), done: "pi cloned the session"),
+            onTap: () => _act((r) => SessionMessage(clone_20: Clone(requestId: r)), done: '${_agent(s)} cloned the session'),
           ),
         if (movesInTree(s)) SheetRow(label: 'Branches', sub: 'The branches pi lists for /tree', disabled: busy, onTap: () => setState(() => _mode = _Mode.branches)),
         if (takes(s, 'list_past_sessions')) SheetRow(label: 'Resume', sub: 'The sessions pi lists for /resume', disabled: busy, onTap: () => setState(() => _mode = _Mode.resume)),
-        if (takes(s, 'new_session')) SheetRow(label: 'Clear conversation', sub: 'Asks pi for a new session (/new)', danger: true, disabled: busy, onTap: () => setState(() => _mode = _Mode.fresh)),
+        if (takes(s, 'new_session')) SheetRow(label: 'Clear conversation', sub: 'Asks ${_agent(s)} for a new session${_hint(s, '/new')}', danger: true, disabled: busy, onTap: () => setState(() => _mode = _Mode.fresh)),
       ]),
       if (takes(s, 'stop') || (s.launcher != null && widget.open != null))
         SheetGroup(children: [
@@ -463,7 +463,7 @@ class _ResumeState extends State<_Resume> {
         decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(10)),
         child: Row(spacing: 2, children: [scope(false, 'This folder'), scope(true, 'All folders')]),
       ),
-      if (busy) say('pi is working; stop it first.'),
+      if (busy) say('${_agent(s)} is working; stop it first.'),
       if (shown == null)
         say('Loading…')
       else if (shown.error != null)
@@ -538,10 +538,10 @@ class _BranchesState extends State<_Branches> {
       final last = picked['last'] as String? ?? '';
       return Sheet(title: 'Switch to this branch?', children: [
         Quoted(branchTitle(picked), more: last.isNotEmpty && last != picked['prompt'] ? last : null),
-        if (busy) say('pi is working; stop it first.'),
+        if (busy) say('${_agent(s)} is working; stop it first.'),
         SheetGroup(children: [
-          SheetRow(label: 'Switch', sub: 'Asks pi to switch to this branch (/tree)', disabled: busy, onTap: () => widget.go(picked, false)),
-          SheetRow(label: 'Switch with a summary', sub: 'Asks pi to switch with a summary (/tree)', disabled: busy, onTap: () => widget.go(picked, true)),
+          SheetRow(label: 'Switch', sub: 'Asks ${_agent(s)} to switch to this branch${_hint(s, '/tree')}', disabled: busy, onTap: () => widget.go(picked, false)),
+          SheetRow(label: 'Switch with a summary', sub: 'Asks ${_agent(s)} to switch with a summary${_hint(s, '/tree')}', disabled: busy, onTap: () => widget.go(picked, true)),
         ]),
       ]);
     }
@@ -550,7 +550,7 @@ class _BranchesState extends State<_Branches> {
     final current = all.where((x) => x['current'] == true).firstOrNull;
     final others = [for (final x in all) if (x['current'] != true) x];
     return Sheet(title: 'Branches', sub: 'Where the conversation went another way', done: 'Done', children: [
-      if (busy) say('pi is working; stop it first.'),
+      if (busy) say('${_agent(s)} is working; stop it first.'),
       if (listed == null)
         say('Loading…')
       else if (listed.error != null)
@@ -606,13 +606,13 @@ class MessageSheet extends StatelessWidget {
           void go(FromMessage how) => Navigator.of(context).pop(how);
           return Sheet(title: 'From this message', children: [
             Quoted(text, lines: 3),
-            if (busy) Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 12), child: Text('pi is working; stop it first.', style: look.text(size: TextSize.callout, color: look.ink2))),
+            if (busy) Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 12), child: Text('${_agent(s)} is working; stop it first.', style: look.text(size: TextSize.callout, color: look.ink2))),
             SheetGroup(children: [
               if (movesInTree(s)) ...[
-                SheetRow(label: 'Go back to here', sub: 'Asks pi to go back to before this message (/tree)', disabled: busy, onTap: () => go(FromMessage.back)),
-                SheetRow(label: 'Go back with a summary', sub: 'Asks pi to go back with a summary (/tree)', disabled: busy, onTap: () => go(FromMessage.summary)),
+                SheetRow(label: 'Go back to here', sub: 'Asks ${_agent(s)} to go back to before this message${_hint(s, '/tree')}', disabled: busy, onTap: () => go(FromMessage.back)),
+                SheetRow(label: 'Go back with a summary', sub: 'Asks ${_agent(s)} to go back with a summary${_hint(s, '/tree')}', disabled: busy, onTap: () => go(FromMessage.summary)),
               ],
-              SheetRow(label: 'Fork from here', sub: 'Asks pi to fork before this message (/fork)', disabled: busy, onTap: () => go(FromMessage.fork)),
+              SheetRow(label: 'Fork from here', sub: 'Asks ${_agent(s)} to fork before this message${_hint(s, '/fork')}', disabled: busy, onTap: () => go(FromMessage.fork)),
             ]),
           ]);
         },

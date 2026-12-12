@@ -2341,6 +2341,18 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets("from one of your messages in Claude Code's session: the sheet asks Claude Code, without pi's commands", (tester) async {
+    final model = await docs(tester);
+    final id = model.sessions.firstWhere((x) => model.client.chat(x.id)?.items.any((i) => i is UserItem && i.text == 'update the docs for 0.2') ?? false).id;
+    model.client.modelAgent(model.client.refOf(id)!, 'claude-code', 'Claude Code');
+    await tester.pump();
+    await tester.tap(find.text('update the docs for 0.2'));
+    await tester.pumpAndSettle();
+    expect(find.text('Asks Claude Code to fork before this message'), findsOneWidget);
+    expect(find.textContaining('Asks pi'), findsNothing);
+    expect(find.textContaining('(/fork)'), findsNothing);
+  });
+
   testWidgets('from one of your messages, gone back with a summary and forked, the message back in the box each time', (tester) async {
     final model = await docs(tester);
     String box() => tester.widget<CupertinoTextField>(find.byType(CupertinoTextField).last).controller!.text;
