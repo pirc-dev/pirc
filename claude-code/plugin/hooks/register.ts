@@ -28,6 +28,12 @@ const S: {
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 
+// One line to the bridge. U+2028 and U+2029 are escaped, as JSON leaves them
+// bare and a line reader may end a line at either.
+function line(o: object): string {
+  return JSON.stringify(o).replace(/[\u2028\u2029]/g, c => (c === '\u2028' ? '\\u2028' : '\\u2029')) + '\n'
+}
+
 function send($: any, o: object) {
   void sent($, o)
 }
@@ -36,7 +42,7 @@ function send($: any, o: object) {
 async function sent($: any, o: object): Promise<boolean> {
   if (S.token === undefined) return false
   try {
-    await $.process.send({ token: S.token, text: JSON.stringify(o) + '\n' })
+    await $.process.send({ token: S.token, text: line(o) })
     return true
   } catch (err) {
     $.ui.log(`pirc: a line to the bridge was lost: ${String(err)}`)

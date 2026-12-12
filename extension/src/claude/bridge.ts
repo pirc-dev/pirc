@@ -10,7 +10,6 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createInterface } from "node:readline";
 
 import { create } from "@bufbuild/protobuf";
 import { ManifestSchema } from "@pirc/protocol/local";
@@ -23,6 +22,7 @@ import { ModelAdapter } from "../model/adapter.ts";
 import type { PiFrameKind } from "../pircd/wire.ts";
 import { MODEL_MINOR } from "../pircd/wire.ts";
 import { ClaudeSession, photoLine } from "./model.ts";
+import { readLines } from "./lines.ts";
 import { HistoryParts } from "./parts.ts";
 import { pastSessions, queuedOf, stampsOf, titleOf } from "./past.ts";
 
@@ -515,15 +515,17 @@ function modelLine(e: Record<string, any>): void {
   }
 }
 
-createInterface({ input: process.stdin })
-  .on("line", (line) => {
+readLines(
+  process.stdin,
+  (line) => {
     try {
       onLine(JSON.parse(line));
     } catch (err) {
       s.host.fail("claude line", err);
     }
-  })
-  .on("close", () => {
+  },
+  () => {
     s.end();
     setTimeout(() => process.exit(0), 500).unref();
-  });
+  },
+);
