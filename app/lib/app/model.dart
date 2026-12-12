@@ -162,6 +162,14 @@ class PircModel extends ChangeNotifier {
     if (news.add(id)) notifyListeners();
   }
 
+  var _gone = false;
+
+  @override
+  void dispose() {
+    _gone = true;
+    super.dispose();
+  }
+
   // The reader opened the chat: it is no longer news, and it is kept; the
   // thumbnails kept with it shown, for the images the relay sends no more.
   void opened(String id) {
@@ -172,7 +180,12 @@ class PircModel extends ChangeNotifier {
     }
     _openedAt[id] = now();
     _keep(id);
-    if (news.remove(id)) notifyListeners();
+    // A chat opens as a screen is built: the list hears of it after.
+    if (news.remove(id)) {
+      scheduleMicrotask(() {
+        if (!_gone) notifyListeners();
+      });
+    }
     final s = session(id);
     if (cache != null && s != null && _thumbsSought.add(s.sessionId)) {
       cache!.images(s.sessionId).then((thumbs) {
