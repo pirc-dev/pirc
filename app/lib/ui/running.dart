@@ -63,8 +63,21 @@ String taskName(ChildView c) {
   return command ? name : name[0].toUpperCase() + name.substring(1);
 }
 
-/// What it is and how it stands: "Monitor · running".
-String taskStatus(ChildView c) => [_kind(c), if (c.model.isNotEmpty) c.model, _state(c)].join(' · ');
+/// How long for, in words: "for 5 min", "for 2 h", "for 4 days".
+String forHow(Duration d) {
+  if (d.inMinutes < 1) return 'for under a minute';
+  if (d.inMinutes < 60) return 'for ${d.inMinutes} min';
+  if (d.inHours < 48) return 'for ${d.inHours} h';
+  return 'for ${d.inDays} days';
+}
+
+/// What it is and how it stands: "Monitor · running for 2 h", how long
+/// when known.
+String taskStatus(ChildView c, [DateTime? now]) {
+  final state = _state(c);
+  final how = c.running && c.startedAt > 0 ? '$state ${forHow((now ?? DateTime.now()).difference(DateTime.fromMillisecondsSinceEpoch(c.startedAt)))}' : state;
+  return [_kind(c), if (c.model.isNotEmpty) c.model, how].join(' · ');
+}
 
 /// The line above the box: how many run, and how many failed.
 String tasksLine(List<ChildView> children) {

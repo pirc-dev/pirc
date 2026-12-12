@@ -155,7 +155,7 @@ ChatView chatOf(SessionState s, PutImage put, {FetchPhoto? photo}) {
     children: [
       for (final c in s.children)
         if (c.parentId.isEmpty)
-          if (ChildView(id: c.id, kind: c.kind, title: c.title, detail: c.detail, model: c.model, status: c.state.status, stopReason: c.state.stopReason, canStop: c.canStop) case final v when v.running || v.failed) v,
+          if (ChildView(id: c.id, kind: c.kind, title: c.title, detail: c.detail, model: c.model, status: c.state.status, stopReason: c.state.stopReason, canStop: c.canStop, startedAt: c.startedAt.toInt()) case final v when v.running || v.failed) v,
     ],
   );
 }

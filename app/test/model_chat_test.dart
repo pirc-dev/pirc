@@ -84,13 +84,13 @@ void main() {
 
   test('what runs beside the session: its own children running or failed, not those ended or a child\'s', () {
     final s = SessionState(leaf: 'e1', entries: [Entry(id: 'e1', user: UserMessage(text: 'hi'))], children: [
-      Child(id: 'b1', kind: 3, title: 'npm test', state: State(status: 2), canStop: true),
+      Child(id: 'b1', kind: 3, title: 'npm test', state: State(status: 2), canStop: true, startedAt: Int64(1797000000000)),
       Child(id: 'b2', kind: 3, title: 'build', state: State(status: 1, stopReason: 3)),
       Child(id: 'b3', kind: 3, title: 'lint', state: State(status: 1, stopReason: 1)),
       Child(id: 'a2', parentId: 'a1', kind: 1, title: 'nested', state: State(status: 2)),
     ]);
     final c = chatOf(s, (_, _) => 'k').children;
-    expect([for (final x in c) '${x.id} ${x.running} ${x.failed} ${x.canStop}'], ['b1 true false true', 'b2 false true false']);
+    expect([for (final x in c) '${x.id} ${x.running} ${x.failed} ${x.canStop} ${x.startedAt}'], ['b1 true false true 1797000000000', 'b2 false true false 0']);
   });
 
   test('a path that reaches back past what is held is truncated', () {

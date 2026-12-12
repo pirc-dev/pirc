@@ -733,7 +733,7 @@ class UsageView {
 /// background shell, task or monitor it started (session.proto Child),
 /// running or failed.
 class ChildView {
-  const ChildView({required this.id, required this.kind, required this.title, this.detail = '', this.model = '', required this.status, this.stopReason = 0, this.canStop = false});
+  const ChildView({required this.id, required this.kind, required this.title, this.detail = '', this.model = '', required this.status, this.stopReason = 0, this.canStop = false, this.startedAt = 0});
 
   final String id;
   // 1 a subagent, 2 a teammate, 3 a background shell, 4 a background task, 5 a monitor.
@@ -746,6 +746,8 @@ class ChildView {
   // When idle: 1 ended, 2 stopped, 3 failed, 4 a limit stopped it.
   final int stopReason;
   final bool canStop;
+  // When it started, in ms; 0 when not known.
+  final int startedAt;
 
   /// Under way: working, waiting, compacting or starting.
   bool get running => status >= 2 && status <= 5;
@@ -760,9 +762,10 @@ class ChildView {
         status: _int(j['status']) ?? 0,
         stopReason: _int(j['stopReason']) ?? 0,
         canStop: j['canStop'] as bool? ?? false,
+        startedAt: _int(j['startedAt']) ?? 0,
       );
 
-  Json toJson() => {'id': id, 'kind': kind, 'title': title, 'detail': detail, 'model': model, 'status': status, 'stopReason': stopReason, 'canStop': canStop};
+  Json toJson() => {'id': id, 'kind': kind, 'title': title, 'detail': detail, 'model': model, 'status': status, 'stopReason': stopReason, 'canStop': canStop, if (startedAt > 0) 'startedAt': startedAt};
 }
 
 class ChatView {

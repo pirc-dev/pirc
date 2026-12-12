@@ -1,0 +1,78 @@
+// A session's background tasks (the session model's children) in words for
+// people: a readable name, what it is and how it stands, and the line that
+// says how many. The app's are app/lib/ui/running.dart, and say the same.
+import type { ChildView } from "../../core/model.ts";
+
+const KINDS = ["", "Subagent", "Teammate", "Background shell", "Background task", "Monitor"];
+
+export const kindOf = (c: ChildView) => KINDS[c.kind] || "Background task";
+
+// Working, waiting, compacting and starting are under way; idle has ended,
+// as its stop reason says.
+export const running = (c: ChildView) => c.status >= 2 && c.status <= 5;
+export const failed = (c: ChildView) => c.status === 1 && c.stopReason === 3;
+
+const stateOf = (c: ChildView) => (c.status === 3 ? "waiting" : running(c) ? "running" : failed(c) ? "failed" : "done");
+
+const URL_ = /https?:\/\/([^/\s]+)\S*/g;
+const ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
+
+// A command as its program and first argument, each by its last part:
+// "S=/tmp/x; tail -f /var/log/app.log" is "tail app.log". Leading
+// assignments and flags are left out.
+function commandName(command: string): string {
+  const words = command.split(/[\s;&|]+/).filter((w) => w && !ASSIGN.test(w) && w !== "cd" && w !== "env");
+  if (!words.length) return command;
+  const last = (w: string) => {
+    const bare = w.replace(/['"]/g, "");
+    return bare.split("/").filter(Boolean).at(-1) ?? bare;
+  };
+  const arg = words.slice(1).find((w) => !w.startsWith("-"));
+  return arg === undefined ? last(words[0]) : `${last(words[0])} ${last(arg)}`;
+}
+
+// Whether a detail says more than the title: not when the title is it, or
+// the start of it.
+export const saysMore = (detail: string, title: string) => !!detail && !detail.startsWith(title.replace(/…$/, ""));
+
+/**
+ * A task's name for people: its description, a web address in it as its
+ * site; a background shell with no description (its title only the start
+ * of its command) as its program and first argument; else what it is.
+ */
+export function taskName(c: ChildView): string {
+  const command = c.kind === 3 && !!c.detail && !saysMore(c.detail, c.title);
+  const base = command ? commandName(c.detail) : c.title;
+  const name = base
+    .replace(URL_, (_m, host: string, at: number) => (["on", "at", "from", "to", "in"].includes(base.slice(0, at).trimEnd().split(" ").at(-1)!.toLowerCase()) ? host : `on ${host}`))
+    .replace(/…/g, "")
+    .trim();
+  if (!name) return kindOf(c);
+  return command ? name : name[0].toUpperCase() + name.slice(1);
+}
+
+/** How long for, in words: "for 5 min", "for 2 h", "for 4 days". */
+export function forHow(ms: number): string {
+  const min = Math.floor(ms / 60_000);
+  if (min < 1) return "for under a minute";
+  if (min < 60) return `for ${min} min`;
+  const h = Math.floor(min / 60);
+  if (h < 48) return `for ${h} h`;
+  return `for ${Math.floor(h / 24)} days`;
+}
+
+/** What it is and how it stands: "Monitor · running for 2 h", how long when known. */
+export function taskStatus(c: ChildView, now = Date.now()): string {
+  const state = stateOf(c);
+  const how = running(c) && c.startedAt ? `${state} ${forHow(now - c.startedAt)}` : state;
+  return [kindOf(c), c.model, how].filter(Boolean).join(" · ");
+}
+
+/** The line above the box: how many run, and how many failed. */
+export function tasksLine(children: ChildView[]): string {
+  const r = children.filter(running).length;
+  const f = children.filter(failed).length;
+  const n = r > 0 ? r : f;
+  const head = `${n} background ${n === 1 ? "task" : "tasks"} ${r > 0 ? "running" : "failed"}`;
+  return r > 0 && f > 0 ? `${head} · ${f} failed` : head;
+}

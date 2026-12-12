@@ -146,6 +146,8 @@ export interface ChildView {
   canMessage: boolean;
   hasEntries: boolean;
   cost?: number;
+  // When it started, in ms; absent when not known.
+  startedAt?: number;
 }
 
 const option = (o: OptionMsg): OptionView => ({ id: o.id, label: o.label, description: o.description, kind: o.kind, rule: o.rule, effect: o.effect, atComputer: o.atComputer, takesReply: o.takesReply });
@@ -231,6 +233,7 @@ export function sessionModel(s: SessionState, client = "", closed: { requestId: 
       canMessage: c.canMessage,
       hasEntries: c.hasEntries,
       cost: c.cost,
+      ...(c.startedAt > 0n ? { startedAt: Number(c.startedAt) } : {}),
     })),
     commands: (s.commands?.commands ?? []).map((c) => ({ name: c.name, description: c.description, kind: c.kind, argumentHint: c.argumentHint, atComputer: c.atComputer, action: c.action })),
     limits: (s.usage?.limits ?? []).map((l) => ({ window: l.window, usedPercent: l.usedPercent, resetsAt: Number(l.resetsAt), status: l.status })),

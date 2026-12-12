@@ -2680,6 +2680,13 @@ void main() {
     expect(taskName(const ChildView(id: 'x', kind: 3, title: 'npm test', detail: 'npm test', status: 2)), 'npm test');
     expect(taskName(const ChildView(id: 'x', kind: 4, title: '', status: 2)), 'Background task');
     expect(taskStatus(tasks[2]), 'Subagent · haiku · running');
+    final at = DateTime.utc(2026, 12, 12, 20);
+    ChildView since(Duration d, {int kind = 3, int status = 2, int stop = 0}) => ChildView(id: 'x', kind: kind, title: 't', status: status, stopReason: stop, startedAt: at.subtract(d).millisecondsSinceEpoch);
+    expect(taskStatus(since(const Duration(days: 4, hours: 1)), at), 'Background shell · running for 4 days');
+    expect(taskStatus(since(const Duration(hours: 2, minutes: 1), kind: 5), at), 'Monitor · running for 2 h');
+    expect(taskStatus(since(const Duration(minutes: 5)), at), 'Background shell · running for 5 min');
+    expect(taskStatus(since(const Duration(seconds: 10)), at), 'Background shell · running for under a minute');
+    expect(taskStatus(since(const Duration(minutes: 1), status: 1, stop: 3), at), 'Background shell · failed', reason: 'how long only while it runs');
     expect(tasksLine(tasks), '3 background tasks running · 1 failed');
     expect(tasksLine([tasks[3]]), '1 background task failed');
   });
