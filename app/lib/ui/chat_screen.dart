@@ -1941,6 +1941,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
   late final _focus = FocusNode(onKeyEvent: _key);
   var _clipImages = false;
   StreamSubscription<void>? _clip;
+  StreamSubscription<List<Uint8List>>? _pasted;
 
   @override
   void initState() {
@@ -1954,6 +1955,9 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
     });
     listenToClipboard();
     _clip = clipboardChanged.stream.listen((_) => _askClipboard());
+    _pasted = clipboardPasted.stream.listen((found) {
+      if (_focus.hasFocus) _put((room) => pastedImages(found, room));
+    });
     _askClipboard();
   }
 
@@ -1964,6 +1968,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
     widget.files.removeListener(_changed);
     WidgetsBinding.instance.removeObserver(this);
     _clip?.cancel();
+    _pasted?.cancel();
     _focus.dispose();
     super.dispose();
   }

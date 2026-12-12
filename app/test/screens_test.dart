@@ -2690,6 +2690,20 @@ void main() {
       await answer(tester, model, SessionMessage(accepted: Accepted(requestId: prompt.requestId)));
     });
 
+    testWidgets("the keyboard's Paste from Screenshots: the phone's paste of images goes in the box", (tester) async {
+      clipboard(tester, [picture]);
+      await docs(tester);
+      await tester.tap(find.byType(CupertinoTextField));
+      await tester.pump(const Duration(milliseconds: 400));
+      // As lib/ui/images.dart's iOS side sends it, from the paste the
+      // keyboard asked of the text box.
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          clipboardChannel.name, clipboardChannel.codec.encodeMethodCall(MethodCall('paste', [picture])), (_) {});
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('Remove image'), findsOneWidget);
+    });
+
     testWidgets('text alone on the clipboard: no Paste for an image', (tester) async {
       clipboard(tester, null);
       await docs(tester);

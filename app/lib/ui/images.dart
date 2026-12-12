@@ -91,14 +91,27 @@ Future<bool> clipboardHasImages({MethodChannel channel = clipboardChannel}) asyn
 
 // Told each time the clipboard changes while the app is in front.
 final clipboardChanged = StreamController<void>.broadcast();
+
+// The images a text box was asked to paste from a clipboard of images and
+// no text (on an iPhone: the keyboard's "Paste from Screenshots", the edit
+// menu's Paste), which Flutter's text box drops; read by the phone as the
+// paste was asked.
+final clipboardPasted = StreamController<List<Uint8List>>.broadcast();
+
 var _listening = false;
 void listenToClipboard({MethodChannel channel = clipboardChannel}) {
   if (_listening) return;
   _listening = true;
   channel.setMethodCallHandler((call) async {
     if (call.method == 'changed') clipboardChanged.add(null);
+    if (call.method == 'paste') clipboardPasted.add([...(call.arguments as List? ?? const []).whereType<Uint8List>()]);
   });
 }
+
+// Images pasted, at most room of them, made to fit; with why any could not
+// be sent.
+Future<({List<StoredImage> images, String? problem})> pastedImages(List<Uint8List> found, int room) async =>
+    found.isEmpty ? (images: const <StoredImage>[], problem: 'The clipboard has no image now.') : _fitted(found, room);
 
 // The images on the clipboard, at most room of them, made to fit; with why
 // any could not be sent.
