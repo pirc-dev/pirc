@@ -36,7 +36,7 @@ export function MessageSheet(p: { session: SessionView; item: UserItem; close: (
   const busy = s.working || s.compacting;
   return (
     <Sheet title="From this message" close={p.close}>
-      <p className="mx-5 mb-3 line-clamp-3 border-l-2 border-rule pl-3 font-read text-[15.5px] leading-snug whitespace-pre-wrap text-ink2">{p.item.text}</p>
+      <p className="mx-5 mb-3 line-clamp-3 border-l-2 border-rule pl-3 font-read text-[15.5px] leading-snug whitespace-pre-wrap text-ink2 [overflow-wrap:anywhere]">{p.item.text}</p>
       {busy && <p className="px-5 pb-3 text-[14px] text-ink2 cards:px-3.5">{agentName(s)} is working; stop it first.</p>}
       <SheetGroup>
         {movesInTree(s) && (

@@ -897,7 +897,7 @@ function Summary(p: { label: string; text: string }) {
       <summary className="flex cursor-pointer list-none justify-center gap-1.5 text-[11.5px] font-semibold tracking-[0.14em] text-ink3 uppercase [&::-webkit-details-marker]:hidden native:text-[13px] native:font-normal native:tracking-normal native:text-ink2 native:normal-case cockpit:font-mono cockpit:text-xs cockpit:font-normal cockpit:tracking-normal cockpit:normal-case">
         {p.label}
       </summary>
-      <p className="mt-2 border-l border-rule pl-3.5 font-read text-[15px] leading-relaxed text-ink2 italic whitespace-pre-wrap">{p.text}</p>
+      <p className="mt-2 border-l border-rule pl-3.5 font-read text-[15px] leading-relaxed text-ink2 italic whitespace-pre-wrap [overflow-wrap:anywhere]">{p.text}</p>
     </details>
   );
 }
@@ -963,7 +963,7 @@ function Bubble(p: { faded?: boolean; refused?: boolean; offer?: () => void; chi
       onClick={p.offer && ((e) => {
         if (own(e)) p.offer!();
       })}
-      className={`edge max-w-[82%] self-end ${p.offer ? "cursor-pointer" : ""} rounded-[18px_18px_4px_18px] px-3.5 py-2 text-[15.5px] leading-snug whitespace-pre-wrap cards:rounded-[20px_20px_6px_20px] cards:py-[9px] native:text-base cockpit:rounded-[14px_14px_4px_14px] cockpit:px-3 cockpit:text-[15px] new:text-[15px] new:leading-[1.42] ${p.refused ? "ring-1 ring-block ring-inset cards:bg-block-wash" : "bg-wash cards:bg-accent cards:text-on-accent new:bg-mine new:text-ink"} ${p.faded ? "opacity-50" : ""}`}>
+      className={`edge max-w-[82%] self-end ${p.offer ? "cursor-pointer" : ""} rounded-[18px_18px_4px_18px] px-3.5 py-2 text-[15.5px] leading-snug whitespace-pre-wrap [overflow-wrap:anywhere] cards:rounded-[20px_20px_6px_20px] cards:py-[9px] native:text-base cockpit:rounded-[14px_14px_4px_14px] cockpit:px-3 cockpit:text-[15px] new:text-[15px] new:leading-[1.42] ${p.refused ? "ring-1 ring-block ring-inset cards:bg-block-wash" : "bg-wash cards:bg-accent cards:text-on-accent new:bg-mine new:text-ink"} ${p.faded ? "opacity-50" : ""}`}>
       <span className="sr-only select-none">You: </span>
       {p.children}
       {p.offer && (
@@ -1069,7 +1069,7 @@ function Assistant(p: { item: AssistantItem }) {
               <summary className="hit relative inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 font-read text-[15px] text-ink2 italic [&::-webkit-details-marker]:hidden cards:min-h-[30px] cards:rounded-full cards:bg-wash cards:px-3 cards:text-[13.5px] cards:text-ink3 cards:not-italic native:text-sm native:font-medium cockpit:font-mono cockpit:text-[12.5px] cockpit:text-ink3 cockpit:not-italic">
                 {plain && <Icon name="think" className="size-3.5" />}Thinking<Icon name="chevron" className="size-3 transition-transform group-open:rotate-90" />
               </summary>
-              <p className="mt-1 border-l border-rule pl-3.5 font-read text-[15px] leading-relaxed text-ink2 italic whitespace-pre-wrap cards:mt-2.5 cards:border-l-2 cards:border-wash2 cards:pl-3 cards:text-sm cockpit:border-l-2 cockpit:border-wash2 cockpit:pl-2.5 cockpit:text-sm">{b.text}</p>
+              <p className="mt-1 border-l border-rule pl-3.5 font-read text-[15px] leading-relaxed text-ink2 italic whitespace-pre-wrap [overflow-wrap:anywhere] cards:mt-2.5 cards:border-l-2 cards:border-wash2 cards:pl-3 cards:text-sm cockpit:border-l-2 cockpit:border-wash2 cockpit:pl-2.5 cockpit:text-sm">{b.text}</p>
             </details>
           );
         }
