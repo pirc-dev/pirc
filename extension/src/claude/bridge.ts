@@ -7,7 +7,7 @@
 // pircd as a pi session is carried.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline";
 
@@ -21,7 +21,7 @@ import { detectPlace, PlaceTracker } from "../place.ts";
 import { ModelAdapter } from "../model/adapter.ts";
 import type { PiFrameKind } from "../pircd/wire.ts";
 import { MODEL_MINOR } from "../pircd/wire.ts";
-import { ClaudeSession } from "./model.ts";
+import { ClaudeSession, photoLine } from "./model.ts";
 import { pastSessions, stampsOf, titleOf } from "./past.ts";
 
 declare const PIRC_VERSION: string;
@@ -56,19 +56,22 @@ function command(c: Record<string, unknown>): Promise<{ ok: boolean; text: strin
 // session starts it when none runs, as a pi does, so that no pi is needed.
 const PIRCD = join(dirname(fileURLToPath(import.meta.url)), "pircd.mjs");
 
+// Where a client's photos are saved, a folder per session.
+const PHOTOS = join(tmpdir(), "pirc-claude");
+
 // A client's prompt: its photos saved where Claude Code can read them, named
 // in the prompt.
 function promptText(parts: PromptPart[]): string {
   let text = parts.filter((p) => p.type === "text").map((p) => p.text).join("\n");
   const images = parts.filter((p) => p.type === "image");
   if (images.length) {
-    const dir = join(tmpdir(), "pirc-claude", s.state.sessionId || "session");
+    const dir = join(PHOTOS, s.state.sessionId || "session");
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     for (const [i, img] of images.entries()) {
       const ext = (img.mimeType ?? "image/png").split("/")[1]?.replace(/[^a-z0-9]/g, "") || "png";
       const path = join(dir, `${Date.now()}-${i}.${ext}`);
       writeFileSync(path, Buffer.from(img.data ?? "", "base64"), { mode: 0o600 });
-      text += `\n\n[Photo from PiRC: ${path}]`;
+      text += `\n\n${photoLine(path)}`;
     }
   }
   return text.trim();
@@ -95,12 +98,21 @@ const adapter = new ModelAdapter(
 );
 let claude: ClaudeSession | undefined;
 function savePhoto(sessionId: string, data: Uint8Array, mediaType: string): string {
-  const dir = join(tmpdir(), "pirc-claude", sessionId || "session");
+  const dir = join(PHOTOS, sessionId || "session");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const ext = mediaType.split("/")[1]?.replace(/[^a-z0-9]/g, "") || "png";
   const path = join(dir, `${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${ext}`);
   writeFileSync(path, data, { mode: 0o600 });
   return path;
+}
+// One of those photos, for the history; no other file is read.
+function readPhoto(path: string): Uint8Array | undefined {
+  if (!resolve(path).startsWith(PHOTOS + sep)) return undefined;
+  try {
+    return readFileSync(path);
+  } catch {
+    return undefined; // cleared from the temporary folder
+  }
 }
 
 const s = standIn(
@@ -440,6 +452,7 @@ function modelLine(e: Record<string, any>): void {
         command,
         emit: (b) => adapter.emitter(c.model.sessionId)(b),
         savePhoto,
+        readPhoto,
         title: titleOf,
         stamps: stampsOf,
         readPlan: (path) => {

@@ -294,6 +294,9 @@ test("clients' prompts, settings and actions reach the plugin; slash text and a 
   const s = flush();
   const u = s.entries.at(-1);
   assert.ok(u?.kind.case === "user" && u.kind.value.from === 2 && u.kind.value.client === "phone" && u.kind.value.idempotencyKey === "k1");
+  // The chat shows the photo, not the line Claude reads it by.
+  assert.equal(u.kind.value.text, "hello");
+  assert.deepEqual(u.kind.value.attachments.map((a) => [a.mediaType, [...a.inline]]), [["image/png", [1]]]);
   assert.equal(ok.body.case === "accepted" && ok.body.value.entryId, u.id);
   chained(s);
   const slash = await cmd({ case: "prompt", value: { text: "/clear" } });
@@ -812,4 +815,31 @@ test("Reload is offered while the session is idle, and asks the plugin to reload
   const r = await cmd({ case: "action", value: { id: "claude-code/reload" } });
   assert.equal(r.body.case, "accepted");
   assert.deepEqual(plugin.map((x) => x.c), ["reload"]);
+});
+
+test("a client's photos in the history are shown as photos, read back from their files, a gone one without its bytes", () => {
+  const sent: SessionEvent[] = [];
+  const read: string[] = [];
+  const c = new ClaudeSession({
+    version: "1", models: MODELS, emit: (b) => sent.push(...b), savePhoto: () => "/p", title: () => undefined, command: async () => ({ ok: true, text: "" }),
+    readPhoto: (path) => (read.push(path), path.endsWith(".jpg") ? new Uint8Array([7, 8]) : undefined),
+  });
+  c.onLine({ t: "hello", sessionId: "s1", cwd: "/w", transcript: "/t.jsonl", model: "claude-sonnet-5-5", history: [
+    { role: "user", text: "what is this\n\n[Photo from PiRC: /tmp/pirc-claude/s1/1-a.jpg]\n\n[Photo from PiRC: /tmp/pirc-claude/s1/2-b.png]" },
+    { role: "assistant", text: "A cat." },
+    { role: "user", text: "[Photo from PiRC: /tmp/pirc-claude/s1/3-c.jpg]" },
+  ] });
+  c.model.flush();
+  const s = reduce(emptyState(), sent);
+  assert.deepEqual(read, ["/tmp/pirc-claude/s1/1-a.jpg", "/tmp/pirc-claude/s1/2-b.png", "/tmp/pirc-claude/s1/3-c.jpg"]);
+  assert.deepEqual(users(s).map((u) => [u.text, u.attachments.map((a) => [a.mediaType, [...a.inline]])]), [
+    ["what is this", [["image/jpeg", [7, 8]], ["image/png", []]]],
+    ["", [["image/jpeg", [7, 8]]]],
+  ]);
+});
+
+test("a prompt of photos alone previews as its images", async () => {
+  const { cmd, flush } = rig();
+  await cmd({ case: "prompt", value: { text: "", attachments: [{ mediaType: "image/png", inline: new Uint8Array([1]) }, { mediaType: "image/jpeg", inline: new Uint8Array([2]) }] } });
+  assert.equal(flush().info?.latest?.text, "2 images");
 });

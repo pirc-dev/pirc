@@ -6,10 +6,10 @@
 import { create } from "@bufbuild/protobuf";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { Place } from "@pirc/protocol";
-import type { EntrySchema, FileChange, Option, Request } from "@pirc/protocol/session";
+import type { Attachment, EntrySchema, FileChange, Option, Request } from "@pirc/protocol/session";
 import { OptionSchema } from "@pirc/protocol/session";
 
-import { cutText, fileChange } from "../pi/items.ts";
+import { cutText, fileChange, images } from "../pi/items.ts";
 import { nextNumber, noticeText, plainText } from "../notice.ts";
 import { ANSWERED, ANSWERED_OUTSIDE, BUSY, CONFLICT, INVALID, DISMISSED, ModelSession, NOT_OFFERED, Refused, TIMED_OUT, WITHDRAWN, type Handler } from "../model/session.ts";
 
@@ -48,6 +48,8 @@ export interface ClaudeOptions {
   emit: ConstructorParameters<typeof ModelSession>[0]["emit"];
   /** Saves a client's photo where Claude Code can read it; its path. */
   savePhoto: (sessionId: string, data: Uint8Array, mediaType: string) => string;
+  /** A photo savePhoto saved, read back for the history; undefined when gone. */
+  readPhoto?: (path: string) => Uint8Array | undefined;
   /** The session's name from its transcript, as Claude Code titles it. */
   title: (transcript: string) => string | undefined;
   /** A plan file's text; undefined when it cannot be read. */
@@ -305,10 +307,13 @@ export class ClaudeSession {
       const t = r.uuid ? stamps.get(r.uuid) : undefined;
       if (t) at = BigInt(t);
       if (r.role === "user") {
-        const text = typed(r.text ?? "");
+        // A client's photos, named in the prompt, shown as photos.
+        const { text, paths } = photoPaths(typed(r.text ?? ""));
+        const attachments = images(paths.map((p) => ({ mimeType: photoType(p), data: this.o.readPhoto?.(p) ?? new Uint8Array() })));
+        if (!text && !attachments.length) continue;
         // Each prompt typed starts a turn of the history.
-        if (text) turnId = `h${++turns}`;
-        if (text) out.push({ id: this.id(`h${n++}`), turnId, at, ...this.cut(text, (t) => ({ kind: { case: "user" as const, value: { text: t, from: 0 } } })) });
+        turnId = `h${++turns}`;
+        out.push({ id: this.id(`h${n++}`), turnId, at, ...this.cut(text, (t) => ({ kind: { case: "user" as const, value: { text: t, attachments, from: 0 } } })) });
         continue;
       }
       const uses = r.toolUses ?? [];
@@ -365,14 +370,14 @@ export class ClaudeSession {
     this.model.write([this.resultEntry(id, isError, output, changes, this.turnId(), BigInt(this.now()))], { endTools: [callId] });
   }
 
-  private user(text: string, from: number, client = "", idempotencyKey = ""): string {
-    if (!text) return "";
+  private user(text: string, from: number, client = "", idempotencyKey = "", attachments: Attachment[] = []): string {
+    if (!text && !attachments.length) return "";
     // Typed while no turn runs, it starts the next.
     const id = this.id(`u${this.userN++}`);
-    this.model.write([{ id, turnId: this.working ? this.turnId() : `t${this.turn + 1}`, at: BigInt(this.now()), ...this.cut(text, (t) => ({ kind: { case: "user" as const, value: { text: t, from, client, idempotencyKey } } })) }]);
+    this.model.write([{ id, turnId: this.working ? this.turnId() : `t${this.turn + 1}`, at: BigInt(this.now()), ...this.cut(text, (t) => ({ kind: { case: "user" as const, value: { text: t, attachments, from, client, idempotencyKey } } })) }]);
     // Latest's 0 is the agent's reply: a prompt whose sender is not known
     // is still a person's, and previews as one.
-    this.model.infoChange({ latest: { from: from || 1, text: text.slice(0, 300), at: BigInt(this.now()) } });
+    this.model.infoChange({ latest: { from: from || 1, text: previewText(text, attachments.length), at: BigInt(this.now()) } });
     return id;
   }
 
@@ -734,12 +739,12 @@ export class ClaudeSession {
           await must({ c: "run", command: p.command, args: p.text });
           return this.user(`/${p.command}${p.text ? ` ${p.text}` : ""}`, 2, client, key);
         }
+        // Claude reads each photo from its file; the chat shows the photo.
         let text = p.text;
-        for (const at of p.attachments) text += `\n\n[Photo from PiRC: ${this.o.savePhoto(this.model.sessionId, at.inline, at.mediaType)}]`;
-        text = text.trim();
-        await must({ c: "prompt", text, wait: steer ? false : undefined });
+        for (const at of p.attachments) text += `\n\n${photoLine(this.o.savePhoto(this.model.sessionId, at.inline, at.mediaType))}`;
+        await must({ c: "prompt", text: text.trim(), wait: steer ? false : undefined });
         // The plugin does not hear its own prompt back: the entry is ours.
-        return this.user(text, 2, client, key);
+        return this.user(p.text.trim(), 2, client, key, images(p.attachments.map((a) => ({ mimeType: a.mediaType, data: a.inline }))));
       },
       answer: async (a, r, client) => {
         const decision = this.decide(r, a);
@@ -947,6 +952,35 @@ function summarize(name: string, input: string): string {
 // What a person typed, from a user row of Claude Code's history: a slash
 // command is kept as they typed it (`/model opus`); its output and Claude
 // Code's own notes in user rows are not theirs, and are left out.
+// How a client's photo is named in the prompt Claude gets: Claude reads it
+// from that file.
+export function photoLine(path: string): string {
+  return `[Photo from PiRC: ${path}]`;
+}
+
+const PHOTO_LINES = /\n*\[Photo from PiRC: ([^\]\n]+)\]/g;
+
+/** A prompt's text without its photo lines, and the photos' files. */
+export function photoPaths(text: string): { text: string; paths: string[] } {
+  const paths: string[] = [];
+  const rest = text.replace(PHOTO_LINES, (_, path: string) => {
+    paths.push(path);
+    return "";
+  });
+  return { text: paths.length ? rest.trim() : text, paths };
+}
+
+/** A saved photo's media type, from its name (savePhoto's). */
+export function photoType(path: string): string {
+  const ext = /\.([a-z0-9]+)$/.exec(path)?.[1] ?? "png";
+  return `image/${ext === "jpg" ? "jpeg" : ext}`;
+}
+
+/** A user message's preview: its text, or what it sent instead. */
+function previewText(text: string, photos: number): string {
+  return text ? text.slice(0, 300) : photos > 1 ? `${photos} images` : photos ? "An image" : "";
+}
+
 export function typed(text: string): string {
   const command = /<command-name>([^<]*)<\/command-name>/.exec(text);
   if (command) {

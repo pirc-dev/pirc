@@ -56,7 +56,8 @@ export function tailText(s: string, max = TEXT_MAX): [string, boolean] {
   return [s.slice(lo), true];
 }
 
-function images(imgs: readonly Image[]): Attachment[] {
+/** Images as an entry's attachments, inline while they fit the cap. */
+export function images(imgs: readonly Pick<Image, "mimeType" | "data">[]): Attachment[] {
   let room = TEXT_MAX;
   const out: Attachment[] = [];
   for (const i of imgs) {
