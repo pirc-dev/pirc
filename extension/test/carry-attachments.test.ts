@@ -16,7 +16,7 @@ function setup() {
   const sent: { case: string; value: { command: { body: { case: string; value: { attachments: { inline: Uint8Array }[] } } } } }[] = [];
   const a = { instance: "i", send: (k: unknown) => void sent.push(k as (typeof sent)[0]) };
   c.model.adapterConnected(a);
-  for (const s of ["s", "t"]) c.model.adapterFrame(a, fromJson(PiFrameSchema, { snapshot: { sessionId: s, state: { info: { sessionId: s }, run: "r1" } } }));
+  for (const s of ["s", "t"]) c.model.adapterFrame(a, fromJson(PiFrameSchema, { snapshot: { sessionId: s, state: { info: { sessionId: s } } } }));
   const key = new Uint8Array(32).fill(9);
   const replies: string[] = [];
   const req = (session: string, j: JsonValue) =>

@@ -68,10 +68,10 @@ async function make(apart = false) {
 
 test("a session over the queue's cap opens while its agent streams on", async () => {
   const t = await make();
-  const item = (i: number) => ({ id: `b${i}`, order: String(i + 1), user: { text: "x".repeat(60 * 1024) } });
-  t.model.adapterFrame(t.a, pi({ snapshot: { sessionId: "s", state: { info: { sessionId: "s" }, run: "r1" } } }));
+  const item = (i: number) => ({ id: `b${i}`, parent: i ? `b${i - 1}` : "", user: { text: "x".repeat(60 * 1024) } });
+  t.model.adapterFrame(t.a, pi({ snapshot: { sessionId: "s", state: { info: { sessionId: "s" } } } }));
   // The adapter's snapshots stay under 4 MiB; the session grows by events afterwards.
-  for (let i = 0; i < 160; i++) t.model.adapterFrame(t.a, pi({ events: { sessionId: "s", events: [{ item: item(i) }] } }));
+  for (let i = 0; i < 160; i++) t.model.adapterFrame(t.a, pi({ events: { sessionId: "s", events: [{ appended: { entries: [item(i)] } }] } }));
   t.v2({ hello: { models: [2] } });
   await t.deliver();
   t.v2({ send: { clientSeq: "1", ref: { instance: "i", session: "s" }, subscribe: {} } });
@@ -80,7 +80,7 @@ test("a session over the queue's cap opens while its agent streams on", async ()
   await new Promise((r) => setImmediate(r));
   for (let n = 0; n < 5 && !t.closed(); n++) {
     await new Promise((r) => setImmediate(r));
-    t.model.adapterFrame(t.a, pi({ events: { sessionId: "s", events: [{ item: { id: `n${n}`, order: String(1000 + n), user: { text: "next" } } }] } }));
+    t.model.adapterFrame(t.a, pi({ events: { sessionId: "s", events: [{ appended: { entries: [{ id: `n${n}`, user: { text: "next" } }] } }] } }));
   }
   await t.deliver();
   assert.equal(t.closed(), null);
@@ -89,27 +89,27 @@ test("a session over the queue's cap opens while its agent streams on", async ()
 
 test("a snapshot waiting its turn is made when the replies behind it fill the queue", async () => {
   const t = await make();
-  const item = (p: string, i: number) => ({ id: `${p}${i}`, order: String(i + 1), user: { text: "x".repeat(60 * 1024) } });
-  t.model.adapterFrame(t.a, pi({ snapshot: { sessionId: "s", state: { info: { sessionId: "s" }, run: "r1", moreBefore: true, floorOrder: "5000", items: [{ id: "z", order: "5000", user: { text: "hi" } }] } } }));
+  const item = (p: string, i: number) => ({ id: `${p}${i}`, parent: i % 100 ? `${p}${i - 1}` : "", user: { text: "x".repeat(60 * 1024) } });
+  t.model.adapterFrame(t.a, pi({ snapshot: { sessionId: "s", state: { info: { sessionId: "s" }, entries: [{ id: "z", parent: "y", user: { text: "hi" } }], leaf: "z" } } }));
   t.v2({ hello: { models: [2] } });
   await t.deliver();
   t.v2({ send: { clientSeq: "1", ref: { instance: "i", session: "s" }, subscribe: {} } });
   await t.deliver();
   // The client asks four pages (the list and three scrolls, or several views), then stops counting for a moment (a phone in a tunnel).
-  for (let k = 0; k < 8; k++) t.v2({ send: { clientSeq: String(10 + k), ref: { instance: "i", session: "s" }, older: { beforeOrder: String(5000 - k * 100), limit: 200, run: "r1" } } });
+  for (let k = 0; k < 8; k++) t.v2({ send: { clientSeq: String(10 + k), ref: { instance: "i", session: "s" }, older: { upto: "y", limit: 200 } } });
   await t.deliver();
   t.client.counts = false;
   const reqs = t.toAdapter.filter((k) => k.case === "historyRequest");
   // One page first: its pieces fill the window and stay in flight.
-  const page = (k: number) => t.model.adapterFrame(t.a, pi({ historyPage: { id: String(reqs[k].value.id), run: "r1", moreBefore: true, items: Array.from({ length: 15 }, (_, i) => item(`p${k}_`, 100 * k + i)) } }));
+  const page = (k: number) => t.model.adapterFrame(t.a, pi({ historyPage: { id: String(reqs[k].value.id), page: { upto: "y", more: true, entries: Array.from({ length: 15 }, (_, i) => item(`p${k}_`, 100 * k + i)) } } }));
   page(0);
   await t.deliver();
   // The adapter sends the session whole again (a reload): the snapshot waits its turn; the other pages arrive behind it.
-  t.model.adapterFrame(t.a, pi({ snapshot: { sessionId: "s", state: { info: { sessionId: "s", name: "again" }, run: "r1", moreBefore: true, floorOrder: "5000", items: [{ id: "z", order: "5000", user: { text: "hi" } }] } } }));
+  t.model.adapterFrame(t.a, pi({ snapshot: { sessionId: "s", state: { info: { sessionId: "s", name: "again" }, entries: [{ id: "z", parent: "y", user: { text: "hi" } }], leaf: "z" } } }));
   // A second session's Older pages too would count; here the same session's.
   page(1); page(2); page(3);
   const more = t.toAdapter.filter((k) => k.case === "historyRequest").slice(4);
-  for (const [k, q] of more.entries()) t.model.adapterFrame(t.a, pi({ historyPage: { id: String(q.value.id), run: "r1", moreBefore: true, items: Array.from({ length: 15 }, (_, i) => item(`q${k}_`, 2000 + 100 * k + i)) } }));
+  for (const [k, q] of more.entries()) t.model.adapterFrame(t.a, pi({ historyPage: { id: String(q.value.id), page: { upto: "y", more: true, entries: Array.from({ length: 15 }, (_, i) => item(`q${k}_`, 2000 + 100 * k + i)) } } }));
   await t.deliver();
   // The client is back: it counts everything it has, and keeps counting.
   t.client.counts = true;
@@ -125,16 +125,16 @@ test("a snapshot waiting its turn is made when the replies behind it fill the qu
 
 test("a snapshot waiting for a session that ended and came back is the new session's", async () => {
   const t = await make();
-  const snap = (name: string) => t.model.adapterFrame(t.a, pi({ snapshot: { sessionId: "s", state: { info: { sessionId: "s", name }, run: "r1", moreBefore: true, floorOrder: "5000", items: [{ id: "z", order: "5000", user: { text: "hi" } }] } } }));
+  const snap = (name: string) => t.model.adapterFrame(t.a, pi({ snapshot: { sessionId: "s", state: { info: { sessionId: "s", name }, entries: [{ id: "z", parent: "y", user: { text: "hi" } }], leaf: "z" } } }));
   snap("one");
   t.v2({ hello: { models: [2] } });
   await t.deliver();
   t.v2({ send: { clientSeq: "1", ref: { instance: "i", session: "s" }, subscribe: {} } });
-  t.v2({ send: { clientSeq: "2", ref: { instance: "i", session: "s" }, older: { beforeOrder: "5000", limit: 200, run: "r1" } } });
+  t.v2({ send: { clientSeq: "2", ref: { instance: "i", session: "s" }, older: { upto: "y", limit: 200 } } });
   await t.deliver();
   const q = t.toAdapter.find((k) => k.case === "historyRequest");
   t.client.counts = false;
-  t.model.adapterFrame(t.a, pi({ historyPage: { id: String(q.value.id), run: "r1", moreBefore: true, items: Array.from({ length: 15 }, (_, i) => ({ id: `p${i}`, order: String(i + 1), user: { text: "x".repeat(60 * 1024) } })) } }));
+  t.model.adapterFrame(t.a, pi({ historyPage: { id: String(q.value.id), page: { upto: "y", more: true, entries: Array.from({ length: 15 }, (_, i) => ({ id: `p${i}`, user: { text: "x".repeat(60 * 1024) } })) } } }));
   await t.deliver();
   snap("two"); // the adapter's snapshot: the whole waits behind the page
   t.model.adapterFrame(t.a, pi({ events: { sessionId: "s", events: [{ ended: {} }] } }));
@@ -142,7 +142,7 @@ test("a snapshot waiting for a session that ended and came back is the new sessi
   t.v2({ send: { clientSeq: "3", ref: { instance: "i", session: "s" }, subscribe: {} } }); // the client opens it again, not yet told any of this
   await t.deliver();
   t.client.counts = true; t.ack(); await t.deliver(); t.ack(); await t.deliver();
-  t.model.adapterFrame(t.a, pi({ events: { sessionId: "s", events: [{ item: { id: "n", order: "6000", user: { text: "new" } } }] } }));
+  t.model.adapterFrame(t.a, pi({ events: { sessionId: "s", events: [{ appended: { entries: [{ id: "n", user: { text: "new" } }] } }] } }));
   await t.deliver();
   const seen = t.frames().slice(2).map((f) => (f.body.case === "reply" ? `reply ${f.body.value.clientSeq} ${f.body.value.result.case}` : f.body.case === "snapshot" ? `snapshot(${f.body.value.state?.info?.name})` : f.body.case));
   assert.ok(seen.includes("snapshot(three)"));
@@ -151,16 +151,16 @@ test("a snapshot waiting for a session that ended and came back is the new sessi
 
 test("with counts apart, a count between a frame's pieces is no part of it", async () => {
   const t = await make(true);
-  t.model.adapterFrame(t.a, pi({ snapshot: { sessionId: "s", state: { info: { sessionId: "s" }, run: "r1", moreBefore: true, floorOrder: "5000", items: [{ id: "z", order: "5000", user: { text: "hi" } }] } } }));
+  t.model.adapterFrame(t.a, pi({ snapshot: { sessionId: "s", state: { info: { sessionId: "s" }, entries: [{ id: "z", parent: "y", user: { text: "hi" } }], leaf: "z" } } }));
   t.v2({ hello: { models: [2] } });
   await t.deliver();
   t.v2({ send: { clientSeq: "1", ref: { instance: "i", session: "s" }, subscribe: {} } });
-  t.v2({ send: { clientSeq: "2", ref: { instance: "i", session: "s" }, older: { beforeOrder: "5000", limit: 200, run: "r1" } } });
+  t.v2({ send: { clientSeq: "2", ref: { instance: "i", session: "s" }, older: { upto: "y", limit: 200 } } });
   await t.deliver();
   const q = t.toAdapter.find((k) => k.case === "historyRequest");
   // The page on its way, its pieces filling the window...
   t.client.counts = false;
-  t.model.adapterFrame(t.a, pi({ historyPage: { id: String(q.value.id), run: "r1", moreBefore: true, items: Array.from({ length: 15 }, (_, i) => ({ id: `p${i}`, order: String(i + 1), user: { text: "x".repeat(60 * 1024) } })) } }));
+  t.model.adapterFrame(t.a, pi({ historyPage: { id: String(q.value.id), page: { upto: "y", more: true, entries: Array.from({ length: 15 }, (_, i) => ({ id: `p${i}`, user: { text: "x".repeat(60 * 1024) } })) } } }));
   await t.deliver();
   // ...while the client uploads: the computer counts it part way through the page.
   const up = (offset: number) => t.v2({ send: { clientSeq: String(100 + offset), ref: { instance: "i", session: "s" }, command: { upload: { ref: "f1", offset: String(offset), size: String(1 << 20), data: Buffer.alloc(120 * 1024).toString("base64"), last: false, name: "f", mediaType: "x/y" } } } });

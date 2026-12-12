@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ErrorCode } from "@pirc/protocol";
 import { PiFrameSchema, PircdFrameSchema } from "@pirc/protocol/local";
-import { ClientFrameSchema, ComputerSchema, type HostFrame } from "@pirc/protocol/v2";
+import { ClientFrameSchema, ComputerSchema, conversation, type HostFrame } from "@pirc/protocol/v2";
 import { applyEvent, emptyState, type SessionState } from "@pirc/protocol/session";
 
 import { ClaudeSession } from "../src/claude/model.ts";
@@ -66,8 +66,8 @@ test("a Claude Code session reaches a v2 client through pircd, and the client's 
     if (f.body.case === "changes") for (const e of f.body.value.events) applyEvent(held, e, { allChildren: false });
   }
   assert.ok(frames.some((f) => f.body.case === "session"), "the session is listed");
-  assert.deepEqual(held.items.map((i) => i.kind.case), ["user", "user", "agent"]);
-  assert.deepEqual(held.items, claude.model.state.items);
+  assert.deepEqual(conversation(held).entries.map((e) => e.kind.case), ["user", "user", "agent"]);
+  assert.deepEqual(conversation(held).entries, conversation(claude.model.state).entries);
   assert.equal(held.info?.name, "the build");
 
   // The client's prompt reaches the plugin, and its reply the client.
