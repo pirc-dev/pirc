@@ -19,6 +19,19 @@ export const agentOf = (s: SessionView | undefined) => s?.sessionModel?.agent?.i
 /** What to call it. */
 export const agentName = (s: SessionView | undefined) => s?.sessionModel?.agent?.name || (agentOf(s) === "pi" ? "pi" : agentOf(s));
 
+// An agent with a colour of its own: Claude Code's burst is Claude's
+// orange. Its tile is that colour, the mark white; beside a title the
+// mark is that colour. Others keep the text's colour on the ink tile.
+const COLOURS: Record<string, { tile: string; text: string }> = {
+  "claude-code": { tile: "bg-[#d97757] text-white", text: "text-[#d97757]" },
+};
+
+/** The classes of an agent's tile: its colour, or ink with the page's colour on it. */
+export const agentTile = (agent: string) => COLOURS[agent]?.tile ?? "bg-ink text-paper";
+
+/** The class of an agent's mark beside text: its colour, or the given one. */
+export const agentText = (agent: string, otherwise: string) => COLOURS[agent]?.text ?? otherwise;
+
 /** An agent's mark, the text's colour. */
 export function AgentMark(p: { agent: string; className?: string }) {
   const m = MARKS[p.agent];

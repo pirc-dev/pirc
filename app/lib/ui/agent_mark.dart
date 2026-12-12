@@ -13,6 +13,14 @@ const _marks = <String, ({double w, double h, String d, bool crisp})>{
 // An unknown agent: a prompt, ">_", stroked on a 24 square.
 const _prompt = 'M5 7l5 5-5 5M12 18h7';
 
+// An agent with a colour of its own, as the web gives it: Claude Code's
+// burst is Claude's orange, white on a tile of it, that colour beside a
+// title. Others keep the ink tile and the text's colour.
+const _colours = <String, Color>{'claude-code': Color(0xFFD97757)};
+
+/// The agent's own colour, or null for the ink tile.
+Color? agentColour(String? agent) => _colours[agent];
+
 /// What to call a session's agent.
 String agentNameOf(String? agent, String? name) => (name != null && name.isNotEmpty) ? name : (agent ?? 'pi');
 

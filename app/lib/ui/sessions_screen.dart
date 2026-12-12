@@ -1076,7 +1076,8 @@ class _WithUsage extends StatelessWidget {
 }
 
 // The session's agent's mark (pi's pixel P and i, Claude Code's burst, ...)
-// on a tile: dark on a light page, light on a dark one; a dot on its corner
+// on a tile: its own colour, or dark on a light page and light on a dark
+// one; a dot on its corner
 // for what needs you.
 class _PiTile extends StatelessWidget {
   const _PiTile({this.agent, this.dot});
@@ -1095,8 +1096,8 @@ class _PiTile extends StatelessWidget {
           width: 34,
           height: 34,
           alignment: Alignment.center,
-          decoration: BoxDecoration(color: look.ink, borderRadius: BorderRadius.circular(10)),
-          child: AgentMark(agent, color: look.page, size: agent == null || agent == 'pi' ? 14 : 16),
+          decoration: BoxDecoration(color: agentColour(agent) ?? look.ink, borderRadius: BorderRadius.circular(10)),
+          child: AgentMark(agent, color: agentColour(agent) != null ? const Color(0xFFFFFFFF) : look.page, size: agent == null || agent == 'pi' ? 14 : 16),
         ),
         if (dot != null)
           Positioned(

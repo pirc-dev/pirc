@@ -22,4 +22,11 @@ void main() {
     expect(agentNameOf('claude-code', 'Claude Code'), 'Claude Code');
     expect(agentNameOf(null, null), 'pi');
   });
+
+  test("Claude Code has Claude's orange; pi and the rest the ink tile", () {
+    expect(agentColour('claude-code'), const Color(0xFFD97757));
+    for (final a in [null, 'pi', 'codex', 'someone-else']) {
+      expect(agentColour(a), isNull, reason: '$a');
+    }
+  });
 }

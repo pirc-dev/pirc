@@ -9,7 +9,7 @@ import { free, useKey, useKeys } from "./keys.ts";
 import { afterLayers, layerOpen, useLayer } from "./layer.ts";
 import { answered, type Pending as SentPending, quiet, settle, userIds } from "../../core/pending.ts";
 import { markSeen } from "./seen.ts";
-import { AgentMark, AgentName, agentName, agentOf, useAgentName } from "./agents.tsx";
+import { AgentMark, AgentName, agentName, agentOf, agentText, useAgentName } from "./agents.tsx";
 import { folder, title, where } from "./names.ts";
 import { asks, Status } from "./Status.tsx";
 import { useHold } from "./update.ts";
@@ -288,7 +288,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
           {plain && p.wide && (
             <div className="@container flex min-h-12 items-center gap-2 pr-1 pl-1">
               <SideToggle />
-              {s && <span className="ml-1 flex-none text-ink2" title={agentName(s)}><AgentMark agent={agentOf(s)} className={agentOf(s) === "pi" ? "size-3" : "size-3.5"} /></span>}
+              {s && <span className={`ml-1 flex-none ${agentText(agentOf(s), "text-ink2")}`} title={agentName(s)}><AgentMark agent={agentOf(s)} className={agentOf(s) === "pi" ? "size-3" : "size-3.5"} /></span>}
               <h1 className="max-w-[45%] min-w-0 flex-none truncate text-[15px] font-semibold tracking-[-0.01em]">{s ? title(s) : p.loading ? <Unknown /> : ended ? title(ended) : "Session ended"}</h1>
               {ended && <EndedMark />}
               {s && hostOf(s) && <span className="min-w-0 truncate text-[12.5px] text-ink3 @max-[40rem]:hidden" title={s.cwd}>{hostOf(s)}</span>}
@@ -312,7 +312,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
               </button>
               <div className="flex min-w-0 flex-1 justify-center">
                 <div className="flex max-w-full min-w-0 flex-col items-center rounded-[22px] bg-card px-4 pt-1 pb-1.5 text-center leading-tight shadow-[0_2px_12px_rgb(20_20_40/0.08)]">
-                  <h1 className="flex max-w-full min-w-0 items-center gap-1.5 text-[15px] font-semibold tracking-[-0.015em]">{s && <span className="flex-none text-ink2" title={agentName(s)}><AgentMark agent={agentOf(s)} className={agentOf(s) === "pi" ? "size-[11px]" : "size-[13px]"} /></span>}<span className="truncate">{s ? title(s) : p.loading ? <Unknown /> : ended ? title(ended) : "Session ended"}</span>{ended && <EndedMark />}</h1>
+                  <h1 className="flex max-w-full min-w-0 items-center gap-1.5 text-[15px] font-semibold tracking-[-0.015em]">{s && <span className={`flex-none ${agentText(agentOf(s), "text-ink2")}`} title={agentName(s)}><AgentMark agent={agentOf(s)} className={agentOf(s) === "pi" ? "size-[11px]" : "size-[13px]"} /></span>}<span className="truncate">{s ? title(s) : p.loading ? <Unknown /> : ended ? title(ended) : "Session ended"}</span>{ended && <EndedMark />}</h1>
                   <div className="flex max-w-full min-w-0 items-baseline gap-1.5 text-[11.5px] whitespace-nowrap text-ink3">
                     {s && <HeaderState session={s} since={since} />}
                     {spend && spendShown && <><span aria-hidden="true">·</span><Spend usage={spend} className="text-[11.5px] text-ink3" /></>}

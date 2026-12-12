@@ -1025,7 +1025,7 @@ class _AgentOf extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
         label: agentNameOf(session.agent, session.agentName),
         excludeSemantics: true,
-        child: AgentMark(session.agent, color: Look.of(context).ink2, size: session.agent == null || session.agent == 'pi' ? 11 : 13),
+        child: AgentMark(session.agent, color: agentColour(session.agent) ?? Look.of(context).ink2, size: session.agent == null || session.agent == 'pi' ? 11 : 13),
       );
 }
 

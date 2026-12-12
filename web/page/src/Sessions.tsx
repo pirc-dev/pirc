@@ -12,7 +12,7 @@ import { useLayer } from "./layer.ts";
 import { screenKeyboard } from "./viewport.ts";
 import { launchable, LaunchSheet } from "./Launch.tsx";
 import { connected, type Launcher, launchPlaces, unavailable, unlaunchable } from "./beside.ts";
-import { AgentMark, agentOf } from "./agents.tsx";
+import { AgentMark, agentOf, agentTile } from "./agents.tsx";
 import { Icon } from "./icons.tsx";
 import { Marked } from "./Marked.tsx";
 import { resubscribe } from "./Notify.tsx";
@@ -1014,11 +1014,11 @@ function waitsFor(s: SessionView): { text: string; you: boolean } | undefined {
   return { text, you: m.waitingFor === 2 };
 }
 
-// The session's agent's mark on a tile: dark on a light page, light on a
-// dark one.
+// The session's agent's mark on a tile: its own colour, or dark on a
+// light page and light on a dark one.
 function AgentTile(p: { agent: string; dot?: "asking" | "done"; small?: boolean }) {
   return (
-    <span className={`relative grid flex-none place-items-center bg-ink text-paper ${p.small ? "size-[30px] rounded-[9px]" : "size-[34px] rounded-[10px]"}`}>
+    <span className={`relative grid flex-none place-items-center ${agentTile(p.agent)} ${p.small ? "size-[30px] rounded-[9px]" : "size-[34px] rounded-[10px]"}`}>
       <AgentMark agent={p.agent} className={p.agent === "pi" ? "size-3.5" : "size-[17px]"} />
       {p.dot && <span className={`absolute -top-[3px] -right-[3px] size-[11px] rounded-full ring-2 ring-card ${p.dot === "asking" ? "bg-attn" : "bg-brand"}`} aria-hidden="true" />}
     </span>
