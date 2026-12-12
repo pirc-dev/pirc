@@ -44,8 +44,13 @@ import { Derivation } from "../../../extension/src/pircd/derive.ts";
 /** The model version this client speaks, and its minor (ClientHello). */
 export const MODEL = 2;
 export const MINOR = 0;
-/** The most a derived message to the Client may take: a channel frame, less room for its wrapping. */
-export const BUDGET = (1 << 20) - 64 * 1024;
+/**
+ * The most a derived message to the Client may take. Derived here, it is
+ * handed to the Client in the page and crosses no channel, so it is not a
+ * frame's size: a history of long tool output would stop at a few dozen
+ * items, and the Client has no way to ask for those before it.
+ */
+export const BUDGET = 64 << 20;
 /** An Upload command's data, at most: well inside a frame. */
 export const UPLOAD_PART = 512 * 1024;
 /** Pages of earlier entries fetched for one history, at most, and their size. */
