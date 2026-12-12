@@ -4,6 +4,7 @@
 // from the list shows its chat from the link's state (hosted/model_chat.dart),
 // and a prompt typed in the composer reaches the agent, whose reply shows.
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
@@ -12,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc/app/app.dart';
 import 'package:pirc/app/model.dart';
 import 'package:pirc/core/view.dart';
+import 'package:pirc/gen/pirc/v1alpha1/session.pb.dart' as v1;
 import 'package:pirc/e2e/list.dart';
 import 'package:pirc/gen/pirc/v1alpha2/relay.pb.dart';
 import 'package:pirc/hosted/account.dart';
@@ -176,7 +178,62 @@ void main() {
     expect(tool.name, 'bash');
     expect(tool.result?.text, contains('pirc-tool-output'));
 
+    // A photo bigger than comes with its message: shown all the same,
+    // fetched from the computer by its ref.
+    final big = _noisePng(256);
+    expect(big.length, greaterThan(64 * 1024));
+    await tester.runAsync(() => model(tester).client.ask(id()!, v1.SessionMessage(prompt: v1.Prompt(requestId: 'big-photo', text: 'a big photo', images: [v1.Image(mimeType: 'image/png', data: big)]))));
+    Uint8List? photo() {
+      final u = model(tester).client.chat(id()!)?.items.whereType<UserItem>().where((x) => x.text == 'a big photo').firstOrNull;
+      final key = u?.images.firstOrNull?.key;
+      return key == null ? null : model(tester).client.image(key)?.data;
+    }
+    await until(tester, () => photo() != null, tries: 300);
+    expect(photo()!.length, big.length, reason: shown(tester));
+    expect(photo()!.sublist(0, 4), [0x89, 0x50, 0x4e, 0x47]);
+    expect(model(tester).client.chat(id()!)!.items.whereType<UserItem>().firstWhere((x) => x.text == 'a big photo').attachments, isEmpty, reason: 'the photo, not a file');
+
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 31));
   }, skip: !ready || !hasPi);
+}
+
+// A PNG of noise, which does not compress: bigger than a frame's inline
+// budget.
+Uint8List _noisePng(int side) {
+  final table = List<int>.generate(256, (n) {
+    var c = n;
+    for (var k = 0; k < 8; k++) {
+      c = c & 1 != 0 ? 0xedb88320 ^ (c >> 1) : c >> 1;
+    }
+    return c;
+  });
+  int crc(List<int> b) {
+    var c = 0xffffffff;
+    for (final x in b) {
+      c = table[(c ^ x) & 0xff] ^ (c >> 8);
+    }
+    return c ^ 0xffffffff;
+  }
+
+  List<int> be(int v) => [(v >> 24) & 0xff, (v >> 16) & 0xff, (v >> 8) & 0xff, v & 0xff];
+  List<int> chunk(String type, List<int> data) {
+    final td = [...type.codeUnits, ...data];
+    return [...be(data.length), ...td, ...be(crc(td))];
+  }
+
+  final r = math.Random(7);
+  final raw = <int>[];
+  for (var y = 0; y < side; y++) {
+    raw.add(0);
+    for (var x = 0; x < side * 3; x++) {
+      raw.add(r.nextInt(256));
+    }
+  }
+  return Uint8List.fromList([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    ...chunk('IHDR', [...be(side), ...be(side), 8, 2, 0, 0, 0]),
+    ...chunk('IDAT', zlib.encode(raw)),
+    ...chunk('IEND', []),
+  ]);
 }

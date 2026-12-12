@@ -23,8 +23,10 @@ import { accountFolder, accountId, alice, computer, phone, v1, version } from ".
 import { signer, signUp, until } from "../../extension/test/hosted-kit.ts";
 import { Harness, startHostedRelay, startPi } from "../../test/harness.ts";
 import { Client } from "../core/client.ts";
-import { create } from "@bufbuild/protobuf";
-import { ComputerRequestSchema, SessionCommandSchema } from "@pirc/protocol/v2";
+import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
+import { ComputerRequestSchema, SessionCommandSchema, SessionReplySchema } from "@pirc/protocol/v2";
+import { deflateSync } from "node:zlib";
+import { readPhoto, type ModelCall } from "../core/photos.ts";
 
 import { HostedSessions } from "../core/hosted/sessions.ts";
 import { sessionModel } from "../core/model.ts";
@@ -169,9 +171,58 @@ test("the web app's Client speaks v2 to pircd and shows both pis' sessions", { s
     const again = await client.ask(a.id, { case: "prompt", value: { requestId: client.id(), text: "again a" } });
     assert.equal(again.body.case, "accepted", JSON.stringify(again.body));
     await until("a's second prompt shown", () => client.chat(a.id)?.items.some((i) => i.kind === "user" && JSON.stringify(i).includes("again a")), 30_000);
+
+    // A photo bigger than comes with its message: the session model names
+    // it by ref, and the page reads it back whole, piece by piece.
+    const big = noisePng(256);
+    assert.ok(big.length > 64 * 1024, `${big.length} bytes`);
+    const sent = await client.ask(a.id, { case: "prompt", value: { requestId: client.id(), text: "a big photo", images: [{ mimeType: "image/png", data: big }] } });
+    assert.equal(sent.body.case, "accepted", JSON.stringify(sent.body, (_k, v) => (typeof v === "bigint" ? String(v) : v)));
+    const photo = await until("the photo by ref", () => Object.values(client.snapshot().sessions.find((x) => x.id === a.id)?.sessionModel?.photos ?? {}).flat()[0], 30_000);
+    const call: ModelCall = async (_s, command) => {
+      const r = await linkA.command(refA.instanceId, refA.sessionId, fromJson(SessionCommandSchema, command as JsonValue));
+      return r.body.case === "rejection" ? { ok: false, code: String(r.body.value.code), message: r.body.value.message } : { ok: true, reply: toJson(SessionReplySchema, r) };
+    };
+    const got = await readPhoto(call, a.id, photo);
+    assert.ok(got, "the photo read back");
+    assert.equal(got.data.length, photo.size);
+    assert.ok(got.data.length > 64 * 1024);
+    assert.deepEqual([...got.data.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47], "a PNG");
+    assert.equal(await readPhoto(call, a.id, { ...photo, ref: "img:no-such:0" }), undefined, "a ref not held is no photo");
   } finally {
     sessions.dispose();
     conn.stop();
     phoneDev.conn.stop();
   }
 });
+
+// A PNG of noise, side by side pixels, that does not compress: bigger than
+// a frame's inline budget.
+function noisePng(side: number): Uint8Array {
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (b: Buffer) => {
+    let c = 0xffffffff;
+    for (const x of b) c = crcTable[(c ^ x) & 0xff]! ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type), data]);
+    const c = Buffer.alloc(4);
+    c.writeUInt32BE(crc(td));
+    return Buffer.concat([len, td, c]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(side, 0);
+  ihdr.writeUInt32BE(side, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const raw = Buffer.alloc(side * (side * 3 + 1));
+  for (let y = 0; y < side; y++) for (let x = 0; x < side * 3; x++) raw[y * (side * 3 + 1) + 1 + x] = Math.floor(Math.random() * 256);
+  return new Uint8Array(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]));
+}
