@@ -844,7 +844,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
       onReady: (ref) => model.client.catchUp(ref),
       onResync: (ref) => model.client.resync(ref),
     );
-    model = PircModel(send: run.send, cache: widget.cache, publicKey: open.main.signing.publicKey, backlog: run.backlog, viewing: run.sessions.view);
+    model = PircModel(send: run.send, cache: widget.cache, publicKey: open.main.signing.publicKey, backlog: run.backlog, viewing: run.sessions.view, agentsKept: widget.prefs, unsaidAgent: widget.model ? null : 'pi');
     chats = ModelChats(model.client);
     _chats?.dispose();
     _chats = chats;

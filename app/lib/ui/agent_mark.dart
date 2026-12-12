@@ -24,7 +24,7 @@ Color? agentColour(String? agent) => _colours[agent];
 /// What to call a session's agent.
 String agentNameOf(String? agent, String? name) => (name != null && name.isNotEmpty) ? name : (agent ?? 'pi');
 
-/// The agent's mark in [color], [size] square.
+/// The agent's mark in [color], [size] square; none while it is not known.
 class AgentMark extends StatelessWidget {
   const AgentMark(this.agent, {super.key, required this.color, this.size = 14});
   final String? agent;
@@ -32,7 +32,10 @@ class AgentMark extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) => CustomPaint(size: Size.square(size), painter: _MarkPainter(agent ?? 'pi', color));
+  Widget build(BuildContext context) {
+    final agent = this.agent;
+    return agent == null ? SizedBox.square(dimension: size) : CustomPaint(size: Size.square(size), painter: _MarkPainter(agent, color));
+  }
 }
 
 class _MarkPainter extends CustomPainter {

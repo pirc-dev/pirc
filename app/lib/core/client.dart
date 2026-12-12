@@ -247,6 +247,7 @@ class Client {
     int? imageBytes,
     this.publicKey,
     this.backlog,
+    this.unsaidAgent,
   })  : _newId = newId ?? _randomId,
         _clock = clock ?? _RealClock(),
         _images = ImageStore(imageBytes ?? imageBytes_);
@@ -262,6 +263,9 @@ class Client {
   // The bytes sent and held back on their way to a session's computer;
   // null when the connection holds none back.
   final int Function(SessionRef)? backlog;
+  // A session's agent before its computer says one, kept (seedAgent) or
+  // not: pi where only pi is served, null where a computer says each.
+  final String? unsaidAgent;
   final String Function() _newId;
   final Clock _clock;
   final ImageStore _images;
@@ -471,8 +475,9 @@ class Client {
     // The host's latest message, unless the chat here has a newer one; a
     // host before 0.5.2 says none, and the chat's stays.
     final last = said == null || (kept != null && kept.at > said.at) ? kept : said;
-    final agent = _agents[id];
-    final view = _sessionView(id, e, a).withLast(last).withAgent(agent?.session == ref.sessionId ? agent?.id : null, agent?.session == ref.sessionId ? agent?.name : null);
+    final told = _agents[id];
+    final agent = told?.session == ref.sessionId ? told : _agentSeeds[ref.sessionId];
+    final view = _sessionView(id, e, a).withLast(last).withAgent(agent?.id ?? unsaidAgent, agent?.name);
     if (s == null) {
       final live = _Live(view, ref, _seeded(ref.sessionId));
       _sessions[id] = live;
@@ -605,6 +610,11 @@ class Client {
     s.view = s.view.withAgent(id, name);
     onEvent(SessionChanged(s.view));
   }
+
+  /// The agent a session was last seen to run, kept on the phone, shown
+  /// until its computer says one.
+  void seedAgent(String sessionId, String id, String name) => _agentSeeds[sessionId] = (session: sessionId, id: id, name: name);
+  final _agentSeeds = <String, ({String session, String id, String name})>{};
 
   // Each session's agent by its view's ID, from modelAgent.
   final _agents = <String, ({String session, String id, String name})>{};

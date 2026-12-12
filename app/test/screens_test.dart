@@ -20,6 +20,7 @@ import 'package:image/image.dart' as img;
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 
 import 'package:pirc/app/app.dart';
+import 'package:pirc/hosted/account.dart' show MemoryValues;
 import 'package:pirc/app/drafts.dart';
 import 'package:pirc/app/files.dart';
 import 'package:pirc/app/model.dart';
@@ -301,6 +302,7 @@ String golden(String name) => 'goldens/${onAndroid ? 'android/' : ''}$name';
 String hostLine(String host) => host;
 
 void main() {
+  _agentsKept();
   setUpAll(() async {
     goldenFileComparator = EdgeTolerant((goldenFileComparator as LocalFileComparator).basedir.resolve('screens_test.dart'));
     await loadFonts();
@@ -5411,4 +5413,26 @@ class SlowKeyStore extends MemoryKeyStore {
     if (kind == KeyKind.main) await (waiting = Completer<void>()).future;
     return super.load(relay, kind, reason: reason);
   }
+}
+
+void _agentsKept() {
+  test("a session's agent is kept on the phone: its mark shows before its computer says it again, and none before it is known", () async {
+    final kept = MemoryValues();
+    Future<PircModel> start() async {
+      final m = PircModel(send: (_) => true, agentsKept: kept, unsaidAgent: null);
+      await m.restore();
+      m.client.onState(const RelayView(state: 'ready'));
+      m.client.onFrame(Frame(sessionList: SessionList(sessions: [entry('i1', 'laptop', SessionAnnouncement(name: 'release'))])));
+      return m;
+    }
+
+    final first = await start();
+    expect(first.sessions.single.agent, isNull, reason: 'not known yet: no mark, not pi');
+    first.client.modelAgent(first.client.refOf(first.sessions.single.id)!, 'claude-code', 'Claude Code');
+    expect(first.sessions.single.agent, 'claude-code');
+
+    final again = await start();
+    expect(again.sessions.single.agent, 'claude-code', reason: 'kept from the last start');
+    expect(again.sessions.single.agentName, 'Claude Code');
+  });
 }

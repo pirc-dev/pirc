@@ -3,6 +3,7 @@
 // (prompt, stop, pi's questions). The relay connection feeds it frames and
 // states; the screens listen to it.
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter/foundation.dart';
@@ -16,6 +17,7 @@ import '../core/pending.dart';
 import '../core/protocol.dart';
 import '../core/results.dart';
 import '../core/view.dart';
+import '../hosted/account.dart' show KeyValues;
 import 'chat_cache.dart';
 
 // A prompt to an idle pi is answered once its run starts, which a question
@@ -33,14 +35,21 @@ class PircModel extends ChangeNotifier {
   // session, for files sent in pieces.
   // viewing: a chat shown (true) or no longer shown (false), for a
   // connection that opens a session's channel only while it is on screen.
-  PircModel({required bool Function(Frame) send, String Function()? newId, Clock? clock, this.now = _now, this.cache, List<int>? publicKey, int Function(SessionRef)? backlog, this.viewing}) {
-    client = Client(send: send, onEvent: _onEvent, newId: newId, clock: clock, publicKey: publicKey, backlog: backlog);
+  PircModel({required bool Function(Frame) send, String Function()? newId, Clock? clock, this.now = _now, this.cache, List<int>? publicKey, int Function(SessionRef)? backlog, this.viewing, this.agentsKept, String? unsaidAgent = 'pi'}) {
+    client = Client(send: send, onEvent: _onEvent, newId: newId, clock: clock, publicKey: publicKey, backlog: backlog, unsaidAgent: unsaidAgent);
     cache?.prune(now());
   }
 
   static int _now() => DateTime.now().millisecondsSinceEpoch;
 
   late final Client client;
+  // Where each session's agent is kept between starts, so that its row shows
+  // its mark before its computer says it again.
+  final KeyValues? agentsKept;
+  // By pi's session ID, the latest last: [agent's id, its name].
+  final _agents = <String, List<String>>{};
+  static const agentsKey = 'agents.v1';
+  static const agentsMax = 500;
   final void Function(SessionRef ref, bool on)? viewing;
   // The sessions on screen, by chat ID, each as told to [viewing]: null
   // for one shown before the session was known, told once it is.
@@ -89,6 +98,19 @@ class PircModel extends ChangeNotifier {
   // Seeds the client with the chats kept on the phone, before connecting,
   // so that each shows at once and only what is new is fetched.
   Future<void> restore() async {
+    try {
+      final v = await agentsKept?.get(agentsKey);
+      if (v != null) {
+        for (final MapEntry(key: sessionId, value: a) in (jsonDecode(v) as Map<String, Object?>).entries) {
+          if (a case [String id, String name]) {
+            _agents[sessionId] = [id, name];
+            client.seedAgent(sessionId, id, name);
+          }
+        }
+      }
+    } on Object {
+      // Not readable: each agent is learnt again.
+    }
     final kept = await cache?.loadAll() ?? const {};
     for (final MapEntry(key: sessionId, value: chat) in kept.entries) {
       client.seed(sessionId, chat);
@@ -111,6 +133,7 @@ class PircModel extends ChangeNotifier {
       case SessionGone(:final id) when _launchers.values.any((l) => l.session.id == id):
         _launchers.updateAll((_, l) => l.session.id == id && l.offlineSince == null ? Launcher(l.session, offlineSince: now()) : l);
       case SessionChanged(:final session):
+        _keepAgent(session);
         _shownKnown(session.id);
         final was = _working[session.id];
         _working[session.id] = session.working;
@@ -243,6 +266,18 @@ class PircModel extends ChangeNotifier {
     final ref = refs.removeLast();
     if (refs.isEmpty) _shown.remove(id);
     if (ref != null) viewing?.call(ref, false);
+  }
+
+  void _keepAgent(SessionView s) {
+    final id = s.agent, name = s.agentName;
+    if (agentsKept == null || id == null || name == null) return;
+    final had = _agents.remove(s.sessionId);
+    _agents[s.sessionId] = [id, name];
+    while (_agents.length > agentsMax) {
+      _agents.remove(_agents.keys.first);
+    }
+    if (had != null && had[0] == id && had[1] == name) return;
+    agentsKept!.set(agentsKey, jsonEncode(_agents));
   }
 
   // Keeps an opened chat once its history has come.
