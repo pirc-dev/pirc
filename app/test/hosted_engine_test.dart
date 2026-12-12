@@ -38,6 +38,8 @@ class _Events implements ChannelEvents {
   @override
   void session(HostedChannel ch, SessionFrame s) => sessions.add(s);
   @override
+  void v2Frame(HostedChannel ch, Uint8List frame) {}
+  @override
   void closed(HostedChannel ch, String why) => closes.add(why);
 }
 

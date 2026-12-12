@@ -147,7 +147,7 @@ function Joined(p: { held: Held; libs: { e2e: E2e; noise: Noise }; again: () => 
   const shown = useRef(false);
   useEffect(() => {
     if (p.held.ended) return;
-    const a = new BrowserAccount({ held: p.held, e2e: p.libs.e2e, noise: p.libs.noise, onStatus: setStatus });
+    const a = new BrowserAccount({ held: p.held, e2e: p.libs.e2e, noise: p.libs.noise, onStatus: setStatus, log: (m) => console.info(m) });
     setTransport(a.engine.transport());
     setHosted({
       leave: () => setLeaving(true),

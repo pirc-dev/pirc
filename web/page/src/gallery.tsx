@@ -12,6 +12,7 @@ import { createRoot } from "react-dom/client";
 import type { Answer, Body, CommandName } from "../../core/api.ts";
 import type { ModelChoice } from "../../core/results.ts";
 import type { AttachmentView, ChatItem, ChatView, DeviceView, ExtensionUiView, ImageView, PendingHostView, QuestionView, SessionView } from "../../core/view.ts";
+import type { OptionView, RequestView, SessionModel } from "../../core/model.ts";
 import { Banner, Layout, Splash, useWide } from "./App.tsx";
 import { Chat } from "./Chat.tsx";
 import "./index.css";
@@ -56,18 +57,59 @@ const session = (host: string, group: string | undefined, window: string, o: Par
   };
 };
 
+// A session on the session model, run by another agent than pi.
+const runs = (id: string, name: string, o: Partial<SessionModel> = {}): SessionModel => ({
+  agent: { id, name, version: "" },
+  status: 1, waitingFor: 0, waitingText: "", stopReason: 1, error: "", title: "", runsAt: 1, modelLabel: "", effortLabel: "",
+  deliveries: [], historyPartial: false, requests: [], settings: [], actions: [], children: [], closed: [], agentsHere: [], tools: {}, commands: [], limits: [], notices: [],
+  ...o,
+});
+
+// Claude Code's settings as its adapter gives them: the model and effort
+// for this session; its permission mode, changed only at the computer.
+const CLAUDE_SETTINGS: SessionModel["settings"] = [
+  { id: "model", name: "Model", category: 1, scope: 1, kind: 1, current: "opus", known: true, atComputer: false, values: [{ id: "opus", label: "Opus 5.5", description: "Most capable", group: "", forModels: [] }, { id: "sonnet", label: "Sonnet 5.5", description: "Fast, for everyday tasks", group: "", forModels: [] }, { id: "haiku", label: "Haiku 5.5", description: "Fastest", group: "", forModels: [] }] },
+  { id: "effort", name: "Effort", category: 2, scope: 1, kind: 1, current: "high", known: true, atComputer: false, values: ["low", "medium", "high", "max"].map((x) => ({ id: x, label: x, description: "", group: "", forModels: [] })) },
+  { id: "mode", name: "Mode", category: 3, scope: 1, kind: 1, current: "default", known: true, atComputer: true, values: [{ id: "default", label: "Ask before edits", description: "", group: "", forModels: [] }, { id: "acceptEdits", label: "Accept edits", description: "", group: "", forModels: [] }, { id: "plan", label: "Plan", description: "", group: "", forModels: [] }] },
+];
+
+// The agents a v2 computer has: one cannot start there.
+const AGENTS_HERE: SessionModel["agentsHere"] = [{ id: "pi", name: "pi", launch: true, why: "", headless: false }, { id: "claude-code", name: "Claude Code", launch: true, why: "", headless: false }, { id: "codex", name: "Codex", launch: false, why: "codex is not on the PATH", headless: false }];
+
+// What Claude Code started beside the turn.
+const child = (id: string, kind: number, title: string, o: Partial<SessionModel["children"][number]> = {}) => ({ id, parentId: "", kind, title, detail: "", status: 2, stopReason: 0, model: "", canStop: true, canMessage: false, hasEntries: false, ...o });
+const CLAUDE_CHILDREN: SessionModel["children"] = [
+  child("c1", 1, "Find the half-open paths", { detail: "Explore", model: "haiku", canMessage: true }),
+  child("c2", 3, "npm test -- --watch", { detail: "npm test -- --watch" }),
+  child("c3", 1, "Check the old close codes", { detail: "Explore", status: 1, stopReason: 1 }),
+];
+
+// Its actions as Claude Code's adapter lists them, while a turn runs.
+const action = (id: string, label: string, o: Partial<SessionModel["actions"][number]> = {}) => ({ id, label, available: true, unavailableReason: "", atComputer: false, takes: [], ...o });
+const CLAUDE_ACTIONS: SessionModel["actions"] = [
+  action("stop", "Stop"),
+  action("compact", "Compact", { available: false, unavailableReason: "stop the turn first", takes: [2] }),
+  action("rename", "Rename", { takes: [2] }),
+  action("mute", "Mute notifications"),
+  action("rewind", "Rewind", { atComputer: true, takes: [1] }),
+  action("resume", "Resume", { available: false, unavailableReason: "stop the turn first", takes: [3] }),
+  action("clear", "Clear conversation", { available: false, unavailableReason: "stop the turn first" }),
+  action("quit", "Quit Claude Code", { available: false, unavailableReason: "stop the turn first" }),
+];
+
 // Named by pi's /name, or else by the first message; two windows hold
 // two agents each.
 const sessions: SessionView[] = [
   session("studio", "work", "api", { name: "Migrations for orgs", said: "All 42 tests pass. I left the migration unapplied.", ago: 12 }),
-  session("studio", "work", "api", { first: "Why is the users endpoint slow on cold start?", said: "The pool warms on first request; I moved it to boot.", ago: 40 }),
+  session("studio", "work", "api", { first: "Why is the users endpoint slow on cold start?", said: "The pool warms on first request; I moved it to boot.", ago: 40, sessionModel: runs("claude-code", "Claude Code") }),
   session("studio", "work", "web", { name: "Bundle diet", said: "The bundle is down to 182 kB. Open a PR?", ago: 3 }),
   // Its extension takes files as well as images.
-  session("studio", "work", "relay", { name: "Reconnect after sleep", working: true, said: "Go with B and add a test for it", you: true, ago: 1, requests: ["prompt", "attachment_chunk"] }),
-  session("studio", "work", "relay", { first: "Review the relay's half-open handling", working: true, said: "Reading the passkey code next.", ago: 2 }),
+  session("studio", "work", "relay", { name: "Reconnect after sleep", working: true, said: "Go with B and add a test for it", you: true, ago: 1, requests: ["prompt", "attachment_chunk"], sessionModel: runs("pi", "pi", { status: 2, agentsHere: AGENTS_HERE, notices: [{ id: "n1", severity: 2, title: "Context nearly full", text: "It compacts at 90%; 84% used." }] }) }),
+  session("studio", "work", "relay", { first: "Review the relay's half-open handling", launcher: "tmux", working: true, said: "Reading the passkey code next.", ago: 2, sessionModel: runs("claude-code", "Claude Code", { status: 2, settings: CLAUDE_SETTINGS, actions: CLAUDE_ACTIONS, children: CLAUDE_CHILDREN, queue: { complete: true, entries: [{ id: "q1", text: "Also check the reconnect backoff", delivery: 1, editable: true, mine: false }] }, closed: [{ requestId: "r0", title: "Bash", outcome: 2, mine: false, reason: "", at: now }], agentsHere: AGENTS_HERE, limits: [{ window: "five_hour", usedPercent: 64, resetsAt: now + 2 * 3600_000, status: 1 }, { window: "seven_day", usedPercent: 91, resetsAt: now + 3 * 86400_000, status: 2 }] }) }),
   session("studio", "work", "docs", { first: "Tidy the README's install section", said: "thanks, that's all for today", you: true, ago: 180 }),
   session("studio", "work", "billing", { name: "Invoice template", said: "Updated the invoice template and its snapshot.", ago: 60 * 24 * 2 }),
-  session("studio", "infra", "backups", { name: "Restic check", said: "Restic snapshot verified: 2.1 GB, 0 errors.", ago: 25 }),
+  session("studio", "infra", "backups", { name: "Restic check", said: "Restic snapshot verified: 2.1 GB, 0 errors.", ago: 25, sessionModel: runs("codex", "Codex") }),
+  session("studio", "infra", "deploy", { first: "Roll the relay to the new image", said: "Rolling the relay.", ago: 6, sessionModel: runs("claude-code", "Claude Code", { status: 3, waitingFor: 3, waitingText: "five-hour limit, resets at 14:00" }) }),
   session("studio", "infra", "terraform", { first: "Plan the DNS changes for the new relay", compacting: true, usage: { cost: 4.12, contextWindow: 1_000_000 }, said: "Planning 3 changes to dns.tf", ago: 1 }),
   session("studio", "infra", "grafana", { name: "Relay latency panel", said: "Added the relay latency panel.", ago: 300 }),
   session("studio", "notes", "journal", { first: "Add Sunday's entry", said: "Added Sunday's entry.", ago: 60 * 24 }),
@@ -168,17 +210,30 @@ const working: ChatItem[] = [
   ...([
     user("Go with B and add a test for it", [picture], [{ name: "relay-close-codes.md", mimeType: "text/markdown", size: 4_812 }, { name: "socket-trace.har", mimeType: "application/json", size: 1_480_000 }]),
     tool("edit", { path: "src/relay/socket.ts" }, "Successfully replaced 1 block(s) in src/relay/socket.ts.", false, undefined, { durationMs: 21, diff: patch }),
-    tool("bash", { command: "psql -c 'select count(*) from users'" }, "psql: error: connection refused\n\nCommand exited with code 2", true, undefined, { durationMs: 1_840, exitCode: 2 }),
+    tool("SymbolSearch", { query: "reconnect" }, "3 references", false, undefined, { durationMs: 210 }),
+    tool("bash", { command: "psql -h db.internal -U app -d production -c 'select count(*) from users where email is null and created_at > now() - interval 30 days'" }, "psql: error: connection to server at db.internal (10.0.0.5), port 5432 failed: Connection refused. Is the server running on that host and accepting TCP/IP connections?\npsql: error: connection refused\n\nCommand exited with code 2", true, undefined, { durationMs: 1_840, exitCode: 2 }),
     { kind: "notification", id: `i${i}`, turnId: "", at: at(), level: "warning", text: "Auto mode blocked bash: psql -c 'drop table sessions'" },
     { kind: "notification", id: `i${i}`, turnId: "", at: at(), level: "info", text: "Context is 80% full; it compacts at 90%." },
     { kind: "notification", id: `i${i}`, turnId: "", at: at(), level: "error", text: "The classifier failed: overloaded (529)" },
     { kind: "extension", id: `i${i}`, turnId: "", at: at(), type: "subagent-notify", text: "**reviewer** finished: 3 issues.\n\n- Token not rotated on refresh (`auth.ts:88`)\n- No rate limit on `/login`\n- A stale comment in `session.ts`", images: [] },
     reply("There are **18,204** users; 312 have no email.", { stop: "aborted" }),
     reply("", { stop: "error", error: "overloaded (529)" }),
-    tool("bash", { command: "npm test -- relay/reconnect" }, undefined, false, "✓ reconnects after sleep (812 ms)\n… 3 more"),
+    tool("bash", { command: "npm test -- relay/reconnect", description: "Run the reconnect tests" }, undefined, false, "✓ reconnects after sleep (812 ms)\n… 3 more"),
     { kind: "assistant", id: `i${i}`, turnId: "", at: at(), blocks: [{ kind: "text", text: "The replace path works in the unit test. Now I am checking that the old tab gets a clean `4000` close instead of an error, so that its" }], streaming: true },
   ] as ChatItem[]).map((x) => ({ ...x, turnId: "t2" })),
 ];
+
+// The Claude Code session describes its calls (session model): a tool the
+// page does not know by name, and the psql run cancelled, not failed.
+{
+  const claude = sessions.find((x) => x.sessionModel?.agent?.id === "claude-code" && x.sessionModel.actions.length);
+  const named = (n: string) => working.flatMap((x) => (x.kind === "tool" && x.name === n ? [x.id] : []));
+  const v = (o: Partial<SessionModel["tools"][string]>) => ({ kind: 10, status: 3, summary: "", description: "", added: 0, removed: 0, ...o });
+  if (claude?.sessionModel) claude.sessionModel.tools = {
+    ...Object.fromEntries(named("SymbolSearch").map((id) => [id, v({ kind: 5, summary: "reconnect in src/relay", description: "Find who calls reconnect" })])),
+    ...Object.fromEntries(named("bash").slice(0, 1).map((id) => [id, v({ kind: 6, status: 5 })])),
+  };
+}
 
 const models: ModelChoice[] = [
   ["anthropic", "claude-opus-5-5", "Opus 5.5", 1_000_000],
@@ -251,7 +306,7 @@ const launcherOn = (host: string, o: Partial<SessionView> = {}): SessionView => 
 const launchers: Launcher[] = [
   { session: launcherOn("nas") },
   { session: launcherOn("old-mac"), offlineSince: now - 47 * min },
-  { session: launcherOn("studio", { updateAvailable: "0.4.1" }) },
+  { session: launcherOn("studio", { updateAvailable: "0.4.1", hostLabel: "studio" }) },
   { session: launcherOn("bare", { launcher: undefined, launcherLabel: undefined, launcherDescription: undefined, launcherUnavailable: "tmux is not installed: install it, or set launch in host.json" }) },
 ];
 
@@ -338,7 +393,8 @@ const notify = new URLSearchParams(location.search).get("notify") ?? "off";
   }) as typeof api.call;
 }
 
-// The question on screen=asks, by &ask=guard|select|confirm|input|editor|questionnaire|plan;
+// The question on screen=asks, by &ask=guard|select|confirm|input|editor|questionnaire|plan|permission|review;
+// permission and review are Claude Code's, from the session model;
 // guard is pi-automode's, asked before a command runs, which the chat
 // shows waiting.
 const QUESTIONS: Record<string, QuestionView> = {
@@ -347,6 +403,10 @@ const QUESTIONS: Record<string, QuestionView> = {
   confirm: { id: "q-confirm", kind: "confirm", title: "Delete 14 files?", message: "build/ and dist/ go; nothing else is touched.", answerable: true, askedAt: 0 },
   input: { id: "q-input", kind: "input", title: "Name for the new branch", placeholder: "e.g. fix/login", answerable: true, askedAt: 0 },
   editor: { id: "q-editor", kind: "editor", title: "Edit the commit message", answerable: false, askedAt: 0 },
+  // As today's protocol derives them: the options not only at the computer.
+  permission: { id: "r-perm#1", kind: "select", title: "Bash", message: "Claude wants to run a command", options: ["Yes", "Yes, and don't ask again for ssh web-2:*", "No, and tell Claude what to do differently"], answerable: true, askedAt: 0 },
+  review: { id: "r-plan#1", kind: "select", title: "Ready to code?", message: "Claude has written up a plan", options: ["Tell Claude what to change"], answerable: true, askedAt: 0 },
+  secret: { id: "r-key#1", kind: "custom", title: "Unlock the deploy key", message: "The key is encrypted", answerable: false, askedAt: 0 },
   // pi-plan-mode's, once its plan is drafted, the plan in the chat above.
   plan: { id: "q-plan", kind: "select", title: "Proposed plan ready. What next?", options: ["Implement here", "Save for later", "Stay in Plan mode", "Discard plan and exit"], answerable: true, askedAt: 0 },
   questionnaire: {
@@ -368,7 +428,31 @@ const strip: ExtensionUiView = {
 };
 const asked = new URLSearchParams(location.search).get("ask") ?? "guard";
 const asking = QUESTIONS[asked] ?? QUESTIONS.guard;
-if (screen === "asks") sessions[3] = { ...sessions[3], working: true, questions: [asking, ...(asked === "guard" ? [] : [QUESTIONS.confirm])] };
+// The same two as the session model has them, in Claude Code's terms.
+const opt = (id: string, label: string, kind: number, o: Partial<OptionView> = {}): OptionView => ({ id, label, description: "", kind, rule: "", effect: "", atComputer: false, takesReply: false, ...o });
+const REQUESTS: Record<string, RequestView> = {
+  permission: {
+    id: "r-perm", revision: 1, entryId: "", childId: "", title: "Bash", text: "Claude wants to run a command", expiresAt: 0, blocking: true, atComputer: false,
+    kind: { case: "permission", subject: 1, target: "ssh web-2 'grep -r 502 /srv/api/logs'", folder: "~/src/api", options: [opt("yes", "Yes", 1), opt("always", "Yes, and don't ask again for ssh web-2:*", 3, { rule: "Bash(ssh web-2:*)" }), opt("no", "No, and tell Claude what to do differently", 4, { takesReply: true })] },
+  },
+  review: {
+    id: "r-plan", revision: 1, entryId: "", childId: "", title: "Ready to code?", text: "Claude has written up a plan", expiresAt: 0, blocking: true, atComputer: false,
+    kind: { case: "planReview", plan: "## Find the 502s\n\n1. Grep the api logs on web-2 for 502s in the last day\n2. Group them by upstream\n3. Report the top three with a sample request each", path: "~/.claude/plans/find-502s.md", takesReply: true, options: [opt("approve", "Approve", 1, { atComputer: true }), opt("change", "Tell Claude what to change", 4, { takesReply: true })] },
+  },
+  secret: {
+    id: "r-key", revision: 1, entryId: "", childId: "", title: "Unlock the deploy key", text: "The key is encrypted", expiresAt: 0, blocking: true, atComputer: false,
+    kind: { case: "form", questions: [
+      { id: "pass", header: "Passphrase", text: "For ~/.ssh/deploy_ed25519", kind: 1, options: [], other: false, secret: true, required: true },
+      { id: "remember", header: "Keep it unlocked", text: "", kind: 4, options: [opt("turn", "For this turn", 0), opt("session", "For the session", 0)], other: false, secret: false, required: false },
+    ] },
+  },
+};
+if (screen === "asks") sessions[3] = {
+  ...sessions[3],
+  working: true,
+  questions: [asking, ...(asked === "guard" ? [] : [QUESTIONS.confirm])],
+  ...(REQUESTS[asked] ? { sessionModel: runs("claude-code", "Claude Code", { status: 3, waitingFor: 1, requests: [REQUESTS[asked]] }) } : {}),
+};
 // The chat a question holds up: its command, not yet run.
 const planned = tool("plan_mode_complete", {}, "## Tiny todo app\n\nA single-file Python CLI that keeps todos in `todo.json`.\n\n### Commands\n\n- `add <text>` adds a task\n- `list` shows them, open first\n- `done <id>` marks one done\n- `rm <id>` removes one\n\n### Storage\n\n`todo.json` in the current folder, written whole on each change; a missing file is an empty list.\n\n### Checks\n\nRun each command in a scratch folder and compare the output.");
 const waiting: ChatItem[] = [

@@ -12,6 +12,7 @@ import { useLayer } from "./layer.ts";
 import { screenKeyboard } from "./viewport.ts";
 import { launchable, LaunchSheet } from "./Launch.tsx";
 import { connected, type Launcher, launchPlaces, unavailable, unlaunchable } from "./beside.ts";
+import { AgentMark, agentOf } from "./agents.tsx";
 import { Icon } from "./icons.tsx";
 import { Marked } from "./Marked.tsx";
 import { resubscribe } from "./Notify.tsx";
@@ -30,7 +31,7 @@ import { useRoving } from "./roving.ts";
 import { foldSaid, rowSaid } from "./listsaid.ts";
 import { Meter } from "./Usage.tsx";
 import { costText, usageSaid } from "./usage.ts";
-import { counted, Status, tone } from "./Status.tsx";
+import { asks, counted, Status, tone } from "./Status.tsx";
 import type { Listing } from "./listing.ts";
 import { useLook } from "./look.ts";
 import { Invite } from "./Invite.tsx";
@@ -970,7 +971,7 @@ function NoAgents(p: { host: string; launcher: Launcher; now: number; start: () 
   );
 }
 
-// New's row: pi's mark on a tile, a dot on its corner for what needs you
+// New's row: its agent's mark on a tile, a dot on its corner for what needs you
 // (orange, it asks; green, something new); the name, and when it last had
 // a message or three pulsing dots while pi works; under them, what pi asks
 // or the latest message, after where it runs in a search. Beside the chat
@@ -978,18 +979,21 @@ function NoAgents(p: { host: string; launcher: Launcher; now: number; start: () 
 function CardRow(p: { session: SessionView; news: boolean; matched?: Set<number>; time: string; at?: string; dense?: boolean }) {
   const s = p.session;
   const q = s.questions?.[0];
-  const said = q ? q.title : s.last ? `${s.last.who === "user" ? "You: " : ""}${s.last.text}` : "";
+  // Asking, without the question held (not watched): its title from the state.
+  const bare = !q && asks(s);
+  const waits = q ? undefined : waitsFor(s);
+  const said = q ? q.title : bare ? s.sessionModel?.waitingText || "Asks you something" : waits ? waits.text : s.last ? `${s.last.who === "user" ? "You: " : ""}${s.last.text}` : "";
   return (
     <span className="col-span-full flex min-w-0 items-center gap-3">
-      <PiTile dot={q ? "asking" : p.news ? "done" : undefined} small={p.dense} />
+      <AgentTile agent={agentOf(s)} dot={q || bare || waits?.you ? "asking" : p.news ? "done" : undefined} small={p.dense} />
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-2.5">
-          <span className={`min-w-0 flex-1 truncate ${p.dense ? "text-[14px]" : "text-base"} tracking-[-0.012em] ${q || p.news ? "font-semibold" : ""}`}>{p.matched ? <Marked text={title(s)} offset={0} positions={p.matched} /> : title(s)}</span>
+          <span className={`min-w-0 flex-1 truncate ${p.dense ? "text-[14px]" : "text-base"} tracking-[-0.012em] ${q || bare || p.news ? "font-semibold" : ""}`}>{p.matched ? <Marked text={title(s)} offset={0} positions={p.matched} /> : title(s)}</span>
           {s.notificationsMuted && <span className="flex-none text-ink3"><Icon name="muted" className="size-3" /></span>}
           {s.working || s.compacting ? <Busy small={p.dense} /> : <span className={`flex-none ${p.dense ? "text-[12px]" : "text-[13px]"} text-ink3 tabular-nums`}>{p.time}</span>}
         </span>
         {(p.at || said) && (
-          <span className={`mt-px block truncate ${p.dense ? "text-[12.5px]" : "text-[13.5px]"} leading-snug ${q ? "text-ink2" : "text-ink3"}`}>
+          <span className={`mt-px block truncate ${p.dense ? "text-[12.5px]" : "text-[13.5px]"} leading-snug ${q || bare || waits ? "text-ink2" : "text-ink3"}`}>
             {p.at && <span className="font-medium text-ink2">{p.at}</span>}{p.at && said && " · "}{said}
           </span>
         )}
@@ -998,12 +1002,24 @@ function CardRow(p: { session: SessionView; news: boolean; matched?: Set<number>
   );
 }
 
-// pi's mark, its pixel P and i, on a tile: dark on a light page, light on
-// a dark one.
-function PiTile(p: { dot?: "asking" | "done"; small?: boolean }) {
+// What a session on the session model waits on other than a question here
+// (those are its questions): a dialog only its terminal answers, which
+// needs the person; a usage limit; a background task. In the agent's words
+// when it gave them.
+function waitsFor(s: SessionView): { text: string; you: boolean } | undefined {
+  const m = s.sessionModel;
+  if (m?.status !== 3 || m.waitingFor === 1) return undefined;
+  const said = m.waitingFor === 2 ? "A dialog waits in its terminal" : m.waitingFor === 3 ? "Waits for a usage limit" : m.waitingFor === 4 ? "Waits for a background task" : "Waits";
+  const text = !m.waitingText ? said : m.waitingFor === 2 ? `In its terminal: ${m.waitingText}` : `Waiting: ${m.waitingText}`;
+  return { text, you: m.waitingFor === 2 };
+}
+
+// The session's agent's mark on a tile: dark on a light page, light on a
+// dark one.
+function AgentTile(p: { agent: string; dot?: "asking" | "done"; small?: boolean }) {
   return (
     <span className={`relative grid flex-none place-items-center bg-ink text-paper ${p.small ? "size-[30px] rounded-[9px]" : "size-[34px] rounded-[10px]"}`}>
-      <svg viewBox="0 0 4 4" className="size-3.5 fill-current [shape-rendering:crispEdges]" aria-hidden="true"><path d="M0 0h3v1H0zM0 1h1v3H0zM2 1h1v1H2zM1 2h1v1H1zM3 2h1v2H3z" /></svg>
+      <AgentMark agent={p.agent} className={p.agent === "pi" ? "size-3.5" : "size-[17px]"} />
       {p.dot && <span className={`absolute -top-[3px] -right-[3px] size-[11px] rounded-full ring-2 ring-card ${p.dot === "asking" ? "bg-attn" : "bg-brand"}`} aria-hidden="true" />}
     </span>
   );
@@ -1184,7 +1200,7 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
   const right = time;
   const said = rowSaid({
     title: title(s),
-    status: { on: s.working, compacting: s.compacting, asks: Boolean(s.questions?.length), news: p.news },
+    status: { on: s.working, compacting: s.compacting, asks: asks(s), news: p.news },
     at: last?.at,
     now: p.now,
     window: p.window,
@@ -1254,12 +1270,12 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
               <span className="min-w-0 flex-1 truncate text-[13px] leading-[1.4] text-ink2 cards:font-mono cards:text-[12.5px] cards:text-ink3 native:font-ui native:text-[13px] cockpit:font-mono cockpit:text-xs cockpit:text-ink3">{p.window}</span>
               {extra}
             </span>
-            <Status on={s.working} compacting={s.compacting} asks={Boolean(s.questions?.length)} news={p.news} className="col-start-1 row-start-2 w-[22px] text-[15px] leading-[1.35] native:row-span-2 native:row-start-1" />
+            <Status on={s.working} compacting={s.compacting} asks={asks(s)} news={p.news} className="col-start-1 row-start-2 w-[22px] text-[15px] leading-[1.35] native:row-span-2 native:row-start-1" />
             <span className="col-start-2 row-start-2 flex min-w-0">{name}</span>
             <span className="col-start-3 row-start-2 justify-self-end">{right}</span>
           </>
           : <>
-            <Status on={s.working} compacting={s.compacting} asks={Boolean(s.questions?.length)} news={p.news} className={`w-[22px] text-[15px] leading-[1.35] ${lines ? "row-span-2" : ""}`} />
+            <Status on={s.working} compacting={s.compacting} asks={asks(s)} news={p.news} className={`w-[22px] text-[15px] leading-[1.35] ${lines ? "row-span-2" : ""}`} />
             {name}{p.matched ? right : <span className="flex items-baseline gap-2">{extra}{right}</span>}
           </>}
         {p.matched && !plain && (

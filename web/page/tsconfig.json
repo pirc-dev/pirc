@@ -14,5 +14,5 @@
     "skipLibCheck": true,
     "types": ["vite/client"]
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "../core/view.ts", "../core/results.ts", "../core/fuzzy.ts"]
+  "include": ["src/**/*.ts", "src/**/*.tsx", "../core/view.ts", "../core/model.ts", "../core/results.ts", "../core/fuzzy.ts"]
 }

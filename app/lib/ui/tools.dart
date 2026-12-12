@@ -20,6 +20,7 @@ import 'look.dart';
 import 'markdown.dart' show CopyButton;
 import 'selectable.dart';
 import 'sheet.dart' show sheetMaxWidth;
+import 'wide.dart' show FullScreen;
 
 const _icons = {ToolKind.run: 'run', ToolKind.read: 'file', ToolKind.find: 'search', ToolKind.edit: 'edit', ToolKind.web: 'web', ToolKind.other: 'tool'};
 
@@ -52,7 +53,6 @@ class ToolsView extends StatefulWidget {
 class _ToolsViewState extends State<ToolsView> {
   final _scroll = ScrollController();
   // The output's part, to show its end.
-  final _out = GlobalKey();
   // Whether the reader is at the end, where a running call's output stays.
   var _atEnd = true;
   // Over a phone's chat: all of its height, or a little over half; and how
@@ -90,19 +90,13 @@ class _ToolsViewState extends State<ToolsView> {
 
   ToolItem? get _call => widget.at == null ? null : widget.tools.where((t) => t.id == widget.at).firstOrNull;
 
-  // A call opened shows the end of its output, and a running one the end
-  // of all, which it keeps as its output grows; the list, its start.
+  // A call or the list opens at its start: a call's command in full, then
+  // its output. A running call read at its end stays at its end as its
+  // output grows.
   void _placed() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scroll.hasClients) return;
-      final out = _out.currentContext;
-      if (_call?.result == null && _call != null) {
-        _scroll.jumpTo(_scroll.position.maxScrollExtent);
-      } else if (_call != null && out != null) {
-        Scrollable.ensureVisible(out, alignment: 1);
-      } else {
-        _scroll.jumpTo(0);
-      }
+      _scroll.jumpTo(0);
       final p = _scroll.position;
       _atEnd = p.maxScrollExtent - p.pixels < 24;
     });
@@ -195,10 +189,10 @@ class _ToolsViewState extends State<ToolsView> {
         Expanded(
           child: Column(children: [
             Text(
-              row.mono ? row.what : '${row.verb} ${row.what}',
+              saidOf(t) ?? (row.kind == ToolKind.run ? (t.name.isEmpty ? 'Command' : t.name) : row.mono ? row.what : '${row.verb} ${row.what}'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: row.mono ? look.mono(size: TextSize.footnote, weight: FontWeight.w600) : look.text(size: TextSize.callout, weight: FontWeight.w600),
+              style: row.mono && saidOf(t) == null ? look.mono(size: TextSize.footnote, weight: FontWeight.w600) : look.text(size: TextSize.callout, weight: FontWeight.w600),
             ),
             const SizedBox(height: 2),
             Row(mainAxisSize: MainAxisSize.min, children: [
@@ -216,11 +210,10 @@ class _ToolsViewState extends State<ToolsView> {
     );
   }
 
-  // A part of an opened call: a heading that stays in sight while its part
-  // scrolls under it, with Copy, left out of what is selected; under it,
-  // its text, selectable.
-  Widget _part(Look look, Color ground, String title, {bool first = false, String? note, String? copy, Key? key, required Widget child}) => SliverMainAxisGroup(slivers: [
-        PinnedHeaderSliver(
+  // A part of an opened call: a heading with Copy, scrolling with it, left
+  // out of what is selected; under it, its text, selectable.
+  Widget _part(Look look, Color ground, String title, {bool first = false, String? note, String? copy, VoidCallback? full, Key? key, required Widget child}) => SliverMainAxisGroup(slivers: [
+        SliverToBoxAdapter(
           child: Container(
             constraints: const BoxConstraints(minHeight: 36),
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -229,6 +222,7 @@ class _ToolsViewState extends State<ToolsView> {
               Text(title, style: look.text(size: TextSize.footnote, weight: FontWeight.w600, color: look.ink2)),
               const SizedBox(width: 8),
               Expanded(child: note == null ? const SizedBox() : Text(note, maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.footnote, color: look.ink3))),
+              if (full != null) _TextButton('Full screen', full),
               if (copy != null) CopyButton(text: copy, label: 'Copy the ${title.toLowerCase()}'),
             ]),
           ),
@@ -247,6 +241,13 @@ class _ToolsViewState extends State<ToolsView> {
     final cwd = a['cwd'] is String ? a['cwd'] as String : a['workdir'] is String ? a['workdir'] as String : null;
     final pre = look.mono(size: TextSize.footnote, color: look.ink2).copyWith(height: 1.55);
     final waiting = widget.waiting(t);
+    final output = Text.rich(TextSpan(children: [
+      for (final (i, l) in shown.indexed)
+        TextSpan(
+          text: '${l.isEmpty ? ' ' : l}${i < shown.length - 1 ? '\n' : ''}',
+          style: TextStyle(color: (r?.isError == true && command == null) || _failing.hasMatch(l.trim()) ? look.del : _passing.hasMatch(l.trim()) ? look.add : look.ink2),
+        ),
+    ]), style: pre);
     final details = <(String, Widget)>[
       ('Tool', Text(t.name.isEmpty ? 'tool' : t.name, style: look.mono(size: TextSize.footnote))),
       if (r?.exitCode != null) ('Exit code', Text('${r!.exitCode}', style: look.text(size: TextSize.footnote, color: r.exitCode != 0 ? look.del : look.ink))),
@@ -266,20 +267,24 @@ class _ToolsViewState extends State<ToolsView> {
           look,
           ground,
           r != null ? 'Output' : 'Output so far',
-          key: _out,
           note: lines.isEmpty ? null : '${lines.length} ${lines.length == 1 ? 'line' : 'lines'}',
           copy: lines.isEmpty ? null : outputText(t),
+          full: !_long(lines)
+              ? null
+              : () {
+                  final end = ScrollController();
+                  final title = r != null ? 'Output' : 'Output so far';
+                  FullScreen.open(context, look, Selectable(child: output), title: title, wraps: true, controller: end, actions: [CopyButton(text: outputText(t), label: 'Copy the output')]);
+                  // It opens at the output's end.
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (end.hasClients) end.jumpTo(end.position.maxScrollExtent);
+                  });
+                },
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             if (lines.isEmpty)
               Text(r != null ? 'No output.' : 'Nothing yet.', style: look.text(size: TextSize.footnote, color: look.ink3))
             else
-              Text.rich(TextSpan(children: [
-                for (final (i, l) in shown.indexed)
-                  TextSpan(
-                    text: '${l.isEmpty ? ' ' : l}${i < shown.length - 1 ? '\n' : ''}',
-                    style: TextStyle(color: (r?.isError == true && command == null) || _failing.hasMatch(l.trim()) ? look.del : _passing.hasMatch(l.trim()) ? look.add : look.ink2),
-                  ),
-              ]), style: pre),
+              output,
             if (r != null && r.images.isNotEmpty)
               Padding(padding: const EdgeInsets.only(top: 8), child: Align(alignment: Alignment.centerLeft, child: Thumbs(images: [for (final i in r.images) widget.image(i.key)]))),
           ]),
@@ -400,6 +405,7 @@ class _Line extends StatelessWidget {
   Widget build(BuildContext context) {
     final look = Look.of(context);
     final row = rowOf(t);
+    final said = saidOf(t);
     final what = row.mono
         ? Text.rich(
             TextSpan(children: [
@@ -427,7 +433,17 @@ class _Line extends StatelessWidget {
           child: Row(children: [
             LineIcon(_icons[row.kind]!, size: 16, color: row.failed ? look.del : look.ink3),
             const SizedBox(width: 10),
-            Expanded(child: what),
+            Expanded(
+              child: said == null
+                  ? what
+                  : Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(said, maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.footnote)),
+                        DefaultTextStyle.merge(style: TextStyle(color: look.ink3), child: what),
+                      ]),
+                    ),
+            ),
             const SizedBox(width: 10),
             _Result(t, row: row, waiting: waiting, now: now),
           ]),
@@ -490,5 +506,39 @@ class _Diff extends StatelessWidget {
           child: Text(l.text.isEmpty ? ' ' : l.text, style: style.copyWith(color: switch (l.kind) { 'add' => look.add, 'del' => look.del, 'hunk' => look.ink3, _ => look.ink2 })),
         ),
     ]);
+  }
+}
+
+// Output long enough to want the whole screen: more lines, or more text,
+// than the sheet shows at half height.
+bool _long(List<String> lines) => lines.length > 12 || lines.join('\n').length > 1000;
+
+// A word in the size of Copy, as a button, left out of a selection.
+class _TextButton extends StatelessWidget {
+  const _TextButton(this.label, this.onTap);
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return SelectionContainer.disabled(
+      child: Semantics(
+        button: true,
+        label: label,
+        excludeSemantics: true,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 32),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+              child: Text(label, style: look.text(size: TextSize.footnote, weight: FontWeight.w500, color: look.ink3)),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

@@ -54,6 +54,7 @@ import 'package:pirc/ui/invite.dart';
 import 'package:pirc/ui/launch.dart';
 import 'package:pirc/ui/look.dart';
 import 'package:pirc/ui/markdown.dart';
+import 'package:pirc/ui/wide.dart' show FullScreen;
 import 'package:pirc/ui/paywall_screen.dart';
 import 'package:pirc/ui/relay_address.dart';
 import 'package:pirc/ui/sessions_screen.dart';
@@ -226,7 +227,7 @@ Future<PircModel> fixture(WidgetTester tester) async {
       result('c1', now - 8 * m),
       call('c2', 'edit', '{"path":"package.json"}', now - 8 * m),
       result('c2', now - 8 * m),
-      call('c3', 'bash', '{"command":"sh/check.sh"}', now - 7 * m),
+      call('c3', 'bash', '{"command":"sh/check.sh","description":"Run every check"}', now - 7 * m),
     ],
     'i2': [user('fix the flaky tests', now - 30 * m, entry: 'e2'), reply('a2', [ContentBlock(text: 'The fixture is rewritten by each run. I can regenerate it.')], now - 3 * m)],
     'i3': [user('update the docs for 0.2', now - 60 * m, entry: 'e3'), reply('a3', [ContentBlock(text: markdownReply)], now - 40 * m)],
@@ -2138,7 +2139,10 @@ void main() {
     final actions = tester.getRect(find.bySemanticsLabel('Session actions'));
     expect(back.size, const Size(44, 44));
     expect(actions.size, const Size(44, 44));
-    expect((name.center.dx - 195).abs(), lessThan(2), reason: 'the title in the middle');
+    // The agent's mark before it, the two in the middle.
+    final mark = tester.getRect(find.bySemanticsLabel('pi'));
+    expect(name.left - mark.right, 6);
+    expect((mark.expandToInclude(name).center.dx - 195).abs(), lessThan(2), reason: 'the title in the middle');
     expect(find.textContaining(long), findsNothing);
     final cost = find.text('61% context · \$1.84');
     expect(cost, findsOneWidget, reason: 'under the title, as chosen in Settings');
@@ -3873,12 +3877,13 @@ void main() {
     await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('tools_light.png')));
     await tester.tap(find.bySemanticsLabel(RegExp('^Copy all the calls')));
     await tester.pump();
-    expect(await copied(), allOf(startsWith('### Read package.json (0 lines)'), contains('### sh/check.sh (failed · exit 1 · 41s)\n```\n\$ sh/check.sh\n```')));
+    expect(await copied(), allOf(startsWith('### Read package.json (0 lines)'), contains('### Run every check (failed · exit 1 · 41s)\n```\n\$ sh/check.sh\n```')));
     await tester.pump(const Duration(seconds: 2));
-    // The failed check opened: its command, its output at its end, and its
-    // details.
+    // The failed check opened at its start: the tool's name over it, its
+    // command whole, its output, and its details.
     await tester.tap(find.text('sh/check.sh'));
     await tester.pumpAndSettle();
+    expect(find.text('bash'), findsWidgets, reason: 'the header names the tool, the command is under it whole');
     expect(find.text('Command'), findsOneWidget);
     expect(find.text('Output'), findsOneWidget);
     expect(find.text('4 lines'), findsOneWidget, reason: "pi's closing line left out");
@@ -3887,6 +3892,7 @@ void main() {
     expect(find.text('Took'), findsOneWidget);
     expect(find.text(' · 3 of 3'), findsOneWidget);
     await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('tool_failed_light.png')));
+    expect(find.text('Full screen'), findsNothing, reason: 'four lines need no more room');
     // The one before: the edit, its arguments; and the one after again.
     await tester.tap(find.bySemanticsLabel('The call before'));
     await tester.pumpAndSettle();
@@ -3948,9 +3954,23 @@ void main() {
     expect(panel.top, 0, reason: 'beside the whole chat');
     expect(tester.getRect(find.text('Calling 3 tools')).right, lessThan(panel.left), reason: 'the chat beside it, not under it');
     expect(find.bySemanticsLabel('Full height'), findsNothing, reason: 'no sheet');
+    // Its output grown long: full screen, wrapped, with Copy.
+    model.client.onFrame(Frame(routed: Routed(
+      session: SessionRef(hostKey: hostKey, sessionId: 's-i1', instanceId: 'i1'),
+      payload: SessionMessage(event: SessionEvent(seq: Int64(3), at: ts(now), toolProgress: ToolProgress(toolCallId: 'c3', text: [for (var i = 1; i <= 20; i++) 'ok  pirc.dev/pkg$i  0.${i}s'].join('\n')))).writeToBuffer(),
+    )));
+    await tester.pump();
     await tester.tap(find.text('sh/check.sh'));
     await tester.pumpAndSettle();
     expect(find.text('Output so far'), findsOneWidget);
+    await tester.tap(find.text('Full screen'));
+    await tester.pumpAndSettle();
+    expect(find.byType(FullScreen), findsOneWidget);
+    expect(find.text('Turn the phone sideways to see more'), findsNothing);
+    expect(find.descendant(of: find.byType(FullScreen), matching: find.byType(CopyButton)), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Close').last);
+    await tester.pumpAndSettle();
+    expect(find.byType(FullScreen), findsNothing);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
     await tester.pump();
     expect(find.text(' · 2 of 3'), findsOneWidget, reason: '← steps back');

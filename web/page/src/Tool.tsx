@@ -1,5 +1,6 @@
 // A tool call and its result, and tool calls folded into one line.
 import { createContext, memo, useContext, useState } from "react";
+import type { ToolView } from "../../core/model.ts";
 import type { ToolItem } from "../../core/view.ts";
 import { Icon } from "./icons.tsx";
 import { Thumbs } from "./Images.tsx";
@@ -22,6 +23,10 @@ function Running(p: { since: number }) {
 // The tool call a question of pi's holds up, by its item's ID: the last in
 // the chat, unfinished, while pi asks (Chat.tsx).
 export const Waiting = createContext<string | undefined>(undefined);
+// The session's calls as its agent describes them, on the session model
+// (core/model.ts): a call it cancelled is not counted a failure.
+export const ToolViews = createContext<Record<string, ToolView> | undefined>(undefined);
+const cancelled = (views: Record<string, ToolView> | undefined, t: ToolItem) => views?.[t.id]?.status === 5;
 
 // The folds the reader opened or closed in the chat, by key: kept by the
 // chat (Chat.tsx), so that a tool's fold stays as it was left when the
@@ -126,7 +131,8 @@ export function Tool(p: { item: ToolItem }) {
   const waiting = useContext(Waiting) === t.id && running;
   const r = t.result;
   const out = r?.text ?? t.progress ?? "";
-  const failed = Boolean(r && (r.isError || (r.exitCode ?? 0) !== 0));
+  const views = useContext(ToolViews);
+  const failed = Boolean(r && (r.isError || (r.exitCode ?? 0) !== 0)) && !cancelled(views, t);
   const bash = t.name === "bash";
   // An edit shows its changes; its output says only that it was made.
   const diff = r?.diff && !r.isError ? r.diff : undefined;
@@ -244,7 +250,8 @@ export const Called = memo(function Called(p: { tools: ToolItem[] }) {
   const open = useContext(OpenTools);
   const n = p.tools.length;
   const running = p.tools.some((t) => !t.result);
-  const failed = p.tools.filter((t) => t.result && (t.result.isError || (t.result.exitCode ?? 0) !== 0)).length;
+  const views = useContext(ToolViews);
+  const failed = p.tools.filter((t) => t.result && (t.result.isError || (t.result.exitCode ?? 0) !== 0) && !cancelled(views, t)).length;
   const waiting = p.tools.some((t) => t.id === waitingOn && !t.result);
   return (
     <div>

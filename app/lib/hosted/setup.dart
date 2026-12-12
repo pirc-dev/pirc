@@ -25,6 +25,7 @@ import 'connection.dart';
 import 'join.dart';
 import 'keys.dart';
 import 'link.dart';
+import 'model_link.dart';
 import 'sessions.dart';
 
 const hostedScheme = 'pirc-e2e:';
@@ -36,6 +37,11 @@ const signUpAttempts = 3;
 const productionRelay = 'wss://relay.pirc.dev';
 
 /// PiRC's hosted relay (docs/design.md, step 14, stage 6).
+/// Sessions served on the session protocol v2 are held and shown from its
+/// state (HostedSessions.model): a build of its own until it replaces
+/// today's.
+const modelBuild = bool.fromEnvironment('PIRC_MODEL');
+
 const hostedRelay = String.fromEnvironment('PIRC_HOSTED_ORIGIN', defaultValue: 'wss://relay.pirc.dev');
 
 /// The relay key the app keeps for a hosted account (AppPrefs.relay).
@@ -342,6 +348,8 @@ class HostedRun {
     void Function(ErrorCode code)? onRefused,
     void Function(common.SessionRef ref)? onReady,
     void Function(common.SessionRef ref)? onResync,
+    bool model = false,
+    void Function(Uint8List hostKey, ModelLink link, String? instance, String? session)? onModel,
   }) {
     final a = open.account;
     conn = HostedConnection(
@@ -353,7 +361,7 @@ class HostedRun {
       onFrame: (f) => sessions.onFrame(f),
       onState: (s) => sessions.onState(s),
     );
-    sessions = HostedSessions(e2e: e2e, account: a, main: open.main, sendRelay: conn.send, toClient: toClient, relayState: relayState, onRemoved: onRemoved, values: values, onWelcome: onWelcome, onRefused: onRefused, onReady: onReady, onResync: onResync);
+    sessions = HostedSessions(e2e: e2e, account: a, main: open.main, sendRelay: conn.send, toClient: toClient, relayState: relayState, onRemoved: onRemoved, values: values, onWelcome: onWelcome, onRefused: onRefused, onReady: onReady, onResync: onResync, model: model, onModel: onModel);
   }
 
   final OpenAccount open;

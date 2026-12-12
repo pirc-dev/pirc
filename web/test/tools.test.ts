@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import type { ToolView } from "../core/model.ts";
 import type { ToolItem } from "../core/view.ts";
 import { commandOf, rowOf, runMarkdown, testsOf } from "../core/tools.ts";
 
@@ -59,4 +60,29 @@ test("a run as Markdown: each call's command or arguments, its output, a long on
   const md = runMarkdown([call("bash", { command: "make" }, { text: long, isError: false, exitCode: 0 }), call("grep", { pattern: "x" }, { text: "a:1: x", isError: false })]);
   assert.match(md, /^### make \(exit 0\)\n```\n\$ make\n```\n```\n… 10 lines before\nline 11\n/);
   assert.match(md, /### Searched x \(1 match\)\n```\n\{\n {2}"pattern": "x"\n\}\n```\n```\na:1: x\n```$/);
+});
+
+test("what the agent said a call is for: its line, the command under it; Copy all's heading", () => {
+  const t = call("Bash", { command: "npm test -- --run relay/", description: "Run the relay tests\nsecond line" }, { text: "ok", isError: false, exitCode: 0 });
+  const row = rowOf(t);
+  assert.equal(row.said, "Run the relay tests");
+  assert.equal(row.what, "npm test -- --run relay/");
+  assert.match(runMarkdown([t]), /^### Run the relay tests \(exit 0\)\n```\n\$ npm test -- --run relay\/\n```/);
+  assert.equal(rowOf(call("Bash", { command: "ls", description: "  " })).said, undefined);
+});
+
+// As the session model describes a call: a tool not known by name takes
+// its kind and summary, a cancelled call is not a failure, and an edit's
+// lines come from its changes.
+test("a call reads as the session model describes it", () => {
+  const view = (o: Partial<ToolView>): ToolView => ({ kind: 10, status: 3, summary: "", description: "", added: 0, removed: 0, ...o });
+  const grep = rowOf(call("SymbolSearch", { query: "reconnect" }), view({ kind: 5, summary: "reconnect in src/" }));
+  assert.equal(grep.kind, "find");
+  assert.equal(grep.what, "reconnect in src/");
+  const stopped = rowOf({ ...call("Bash", { command: "npm test" }), result: { text: "", isError: true } }, view({ kind: 6, status: 5 }));
+  assert.equal(stopped.failed, false);
+  assert.equal(stopped.result, "cancelled");
+  const write = rowOf(call("MultiEdit", { file_path: "a.ts" }), view({ kind: 2, summary: "a.ts", added: 4, removed: 1, description: "Fix the guard" }));
+  assert.equal(write.kind, "edit");
+  assert.deepEqual([write.adds, write.dels, write.said], [4, 1, "Fix the guard"]);
 });

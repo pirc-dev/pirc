@@ -106,7 +106,10 @@ export function SheetGroup(p: { children: React.ReactNode }) {
 export function SheetRow(p: { label: string; sub?: string; value?: React.ReactNode; danger?: boolean; disabled?: boolean; checked?: boolean; onClick?: () => void }) {
   const choice = p.checked !== undefined;
   return (
+    // Never a form's submit: a row tapped in one view can be the same
+    // element React shows inside the next view's form.
     <button
+      type="button"
       className={`flex min-h-13 w-full items-center gap-3 border-t border-rule px-5 py-2 text-left text-base disabled:opacity-40 active:bg-wash cards:px-3.5 cards:first:border-t-0 native:min-h-12 native:px-4 cockpit:min-h-[50px] cockpit:px-4 cockpit:text-[15px] ${p.danger ? "text-block" : ""}`}
       disabled={p.disabled}
       onClick={p.onClick}

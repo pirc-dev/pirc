@@ -1250,6 +1250,23 @@ adapter: no change to the clients, the relay or pircd.
   model: a manifest naming the agent and how to launch it, each session
   whole when the adapter connects, then its events, and clients' commands
   with their replies.
+- **The web client.** On a channel whose computer serves the model, the
+  web app holds each session's state itself (`web/core/hosted/model.ts`)
+  and runs pircd's derivation in the browser, so today's views and
+  requests work unchanged while the session's own parts are read from the
+  state (`web/core/model.ts`): the agent and its words, why it waits or
+  stopped, its requests in its terms, its settings, actions, limits,
+  children, queue and notices, and its tool calls as it describes them.
+  What today's protocol cannot say (a setting, an action, a child's stop
+  or message, a queued message's change, a form with a secret field, a
+  launch of another agent) goes as the model's own command, under a fresh
+  idempotency key. A secret is sent once and dropped from the page; it is
+  never carried as today's answer. A request closed other than by this
+  device's answer is told in a line above the box for a short while, as
+  the state keeps only open requests. A setting the agent takes only at
+  the computer, and an action not available now, is shown with why, not
+  offered. Settings shown are the session's own; the agent's saved
+  defaults are not changed from the page.
 
 ## 8. What pi allows
 

@@ -1,0 +1,102 @@
+// The web's v2 link (web/core/hosted/model.ts) building today's history
+// from the log, against frames as pircd sends them: the entries before the
+// path it holds are paged in up to the one missing (channel.proto Older),
+// each page taken whenever it comes, even after the leaf moved, until the
+// path is whole; a page that brings nothing new ends the paging.
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { SessionMessageSchema, type SessionMessage } from "@pirc/protocol";
+import { ClientFrameSchema, HostFrameSchema, type ClientFrame } from "@pirc/protocol/v2";
+import type { ClientChannel } from "@pirc/relay-client/channel";
+import { SessionFrameSchema, type SessionFrame } from "@pirc/protocol/v1alpha2";
+
+import { ModelLink } from "../core/hosted/model.ts";
+
+type Init = Parameters<typeof create<typeof HostFrameSchema>>[1];
+const entry = (id: string, parent: string) => ({ id, parent, kind: { case: "agent" as const, value: { blocks: [{ kind: 1, text: id }], stopReason: 1 } } });
+
+function rig() {
+  const sent: ClientFrame[] = [];
+  const frames: SessionFrame[] = [];
+  const channel = { sendV2: (b: Uint8Array) => (sent.push(fromBinary(ClientFrameSchema, b)), true), close: () => {} } as unknown as ClientChannel;
+  const link = new ModelLink({ channel, frame: (f) => frames.push(create(SessionFrameSchema, f)) });
+  const host = (f: Init) => link.receive(toBinary(HostFrameSchema, create(HostFrameSchema, f)));
+  const ref = { instance: "pi-a", session: "s1" };
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const lastSend = () => {
+    const b = sent.at(-1)!.body;
+    return b.case === "send" ? b.value : assert.fail(`not a send: ${b.case}`);
+  };
+  const reply = (clientSeq: bigint, upto: string, entries: ReturnType<typeof entry>[]) =>
+    host({ body: { case: "reply", value: { clientSeq, result: { case: "older", value: { upto, entries } } } } });
+  // Today's histories given to the Client, as the IDs of their items.
+  const histories = () =>
+    frames
+      .filter((f) => f.body.case === "message")
+      .map((f) => fromBinary(SessionMessageSchema, f.body.value as Uint8Array))
+      .filter((x: SessionMessage) => x.body.case === "history")
+      .map((x) => (x.body.value as { items: { entryId: string }[] }).items.map((i) => i.entryId));
+  link.start();
+  host({ body: { case: "session", value: { ref, info: { title: "one" } } } });
+  link.watch("pi-a", "s1");
+  const ask = () => {
+    const m = create(SessionMessageSchema, { body: { case: "historyRequest", value: { requestId: "h1", limit: 0 } } });
+    assert.ok(link.sendSession("pi-a", "s1", toBinary(SessionMessageSchema, m)));
+  };
+  return { link, sent, host, ref, tick, lastSend, reply, histories, ask };
+}
+
+test("the entries before the path held are paged in up to the one missing; a page is taken after the leaf moved, and paging goes on from the new path", async () => {
+  const r = rig();
+  r.host({ body: { case: "snapshot", value: { ref: r.ref, epoch: "e1", seq: 1n, state: { leaf: "e5", entries: [entry("e4", "e3"), entry("e5", "e4")] } } } });
+  r.ask();
+  await r.tick();
+  const first = r.lastSend();
+  assert.equal(first.body.case, "older");
+  assert.equal(first.body.value.upto, "e3");
+
+  // The agent moves to a branch b4 off e3 that the client never had: the
+  // page up to e3 is still right, and kept; then b4 is asked for.
+  r.host({ body: { case: "changes", value: { ref: r.ref, seq: 2n, events: [{ body: { case: "moved", value: { leaf: "b4" } } }] } } });
+  r.reply(first.clientSeq, "e3", [entry("e2", "e1"), entry("e3", "e2")]);
+  await r.tick();
+  const second = r.lastSend();
+  assert.notEqual(second.clientSeq, first.clientSeq);
+  assert.equal(second.body.case === "older" && second.body.value.upto, "b4");
+  r.reply(second.clientSeq, "b4", [entry("e1", ""), entry("e2", "e1"), entry("e3", "e2"), entry("b4", "e3")]);
+  await r.tick();
+
+  assert.deepEqual(r.histories(), [["e1", "e2", "e3", "b4"]]);
+});
+
+test("a page that brings nothing new ends the paging: the history is what there is", async () => {
+  const r = rig();
+  r.host({ body: { case: "snapshot", value: { ref: r.ref, epoch: "e1", seq: 1n, state: { leaf: "e5", entries: [entry("e4", "e3"), entry("e5", "e4")] } } } });
+  r.ask();
+  await r.tick();
+  const ask = r.lastSend();
+  const asks = r.sent.length;
+  r.reply(ask.clientSeq, "e3", []);
+  await r.tick();
+  assert.equal(r.sent.length, asks, "not asked again");
+  assert.deepEqual(r.histories(), [["e4", "e5"]]);
+});
+
+test("unwatched and watched again: the snapshot right behind the unsubscribe's reply is taken; a refusal of the first subscribe does not undo the second", () => {
+  const r = rig();
+  const sub1 = r.lastSend();
+  assert.equal(sub1.body.case, "subscribe");
+  r.host({ body: { case: "snapshot", value: { ref: r.ref, epoch: "e1", seq: 1n, state: { leaf: "e1", entries: [entry("e1", "")] } } } });
+  assert.equal(r.link.state("pi-a", "s1")?.entries.length, 1);
+
+  r.link.unwatch("pi-a", "s1");
+  const unsub = r.lastSend();
+  r.link.watch("pi-a", "s1");
+  // In the same turn, no microtask between: the first subscribe refused
+  // late, the unsubscribe's reply, then the new subscribe's snapshot.
+  r.host({ body: { case: "reply", value: { clientSeq: sub1.clientSeq, result: { case: "rejected", value: { code: 4, message: "late" } } } } });
+  r.host({ body: { case: "reply", value: { clientSeq: unsub.clientSeq, result: { case: "done", value: {} } } } });
+  r.host({ body: { case: "snapshot", value: { ref: r.ref, epoch: "e2", seq: 1n, state: { leaf: "e2", entries: [entry("e1", ""), entry("e2", "e1")] } } } });
+  assert.equal(r.link.state("pi-a", "s1")?.entries.length, 2);
+});

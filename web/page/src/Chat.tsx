@@ -9,13 +9,14 @@ import { free, useKey, useKeys } from "./keys.ts";
 import { afterLayers, layerOpen, useLayer } from "./layer.ts";
 import { answered, type Pending as SentPending, quiet, settle, userIds } from "../../core/pending.ts";
 import { markSeen } from "./seen.ts";
+import { AgentMark, AgentName, agentName, agentOf, useAgentName } from "./agents.tsx";
 import { folder, title, where } from "./names.ts";
-import { Status } from "./Status.tsx";
+import { asks, Status } from "./Status.tsx";
 import { useHold } from "./update.ts";
 import { type Run } from "./chat.ts";
 import { type Part, partKey, runs, signature, isPlan } from "../../core/chat.ts";
 import { Block, blocksOf, useMarkdown } from "./Markdown.tsx";
-import { Called, Folded, Opened, OpenTools, Tool, Waiting } from "./Tool.tsx";
+import { Called, Folded, Opened, OpenTools, Tool, ToolViews, Waiting } from "./Tool.tsx";
 import { ToolsView } from "./Tools.tsx";
 import { Composer } from "./Composer.tsx";
 import { CopyButton } from "./Copy.tsx";
@@ -275,6 +276,8 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
     </button>
   );
   return (
+    <AgentName.Provider value={agentName(s ?? ended)}>
+    <ToolViews.Provider value={s?.sessionModel?.tools}>
     <div className="flex min-h-0 flex-1">
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       <div ref={over} className={p.wide ? "contents" : "absolute inset-x-0 top-0 z-10 bg-paper cards:bg-card native:bg-card/85 native:backdrop-blur-xl native:backdrop-saturate-[1.8] new:bg-paper/85"}>
@@ -285,6 +288,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
           {plain && p.wide && (
             <div className="@container flex min-h-12 items-center gap-2 pr-1 pl-1">
               <SideToggle />
+              {s && <span className="ml-1 flex-none text-ink2" title={agentName(s)}><AgentMark agent={agentOf(s)} className={agentOf(s) === "pi" ? "size-3" : "size-3.5"} /></span>}
               <h1 className="max-w-[45%] min-w-0 flex-none truncate text-[15px] font-semibold tracking-[-0.01em]">{s ? title(s) : p.loading ? <Unknown /> : ended ? title(ended) : "Session ended"}</h1>
               {ended && <EndedMark />}
               {s && hostOf(s) && <span className="min-w-0 truncate text-[12.5px] text-ink3 @max-[40rem]:hidden" title={s.cwd}>{hostOf(s)}</span>}
@@ -308,7 +312,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
               </button>
               <div className="flex min-w-0 flex-1 justify-center">
                 <div className="flex max-w-full min-w-0 flex-col items-center rounded-[22px] bg-card px-4 pt-1 pb-1.5 text-center leading-tight shadow-[0_2px_12px_rgb(20_20_40/0.08)]">
-                  <h1 className="flex max-w-full min-w-0 items-center gap-1.5 text-[15px] font-semibold tracking-[-0.015em]"><span className="truncate">{s ? title(s) : p.loading ? <Unknown /> : ended ? title(ended) : "Session ended"}</span>{ended && <EndedMark />}</h1>
+                  <h1 className="flex max-w-full min-w-0 items-center gap-1.5 text-[15px] font-semibold tracking-[-0.015em]">{s && <span className="flex-none text-ink2" title={agentName(s)}><AgentMark agent={agentOf(s)} className={agentOf(s) === "pi" ? "size-[11px]" : "size-[13px]"} /></span>}<span className="truncate">{s ? title(s) : p.loading ? <Unknown /> : ended ? title(ended) : "Session ended"}</span>{ended && <EndedMark />}</h1>
                   <div className="flex max-w-full min-w-0 items-baseline gap-1.5 text-[11.5px] whitespace-nowrap text-ink3">
                     {s && <HeaderState session={s} since={since} />}
                     {spend && spendShown && <><span aria-hidden="true">·</span><Spend usage={spend} className="text-[11.5px] text-ink3" /></>}
@@ -342,7 +346,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
               {fold && s
                 ? (
                   <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
-                    <Status on={s.working} compacting={s.compacting} asks={Boolean(s.questions?.length)} className="w-4 text-[15px]" />
+                    <Status on={s.working} compacting={s.compacting} asks={asks(s)} className="w-4 text-[15px]" />
                     <h1 className="min-w-0 flex-1 truncate font-read text-[17px] font-medium cards:font-ui cards:font-[650] native:font-semibold cockpit:font-mono cockpit:text-[15px] cockpit:font-bold">{title(s)}</h1>
                     {spend && <Spend usage={spend} className="text-[13px]" />}
                   </div>
@@ -366,7 +370,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
               {p.wide && <div className="pl-2"><SideToggle /></div>}
               <div className={`mx-auto w-full min-w-0 max-w-[40rem] ${p.wide ? "pt-1.5" : ""}`}>
                 <div className={`flex items-baseline gap-2 ${p.wide ? "" : "px-4"}`}>
-                  {s && <Status on={s.working} compacting={s.compacting} asks={Boolean(s.questions?.length)} className="w-4 text-[17px]" />}
+                  {s && <Status on={s.working} compacting={s.compacting} asks={asks(s)} className="w-4 text-[17px]" />}
                   <h1 className={`min-w-0 truncate font-read text-2xl font-medium tracking-[-0.01em] cards:text-xl cards:font-[650] native:text-lg native:font-semibold cockpit:font-mono cockpit:text-base cockpit:font-bold ${ended ? "" : "flex-1"}`}>{s ? title(s) : p.loading ? <Unknown /> : ended ? title(ended) : "Session ended"}</h1>
                   {ended && <EndedMark />}
                 </div>
@@ -460,6 +464,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
     {tools && toolRun && toolRun.length > 0 && (
       <ToolsView
         tools={toolRun}
+        model={s?.sessionModel?.tools}
         at={tools.at}
         setAt={(at) => setTools({ ...tools, at })}
         waiting={s?.questions?.length && last?.kind === "tool" && !last.result ? last.id : undefined}
@@ -468,6 +473,8 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
       />
     )}
     </div>
+    </ToolViews.Provider>
+    </AgentName.Provider>
   );
 }
 
@@ -973,16 +980,17 @@ function Unsent(p: { pending: Pending; asking: boolean; compacting: boolean; ret
   // When it was sent from here: pi's own time comes with its copy.
   const [at] = useState(Date.now);
   const trouble = x.state === "failed" || x.state === "lost";
+  const agent = useAgentName();
   const [state, why] = x.state === "sending"
-    ? (p.asking ? ["Waiting", "pi asks something first"] : ["Sending", ""])
+    ? (p.asking ? ["Waiting", `${agent} asks something first`] : ["Sending", ""])
     : x.state === "sent"
     ? ["Sent", ""]
     : x.state === "queued"
-    ? p.compacting ? ["Queued", "sends when pi finishes compacting"]
-    : (x.delivery === "steer" ? ["Steering", "pi sends it after the current step"] : ["Queued", "sends when this turn ends"])
+    ? p.compacting ? ["Queued", `sends when ${agent} finishes compacting`]
+    : (x.delivery === "steer" ? ["Steering", `${agent} sends it after the current step`] : ["Queued", "sends when this turn ends"])
     : x.state === "failed"
     ? ["", `Not sent: ${x.error || "no answer"}`]
-    : ["", "Not sent: pi stopped first, and put it back in its own input box"];
+    : ["", `Not sent: ${agent} stopped first, and put it back in its own input box`];
   const link = "hit relative min-h-9 px-2.5 text-sm font-semibold underline decoration-ink3 underline-offset-[3px]";
   return (
     <div className="flex max-w-[84%] flex-col items-end gap-1.5 self-end">
@@ -1006,7 +1014,7 @@ function Unsent(p: { pending: Pending; asking: boolean; compacting: boolean; ret
         ? (
           <>
             <span className="-mt-0.5 text-[12px] text-ink3 tabular-nums"><Sent at={at} sending={x.state === "sending"} /></span>
-            {why && <span className="text-right text-[12.5px] leading-snug text-ink2">{why.startsWith("pi ") ? why : `${why.charAt(0).toUpperCase()}${why.slice(1)}`}</span>}
+            {why && <span className="text-right text-[12.5px] leading-snug text-ink2">{why.startsWith(`${agent} `) ? why : `${why.charAt(0).toUpperCase()}${why.slice(1)}`}</span>}
           </>
         )
         : (
@@ -1024,13 +1032,14 @@ function Unsent(p: { pending: Pending; asking: boolean; compacting: boolean; ret
 // copied, as the Markdown it was written in.
 function Assistant(p: { item: AssistantItem }) {
   const it = p.item;
+  const agent = useAgentName();
   const markdown = useMarkdown();
   const text = it.blocks.filter((b) => b.kind === "text" && b.text).map((b) => b.text).join("\n\n");
   const done = !it.streaming && (it.stop === "stop" || it.stop === "length") && text.trim() !== "";
   const plain = useLook() === "new";
   return (
     <div className="flex flex-col gap-3">
-      {it.blocks.some((b) => b.text) && <span className="sr-only select-none">pi: </span>}
+      {it.blocks.some((b) => b.text) && <span className="sr-only select-none">{agent}: </span>}
       {it.blocks.map((b, i) => {
         if (!b.text) return null;
         if (b.kind === "thinking") {
@@ -1065,7 +1074,8 @@ function Assistant(p: { item: AssistantItem }) {
 function Sent(p: { at: number; read?: boolean; sending?: boolean }) {
   const now = useNow(60_000);
   const mark = p.sending ? "◷" : p.read ? "✓✓" : "✓";
-  const said = p.sending ? "sending" : p.read ? "read by pi" : "pi has it";
+  const agent = useAgentName();
+  const said = p.sending ? "sending" : p.read ? `read by ${agent}` : `${agent} has it`;
   return (
     <span className="inline-flex items-center gap-1.5" title={new Date(p.at).toLocaleString()}>
       <time dateTime={new Date(p.at).toISOString()}>{clockOf(p.at, now)}</time>
@@ -1079,7 +1089,7 @@ function Sent(p: { at: number; read?: boolean; sending?: boolean }) {
 function HeaderState(p: { session: SessionView; since: number | undefined }) {
   const s = p.session;
   const now = useNow(s.working || s.compacting ? 1000 : 60_000);
-  if (s.questions?.length) return <span className="font-semibold text-attn"><span aria-hidden="true">● </span>Asking you</span>;
+  if (asks(s)) return <span className="font-semibold text-attn"><span aria-hidden="true">● </span>Asking you</span>;
   if (s.working || s.compacting) {
     const t = p.since === undefined ? -1 : Math.floor((now - p.since) / 1000);
     const took = t < 0 || t > 24 * 3600 ? "" : t >= 3600 ? ` · ${Math.floor(t / 3600)}h ${Math.floor(t / 60) % 60}m` : t >= 60 ? ` · ${Math.floor(t / 60)}m` : ` · ${t}s`;

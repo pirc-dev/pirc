@@ -2,6 +2,7 @@
 // call, what it did and to what, and what came of it, read from the call's
 // arguments and output. The names of pi's tools, Claude Code's and Codex's
 // are known; any other tool is its name and main argument.
+import type { ToolView } from "./model.ts";
 import type { ToolItem } from "./view.ts";
 import { took } from "./chat.ts";
 
@@ -97,6 +98,9 @@ export interface Row {
   // An edit's lines added and removed.
   adds?: number;
   dels?: number;
+  // What the agent said the call is for, when it says: Claude Code's and
+  // opencode's `description` ("Run the unit tests").
+  said?: string;
 }
 
 const counted = (diff: string) => {
@@ -109,7 +113,27 @@ const counted = (diff: string) => {
   return { adds, dels };
 };
 
-export function rowOf(t: ToolItem): Row {
+export function rowOf(t: ToolItem, v?: ToolView): Row {
+  const d = argsOf(t).description;
+  const said = (v?.description || (typeof d === "string" ? d : "")).trim().split("\n")[0];
+  let row = bare(t);
+  // As the agent describes the call, when the computer speaks the session
+  // model: its kind for a tool not known by name, what it acts on, and a
+  // call cancelled told from one failed.
+  if (v) {
+    const kind = KIND_OF[v.kind];
+    if (row.kind === "other" && kind) row = { ...row, kind, verb: undefined, what: v.summary || row.what, mono: kind === "run" || row.mono };
+    if (v.status === 5) row = { ...row, failed: false, result: "cancelled" };
+    else if (v.status === 4) row = { ...row, failed: true };
+    if (row.adds === undefined && (v.added || v.removed)) row = { ...row, adds: v.added, dels: v.removed };
+  }
+  return said ? { ...row, said } : row;
+}
+
+// ToolCall.kind (session.proto) as the kinds the page draws.
+const KIND_OF: Record<number, ToolKind> = { 1: "read", 2: "edit", 3: "edit", 4: "edit", 5: "find", 6: "run", 8: "web" };
+
+function bare(t: ToolItem): Row {
   const kind = kindOf(t);
   const a = argsOf(t);
   const r = t.result;
@@ -176,7 +200,7 @@ export function runMarkdown(tools: ToolItem[]): string {
   };
   return tools.map((t) => {
     const row = rowOf(t);
-    const head = `### ${[row.verb, row.what].filter(Boolean).join(" ")}${row.result ? ` (${row.result})` : ""}`;
+    const head = `### ${row.said ?? [row.verb, row.what].filter(Boolean).join(" ")}${row.result ? ` (${row.result})` : ""}`;
     const parts = [head];
     if (row.kind !== "run" || !commandOf(t)) parts.push(fence(argsText(t)));
     else parts.push(fence(`$ ${commandOf(t)}`));
