@@ -3,7 +3,7 @@
 import { create } from "@bufbuild/protobuf";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { EntrySchema, pageFrom, SessionStateSchema, trim } from "../session.ts";
+import { applyPage, EntrySchema, PageSchema, pageFrom, path, SessionStateSchema, trim } from "../session.ts";
 
 const chain = (n: number, prefix = "e", child = "", from = "") =>
   Array.from({ length: n }, (_, i) => create(EntrySchema, { id: `${prefix}${i + 1}`, parent: i ? `${prefix}${i}` : from, childId: child }));
@@ -32,4 +32,25 @@ test("pageFrom answers only what it holds whole", () => {
   const all = create(SessionStateSchema, { entries: chain(3), leaf: "e3" });
   assert.equal(pageFrom(all, "e3", 10)!.more, false);
   assert.deepEqual(pageFrom(all, "e3", 10)!.entries.map((e) => e.id), ["e1", "e2", "e3"]);
+});
+
+test("trim to nothing keeps nothing", () => {
+  const s = create(SessionStateSchema, { entries: chain(3), leaf: "e3" });
+  trim(s, 0);
+  assert.deepEqual(s.entries, []);
+});
+
+test("a path through a cycle of parents ends, with nothing missing", () => {
+  const a = create(EntrySchema, { id: "a", parent: "b" });
+  const b = create(EntrySchema, { id: "b", parent: "a" });
+  const s = create(SessionStateSchema, { entries: [a, b], leaf: "b" });
+  const p = path(s, "b");
+  assert.deepEqual(p.entries.map((e) => e.id), ["a", "b"]);
+  assert.equal(p.missing, "");
+});
+
+test("a page, by default, is a client's: an unexpanded child's entries are not kept", () => {
+  const s = create(SessionStateSchema, { entries: chain(1), leaf: "e1" });
+  applyPage(s, create(PageSchema, { upto: "k1", entries: chain(1, "k", "c1") }));
+  assert.deepEqual(s.entries.map((e) => e.id), ["e1"]);
 });

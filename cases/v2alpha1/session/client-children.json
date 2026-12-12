@@ -1,5 +1,5 @@
 {
-  "about": "A client holds a child's log only once it expanded it (channel.proto ChildLog gave it the entries and leaf): Appended and Moved of other children are ignored, but for their Live, which every holder takes. A child with hasEntries gets no log at a client by itself. A snapshot that does not carry a child's leaf drops the client's entries of it (the channel no longer expands it).",
+  "about": "A client holds a child's log only once it expanded it (channel.proto ChildLog gave it the entries and leaf): Appended and Moved of other children are ignored, but for their Live, which every holder takes. A child with hasEntries gets no log at a client by itself. A snapshot that does not carry a child's leaf drops the client's entries of it (the channel no longer expands it). A ChildLog keeps only that child's entries (m2 is sub2's). A client that stops expanding a child drops its entries and leaf, and a page or an Appended of it still on its way is ignored.",
   "holder": "client",
   "steps": [
     {
@@ -279,6 +279,172 @@
           }
         ],
         "leaf": "u1"
+      }
+    },
+    {
+      "state": {
+        "children": [
+          {
+            "id": "sub1",
+            "kind": 1,
+            "title": "Run the tests",
+            "detail": "general-purpose",
+            "state": {
+              "status": 2
+            },
+            "canStop": true,
+            "canMessage": true,
+            "hasEntries": true
+          },
+          {
+            "id": "sub2",
+            "parentId": "sub1",
+            "kind": 1,
+            "title": "Read the logs",
+            "state": {
+              "status": 2
+            },
+            "hasEntries": true
+          }
+        ],
+        "entries": [
+          {
+            "id": "u1",
+            "user": {
+              "text": "Fix the test",
+              "from": 1
+            }
+          }
+        ],
+        "leaf": "u1"
+      }
+    },
+    {
+      "childLog": {
+        "childId": "sub1",
+        "entries": [
+          {
+            "id": "m1",
+            "user": {
+              "text": "Run the tests",
+              "from": 1
+            },
+            "childId": "sub1"
+          },
+          {
+            "id": "m2",
+            "user": {
+              "text": "Read the logs",
+              "from": 1
+            },
+            "childId": "sub2"
+          }
+        ],
+        "leaf": "m1"
+      }
+    },
+    {
+      "state": {
+        "children": [
+          {
+            "id": "sub1",
+            "kind": 1,
+            "title": "Run the tests",
+            "detail": "general-purpose",
+            "state": {
+              "status": 2
+            },
+            "canStop": true,
+            "canMessage": true,
+            "hasEntries": true
+          },
+          {
+            "id": "sub2",
+            "parentId": "sub1",
+            "kind": 1,
+            "title": "Read the logs",
+            "state": {
+              "status": 2
+            },
+            "hasEntries": true
+          }
+        ],
+        "entries": [
+          {
+            "id": "u1",
+            "user": {
+              "text": "Fix the test",
+              "from": 1
+            }
+          },
+          {
+            "id": "m1",
+            "user": {
+              "text": "Run the tests",
+              "from": 1
+            },
+            "childId": "sub1"
+          }
+        ],
+        "leaf": "u1",
+        "childLeaves": {
+          "sub1": "m1"
+        }
+      }
+    },
+    {
+      "dropChildLog": "sub1"
+    },
+    {
+      "page": {
+        "upto": "n1",
+        "entries": [
+          {
+            "id": "m1",
+            "user": {
+              "text": "Run the tests",
+              "from": 1
+            },
+            "childId": "sub1"
+          },
+          {
+            "id": "n1",
+            "parent": "m1",
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 1,
+                  "text": "All pass."
+                }
+              ],
+              "stopReason": 1
+            },
+            "childId": "sub1"
+          }
+        ]
+      }
+    },
+    {
+      "event": {
+        "appended": {
+          "entries": [
+            {
+              "id": "n1",
+              "parent": "m1",
+              "agent": {
+                "blocks": [
+                  {
+                    "kind": 1,
+                    "text": "All pass."
+                  }
+                ],
+                "stopReason": 1
+              },
+              "childId": "sub1"
+            }
+          ],
+          "childId": "sub1"
+        }
       }
     },
     {

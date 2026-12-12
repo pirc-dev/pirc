@@ -1,0 +1,96 @@
+{
+  "about": "A client holding a result whose call it has not paged in yet shows the result on its own, and the call it lacks is what it asks for. Once the page brings the call, the result goes with its call. A call with its result on the path is not running, even while Live still names it (the result is what ended it).",
+  "holder": "client",
+  "steps": [
+    {
+      "snapshot": {
+        "entries": [
+          {
+            "id": "x4",
+            "parent": "c4",
+            "result": {
+              "callId": "c4",
+              "status": 3,
+              "output": "ok"
+            }
+          },
+          {
+            "id": "a4",
+            "parent": "x4",
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 1,
+                  "text": "Built."
+                }
+              ],
+              "stopReason": 1
+            }
+          }
+        ],
+        "leaf": "a4",
+        "live": {
+          "tools": {
+            "c4": {
+              "status": 2
+            }
+          }
+        }
+      }
+    },
+    {
+      "rows": {
+        "rows": [
+          {
+            "id": "x4"
+          },
+          {
+            "id": "a4"
+          }
+        ],
+        "missing": "c4"
+      }
+    },
+    {
+      "page": {
+        "upto": "c4",
+        "entries": [
+          {
+            "id": "u1",
+            "user": {
+              "text": "Fix the test",
+              "from": 1
+            }
+          },
+          {
+            "id": "c4",
+            "parent": "u1",
+            "call": {
+              "name": "Bash",
+              "kind": 6,
+              "summary": "make",
+              "input": "make"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "rows": {
+        "rows": [
+          {
+            "id": "u1"
+          },
+          {
+            "id": "c4",
+            "result": "x4"
+          },
+          {
+            "id": "a4"
+          }
+        ],
+        "missing": ""
+      }
+    }
+  ]
+}

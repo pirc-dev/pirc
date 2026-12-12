@@ -375,7 +375,8 @@ message HistoryRequest {
 
 message HistoryPage {
   uint64 id = 1;
-  // As channel.proto's Page.
+  // As channel.proto's Page. No entries: the adapter does not hold `upto`
+  // (an entry of an earlier run of it), and pircd refuses the Older, 4.
   pirc.v2alpha1.Page page = 6;
   reserved 2, 3, 5;
 }

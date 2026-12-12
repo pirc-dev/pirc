@@ -239,6 +239,10 @@ export function conversation(s: SessionState, childId = ""): { entries: Entry[];
  * entries of branches left go too. Nothing that goes is wrong later.
  */
 export function trim(s: SessionState, max: number): void {
+  if (max < 1) {
+    s.entries = [];
+    return;
+  }
   const keep = new Set<string>();
   for (const leaf of [s.leaf, ...Object.values(s.childLeaves)]) {
     for (const e of path(s, leaf).entries.slice(-max)) keep.add(e.id);

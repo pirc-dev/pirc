@@ -2,8 +2,9 @@
 // must hold exactly the state each "state" step gives, and show the rows
 // each "rows" step gives. A "snapshot" step is a client taking a Snapshot's
 // state (channel.proto, session.ts applySnapshot), a "page" step a Page, a
-// "childLog" step a ChildLog. `filler: n` in any object stands for n
-// letters x of its `text`.
+// "childLog" step a ChildLog, a "dropChildLog" step a client that stops
+// expanding a child. `filler: n` in any object stands for n letters x
+// before its `text`.
 import { fromJson, toJson } from "@bufbuild/protobuf";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -12,6 +13,7 @@ import { test } from "node:test";
 import {
   applyChildLog,
   applyEvent,
+  dropChildLog,
   applyPage,
   applySnapshot,
   emptyState,
@@ -29,7 +31,7 @@ function fill(v: unknown): any {
   if (v && typeof v === "object") {
     const o: Record<string, unknown> = {};
     for (const [k, x] of Object.entries(v)) if (k !== "filler") o[k] = fill(x);
-    if ("filler" in v) o.text = "x".repeat((v as { filler: number }).filler);
+    if ("filler" in v) o.text = "x".repeat((v as { filler: number }).filler) + ((v as { text?: string }).text ?? "");
     return o;
   }
   return v;
@@ -46,6 +48,7 @@ for (const f of readdirSync(dir).filter((f) => f.endsWith(".json"))) {
       else if (st.event) applyEvent(s, fromJson(SessionEventSchema, st.event), h);
       else if (st.snapshot) s = applySnapshot(s, fromJson(SessionStateSchema, st.snapshot));
       else if (st.page) applyPage(s, fromJson(PageSchema, st.page), h);
+      else if (st.dropChildLog) dropChildLog(s, st.dropChildLog);
       else if (st.childLog) applyChildLog(s, st.childLog.childId, st.childLog.entries.map((e: any) => fromJson(EntrySchema, e)), st.childLog.leaf);
       else if (st.rows) {
         const r = rows(s, st.rows.childId ?? "");
