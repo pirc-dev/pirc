@@ -58,6 +58,8 @@ test("a client unheard for an hour is forgotten, and told to say hello again", (
 });
 
 test("by default a self-hosted relay refuses a v2 hello: today's protocol only", () => {
+  const fresh = new SelfRelay({ relay: "ws://unused", keyFile: "/nonexistent", label: "x" } as unknown as HostConfig, "dev", {} as never);
+  assert.equal(fresh.v2On, false);
   const { relay, out, v2, replies } = rig();
   relay.v2On = false;
   v2(keyA, { hello: { models: [2] } });
