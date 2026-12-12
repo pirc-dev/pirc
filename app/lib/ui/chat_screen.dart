@@ -2181,7 +2181,17 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
             : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 10, children: [
                 // Other extensions' widgets pi shows above its input, above
                 // the box; not while pi asks, whose question takes the room.
-                if (widget.running.isNotEmpty) RunningBeside(session: s.id, children: widget.running, stop: (id) => widget.model.client.stopChildOf(s.id, id)),
+                if (widget.running.isNotEmpty)
+                  BackgroundTasksLine(
+                    children: widget.running,
+                    open: () => showBackgroundTasks(
+                      context,
+                      changes: widget.model,
+                      children: () => widget.model.client.chat(s.id)?.children ?? const [],
+                      agent: agentNameOf(widget.session.agent, widget.session.agentName),
+                      stop: (id) => widget.model.client.stopChildOf(s.id, id),
+                    ),
+                  ),
                 if (widget.ui case final ui?) ExtensionWidgets(ui),
                 // What pi is doing is under the title; here, once there is
                 // something to send while it works, how to queue it.

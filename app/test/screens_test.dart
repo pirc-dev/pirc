@@ -34,6 +34,7 @@ import 'package:pirc/gen/pirc/v1alpha1/session.pb.dart' as pb show Status, Widge
 import 'package:pirc/gen/pirc/v1alpha1/session.pb.dart' as pb show Notification;
 import 'package:pirc/core/images.dart' show StoredImage;
 import 'package:pirc/core/view.dart';
+import 'package:pirc/ui/running.dart';
 import 'package:pirc/join.dart';
 import 'package:pirc/keys/key_holder.dart';
 import 'package:pirc/app/links.dart';
@@ -2662,7 +2663,28 @@ void main() {
     await tester.pump(const Duration(minutes: 1));
   }, variant: ios);
 
-  testWidgets('what runs beside a session shows above its box, each stopped with Stop where the agent takes it', (tester) async {
+  // As Igor's were: a monitor named by its description with a web address
+  // in it, a hung shell with no description (its command cut as its title),
+  // a subagent, and a shell that failed.
+  const tasks = [
+    ChildView(id: 'm1', kind: 5, title: 'live updates for artifact https://claude.ai/artifact/3f2a9c…', detail: 'live updates for artifact https://claude.ai/artifact/3f2a9c1e-77b0-4d2e-9a51-0c8e5d1b2f64', status: 2, canStop: true),
+    ChildView(id: 'b1', kind: 3, title: 'S=/private/tmp/claude-501/-Users-sz-src…', detail: 'S=/private/tmp/claude-501/-Users-sz-src-soarez/b73c9e86/scratchpad; tail -f "\$S/sim.log" | grep --line-buffered TestFlight', status: 2, canStop: true),
+    ChildView(id: 'a1', kind: 1, title: 'Explore how the relay closes idle sockets', model: 'haiku', status: 2),
+    ChildView(id: 'b2', kind: 3, title: 'Run the app tests', detail: 'bash sh/app.sh', status: 1, stopReason: 3),
+  ];
+
+  test('a background task named for people: its description with a site for an address, a command as its program and argument', () {
+    expect(taskName(tasks[0]), 'Live updates for artifact on claude.ai');
+    expect(taskName(tasks[1]), 'tail sim.log');
+    expect(taskName(tasks[2]), 'Explore how the relay closes idle sockets');
+    expect(taskName(const ChildView(id: 'x', kind: 3, title: 'npm test', detail: 'npm test', status: 2)), 'npm test');
+    expect(taskName(const ChildView(id: 'x', kind: 4, title: '', status: 2)), 'Background task');
+    expect(taskStatus(tasks[2]), 'Subagent · haiku · running');
+    expect(tasksLine(tasks), '3 background tasks running · 1 failed');
+    expect(tasksLine([tasks[3]]), '1 background task failed');
+  });
+
+  testWidgets('background tasks: a line above the box, and a sheet of them, each stopped with Stop where the agent takes it', (tester) async {
     final model = await docs(tester);
     const id = '0101010101010101-i3';
     final ref = SessionRef(hostKey: hostKey, sessionId: 's-i3', instanceId: 'i3');
@@ -2674,43 +2696,60 @@ void main() {
     };
     await tester.pumpWidget(frame(ChatScreen(model: model, id: id)));
     await tester.pump();
-    expect(find.text('Running beside it'), findsNothing, reason: 'nothing beside it yet');
-    model.client.modelChat(ref, ChatView(items: model.client.chat(id)!.items, truncated: false, loading: false, children: const [
-      ChildView(id: 'b1', kind: 3, title: 'npm test', status: 2, canStop: true),
-      ChildView(id: 'a1', kind: 1, title: 'Explore the relay', model: 'haiku', status: 2),
-      ChildView(id: 'b2', kind: 3, title: 'build', status: 1, stopReason: 3),
-      ChildView(id: 'b3', kind: 3, title: 'S=/private/tmp/a-long-folder/…', detail: 'S=/private/tmp/a-long-folder/b73c9e8/x.sh --watch', status: 2),
-      ChildView(id: 'b4', kind: 3, title: 'Watch the logs', detail: 'tail -f app.log', status: 2),
-    ]));
+    expect(find.textContaining('background task'), findsNothing, reason: 'none yet');
+    model.client.modelChat(ref, ChatView(items: model.client.chat(id)!.items, truncated: false, loading: false, children: tasks));
     await tester.pump();
-    expect(find.text('Running beside it'), findsOneWidget);
-    expect(find.text('4 running'), findsOneWidget);
-    expect(find.text('Background shell · running', skipOffstage: false), findsNWidgets(2), reason: 'its kind and state, not its command again');
-    expect(find.text('Background shell · running · tail -f app.log'), findsOneWidget, reason: 'the command, when the title is not it');
-    expect(find.text('Subagent · haiku · running'), findsOneWidget);
-    expect(find.text('Background shell · failed'), findsOneWidget);
-    expect(find.bySemanticsLabel('Stop npm test'), findsOneWidget);
-    expect(find.bySemanticsLabel('Stop Explore the relay'), findsNothing, reason: 'the agent does not take a stop for it');
-    expect(find.bySemanticsLabel('Stop build'), findsNothing, reason: 'it has ended');
+    expect(find.text('3 background tasks running · 1 failed'), findsOneWidget);
+    expect(find.text('Live updates for artifact on claude.ai'), findsNothing, reason: 'one line only, until opened');
 
-    await tester.tap(find.bySemanticsLabel('Stop npm test'));
+    await tester.tap(find.text('3 background tasks running · 1 failed'));
+    await tester.pumpAndSettle();
+    expect(find.text('Background tasks'), findsOneWidget);
+    expect(find.text('Live updates for artifact on claude.ai'), findsOneWidget);
+    expect(find.text('Monitor · running'), findsOneWidget);
+    expect(find.text(tasks[0].detail), findsOneWidget, reason: 'its whole text, wrapped');
+    expect(find.text('tail sim.log'), findsOneWidget);
+    expect(find.text('Background shell · failed'), findsOneWidget);
+    expect(find.bySemanticsLabel('Stop Live updates for artifact on claude.ai'), findsOneWidget);
+    expect(find.bySemanticsLabel('Stop tail sim.log'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('^Stop Explore')), findsNothing, reason: 'the agent takes no stop for it');
+    expect(find.bySemanticsLabel('Stop Run the app tests'), findsNothing, reason: 'it has ended');
+
+    await tester.tap(find.bySemanticsLabel('Stop tail sim.log'));
     await tester.pump();
     expect(asked, ['i3 s-i3 b1']);
+    expect(find.text('Background shell · stopping'), findsOneWidget);
+    // It ends: gone from the sheet, which follows the chat.
+    model.client.modelChat(ref, ChatView(items: model.client.chat(id)!.items, truncated: false, loading: false, children: [tasks[0], tasks[2], tasks[3]]));
+    await tester.pump();
+    expect(find.text('tail sim.log'), findsNothing);
 
-    refuse = 'the task has already ended';
-    await tester.tap(find.bySemanticsLabel('Stop npm test'));
+    refuse = 'the monitor has already ended';
+    await tester.tap(find.bySemanticsLabel('Stop Live updates for artifact on claude.ai'));
     await tester.pump();
-    expect(find.text('npm test was not stopped: the task has already ended'), findsOneWidget);
-
-    await tester.tap(find.text('Hide'));
-    await tester.pump();
-    expect(find.text('npm test'), findsNothing, reason: 'hidden');
-    expect(find.text('Running beside it'), findsOneWidget);
-    await tester.tap(find.text('Show'));
-    await tester.pump();
+    expect(find.text('Not stopped: the monitor has already ended'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 1));
   }, variant: ios);
+
+  for (final b in Brightness.values) {
+    testWidgets('background tasks, the line and the sheet, ${b.name}', (tester) async {
+      await phone(tester);
+      final model = await docs(tester);
+      const id = '0101010101010101-i3';
+      model.client.stopChild = (_, _) async => null;
+      await tester.pumpWidget(frame(ChatScreen(model: model, id: id), brightness: b, still: true));
+      await tester.pump();
+      model.client.modelChat(SessionRef(hostKey: hostKey, sessionId: 's-i3', instanceId: 'i3'), ChatView(items: model.client.chat(id)!.items, truncated: false, loading: false, children: tasks));
+      await tester.pump();
+      await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('tasks_line_${b.name}.png')));
+      await tester.tap(find.text('3 background tasks running · 1 failed'));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('tasks_sheet_${b.name}.png')));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(minutes: 1));
+    }, skip: !drawsGoldens, variant: ios);
+  }
 
   testWidgets('pictures from the phone added to a message, one removed, and sent with it', (tester) async {
     final was = ImagePickerPlatform.instance;
