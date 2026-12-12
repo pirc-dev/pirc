@@ -21,6 +21,7 @@ import 'sessions_screen.dart' show day;
 import 'sheet.dart';
 import 'usage.dart';
 import 'adaptive.dart';
+import 'agent_mark.dart';
 
 // Runs one of the session's actions; what it answers, or why it failed,
 // is said under the header by the chat.
@@ -32,6 +33,11 @@ const _short = {'minimal': 'min', 'medium': 'med'};
 // Whether the session's extension takes a request; one that lists none
 // is asked anyway, and says if it cannot.
 bool takes(SessionView s, String request) => s.requests == null || s.requests!.contains(request);
+
+// The session's agent by name, and pi's slash command for the same: other
+// agents' differ.
+String _agent(SessionView s) => agentNameOf(s.agent, s.agentName);
+String _hint(SessionView s, String command) => (s.agent ?? 'pi') == 'pi' ? ' ($command)' : '';
 
 // Whether the session's extension mutes its notifications: only one that
 // lists set_muted, since one that lists none is older than it.
@@ -300,7 +306,7 @@ class _ActionsState extends State<SessionActions> {
             if (text != null) widget.say(text);
           },
         ),
-        SheetRow(label: 'Compact', sub: 'Asks pi to compact the conversation (/compact)', disabled: busy, onTap: () => _act((r) => SessionMessage(compact: Compact(requestId: r)), compacts: true)),
+        SheetRow(label: 'Compact', sub: 'Asks ${_agent(s)} to compact the conversation${_hint(s, '/compact')}', disabled: busy, onTap: () => _act((r) => SessionMessage(compact: Compact(requestId: r)), compacts: true)),
         SheetRow(label: 'Rename', onTap: () => setState(() => _mode = _Mode.rename)),
         if (mutes(s))
           SheetRow(
@@ -311,9 +317,9 @@ class _ActionsState extends State<SessionActions> {
         if (takes(s, 'reload'))
           SheetRow(
             label: 'Reload',
-            sub: "Asks pi to reload (/reload)",
+            sub: 'Asks ${_agent(s)} to reload${_hint(s, '/reload')}',
             disabled: busy,
-            onTap: () => _act((r) => SessionMessage(reload: Reload(requestId: r)), done: 'pi is reloading'),
+            onTap: () => _act((r) => SessionMessage(reload: Reload(requestId: r)), done: '${_agent(s)} is reloading'),
           ),
       ]),
       SheetGroup(children: [

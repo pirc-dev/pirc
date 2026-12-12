@@ -116,3 +116,22 @@ test("who sent a prompt, by its origin, and a command typed at the terminal as t
   await r.tick();
   assert.deepEqual(r.users(), [["/review the diff", 1, ""], ["via bridge", 0, ""], ["via scheduled-trigger", 3, ""], ["another plugin's", 0, ""]]);
 });
+
+test("Reload is answered first, then runs /reload-plugins, whose reload ends this load before it returns", async () => {
+  const r = await started();
+  const order: string[] = [];
+  r.$.command.run = ({ command, args }: { command: string; args: string }) => {
+    order.push(`run /${command}${args}`);
+    return new Promise(() => {});
+  };
+  const send = r.$.process.send;
+  r.$.process.send = async (x: { text: string }) => {
+    const l = JSON.parse(x.text);
+    if (l.t === "reply") order.push(`reply ${l.ok}`);
+    return send(x);
+  };
+  const reply = await r.cmd({ case: "action", value: { id: "claude-code/reload" } });
+  assert.equal(reply.body.case, "accepted");
+  await r.tick();
+  assert.deepEqual(order, ["reply true", "run /reload-plugins"]);
+});

@@ -10,7 +10,7 @@ import { test } from "node:test";
 
 import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { ErrorCode, QuestionKind, SessionMessageSchema, StopReason, ThinkingLevel, type SessionMessage } from "@pirc/protocol";
-import { applyEvent, ComputerSchema, findEntry, path, SessionEventSchema, SessionReplySchema, SessionStateSchema, type Entry, type SessionEvent, type SessionState } from "@pirc/protocol/v2";
+import { ActionSchema, applyEvent, ComputerSchema, findEntry, path, SessionEventSchema, SessionReplySchema, SessionStateSchema, type Entry, type SessionEvent, type SessionState } from "@pirc/protocol/v2";
 
 import { Derivation, V1_KEY } from "../src/pircd/derive.ts";
 
@@ -515,4 +515,14 @@ test("a session's announcement offers v2 only where it is offered and its frames
   assert.deepEqual(models({ budget: () => 1 << 20 }), [2]);
   assert.deepEqual(models({ budget: () => 1 << 20, v2: () => false }), []);
   assert.deepEqual(models({ budget: () => 60 * 1024 }), []);
+});
+
+test("today's Reload is offered for either agent's own reload, and runs the one the session has", () => {
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
+  const s = state(START);
+  assert.ok(!d.announcement(s).requests.includes("reload"));
+  s.actions!.actions.push(fromJson(ActionSchema, { id: "claude-code/reload", available: true }));
+  assert.ok(d.announcement(s).requests.includes("reload"));
+  const t = d.translate(fromJson(SessionMessageSchema, { reload: { requestId: "r1" } }), s);
+  assert.ok(t.kind === "command" && t.command.body.case === "action" && t.command.body.value.id === "claude-code/reload");
 });

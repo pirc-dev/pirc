@@ -557,6 +557,8 @@ export class ClaudeSession {
         { id: "stop", label: "Stop", available: this.working, unavailableReason: this.working ? "" : "nothing is running" },
         { id: "compact", label: "Compact", available: !this.working, unavailableReason: this.working ? "stop the turn first" : "", takes: [2] },
         { id: "rename", label: "Rename", available: true, takes: [2] },
+        // Claude Code's /reload-plugins: the plugin and its bridge, as installed now.
+        { id: "claude-code/reload", label: "Reload", available: !this.working, unavailableReason: this.working ? "stop the turn first" : "" },
         { id: "mute", label: "Mute", available: !this.model.state.info?.muted },
         { id: "unmute", label: "Unmute", available: !!this.model.state.info?.muted },
       ],
@@ -819,6 +821,9 @@ export class ClaudeSession {
             await must({ c: "rename", name: a.text.trim() });
             this.name = a.text.trim();
             this.model.infoChange({ name: this.name });
+            return;
+          case "claude-code/reload":
+            await must({ c: "reload" });
             return;
           case "mute":
           case "unmute":

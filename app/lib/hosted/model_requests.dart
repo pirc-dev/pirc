@@ -129,7 +129,7 @@ class ModelRequests {
       case v1.SessionMessage_Body.resume:
         return run('resume', RunAction(ref: m.resume.path));
       case v1.SessionMessage_Body.reload:
-        return run('pi/reload');
+        return run(const ['pi/reload', 'claude-code/reload'].firstWhere((x) => _action(s, x) != null, orElse: () => 'pi/reload'));
       case v1.SessionMessage_Body.navigateTree:
         return run('navigate', RunAction(entryId: m.navigateTree.entryId, summarize: m.navigateTree.summarize));
       case v1.SessionMessage_Body.stop:

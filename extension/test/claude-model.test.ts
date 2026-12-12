@@ -800,3 +800,16 @@ test("the session's info says where Claude Code's terminal is, and a move change
   c.placeChanged();
   assert.equal(flush().info?.place, undefined);
 });
+
+test("Reload is offered while the session is idle, and asks the plugin to reload", async () => {
+  const { c, flush, cmd, plugin } = bare(() => ({ ok: true, text: "" }));
+  const reload = () => flush().actions?.actions.find((a) => a.id === "claude-code/reload");
+  assert.equal(reload()?.available, true);
+  c.onLine({ t: "turn_start" });
+  assert.equal(reload()?.available, false);
+  assert.equal(reload()?.unavailableReason, "stop the turn first");
+  c.onLine({ t: "turn_end", aborted: false });
+  const r = await cmd({ case: "action", value: { id: "claude-code/reload" } });
+  assert.equal(r.body.case, "accepted");
+  assert.deepEqual(plugin.map((x) => x.c), ["reload"]);
+});

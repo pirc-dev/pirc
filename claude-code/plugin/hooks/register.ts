@@ -107,6 +107,12 @@ async function handle($: any, c: any) {
       case 'status':
         $.ui.status(c.text)
         break
+      // /reload-plugins ends this load and its bridge: the reply goes first,
+      // and the bridge the reload starts says hello again.
+      case 'reload':
+        if (c.rid !== undefined) await sent($, { t: 'reply', rid: c.rid, ok: true, text: '' })
+        void $.command.run({ command: 'reload-plugins', args: '' }).catch((err: unknown) => $.ui.log(`pirc: reload: ${String(err)}`))
+        return
       default:
         ok = false
         text = `unknown command ${c.c}`
