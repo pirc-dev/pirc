@@ -2,7 +2,7 @@
 // interactive pi in tmux with the extension and a scripted model, and
 // cleanup. Needs go, tmux and pi on PATH.
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -159,6 +159,12 @@ export async function startHostedRelay(h: Harness, prebuilt?: string, o: { port?
   };
 }
 
+/** A real model for pi: provider/model, and the pi auth.json holding its provider's login. */
+export interface RealModel {
+  id: string;
+  authFrom: string;
+}
+
 export interface Pi {
   // Its host.json.
   config: string;
@@ -184,7 +190,7 @@ export interface Pi {
 // o.extension: PiRC's extension to load, else PIRC_E2E_EXTENSION or the
 // tree's; o.config: another pi's host.json, for a second install on the
 // same machine.
-export async function startPi(h: Harness, relay: Relay | undefined, hostToken: string, name = "pi", extensions: string[] = [], o: { extension?: string; config?: string; asPackage?: boolean; env?: Record<string, string>; rex?: RexServer; pircd?: boolean } = {}): Promise<Pi> {
+export async function startPi(h: Harness, relay: Relay | undefined, hostToken: string, name = "pi", extensions: string[] = [], o: { extension?: string; config?: string; asPackage?: boolean; env?: Record<string, string>; rex?: RexServer; pircd?: boolean; model?: RealModel } = {}): Promise<Pi> {
   const model = await startFakeModel();
   h.onCleanup(() => model.server.close());
   const agentDir = join(h.dir, `${name}-agent`);
@@ -202,6 +208,14 @@ export async function startPi(h: Harness, relay: Relay | undefined, hostToken: s
       },
     },
   }));
+  // A real model: its provider's login copied from the person's pi, only
+  // that one, into this pi's own folder.
+  if (o.model) {
+    const provider = o.model.id.split("/")[0]!;
+    const auth = JSON.parse(readFileSync(o.model.authFrom, "utf8")) as Record<string, unknown>;
+    if (!auth[provider]) throw new Error(`no login for ${provider} in ${o.model.authFrom}`);
+    writeFileSync(join(agentDir, "auth.json"), JSON.stringify({ [provider]: auth[provider] }), { mode: 0o600 });
+  }
   // Anything older than the last reply can be compacted.
   // As a package, PiRC loads in every pi of this agent folder, as a person
   // has it installed: also in the pis it launches.
@@ -229,7 +243,7 @@ export async function startPi(h: Harness, relay: Relay | undefined, hostToken: s
   };
   const session = `pirc-e2e-${process.pid}-${name}`;
   // A release's staged package (sh/release.sh), else the source tree.
-  const piArgs = [...(o.asPackage ? [] : ["-ne", "-e", extension]), ...extensions.flatMap((e) => ["-e", e]), "-ns", "-np", "-nc", "--model", "fake/fake-1", "--session-dir", join(h.dir, `${name}-sessions`)];
+  const piArgs = [...(o.asPackage ? [] : ["-ne", "-e", extension]), ...extensions.flatMap((e) => ["-e", e]), "-ns", "-np", "-nc", "--model", o.model?.id ?? "fake/fake-1", "--session-dir", join(h.dir, `${name}-sessions`)];
   if (o.rex) return startInRex(h, o.rex, `pirc-test-${process.pid}-${name}`, `${name}-window`, work, { ...env, REX_SERVER: o.rex.address, ...o.env }, piArgs, { config, work, logFile, modelRequests: model.requests });
   // Each pi gets a tmux server of its own, by socket name: the tests often
   // run inside someone's tmux, where $TMUX would otherwise send every

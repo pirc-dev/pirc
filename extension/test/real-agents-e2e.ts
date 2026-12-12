@@ -1,0 +1,528 @@
+// End to end with real agents, by hand (not in sh/check.sh: it costs model
+// time and needs logins): a real pi on a real model and a real Claude Code,
+// each with PiRC, on a self-hosted Go relay with the session model on, and a
+// v2 client driving both through pircd. After each step the client's
+// conversation, rebuilt from what pircd sent it (snapshot, changes, older
+// pages), is compared with what the agent saved in its own session file.
+//
+//   node --experimental-transform-types --no-warnings extension/test/real-agents-e2e.ts [pi] [claude]
+//
+// Needs go, tmux, pi and claude on PATH; pi's login for the model's
+// provider in ~/.pi/agent/auth.json (copied into the test pi's own folder,
+// that provider only); Claude Code signed in. Claude Code runs with
+// --setting-sources local, so the person's own hooks and plugins stay out;
+// its transcript goes under ~/.claude/projects as any session's does.
+//
+// PIRC_REAL_PI_MODEL (default zai/glm-5.3-flash), PIRC_REAL_CLAUDE_MODEL
+// (default haiku). Leaves nothing running.
+import { create, fromBinary, fromJson, toBinary, type JsonValue } from "@bufbuild/protobuf";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+import { load as loadNoise } from "@pirc/e2e/noise";
+import { applyEvent, applyPage, applySnapshot, conversation, emptyState, rows, type Entry, type SessionState } from "@pirc/protocol/session";
+import { ClientFrameSchema, HostFrameSchema, type HostFrame, type SessionInfo } from "@pirc/protocol/v2";
+import { ChannelFrameSchema, FrameSchema, type SessionEntry } from "@pirc/protocol/v1alpha2";
+
+import { Harness, noRex, repo, sleep, startHostedRelay, startPi, step, withoutRex } from "../../test/harness.ts";
+import { pircdSettings } from "../src/config.ts";
+import { PID_FILE, pircdPaths, readRecord } from "../src/pircd/files.ts";
+import { accountFolder, alice, computer, phone, v1, version } from "./account-fixture.ts";
+import { channel, device, signUp } from "./hosted-kit.ts";
+
+const want = process.argv.slice(2);
+const runPi = !want.length || want.includes("pi");
+const runClaude = !want.length || want.includes("claude");
+const PI_MODEL = process.env.PIRC_REAL_PI_MODEL || "zai/glm-5.3-flash";
+const CLAUDE_MODEL = process.env.PIRC_REAL_CLAUDE_MODEL || "haiku";
+
+const h = new Harness();
+const noise = await loadNoise();
+// A hosted account: the phone signs it up; the computer and alice, the
+// client here, are on its list.
+const relay = await startHostedRelay(h);
+const list = version(2n, [phone, computer, alice]);
+const phoneDev = await signUp(relay.origin, list);
+h.onCleanup(() => phoneDev.conn.stop());
+const { config: folder } = accountFolder([{ counter: 1n, bytes: v1 }, { counter: 2n, bytes: list }], relay.origin);
+const config = join(folder, "host.json");
+writeFileSync(config, JSON.stringify({ pircd: true, model: true, pircdIdleSeconds: 30, pircdSocketDir: join(folder, "run"), pircdStateDir: join(folder, "state"), label: "e2e-real" }));
+const T = h.dir;
+// The pircd an agent started here, stopped at the end: nothing else stops it
+// before its idle time.
+h.onCleanup(() => {
+  const rec = readRecord(join(pircdPaths(config, pircdSettings(config)).stateDir, PID_FILE));
+  if (!rec?.pid) return;
+  try {
+    process.kill(rec.pid, "SIGTERM");
+  } catch {
+    // Gone already.
+  }
+});
+const pircdLog = () => {
+  try {
+    return readFileSync(join(pircdPaths(config, pircdSettings(config)).stateDir, "pircd.log"), "utf8");
+  } catch {
+    return "";
+  }
+};
+
+// --- the client ---------------------------------------------------------
+
+const a = device(relay.origin, "alice");
+h.onCleanup(() => a.conn.stop());
+const json = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? String(x) : x));
+
+// The channel to pircd's endpoint, opened again when pircd comes back.
+type Channel = Awaited<ReturnType<typeof channel>>;
+let ch: Channel | undefined;
+let taken = 0;
+const sessions = new Map<string, SessionInfo>();
+const gone = new Set<string>();
+
+// What the v2 client holds of each session it subscribed to.
+interface Held {
+  ref: { instance: string; session: string };
+  s: SessionState;
+  parts: SessionState[];
+  snapshots: number;
+}
+const held = new Map<string, Held>();
+const replies = new Map<bigint, HostFrame>();
+let seq = 1n;
+const keyOf = (r: { instance: string; session: string }) => `${r.instance}/${r.session}`;
+
+function endpoint(): string | undefined {
+  const live = new Map<string, SessionEntry>();
+  for (const f of a.frames) {
+    if (f.body.case === "sessionList") for (const e of f.body.value.sessions) live.set(e.session!.sessionId, e);
+    if (f.body.case === "sessionUpdated" && f.body.value.entry) live.set(f.body.value.entry.session!.sessionId, f.body.value.entry);
+    if (f.body.case === "sessionEnded") live.delete(f.body.value.session!.sessionId);
+  }
+  return [...live.values()].find((e) => e.hostInstanceId)?.hostInstanceId;
+}
+
+async function connect(): Promise<void> {
+  const host = await until("pircd's endpoint", () => endpoint(), 90_000);
+  ch = await channel(noise, a, host, list);
+  taken = 0;
+  await until("v2 offered", () => ch!.client.frames.some((f) => f.body.case === "listState" && f.body.value.models.includes(2)), 10_000);
+  sendV2({ hello: { models: [2], minor: 5 } });
+  await until("listed", () => ch!.client.frames.some((f) => f.body.case === "v2" && fromBinary(HostFrameSchema, f.body.value).body.case === "listed"), 20_000);
+}
+
+async function drain(): Promise<void> {
+  if (!ch) return;
+  if (ch.closed()) {
+    ch = undefined;
+    return;
+  }
+  await ch.pump();
+  const fs = ch.client.frames;
+  for (; taken < fs.length; taken++) {
+    const f = fs[taken]!;
+    if (f.body.case === "v2") take(fromBinary(HostFrameSchema, f.body.value));
+  }
+}
+
+function take(f: HostFrame): void {
+  const b = f.body;
+  if (b.case === "session") {
+    sessions.set(keyOf(b.value.ref!), b.value.info!);
+    gone.delete(keyOf(b.value.ref!));
+  } else if (b.case === "gone") gone.add(keyOf(b.value.ref!));
+  else if (b.case === "snapshot") {
+    const x = held.get(keyOf(b.value.ref!));
+    if (!x) return;
+    x.parts.push(b.value.state!);
+    if (b.value.more) return;
+    const [first, ...rest] = x.parts.splice(0);
+    for (const p of rest) first!.entries.push(...p.entries);
+    x.s = applySnapshot(x.s, first!);
+    x.snapshots++;
+  } else if (b.case === "changes") {
+    const x = held.get(keyOf(b.value.ref!));
+    if (x) for (const e of b.value.events) applyEvent(x.s, e, { allChildren: false });
+  } else if (b.case === "reply") replies.set(b.value.clientSeq, f);
+}
+
+async function until<V>(what: string, pick: () => V | undefined | false, ms = 60_000): Promise<V> {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    await drain();
+    const v = pick();
+    if (v !== undefined && v !== false) return v;
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await sleep(150);
+  }
+}
+const sendV2 = (f: JsonValue) => ch!.client.send(create(ChannelFrameSchema, { body: { case: "v2", value: toBinary(ClientFrameSchema, fromJson(ClientFrameSchema, f)) } }));
+
+async function ask(x: Held, body: JsonValue, what: string): Promise<HostFrame> {
+  const n = seq++;
+  sendV2({ send: { clientSeq: String(n), ref: x.ref, ...(body as object) } });
+  return until(what, () => replies.get(n), 30_000);
+}
+
+async function command(x: Held, body: JsonValue, what: string): Promise<void> {
+  const r = await ask(x, { command: { idempotencyKey: `k${seq}`, ...(body as object) } }, what);
+  const v = r.body.case === "reply" ? r.body.value.result : undefined;
+  assert.ok(v?.case === "command" && v.value.body.case === "accepted", `${what}: ${json(v)}`);
+}
+
+// Everything of the path pircd and the adapter can give, paged in.
+async function fill(x: Held): Promise<void> {
+  for (let i = 0; i < 50; i++) {
+    const { missing } = conversation(x.s);
+    if (!missing) return;
+    const r = await ask(x, { older: { upto: missing, limit: 200 } }, `older before ${missing}`);
+    const v = r.body.case === "reply" ? r.body.value.result : undefined;
+    if (v?.case !== "older") throw new Error(`older ${missing}: ${json(v)}`);
+    applyPage(x.s, v.value);
+  }
+  throw new Error("the path never ended");
+}
+
+// The session working in `folder`, as the v2 list says.
+const sessionIn = (dir: string) =>
+  until(`the session in ${dir}`, () => {
+    for (const [k, info] of sessions) if (!gone.has(k) && info.folder === dir) return k;
+    return undefined;
+  }, 90_000);
+
+async function subscribe(k: string): Promise<Held> {
+  const [instance, session] = k.split("/") as [string, string];
+  const ref = { instance, session };
+  const x: Held = { ref, s: emptyState(), parts: [], snapshots: 0 };
+  held.set(k, x);
+  await ask(x, { subscribe: {} }, "subscribed");
+  await until("the snapshot", () => x.snapshots > 0);
+  return x;
+}
+
+// Answers what the agent asks with the first "allow" it offers.
+const answered = new Set<string>();
+async function answerRequests(x: Held): Promise<void> {
+  for (const r of x.s.requests) {
+    const k = `${r.id}@${r.revision}`;
+    if (answered.has(k) || r.kind.case !== "permission") continue;
+    answered.add(k);
+    const o = r.kind.value.options.find((o) => o.kind === 1) ?? r.kind.value.options.find((o) => o.kind === 2);
+    if (o) await command(x, { answer: { requestId: r.id, revision: r.revision, optionId: o.id } }, `answer ${r.title}`);
+  }
+}
+
+const status = (x: Held) => x.s.info?.state?.status ?? 0;
+const quiet = (x: Held) => !x.s.live?.replies.length && !Object.keys(x.s.live?.tools ?? {}).length;
+
+// Waits for the turn to start and end, answering permissions on the way.
+async function turn(x: Held, what: string, ms = 180_000): Promise<void> {
+  await until(`${what}: working`, () => status(x) === 2 || status(x) === 3, 30_000).catch(() => undefined);
+  const deadline = Date.now() + ms;
+  for (;;) {
+    await drain();
+    await answerRequests(x);
+    if (status(x) === 1 && quiet(x)) break;
+    if (Date.now() > deadline) throw new Error(`${what}: no end of turn; state ${json(x.s.info?.state)}`);
+    await sleep(200);
+  }
+  // What the agent saves after the turn's end.
+  await sleep(1500);
+  await drain();
+}
+
+// --- what each agent saved ---------------------------------------------------
+
+type Row = string;
+const norm = (t: string) => t.replace(/\s+/g, " ").trim();
+
+function piSaved(file: string, leaf?: string): Row[] {
+  const lines = readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, any>);
+  const byId = new Map(lines.filter((l) => l.id).map((l) => [l.id as string, l]));
+  const last = leaf ?? [...lines].reverse().find((l) => l.type === "message" || l.type === "compaction")?.id;
+  const path: Record<string, any>[] = [];
+  for (let id = last; id; id = byId.get(id)?.parentId) path.unshift(byId.get(id)!);
+  const out: Row[] = [];
+  for (const l of path) {
+    if (l.type === "compaction") out.push("compacted");
+    if (l.type !== "message") continue;
+    const m = l.message;
+    const parts = typeof m.content === "string" ? [{ type: "text", text: m.content }] : (m.content ?? []);
+    if (m.role === "user") out.push(`user: ${norm(parts.filter((p: any) => p.type === "text").map((p: any) => p.text).join("\n"))}`);
+    else if (m.role === "assistant") {
+      const text = norm(parts.filter((p: any) => p.type === "text").map((p: any) => p.text).join("\n"));
+      if (text) out.push(`agent: ${text}`);
+      for (const p of parts) if (p.type === "toolCall") out.push(`call ${p.id}`);
+    } else if (m.role === "toolResult") out.push(`result ${m.toolCallId}`);
+  }
+  return out;
+}
+
+function claudeSaved(file: string): Row[] {
+  const lines = readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, any>);
+  const out: Row[] = [];
+  // One reply comes as a line per block, under one message id.
+  let step = "";
+  let text: string[] = [];
+  let calls: string[] = [];
+  const flush = () => {
+    if (text.length && norm(text.join("\n"))) out.push(`agent: ${norm(text.join("\n"))}`);
+    for (const c of calls) out.push(`call ${c}`);
+    text = [];
+    calls = [];
+    step = "";
+  };
+  for (const l of lines) {
+    if (l.isSidechain || l.isMeta || (l.type !== "user" && l.type !== "assistant")) continue;
+    const c = l.message?.content;
+    if (l.type === "assistant") {
+      if (l.message.id !== step) flush();
+      step = l.message.id;
+      for (const b of c ?? []) {
+        if (b.type === "text") text.push(b.text);
+        if (b.type === "tool_use") calls.push(b.id);
+      }
+      continue;
+    }
+    flush();
+    if (typeof c === "string") {
+      if (!c.startsWith("<")) out.push(`user: ${norm(c)}`);
+    } else
+      for (const b of c ?? []) {
+        if (b.type === "tool_result") out.push(`result ${b.tool_use_id}`);
+        else if (b.type === "text" && !b.text.startsWith("<") && !b.text.startsWith("[Request interrupted")) out.push(`user: ${norm(b.text)}`);
+      }
+  }
+  flush();
+  return out;
+}
+
+// The client's conversation in the same rows, with the agent's own ids.
+function shown(x: Held, callId: (e: string) => string): Row[] {
+  const out: Row[] = [];
+  for (const e of conversation(x.s).entries) {
+    const k = e.kind;
+    if (k.case === "user") out.push(`user: ${norm(k.value.text)}`);
+    else if (k.case === "agent") {
+      const t = norm(k.value.blocks.filter((b) => b.kind === 1).map((b) => b.text).join("\n"));
+      if (t) out.push(`agent: ${t}`);
+    } else if (k.case === "call") out.push(`call ${callId(e.id)}`);
+    else if (k.case === "result") out.push(`result ${callId(k.value.callId)}`);
+    else if (k.case === "compacted") out.push("compacted");
+  }
+  return out;
+}
+
+function same(what: string, client: Row[], saved: Row[]): void {
+  if (json(client) === json(saved)) {
+    console.log(`  ${what}: the same ${client.length} rows`);
+    return;
+  }
+  const n = Math.max(client.length, saved.length);
+  const lines: string[] = [];
+  for (let i = 0; i < n; i++) if (client[i] !== saved[i]) lines.push(`  #${i}\n    client: ${client[i]?.slice(0, 160)}\n    saved:  ${saved[i]?.slice(0, 160)}`);
+  throw new Error(`${what}: the client's conversation differs from the agent's file\n${lines.slice(0, 12).join("\n")}`);
+}
+
+// Nothing the client shows as running once a turn ended.
+function settled(x: Held, what: string): void {
+  const running = rows(x.s).rows.filter((r) => r.running).map((r) => r.entry.id);
+  assert.deepEqual(running, [], `${what}: shown running after the turn`);
+  assert.equal(x.s.requests.length, 0, `${what}: requests left open`);
+}
+
+const findEntry = (x: Held, pred: (e: Entry) => boolean) => conversation(x.s).entries.find(pred);
+
+// --- pi -------------------------------------------------------------------
+
+async function piRun(): Promise<void> {
+  step(`pi on ${PI_MODEL}`);
+  const pi = await startPi(h, undefined, "", "pi", [], { config, env: { PIRC_SERVICE_MANAGER: "none" }, model: { id: PI_MODEL, authFrom: join(homedir(), ".pi/agent/auth.json") } });
+  if (!ch) await connect();
+  const k = await sessionIn(pi.work);
+  let x = await subscribe(k);
+  const sessions = join(T, "pi-sessions");
+  const file = () => {
+    const all = readdirSync(sessions, { recursive: true }).map(String).filter((f) => f.endsWith(".jsonl")).map((f) => join(sessions, f));
+    return all.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0]!;
+  };
+  const piCall = (id: string) => id.split("#")[1] ?? id;
+  const check = async (what: string, leaf?: string) => {
+    await fill(x);
+    settled(x, what);
+    same(what, shown(x, piCall), piSaved(file(), leaf));
+  };
+
+  step("pi: a prompt with tools");
+  await command(x, { prompt: { text: "Use the write tool to create notes.txt containing the word alpha. Then use the bash tool to run `cat notes.txt`. Then reply with one short sentence." } }, "prompt 1");
+  await turn(x, "prompt 1");
+  await check("after tools");
+
+  step("pi: two more turns");
+  await command(x, { prompt: { text: "Use bash to run `ls` and tell me how many files there are, in one sentence." } }, "prompt 2");
+  await turn(x, "prompt 2");
+  await command(x, { prompt: { text: "Reply with just the word ok." } }, "prompt 3");
+  await turn(x, "prompt 3");
+  await check("three turns");
+
+  step("pi: stopped while a tool runs");
+  await command(x, { prompt: { text: "Use bash to run `sleep 40`, then say done." } }, "prompt 4");
+  await until("the sleep running", () => Object.values(x.s.live?.tools ?? {}).some((t) => t.status === 2), 120_000);
+  await command(x, { action: { id: "stop" } }, "stop");
+  await turn(x, "stopped");
+  await check("after a stop");
+
+  step("pi: go back to the second prompt and ask something else");
+  const second = findEntry(x, (e) => e.kind.case === "user" && e.kind.value.text.startsWith("Use bash to run `ls`"));
+  assert.ok(second, "the second prompt shown");
+  await command(x, { action: { id: "navigate", entryId: second.id } }, "navigate");
+  await until("the leaf moved", () => x.s.leaf !== conversation(x.s).entries.at(-1)?.id || conversation(x.s).entries.length < 6, 30_000).catch(() => undefined);
+  await sleep(1000);
+  await drain();
+  await command(x, { prompt: { text: "Reply with just the word branched." } }, "prompt 5");
+  await turn(x, "prompt 5");
+  await check("after going back");
+  assert.ok(!findEntry(x, (e) => e.kind.case === "user" && e.kind.value.text.startsWith("Reply with just the word ok")), "the left branch is off the path");
+
+  step("pi: compact");
+  await command(x, { action: { id: "compact" } }, "compact");
+  await until("compacted", () => findEntry(x, (e) => e.kind.case === "compacted"), 180_000);
+  await turn(x, "compaction", 60_000);
+  await check("after compaction");
+
+  step("pi: pircd restarts; the client opens its channel again and resyncs");
+  const pid = readRecord(join(pircdPaths(config, pircdSettings(config)).stateDir, PID_FILE))?.pid;
+  assert.ok(pid && pid > 0, "pircd's pid");
+  process.kill(pid);
+  await until("the channel closed", () => !ch || ch.closed() !== undefined, 30_000);
+  ch = undefined;
+  await sleep(1000);
+  await connect();
+  const k2 = await sessionIn(pi.work);
+  x = await subscribe(k2);
+  await check("after pircd restarted");
+
+  step("pi: quit and resume (a new adapter on the same session)");
+  pi.keys("C-c");
+  await sleep(300);
+  pi.keys("C-d");
+  await until("pi's session gone", () => gone.has(keyOf(x.ref)), 30_000);
+  console.log("  (resume with pi -c is not driven here: startPi starts a new session)");
+}
+
+// --- Claude Code ----------------------------------------------------------
+
+async function claudeRun(): Promise<void> {
+  step(`Claude Code on ${CLAUDE_MODEL}`);
+  execFileSync("bash", [join(repo, "claude-code/build.sh")], { stdio: "inherit" });
+  const work = join(T, "claude-work");
+  mkdirSync(work);
+  const sock = `pirc-real-${process.pid}-claude`;
+  const tmux = (...a: string[]) => execFileSync("tmux", ["-L", sock, ...a], { encoding: "utf8", env: withoutRex(process.env) });
+  const env = { REX_SERVER: noRex(T), PIRC_CONFIG: config, PIRC_SERVICE_MANAGER: "none", PIRC_LOG: join(T, "claude-pirc.log") };
+  // The pane first, kept when what runs in it exits, so its last screen can be read.
+  tmux("-f", "/dev/null", "new-session", "-d", "-s", sock, "-x", "160", "-y", "45", "-c", work);
+  tmux("set-option", "-g", "remain-on-exit", "on");
+  tmux("respawn-pane", "-k", "-t", `=${sock}:`, "-c", work, "env", ...Object.entries(env).map(([k, v]) => `${k}=${v}`), "claude", "--setting-sources", "local", "--plugin-dir", join(repo, "claude-code/plugin"), "--model", CLAUDE_MODEL, "-n", "pirc-real-e2e");
+  h.onCleanup(() => {
+    let up = true;
+    try {
+      tmux("has-session", "-t", `=${sock}`);
+    } catch {
+      up = false;
+    }
+    if (up) tmux("kill-server");
+  });
+  const screen = () => tmux("capture-pane", "-p", "-t", `=${sock}:`);
+  const keys = (...k: string[]) => void tmux("send-keys", "-t", `=${sock}:`, ...k);
+  // A folder it has not seen asks to be trusted, at the computer.
+  const k = await (async () => {
+    const deadline = Date.now() + 90_000;
+    for (;;) {
+      if (!ch && endpoint()) await connect();
+      await drain();
+      const found = [...sessions].find(([kk, info]) => !gone.has(kk) && info.folder === work)?.[0];
+      if (found) return found;
+      // Its first choice is "No, exit".
+      if (/Yes, I trust this folder/.test(screen())) {
+        keys("Down");
+        await sleep(300);
+        keys("Enter");
+      }
+      if (Date.now() > deadline || /Pane is dead/.test(screen())) throw new Error(`Claude Code's session never came\n${screen()}`);
+      await sleep(1000);
+    }
+  })();
+  const x = await subscribe(k);
+  const callOf = (id: string) => (id.includes(".c.") ? id.slice(id.indexOf(".c.") + 3) : id).replace(/:r$/, "");
+  const transcript = () => {
+    const dir = join(homedir(), ".claude/projects", work.replace(/[^A-Za-z0-9]/g, "-"));
+    const all = readdirSync(dir).filter((f) => f.endsWith(".jsonl")).map((f) => join(dir, f));
+    return all.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0]!;
+  };
+  const check = async (what: string) => {
+    await fill(x);
+    settled(x, what);
+    same(what, shown(x, callOf), claudeSaved(transcript()));
+  };
+
+  step("Claude: a prompt with tools, permissions answered from the client");
+  await command(x, { prompt: { text: "Create a file hello.txt containing the word hi with the Write tool, then run `cat hello.txt` with Bash. Then reply in one short sentence." } }, "prompt 1");
+  await turn(x, "prompt 1");
+  await check("after tools");
+
+  step("Claude: parallel calls");
+  await command(x, { prompt: { text: "In a single message, call Bash twice in parallel: `echo one` and `echo two`. Then reply with just the word done." } }, "prompt 2");
+  await turn(x, "prompt 2");
+  await check("after parallel calls");
+
+  step("Claude: stopped while a tool runs");
+  await command(x, { prompt: { text: "Run exactly this with the Bash tool, in the foreground, not in the background: `for i in $(seq 40); do sleep 1; done`. Then say done." } }, "prompt 3");
+  await until("the sleep running", () => Object.values(x.s.live?.tools ?? {}).some((t) => t.status === 2) || x.s.requests.length > 0, 120_000);
+  await answerRequests(x);
+  await until("the sleep running", () => Object.values(x.s.live?.tools ?? {}).some((t) => t.status === 2), 60_000);
+  await command(x, { action: { id: "stop" } }, "stop");
+  await turn(x, "stopped");
+  await fill(x);
+  settled(x, "after a stop");
+  const cancelled = conversation(x.s).entries.filter((e) => e.kind.case === "result" && e.kind.value.status === 5);
+  console.log(`  after a stop: ${cancelled.length} call(s) ended cancelled`);
+  // Claude Code saves a result for a call cut off too; the client shows it
+  // cancelled.
+  same("after a stop", shown(x, callOf), claudeSaved(transcript()));
+
+  step("Claude: a turn after the stop");
+  await command(x, { prompt: { text: "Reply with just the word again." } }, "prompt 4");
+  await turn(x, "prompt 4");
+  await check("after the stop and a turn");
+
+  step("Claude: quit; its session ends for the client");
+  const t0 = Date.now();
+  keys("C-c");
+  await sleep(300);
+  keys("C-c");
+  const up = () => tmux("display-message", "-p", "-t", `=${sock}:`, "#{pane_dead}").trim() !== "1";
+  await until("Claude Code exited", () => !up(), 30_000);
+  const exited = Date.now() - t0;
+  await until("Claude's session gone", () => gone.has(k), 60_000);
+  console.log(`  exited after ${exited} ms; gone for the client after ${Date.now() - t0} ms`);
+}
+
+let code = 1;
+try {
+  await a.ready();
+  a.conn.send(create(FrameSchema, { body: { case: "subscribeSessions", value: {} } }));
+  if (runPi) await piRun();
+  if (runClaude) await claudeRun();
+  code = 0;
+  console.log("ok");
+} catch (e) {
+  console.error(e);
+  console.error(`--- pircd's log (tail) ---\n${pircdLog().split("\n").slice(-40).join("\n")}`);
+} finally {
+  await h.close();
+  process.exit(code);
+}
