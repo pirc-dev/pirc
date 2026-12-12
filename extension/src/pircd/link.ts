@@ -282,7 +282,11 @@ export class PircdLink {
     const spawn = this.o.spawn ?? spawnChild;
     const opts: SpawnOptions = { detached: true, stdio: ["ignore", log, log], env: this.o.env, cwd: this.o.cwd };
     const plain = () => {
-      const c = spawn(cmd[0]!, cmd.slice(1), opts);
+      // Through a shell that starts it and exits, so that pircd is no one's
+      // child: Claude Code ends the whole tree of a process its plugin
+      // opened (the bridge) when the session exits, detached or not.
+      const [file, args] = !this.o.spawn && process.platform !== "win32" ? ["/bin/sh", ["-c", '"$@" &', "sh", ...cmd]] : [cmd[0]!, cmd.slice(1)];
+      const c = spawn(file, args, opts);
       c.on("error", (e) => this.o.log(`pircd: ${e.message}`));
       c.unref();
     };
