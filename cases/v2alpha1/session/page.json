@@ -1,0 +1,365 @@
+{
+  "about": "A page (session.proto Page) is the path up to the entry the client lacks; the client keeps each entry of it it does not hold, whenever it comes. rows' `missing` is what the client asks for next (empty: it has the start). Here the client starts from a snapshot of e6 to e8 and asks for e5. Before the answer comes, the agent moves to a branch b6 off e5 that the client never had: the leaf is not held, so missing is b6 itself. The page up to e5 then comes and is taken (it is still right); the page up to b6 comes and is taken; a page sent twice changes nothing; one of a child not held is ignored.",
+  "holder": "client",
+  "steps": [
+    {
+      "snapshot": {
+        "entries": [
+          {
+            "id": "e6",
+            "parent": "e5",
+            "user": {
+              "text": "m6",
+              "from": 1
+            }
+          },
+          {
+            "id": "e7",
+            "parent": "e6",
+            "user": {
+              "text": "m7",
+              "from": 1
+            }
+          },
+          {
+            "id": "e8",
+            "parent": "e7",
+            "user": {
+              "text": "m8",
+              "from": 1
+            }
+          }
+        ],
+        "leaf": "e8"
+      }
+    },
+    {
+      "rows": {
+        "rows": [
+          {
+            "id": "e6"
+          },
+          {
+            "id": "e7"
+          },
+          {
+            "id": "e8"
+          }
+        ],
+        "missing": "e5"
+      }
+    },
+    {
+      "event": {
+        "moved": {
+          "leaf": "b6"
+        }
+      }
+    },
+    {
+      "rows": {
+        "rows": [],
+        "missing": "b6"
+      }
+    },
+    {
+      "page": {
+        "upto": "e5",
+        "entries": [
+          {
+            "id": "e3",
+            "parent": "e2",
+            "user": {
+              "text": "m3",
+              "from": 1
+            }
+          },
+          {
+            "id": "e4",
+            "parent": "e3",
+            "user": {
+              "text": "m4",
+              "from": 1
+            }
+          },
+          {
+            "id": "e5",
+            "parent": "e4",
+            "user": {
+              "text": "m5",
+              "from": 1
+            }
+          }
+        ],
+        "more": true
+      }
+    },
+    {
+      "rows": {
+        "rows": [],
+        "missing": "b6"
+      }
+    },
+    {
+      "page": {
+        "upto": "b6",
+        "entries": [
+          {
+            "id": "e4",
+            "parent": "e3",
+            "user": {
+              "text": "m4",
+              "from": 1
+            }
+          },
+          {
+            "id": "e5",
+            "parent": "e4",
+            "user": {
+              "text": "m5",
+              "from": 1
+            }
+          },
+          {
+            "id": "b6",
+            "parent": "e5",
+            "user": {
+              "text": "other branch",
+              "from": 1
+            }
+          }
+        ],
+        "more": true
+      }
+    },
+    {
+      "rows": {
+        "rows": [
+          {
+            "id": "e3"
+          },
+          {
+            "id": "e4"
+          },
+          {
+            "id": "e5"
+          },
+          {
+            "id": "b6"
+          }
+        ],
+        "missing": "e2"
+      }
+    },
+    {
+      "page": {
+        "upto": "b6",
+        "entries": [
+          {
+            "id": "e4",
+            "parent": "e3",
+            "user": {
+              "text": "m4",
+              "from": 1
+            }
+          },
+          {
+            "id": "e5",
+            "parent": "e4",
+            "user": {
+              "text": "m5",
+              "from": 1
+            }
+          },
+          {
+            "id": "b6",
+            "parent": "e5",
+            "user": {
+              "text": "other branch",
+              "from": 1
+            }
+          }
+        ],
+        "more": true
+      }
+    },
+    {
+      "page": {
+        "upto": "e2",
+        "entries": [
+          {
+            "id": "e1",
+            "user": {
+              "text": "m1",
+              "from": 1
+            }
+          },
+          {
+            "id": "e2",
+            "parent": "e1",
+            "user": {
+              "text": "m2",
+              "from": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "page": {
+        "upto": "m1",
+        "entries": [
+          {
+            "id": "m1",
+            "user": {
+              "text": "Run the tests",
+              "from": 1
+            },
+            "childId": "sub1"
+          }
+        ]
+      }
+    },
+    {
+      "state": {
+        "entries": [
+          {
+            "id": "e6",
+            "parent": "e5",
+            "user": {
+              "text": "m6",
+              "from": 1
+            }
+          },
+          {
+            "id": "e7",
+            "parent": "e6",
+            "user": {
+              "text": "m7",
+              "from": 1
+            }
+          },
+          {
+            "id": "e8",
+            "parent": "e7",
+            "user": {
+              "text": "m8",
+              "from": 1
+            }
+          },
+          {
+            "id": "e3",
+            "parent": "e2",
+            "user": {
+              "text": "m3",
+              "from": 1
+            }
+          },
+          {
+            "id": "e4",
+            "parent": "e3",
+            "user": {
+              "text": "m4",
+              "from": 1
+            }
+          },
+          {
+            "id": "e5",
+            "parent": "e4",
+            "user": {
+              "text": "m5",
+              "from": 1
+            }
+          },
+          {
+            "id": "b6",
+            "parent": "e5",
+            "user": {
+              "text": "other branch",
+              "from": 1
+            }
+          },
+          {
+            "id": "e1",
+            "user": {
+              "text": "m1",
+              "from": 1
+            }
+          },
+          {
+            "id": "e2",
+            "parent": "e1",
+            "user": {
+              "text": "m2",
+              "from": 1
+            }
+          }
+        ],
+        "leaf": "b6"
+      }
+    },
+    {
+      "rows": {
+        "rows": [
+          {
+            "id": "e1"
+          },
+          {
+            "id": "e2"
+          },
+          {
+            "id": "e3"
+          },
+          {
+            "id": "e4"
+          },
+          {
+            "id": "e5"
+          },
+          {
+            "id": "b6"
+          }
+        ],
+        "missing": ""
+      }
+    },
+    {
+      "event": {
+        "moved": {
+          "leaf": "e8"
+        }
+      }
+    },
+    {
+      "rows": {
+        "rows": [
+          {
+            "id": "e1"
+          },
+          {
+            "id": "e2"
+          },
+          {
+            "id": "e3"
+          },
+          {
+            "id": "e4"
+          },
+          {
+            "id": "e5"
+          },
+          {
+            "id": "e6"
+          },
+          {
+            "id": "e7"
+          },
+          {
+            "id": "e8"
+          }
+        ],
+        "missing": ""
+      }
+    }
+  ]
+}

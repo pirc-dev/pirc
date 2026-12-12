@@ -319,13 +319,12 @@ message Snapshot {
   pirc.v2alpha1.SessionState state = 2;
   // The number of the newest notice already pushed (Announce.pushed).
   uint64 pushed = 3;
-  // Whether earlier items exist is state.more_before, with its floor.
   reserved 4;
   // The SnapshotRequest answered, else 0.
   uint64 request_id = 5;
   // A snapshot over one frame is cut into parts, each a SessionState with
-  // more of the items, oldest first: this is not the last. Parts after the
-  // first carry items only.
+  // more of the entries: this is not the last. Parts after the first carry
+  // entries only.
   bool more = 6;
 }
 
@@ -363,30 +362,22 @@ message SnapshotRequest {
   string session_id = 2;
 }
 
-// Items older than pircd holds, for a client scrolling back.
+// Entries pircd does not hold, for a client scrolling back: the page of
+// the path up to `upto` (channel.proto's Older).
 message HistoryRequest {
   uint64 id = 1;
   string session_id = 2;
-  reserved 3;
-  // The page ends before this order: the client's floor, or its oldest
-  // item's.
-  uint64 before_order = 6;
+  // The entry the client lacks; the page ends with it.
+  string upto = 8;
   uint32 limit = 4;
-  // A child's items (an expanded subagent's); empty, the session's own.
-  string child_id = 5;
-  // The run (SessionState.run) before_order belongs to. The adapter
-  // refuses another run's, 6: its orders mean nothing in this one.
-  string run = 7;
+  reserved 3, 5, 6, 7;
 }
 
 message HistoryPage {
   uint64 id = 1;
-  // Oldest first, ending just before HistoryRequest.before_order; never
-  // starting inside a tie of orders.
-  repeated pirc.v2alpha1.Item items = 2;
-  bool more_before = 3;
-  // The run the page was made in.
-  string run = 5;
+  // As channel.proto's Page.
+  pirc.v2alpha1.Page page = 6;
+  reserved 2, 3, 5;
 }
 
 // A client's ListPastSessions, for this adapter's agent: asked of a

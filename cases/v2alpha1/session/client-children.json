@@ -1,70 +1,57 @@
 {
+  "about": "A client holds a child's log only once it expanded it (channel.proto ChildLog gave it the entries and leaf): Appended and Moved of other children are ignored, but for their Live, which every holder takes. A child with hasEntries gets no log at a client by itself. A snapshot that does not carry a child's leaf drops the client's entries of it (the channel no longer expands it).",
   "holder": "client",
-  "about": "A client holds a child's items only once it expanded it (channel.proto ChildItems gave it the list): items of other children are not kept. A Replace empties each held child's list unless it carries items for it.",
   "steps": [
     {
-      "start": {
-        "children": [
-          {
-            "id": "sub1",
-            "kind": 1,
-            "hasItems": true
+      "event": {
+        "child": {
+          "id": "sub1",
+          "kind": 1,
+          "title": "Run the tests",
+          "detail": "general-purpose",
+          "state": {
+            "status": 2
           },
-          {
-            "id": "sub2",
-            "kind": 1,
-            "hasItems": true
-          }
-        ],
-        "childItems": {
-          "sub1": {
-            "items": [
-              {
-                "id": "k1",
-                "order": "2",
-                "childId": "sub1",
-                "agent": {
-                  "blocks": [
-                    {
-                      "kind": 1,
-                      "text": "one"
-                    }
-                  ]
-                }
-              }
-            ]
-          }
+          "canStop": true,
+          "canMessage": true,
+          "hasEntries": true
         }
       }
     },
     {
       "event": {
-        "item": {
-          "id": "k2",
-          "order": "3",
-          "childId": "sub1",
-          "agent": {
-            "blocks": [
-              {
-                "kind": 1,
-                "text": "two"
-              }
-            ]
-          }
+        "child": {
+          "id": "sub2",
+          "parentId": "sub1",
+          "kind": 1,
+          "title": "Read the logs",
+          "state": {
+            "status": 2
+          },
+          "hasEntries": true
         }
       }
     },
     {
       "event": {
-        "item": {
-          "id": "m1",
-          "order": "4",
+        "appended": {
+          "entries": [
+            {
+              "id": "m2",
+              "user": {
+                "text": "Read the logs",
+                "from": 1
+              },
+              "childId": "sub2"
+            }
+          ],
           "childId": "sub2",
-          "agent": {
-            "blocks": [
+          "live": {
+            "replies": [
               {
-                "kind": 1,
-                "text": "not expanded"
+                "id": "r5",
+                "childId": "sub2",
+                "agent": {}
               }
             ]
           }
@@ -77,91 +64,259 @@
           {
             "id": "sub1",
             "kind": 1,
-            "hasItems": true
+            "title": "Run the tests",
+            "detail": "general-purpose",
+            "state": {
+              "status": 2
+            },
+            "canStop": true,
+            "canMessage": true,
+            "hasEntries": true
           },
           {
             "id": "sub2",
+            "parentId": "sub1",
             "kind": 1,
-            "hasItems": true
+            "title": "Read the logs",
+            "state": {
+              "status": 2
+            },
+            "hasEntries": true
           }
         ],
-        "childItems": {
-          "sub1": {
-            "items": [
-              {
-                "id": "k1",
-                "order": "2",
-                "childId": "sub1",
-                "agent": {
-                  "blocks": [
-                    {
-                      "kind": 1,
-                      "text": "one"
-                    }
-                  ]
-                }
-              },
-              {
-                "id": "k2",
-                "order": "3",
-                "childId": "sub1",
-                "agent": {
-                  "blocks": [
-                    {
-                      "kind": 1,
-                      "text": "two"
-                    }
-                  ]
-                }
-              }
-            ]
-          }
-        }
-      }
-    },
-    {
-      "event": {
-        "replace": {
-          "items": [
+        "live": {
+          "replies": [
             {
-              "id": "x1",
-              "order": "9",
-              "title": "Compacted",
-              "compacted": {
-                "summary": "Earlier work."
-              }
+              "id": "r5",
+              "childId": "sub2",
+              "agent": {}
             }
           ]
         }
       }
     },
     {
+      "childLog": {
+        "childId": "sub1",
+        "entries": [
+          {
+            "id": "m1",
+            "user": {
+              "text": "Run the tests",
+              "from": 1
+            },
+            "childId": "sub1"
+          }
+        ],
+        "leaf": "m1"
+      }
+    },
+    {
+      "rows": {
+        "rows": [
+          {
+            "id": "m1"
+          }
+        ],
+        "missing": "",
+        "childId": "sub1"
+      }
+    },
+    {
+      "event": {
+        "appended": {
+          "entries": [
+            {
+              "id": "n1",
+              "parent": "m1",
+              "agent": {
+                "blocks": [
+                  {
+                    "kind": 1,
+                    "text": "All pass."
+                  }
+                ],
+                "stopReason": 1
+              },
+              "childId": "sub1"
+            }
+          ],
+          "childId": "sub1"
+        }
+      }
+    },
+    {
+      "event": {
+        "moved": {
+          "leaf": "m2",
+          "childId": "sub2"
+        }
+      }
+    },
+    {
       "state": {
         "children": [
           {
             "id": "sub1",
             "kind": 1,
-            "hasItems": true
+            "title": "Run the tests",
+            "detail": "general-purpose",
+            "state": {
+              "status": 2
+            },
+            "canStop": true,
+            "canMessage": true,
+            "hasEntries": true
           },
           {
             "id": "sub2",
+            "parentId": "sub1",
             "kind": 1,
-            "hasItems": true
+            "title": "Read the logs",
+            "state": {
+              "status": 2
+            },
+            "hasEntries": true
           }
         ],
-        "childItems": {
-          "sub1": {}
+        "childLeaves": {
+          "sub1": "n1"
         },
-        "items": [
+        "entries": [
           {
-            "id": "x1",
-            "order": "9",
-            "title": "Compacted",
-            "compacted": {
-              "summary": "Earlier work."
+            "id": "m1",
+            "user": {
+              "text": "Run the tests",
+              "from": 1
+            },
+            "childId": "sub1"
+          },
+          {
+            "id": "n1",
+            "parent": "m1",
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 1,
+                  "text": "All pass."
+                }
+              ],
+              "stopReason": 1
+            },
+            "childId": "sub1"
+          }
+        ],
+        "live": {
+          "replies": [
+            {
+              "id": "r5",
+              "childId": "sub2",
+              "agent": {}
+            }
+          ]
+        }
+      }
+    },
+    {
+      "rows": {
+        "rows": [
+          {
+            "id": "m1"
+          },
+          {
+            "id": "n1"
+          }
+        ],
+        "missing": "",
+        "childId": "sub1"
+      }
+    },
+    {
+      "rows": {
+        "rows": [
+          {
+            "id": "r5",
+            "running": true
+          }
+        ],
+        "missing": "",
+        "childId": "sub2"
+      }
+    },
+    {
+      "snapshot": {
+        "children": [
+          {
+            "id": "sub1",
+            "kind": 1,
+            "title": "Run the tests",
+            "detail": "general-purpose",
+            "state": {
+              "status": 2
+            },
+            "canStop": true,
+            "canMessage": true,
+            "hasEntries": true
+          },
+          {
+            "id": "sub2",
+            "parentId": "sub1",
+            "kind": 1,
+            "title": "Read the logs",
+            "state": {
+              "status": 2
+            },
+            "hasEntries": true
+          }
+        ],
+        "entries": [
+          {
+            "id": "u1",
+            "user": {
+              "text": "Fix the test",
+              "from": 1
             }
           }
-        ]
+        ],
+        "leaf": "u1"
+      }
+    },
+    {
+      "state": {
+        "children": [
+          {
+            "id": "sub1",
+            "kind": 1,
+            "title": "Run the tests",
+            "detail": "general-purpose",
+            "state": {
+              "status": 2
+            },
+            "canStop": true,
+            "canMessage": true,
+            "hasEntries": true
+          },
+          {
+            "id": "sub2",
+            "parentId": "sub1",
+            "kind": 1,
+            "title": "Read the logs",
+            "state": {
+              "status": 2
+            },
+            "hasEntries": true
+          }
+        ],
+        "entries": [
+          {
+            "id": "u1",
+            "user": {
+              "text": "Fix the test",
+              "from": 1
+            }
+          }
+        ],
+        "leaf": "u1"
       }
     }
   ]

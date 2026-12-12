@@ -1,5 +1,5 @@
 {
-  "about": "A subagent and a background shell are children: each upserted whole by id, ended ones kept with their state until removed. A child's items are in its own list. Removing a child takes its items and its own children with them. This holder (pircd) holds every child's items.",
+  "about": "Children are replaced whole by id, ended ones kept with their state until removed. A child with hasEntries has a log of its own, its leaf in childLeaves (empty until its first entry). Its entries carry its childId. Removing a child takes its entries, its leaf and its own children (and theirs). This holder (pircd) holds every child's log.",
   "steps": [
     {
       "event": {
@@ -11,10 +11,9 @@
           "state": {
             "status": 2
           },
-          "model": "claude-haiku-5-5",
           "canStop": true,
           "canMessage": true,
-          "hasItems": true
+          "hasEntries": true
         }
       }
     },
@@ -28,7 +27,7 @@
           "state": {
             "status": 2
           },
-          "hasItems": true
+          "hasEntries": true
         }
       }
     },
@@ -41,95 +40,13 @@
           "state": {
             "status": 2
           },
-          "canStop": true,
-          "outputRef": "sh1:out",
+          "outputRef": "out-sh1",
           "outputSize": "120"
         }
       }
     },
     {
-      "event": {
-        "item": {
-          "id": "u1",
-          "order": "1",
-          "user": {
-            "text": "test it"
-          }
-        }
-      }
-    },
-    {
-      "event": {
-        "item": {
-          "id": "k1",
-          "order": "2",
-          "childId": "sub1",
-          "agent": {
-            "blocks": [
-              {
-                "kind": 1,
-                "text": "Running."
-              }
-            ]
-          }
-        }
-      }
-    },
-    {
-      "event": {
-        "item": {
-          "id": "k2",
-          "order": "3",
-          "childId": "sub2",
-          "agent": {
-            "blocks": [
-              {
-                "kind": 1,
-                "text": "Reading."
-              }
-            ]
-          }
-        }
-      }
-    },
-    {
       "state": {
-        "childItems": {
-          "sub1": {
-            "items": [
-              {
-                "id": "k1",
-                "order": "2",
-                "childId": "sub1",
-                "agent": {
-                  "blocks": [
-                    {
-                      "kind": 1,
-                      "text": "Running."
-                    }
-                  ]
-                }
-              }
-            ]
-          },
-          "sub2": {
-            "items": [
-              {
-                "id": "k2",
-                "order": "3",
-                "childId": "sub2",
-                "agent": {
-                  "blocks": [
-                    {
-                      "kind": 1,
-                      "text": "Reading."
-                    }
-                  ]
-                }
-              }
-            ]
-          }
-        },
         "children": [
           {
             "id": "sub1",
@@ -139,10 +56,9 @@
             "state": {
               "status": 2
             },
-            "model": "claude-haiku-5-5",
             "canStop": true,
             "canMessage": true,
-            "hasItems": true
+            "hasEntries": true
           },
           {
             "id": "sub2",
@@ -152,7 +68,7 @@
             "state": {
               "status": 2
             },
-            "hasItems": true
+            "hasEntries": true
           },
           {
             "id": "sh1",
@@ -161,20 +77,173 @@
             "state": {
               "status": 2
             },
-            "canStop": true,
-            "outputRef": "sh1:out",
+            "outputRef": "out-sh1",
             "outputSize": "120"
           }
         ],
-        "items": [
+        "childLeaves": {
+          "sub1": "",
+          "sub2": ""
+        }
+      }
+    },
+    {
+      "event": {
+        "appended": {
+          "entries": [
+            {
+              "id": "m1",
+              "user": {
+                "text": "Run the tests",
+                "from": 1
+              },
+              "childId": "sub1"
+            },
+            {
+              "id": "n1",
+              "parent": "m1",
+              "agent": {
+                "blocks": [
+                  {
+                    "kind": 1,
+                    "text": "All pass."
+                  }
+                ],
+                "stopReason": 1
+              },
+              "childId": "sub1"
+            }
+          ],
+          "childId": "sub1"
+        }
+      }
+    },
+    {
+      "event": {
+        "appended": {
+          "entries": [
+            {
+              "id": "m2",
+              "user": {
+                "text": "Read the logs",
+                "from": 1
+              },
+              "childId": "sub2"
+            }
+          ],
+          "childId": "sub2"
+        }
+      }
+    },
+    {
+      "event": {
+        "appended": {
+          "entries": [
+            {
+              "id": "u1",
+              "user": {
+                "text": "Fix the test",
+                "from": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "state": {
+        "children": [
+          {
+            "id": "sub1",
+            "kind": 1,
+            "title": "Run the tests",
+            "detail": "general-purpose",
+            "state": {
+              "status": 2
+            },
+            "canStop": true,
+            "canMessage": true,
+            "hasEntries": true
+          },
+          {
+            "id": "sub2",
+            "parentId": "sub1",
+            "kind": 1,
+            "title": "Read the logs",
+            "state": {
+              "status": 2
+            },
+            "hasEntries": true
+          },
+          {
+            "id": "sh1",
+            "kind": 3,
+            "title": "npm run watch",
+            "state": {
+              "status": 2
+            },
+            "outputRef": "out-sh1",
+            "outputSize": "120"
+          }
+        ],
+        "childLeaves": {
+          "sub1": "n1",
+          "sub2": "m2"
+        },
+        "entries": [
+          {
+            "id": "m1",
+            "user": {
+              "text": "Run the tests",
+              "from": 1
+            },
+            "childId": "sub1"
+          },
+          {
+            "id": "n1",
+            "parent": "m1",
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 1,
+                  "text": "All pass."
+                }
+              ],
+              "stopReason": 1
+            },
+            "childId": "sub1"
+          },
+          {
+            "id": "m2",
+            "user": {
+              "text": "Read the logs",
+              "from": 1
+            },
+            "childId": "sub2"
+          },
           {
             "id": "u1",
-            "order": "1",
             "user": {
-              "text": "test it"
+              "text": "Fix the test",
+              "from": 1
             }
           }
-        ]
+        ],
+        "leaf": "u1"
+      }
+    },
+    {
+      "rows": {
+        "rows": [
+          {
+            "id": "m1"
+          },
+          {
+            "id": "n1"
+          }
+        ],
+        "missing": "",
+        "childId": "sub1"
       }
     },
     {
@@ -186,58 +255,16 @@
           "detail": "general-purpose",
           "state": {
             "status": 1,
-            "stopReason": 2
+            "stopReason": 1
           },
-          "model": "claude-haiku-5-5",
-          "hasItems": true
-        }
-      }
-    },
-    {
-      "event": {
-        "childRemoved": {
-          "childId": "sh1"
+          "canStop": true,
+          "canMessage": true,
+          "hasEntries": true
         }
       }
     },
     {
       "state": {
-        "childItems": {
-          "sub1": {
-            "items": [
-              {
-                "id": "k1",
-                "order": "2",
-                "childId": "sub1",
-                "agent": {
-                  "blocks": [
-                    {
-                      "kind": 1,
-                      "text": "Running."
-                    }
-                  ]
-                }
-              }
-            ]
-          },
-          "sub2": {
-            "items": [
-              {
-                "id": "k2",
-                "order": "3",
-                "childId": "sub2",
-                "agent": {
-                  "blocks": [
-                    {
-                      "kind": 1,
-                      "text": "Reading."
-                    }
-                  ]
-                }
-              }
-            ]
-          }
-        },
         "children": [
           {
             "id": "sub1",
@@ -246,10 +273,11 @@
             "detail": "general-purpose",
             "state": {
               "status": 1,
-              "stopReason": 2
+              "stopReason": 1
             },
-            "model": "claude-haiku-5-5",
-            "hasItems": true
+            "canStop": true,
+            "canMessage": true,
+            "hasEntries": true
           },
           {
             "id": "sub2",
@@ -259,18 +287,63 @@
             "state": {
               "status": 2
             },
-            "hasItems": true
+            "hasEntries": true
+          },
+          {
+            "id": "sh1",
+            "kind": 3,
+            "title": "npm run watch",
+            "state": {
+              "status": 2
+            },
+            "outputRef": "out-sh1",
+            "outputSize": "120"
           }
         ],
-        "items": [
+        "childLeaves": {
+          "sub1": "n1",
+          "sub2": "m2"
+        },
+        "entries": [
+          {
+            "id": "m1",
+            "user": {
+              "text": "Run the tests",
+              "from": 1
+            },
+            "childId": "sub1"
+          },
+          {
+            "id": "n1",
+            "parent": "m1",
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 1,
+                  "text": "All pass."
+                }
+              ],
+              "stopReason": 1
+            },
+            "childId": "sub1"
+          },
+          {
+            "id": "m2",
+            "user": {
+              "text": "Read the logs",
+              "from": 1
+            },
+            "childId": "sub2"
+          },
           {
             "id": "u1",
-            "order": "1",
             "user": {
-              "text": "test it"
+              "text": "Fix the test",
+              "from": 1
             }
           }
-        ]
+        ],
+        "leaf": "u1"
       }
     },
     {
@@ -282,15 +355,28 @@
     },
     {
       "state": {
-        "items": [
+        "children": [
+          {
+            "id": "sh1",
+            "kind": 3,
+            "title": "npm run watch",
+            "state": {
+              "status": 2
+            },
+            "outputRef": "out-sh1",
+            "outputSize": "120"
+          }
+        ],
+        "entries": [
           {
             "id": "u1",
-            "order": "1",
             "user": {
-              "text": "test it"
+              "text": "Fix the test",
+              "from": 1
             }
           }
-        ]
+        ],
+        "leaf": "u1"
       }
     }
   ]

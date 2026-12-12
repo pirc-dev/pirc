@@ -1,127 +1,132 @@
 {
-  "about": "An undo takes the last prompt back: Truncate's composerText goes to the client's composer, not the state. A side question and its answer are items marked aside: kept in the list in order, shown apart.",
+  "about": "A side question and its answer are entries marked aside, on the path like any other: the client shows them apart.",
   "steps": [
     {
       "event": {
-        "item": {
-          "id": "u1",
-          "user": {
-            "text": "one"
-          },
-          "order": "1"
-        }
-      }
-    },
-    {
-      "event": {
-        "item": {
-          "id": "a1",
-          "agent": {
-            "blocks": [
-              {
-                "kind": 1,
-                "text": "one"
+        "appended": {
+          "entries": [
+            {
+              "id": "u1",
+              "user": {
+                "text": "Fix the test",
+                "from": 1
               }
-            ]
-          },
-          "order": "2"
-        }
-      }
-    },
-    {
-      "event": {
-        "item": {
-          "id": "u2",
-          "user": {
-            "text": "two"
-          },
-          "order": "3"
-        }
-      }
-    },
-    {
-      "event": {
-        "truncate": {
-          "afterOrder": "2",
-          "composerText": "two"
-        }
-      }
-    },
-    {
-      "event": {
-        "item": {
-          "id": "b1",
-          "aside": true,
-          "user": {
-            "text": "what is a1?",
-            "delivery": 5
-          },
-          "order": "4"
-        }
-      }
-    },
-    {
-      "event": {
-        "item": {
-          "id": "b2",
-          "aside": true,
-          "agent": {
-            "blocks": [
-              {
-                "kind": 1,
-                "text": "the first reply"
+            },
+            {
+              "id": "a1",
+              "parent": "u1",
+              "agent": {
+                "blocks": [
+                  {
+                    "kind": 1,
+                    "text": "Fixed."
+                  }
+                ],
+                "stopReason": 1
               }
-            ]
-          },
-          "order": "5"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "event": {
+        "appended": {
+          "entries": [
+            {
+              "id": "s1",
+              "parent": "a1",
+              "user": {
+                "text": "btw, what time is it?",
+                "from": 1
+              },
+              "aside": true
+            },
+            {
+              "id": "s2",
+              "parent": "s1",
+              "agent": {
+                "blocks": [
+                  {
+                    "kind": 1,
+                    "text": "Noon."
+                  }
+                ],
+                "stopReason": 1
+              },
+              "aside": true
+            }
+          ]
         }
       }
     },
     {
       "state": {
-        "items": [
+        "entries": [
           {
             "id": "u1",
             "user": {
-              "text": "one"
-            },
-            "order": "1"
+              "text": "Fix the test",
+              "from": 1
+            }
           },
           {
             "id": "a1",
+            "parent": "u1",
             "agent": {
               "blocks": [
                 {
                   "kind": 1,
-                  "text": "one"
+                  "text": "Fixed."
                 }
-              ]
-            },
-            "order": "2"
+              ],
+              "stopReason": 1
+            }
           },
           {
-            "id": "b1",
-            "aside": true,
+            "id": "s1",
+            "parent": "a1",
             "user": {
-              "text": "what is a1?",
-              "delivery": 5
+              "text": "btw, what time is it?",
+              "from": 1
             },
-            "order": "4"
+            "aside": true
           },
           {
-            "id": "b2",
-            "aside": true,
+            "id": "s2",
+            "parent": "s1",
             "agent": {
               "blocks": [
                 {
                   "kind": 1,
-                  "text": "the first reply"
+                  "text": "Noon."
                 }
-              ]
+              ],
+              "stopReason": 1
             },
-            "order": "5"
+            "aside": true
           }
-        ]
+        ],
+        "leaf": "s2"
+      }
+    },
+    {
+      "rows": {
+        "rows": [
+          {
+            "id": "u1"
+          },
+          {
+            "id": "a1"
+          },
+          {
+            "id": "s1"
+          },
+          {
+            "id": "s2"
+          }
+        ],
+        "missing": ""
       }
     }
   ]

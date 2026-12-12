@@ -1,13 +1,193 @@
 {
-  "about": "A client takes a Snapshot's state whole (channel.proto, Snapshot). Holding i1, a running tool and i3, and two expanded children (c1 with an item cx the snapshot's list for it leaves out), a snapshot from i3 that carries c1's list and c3's empty one leaves the client with the snapshot's items, floor and more_before, those two lists as carried, and no list for c2: nothing it held is kept, cx included. After it, an item of c2 is not kept (not expanded), nor i1 again (below the floor: an Older page brings it), while an item of c1 is.",
+  "about": "A client taking a snapshot (channel.proto Snapshot; session.ts applySnapshot) keeps the entries it holds, since an entry never changes, adds the snapshot's after them, and takes everything else from the snapshot: the leaf, Live, requests, the rest. Here the client held u1, a1, the call c2 and a reply in Live; pircd restarted meanwhile and its snapshot holds only the latest entries (c2, x2), the call ended, the reply gone. The client's path is whole again (u1 to x2) with nothing fetched, and the running tool and live reply are gone.",
   "holder": "client",
   "steps": [
-    {"start": {"items": [{"id": "i1", "order": "1", "user": {"text": "one"}}, {"id": "bg", "order": "2", "tool": {"name": "Bash", "status": 2}}, {"id": "i3", "order": "3", "user": {"text": "three"}}], "run": "r1", "children": [{"id": "c1", "hasItems": true}, {"id": "c2", "hasItems": true}], "childItems": {"c1": {"items": [{"id": "cx", "order": "0", "childId": "c1", "user": {"text": "x"}}, {"id": "ca", "order": "1", "childId": "c1", "user": {"text": "a"}}]}, "c2": {"items": [{"id": "cb", "order": "1", "childId": "c2", "user": {"text": "b"}}]}}}},
-    {"snapshot": {"state": {"items": [{"id": "i3", "order": "3", "user": {"text": "three"}}, {"id": "i4", "order": "4", "user": {"text": "four"}}], "run": "r1", "moreBefore": true, "floorOrder": "3", "children": [{"id": "c1", "hasItems": true}, {"id": "c2", "hasItems": true}, {"id": "c3", "hasItems": true}], "childItems": {"c1": {"items": [{"id": "ca", "order": "1", "childId": "c1", "user": {"text": "a"}}, {"id": "cc", "order": "2", "childId": "c1", "user": {"text": "c"}}]}, "c3": {}}}}},
-    {"state": {"items": [{"id": "i3", "order": "3", "user": {"text": "three"}}, {"id": "i4", "order": "4", "user": {"text": "four"}}], "run": "r1", "moreBefore": true, "floorOrder": "3", "children": [{"id": "c1", "hasItems": true}, {"id": "c2", "hasItems": true}, {"id": "c3", "hasItems": true}], "childItems": {"c1": {"items": [{"id": "ca", "order": "1", "childId": "c1", "user": {"text": "a"}}, {"id": "cc", "order": "2", "childId": "c1", "user": {"text": "c"}}]}, "c3": {}}}},
-    {"event": {"item": {"id": "ce", "order": "5", "childId": "c2", "user": {"text": "e"}}}},
-    {"event": {"item": {"id": "i1", "order": "1", "user": {"text": "one again"}}}},
-    {"event": {"item": {"id": "cd", "order": "3", "childId": "c1", "user": {"text": "d"}}}},
-    {"state": {"items": [{"id": "i3", "order": "3", "user": {"text": "three"}}, {"id": "i4", "order": "4", "user": {"text": "four"}}], "run": "r1", "moreBefore": true, "floorOrder": "3", "children": [{"id": "c1", "hasItems": true}, {"id": "c2", "hasItems": true}, {"id": "c3", "hasItems": true}], "childItems": {"c1": {"items": [{"id": "ca", "order": "1", "childId": "c1", "user": {"text": "a"}}, {"id": "cc", "order": "2", "childId": "c1", "user": {"text": "c"}}, {"id": "cd", "order": "3", "childId": "c1", "user": {"text": "d"}}]}, "c3": {}}}}
+    {
+      "event": {
+        "appended": {
+          "entries": [
+            {
+              "id": "u1",
+              "user": {
+                "text": "Fix the test",
+                "from": 1
+              }
+            },
+            {
+              "id": "a1",
+              "parent": "u1",
+              "agent": {
+                "blocks": [
+                  {
+                    "kind": 1,
+                    "text": "Fixed."
+                  }
+                ],
+                "stopReason": 1
+              }
+            },
+            {
+              "id": "c2",
+              "parent": "a1",
+              "call": {
+                "name": "Bash",
+                "kind": 6,
+                "summary": "make",
+                "input": "make"
+              }
+            }
+          ],
+          "live": {
+            "replies": [
+              {
+                "id": "r1",
+                "agent": {
+                  "blocks": [
+                    {
+                      "kind": 1,
+                      "text": "Mak"
+                    }
+                  ]
+                }
+              }
+            ],
+            "tools": {
+              "c2": {
+                "status": 2
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "snapshot": {
+        "entries": [
+          {
+            "id": "c2",
+            "parent": "a1",
+            "call": {
+              "name": "Bash",
+              "kind": 6,
+              "summary": "make",
+              "input": "make"
+            }
+          },
+          {
+            "id": "x2",
+            "parent": "c2",
+            "result": {
+              "callId": "c2",
+              "status": 3,
+              "output": "ok"
+            }
+          }
+        ],
+        "leaf": "x2",
+        "live": {},
+        "info": {
+          "sessionId": "s1",
+          "agent": {
+            "id": "claude-code",
+            "name": "Claude Code",
+            "version": "2.1.341",
+            "adapterVersion": "0.7.0"
+          },
+          "folder": "/work/app",
+          "startedAt": "1796900000000",
+          "state": {
+            "status": 2
+          },
+          "deliveries": [
+            2,
+            3,
+            4
+          ]
+        }
+      }
+    },
+    {
+      "state": {
+        "info": {
+          "sessionId": "s1",
+          "agent": {
+            "id": "claude-code",
+            "name": "Claude Code",
+            "version": "2.1.341",
+            "adapterVersion": "0.7.0"
+          },
+          "folder": "/work/app",
+          "startedAt": "1796900000000",
+          "state": {
+            "status": 2
+          },
+          "deliveries": [
+            2,
+            3,
+            4
+          ]
+        },
+        "entries": [
+          {
+            "id": "u1",
+            "user": {
+              "text": "Fix the test",
+              "from": 1
+            }
+          },
+          {
+            "id": "a1",
+            "parent": "u1",
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 1,
+                  "text": "Fixed."
+                }
+              ],
+              "stopReason": 1
+            }
+          },
+          {
+            "id": "c2",
+            "parent": "a1",
+            "call": {
+              "name": "Bash",
+              "kind": 6,
+              "summary": "make",
+              "input": "make"
+            }
+          },
+          {
+            "id": "x2",
+            "parent": "c2",
+            "result": {
+              "callId": "c2",
+              "status": 3,
+              "output": "ok"
+            }
+          }
+        ],
+        "leaf": "x2",
+        "live": {}
+      }
+    },
+    {
+      "rows": {
+        "rows": [
+          {
+            "id": "u1"
+          },
+          {
+            "id": "a1"
+          },
+          {
+            "id": "c2",
+            "result": "x2"
+          }
+        ],
+        "missing": ""
+      }
+    }
   ]
 }

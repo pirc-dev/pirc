@@ -27,7 +27,7 @@ syntax = "proto3";
 //   too when a frame could not reach it (the computer's connection went):
 //   it gets that error once the connection is back, and what was sent
 //   meanwhile comes whole after its hello. With nothing to pace a
-//   snapshot's parts, a snapshot there holds a session's latest items
+//   snapshot's parts, a snapshot there holds a session's latest entries
 //   within two of the relay's frames, the rest an Older away.
 //
 // A client that speaks v2 to a computer that does not is served today's
@@ -66,8 +66,8 @@ message HostFrame {
     Snapshot snapshot = 7;
     // A subscribed session's events, in order.
     Changes changes = 8;
-    // A child's items, whole, when a client expands it.
-    ChildItems child_items = 9;
+    // A child's log, when a client expands it.
+    ChildLog child_log = 10;
   }
 }
 
@@ -75,7 +75,7 @@ message ClientHello {
   // The model versions the client speaks. 2 for this one.
   repeated uint32 models = 1;
   // The minor version of model 2 the client knows: which event kinds,
-  // items, requests and fields were added since 2.0 (0 for 2.0 itself).
+  // entries, requests and fields were added since 2.0 (0 for 2.0 itself).
   // pircd never sends a client an event of a kind from a later minor: it
   // sends the session whole instead (Snapshot reason 6), whose unknown
   // parts the client shows by their fallback text.
@@ -156,10 +156,10 @@ message Send {
     // caught up from, else the one the position gives.
     Subscribe subscribe = 3;
     Unsubscribe unsubscribe = 4;
-    // A page of the session's items older than the client has.
+    // A page of the path before what the client holds.
     Older older = 5;
-    // Send a child's items too, or stop. A subscription carries no
-    // child's items (Item.child_id) until its child is expanded.
+    // Send a child's entries too, or stop. A subscription carries no
+    // child's entries (Entry.child_id) until its child is expanded.
     Expand expand = 6;
     // A prompt, an answer, a setting, an action (session.proto).
     SessionCommand command = 7;
@@ -182,22 +182,15 @@ message Subscribe {
 message Unsubscribe {}
 
 message Older {
-  reserved 1;
+  reserved 1, 3, 4, 5;
   // At most this many; pircd may send fewer, to fit a frame.
   uint32 limit = 2;
-  // An expanded child's older items, not the session's.
-  string child_id = 3;
-  // The page ends before this order (Item.order): the order of the oldest
-  // item the client holds of that list, or the list's floor_order when it
-  // holds none. pircd passes it to the adapter as it is, so it works for
-  // items pircd itself no longer holds.
-  uint64 before_order = 4;
-  // The run (SessionState.run) the client's items, and so before_order,
-  // came from. pircd refuses one that is not the session's run now, 6,
-  // and passes it on (HistoryRequest.run), so an adapter that restarted
-  // meanwhile refuses it too: the client takes the session's snapshot
-  // instead.
-  string run = 5;
+  // The entry the client lacks: the first missing of the path it shows
+  // (the parent of the oldest entry it holds of it, or the leaf itself
+  // after a move to an entry it never had), the session's or an expanded
+  // child's. The page ends with it. pircd answers from what it holds, and
+  // asks the adapter for what it does not (HistoryRequest).
+  string upto = 6;
 }
 
 message Expand {
@@ -212,7 +205,7 @@ message Reply {
     Done done = 2;
     // A SessionCommand's own reply.
     SessionReply command = 3;
-    OlderPage older = 4;
+    Page older = 4;
     ComputerReply computer = 5;
     // Refused by pircd before reaching the agent, with Rejection's codes:
     // 2 busy, retryable:
@@ -239,34 +232,6 @@ message Reply {
 
 message Done {}
 
-message OlderPage {
-  // Oldest first, ending just before Older.before_order.
-  repeated Item items = 1;
-  bool more_before = 2;
-  // With more_before: the client's new floor for that list, the order of
-  // the first item here.
-  uint64 floor_order = 3;
-  // The run the page was made in (HistoryPage.run). A client ignores a
-  // page from another run than its items'.
-  string run = 4;
-  // The request's Older.before_order and child_id, as it gave them.
-  uint64 before_order = 5;
-  string child_id = 6;
-  // A client takes a page only when it still holds that list, the list
-  // has more_before, the page is of the run its items are, the page's
-  // before_order is the order of the oldest item it holds of that list
-  // (its floor_order when it holds none), and it has applied no Snapshot,
-  // Replace or Truncate (nor, for a child's page, ChildItems of that
-  // child) since it sent the request. It then puts the page's items before
-  // the list's, leaving out any it holds already and any at or after
-  // before_order, and takes the page's more_before, and its floor_order
-  // with more_before (none without).
-  // Otherwise it ignores the page, and asks again (from where its list
-  // begins now) only if the list is still held, has more_before and is of
-  // the page's run. protocol/session.ts applyOlder is this rule.
-  // cases/v2alpha1/session/older.json pins it.
-}
-
 // Open values: 1 NEW, the client gave no position; 2 EPOCH, pircd
 // restarted since the client's position; 3 WINDOW, the position is older
 // than pircd keeps; 4 SLOW, events were dropped for a client taking them
@@ -283,37 +248,28 @@ message OlderPage {
 // stream of newer events does not become a stream of snapshots. Other
 // sessions on the channel are not held.
 //
-// A snapshot's state carries child_items only for the children this
-// channel has expanded (Expand), each whole; for any other child, none.
-// So an expanded child stays current across a snapshot of any reason.
+// A snapshot's state carries the entries of the children this channel has
+// expanded (Expand) and their leaves; for any other child, none. So an
+// expanded child stays current across a snapshot of any reason.
 //
-// A snapshot holds the session's latest items, not always all of them
-// (more_before, floor_order). The client takes its state whole: each list
-// it carries replaces the client's own, older items it paged in
-// included, which an Older page brings back, and a child's list it does
-// not carry is dropped (Expand brings it back). Items pircd no longer holds
-// may have changed since the client got them (a tool ending), and a
-// compaction, a rewind or a new run of the adapter may have replaced
-// them, so none is kept.
-//
-// A snapshot, an OlderPage and a ChildItems list each start at an item,
-// never inside a run of items of equal order (orders are unique within a
-// list, so this only guards against an adapter that breaks that).
+// A snapshot holds the latest entries of each path, not always all of them.
+// The client keeps the entries it holds (an entry never changes) and adds
+// the snapshot's, and takes everything else in the state whole: the
+// leaves, Live, requests, settings and the rest. It then asks for what it
+// lacks of a path it shows (Older).
 message Snapshot {
   SessionRef ref = 1;
   string epoch = 2;
   // The seq this snapshot stands at: the next event is seq + 1.
   uint64 seq = 3;
   uint32 reason = 4;
-  // Whether older items exist is the state's own (more_before,
-  // floor_order).
   SessionState state = 5;
   reserved 6;
   // A snapshot over one frame (1 MiB) is cut into parts: this is not the
-  // last. The first part's state is whole but for the items that did not
-  // fit; each later part's state holds only more items, in order, and
-  // more of child_items, every other field empty and ignored. The parts follow each other on the
-  // channel with nothing between.
+  // last. The first part's state is whole but for the entries that did not
+  // fit; each later part's state holds only more entries, every other
+  // field empty and ignored. The parts follow each other on the channel
+  // with nothing between.
   bool more = 7;
   reserved 8;
 }
@@ -321,11 +277,9 @@ message Snapshot {
 // A subscribed session's events, in order. pircd numbers every event of a
 // session; `seq` is the number of the last one here, where the client
 // stands once it has applied them. Events this channel is not sent (an
-// unexpanded child's items) are numbered too, so seq may move on by more
-// than the events here. pircd tells a child's events by the item they name
-// (an append names no child). A truncate or a replace goes to every
-// subscriber: one that holds none of an unexpanded child's items finds
-// nothing of them to drop. A subscribe within the window gets these with no
+// unexpanded child's Appended and Moved) are numbered too, so seq may move
+// on by more than the events here. Live goes to every subscriber, children's
+// live replies included. A subscribe within the window gets these with no
 // snapshot. pircd keeps a window of each session's events, at least the
 // last 1024 or 4 MiB, whichever holds more, and no more than 16 MiB.
 message Changes {
@@ -334,14 +288,13 @@ message Changes {
   repeated SessionEvent events = 3;
 }
 
-// An expanded child's items, oldest first, as pircd holds them at seq;
-// its later items come in Changes.
-message ChildItems {
+// An expanded child's log as pircd holds it at seq: the latest entries of
+// its path and its leaf. The client keeps them with any it holds of that
+// child. Its later entries come in Changes.
+message ChildLog {
   SessionRef ref = 1;
   string child_id = 2;
   uint64 seq = 3;
-  reserved 4, 5;
-  // The child's list as pircd holds it, with its more_before and
-  // floor_order: it replaces what the client holds of that child.
-  ItemList list = 6;
+  repeated Entry entries = 4;
+  string leaf = 5;
 }

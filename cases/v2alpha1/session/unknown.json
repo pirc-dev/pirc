@@ -1,52 +1,79 @@
 {
-  "about": "An item with no kind the client knows, as an older client receives a newer kind, is kept and shown from its title and text; open numbers a client does not know are kept as they are.",
+  "about": "An entry with no kind the client knows, as an older client receives a newer kind, is kept and shown from its title and text; open numbers a client does not know are kept as they are.",
   "steps": [
     {
       "event": {
-        "item": {
-          "id": "w1",
-          "title": "Web search",
-          "text": "pirc relay end to end encryption",
-          "order": "1"
-        }
-      }
-    },
-    {
-      "event": {
-        "item": {
-          "id": "c1",
-          "title": "Shell",
-          "text": "ls",
-          "tool": {
-            "name": "shell",
-            "kind": 99,
-            "status": 42
-          },
-          "order": "2"
+        "appended": {
+          "entries": [
+            {
+              "id": "w1",
+              "title": "Web search",
+              "text": "pirc relay end to end encryption"
+            },
+            {
+              "id": "c9",
+              "parent": "w1",
+              "title": "Shell",
+              "text": "ls",
+              "call": {
+                "name": "shell",
+                "kind": 99
+              }
+            },
+            {
+              "id": "r9",
+              "parent": "c9",
+              "result": {
+                "callId": "c9",
+                "status": 42
+              }
+            }
+          ]
         }
       }
     },
     {
       "state": {
-        "items": [
+        "entries": [
           {
             "id": "w1",
             "title": "Web search",
-            "text": "pirc relay end to end encryption",
-            "order": "1"
+            "text": "pirc relay end to end encryption"
           },
           {
-            "id": "c1",
+            "id": "c9",
+            "parent": "w1",
             "title": "Shell",
             "text": "ls",
-            "tool": {
+            "call": {
               "name": "shell",
-              "kind": 99,
+              "kind": 99
+            }
+          },
+          {
+            "id": "r9",
+            "parent": "c9",
+            "result": {
+              "callId": "c9",
               "status": 42
-            },
-            "order": "2"
+            }
           }
-        ]
+        ],
+        "leaf": "r9"
+      }
+    },
+    {
+      "rows": {
+        "rows": [
+          {
+            "id": "w1"
+          },
+          {
+            "id": "c9",
+            "result": "r9"
+          }
+        ],
+        "missing": ""
       }
     }
   ]

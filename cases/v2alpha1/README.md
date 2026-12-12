@@ -11,13 +11,17 @@ schema; the schema is made to fit them, then every implementation is.
   launching an agent, checking a folder, past sessions.
 - `selfhosted/`: the same over a self-hosted relay (`v1alpha1`), where
   pircd holds one connection per agent's instance.
-- `session/`: a session's content (items, requests, settings, children,
-  the queue, actions) and the adapter's side (local link version 4). A
-  `snapshot` step is a client taking a Snapshot's state whole; an `older`
-  step a client given an OlderPage, `result` saying what it does with it
-  (`taken`, `again` or `done`, as `protocol/session.ts` applyOlder), and
-  `changed` that it applied a Snapshot, Replace or Truncate (or ChildItems
-  of the page's child) since asking.
+- `session/`: a session's content (the log, requests, settings,
+  children, the queue, actions) as every holder applies it
+  (`protocol/session.ts`). A `snapshot` step is a client taking a
+  Snapshot's state (applySnapshot: the entries it holds stay), a `page`
+  step a Page, a `childLog` step a ChildLog, and a `rows` step what the
+  client shows of a log (`rows`: each call with its result, running while
+  in Live, then the live reply; `missing`, the entry it would ask for
+  next). `holder` is `client` when the holder keeps only the children it
+  expanded; otherwise it is pircd, which keeps every child's.
+  `cases/v2alpha1/gen-session.py` writes them, each expected state by
+  hand.
 
 ## Common shapes
 
@@ -30,9 +34,9 @@ Frames are Protocol Buffers' JSON form, 64-bit integers as strings.
 - A device is named by its key ID on the account's list, shortened in
   cases to `dev-a`, `dev-b`: the `client` pircd's welcome gives it, and
   the name in `UserMessage.client` and `RequestClosed.answered_by`.
-- Items here carry only an `id` and a `text`, `childId` when a child's;
-  `"filler": n` in an item stands for n letters `x` of text, so that large
-  items fit in a file. What a client does with an item is `session/`'s.
+- Entries in channel cases carry only what the case needs; `"filler": n`
+  in any object stands for n letters `x` of its `text`, so that large ones
+  fit in a file. What a client does with an entry is `session/`'s.
 
 ## Channel and computer cases
 
@@ -53,10 +57,11 @@ by `"on"`: `"a"` when absent. Each step is one of:
 ```
 
 Local frames are `local.proto`'s, shortened: `snapshot` (`session`,
-`state`, `moreBefore`), `events` (`session`, `events`), `reply` (the
+`state`), `events` (`session`, `events`), `reply` (the
 `command` it answers, numbered from 1 in the order pircd sent them, and
-the `reply`), `historyPage` (the `request` it answers), and pircd's
-`command` (`session`, `client`, `command`) and `history`. An adapter's
+the `reply`), `historyPage` (the `request` it answers, and its `page`),
+and pircd's `command` (`session`, `client`, `command`) and `history`
+(`session`, `upto`, `limit`). An adapter's
 catalogue, run by its manifest to list past sessions while none of its
 sessions runs, is the instance `catalogue:<agent>`, with `pastSessions`
 both ways.
@@ -71,7 +76,7 @@ request is with the agent: retryable), 4 gone, 6 conflict (answered
 first by another, or an earlier revision), 7 too many (subscriptions), 8
 not offered (an agent that cannot be launched here, anything marked at
 the computer). Commands and computer requests carry an
-`idempotencyKey`; items an `order`.
+`idempotencyKey`.
 
 A snapshot's reason, open numbers: 1 new (no position), 2 epoch (pircd
 restarted since), 3 window (the position is older than pircd keeps), 4
