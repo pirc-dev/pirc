@@ -5,7 +5,7 @@
 // session's view (view.ts, SessionView.sessionModel); open values stay numbers, as
 // session.proto has them, so a value a later model adds reaches the page,
 // which shows it by its label. Nothing here runs only on Node.
-import type { Computer, Option as OptionMsg, Request as RequestMsg, SessionState } from "@pirc/protocol/v2";
+import { rows, type Computer, type Option as OptionMsg, type Request as RequestMsg, type SessionState } from "@pirc/protocol/v2";
 
 export interface SessionModel {
   agent?: { id: string; name: string; version: string };
@@ -34,8 +34,9 @@ export interface SessionModel {
   queue?: { entries: { id: string; text: string; delivery: number; editable: boolean; mine: boolean }[]; complete: boolean };
   actions: ActionView[];
   children: ChildView[];
-  // The session's tool calls as the agent describes them, by item ID (the
-  // same as today's tool call's).
+  // The tool calls of the session's conversation as the agent describes
+  // them, by the call's entry ID (the same as today's tool call's): its
+  // status the result's, else the running tool's (Live).
   tools: Record<string, ToolView>;
   // The agents its computer has, and whether each can be started there
   // (computer.proto, AgentInfo).
@@ -64,7 +65,7 @@ export interface OptionView {
 export interface RequestView {
   id: string;
   revision: number;
-  itemId: string;
+  entryId: string;
   childId: string;
   title: string;
   text: string;
@@ -107,7 +108,7 @@ export interface ActionView {
 }
 
 export interface ToolView {
-  // ToolCall.kind and .status (session.proto).
+  // ToolCall.kind, and ToolResult.status or LiveTool.status (session.proto).
   kind: number;
   status: number;
   summary: string;
@@ -129,7 +130,7 @@ export interface ChildView {
   model: string;
   canStop: boolean;
   canMessage: boolean;
-  hasItems: boolean;
+  hasEntries: boolean;
   cost?: number;
 }
 
@@ -144,7 +145,7 @@ function request(r: RequestMsg): RequestView {
     : k.case === "url" ? { case: "url", url: k.value.url }
     : k.case === "planReview" ? { case: "planReview", plan: k.value.plan, path: k.value.path, options: k.value.options.map(option), takesReply: k.value.takesReply }
     : { case: "other" };
-  return { id: r.id, revision: r.revision, itemId: r.itemId, childId: r.childId, title: r.title, text: r.text, expiresAt: Number(r.expiresAt), blocking: r.blocking, atComputer: r.atComputer, kind };
+  return { id: r.id, revision: r.revision, entryId: r.entryId, childId: r.childId, title: r.title, text: r.text, expiresAt: Number(r.expiresAt), blocking: r.blocking, atComputer: r.atComputer, kind };
 }
 
 /** The page's view of a session's model state; `client` is this device as pircd names it (HostWelcome.client). */
@@ -180,7 +181,15 @@ export function sessionModel(s: SessionState, client = "", closed: { requestId: 
     actions: (s.actions?.actions ?? []).map((a) => ({ id: a.id, label: a.label, available: a.available, unavailableReason: a.unavailableReason, atComputer: a.atComputer, takes: [...a.takes] })),
     closed: closed.map((c) => ({ requestId: c.requestId, title: c.title, outcome: c.outcome, mine: !!client && c.answeredBy === client, reason: c.reason, at: c.at })),
     agentsHere: (computer?.agents ?? []).map((a) => ({ id: a.agent?.id ?? "", name: a.agent?.name ?? "", launch: a.launch, why: a.why, headless: a.headless })),
-    tools: Object.fromEntries(s.items.flatMap((it) => (it.kind.case === "tool" ? [[it.id, { kind: it.kind.value.kind, status: it.kind.value.status, summary: it.kind.value.summary, description: it.kind.value.description, added: it.kind.value.changes.reduce((n, c) => n + c.added, 0), removed: it.kind.value.changes.reduce((n, c) => n + c.removed, 0) }]] : []))),
+    tools: Object.fromEntries(
+      rows(s).rows.flatMap(({ entry: e, result }) => {
+        if (e.kind.case !== "call") return [];
+        const r = result?.kind.case === "result" ? result.kind.value : undefined;
+        const changes = r?.changes ?? [];
+        const status = r?.status ?? s.live?.tools[e.id]?.status ?? 0;
+        return [[e.id, { kind: e.kind.value.kind, status, summary: e.kind.value.summary, description: e.kind.value.description, added: changes.reduce((n, c) => n + c.added, 0), removed: changes.reduce((n, c) => n + c.removed, 0) }]];
+      }),
+    ),
     children: s.children.map((c) => ({
       id: c.id,
       parentId: c.parentId,
@@ -192,7 +201,7 @@ export function sessionModel(s: SessionState, client = "", closed: { requestId: 
       model: c.model,
       canStop: c.canStop,
       canMessage: c.canMessage,
-      hasItems: c.hasItems,
+      hasEntries: c.hasEntries,
       cost: c.cost,
     })),
     commands: (s.commands?.commands ?? []).map((c) => ({ name: c.name, description: c.description, kind: c.kind, argumentHint: c.argumentHint, atComputer: c.atComputer, action: c.action })),

@@ -129,7 +129,7 @@ test("the web app's Client speaks v2 to pircd and shows both pis' sessions", { s
     assert.equal(held.length, 2, JSON.stringify(held.map((x) => x.session)));
     for (const x of held) {
       const st = links[0]!.state(x.instance, x.session);
-      assert.ok(st?.items.some((it) => it.kind.case === "agent"), `${x.session}: its reply in the state`);
+      assert.ok(st?.entries.some((e) => e.kind.case === "agent"), `${x.session}: its reply in the state`);
     }
     // The page's view of each says what the model does: the agent, and
     // that its turn ended.
@@ -154,9 +154,9 @@ test("the web app's Client speaks v2 to pircd and shows both pis' sessions", { s
     // from where its copy stood, it comes whole and current again.
     const linkA = sessions.modelOf(refA)!;
     linkA.unwatch(refA.instanceId, refA.sessionId);
-    assert.equal(linkA.state(refA.instanceId, refA.sessionId)?.items.length ?? 0, 0);
+    assert.equal(linkA.state(refA.instanceId, refA.sessionId)?.entries.length ?? 0, 0);
     linkA.watch(refA.instanceId, refA.sessionId);
-    await until("a whole again", () => (linkA.state(refA.instanceId, refA.sessionId)?.items.length ?? 0) > 0, 30_000);
+    await until("a whole again", () => (linkA.state(refA.instanceId, refA.sessionId)?.entries.length ?? 0) > 0, 30_000);
 
     // A request the link answers from the state it holds (the models)
     // reaches the Client, which is waiting for it by then.

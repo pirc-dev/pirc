@@ -77,7 +77,7 @@ const CLAUDE_SETTINGS: SessionModel["settings"] = [
 const AGENTS_HERE: SessionModel["agentsHere"] = [{ id: "pi", name: "pi", launch: true, why: "", headless: false }, { id: "claude-code", name: "Claude Code", launch: true, why: "", headless: false }, { id: "codex", name: "Codex", launch: false, why: "codex is not on the PATH", headless: false }];
 
 // What Claude Code started beside the turn.
-const child = (id: string, kind: number, title: string, o: Partial<SessionModel["children"][number]> = {}) => ({ id, parentId: "", kind, title, detail: "", status: 2, stopReason: 0, model: "", canStop: true, canMessage: false, hasItems: false, ...o });
+const child = (id: string, kind: number, title: string, o: Partial<SessionModel["children"][number]> = {}) => ({ id, parentId: "", kind, title, detail: "", status: 2, stopReason: 0, model: "", canStop: true, canMessage: false, hasEntries: false, ...o });
 const CLAUDE_CHILDREN: SessionModel["children"] = [
   child("c1", 1, "Find the half-open paths", { detail: "Explore", model: "haiku", canMessage: true }),
   child("c2", 3, "npm test -- --watch", { detail: "npm test -- --watch" }),
@@ -432,15 +432,15 @@ const asking = QUESTIONS[asked] ?? QUESTIONS.guard;
 const opt = (id: string, label: string, kind: number, o: Partial<OptionView> = {}): OptionView => ({ id, label, description: "", kind, rule: "", effect: "", atComputer: false, takesReply: false, ...o });
 const REQUESTS: Record<string, RequestView> = {
   permission: {
-    id: "r-perm", revision: 1, itemId: "", childId: "", title: "Bash", text: "Claude wants to run a command", expiresAt: 0, blocking: true, atComputer: false,
+    id: "r-perm", revision: 1, entryId: "", childId: "", title: "Bash", text: "Claude wants to run a command", expiresAt: 0, blocking: true, atComputer: false,
     kind: { case: "permission", subject: 1, target: "ssh web-2 'grep -r 502 /srv/api/logs'", folder: "~/src/api", options: [opt("yes", "Yes", 1), opt("always", "Yes, and don't ask again for ssh web-2:*", 3, { rule: "Bash(ssh web-2:*)" }), opt("no", "No, and tell Claude what to do differently", 4, { takesReply: true })] },
   },
   review: {
-    id: "r-plan", revision: 1, itemId: "", childId: "", title: "Ready to code?", text: "Claude has written up a plan", expiresAt: 0, blocking: true, atComputer: false,
+    id: "r-plan", revision: 1, entryId: "", childId: "", title: "Ready to code?", text: "Claude has written up a plan", expiresAt: 0, blocking: true, atComputer: false,
     kind: { case: "planReview", plan: "## Find the 502s\n\n1. Grep the api logs on web-2 for 502s in the last day\n2. Group them by upstream\n3. Report the top three with a sample request each", path: "~/.claude/plans/find-502s.md", takesReply: true, options: [opt("approve", "Approve", 1, { atComputer: true }), opt("change", "Tell Claude what to change", 4, { takesReply: true })] },
   },
   secret: {
-    id: "r-key", revision: 1, itemId: "", childId: "", title: "Unlock the deploy key", text: "The key is encrypted", expiresAt: 0, blocking: true, atComputer: false,
+    id: "r-key", revision: 1, entryId: "", childId: "", title: "Unlock the deploy key", text: "The key is encrypted", expiresAt: 0, blocking: true, atComputer: false,
     kind: { case: "form", questions: [
       { id: "pass", header: "Passphrase", text: "For ~/.ssh/deploy_ed25519", kind: 1, options: [], other: false, secret: true, required: true },
       { id: "remember", header: "Keep it unlocked", text: "", kind: 4, options: [opt("turn", "For this turn", 0), opt("session", "For the session", 0)], other: false, secret: false, required: false },

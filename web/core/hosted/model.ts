@@ -1,7 +1,7 @@
 // A computer's sessions over the session protocol v2 (pirc.v2alpha1,
 // channel.proto), on a channel to its host endpoint once its ListState
 // says it serves v2: the hello, the computer, every session's info, the
-// watched sessions subscribed and held whole as the model's state
+// watched sessions subscribed and held as the model's state
 // (protocol/session.ts), and what the Client asks carried out as v2
 // commands. The Client (core/client.ts) still reads today's protocol, so
 // each session is also given to it as today's frames, derived from the
@@ -18,15 +18,17 @@ import {
   HostFrameSchema,
   SessionReplySchema,
   SessionStateSchema,
+  applyPage,
+  applySnapshot,
+  conversation,
   emptyState,
+  findEntry,
   reduce,
   type Computer,
   type ComputerReply,
   type ComputerRequest,
+  type Entry,
   type HostFrame,
-  type Item,
-  type ItemList,
-  type OlderPage,
   type Rejection,
   type Reply,
   type SessionCommand,
@@ -46,7 +48,7 @@ export const MINOR = 0;
 export const BUDGET = (1 << 20) - 64 * 1024;
 /** An Upload command's data, at most: well inside a frame. */
 export const UPLOAD_PART = 512 * 1024;
-/** Pages of older items fetched for one history, at most, and their size. */
+/** Pages of earlier entries fetched for one history, at most, and their size. */
 export const HISTORY_PAGES = 8;
 export const HISTORY_PAGE = 200;
 /** Files of today's prompts in pieces, all sessions together, and how long they wait. */
@@ -88,9 +90,6 @@ interface Held {
   draining: number;
   // Today's events have been started for the Client (Derivation.start).
   started: boolean;
-  // Counts what cut the session's list (Snapshot, Replace, Truncate): a
-  // page of older items asked for before one is not taken.
-  cuts: number;
 }
 
 /** A request that no longer waits, with what it asked and how it ended (session.proto, RequestClosed). */
@@ -225,12 +224,7 @@ export class ModelLink {
         if (!h.parts) h.parts = { epoch: s.epoch, seq: s.seq, reason: s.reason, state: s.state ?? emptyState() };
         else {
           const more = s.state ?? emptyState();
-          h.parts.state.items.push(...more.items);
-          for (const [id, list] of Object.entries(more.childItems)) {
-            const had = h.parts.state.childItems[id];
-            if (had) had.items.push(...list.items);
-            else h.parts.state.childItems[id] = list;
-          }
+          h.parts.state.entries.push(...more.entries);
         }
         if (s.more) return;
         const p = h.parts;
@@ -249,19 +243,17 @@ export class ModelLink {
           const r = h.state.requests.find((x) => x.id === c.requestId);
           h.closed = [...h.closed, { requestId: c.requestId, title: r?.title ?? "", outcome: c.outcome, answeredBy: c.answeredBy, reason: c.reason, at: Date.now() }].slice(-CLOSED_KEPT);
         }
-        if (events.some((e) => e.body.case === "replace" || e.body.case === "truncate")) h.cuts++;
+        // Entries sent again that were held already: today's clients have them.
+        let repeated: Set<Entry> | undefined;
+        for (const e of events) {
+          if (e.body.case !== "appended") continue;
+          for (const x of e.body.value.entries) if (findEntry(h.state, x.id)) (repeated ??= new Set()).add(x);
+        }
         h.state = reduce(h.state, events, { allChildren: false });
         h.seq = b.value.seq;
         if (h.state.info) h.info = h.state.info;
-        const out = h.d.derive(h.state, events);
+        const out = h.d.derive(h.state, events, repeated);
         this.give(h, out);
-        return this.o.changed?.(h.instance, h.session);
-      }
-      case "childItems": {
-        const ref = b.value.ref;
-        const h = ref && this.held.get(key(ref.instance, ref.session));
-        if (!h?.state || !h.current || !h.watched || h.draining || !b.value.list) return;
-        h.state.childItems[b.value.childId] = b.value.list;
         return this.o.changed?.(h.instance, h.session);
       }
     }
@@ -272,19 +264,19 @@ export class ModelLink {
     let h = this.held.get(k);
     if (!h) {
       const d = new Derivation(instance, session, { computer: () => this.computer ?? create(ComputerSchema), budget: () => BUDGET }, 0n);
-      h = { instance, session, info: undefined, state: undefined, epoch: "", seq: 0n, d, watched: false, waiting: [], closed: [], current: false, draining: 0, started: false, cuts: 0 };
+      h = { instance, session, info: undefined, state: undefined, epoch: "", seq: 0n, d, watched: false, waiting: [], closed: [], current: false, draining: 0, started: false };
       this.held.set(k, h);
     }
     return h;
   }
 
-  // A session whole: its state replaces what was held, older items paged
-  // in included (channel.proto, Snapshot).
-  private snapshot(h: Held, epoch: string, seq: bigint, s: SessionState): void {
+  // A session whole: the entries held stay, the rest is the snapshot's
+  // (channel.proto, Snapshot).
+  private snapshot(h: Held, epoch: string, seq: bigint, snap: SessionState): void {
     const fresh = !h.started;
     h.started = true;
-    h.cuts++;
     h.current = true;
+    const s = h.state ? applySnapshot(h.state, snap) : snap;
     h.state = s;
     h.epoch = epoch;
     h.seq = seq;
@@ -425,39 +417,28 @@ export class ModelLink {
     deliver(h.d.replyOf(m, reply));
   }
 
-  // Today's history from the state held, after pages of older items from
-  // pircd while the client's limit is not reached.
+  // Today's history from the path held, after pages of the entries before
+  // it from pircd, until there are `limit` (every one for 0, up to
+  // HISTORY_PAGES pages). A page is right whenever it comes, and is kept.
   private async history(h: Held, m: SessionMessage, deliver: (m: SessionMessage) => void): Promise<void> {
     if (m.body.case !== "historyRequest") return;
     const id = messageRequestId(m);
     const r = m.body.value;
-    let older: Item[] = [];
-    let more = true;
-    for (let i = 0; i < HISTORY_PAGES && h.state?.moreBefore; i++) {
+    for (let i = 0; ; i++) {
       const state = h.state;
-      const cuts = h.cuts;
-      const { m: page, cut } = h.d.historyOf(state, id, r.limit, r.afterEntryId, older, more);
+      if (!state) return deliver(errorReply(id, ErrorCode.SESSION_GONE, "the session has ended"));
+      const p = conversation(state);
+      const { m: page, cut } = h.d.historyOf(state, id, r.limit, r.afterEntryId, p.entries, p.missing !== "");
       const v = page.body.value as { items: unknown[]; truncated: boolean; fromEntry: boolean };
-      if (!v.truncated || v.fromEntry || cut || (r.limit > 0 && v.items.length >= r.limit) || !more) return deliver(page);
-      const before = older[0]?.order ?? state.floorOrder;
-      const got = await this.ask(h.instance, h.session, { case: "older", value: { limit: HISTORY_PAGE, beforeOrder: before, run: state.run, childId: "" } });
-      if (got?.case !== "older") break;
-      const p: OlderPage = got.value;
-      // By the client's rule (applyOlder): a page asked for before the list
-      // was cut, or that no longer ends where it was asked from, is not
-      // taken, and the pages so far go too. It starts again from the list
-      // as it is now, unless that has nothing older or is of another run.
-      if (h.cuts !== cuts || p.beforeOrder !== before || p.run !== state.run) {
-        older = [];
-        more = true;
-        if (!h.state?.moreBefore || p.run !== h.state.run) break;
-        continue;
-      }
-      older.unshift(...p.items);
-      more = p.moreBefore && p.items.length > 0;
+      // Earlier pages would not help: what follows the entry was found, the
+      // limit is reached, the frame is full, or the path is whole.
+      if (i >= HISTORY_PAGES || !v.truncated || v.fromEntry || cut || (r.limit > 0 && v.items.length >= r.limit) || !p.missing) return deliver(page);
+      const got = await this.ask(h.instance, h.session, { case: "older", value: { limit: HISTORY_PAGE, upto: p.missing } });
+      // None came, or it brought nothing new: what there is.
+      const now = h.state;
+      if (got?.case !== "older" || !now || !got.value.entries.some((e) => !findEntry(now, e.id))) i = HISTORY_PAGES;
+      else applyPage(now, got.value);
     }
-    if (!h.state) return deliver(errorReply(id, ErrorCode.SESSION_GONE, "the session has ended"));
-    deliver(h.d.history(h.state, id, r.limit, r.afterEntryId, older, more));
   }
 
   // A piece of a file for a prompt to come, as today's pis take it.
@@ -559,4 +540,3 @@ export function computerReplyV1(requestId: string, r: ComputerReply | Rejection)
   return accepted(requestId);
 }
 
-export type { ItemList };
