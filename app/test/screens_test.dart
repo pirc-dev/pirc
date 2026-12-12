@@ -47,7 +47,7 @@ import 'package:pirc/ui/lock_screen.dart';
 import 'package:pirc/ui/scan_screen.dart';
 import 'package:pirc/ui/selectable.dart';
 import 'package:pirc/ui/spend_shown.dart';
-import 'package:pirc/ui/usage.dart' show ContextMeter, ContextRing;
+import 'package:pirc/ui/usage.dart' show ContextMeter, ContextRing, Spend, showUsage;
 import 'package:pirc/ui/devices.dart';
 import 'package:pirc/ui/hosts.dart';
 import 'package:pirc/ui/files.dart';
@@ -2188,6 +2188,17 @@ void main() {
     spendShown.value = true;
     await tester.pump();
     expect(find.text('61% context · \$1.84'), findsOneWidget);
+  });
+
+  testWidgets("context with no cost counted: the sheet says context only, once, in the agent's name", (tester) async {
+    await tester.pumpWidget(frame(Builder(builder: (context) => CupertinoButton(onPressed: () => showUsage(context, const Spend(contextTokens: 120000, contextWindow: 200000, agent: 'Claude Code')), child: const Text('open')))));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.text('Context'), findsOneWidget, reason: 'the title only');
+    expect(find.text('60% used'), findsOneWidget);
+    expect(find.text('Cost'), findsNothing);
+    expect(find.text('In the list, the bar beside a session is this meter.'), findsOneWidget);
+    expect(find.textContaining('Claude Code compacts it'), findsOneWidget);
   });
 
   testWidgets("the header's context and cost, tapped, say what they are", (tester) async {

@@ -144,12 +144,13 @@ Future<void> showUsage(BuildContext context, Spend u) => showSheet<void>(context
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 20, children: [
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 6, children: [
               Row(spacing: 8, children: [
-                Expanded(child: Text('Context', style: head)),
+                // Alone, the sheet's title says it already.
+                if (u.cost != null) Expanded(child: Text('Context', style: head)),
                 if (u.pctText != null) ContextMeter(u, width: 40),
                 Text(u.pctText != null ? '${u.pctText} used' : 'Not known yet', style: head),
               ]),
               Text('$context0 When it is nearly full, ${u.agent} compacts it: it sums up the earlier part to make room.', style: body),
-              Text("In the list, the bar beside a session's cost is this meter.", style: body.copyWith(color: look.ink3)),
+              Text(u.cost == null ? 'In the list, the bar beside a session is this meter.' : "In the list, the bar beside a session's cost is this meter.", style: body.copyWith(color: look.ink3)),
             ]),
             if (u.cost != null)
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 6, children: [

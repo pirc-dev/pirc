@@ -68,7 +68,8 @@ function Explained(p: { usage: UsageOf; close: () => void }) {
       <div className="flex flex-col gap-5 px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] cards:px-4 native:px-5">
         <section className="flex flex-col gap-1.5">
           <h3 className={head}>
-            <span className="flex-1">Context</span>
+            {/* Alone, the sheet's title says it already. */}
+            {u.cost !== undefined && <span className="flex-1">Context</span>}
             {pct && <Meter usage={u} className="w-10 self-center" />}
             <span>{pct ? `${pct} used` : "Not known yet"}</span>
           </h3>
@@ -80,7 +81,7 @@ function Explained(p: { usage: UsageOf; close: () => void }) {
               : `This conversation fills ${tokensText(u.contextTokens)} of the model's ${tokensText(u.contextWindow)} tokens of context, all of which the model reads each turn.`}
             {" "}When it is nearly full, {agent} compacts it: it sums up the earlier part to make room.
           </p>
-          <p className={`${body} text-ink3`}>In the list, the bar beside a session's cost is this meter.</p>
+          <p className={`${body} text-ink3`}>{u.cost === undefined ? "In the list, the bar beside a session is this meter." : "In the list, the bar beside a session's cost is this meter."}</p>
         </section>
         {u.cost !== undefined && (
           <section className="flex flex-col gap-1.5">
