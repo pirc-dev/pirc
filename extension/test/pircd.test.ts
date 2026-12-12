@@ -217,6 +217,28 @@ describe("pircd processes", { concurrency: true }, () => {
     assert.ok(!existsSync(s.paths.socket));
   });
 
+  test("a restart keeps the start lock until its pircd listens, so the pis that lost the old one join it", async () => {
+    const s = setup(30);
+    const key = await signingKey();
+    const a = link(s, "iiiiiiiiiiiiiiii", key);
+    const b = link(s, "jjjjjjjjjjjjjjjj", key);
+    const first = await until("both connected", () => pidOf(a.l) && pidOf(b.l) === pidOf(a.l) && pidOf(a.l));
+    try {
+      await a.l.restart();
+      const rec = readRecord(join(s.paths.stateDir, PID_FILE));
+      assert.ok(rec && rec.pid !== first && !gone(rec.pid), "the new pircd is up once restart returns");
+      await until("both on the new pircd", () => pidOf(a.l) === rec.pid && pidOf(b.l) === rec.pid);
+      await new Promise((r) => setTimeout(r, 1500));
+      assert.ok(!gone(rec.pid), "and it stays: no pi started another");
+      assert.equal(readRecord(join(s.paths.stateDir, PID_FILE))?.pid, rec.pid);
+    } finally {
+      a.l.close();
+      b.l.close();
+      const p = readRecord(join(s.paths.stateDir, PID_FILE));
+      if (p) process.kill(p.pid, "SIGTERM");
+    }
+  });
+
   test("a hung pircd is replaced", async () => {
     const s = setup(30);
     const key = await signingKey();
