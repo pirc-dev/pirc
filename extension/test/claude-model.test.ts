@@ -654,7 +654,7 @@ test("Fable review round 6: who sent a prompt, by its origin; history's counts; 
     assert.ok(it);
     return it.from;
   };
-  assert.deepEqual([from("typed"), from("<task-notification>done</task-notification>"), from("old plugin"), from("from Claude's remote")], [1, 3, 1, 0]);
+  assert.deepEqual([from("typed"), from("Background task ended"), from("old plugin"), from("from Claude's remote")], [1, 3, 1, 0]);
   c.onLine({ t: "turn_start" });
   c.onLine({ t: "ask", id: "q3", tool: "AskUserQuestion", input: { questions: [{ question: "Which?", options: [{ label: "a" }, { label: "b" }], multiSelect: false }] }, suggestions: [] });
   const q = flush().requests[0];
@@ -872,4 +872,28 @@ test("a prompt of photos alone previews as its images", async () => {
   const { cmd, flush } = rig();
   await cmd({ case: "prompt", value: { text: "", attachments: [{ mediaType: "image/png", inline: new Uint8Array([1]) }, { mediaType: "image/jpeg", inline: new Uint8Array([2]) }] } });
   assert.equal(flush().info?.latest?.text, "2 images");
+});
+
+test("a background task's notice and another session's message are no person's, in a line each, live and in the history", () => {
+  const task = '<task-notification>\n<task-id>b1</task-id>\n<output-file>/tmp/b1.output</output-file>\n<status>completed</status>\n<summary>Background command "Build 22" completed (exit code 0)</summary>\n</task-notification>';
+  const peer = 'Another Claude session sent a message:\n<cross-session-message from="uds:/tmp/x.sock" from-name="reviewer" from-mode="bypass">\nPlease publish.\n</cross-session-message>\n\nThis came from another Claude session — not typed by your user.';
+  const sent: SessionEvent[] = [];
+  const c = new ClaudeSession({ version: "1", models: MODELS, emit: (b) => sent.push(...b), savePhoto: () => "/p", title: () => undefined, command: async () => ({ ok: true, text: "" }) });
+  c.onLine({ t: "hello", sessionId: "s1", cwd: "/w", transcript: "/t.jsonl", model: "claude-sonnet-5-5", history: [
+    { role: "user", text: task },
+    { role: "user", text: peer },
+    { role: "user", text: "mentions <task-notification> in passing" },
+  ] });
+  c.onLine({ t: "user", text: task, origin: "task-notification" });
+  c.onLine({ t: "user", text: peer, origin: "peer" });
+  c.model.flush();
+  const s = reduce(emptyState(), sent);
+  assert.deepEqual(users(s).map((u) => [u.from, u.text]), [
+    [3, 'Background command "Build 22" completed (exit code 0)'],
+    [3, "reviewer: Please publish."],
+    [0, "mentions <task-notification> in passing"],
+    [3, 'Background command "Build 22" completed (exit code 0)'],
+    [3, "reviewer: Please publish."],
+  ]);
+  assert.equal(s.info?.latest?.text, "reviewer: Please publish.");
 });

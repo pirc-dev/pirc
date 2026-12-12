@@ -151,9 +151,12 @@ export class ClaudeSession {
     switch (e.t) {
       case "hello":
         return this.hello(e);
-      case "user":
-        this.user(String(e.text ?? ""), fromOrigin(String(e.origin ?? "composer")));
+      case "user": {
+        const text = String(e.text ?? "");
+        const told = noPerson(text);
+        this.user(told ?? text, told !== undefined ? 3 : fromOrigin(String(e.origin ?? "composer")));
         return;
+      }
       case "turn_start":
         this.turn++;
         this.aborted = false;
@@ -311,14 +314,16 @@ export class ClaudeSession {
       if (t) at = BigInt(t);
       if (r.role === "user") {
         // A client's photos, named in the prompt, shown as photos.
-        const { text, paths } = photoPaths(typed(r.text ?? ""));
+        // What no person sent says so, in a line, not as Claude Code's tags.
+        const told = noPerson(r.text ?? "");
+        const { text, paths } = photoPaths(told ?? typed(r.text ?? ""));
         const found = paths.map((p) => this.o.readPhoto?.(p));
         // A photo gone from its file has no bytes to fetch either.
         const attachments = images(paths.map((p, i) => ({ mimeType: photoType(p), data: found[i] ?? new Uint8Array() })), (i) => (found[i] ? this.photoRef(paths[i]) : ""));
         if (!text && !attachments.length) continue;
         // Each prompt typed starts a turn of the history.
         turnId = `h${++turns}`;
-        out.push({ id: this.id(`h${n++}`), turnId, at, ...this.cut(text, (t) => ({ kind: { case: "user" as const, value: { text: t, attachments, from: 0 } } })) });
+        out.push({ id: this.id(`h${n++}`), turnId, at, ...this.cut(text, (t) => ({ kind: { case: "user" as const, value: { text: t, attachments, from: told !== undefined ? 3 : 0 } } })) });
         continue;
       }
       const uses = r.toolUses ?? [];
@@ -970,6 +975,28 @@ function summarize(name: string, input: string): string {
 // What a person typed, from a user row of Claude Code's history: a slash
 // command is kept as they typed it (`/model opus`); its output and Claude
 // Code's own notes in user rows are not theirs, and are left out.
+/**
+ * A prompt Claude Code made for no person, as its message: a background
+ * task's notice (its summary), another session's message (who sent it, and
+ * its body). Undefined for any other prompt.
+ */
+export function noPerson(text: string): string | undefined {
+  const tasks = [...text.matchAll(/<task-notification>([\s\S]*?)<\/task-notification>/g)];
+  if (tasks.length && /^\s*<task-notification>/.test(text)) {
+    return tasks.map(([, t]) => tag(t, "summary") || `Background task ${tag(t, "status") || "ended"}`).join("\n");
+  }
+  const peer = /<cross-session-message\b([^>]*)>\n?([\s\S]*?)\n?<\/cross-session-message>/.exec(text);
+  if (peer && /^\s*(Another Claude session sent a message:\s*)?<cross-session-message\b/.test(text)) {
+    const name = /\bfrom-name="([^"]*)"/.exec(peer[1])?.[1] || /\bfrom="([^"]*)"/.exec(peer[1])?.[1] || "Another session";
+    return `${name}: ${peer[2].trim()}`;
+  }
+  return undefined;
+}
+
+function tag(text: string, name: string): string {
+  return new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(text)?.[1].trim() ?? "";
+}
+
 // How a client's photo is named in the prompt Claude gets: Claude reads it
 // from that file.
 export function photoLine(path: string): string {
