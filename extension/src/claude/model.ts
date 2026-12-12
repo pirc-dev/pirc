@@ -83,6 +83,8 @@ export class ClaudeSession {
   // The step's content blocks by Claude's index, as our block numbers.
   private blocks = new Map<number, number>();
   private nextBlock = 0;
+  // Replies of the step after the first, when a call came between.
+  private part = 0;
   private calls = new Map<string, string>();
   private noticeNumber: bigint | undefined;
   private compactions = 0;
@@ -158,9 +160,13 @@ export class ClaudeSession {
         if (!id || id === "undefined") return;
         this.calls.set(String(e.key), id);
         const input = JSON.stringify(e.input ?? {});
-        // Its call is written at the step's end; a step that ended unsaid
-        // leaves it to be written here.
-        if (!this.model.entry(this.callId(id))) this.writeCalls([{ id, name: String(e.name), input }]);
+        // Its call is written at the step's end, but Claude Code may run a
+        // call while its step still streams, and a step may end unsaid: then
+        // here, after the reply that came before it.
+        if (!this.model.entry(this.callId(id))) {
+          const reply = this.replyNow();
+          this.writeCalls([{ id, name: String(e.name), input }], reply.length ? reply[0]!.id : undefined, reply);
+        }
         this.inputs.set(id, input);
         return this.model.setTool(this.callId(id), { status: 2, cancellable: true, turnId: this.turnId() });
       }
@@ -386,11 +392,18 @@ export class ClaudeSession {
     this.agentItem = this.id(`a${this.turn}.${this.step}`);
     this.blocks.clear();
     this.nextBlock = 0;
+    this.part = 0;
     this.stepTools = [];
   }
 
   private delta(kind: number, index: number, text: string): void {
     if (!this.agentItem || !text) return;
+    // Text after a call the step's reply was written for: a reply of its own.
+    if (this.model.entry(this.agentItem)) {
+      this.agentItem = this.id(`a${this.turn}.${this.step}.${++this.part}`);
+      this.blocks.clear();
+      this.nextBlock = 0;
+    }
     if (!this.model.reply(this.agentItem)) this.model.setReply(this.agentItem, { turnId: this.turnId(), at: BigInt(this.now()), kind: { case: "agent", value: { model: this.stepModel } } });
     let b = this.blocks.get(index);
     if (b === undefined) {
@@ -400,8 +413,40 @@ export class ClaudeSession {
     this.model.replyText(this.agentItem, b, text, kind);
   }
 
+  // The step's reply as it stands, written before a call it runs before the
+  // step ends; nothing when it has no text or is written already.
+  private replyNow(): MessageInitShape<typeof EntrySchema>[] {
+    if (!this.agentItem || this.model.entry(this.agentItem)) return [];
+    this.model.release(this.agentItem);
+    const r = this.model.reply(this.agentItem);
+    if (r?.kind.case !== "agent" || !r.kind.value.blocks.length) return [];
+    const blocks = r.kind.value.blocks.map((b) => ({ kind: b.kind, text: b.text }));
+    this.said(blocks);
+    return [{ id: r.id, turnId: r.turnId, at: r.at, cut: r.cut, kind: { case: "agent", value: { blocks, model: r.kind.value.model, stopReason: 2 } } }];
+  }
+
+  // The reply's text as the session's latest.
+  private said(blocks: { kind: number; text: string }[]): void {
+    const text = blocks.filter((b) => b.kind === 1).map((b) => b.text).join("\n");
+    if (!text) return;
+    this.lastReply = text;
+    this.model.infoChange({ latest: { from: 0, text: text.slice(0, 300), at: BigInt(this.now()) } });
+  }
+
+  private stepCalls(e: Record<string, any>): { id: string; name: string; input: string }[] {
+    return (e.toolUses ?? [])
+      .map((t: Record<string, unknown>, i: number) => ({ id: typeof t.id === "string" && t.id ? t.id : this.stepTools[i], name: String(t.name), input: JSON.stringify(t.input ?? {}) }))
+      .filter((c: { id?: string }) => c.id) as { id: string; name: string; input: string }[];
+  }
+
   private stepEnd(e: Record<string, any>): void {
     if (!this.agentItem) return;
+    // Written already, before a call: only the calls not yet written.
+    if (this.model.entry(this.agentItem)) {
+      this.writeCalls(this.stepCalls(e));
+      this.agentItem = "";
+      return;
+    }
     // Streamed text still held back (a secret may begin there) is in it.
     this.model.release(this.agentItem);
     const it = this.model.reply(this.agentItem);
@@ -432,19 +477,12 @@ export class ClaudeSession {
           },
         },
       });
-      const text = blocks.filter((b) => b.kind === 1).map((b) => b.text).join("\n");
-      if (text) {
-        this.lastReply = text;
-        this.model.infoChange({ latest: { from: 0, text: text.slice(0, 300), at: BigInt(this.now()) } });
-      }
+      this.said(blocks);
     }
     // The step's result names its calls by place only: each is the call
     // streamed in that place. The reply and its calls go in one event, the
     // reply leaving Live.
-    const calls = (e.toolUses ?? [])
-      .map((t: Record<string, unknown>, i: number) => ({ id: typeof t.id === "string" && t.id ? t.id : this.stepTools[i], name: String(t.name), input: JSON.stringify(t.input ?? {}) }))
-      .filter((c: { id?: string }) => c.id) as { id: string; name: string; input: string }[];
-    this.writeCalls(calls, this.agentItem, reply);
+    this.writeCalls(this.stepCalls(e), this.agentItem, reply);
     this.agentItem = "";
   }
 

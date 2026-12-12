@@ -161,6 +161,29 @@ test("parallel calls c1, c2, then their results r1, r2, are chained in that orde
   assert.deepEqual(shown, [[last[0].id, last[2].id], [last[1].id, last[3].id]]);
 });
 
+test("a call Claude Code runs while its step still streams comes after the reply before it; text after it is a reply of its own", () => {
+  const { c, flush } = rig();
+  c.onLine({ t: "turn_start" });
+  c.onLine({ t: "step_start", model: "claude-sonnet-5-5" });
+  c.onLine({ t: "delta", kind: "text", block: 0, text: "I'll run it in the background." });
+  c.onLine({ t: "tool_block", block: 1, id: "toolu_b", name: "Bash" });
+  c.onLine({ t: "tool_start", id: "toolu_b", key: "b", name: "Bash", input: { command: "sleep 40", run_in_background: true } });
+  let s = flush();
+  const [reply, cl] = s.entries.slice(-2);
+  assert.ok(reply.kind.case === "agent" && cl.kind.case === "call");
+  assert.deepEqual([reply.kind.value.blocks.map((b) => b.text), reply.kind.value.stopReason, cl.parent], [["I'll run it in the background."], 2, reply.id]);
+  assert.deepEqual(s.live?.replies, [], "the reply left Live with its entry");
+  c.onLine({ t: "tool_end", key: "b", name: "Bash", text: "Command running in background" });
+  c.onLine({ t: "delta", kind: "text", block: 2, text: "Started." });
+  c.onLine({ t: "step_end", answer: "I'll run it in the background.Started.", stopReason: "end_turn", usage: {}, toolUses: [{ id: "toolu_b", name: "Bash", input: { command: "sleep 40", run_in_background: true } }] });
+  c.onLine({ t: "turn_end" });
+  s = flush();
+  const kinds = s.entries.slice(-4).map((e) => (e.kind.case === "agent" ? `agent ${e.kind.value.blocks.map((b) => b.text).join("")}` : e.kind.case));
+  assert.deepEqual(kinds, ["agent I'll run it in the background.", "call", "result", "agent Started."]);
+  assert.equal(s.entries.filter((e) => e.id.endsWith(".c.toolu_b")).length, 1, "the call written once");
+  chained(s);
+});
+
 test("a call started with no step_end before it is written as it starts; a result for a call never written writes the call first", () => {
   const { c, flush } = rig();
   c.onLine({ t: "turn_start" });
