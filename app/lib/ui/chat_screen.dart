@@ -791,7 +791,8 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
         ItemPart(item: UserItem item) => InColumn(child: _Bubble(
             text: item.text,
             source: 'user ${item.id}',
-            images: [for (final i in item.images) i.key == null ? null : widget.model.client.image(i.key!)?.data],
+            // One not here yet (a photo being fetched), as this app sent it.
+            images: [for (final (n, i) in item.images.indexed) (i.key == null ? null : widget.model.client.image(i.key!)?.data) ?? widget.model.sentImage(item.requestId, n)],
             files: [for (final a in item.attachments) (name: a.name, size: a.size)],
             // Not where pi cannot: a message it has not saved, a session ended.
             offer: item.entryId == null || widget.model.session(widget.id) == null ? null : () => _from(item),

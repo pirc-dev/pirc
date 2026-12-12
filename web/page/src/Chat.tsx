@@ -9,7 +9,7 @@ import { free, useKey, useKeys } from "./keys.ts";
 import { afterLayers, layerOpen, useLayer } from "./layer.ts";
 import { answered, type Pending as SentPending, quiet, settle, userIds } from "../../core/pending.ts";
 import { markSeen } from "./seen.ts";
-import { PhotosOf, usePhotos } from "./photos.ts";
+import { PhotosOf, rememberSent, sentUrl, usePhotos } from "./photos.ts";
 import { AgentMark, AgentName, agentName, agentOf, agentText, useAgentName } from "./agents.tsx";
 import { folder, title, where } from "./names.ts";
 import { asks, Status } from "./Status.tsx";
@@ -175,6 +175,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
   const send = async (body: string, images: Attachment[], files: PickedFile[], delivery?: "steer" | "followUp", key = nextKey.current++) => {
     // A retry is the same request: if pi has it already, it is not run again.
     const requestId = pendingNow.current.find((x) => x.key === key)?.requestId ?? crypto.randomUUID();
+    rememberSent(requestId, images.map((x) => x.url));
     const sent: Pending = { key, requestId, text: body, ...(images.length ? { images } : {}), ...(files.length ? { files } : {}), delivery, state: "sending", before: userIds(itemsNow.current) };
     setPending((ps) => [...ps.filter((x) => x.key !== key), sent]);
     try {
@@ -907,7 +908,8 @@ function User(p: { item: UserItem }) {
   // Photos too big to come with it, fetched from the computer; their
   // chips are those photos, so not shown as files.
   const photos = usePhotos(it.entryId);
-  const images = photos.refs.length ? [...it.images, ...photos.refs.map((r, i) => ({ mimeType: r.mediaType, url: photos.urls[i] }))] : it.images;
+  // One not fetched yet shows as this page sent it.
+  const images = photos.refs.length ? [...it.images, ...photos.refs.map((r, i) => ({ mimeType: r.mediaType, url: photos.urls[i] ?? sentUrl(it.requestId, it.images.length + i) }))] : it.images;
   const files = photos.refs.length ? it.attachments?.filter((f) => !f.mimeType.startsWith("image/")) : it.attachments;
   const chips = files?.length ? files : undefined;
   const offer = from && it.entryId

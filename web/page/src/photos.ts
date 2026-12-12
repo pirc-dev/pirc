@@ -36,6 +36,23 @@ async function load(session: string, p: PhotoRef, model: ModelCall): Promise<str
   return URL.createObjectURL(new Blob([got.data.slice()], { type: IMAGE_TYPES.includes(got.type) ? got.type : "application/octet-stream" }));
 }
 
+// The images sent from this page, by request: shown in place of a copy's
+// photo until it is fetched. The latest few.
+const sent = new Map<string, string[]>();
+const SENT_KEPT = 16;
+
+/** Keeps the images sent with a request, as their URLs. */
+export function rememberSent(requestId: string, urls: string[]): void {
+  if (!urls.length) return;
+  sent.set(requestId, urls);
+  while (sent.size > SENT_KEPT) sent.delete(sent.keys().next().value!);
+}
+
+/** The [i]th image sent from here with the request, while kept. */
+export function sentUrl(requestId: string | undefined, i: number): string | undefined {
+  return requestId === undefined ? undefined : sent.get(requestId)?.[i];
+}
+
 /** The photos of a user message by its entry id: each a URL once fetched. */
 export function usePhotos(entryId: string | undefined): { refs: PhotoRef[]; urls: (string | undefined)[] } {
   const of = useContext(PhotosOf);

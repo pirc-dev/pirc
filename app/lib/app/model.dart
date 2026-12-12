@@ -149,7 +149,27 @@ class PircModel extends ChangeNotifier {
     final items = client.chat(id)?.items;
     if (ps == null || items == null) return;
     final next = settle(ps, items);
-    if (!identical(next, ps)) _pending[id] = next;
+    if (identical(next, ps)) return;
+    // The images of a message now shown from its copy, kept to show
+    // until the copy's own come (a photo fetched by its ref).
+    for (final p in ps) {
+      if (p.images != null && !next.contains(p)) _sentImages[p.requestId] = p.images!;
+    }
+    while (_sentImages.length > sentImagesKept) {
+      _sentImages.remove(_sentImages.keys.first);
+    }
+    _pending[id] = next;
+  }
+
+  final _sentImages = <String, List<StoredImage>>{};
+
+  /// How many sent messages' images are kept once shown from their copy.
+  static const sentImagesKept = 16;
+
+  /// The [i]th image this app sent with the request, while kept.
+  Uint8List? sentImage(String? requestId, int i) {
+    final x = requestId == null ? null : _sentImages[requestId];
+    return x == null || i >= x.length ? null : x[i].data;
   }
 
   // Marked read or unread from the list, as a mail app's: unread, it is

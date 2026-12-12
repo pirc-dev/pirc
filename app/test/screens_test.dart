@@ -31,6 +31,7 @@ import 'package:pirc/core/names.dart' show title;
 import 'package:pirc/core/protocol.dart';
 import 'package:pirc/gen/pirc/v1alpha1/session.pb.dart' as pb show Status, Widget;
 import 'package:pirc/gen/pirc/v1alpha1/session.pb.dart' as pb show Notification;
+import 'package:pirc/core/images.dart' show StoredImage;
 import 'package:pirc/core/view.dart';
 import 'package:pirc/join.dart';
 import 'package:pirc/keys/key_holder.dart';
@@ -2633,6 +2634,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(Viewer), findsNothing);
   }, skip: !drawsGoldens, variant: ios);
+
+  testWidgets('a picture sent from here stays shown while its copy comes without it', (tester) async {
+    final model = await docs(tester);
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i3')));
+    await tester.pump();
+    unawaited(model.prompt('0101010101010101-i3', 'this one, sent here', images: [StoredImage('image/png', picture)]));
+    await tester.pump();
+    final requestId = model.pending('0101010101010101-i3').last.requestId;
+    // Its copy, the picture to fetch: no bytes in it.
+    model.client.onFrame(Frame(routed: Routed(
+      session: SessionRef(hostKey: hostKey, sessionId: 's-i3', instanceId: 'i3'),
+      payload: SessionMessage(event: SessionEvent(seq: Int64(2), at: ts(now), item: ConversationItem(
+        entryId: 'e10', turnId: 't10', at: ts(now),
+        userMessage: UserMessage(text: 'this one, sent here', requestId: requestId, images: [Image(mimeType: 'image/png')]),
+      ))).writeToBuffer(),
+    )));
+    await tester.pump();
+    await tester.pump();
+    expect(model.pending('0101010101010101-i3'), isEmpty, reason: 'shown from its copy');
+    expect(find.text('this one, sent here'), findsOneWidget);
+    expect(find.bySemanticsLabel('Open image'), findsOneWidget, reason: 'the picture as sent');
+    expect(find.text('Image'), findsNothing, reason: 'no placeholder meanwhile');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 1));
+  }, variant: ios);
 
   testWidgets('pictures from the phone added to a message, one removed, and sent with it', (tester) async {
     final was = ImagePickerPlatform.instance;
