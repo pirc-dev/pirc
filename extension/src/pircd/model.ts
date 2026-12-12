@@ -165,9 +165,9 @@ export interface SessionChange {
   // New or resync: the newest notice already pushed, as the adapter kept it
   // (local Pushed), so a pircd that restarts pushes a notice once.
   pushed?: bigint;
-  // Events: the ids of entries appended that pircd held already (an
-  // adapter may send an entry again), which are not new.
-  repeated?: Set<string>;
+  // Events: the entries appended (these objects, in `events`) that pircd
+  // held already (an adapter may send an entry again), which are not new.
+  repeated?: Set<Entry>;
 }
 
 /** An adapter's connection to pircd at local version 4. */
@@ -563,13 +563,13 @@ export class ModelHost {
     const numbered: Window[] = [];
     let info = false;
     let ended: SessionEvent["body"] | undefined;
-    let repeated: Set<string> | undefined;
+    let repeated: Set<Entry> | undefined;
     for (const e of events) {
       const b = e.body;
       h.seq++;
       if (b.case === "appended") {
         for (const x of b.value.entries) {
-          if (findEntry(h.state, x.id)) (repeated ??= new Set()).add(x.id);
+          if (findEntry(h.state, x.id)) (repeated ??= new Set()).add(x);
           else h.heldBytes += sizeOf(x);
         }
       }
@@ -757,6 +757,17 @@ export class ModelHost {
     return true;
   }
 
+  // What of a numbered event a subscriber is sent: the event, or, for a
+  // child's Appended it is not shown that carries Live, that Live alone
+  // (Live goes to every subscriber); nothing for the rest.
+  private sent(sub: Sub, w: Window): { event: SessionEvent; size: number } | undefined {
+    if (this.shown(sub, w.event)) return w;
+    const b = w.event.body;
+    if (b.case !== "appended" || !b.value.live) return undefined;
+    const event = create(SessionEventSchema, { body: { case: "live", value: b.value.live } });
+    return { event, size: toBinary(SessionEventSchema, event).length };
+  }
+
   // The session whole for a subscriber, made when its turn comes: its
   // subscription then, if it still has one.
   private whole(c: Client, h: Held, reason: number): void {
@@ -779,7 +790,7 @@ export class ModelHost {
   // NEWER_MS, the events between waiting for it.
   private changes(c: Client, h: Held, sub: Sub, numbered: Window[]): void {
     if (sub.newer) return;
-    if (!numbered.some((w) => this.shown(sub, w.event) && minorOf(w.event) > c.minor)) {
+    if (!numbered.some((w) => { const x = this.sent(sub, w); return x && minorOf(x.event) > c.minor; })) {
       for (const f of this.changeFrames(h, sub, numbered)) c.ch.sendV2(h.key, f, true);
       return;
     }
@@ -809,13 +820,14 @@ export class ModelHost {
       size = 0;
     };
     for (const w of numbered) {
-      if (!this.shown(sub, w.event)) {
+      const x = this.sent(sub, w);
+      if (!x) {
         if (events.length) seq = w.seq;
         continue;
       }
-      if (events.length && size + w.size > this.room()) flush();
-      events.push(w.event);
-      size += w.size;
+      if (events.length && size + x.size > this.room()) flush();
+      events.push(x.event);
+      size += x.size;
       seq = w.seq;
     }
     flush();
@@ -852,7 +864,8 @@ export class ModelHost {
     let size = toBinary(SessionStateSchema, first).length;
     for (const e of all) {
       const n = sizeOf(e) + 6;
-      if (size + n > this.room() && cur.entries.length) {
+      // The first part may hold none: what it carries besides is large.
+      if (size + n > this.room() && (cur === first || cur.entries.length)) {
         cur = create(SessionStateSchema);
         parts.push(cur);
         size = 0;

@@ -86,10 +86,10 @@ export function itemOf(e: Entry, messageId = e.id): ItemInit | undefined {
 /**
  * Today's event bodies for one of the model's events, given Live as it was
  * before it: each entry appended to the session's log as its item (but
- * those in `repeated`, held already), streamed text as a delta, a running
+ * those in `repeated`, pircd held already), streamed text as a delta, a running
  * tool's new output as progress, the leaf moving as a branch change.
  */
-export function eventsOf(before: Live | undefined, ev: SessionEvent, repeated: Set<string> | undefined, budget: number): EventBody[] {
+export function eventsOf(before: Live | undefined, ev: SessionEvent, repeated: Set<Entry> | undefined, budget: number): EventBody[] {
   const out: EventBody[] = [];
   const progress = (live: Live) => {
     for (const [id, t] of Object.entries(live.tools)) {
@@ -101,13 +101,17 @@ export function eventsOf(before: Live | undefined, ev: SessionEvent, repeated: S
   switch (b.case) {
     case "appended": {
       const a = b.value;
-      if (a.childId) break;
+      // A child's entries are not today's; the Live it carries may be.
+      if (a.childId) {
+        if (a.live) progress(a.live);
+        break;
+      }
       // The session's live reply this event ends: its deltas went under its
       // own id, which the reply's entry takes as today's messageId.
       const was = before?.replies.find((r) => !r.childId);
       let ends = a.live && was && !a.live.replies.some((r) => r.id === was.id) ? was.id : undefined;
       for (const e of a.entries) {
-        if (repeated?.has(e.id)) continue;
+        if (repeated?.has(e)) continue;
         const agent = e.kind.case === "agent";
         const it = itemOf(e, agent && ends ? ends : e.id);
         if (agent) ends = undefined;

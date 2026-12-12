@@ -10,7 +10,7 @@ import { test } from "node:test";
 
 import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { ErrorCode, QuestionKind, SessionMessageSchema, StopReason, ThinkingLevel, type SessionMessage } from "@pirc/protocol";
-import { applyEvent, ComputerSchema, findEntry, path, SessionEventSchema, SessionReplySchema, SessionStateSchema, type SessionEvent, type SessionState } from "@pirc/protocol/v2";
+import { applyEvent, ComputerSchema, findEntry, path, SessionEventSchema, SessionReplySchema, SessionStateSchema, type Entry, type SessionEvent, type SessionState } from "@pirc/protocol/v2";
 
 import { Derivation, V1_KEY } from "../src/pircd/derive.ts";
 
@@ -45,9 +45,9 @@ const START: JsonValue = {
 // and carry.ts do: entries pircd held already are `repeated`.
 function derive(d: Derivation, s: SessionState, events: JsonValue[]): SessionMessage[] {
   const es: SessionEvent[] = events.map((e) => fromJson(SessionEventSchema, e));
-  const repeated = new Set<string>();
+  const repeated = new Set<Entry>();
   for (const e of es) {
-    if (e.body.case === "appended") for (const x of e.body.value.entries) if (findEntry(s, x.id)) repeated.add(x.id);
+    if (e.body.case === "appended") for (const x of e.body.value.entries) if (findEntry(s, x.id)) repeated.add(x);
     applyEvent(s, e);
   }
   return d.derive(s, es, repeated);
@@ -154,6 +154,22 @@ test("a turn: each entry once as its item, streamed text as deltas, new tool out
   const p = out.find((m) => m.body.case === "event" && m.body.value.body.case === "toolProgress")!;
   assert.ok(p.body.case === "event" && p.body.value.body.case === "toolProgress" && p.body.value.body.value.turnId === "t1");
   assert.deepEqual(short(derive(d, s, [{ appended: { entries: [result("r1", "c1", "c1", "5 passed")], leaf: "a2" } }])), [], "an entry given again is not sent again");
+});
+
+test("an entry appended twice in one batch is sent once, the first time", () => {
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
+  const s = state(START);
+  d.start(s);
+  assert.deepEqual(short(derive(d, s, [{ appended: { entries: [user("u1", "")] } }, { appended: { entries: [user("u1", "")] } }])), ["userMessage u1"]);
+});
+
+test("the session's tool progress carried by a child's Appended is sent", () => {
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
+  const s = state(START);
+  d.start(s);
+  derive(d, s, [{ child: { id: "k1", hasEntries: true } }, { appended: { entries: [call("t1", "")], live: { tools: { t1: { status: 2, output: "line 1" } } } } }]);
+  const out = derive(d, s, [{ appended: { childId: "k1", entries: [{ ...user("k-u1", ""), childId: "k1" }], live: { tools: { t1: { status: 2, output: "line 1\nline 2" } } } } }]);
+  assert.deepEqual(short(out), ["progress t1 line 1\nline 2"]);
 });
 
 test("a tool that fails: its result is an error, under its own entry", () => {

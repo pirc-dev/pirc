@@ -355,3 +355,31 @@ test("an empty page from the adapter: it does not hold that entry, and the Older
   const r = got.find((f) => f.body.case === "reply")!;
   assert.ok(r.body.case === "reply" && r.body.value.result.case === "rejected" && r.body.value.result.value.code === 4);
 });
+
+test("a child's Appended carrying Live, to a subscriber that has not expanded it: that Live, at its number", () => {
+  const { m, a, got } = setup();
+  m.adapterFrame(a, pi({ events: { sessionId: "s", events: [{ child: { id: "c1", hasEntries: true } }, { live: { replies: [{ id: "cr", childId: "c1", agent: {} }] } }] } }));
+  got.length = 0;
+  m.adapterFrame(a, pi({ events: { sessionId: "s", events: [{ appended: { childId: "c1", entries: [{ id: "ca", childId: "c1", agent: {} }], live: {} } }] } }));
+  const f = got.find((x) => x.body.case === "changes")!;
+  assert.ok(f.body.case === "changes");
+  assert.deepEqual(f.body.value.events.map((e) => e.body.case), ["live"]);
+  assert.equal(f.body.value.seq, 3n);
+  const live = f.body.value.events[0]!.body;
+  assert.ok(live.case === "live" && live.value.replies.length === 0);
+});
+
+test("a snapshot in parts: the first part holds no entry when what it carries besides leaves no room", () => {
+  const m = new ModelHost({ pircdVersion: "dev", computer: () => create(ComputerSchema), log: () => {}, invalidCode: 4, epoch: "E", frameBytes: () => 200 * 1024 });
+  const a = { instance: "i", send() {} };
+  m.adapterConnected(a);
+  m.adapterFrame(a, pi({ snapshot: { sessionId: "s", state: { info: { sessionId: "s" }, live: { replies: [{ id: "r", agent: { blocks: [{ kind: 1, text: "x".repeat(100 * 1024) }] } }] }, entries: chain("e", 4, "y".repeat(50 * 1024)), leaf: "e3" } } }));
+  const got: HostFrame[] = [];
+  const ch = { state: "ready", client: { signingKey: new Uint8Array(32).fill(1) }, sendV2: (_k: string, f: HostFrame) => (got.push(f), true), close: () => {} };
+  m.clientFrame(ch as never, fromJson(ClientFrameSchema, { hello: { models: [2] } }));
+  m.clientFrame(ch as never, fromJson(ClientFrameSchema, { send: { clientSeq: "1", ref: { instance: "i", session: "s" }, subscribe: {} } }));
+  const parts = got.filter((f) => f.body.case === "snapshot");
+  assert.ok(parts.length > 1);
+  for (const f of parts) assert.ok(toBinary(HostFrameSchema, f).length <= 200 * 1024 - 64 * 1024, `${toBinary(HostFrameSchema, f).length}`);
+  assert.equal(parts.flatMap((f) => (f.body.case === "snapshot" ? f.body.value.state!.entries : [])).length, 4);
+});

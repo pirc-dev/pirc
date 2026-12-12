@@ -243,7 +243,7 @@ export class Derivation {
    * announcement again when what it shows changed. `repeated`: entries
    * appended that pircd held already.
    */
-  derive(s: SessionState, events: SessionEvent[], repeated?: Set<string>): SessionMessage[] {
+  derive(s: SessionState, events: SessionEvent[], repeated?: Set<Entry>): SessionMessage[] {
     const out: SessionMessage[] = [];
     for (const e of events) {
       const at = e.body.case === "appended" ? Number(e.body.value.entries.at(-1)?.at) || undefined : undefined;

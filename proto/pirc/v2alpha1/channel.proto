@@ -286,7 +286,8 @@ message Snapshot {
 // stands once it has applied them. Events this channel is not sent (an
 // unexpanded child's Appended and Moved) are numbered too, so seq may move
 // on by more than the events here. Live goes to every subscriber, children's
-// live replies included. A subscribe within the window gets these with no
+// live replies included: an unexpanded child's Appended that carries Live
+// comes as that Live alone, at its number. A subscribe within the window gets these with no
 // snapshot. pircd keeps a window of each session's events, at least the
 // last 1024 or 4 MiB, whichever holds more, and no more than 16 MiB.
 message Changes {
