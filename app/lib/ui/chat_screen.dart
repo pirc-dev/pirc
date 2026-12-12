@@ -2213,7 +2213,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
                         },
                       ),
                       // The longest that fits on its one line, or none.
-                      placeholder: [if (busy) 'Message pi now', 'Message'].where((p) => _fits(context, p, look.text(size: TextSize.callout), field.maxWidth - 20)).firstOrNull,
+                      placeholder: [if (busy) 'Message ${agentNameOf(widget.session.agent, widget.session.agentName)} now', 'Message'].where((p) => _fits(context, p, look.text(size: TextSize.callout), field.maxWidth - 20)).firstOrNull,
                       placeholderStyle: look.text(size: TextSize.callout, color: look.ink3),
                       style: look.text(size: TextSize.callout, height: 1.4),
                       minLines: 1,

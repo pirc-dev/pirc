@@ -395,6 +395,16 @@ void main() {
       expect(find.text('Message pi now'), findsOneWidget);
       await expectLater(find.byType(ChatScreen), matchesGoldenFile(golden('chat_${b.name}.png')));
     }, skip: !drawsGoldens, variant: both);
+
+    testWidgets('a chat while Claude Code works names it, ${b.name}', (tester) async {
+      await phone(tester);
+      final model = await fixture(tester);
+      model.client.modelAgent(model.client.refOf('0101010101010101-i1')!, 'claude-code', 'Claude Code');
+      await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1'), brightness: b));
+      await tester.pump();
+      expect(find.text('Message Claude Code now'), findsOneWidget);
+      expect(find.text('Message pi now'), findsNothing);
+    }, variant: both);
   }
 
   for (final b in Brightness.values) {
