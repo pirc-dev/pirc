@@ -5,6 +5,7 @@
 // tests do the same.
 import { create } from "@bufbuild/protobuf";
 import type { MessageInitShape } from "@bufbuild/protobuf";
+import type { Place } from "@pirc/protocol";
 import type { EntrySchema, FileChange, Option, Request } from "@pirc/protocol/session";
 import { OptionSchema } from "@pirc/protocol/session";
 
@@ -55,7 +56,14 @@ export interface ClaudeOptions {
   replaces?: string;
   /** When each message of the transcript was written, by uuid. */
   stamps?: (transcript: string) => Map<string, number>;
+  /** Where Claude Code's terminal is (place.ts), if known. */
+  place?: () => Place | undefined;
   now?: () => number;
+}
+
+// A terminal's place as session info gives it.
+function placeInfo(p: Place | undefined) {
+  return p ? { kind: p.kind, group: p.group, groupNumber: p.groupNumber, window: p.window, windowNumber: p.windowNumber, pane: p.pane, display: p.display } : undefined;
 }
 
 // A permission's choices, kept to give the plugin its decision.
@@ -250,6 +258,11 @@ export class ClaudeSession {
     }
   }
 
+  /** The terminal's place changed: the info says the new one. */
+  placeChanged(): void {
+    if (this.model) this.model.infoChange({ place: placeInfo(this.o.place?.()) });
+  }
+
   private hello(h: Record<string, any>): void {
     const id = typeof h.model === "string" ? h.model : String(h.model?.id ?? "");
     this.current = this.modelNamed(id) ?? this.current;
@@ -271,6 +284,7 @@ export class ClaudeSession {
       currency: "USD",
       // The plugin left the oldest rows out, or all of them.
       historyPartial: h.historyPartial === true,
+      place: placeInfo(this.o.place?.()),
     });
     this.settings();
     this.actions();

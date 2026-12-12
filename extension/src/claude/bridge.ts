@@ -17,6 +17,7 @@ import { ManifestSchema } from "@pirc/protocol/local";
 import { standIn, type Model, type PromptPart } from "../agent/standin.ts";
 import { configPath, pircdSettings } from "../config.ts";
 import { onPath } from "../launch.ts";
+import { detectPlace, PlaceTracker } from "../place.ts";
 import { ModelAdapter } from "../model/adapter.ts";
 import type { PiFrameKind } from "../pircd/wire.ts";
 import { MODEL_MINOR } from "../pircd/wire.ts";
@@ -404,6 +405,14 @@ let ending: string | undefined;
 // Given up on as no hello came: a later replacement is not that one's.
 let endingTimer: NodeJS.Timeout | undefined;
 
+// Where Claude Code's terminal is, for the session on the model: checked
+// at hello and at each prompt, as pi's is on activity.
+const places = new PlaceTracker(
+  () => claude?.placeChanged(),
+  (err) => s.host.fail("place", err),
+  () => detectPlace(process.env),
+);
+
 // Every line also to the session's model, made at hello.
 function modelLine(e: Record<string, any>): void {
   if (e.t === "reply") return;
@@ -441,8 +450,10 @@ function modelLine(e: Record<string, any>): void {
           }
         },
         replaces,
+        place: () => places.current,
       });
       c.onLine(e);
+      void places.refresh();
       claude = c;
       adapter.add(c.model);
       return;
@@ -457,6 +468,7 @@ function modelLine(e: Record<string, any>): void {
       return;
     }
     claude?.onLine(e);
+    if (e.t === "user" && claude) void places.refresh();
     if (e.t === "end" && claude) adapter.remove(claude.model.sessionId);
   } catch (err) {
     s.host.fail("claude model", err);

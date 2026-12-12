@@ -787,3 +787,16 @@ test("Fable review round 8: an unknown sender previews as a person; only a choic
   const again = await lost.cmd({ case: "answer", value: { requestId: q9.id, revision: q9.revision, optionId: "yes" } });
   assert.equal(again.body.case, "accepted");
 });
+
+test("the session's info says where Claude Code's terminal is, and a move changes it", () => {
+  let place: { kind: string; group: string; groupNumber?: number; window: string; windowNumber?: number; pane: string; display: string } | undefined = { kind: "rex", group: "PiRC", groupNumber: 2, window: "pirc", windowNumber: 8, pane: "", display: "" };
+  const { c, flush } = bare(() => ({ ok: true, text: "" }), { place: () => place as any });
+  assert.equal(flush().info?.place?.group, "PiRC");
+  assert.equal(flush().info?.place?.windowNumber, 8);
+  place = { ...place!, group: "agents", groupNumber: 1 };
+  c.placeChanged();
+  assert.equal(flush().info?.place?.group, "agents");
+  place = undefined;
+  c.placeChanged();
+  assert.equal(flush().info?.place, undefined);
+});
