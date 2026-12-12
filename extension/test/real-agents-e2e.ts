@@ -5,7 +5,11 @@
 // conversation, rebuilt from what pircd sent it (snapshot, changes, older
 // pages), is compared with what the agent saved in its own session file.
 //
-//   node --experimental-transform-types --no-warnings extension/test/real-agents-e2e.ts [pi] [claude]
+//   node --experimental-transform-types --no-warnings extension/test/real-agents-e2e.ts [pi] [claude] [resume]
+//
+// resume: a copy of a long Claude Code transcript (PIRC_REAL_CLAUDE_TRANSCRIPT)
+// resumed, no prompt sent: every call since its last compaction reaches the
+// client, paged in. Not run unless named.
 //
 // Needs go, tmux, pi and claude on PATH; pi's login for the model's
 // provider in ~/.pi/agent/auth.json (copied into the test pi's own folder,
@@ -18,7 +22,8 @@
 import { create, fromBinary, fromJson, toBinary, type JsonValue } from "@bufbuild/protobuf";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -36,6 +41,7 @@ import { channel, device, signUp } from "./hosted-kit.ts";
 const want = process.argv.slice(2);
 const runPi = !want.length || want.includes("pi");
 const runClaude = !want.length || want.includes("claude");
+const runResume = want.includes("resume");
 const PI_MODEL = process.env.PIRC_REAL_PI_MODEL || "zai/glm-5.3-flash";
 const CLAUDE_MODEL = process.env.PIRC_REAL_CLAUDE_MODEL || "haiku";
 
@@ -535,12 +541,82 @@ async function claudeRun(): Promise<void> {
   console.log(`  exited after ${exited} ms; gone for the client after ${Date.now() - t0} ms`);
 }
 
+// Claude Code in a tmux pane of its own, in `work`, with these arguments.
+async function claudeIn(work: string, args: string[], tag: string) {
+  execFileSync("bash", [join(repo, "claude-code/build.sh")], { stdio: "inherit" });
+  const sock = `pirc-real-${process.pid}-${tag}`;
+  const tmux = (...a: string[]) => execFileSync("tmux", ["-L", sock, ...a], { encoding: "utf8", env: withoutRex(process.env) });
+  const env = { REX_SERVER: noRex(T), PIRC_CONFIG: config, PIRC_SERVICE_MANAGER: "none", PIRC_LOG: join(T, `${tag}-pirc.log`) };
+  tmux("-f", "/dev/null", "new-session", "-d", "-s", sock, "-x", "160", "-y", "45", "-c", work);
+  tmux("set-option", "-g", "remain-on-exit", "on");
+  tmux("respawn-pane", "-k", "-t", `=${sock}:`, "-c", work, "env", ...Object.entries(env).map(([k, v]) => `${k}=${v}`), "claude", "--setting-sources", "local", "--plugin-dir", join(repo, "claude-code/plugin"), "--model", CLAUDE_MODEL, ...args);
+  h.onCleanup(() => {
+    let up = true;
+    try {
+      tmux("has-session", "-t", `=${sock}`);
+    } catch {
+      up = false;
+    }
+    if (up) tmux("kill-server");
+  });
+  const screen = () => tmux("capture-pane", "-p", "-t", `=${sock}:`);
+  const keys = (...k: string[]) => void tmux("send-keys", "-t", `=${sock}:`, ...k);
+  const deadline = Date.now() + 90_000;
+  for (;;) {
+    if (!ch && endpoint()) await connect();
+    await drain();
+    const found = [...sessions].find(([kk, info]) => !gone.has(kk) && info.folder === work)?.[0];
+    if (found) return { k: found, keys, screen };
+    if (/Yes, I trust this folder/.test(screen())) {
+      keys("Down");
+      await sleep(300);
+      keys("Enter");
+    }
+    if (Date.now() > deadline || /Pane is dead/.test(screen())) throw new Error(`Claude Code's session never came\n${screen()}`);
+    await sleep(1000);
+  }
+}
+
+async function resumeRun(): Promise<void> {
+  const from = process.env.PIRC_REAL_CLAUDE_TRANSCRIPT;
+  if (!from) throw new Error("resume needs PIRC_REAL_CLAUDE_TRANSCRIPT, a Claude Code transcript to copy");
+  step(`Claude: a long session resumed (${statSync(from).size} bytes of transcript)`);
+  const work = join(T, "claude-resume");
+  mkdirSync(work);
+  const old = JSON.parse(readFileSync(from, "utf8").split("\n", 1)[0]!).sessionId as string | undefined;
+  const id = randomUUID();
+  const dir = join(homedir(), ".claude/projects", work.replace(/[^A-Za-z0-9]/g, "-"));
+  mkdirSync(dir, { recursive: true });
+  h.onCleanup(() => rmSync(dir, { recursive: true, force: true }));
+  const text = readFileSync(from, "utf8");
+  writeFileSync(join(dir, `${id}.jsonl`), old ? text.split(old).join(id) : text);
+  const { k, keys } = await claudeIn(work, ["--resume", id], "resume");
+  const x = await subscribe(k);
+  const before = conversation(x.s).entries.length;
+  await fill(x);
+  const entries = conversation(x.s).entries;
+  // The calls Claude Code holds: those since the last compaction.
+  const lines = text.split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, any>);
+  const since = lines.slice(lines.findLastIndex((l) => l.subtype === "compact_boundary") + 1);
+  const calls = since.filter((l) => l.type === "assistant" && !l.isSidechain).flatMap((l) => (l.message?.content ?? []).filter((b: any) => b.type === "tool_use").map((b: any) => b.id as string));
+  const held = new Set(entries.flatMap((e) => (e.kind.case === "call" ? [e.id.slice(e.id.indexOf(".c.") + 3)] : [])));
+  const lost = calls.filter((c) => !held.has(c));
+  console.log(`  ${before} entries at first, ${entries.length} paged in; ${calls.length - lost.length} of ${calls.length} calls since the last compaction`);
+  assert.deepEqual(lost.slice(0, 10), [], `calls the client never got (${lost.length})`);
+  assert.equal(x.s.info?.historyPartial, false, "said to be partial");
+  keys("C-c");
+  await sleep(300);
+  keys("C-c");
+  await until("the resumed session gone", () => gone.has(k), 60_000);
+}
+
 let code = 1;
 try {
   await a.ready();
   a.conn.send(create(FrameSchema, { body: { case: "subscribeSessions", value: {} } }));
   if (runPi) await piRun();
   if (runClaude) await claudeRun();
+  if (runResume) await resumeRun();
   code = 0;
   console.log("ok");
 } catch (e) {

@@ -22,6 +22,7 @@ import { ModelAdapter } from "../model/adapter.ts";
 import type { PiFrameKind } from "../pircd/wire.ts";
 import { MODEL_MINOR } from "../pircd/wire.ts";
 import { ClaudeSession, photoLine } from "./model.ts";
+import { HistoryParts } from "./parts.ts";
 import { pastSessions, queuedOf, stampsOf, titleOf } from "./past.ts";
 
 declare const PIRC_VERSION: string;
@@ -342,8 +343,13 @@ const TRACE = process.env.PIRC_CLAUDE_TRACE;
 // The mod's key for each tool call running -> the call's id.
 const calls = new Map<string, string>();
 
-function onLine(e: Record<string, any>): void {
-  if (TRACE) appendFileSync(TRACE, JSON.stringify(e).slice(0, 400) + "\n");
+// A long history's parts, held until their hello.
+const parts = new HistoryParts();
+
+function onLine(line: Record<string, any>): void {
+  if (TRACE) appendFileSync(TRACE, JSON.stringify(line).slice(0, 400) + "\n");
+  const e = parts.take(line);
+  if (!e) return;
   modelLine(e);
   switch (e.t) {
     case "hello":

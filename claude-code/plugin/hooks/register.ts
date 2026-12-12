@@ -516,7 +516,16 @@ async function hello($: any) {
   // each one's time by.
   const got = await $.session.messages({ last: 4096 }).catch(() => [])
   const rows = Array.isArray(got) ? got : []
-  const history = trimmed(rows)
+  const kept = trimmed(rows)
+  // The older parts go first, each on a line of its own; the hello carries
+  // the newest and says how many came before it.
+  const parts = split(kept)
+  const history = parts.pop() ?? []
+  let lines = 0
+  for (const p of parts) {
+    if (!(await sent($, { t: 'history', rows: p }))) break
+    lines++
+  }
   const hello = {
     t: 'hello',
     sessionId: await $.session.id(),
@@ -526,26 +535,30 @@ async function hello($: any) {
     model: S.model ?? (await $.session.model()),
     effort: S.effort ?? '',
     history,
+    // The history lines sent just before; the bridge drops them all when
+    // one did not go.
+    parts: lines === parts.length ? lines : -1,
     // Rows left out: past the 4096 read, or past the budget.
-    historyPartial: history.length < rows.length || rows.length >= 4096,
+    historyPartial: kept.length < rows.length || rows.length >= 4096,
     // The slash commands Claude Code has: what typed text would run.
     commands: await commands($),
     // The background tasks running.
     tasks: await tasks($),
   }
   // Too big after all: the session is shared still, without its past.
-  if (!(await sent($, hello)) && history.length) await sent($, { ...hello, history: [], historyPartial: true })
+  if (!(await sent($, hello)) && history.length) await sent($, { ...hello, history: [], parts: 0, historyPartial: true })
 }
 
 async function commands($: any) {
   return (await $.command.list().catch(() => [])).map((c: any) => ({ name: c.name, description: c.description, source: c.source }))
 }
 
-// The history as the bridge reads it, small enough for one line to it
-// (`$.process.send` takes 4 MiB at most): each text cut, the oldest rows
-// left out past the budget.
+// The history as the bridge reads it: each text cut, the oldest rows left
+// out past the budget. It goes in parts, each small enough for one line
+// (`$.process.send` takes 4 MiB at most).
 const TEXT_MAX = 64 * 1024
-const HELLO_BUDGET = 3 * 1024 * 1024
+const HISTORY_BUDGET = 32 * 1024 * 1024
+const PART_BUDGET = 3 * 1024 * 1024
 function trimmed(rows: any[]): any[] {
   const cut = (t: unknown) => (typeof t === 'string' ? t.slice(0, TEXT_MAX) : undefined)
   const out = rows.map(r => ({
@@ -567,11 +580,31 @@ function trimmed(rows: any[]): any[] {
       n = utf8Bytes(JSON.stringify(r))
     }
     size += n
-    if (size > HELLO_BUDGET) return out.slice(i + 1)
+    if (size > HISTORY_BUDGET) return out.slice(i + 1)
   }
   return out
 }
 const ROW_MAX = 512 * 1024
+
+// Rows in order, cut into parts of at most PART_BUDGET each; a row is never
+// over it (ROW_MAX).
+function split(rows: any[]): any[][] {
+  const parts: any[][] = []
+  let part: any[] = []
+  let size = 0
+  for (const r of rows) {
+    const n = utf8Bytes(JSON.stringify(r))
+    if (part.length && size + n > PART_BUDGET) {
+      parts.push(part)
+      part = []
+      size = 0
+    }
+    part.push(r)
+    size += n
+  }
+  if (part.length) parts.push(part)
+  return parts
+}
 
 // An edit's or a write's lines added and removed, counted before its input
 // is cut, as the cut text would count fewer.
