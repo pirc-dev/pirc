@@ -3,13 +3,40 @@
 import { create } from "@bufbuild/protobuf";
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { emptyState, reduce, SessionCommandSchema, type SessionEvent } from "@pirc/protocol/session";
+import { conversation, emptyState, reduce, rows, SessionCommandSchema, type Entry, type SessionEvent, type SessionState } from "@pirc/protocol/session";
 import { ClaudeSession, type Model } from "../src/claude/model.ts";
 
 const MODELS: Model[] = [
   { provider: "anthropic", id: "claude-opus-5-5", name: "Opus 5.5", reasoning: true, contextWindow: 1_000_000, input: ["text", "image"] },
   { provider: "anthropic", id: "claude-sonnet-5-5", name: "Sonnet 5.5", reasoning: true, contextWindow: 1_000_000, input: ["text", "image"] },
 ];
+
+// An entry by the end of its id: ids are tagged with the run.
+function find(s: SessionState, end: string): Entry | undefined {
+  return s.entries.find((e) => e.id.endsWith(end));
+}
+
+// A tool's call, by Claude's tool id.
+function call(s: SessionState, toolUseId: string) {
+  const e = find(s, `.c.${toolUseId}`);
+  assert.ok(e?.kind.case === "call", `no call ${toolUseId}`);
+  return e.kind.value;
+}
+
+// A tool's result, if written.
+function result(s: SessionState, toolUseId: string) {
+  const e = find(s, `.c.${toolUseId}:r`);
+  return e?.kind.case === "result" ? e.kind.value : undefined;
+}
+
+// Every entry is on the conversation, each the child of the one before.
+function chained(s: SessionState): void {
+  assert.deepEqual(conversation(s).entries.map((e) => e.id), s.entries.map((e) => e.id));
+  assert.equal(conversation(s).missing, "");
+  assert.equal(s.leaf, s.entries.at(-1)?.id);
+}
+
+const users = (s: SessionState) => s.entries.flatMap((e) => (e.kind.case === "user" ? [e.kind.value] : []));
 
 function rig() {
   const sent: SessionEvent[] = [];
@@ -35,20 +62,23 @@ function rig() {
   return { c, sent, plugin, cmd, flush };
 }
 
-test("hello: info, settings, actions and the history as items, typed commands kept and their output left out", () => {
+test("hello: info, settings, actions and the history as entries, typed commands kept and their output left out", () => {
   const { c, flush } = rig();
   const s = flush();
   assert.equal(s.info?.agent?.id, "claude-code");
   assert.equal(s.info?.name, "fix the build");
   assert.equal(s.info?.modelLabel, "Sonnet 5.5");
   assert.equal(s.settings?.settings[0].current, "claude-sonnet-5-5");
-  assert.deepEqual(s.items.map((i) => i.kind.case), ["user", "agent", "tool"]);
-  assert.equal(s.items[0].kind.case === "user" && s.items[0].kind.value.text, "/model opus");
-  assert.deepEqual(s.items, c.model.state.items);
+  assert.deepEqual(s.entries.map((i) => i.kind.case), ["user", "agent", "call", "result"]);
+  assert.equal(s.entries[0].kind.case === "user" && s.entries[0].kind.value.text, "/model opus");
+  assert.deepEqual([call(s, "toolu_1").summary, result(s, "toolu_1")?.output, result(s, "toolu_1")?.callId], ["ls", "a\nb", s.entries[2].id]);
+  chained(s);
+  assert.deepEqual(s.entries, c.model.state.entries);
+  assert.equal(s.leaf, c.model.state.leaf);
 });
 
 test("a turn streams: the prompt, thinking and text blocks by Claude's index, a tool call pending, running, done", () => {
-  const { flush, c } = rig();
+  const { flush, c, sent } = rig();
   for (const l of [
     { t: "user", text: "fix it" },
     { t: "turn_start" },
@@ -62,20 +92,143 @@ test("a turn streams: the prompt, thinking and text blocks by Claude's index, a 
   ]) c.onLine(l);
   let s = flush();
   assert.equal(s.info?.state?.status, 2);
-  const agent = s.items.find((i) => i.id.endsWith(".a1.1"));
+  const agent = find(s, ".a1.1");
   assert.ok(agent?.kind.case === "agent");
   assert.deepEqual(agent.kind.value.blocks.map((b) => [b.kind, b.text]), [[2, "Hmm"], [1, "Running."]]);
   assert.equal(agent.kind.value.stopReason, 2);
-  let tool = s.items.find((i) => i.id === "toolu_2");
-  assert.ok(tool?.kind.case === "tool" && tool.kind.value.status === 2 && tool.kind.value.summary === "make");
+  assert.equal(call(s, "toolu_2").summary, "make");
+  const callId = find(s, ".c.toolu_2")!.id;
+  assert.equal(result(s, "toolu_2"), undefined);
+  assert.deepEqual([s.live?.tools[callId]?.status, s.live?.tools[callId]?.cancellable, s.live?.tools[callId]?.turnId], [2, true, "t1"]);
+  assert.equal(s.live?.replies.length, 0);
   c.onLine({ t: "tool_end", key: "t1", name: "Bash", text: "ok", isError: false });
   c.onLine({ t: "turn_end" });
   s = flush();
-  tool = s.items.find((i) => i.id === "toolu_2");
-  assert.ok(tool?.kind.case === "tool" && tool.kind.value.status === 3 && tool.kind.value.output === "ok");
+  assert.deepEqual([result(s, "toolu_2")?.status, result(s, "toolu_2")?.output], [3, "ok"]);
+  assert.equal(s.live?.tools[callId], undefined);
   assert.deepEqual(s.info?.state && [s.info.state.status, s.info.state.stopReason], [1, 1]);
-  const orders = s.items.map((i) => i.order);
-  assert.deepEqual([...orders].sort((a, b) => (a < b ? -1 : 1)), orders);
+  assert.deepEqual(s.entries.slice(-4).map((e) => e.kind.case), ["user", "agent", "call", "result"]);
+  chained(s);
+  const r = rows(s).rows.find((x) => x.entry.id === callId);
+  assert.deepEqual([r?.result?.id, r?.running], [`${callId}:r`, false]);
+  // Streamed, the reply was Live until its step ended.
+  const streaming = sent.findIndex((e) => e.body.case === "replyText");
+  assert.ok(streaming >= 0 && reduce(emptyState(), sent.slice(0, streaming + 1)).live?.replies.some((x) => x.id === agent.id));
+});
+
+test("a step's reply and its calls are one Appended, the reply leaving Live in it", () => {
+  const { c, flush, sent } = rig();
+  c.onLine({ t: "turn_start" });
+  c.onLine({ t: "step_start", model: "claude-sonnet-5-5" });
+  c.onLine({ t: "delta", kind: "text", block: 0, text: "Two calls." });
+  flush();
+  const before = sent.length;
+  c.onLine({ t: "step_end", answer: "Two calls.", stopReason: "tool_use", usage: {}, toolUses: [{ id: "toolu_a", name: "Read", input: { file_path: "/a" } }, { id: "toolu_b", name: "Read", input: { file_path: "/b" } }] });
+  const s = flush();
+  const appended = sent.slice(before).filter((e) => e.body.case === "appended");
+  assert.equal(appended.length, 1);
+  const a = appended[0].body.value as { entries: Entry[]; live?: { replies: Entry[] }; leaf: string };
+  assert.deepEqual(a.entries.map((e) => [e.kind.case, e.id.split(".").slice(1).join(".")]), [["agent", "a1.1"], ["call", "c.toolu_a"], ["call", "c.toolu_b"]]);
+  assert.ok(a.live && !a.live.replies.length);
+  assert.equal(a.leaf, a.entries[2].id);
+  assert.equal(s.live?.replies.length, 0);
+  // Each waits to start.
+  assert.deepEqual([s.live?.tools[a.entries[1].id]?.status, s.live?.tools[a.entries[2].id]?.status], [1, 1]);
+  chained(s);
+});
+
+test("parallel calls c1, c2, then their results r1, r2, are chained in that order", () => {
+  const { c, flush } = rig();
+  c.onLine({ t: "turn_start" });
+  c.onLine({ t: "step_start", model: "claude-sonnet-5-5" });
+  c.onLine({ t: "tool_block", block: 0, id: "toolu_c1", name: "Bash" });
+  c.onLine({ t: "tool_block", block: 1, id: "toolu_c2", name: "Bash" });
+  c.onLine({ t: "step_end", answer: "", stopReason: "tool_use", usage: {}, toolUses: [{ id: "toolu_c1", name: "Bash", input: { command: "one" } }, { id: "toolu_c2", name: "Bash", input: { command: "two" } }] });
+  c.onLine({ t: "tool_start", id: "toolu_c1", key: "k1", name: "Bash", input: { command: "one" } });
+  c.onLine({ t: "tool_start", id: "toolu_c2", key: "k2", name: "Bash", input: { command: "two" } });
+  c.onLine({ t: "tool_end", key: "k1", name: "Bash", text: "1" });
+  c.onLine({ t: "tool_end", key: "k2", name: "Bash", text: "2" });
+  c.onLine({ t: "turn_end" });
+  const s = flush();
+  const last = s.entries.slice(-4);
+  assert.deepEqual(last.map((e) => e.id.split(".").slice(1).join(".")), ["c.toolu_c1", "c.toolu_c2", "c.toolu_c1:r", "c.toolu_c2:r"]);
+  assert.deepEqual(last.slice(1).map((e) => e.parent), last.slice(0, 3).map((e) => e.id));
+  assert.deepEqual([result(s, "toolu_c1")?.output, result(s, "toolu_c2")?.output], ["1", "2"]);
+  assert.equal(s.leaf, last[3].id);
+  chained(s);
+  // The client shows each call with its own result.
+  const shown = rows(s).rows.slice(-2).map((r) => [r.entry.id, r.result?.id]);
+  assert.deepEqual(shown, [[last[0].id, last[2].id], [last[1].id, last[3].id]]);
+});
+
+test("a call started with no step_end before it is written as it starts; a result for a call never written writes the call first", () => {
+  const { c, flush } = rig();
+  c.onLine({ t: "turn_start" });
+  c.onLine({ t: "step_start", model: "claude-sonnet-5-5" });
+  c.onLine({ t: "tool_start", id: "toolu_s", key: "s", name: "Grep", input: { pattern: "TODO" } });
+  let s = flush();
+  assert.deepEqual([call(s, "toolu_s").summary, call(s, "toolu_s").kind], ["TODO", 5]);
+  const id = find(s, ".c.toolu_s")!.id;
+  assert.deepEqual([s.live?.tools[id]?.status, s.live?.tools[id]?.cancellable], [2, true]);
+  chained(s);
+  // The step's end names it again: it is not written twice.
+  c.onLine({ t: "step_end", answer: "", stopReason: "tool_use", usage: {}, toolUses: [{ id: "toolu_s", name: "Grep", input: { pattern: "TODO" } }] });
+  s = flush();
+  assert.equal(s.entries.filter((e) => e.id === id).length, 1);
+  assert.equal(s.live?.tools[id]?.status, 2);
+  // A result whose call this session never wrote.
+  (c as any).toolEnd("toolu_n", "Bash", false, "out");
+  s = flush();
+  const [cn, rn] = s.entries.slice(-2);
+  assert.deepEqual([cn.id.endsWith(".c.toolu_n"), rn.id, rn.parent], [true, `${cn.id}:r`, cn.id]);
+  assert.deepEqual([result(s, "toolu_n")?.callId, result(s, "toolu_n")?.status, result(s, "toolu_n")?.output], [cn.id, 3, "out"]);
+  chained(s);
+});
+
+test("a resumed session reuses no entry id of the first, its tool ids included", () => {
+  const ids = () => {
+    const { c, flush } = rig();
+    c.onLine({ t: "user", text: "again" });
+    c.onLine({ t: "turn_start" });
+    c.onLine({ t: "step_start", model: "claude-sonnet-5-5" });
+    c.onLine({ t: "delta", kind: "text", block: 0, text: "On it." });
+    c.onLine({ t: "step_end", answer: "On it.", stopReason: "tool_use", usage: {}, toolUses: [{ id: "toolu_2", name: "Bash", input: { command: "ls" } }] });
+    c.onLine({ t: "tool_start", id: "toolu_2", key: "t", name: "Bash", input: { command: "ls" } });
+    c.onLine({ t: "tool_end", key: "t", name: "Bash", text: "x" });
+    c.onLine({ t: "compacted", summary: "s", tokensBefore: 1, tokensAfter: 1 });
+    c.onLine({ t: "turn_end" });
+    return flush().entries.map((e) => e.id);
+  };
+  const first = ids();
+  const second = ids();
+  assert.equal(first.length, second.length);
+  assert.deepEqual(first.filter((id) => second.includes(id)), []);
+});
+
+test("a turn that ends with a reply still streaming writes it: stopped, or failed", () => {
+  for (const [end, want] of [[{ aborted: true, reason: "aborted" }, 3], [{ aborted: false, reason: "error" }, 5], [{ aborted: false, reason: "refusal" }, 5]] as const) {
+    const { c, flush } = rig();
+    c.onLine({ t: "turn_start" });
+    c.onLine({ t: "step_start", model: "claude-sonnet-5-5" });
+    c.onLine({ t: "delta", kind: "thinking", block: 0, text: "Hm" });
+    c.onLine({ t: "delta", kind: "text", block: 1, text: "Half a rep" });
+    c.onLine({ t: "turn_end", ...end });
+    const s = flush();
+    const a = s.entries.at(-1);
+    assert.ok(a?.kind.case === "agent" && a.id.endsWith(".a1.1"));
+    assert.deepEqual([a.kind.value.stopReason, a.kind.value.blocks.map((b) => [b.kind, b.text])], [want, [[2, "Hm"], [1, "Half a rep"]]]);
+    assert.equal(s.live?.replies.length, 0);
+    chained(s);
+  }
+  // A step that streamed nothing writes nothing.
+  const { c, flush } = rig();
+  const n = flush().entries.length;
+  c.onLine({ t: "turn_start" });
+  c.onLine({ t: "step_start", model: "claude-sonnet-5-5" });
+  c.onLine({ t: "turn_end", aborted: true });
+  const s = flush();
+  assert.equal(s.entries.length, n);
+  assert.equal(s.live?.replies.length ?? 0, 0);
 });
 
 test("a permission: Claude Code's suggestions as options, the session's own rule an 'always', the answer as the plugin's decision", async () => {
@@ -116,8 +269,10 @@ test("clients' prompts, settings and actions reach the plugin; slash text and a 
   assert.equal(ok.body.case, "accepted");
   assert.deepEqual(plugin.at(-1), { c: "prompt", text: "hello\n\n[Photo from PiRC: /tmp/photo.png]", wait: undefined });
   const s = flush();
-  const u = s.items.at(-1);
-  assert.ok(u?.kind.case === "user" && u.kind.value.from === 2 && u.kind.value.client === "phone");
+  const u = s.entries.at(-1);
+  assert.ok(u?.kind.case === "user" && u.kind.value.from === 2 && u.kind.value.client === "phone" && u.kind.value.idempotencyKey === "k1");
+  assert.equal(ok.body.case === "accepted" && ok.body.value.entryId, u.id);
+  chained(s);
   const slash = await cmd({ case: "prompt", value: { text: "/clear" } });
   assert.equal(slash.body.case === "rejection" && slash.body.value.code, 8);
   c.onLine({ t: "turn_start" });
@@ -162,13 +317,13 @@ test("review fixes: a closed ask ends the wait, a failed answer can be retried, 
   c.onLine({ t: "tool_start", id: "toolu_x", key: "t9", name: "Write", input: { file_path: "/a", content: "é".repeat(400_000) } });
   c.onLine({ t: "tool_end", key: "t9", name: "Write", text: "日".repeat(65_536) });
   s = flush();
-  const agents = s.items.filter((i) => i.kind.case === "agent" && i.kind.value.blocks.length === 0);
-  assert.equal(agents.length, 0);
-  const t = s.items.find((i) => i.id === "toolu_x");
-  assert.ok(t?.kind.case === "tool");
+  assert.equal(s.entries.filter((i) => i.kind.case === "agent" && /\.a\d/.test(i.id)).length, 0);
+  assert.equal(s.live?.replies.length, 0);
+  const t = call(s, "toolu_x");
+  const r = result(s, "toolu_x");
   const bytes = (x: string) => new TextEncoder().encode(x).length;
-  assert.ok(bytes(t.kind.value.input) <= 64 * 1024 && t.kind.value.inputCut);
-  assert.ok(bytes(t.kind.value.output) <= 64 * 1024 && t.kind.value.outputCut);
+  assert.ok(bytes(t.input) <= 64 * 1024 && t.inputCut);
+  assert.ok(r && bytes(r.output) <= 64 * 1024 && r.outputCut);
 });
 
 test("Fable review: a turn that ends raises a notice, a question or permission raises its own, each numbered higher; a stopped turn raises none", () => {
@@ -198,9 +353,11 @@ test("Fable review: a turn stopped with a call still going cancels it; a questio
   c.onLine({ t: "ask", id: "p2", tool: "Bash", input: { command: "rm x" }, suggestions: [] });
   c.onLine({ t: "turn_end", aborted: true });
   let s = flush();
-  const t = s.items.filter((i) => i.kind.case === "tool").at(-1);
-  assert.ok(t?.kind.case === "tool");
-  assert.deepEqual([t.kind.value.status, t.kind.value.cancellable], [5, false]);
+  const id = find(s, ".c.toolu_9")!.id;
+  assert.deepEqual([result(s, "toolu_9")?.status, result(s, "toolu_9")?.callId, s.entries.at(-1)?.id], [5, id, `${id}:r`]);
+  assert.deepEqual(Object.keys(s.live?.tools ?? {}), []);
+  assert.equal(rows(s).rows.find((r) => r.entry.id === id)?.running, false);
+  chained(s);
   assert.equal(s.requests.length, 1);
   c.onLine({ t: "ask_closed", id: "p2" });
   s = flush();
@@ -217,11 +374,13 @@ test("Fable review: slash text is refused only when it names a command Claude Co
   assert.equal(clear.body.case === "rejection" && clear.body.value.code, 8);
 });
 
-test("Fable review: a compaction is an item, with its summary and sizes", () => {
+test("Fable review: a compaction is an entry, with its summary and sizes", () => {
   const { c, flush } = rig();
   c.onLine({ t: "compacted", summary: "We fixed the build.", tokensBefore: 90000, tokensAfter: 12000, auto: true });
-  const it = flush().items.at(-1);
-  assert.ok(it?.kind.case === "compacted");
+  const s = flush();
+  const it = s.entries.at(-1);
+  chained(s);
+  assert.ok(it?.kind.case === "compacted" && it.id.endsWith(".k1"));
   assert.deepEqual([it.kind.value.summary, it.kind.value.tokensBefore, it.kind.value.tokensAfter, it.kind.value.trigger], ["We fixed the build.", 90000n, 12000n, 2]);
 });
 
@@ -254,30 +413,28 @@ test("a call says what the agent says it is for; an edit and a write carry their
   c.onLine({ t: "tool_start", id: "toolu_e", key: "e", name: "Edit", input: { file_path: "/w/a.ts", old_string: "x = 1", new_string: "x = 2\ny = 3" } });
   c.onLine({ t: "tool_start", id: "toolu_w", key: "w", name: "Write", input: { file_path: "/w/b.ts", content: "new" } });
   c.onLine({ t: "tool_end", key: "w", name: "Write", text: "The file /w/b.ts has been updated successfully.", isError: false });
+  c.onLine({ t: "tool_end", key: "e", name: "Edit", text: "ok", isError: false });
   const s = flush();
-  const tool = (id: string) => {
-    const it = s.items.find((i) => i.id === id);
-    assert.ok(it?.kind.case === "tool");
-    return it.kind.value;
-  };
-  assert.deepEqual([tool("toolu_b").summary, tool("toolu_b").description], ["make test", "Run the tests"]);
-  const e = tool("toolu_e").changes[0];
+  assert.deepEqual([call(s, "toolu_b").summary, call(s, "toolu_b").description, call(s, "toolu_b").kind], ["make test", "Run the tests", 6]);
+  const e = result(s, "toolu_e")!.changes[0];
   assert.deepEqual([e.path, e.kind, e.added, e.removed], ["/w/a.ts", 3, 2, 1]);
   assert.match(e.patch, /^-x = 1$/m);
   assert.match(e.patch, /^\+y = 3$/m);
-  assert.deepEqual([tool("toolu_w").changes[0].kind, tool("toolu_w").changes[0].added], [3, 1]);
+  const w = result(s, "toolu_w")!.changes[0];
+  assert.deepEqual([w.kind, w.added], [3, 1]);
+  chained(s);
 });
 
-test("Fable review round 2: history items carry when they were written; a prompt typed between turns is the next turn's", () => {
+test("Fable review round 2: history entries carry when they were written; a prompt typed between turns is the next turn's", () => {
   const { c, flush } = rig();
   let s = flush();
-  assert.deepEqual(s.items.map((i) => i.at), [1_700_000_000_000n, 1_700_000_005_000n, 1_700_000_005_000n]);
+  assert.deepEqual(s.entries.map((i) => i.at), [1_700_000_000_000n, 1_700_000_005_000n, 1_700_000_005_000n, 1_700_000_005_000n]);
   c.onLine({ t: "turn_start" });
   c.onLine({ t: "turn_end", aborted: false, reason: "answer" });
   c.onLine({ t: "user", text: "next thing" });
   c.onLine({ t: "turn_start" });
   s = flush();
-  const typed = s.items.find((i) => i.kind.case === "user" && i.kind.value.text === "next thing");
+  const typed = s.entries.find((i) => i.kind.case === "user" && i.kind.value.text === "next thing");
   assert.equal(typed?.turnId, "t2");
 });
 
@@ -320,8 +477,10 @@ test("Fable review round 3: a step's calls, named by place only, are the calls i
   c.onLine({ t: "tool_start", id: "toolu_A", key: "k", name: "Bash", input: { command: "make" } });
   c.onLine({ t: "tool_block", block: 1, id: "toolu_B", name: "Read" });
   c.onLine({ t: "step_end", answer: "", stopReason: "tool_use", usage: {}, toolUses: [{ name: "Bash", input: { command: "make" } }, { name: "Read", input: { file_path: "/w/x" } }] });
-  const tools = flush().items.filter((i) => i.kind.case === "tool").map((i) => [i.id, i.kind.case === "tool" && i.kind.value.status, i.kind.case === "tool" && i.kind.value.summary]);
-  assert.deepEqual(tools, [["toolu_A", 2, "make"], ["toolu_B", 1, "/w/x"]]);
+  const s = flush();
+  const tools = s.entries.flatMap((i) => (i.kind.case === "call" ? [[i.id.split(".").slice(1).join("."), s.live?.tools[i.id]?.status, i.kind.value.summary]] : []));
+  assert.deepEqual(tools, [["c.toolu_A", 2, "make"], ["c.toolu_B", 1, "/w/x"]]);
+  chained(s);
 });
 
 test("Fable review round 3: an answer the terminal beat is CONFLICT; a dismiss closes as dismissed; a failed turn stops as failed", async () => {
@@ -359,9 +518,8 @@ test("Fable review round 3: commands said after hello are known, and a hunk has 
   assert.deepEqual(flush().commands?.commands.map((x) => x.name), ["pirc"]);
   c.onLine({ t: "turn_start" });
   c.onLine({ t: "tool_start", id: "toolu_e", key: "e", name: "Edit", input: { file_path: "/a", old_string: "a", new_string: "b\nc" } });
-  const t = flush().items.find((i) => i.id === "toolu_e");
-  assert.ok(t?.kind.case === "tool");
-  assert.match(t.kind.value.changes[0].patch, /^@@ -1,1 \+1,2 @@$/m);
+  c.onLine({ t: "tool_end", key: "e", name: "Edit", text: "ok" });
+  assert.match(result(flush(), "toolu_e")!.changes[0].patch, /^@@ -1,1 \+1,2 @@$/m);
 });
 
 test("Fable review round 4: history calls are whole; a model with a suffix shows; a new file named 'updated' is made; /pirc runs at the computer; a full context window is a limit", () => {
@@ -378,16 +536,15 @@ test("Fable review round 4: history calls are whole; a model with a suffix shows
   c.onLine({ t: "step_end", answer: "out of room", stopReason: "model_context_window_exceeded", usage: {}, toolUses: [] });
   c.model.flush();
   const s = reduce(emptyState(), sent);
-  const h = s.items.find((i) => i.id === "toolu_h");
-  assert.ok(h?.kind.case === "tool");
-  assert.deepEqual([h.kind.value.summary, h.kind.value.description, h.kind.value.changes.length, h.turnId !== ""], ["/w/a.ts", "fix", 1, true]);
+  const h = call(s, "toolu_h");
+  assert.deepEqual([h.summary, h.description, result(s, "toolu_h")?.changes.length, find(s, ".c.toolu_h")?.turnId !== ""], ["/w/a.ts", "fix", 1, true]);
   assert.equal(s.info?.modelLabel, "Opus 5.5");
-  const w = s.items.find((i) => i.id === "toolu_w");
-  assert.ok(w?.kind.case === "tool");
-  assert.equal(w.kind.value.changes[0].kind, 1);
-  assert.match(w.kind.value.changes[0].patch, /^@@ -0,0 \+1,1 @@$/m);
+  const w = result(s, "toolu_w")!;
+  assert.equal(w.changes[0].kind, 1);
+  assert.match(w.changes[0].patch, /^@@ -0,0 \+1,1 @@$/m);
   assert.equal(s.commands?.commands.find((x) => x.name === "pirc")?.atComputer, true);
-  const reply = s.items.filter((i) => i.kind.case === "agent").at(-1);
+  chained(s);
+  const reply = s.entries.filter((i) => i.kind.case === "agent").at(-1);
   assert.ok(reply?.kind.case === "agent");
   assert.equal(reply.kind.value.stopReason, 4);
 });
@@ -441,19 +598,16 @@ test("Fable review round 5: a question left blank is refused; a write's lines an
   assert.ok(!plugin.some((x) => x.c === "answer"));
   // Ten lines, the last ended: ten added.
   c.onLine({ t: "tool_start", id: "toolu_w1", key: "w1", name: "Write", input: { file_path: "/w/ten", content: "x\n".repeat(10) } });
+  c.onLine({ t: "tool_end", key: "w1", name: "Write", text: "File created successfully at: /w/ten" });
   // Over the input cap, to a file that was there.
   c.onLine({ t: "tool_start", id: "toolu_w2", key: "w2", name: "Write", input: { file_path: "/w/big", content: "y".repeat(80_000) } });
   c.onLine({ t: "tool_end", key: "w2", name: "Write", text: "The file /w/big has been updated successfully." });
-  const tool = (id: string) => {
-    const it = flush().items.find((i) => i.id === id);
-    assert.ok(it?.kind.case === "tool");
-    return it.kind.value;
-  };
-  const ten = tool("toolu_w1").changes[0];
-  assert.equal(ten.added, 10);
+  const s = flush();
+  const ten = result(s, "toolu_w1")!.changes[0];
+  assert.deepEqual([ten.added, ten.kind], [10, 1]);
   assert.ok(ten.patch.includes("@@ -0,0 +1,10 @@"));
-  assert.ok(tool("toolu_w2").inputCut);
-  assert.equal(tool("toolu_w2").changes[0].kind, 3);
+  assert.ok(call(s, "toolu_w2").inputCut);
+  assert.equal(result(s, "toolu_w2")!.changes[0].kind, 3);
   c.onLine({ t: "effort", level: "max" });
   assert.equal(flush().settings?.settings.find((s) => s.id === "effort")?.current, "max");
   c.onLine({ t: "effort", level: "" });
@@ -470,9 +624,9 @@ test("Fable review round 6: who sent a prompt, by its origin; history's counts; 
   c.onLine({ t: "user", text: "old plugin" });
   c.onLine({ t: "user", text: "from Claude's remote", origin: "bridge" });
   const from = (t: string) => {
-    const it = flush().items.find((i) => i.kind.case === "user" && i.kind.value.text === t);
-    assert.ok(it?.kind.case === "user");
-    return it.kind.value.from;
+    const it = users(flush()).find((u) => u.text === t);
+    assert.ok(it);
+    return it.from;
   };
   assert.deepEqual([from("typed"), from("<task-notification>done</task-notification>"), from("old plugin"), from("from Claude's remote")], [1, 3, 1, 0]);
   c.onLine({ t: "turn_start" });
@@ -490,9 +644,8 @@ test("Fable review round 6: who sent a prompt, by its origin; history's counts; 
   ] });
   const s = h.flush();
   assert.equal(s.settings?.settings.find((x) => x.id === "effort")?.current, "high");
-  const w = s.items.find((i) => i.id === "toolu_h");
-  assert.ok(w?.kind.case === "tool");
-  assert.equal(w.kind.value.changes[0].added, 30_000);
+  assert.equal(result(s, "toolu_h")!.changes[0].added, 30_000);
+  chained(s);
   // The plugin closes the ask, and its reply to the answer is lost.
   let k!: ClaudeSession;
   const lost = bare((x) => {
@@ -520,9 +673,8 @@ test("Fable review round 7: people elsewhere are not known, not 'no person'; a c
   const { c, flush, cmd } = bare(() => ({ ok: true, text: "" }));
   for (const [origin, want] of [["sdk", 0], ["channel", 0], ["plugin", 0], ["auto-continuation", 0], ["scheduled-trigger", 3], ["peer", 3]] as const) {
     c.onLine({ t: "user", text: `via ${origin}`, origin });
-    const it = flush().items.find((i) => i.kind.case === "user" && i.kind.value.text === `via ${origin}`);
-    assert.ok(it?.kind.case === "user");
-    assert.equal(it.kind.value.from, want, origin);
+    const it = users(flush()).find((u) => u.text === `via ${origin}`);
+    assert.equal(it?.from, want, origin);
   }
   c.onLine({ t: "turn_start" });
   c.onLine({ t: "ask", id: "q5", tool: "AskUserQuestion", input: { questions: [

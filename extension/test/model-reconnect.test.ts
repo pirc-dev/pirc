@@ -26,11 +26,11 @@ test("a command sent to a link a snapshot took the session from is answered busy
   const a1 = link("i");
   const a2 = link("i");
   m.adapterConnected(a1);
-  m.adapterFrame(a1, snap("s", { info: { sessionId: "s" }, run: "r1" }));
+  m.adapterFrame(a1, snap("s", { info: { sessionId: "s" } }));
   let reply = "";
   m.sessionCommand("i", "s", fromJson(SessionCommandSchema, { idempotencyKey: "k", prompt: { text: "hi" } }), { key: new Uint8Array(32), name: "c", done: (r) => (reply = r.$typeName === "pirc.v2alpha1.Rejection" ? `rejected ${r.code}` : r.body.case === "rejection" ? `rejected ${r.body.value.code}` : String(r.body.case)) });
   m.adapterConnected(a2);
-  m.adapterFrame(a2, snap("s", { info: { sessionId: "s" }, run: "r2" }));
+  m.adapterFrame(a2, snap("s", { info: { sessionId: "s" } }));
   assert.equal(reply, "rejected 2");
   m.adapterClosed(a1);
 });
@@ -41,12 +41,12 @@ test("a session the link that came back does not send again ended while it was d
     const { m, changes } = host();
     const a1 = link("i");
     m.adapterConnected(a1);
-    m.adapterFrame(a1, snap("kept", { info: { sessionId: "kept" }, run: "r1" }));
-    m.adapterFrame(a1, snap("gone", { info: { sessionId: "gone" }, run: "r1" }));
+    m.adapterFrame(a1, snap("kept", { info: { sessionId: "kept" } }));
+    m.adapterFrame(a1, snap("gone", { info: { sessionId: "gone" } }));
     m.adapterClosed(a1);
     const a2 = link("i");
     m.adapterConnected(a2);
-    m.adapterFrame(a2, snap("kept", { info: { sessionId: "kept" }, run: "r2" }));
+    m.adapterFrame(a2, snap("kept", { info: { sessionId: "kept" } }));
     mock.timers.tick(ADAPTER_GRACE_MS + 1);
     assert.deepEqual(changes.filter((c) => c.kind === "ended").map((c) => c.session), ["gone"]);
     assert.equal(m.held().length, 1);
@@ -59,24 +59,24 @@ test("a snapshot in parts cut short by the link closing is not merged into the n
   const { m } = host();
   const a1 = link("i");
   m.adapterConnected(a1);
-  m.adapterFrame(a1, snap("s", { info: { sessionId: "s", name: "old" }, items: [{ id: "a", order: "1", user: { text: "a" } }], run: "r1" }, true));
+  m.adapterFrame(a1, snap("s", { info: { sessionId: "s", name: "old" }, entries: [{ id: "a", user: { text: "a" } }], leaf: "a" }, true));
   m.adapterClosed(a1);
   const a2 = link("i");
   m.adapterConnected(a2);
-  m.adapterFrame(a2, snap("s", { info: { sessionId: "s", name: "new" }, items: [{ id: "a", order: "1", user: { text: "a" } }, { id: "b", order: "2", user: { text: "b" } }], run: "r2" }));
+  m.adapterFrame(a2, snap("s", { info: { sessionId: "s", name: "new" }, entries: [{ id: "a", user: { text: "a" } }, { id: "b", parent: "a", user: { text: "b" } }], leaf: "b" }));
   const s = m.state("i", "s")!;
-  assert.deepEqual([s.info?.name, s.items.map((x) => x.id)], ["new", ["a", "b"]]);
+  assert.deepEqual([s.info?.name, s.entries.map((x) => x.id)], ["new", ["a", "b"]]);
 });
 
 test("a session that ended and came back numbers on from where it ended", () => {
   const { m } = host();
   const a1 = link("i");
   m.adapterConnected(a1);
-  m.adapterFrame(a1, snap("s", { info: { sessionId: "s" }, run: "r1" }));
-  m.adapterFrame(a1, pi({ events: { sessionId: "s", events: [{ item: { id: "x", order: "1", user: { text: "x" } } }, { ended: {} }] } }));
+  m.adapterFrame(a1, snap("s", { info: { sessionId: "s" } }));
+  m.adapterFrame(a1, pi({ events: { sessionId: "s", events: [{ appended: { entries: [{ id: "x", user: { text: "x" } }] } }, { ended: {} }] } }));
   const seen: bigint[] = [];
   const ch = { state: "ready", client: { signingKey: new Uint8Array(32).fill(1) }, sendV2: (_k: string, f: { body: { case: string; value: { seq?: bigint } } }) => (f.body.case === "snapshot" && seen.push(f.body.value.seq!), true), close: () => {} };
-  m.adapterFrame(a1, snap("s", { info: { sessionId: "s" }, run: "r2" }));
+  m.adapterFrame(a1, snap("s", { info: { sessionId: "s" } }));
   m.clientFrame(ch as never, fromJson(ClientFrameSchema, { hello: { models: [2] } }));
   m.clientFrame(ch as never, fromJson(ClientFrameSchema, { send: { clientSeq: "1", ref: { instance: "i", session: "s" }, subscribe: { from: { epoch: "E", seq: "1" } } } }));
   assert.ok(seen.length === 1 && seen[0]! > 1n, `a snapshot above the old life's seq, got ${seen}`);
@@ -86,46 +86,46 @@ test("a session ended for another on the same link (/clear, /resume): the old en
   const { m, changes } = host();
   const a = link("i");
   m.adapterConnected(a);
-  m.adapterFrame(a, snap("s1", { info: { sessionId: "s1" }, run: "r1" }));
+  m.adapterFrame(a, snap("s1", { info: { sessionId: "s1" } }));
   m.adapterFrame(a, pi({ events: { sessionId: "s1", events: [{ ended: { reason: 2, replacedBy: "s2" } }] } }));
-  m.adapterFrame(a, snap("s2", { info: { sessionId: "s2", replaces: "s1" }, run: "r1" }));
+  m.adapterFrame(a, snap("s2", { info: { sessionId: "s2", replaces: "s1" } }));
   assert.deepEqual(changes.map((c) => `${c.kind} ${c.session}${c.kind === "ended" ? ` ${c.reason} ${c.replacedBy}` : ""}`), ["new s1", "events s1", "ended s1 2 s2", "new s2"]);
   assert.deepEqual(m.held().map((h) => h.session), ["s2"]);
-  m.adapterFrame(a, pi({ events: { sessionId: "s2", events: [{ item: { id: "u1", order: "1", user: { text: "hi" } } }] } }));
-  assert.equal(m.state("i", "s2")!.items.length, 1);
+  m.adapterFrame(a, pi({ events: { sessionId: "s2", events: [{ appended: { entries: [{ id: "u1", user: { text: "hi" } }] } }] } }));
+  assert.equal(m.state("i", "s2")!.entries.length, 1);
   assert.equal(m.state("i", "s1"), undefined);
 });
 
 test("an event of a later minor than the client's: the session whole (reason 6), at most every five seconds, the events between waiting", async () => {
-  const { ITEM_MINOR, NEWER, NEWER_MS } = await import("../src/pircd/model.ts");
+  const { ENTRY_MINOR, NEWER, NEWER_MS } = await import("../src/pircd/model.ts");
   mock.timers.enable({ apis: ["setTimeout"] });
-  ITEM_MINOR.plan = 9;
+  ENTRY_MINOR.compacted = 9;
   try {
     let now = 1_000_000;
     const m = new ModelHost({ pircdVersion: "dev", computer: () => create(ComputerSchema), log: () => {}, invalidCode: 4, epoch: "E", now: () => now });
     const a = link("i");
     m.adapterConnected(a);
-    m.adapterFrame(a, snap("s", { info: { sessionId: "s" }, run: "r1" }));
+    m.adapterFrame(a, snap("s", { info: { sessionId: "s" } }));
     const got: string[] = [];
     const ch = { state: "ready", client: { signingKey: new Uint8Array(32).fill(1) }, sendV2: (_k: string, f: { body: { case: string; value: { reason?: number; events?: unknown[] } } }) => (got.push(f.body.case === "snapshot" ? `snapshot ${f.body.value.reason}` : f.body.case === "changes" ? `changes ${f.body.value.events!.length}` : f.body.case), true), close: () => {} };
     m.clientFrame(ch as never, fromJson(ClientFrameSchema, { hello: { models: [2], minor: 3 } }));
     m.clientFrame(ch as never, fromJson(ClientFrameSchema, { send: { clientSeq: "1", ref: { instance: "i", session: "s" }, subscribe: {} } }));
     got.length = 0;
     const ev = (j: JsonValue) => m.adapterFrame(a, pi({ events: { sessionId: "s", events: [j] } }));
-    ev({ item: { id: "u1", order: "1", user: { text: "hi" } } });
-    ev({ item: { id: "p1", order: "2", plan: { planId: "x" } } });
-    ev({ item: { id: "u2", order: "3", user: { text: "again" } } });
-    ev({ item: { id: "p2", order: "4", plan: { planId: "y" } } });
+    ev({ appended: { entries: [{ id: "u1", user: { text: "hi" } }] } });
+    ev({ appended: { entries: [{ id: "p1", compacted: { summary: "s" } }] } });
+    ev({ appended: { entries: [{ id: "u2", user: { text: "again" } }] } });
+    ev({ appended: { entries: [{ id: "p2", compacted: { summary: "s" } }] } });
     assert.deepEqual(got.filter((x) => x !== "entry"), ["changes 1", `snapshot ${NEWER}`, "changes 1"], "the second newer one waits");
-    ev({ item: { id: "u4", order: "6", user: { text: "waits too" } } });
+    ev({ appended: { entries: [{ id: "u4", user: { text: "waits too" } }] } });
     assert.equal(got.filter((x) => x !== "entry").length, 3);
     now += NEWER_MS;
     mock.timers.tick(NEWER_MS);
     assert.deepEqual(got.filter((x) => x !== "entry"), ["changes 1", `snapshot ${NEWER}`, "changes 1", `snapshot ${NEWER}`], "one snapshot covers what waited");
-    ev({ item: { id: "u3", order: "5", user: { text: "known" } } });
+    ev({ appended: { entries: [{ id: "u3", user: { text: "known" } }] } });
     assert.equal(got.filter((x) => x !== "entry").at(-1), "changes 1");
   } finally {
-    delete ITEM_MINOR.plan;
+    delete ENTRY_MINOR.compacted;
     mock.timers.reset();
   }
 });
@@ -135,17 +135,17 @@ test("snapshots in parts are each link's: one link's parts never join another's"
   const a = link("i");
   const b = link("i");
   m.adapterConnected(a);
-  m.adapterFrame(a, snap("s", { info: { sessionId: "s", name: "A" }, run: "r1", items: [{ id: "a1", order: "1", user: { text: "x" } }] }, true));
+  m.adapterFrame(a, snap("s", { info: { sessionId: "s", name: "A" }, entries: [{ id: "a1", user: { text: "x" } }], leaf: "a2" }, true));
   // B connects while A is between parts: A's parts go on.
   m.adapterConnected(b);
-  m.adapterFrame(a, snap("s", { items: [{ id: "a2", order: "2", user: { text: "y" } }] }));
-  assert.deepEqual(m.held().find((h) => h.session === "s")!.state.items.map((x) => x.id), ["a1", "a2"]);
+  m.adapterFrame(a, snap("s", { entries: [{ id: "a2", parent: "a1", user: { text: "y" } }] }));
+  assert.deepEqual(m.held().find((h) => h.session === "s")!.state.entries.map((x) => x.id), ["a1", "a2"]);
   // A starts another, dies part way; B sends the session whole: B's alone.
-  m.adapterFrame(a, snap("t", { info: { sessionId: "t", name: "A" }, run: "r1", items: [{ id: "x1", order: "1", user: { text: "x" } }] }, true));
+  m.adapterFrame(a, snap("t", { info: { sessionId: "t", name: "A" }, entries: [{ id: "x1", user: { text: "x" } }] }, true));
   m.adapterClosed(a);
-  m.adapterFrame(b, snap("t", { info: { sessionId: "t", name: "B" }, run: "rB", items: [{ id: "b1", order: "1", user: { text: "b" } }] }));
+  m.adapterFrame(b, snap("t", { info: { sessionId: "t", name: "B" }, entries: [{ id: "b1", user: { text: "b" } }], leaf: "b1" }));
   const t = m.held().find((h) => h.session === "t")!;
-  assert.deepEqual([t.state.info?.name, t.state.items.map((x) => x.id)], ["B", ["b1"]]);
+  assert.deepEqual([t.state.info?.name, t.state.entries.map((x) => x.id)], ["B", ["b1"]]);
 });
 
 test("a session another link is part way through sending whole stays past the closed link's grace", () => {
@@ -155,13 +155,13 @@ test("a session another link is part way through sending whole stays past the cl
     const a = link("i");
     const b = link("i");
     m.adapterConnected(a);
-    m.adapterFrame(a, snap("s", { info: { sessionId: "s" }, run: "r1" }));
+    m.adapterFrame(a, snap("s", { info: { sessionId: "s" } }));
     m.adapterConnected(b);
     mock.timers.tick(ADAPTER_GRACE_MS + 10);
-    m.adapterFrame(b, snap("s", { info: { sessionId: "s" }, run: "r2" }, true));
+    m.adapterFrame(b, snap("s", { info: { sessionId: "s" } }, true));
     m.adapterClosed(a);
     mock.timers.tick(ADAPTER_GRACE_MS + 10);
-    m.adapterFrame(b, snap("s", { items: [] }));
+    m.adapterFrame(b, snap("s", { entries: [] }));
     assert.ok(!changes.some((c) => c.kind === "ended"));
   } finally {
     mock.timers.reset();
@@ -172,12 +172,12 @@ test("a reload: what was in flight with the closed link is answered busy, and to
   const { m } = host();
   const a = link("i");
   m.adapterConnected(a);
-  m.adapterFrame(a, snap("s", { info: { sessionId: "s" }, run: "r1" }));
+  m.adapterFrame(a, snap("s", { info: { sessionId: "s" } }));
   let reply = "";
   m.sessionCommand("i", "s", fromJson(SessionCommandSchema, { idempotencyKey: "k", prompt: { text: "hi" } }), { key: new Uint8Array(32), name: "c", done: (r) => (reply = r.$typeName === "pirc.v2alpha1.Rejection" ? `rejected ${r.code}` : r.body.case === "rejection" ? `rejected ${r.body.value.code}` : String(r.body.case)) });
   m.adapterClosed(a);
   assert.equal(reply, "rejected 2");
   const at = Date.now();
-  assert.equal(await m.older("i", "s", 100n, 10), undefined);
+  assert.equal(await m.older("i", "s", "x", 10), undefined);
   assert.ok(Date.now() - at < 500);
 });

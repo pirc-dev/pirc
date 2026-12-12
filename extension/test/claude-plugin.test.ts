@@ -5,7 +5,7 @@ import { create } from "@bufbuild/protobuf";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
-import { emptyState, reduce, SessionCommandSchema, type SessionEvent } from "@pirc/protocol/session";
+import { conversation, emptyState, reduce, SessionCommandSchema, type SessionEvent } from "@pirc/protocol/session";
 import { ClaudeSession } from "../src/claude/model.ts";
 
 // Loaded by path: the plugin is typed against Claude Code's API, not this tree's.
@@ -61,7 +61,8 @@ function rig() {
   const state = () => (c.model.flush(), reduce(emptyState(), sent));
   const cmd = (body: any, key = "") => c.model.command(create(SessionCommandSchema, { idempotencyKey: key, body }), "phone");
   const tick = () => new Promise((r) => setTimeout(r, 20));
-  const users = () => state().items.flatMap((i) => (i.kind.case === "user" ? [[i.kind.value.text, i.kind.value.from, i.kind.value.client]] : []));
+  // The prompts on the conversation, oldest first.
+  const users = () => conversation(state()).entries.flatMap((i) => (i.kind.case === "user" ? [[i.kind.value.text, i.kind.value.from, i.kind.value.client]] : []));
   return { $, hook, state, cmd, tick, users };
 }
 
@@ -84,7 +85,7 @@ test("a client's command shows once, as the client's: the plugin's own prompt.su
   assert.deepEqual(r.users(), [["/review the diff", 2, "phone"]]);
 });
 
-test("a prompt Claude Code blocks is refused to the client, and one typed and blocked makes no item", async () => {
+test("a prompt Claude Code blocks is refused to the client, and one typed and blocked writes no entry", async () => {
   const r = await started();
   r.$.prompt.submit = async () => ({ drop: "blocked by a hook" });
   const p = await r.cmd({ case: "prompt", value: { text: "deploy it" } });

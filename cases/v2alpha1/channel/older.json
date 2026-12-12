@@ -1,17 +1,21 @@
 {
-  "about": "Older items, before the oldest the client holds, by its order and the run its items came from: pircd passes both to the adapter and the page back with its run. After an adapter reload (a new run) the same request is refused, 6, by pircd: the client's orders belong to the old run, and it takes the session's snapshot instead.",
+  "about": "Entries before what the client holds, by the entry it lacks (`upto`): pircd answers from its own copy when it holds the page (the latest of the path, here), and passes the rest to the adapter, whose page goes back as it came, right whenever it arrives. An adapter that no longer holds the entry (an earlier run's) sends an empty page, and pircd refuses the Older, 4.",
   "steps": [
-    {"adapter": {"instance": "pi-a", "snapshot": {"session": "s1", "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "items": [{"id": "i3", "order": "3", "text": "c"}], "run": "run1"}, "moreBefore": true}}},
+    {"adapter": {"instance": "pi-a", "snapshot": {"session": "s1", "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "leaf": "i4", "entries": [{"id": "i3", "parent": "i2", "text": "c"}, {"id": "i4", "parent": "i3", "text": "d"}]}}}},
     {"computer": [{"listState": {"counter": "2", "models": [2], "countsApart": true}}]},
     {"client": {"v2": {"hello": {"models": [2]}}}},
     {"computer": [{"v2": {"welcome": {"model": 2, "epoch": "e1", "pircdVersion": "0.6.0", "minor": 5, "client": "dev-a"}}}, {"v2": {"computer": {"name": "laptop", "models": [2], "pircdVersion": "0.6.0"}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s1"}, "info": {"sessionId": "s1", "title": "fix the tests"}}}}, {"v2": {"listed": {}}}]},
-    {"client": {"v2": {"send": {"clientSeq": "1", "ref": {"instance": "pi-a", "session": "s1"}, "older": {"beforeOrder": "3", "limit": 50, "run": "run1"}}}}},
-    {"toAdapter": [{"instance": "pi-a", "history": {"session": "s1", "beforeOrder": "3", "limit": 50, "run": "run1"}}]},
-    {"adapter": {"instance": "pi-a", "historyPage": {"request": 1, "items": [{"id": "i1", "order": "1", "text": "a"}, {"id": "i2", "order": "2", "text": "b"}], "run": "run1"}}},
-    {"computer": [{"v2": {"reply": {"clientSeq": "1", "older": {"items": [{"id": "i1", "order": "1", "text": "a"}, {"id": "i2", "order": "2", "text": "b"}], "run": "run1", "beforeOrder": "3"}}}}]},
-    {"adapter": {"instance": "pi-a", "snapshot": {"session": "s1", "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "items": [{"id": "i3", "order": "3", "text": "c"}], "run": "run2"}, "moreBefore": true}}},
-    {"client": {"v2": {"send": {"clientSeq": "2", "ref": {"instance": "pi-a", "session": "s1"}, "older": {"beforeOrder": "3", "limit": 50, "run": "run1"}}}}},
-    {"computer": [{"v2": {"reply": {"clientSeq": "2", "rejected": {"code": 6, "message": "the session's items were renumbered: take its snapshot"}}}}]},
-    {"toAdapter": []}
+    {"client": {"v2": {"send": {"clientSeq": "1", "ref": {"instance": "pi-a", "session": "s1"}, "older": {"upto": "i2", "limit": 50}}}}},
+    {"toAdapter": [{"instance": "pi-a", "history": {"session": "s1", "limit": 50, "upto": "i2"}}]},
+    {"adapter": {"instance": "pi-a", "historyPage": {"request": 1, "page": {"upto": "i2", "entries": [{"id": "i1", "text": "a"}, {"id": "i2", "parent": "i1", "text": "b"}], "more": false}}}},
+    {"computer": [{"v2": {"reply": {"clientSeq": "1", "older": {"upto": "i2", "entries": [{"id": "i1", "text": "a"}, {"id": "i2", "parent": "i1", "text": "b"}]}}}}]},
+    {"client": {"v2": {"send": {"clientSeq": "2", "ref": {"instance": "pi-a", "session": "s1"}, "older": {"upto": "i4", "limit": 1}}}}},
+    {"computer": [{"v2": {"reply": {"clientSeq": "2", "older": {"upto": "i4", "entries": [{"id": "i4", "parent": "i3", "text": "d"}], "more": true}}}}]},
+    {"toAdapter": []},
+    {"adapter": {"instance": "pi-a", "snapshot": {"session": "s1", "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "leaf": "n1", "entries": [{"id": "n1", "text": "a new session file"}]}}}},
+    {"client": {"v2": {"send": {"clientSeq": "3", "ref": {"instance": "pi-a", "session": "s1"}, "older": {"upto": "i2", "limit": 50}}}}},
+    {"toAdapter": [{"instance": "pi-a", "history": {"session": "s1", "limit": 50, "upto": "i2"}}]},
+    {"adapter": {"instance": "pi-a", "historyPage": {"request": 2, "page": {"upto": "i2"}}}},
+    {"computer": [{"v2": {"reply": {"clientSeq": "3", "rejected": {"code": 4, "message": "the agent no longer has that entry"}}}}]}
   ]
 }

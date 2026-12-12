@@ -3,11 +3,10 @@
 // session's announcement from its state and the computer, its events from
 // the model's, numbered here, its history from pircd's copy, and old
 // clients' requests as model commands, computer requests, or answered here.
-import { create, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
+import { clone, create, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import {
   accepted,
-  ConversationItemSchema,
   ErrorCode,
   errorReply,
   QuestionKind,
@@ -17,22 +16,23 @@ import {
   SessionEventSchema,
   SessionMessageSchema,
   SessionOrigin,
-  StopReason,
   ThinkingLevel,
   NoticeKind,
   requestName,
-  type ConversationItem,
   type Question,
   type SessionAnnouncement,
   type SessionMessage,
 } from "@pirc/protocol";
-import { clip, fitItem, fitting } from "../fit.ts";
 import {
+  applyEvent,
   ComputerRequestSchema,
+  LiveSchema,
+  path,
   SessionCommandSchema,
+  SessionStateSchema,
   type Computer,
   type ComputerRequest,
-  type Item,
+  type Entry,
   type Request,
   type SessionCommand,
   type SessionEvent,
@@ -40,27 +40,23 @@ import {
   type SessionState,
   type Setting,
 } from "@pirc/protocol/v2";
+import { eventsOf, historyOf, splitModel, V1_KEY } from "./logderive.ts";
 
 // Rejection codes (session.proto) as today's error codes.
 const ERROR_OF: Record<number, ErrorCode> = { 1: ErrorCode.INVALID, 2: ErrorCode.BUSY, 3: ErrorCode.PI_FAILED, 4: ErrorCode.SESSION_GONE, 5: ErrorCode.PERMISSION_DENIED, 6: ErrorCode.CONFLICT, 7: ErrorCode.RATE_LIMITED, 8: ErrorCode.INVALID };
 
 const LEVELS: Record<string, ThinkingLevel> = { off: ThinkingLevel.OFF, minimal: ThinkingLevel.MINIMAL, low: ThinkingLevel.LOW, medium: ThinkingLevel.MEDIUM, high: ThinkingLevel.HIGH, xhigh: ThinkingLevel.XHIGH, max: ThinkingLevel.MAX };
 const LEVEL_NAMES = Object.fromEntries(Object.entries(LEVELS).map(([k, v]) => [v, k])) as Record<number, string>;
-const STOP: Record<number, StopReason> = { 1: StopReason.STOP, 2: StopReason.TOOL_USE, 3: StopReason.ABORTED, 4: StopReason.LENGTH, 5: StopReason.ERROR };
 const NOTICE: Record<number, NoticeKind> = { 1: NoticeKind.FINISHED, 2: NoticeKind.FAILED, 3: NoticeKind.QUESTION, 4: NoticeKind.QUESTION, 5: NoticeKind.QUESTION };
 // Today's SELECT holds at most this many options.
 const SELECT_MAX = 64;
-// A tool result's text, at most, as today's pis cut it.
-const RESULT_MAX = 64 * 1024;
 /**
- * The smallest frame v2 is served over: an item of 512 KiB (session.proto)
+ * The smallest frame v2 is served over: an entry of 512 KiB (session.proto)
  * with room for its frame. A relay whose frames are smaller gets today's
  * protocol only.
  */
 export const V2_FRAME_MIN = 640 * 1024;
-// Old clients' prompts carry this before their request ID as the
-// command's idempotency key, so the user message names the request.
-export const V1_KEY = "v1:";
+export { splitModel, V1_KEY };
 
 /** What a derivation needs of pircd. */
 export interface DeriveContext {
@@ -128,16 +124,12 @@ export function questionOf(r: Request): Question {
   return create(QuestionSchema, q);
 }
 
-// Running tools pircd no longer holds that a derivation remembers.
-const RUNNING_KEPT = 256;
-const ended = (status: number) => status === 3 || status === 4 || status === 5;
-
 export class Derivation {
   /** The seq of the last event sent: raised by one per event. */
   seq: bigint;
-  // Agent messages sent whole, and each tool call's status and output sent.
-  private readonly finished = new Set<string>();
-  private readonly tools = new Map<string, { status: number; output: string }>();
+  // Live as it stood after the last event derived: what a delta and a
+  // tool's progress are told against.
+  private live = create(SessionStateSchema);
   private announced?: Uint8Array;
   private working = false;
   // The ID of today's request that sent each prompt, by its key.
@@ -152,42 +144,10 @@ export class Derivation {
     this.seq = startSeq;
   }
 
-  /** The session whole, as the adapter sent it: what was sent before is taken as sent. */
+  /** The session whole, as the adapter sent it. */
   start(s: SessionState): void {
-    this.finished.clear();
-    // A tool still running is kept, though the list no longer has it (an
-    // adapter's latest items, a rewind): when it ends, its call is not
-    // sent again.
-    for (const [id, t] of this.tools) if (ended(t.status)) this.tools.delete(id);
-    for (const it of s.items) this.track(it);
+    this.live = create(SessionStateSchema, { live: s.live ? clone(LiveSchema, s.live) : undefined });
     this.working = s.info?.state?.status === 2;
-  }
-
-  private track(it: Item): void {
-    if (it.kind.case === "agent" && it.kind.value.stopReason) this.finished.add(it.id);
-    if (it.kind.case === "tool") this.seen(it.id, it.kind.value.status, it.kind.value.output);
-  }
-
-  // A tool's status, and its output while it runs (to tell new progress):
-  // an ended one's is not needed again.
-  private seen(id: string, status: number, output: string): void {
-    this.tools.set(id, { status, output: ended(status) ? "" : output });
-  }
-
-  // What is kept of items pircd no longer holds (its copy keeps only the
-  // latest) goes, once it outnumbers what is held.
-  private prune(s: SessionState): void {
-    let held = s.items.length;
-    for (const l of Object.values(s.childItems)) held += l.items.length;
-    if (this.tools.size + this.finished.size <= 2 * held + 64) return;
-    const ids = new Set(s.items.map((it) => it.id));
-    for (const l of Object.values(s.childItems)) for (const it of l.items) ids.add(it.id);
-    // A tool still running is kept: when it ends, its call is not sent
-    // again. Up to RUNNING_KEPT of them, the oldest going first.
-    let over = -RUNNING_KEPT;
-    for (const [id, t] of this.tools) if (!ids.has(id) && !ended(t.status)) over++;
-    for (const [id, t] of this.tools) if (!ids.has(id) && (ended(t.status) || over-- > 0)) this.tools.delete(id);
-    for (const id of this.finished) if (!ids.has(id)) this.finished.delete(id);
   }
 
   // --- The announcement -------------------------------------------------------
@@ -278,46 +238,20 @@ export class Derivation {
 
   /**
    * Today's events for a batch of the model's, with the state after it:
-   * each item as today's conversation items, appends as deltas, a tool's
-   * progress and result, a rewind as a branch change, and the
-   * announcement again when what it shows changed.
+   * each entry as today's conversation item, streamed text as deltas, a
+   * running tool's progress, a moved leaf as a branch change, and the
+   * announcement again when what it shows changed. `repeated`: entries
+   * appended that pircd held already.
    */
-  events(s: SessionState, events: SessionEvent[]): SessionMessage[] {
+  derive(s: SessionState, events: SessionEvent[], repeated?: Set<Entry>): SessionMessage[] {
     const out: SessionMessage[] = [];
-    let branch = false;
     for (const e of events) {
+      const at = e.body.case === "appended" ? Number(e.body.value.entries.at(-1)?.at) || undefined : undefined;
+      for (const body of eventsOf(this.live.live, e, repeated, this.ctx.budget())) out.push(this.event(body, at));
+      // Live alone is kept: the reducer's own rules for it.
       const b = e.body;
-      switch (b.case) {
-        case "item": {
-          const it = b.value;
-          if (it.childId) break;
-          // Each fits a frame: images left out, then texts cut.
-          for (const ci of this.items(it, true)) out.push(this.event({ case: "item", value: fitItem(create(ConversationItemSchema, ci), this.ctx.budget() - 1280) }, Number(it.at) || undefined));
-          // A running tool's output so far, in its place among the events,
-          // cut as today's pis cut it.
-          for (const p of this.progress.splice(0)) out.push(this.event({ case: "toolProgress", value: { toolCallId: p.id, turnId: p.turnId, text: clip(p.text, Math.floor(this.ctx.budget() / 4)) } }));
-          break;
-        }
-        case "append": {
-          const it = findItem(s, b.value.itemId);
-          if (!it || it.kind.case !== "agent" || it.childId || this.finished.has(it.id)) break;
-          const block = b.value.block;
-          const kind = it.kind.case === "agent" ? (it.kind.value.blocks[block]?.kind ?? b.value.kind) : b.value.kind;
-          out.push(this.event({ case: "assistantDelta", value: { messageId: it.id, turnId: it.turnId, blockIndex: block, body: kind === 2 ? { case: "thinking", value: b.value.text } : { case: "text", value: b.value.text } } }));
-          break;
-        }
-        case "truncate":
-        case "replace":
-          branch = true;
-          break;
-        case "panels":
-          out.push(this.event({ case: "extensionUi", value: { widgets: b.value.widgets.map((w) => ({ key: w.key, lines: w.lines, belowEditor: w.placement === 2 })), statuses: b.value.statuses.map((x) => ({ key: x.key, text: x.text })) } }));
-          break;
-      }
-    }
-    if (branch) {
-      this.start(s);
-      out.push(this.event({ case: "branchChanged", value: { leafId: s.items.at(-1)?.id ?? "" } }));
+      if (b.case === "live" || b.case === "replyText") applyEvent(this.live, e);
+      else if (b.case === "appended" && b.value.live) this.live.live = clone(LiveSchema, b.value.live);
     }
     const working = s.info?.state?.status === 2;
     if (working !== this.working) {
@@ -332,123 +266,27 @@ export class Derivation {
   /** The adapter sent the session whole again: clients fetch the history again. */
   resynced(s: SessionState): SessionMessage[] {
     this.start(s);
-    const out = [this.event({ case: "branchChanged", value: { leafId: s.items.at(-1)?.id ?? "" } })];
+    const out = [this.event({ case: "branchChanged", value: { leafId: s.leaf } })];
     const a = this.changed(s);
     if (a) out.push(this.event({ case: "announcement", value: a }));
-    return out;
-  }
-
-  // An item as today's conversation items: live, only what is new since
-  // it was last sent; for a history, whole.
-  private items(it: Item, live: boolean): MessageInitShape<typeof ConversationItemSchema>[] {
-    const base = { entryId: it.id, turnId: it.turnId, at: it.at ? ms(it.at) : undefined };
-    const k = it.kind;
-    switch (k.case) {
-      case "user": {
-        const key = k.value.idempotencyKey;
-        // Pictures sent inline are today's images; other files, attachments.
-        const picture = (x: { mediaType: string; inline: Uint8Array }) => x.mediaType.startsWith("image/") && x.inline.length > 0;
-        const images = k.value.attachments.filter(picture).map((x) => ({ mimeType: x.mediaType, data: x.inline }));
-        const files = k.value.attachments.filter((x) => !picture(x)).map((x) => ({ id: x.ref, name: x.name, mimeType: x.mediaType, size: x.size }));
-        return [{ ...base, body: { case: "userMessage", value: { text: k.value.text, images, requestId: key.startsWith(V1_KEY) ? key.slice(V1_KEY.length) : "", attachments: files } } }];
-      }
-      case "agent": {
-        const m = k.value;
-        if (live && (!m.stopReason || this.finished.has(it.id))) return [];
-        if (live) this.finished.add(it.id);
-        return [
-          {
-            ...base,
-            body: {
-              case: "assistantMessage",
-              value: {
-                messageId: it.id,
-                content: m.blocks.map((b) => ({ body: b.kind === 2 ? { case: "thinking" as const, value: b.text } : { case: "text" as const, value: b.text } })),
-                usage: m.usage ? { inputTokens: m.usage.input, outputTokens: m.usage.output, cacheReadTokens: m.usage.cacheRead, cacheWriteTokens: m.usage.cacheWrite, cost: m.usage.cost ?? 0 } : undefined,
-                stopReason: STOP[m.stopReason] ?? StopReason.UNSPECIFIED,
-                model: m.model ? splitModel(m.model, "") : undefined,
-                errorMessage: m.error,
-              },
-            },
-          },
-        ];
-      }
-      case "tool": {
-        const t = k.value;
-        const seen = live ? this.tools.get(it.id) : undefined;
-        const out: MessageInitShape<typeof ConversationItemSchema>[] = [];
-        if (!seen) out.push({ ...base, body: { case: "toolCall", value: { toolCallId: it.id, toolName: t.name, argumentsJson: t.input } } });
-        const ended = t.status === 3 || t.status === 4 || t.status === 5;
-        if (live && !ended && t.status === 2 && t.output && t.output !== seen?.output) {
-          // Progress is an event of its own, not an item: sent by the caller.
-          this.progress.push({ id: it.id, turnId: it.turnId, text: t.output });
-        }
-        if (ended && !(seen && (seen.status === 3 || seen.status === 4 || seen.status === 5))) {
-          out.push({ ...base, entryId: `${it.id}:result`, body: { case: "toolResult", value: { toolCallId: it.id, isError: t.status !== 3, text: t.output.slice(0, RESULT_MAX), durationMs: t.durationMs ? Number(t.durationMs) : undefined, exitCode: t.exitCode, diff: t.changes.map((c) => c.patch).filter(Boolean).join("\n"), images: t.images.map((x) => ({ mimeType: x.mediaType, data: x.inline })) } } });
-        }
-        if (live) this.seen(it.id, t.status, t.output);
-        return out;
-      }
-      case "compacted":
-        return [{ ...base, body: { case: "compaction", value: { summary: k.value.summary, tokensBefore: k.value.tokensBefore } } }];
-      case "branchSummary":
-        return [{ ...base, body: { case: "branchSummary", value: { summary: k.value.summary } } }];
-      case "custom":
-        return [{ ...base, body: { case: "extensionMessage", value: { type: k.value.label, text: k.value.markdown } } }];
-      case "command":
-        return [{ ...base, body: { case: "extensionMessage", value: { type: k.value.name, text: k.value.output } } }];
-      case "plan":
-        return [{ ...base, body: { case: "extensionMessage", value: { type: "plan", text: k.value.document || k.value.steps.map((x) => `- ${x.text}`).join("\n") } } }];
-    }
-    return it.text ? [{ ...base, body: { case: "extensionMessage", value: { type: it.title || "item", text: it.text } } }] : [];
-  }
-
-  // Tool progress found while deriving items, sent after them.
-  private progress: { id: string; turnId: string; text: string }[] = [];
-
-  /** Today's events for a batch of the model's (events()). */
-  derive(s: SessionState, events: SessionEvent[]): SessionMessage[] {
-    this.progress = [];
-    const out = this.events(s, events);
-    this.prune(s);
     return out;
   }
 
   // --- History -----------------------------------------------------------------
 
   /**
-   * Today's History from pircd's copy, after `older` items the adapter
-   * gave from before it (when pircd holds only the latest), within the
-   * frame's budget: those after the client's last entry, when no more than
-   * `limit` follow and they fit whole; else the latest `limit` items, which
-   * replace what the client has. A reply still streaming is left out: its
-   * deltas and its end come as events.
+   * Today's History of the session's conversation, `entries` oldest first
+   * (pircd's path, after any the adapter gave from before it), `more`
+   * saying earlier entries exist, within the frame's budget (historyOf).
    */
-  history(s: SessionState, requestId: string, limit: number, afterEntryId: string, older: Item[] = [], olderMore = s.moreBefore): SessionMessage {
-    return this.historyOf(s, requestId, limit, afterEntryId, older, olderMore).m;
+  historyOf(s: SessionState, requestId: string, limit: number, afterEntryId: string, entries: Entry[], more: boolean): { m: SessionMessage; cut: boolean } {
+    return historyOf(entries, more, { requestId, limit, afterEntryId, seq: this.seq, budget: this.ctx.budget(), panels: s.panels });
   }
 
-  /** The History, and whether the budget cut it shorter than `limit`. */
-  historyOf(s: SessionState, requestId: string, limit: number, afterEntryId: string, older: Item[] = [], olderMore = s.moreBefore): { m: SessionMessage; cut: boolean } {
-    const budget = this.ctx.budget() - 1024;
-    const all = [...older, ...s.items]
-      .filter((it) => !it.childId && !(it.kind.case === "agent" && !it.kind.value.stopReason))
-      .flatMap((it) => this.items(it, false))
-      .map((x) => fitItem(create(ConversationItemSchema, x), budget - 256));
-    const p = s.panels;
-    const extensionUi = p ? { widgets: p.widgets.map((w) => ({ key: w.key, lines: w.lines, belowEditor: w.placement === 2 })), statuses: p.statuses.map((x) => ({ key: x.key, text: x.text })) } : undefined;
-    const build = (items: ConversationItem[], fromEntry: boolean, truncated: boolean) =>
-      create(SessionMessageSchema, { body: { case: "history", value: { requestId, items, seq: this.seq, truncated, fromEntry, extensionUi } } });
-    const at = afterEntryId ? all.findLastIndex((i) => i.entryId === afterEntryId) : -1;
-    if (at >= 0 && (limit === 0 || all.length - at - 1 <= limit)) {
-      const after = all.slice(at + 1);
-      const m = fitting(after, budget, (kept) => build(kept, true, false));
-      if (m.body.case === "history" && m.body.value.items.length === after.length) return { m, cut: false };
-    }
-    const more = older.length ? olderMore : s.moreBefore;
-    const items = limit > 0 ? all.slice(-limit) : all;
-    const m = fitting(items, budget, (kept) => build(kept, false, kept.length < all.length || more));
-    return { m, cut: m.body.case === "history" && m.body.value.items.length < items.length };
+  /** Today's History from what pircd holds of the conversation. */
+  history(s: SessionState, requestId: string, limit: number, afterEntryId: string): SessionMessage {
+    const p = path(s, s.leaf);
+    return this.historyOf(s, requestId, limit, afterEntryId, p.entries, p.missing !== "").m;
   }
 
   // --- What old clients ask --------------------------------------------------------
@@ -457,7 +295,7 @@ export class Derivation {
   translate(m: SessionMessage, s: SessionState): Translated {
     const id = m.requestId || requestIdOf(m);
     const cmd = (body: MessageInitShape<typeof SessionCommandSchema>["body"]): Translated => ({ kind: "command", command: create(SessionCommandSchema, { idempotencyKey: `${V1_KEY}${id}`, body }) });
-    const run = (actionId: string, extra: { itemId?: string; text?: string; ref?: string; summarize?: boolean } = {}): Translated => {
+    const run = (actionId: string, extra: { entryId?: string; text?: string; ref?: string; summarize?: boolean } = {}): Translated => {
       const a = action(s, actionId);
       if (!a?.available) return { kind: "reply", reply: errorReply(id, ErrorCode.INVALID, a?.unavailableReason || "this session's agent does not take that request; update it") };
       return cmd({ case: "action", value: { id: actionId, ...extra } });
@@ -483,7 +321,7 @@ export class Derivation {
       case "rename":
         return run("rename", { text: b.value.name });
       case "fork":
-        return run("fork", { itemId: b.value.entryId });
+        return run("fork", { entryId: b.value.entryId });
       case "clone":
         return run("clone");
       case "resume":
@@ -491,7 +329,7 @@ export class Derivation {
       case "reload":
         return run("pi/reload");
       case "navigateTree":
-        return run("navigate", { itemId: b.value.entryId, summarize: b.value.summarize });
+        return run("navigate", { entryId: b.value.entryId, summarize: b.value.summarize });
       case "stop":
         return run("quit");
       case "setMuted":
@@ -583,25 +421,13 @@ export class Derivation {
     if (b.case === "rejection") return errorReply(id, ERROR_OF[b.value.code] ?? ErrorCode.INVALID, b.value.message);
     if (b.case === "branches") {
       return create(SessionMessageSchema, {
-        body: { case: "tree", value: { requestId: id, truncated: b.value.truncated, branches: b.value.branches.map((x) => ({ leafId: x.leafItemId, current: x.current, prompt: x.prompt, last: x.latest, modifiedAt: x.modifiedAt ? ms(x.modifiedAt) : undefined, messageCount: x.items })) } },
+        body: { case: "tree", value: { requestId: id, truncated: b.value.truncated, branches: b.value.branches.map((x) => ({ leafId: x.leafId, current: x.current, prompt: x.prompt, last: x.latest, modifiedAt: x.modifiedAt ? ms(x.modifiedAt) : undefined, messageCount: x.entries })) } },
       });
     }
     return accepted(id);
   }
 }
 
-
-/** A model id as today's Model: "provider/id" split, else the id alone. */
-export function splitModel(id: string, label: string) {
-  const at = id.indexOf("/");
-  return at > 0 ? { provider: id.slice(0, at), id: id.slice(at + 1), name: label } : { provider: "", id, name: label };
-}
-
-function findItem(s: SessionState, id: string): Item | undefined {
-  for (const it of s.items) if (it.id === id) return it;
-  for (const l of Object.values(s.childItems)) for (const it of l.items) if (it.id === id) return it;
-  return undefined;
-}
 
 // A request's ID from its body, for requests that carry it there.
 function requestIdOf(m: SessionMessage): string {

@@ -1,17 +1,17 @@
 {
-  "about": "After pircd restarts its epoch is new, so a client's seq means nothing: it gets the session whole again, reason 2 (epoch), from the snapshot the adapter sent the new pircd. The adapter did not restart (its run is the same), so the client keeps the items it holds from before the snapshot's first, if it holds that item too.",
+  "about": "After pircd restarts its epoch is new, so a client's seq means nothing: it gets the session whole again, reason 2 (epoch), from the snapshot the adapter sent the new pircd. The client keeps the entries it holds and adds the snapshot's: an entry never changes.",
   "steps": [
-    {"adapter": {"instance": "pi-a", "snapshot": {"session": "s1", "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "items": [{"id": "i1", "order": "1", "text": "fix the tests"}, {"id": "i2", "order": "2", "text": "on it"}], "run": "run1"}}}},
+    {"adapter": {"instance": "pi-a", "snapshot": {"session": "s1", "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "leaf": "i2", "entries": [{"id": "i1", "text": "fix the tests"}, {"id": "i2", "text": "on it", "parent": "i1"}]}}}},
     {"computer": [{"listState": {"counter": "2", "models": [2], "countsApart": true}}]},
     {"client": {"v2": {"hello": {"models": [2]}}}},
     {"computer": [{"v2": {"welcome": {"model": 2, "epoch": "e1", "pircdVersion": "0.6.0", "minor": 5, "client": "dev-a"}}}, {"v2": {"computer": {"name": "laptop", "models": [2], "pircdVersion": "0.6.0"}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s1"}, "info": {"sessionId": "s1", "title": "fix the tests"}}}}, {"v2": {"listed": {}}}]},
     {"restart": true},
-    {"adapter": {"instance": "pi-a", "snapshot": {"session": "s1", "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "items": [{"id": "i2", "order": "2", "text": "on it"}, {"id": "i3", "order": "3", "text": "done"}], "run": "run1"}, "moreBefore": true}}},
+    {"adapter": {"instance": "pi-a", "snapshot": {"session": "s1", "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "leaf": "i3", "entries": [{"id": "i2", "text": "on it", "parent": "i1"}, {"id": "i3", "text": "done", "parent": "i2"}]}}}},
     {"open": "b"},
     {"computer": [{"listState": {"counter": "2", "models": [2], "countsApart": true}}], "on": "b"},
     {"client": {"v2": {"hello": {"models": [2]}}}, "on": "b"},
     {"computer": [{"v2": {"welcome": {"model": 2, "epoch": "e2", "pircdVersion": "0.6.0", "minor": 5, "client": "dev-a"}}}, {"v2": {"computer": {"name": "laptop", "models": [2], "pircdVersion": "0.6.0"}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s1"}, "info": {"sessionId": "s1", "title": "fix the tests"}}}}, {"v2": {"listed": {}}}], "on": "b"},
     {"client": {"v2": {"send": {"clientSeq": "1", "ref": {"instance": "pi-a", "session": "s1"}, "subscribe": {"from": {"epoch": "e1", "seq": "7"}}}}}, "on": "b"},
-    {"computer": [{"v2": {"reply": {"clientSeq": "1", "done": {}}}}, {"v2": {"snapshot": {"ref": {"instance": "pi-a", "session": "s1"}, "epoch": "e2", "seq": "0", "reason": 2, "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "items": [{"id": "i2", "order": "2", "text": "on it"}, {"id": "i3", "order": "3", "text": "done"}], "run": "run1", "moreBefore": true}}}}], "on": "b"}
+    {"computer": [{"v2": {"reply": {"clientSeq": "1", "done": {}}}}, {"v2": {"snapshot": {"ref": {"instance": "pi-a", "session": "s1"}, "epoch": "e2", "reason": 2, "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "entries": [{"id": "i2", "parent": "i1", "text": "on it"}, {"id": "i3", "parent": "i2", "text": "done"}], "leaf": "i3"}}}}], "on": "b"}
   ]
 }

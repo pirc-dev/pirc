@@ -21,7 +21,7 @@ function rig() {
   const model = new ModelHost({ pircdVersion: "dev", computer: () => create(ComputerSchema), log: () => {}, invalidCode: 4, epoch: "E" });
   const a = { instance: "i", send() {} };
   model.adapterConnected(a);
-  model.adapterFrame(a, fromJson(PiFrameSchema, { snapshot: { sessionId: "s", state: { info: { sessionId: "s" }, run: "r1" } } }));
+  model.adapterFrame(a, fromJson(PiFrameSchema, { snapshot: { sessionId: "s", state: { info: { sessionId: "s" } } } }));
   const relay = new SelfRelay({ relay: "ws://unused", keyFile: "/nonexistent", label: "x" } as unknown as HostConfig, "dev", { instanceId: "pircd", computerSession: () => "computer", lives: () => [], announce() {}, request() {}, onStatus() {}, model, log() {} });
   const out: Record<string, string[]> = { A: [], B: [] };
   const r = relay as unknown as { toClient: (k: Uint8Array, m: SessionMessage) => boolean; v2: (k: Uint8Array, b: Uint8Array, m: SessionMessage, reply: (m: SessionMessage) => void) => void };
@@ -31,7 +31,7 @@ function rig() {
   };
   const replies: string[] = [];
   const v2 = (key: Uint8Array, j: JsonValue) => r.v2(key, toBinary(ClientFrameSchema, fromJson(ClientFrameSchema, j)), create(SessionMessageSchema), (m) => void replies.push(m.body.case === "error" ? m.body.value.message : String(m.body.case)));
-  const ev = (n: number) => model.adapterFrame(a, fromJson(PiFrameSchema, { events: { sessionId: "s", events: [{ item: { id: `x${n}`, order: String(n), user: { text: "t" } } }] } }));
+  const ev = (n: number) => model.adapterFrame(a, fromJson(PiFrameSchema, { events: { sessionId: "s", events: [{ appended: { entries: [{ id: `x${n}`, user: { text: "t" } }] } }] } }));
   return { relay, out, v2, ev, replies };
 }
 
@@ -67,7 +67,7 @@ test("the computer's connection goes and comes back: its clients ended, then tol
   const model = new ModelHost({ pircdVersion: "dev", computer: () => create(ComputerSchema), log: () => {}, invalidCode: 4, epoch: "E" });
   const a = { instance: "i", send() {} };
   model.adapterConnected(a);
-  model.adapterFrame(a, fromJson(PiFrameSchema, { snapshot: { sessionId: "s", state: { info: { sessionId: "s" }, run: "r1" } } }));
+  model.adapterFrame(a, fromJson(PiFrameSchema, { snapshot: { sessionId: "s", state: { info: { sessionId: "s" } } } }));
   let state: (s: { kind: "ready"; maxFrameBytes: number } | { kind: "offline"; reason: string }) => void = () => {};
   let up = true;
   const sent: string[] = [];
@@ -96,10 +96,10 @@ test("the computer's connection goes and comes back: its clients ended, then tol
   sent.length = 0;
   up = false;
   state({ kind: "offline", reason: "gone" });
-  model.adapterFrame(a, fromJson(PiFrameSchema, { events: { sessionId: "s", events: [{ item: { id: "x", order: "1", user: { text: "t" } } }] } }));
+  model.adapterFrame(a, fromJson(PiFrameSchema, { events: { sessionId: "s", events: [{ appended: { entries: [{ id: "x", user: { text: "t" } }] } }] } }));
   up = true;
   state({ kind: "ready", maxFrameBytes: 1 << 20 });
-  model.adapterFrame(a, fromJson(PiFrameSchema, { events: { sessionId: "s", events: [{ item: { id: "y", order: "2", user: { text: "t" } } }] } }));
+  model.adapterFrame(a, fromJson(PiFrameSchema, { events: { sessionId: "s", events: [{ appended: { entries: [{ id: "y", user: { text: "t" } }] } }] } }));
   assert.equal(sent.length, 1, "no changes after the gap");
   assert.match(sent[0]!, /^error .*say hello again/);
   relay.stop();

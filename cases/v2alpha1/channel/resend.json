@@ -1,24 +1,24 @@
 {
   "about": "A command sent again under the same idempotency key by the same device, on a new channel after a drop, is not passed on again: it gets the first's reply, under the new send's clientSeq. A subscribe is never deduplicated: sent twice, it is done twice.",
   "steps": [
-    {"adapter": {"instance": "pi-a", "snapshot": {"session": "s1", "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "items": [], "run": "run1"}}}},
+    {"adapter": {"instance": "pi-a", "snapshot": {"session": "s1", "state": {"info": {"sessionId": "s1", "title": "fix the tests"}}}}},
     {"computer": [{"listState": {"counter": "2", "models": [2], "countsApart": true}}]},
     {"client": {"v2": {"hello": {"models": [2]}}}},
     {"computer": [{"v2": {"welcome": {"model": 2, "epoch": "e1", "pircdVersion": "0.6.0", "minor": 5, "client": "dev-a"}}}, {"v2": {"computer": {"name": "laptop", "models": [2], "pircdVersion": "0.6.0"}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s1"}, "info": {"sessionId": "s1", "title": "fix the tests"}}}}, {"v2": {"listed": {}}}]},
     {"client": {"v2": {"send": {"clientSeq": "5", "ref": {"instance": "pi-a", "session": "s1"}, "command": {"idempotencyKey": "kp5", "prompt": {"text": "run the tests"}}}}}},
     {"toAdapter": [{"instance": "pi-a", "command": {"session": "s1", "client": "dev-a", "command": {"idempotencyKey": "kp5", "prompt": {"text": "run the tests"}}}}]},
-    {"adapter": {"instance": "pi-a", "reply": {"command": 1, "reply": {"accepted": {"itemId": "u7"}}}}},
-    {"computer": [{"v2": {"reply": {"clientSeq": "5", "command": {"accepted": {"itemId": "u7"}}}}}]},
+    {"adapter": {"instance": "pi-a", "reply": {"command": 1, "reply": {"accepted": {"entryId": "u7"}}}}},
+    {"computer": [{"v2": {"reply": {"clientSeq": "5", "command": {"accepted": {"entryId": "u7"}}}}}]},
     {"closed": null},
     {"open": "b"},
     {"computer": [{"listState": {"counter": "2", "models": [2], "countsApart": true}}], "on": "b"},
     {"client": {"v2": {"hello": {"models": [2]}}}, "on": "b"},
     {"computer": [{"v2": {"welcome": {"model": 2, "epoch": "e1", "pircdVersion": "0.6.0", "minor": 5, "client": "dev-a"}}}, {"v2": {"computer": {"name": "laptop", "models": [2], "pircdVersion": "0.6.0"}}}, {"v2": {"session": {"ref": {"instance": "pi-a", "session": "s1"}, "info": {"sessionId": "s1", "title": "fix the tests"}}}}, {"v2": {"listed": {}}}], "on": "b"},
     {"client": {"v2": {"send": {"clientSeq": "1", "ref": {"instance": "pi-a", "session": "s1"}, "command": {"idempotencyKey": "kp5", "prompt": {"text": "run the tests"}}}}}, "on": "b"},
-    {"computer": [{"v2": {"reply": {"clientSeq": "1", "command": {"accepted": {"itemId": "u7"}}}}}], "on": "b"},
+    {"computer": [{"v2": {"reply": {"clientSeq": "1", "command": {"accepted": {"entryId": "u7"}}}}}], "on": "b"},
     {"client": {"v2": {"send": {"clientSeq": "2", "ref": {"instance": "pi-a", "session": "s1"}, "subscribe": {}}}}, "on": "b"},
     {"client": {"v2": {"send": {"clientSeq": "3", "ref": {"instance": "pi-a", "session": "s1"}, "subscribe": {}}}}, "on": "b"},
-    {"computer": [{"v2": {"reply": {"clientSeq": "2", "done": {}}}}, {"v2": {"snapshot": {"ref": {"instance": "pi-a", "session": "s1"}, "epoch": "e1", "seq": "0", "reason": 1, "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "items": [], "run": "run1"}}}}, {"v2": {"reply": {"clientSeq": "3", "done": {}}}}, {"v2": {"snapshot": {"ref": {"instance": "pi-a", "session": "s1"}, "epoch": "e1", "seq": "0", "reason": 1, "state": {"info": {"sessionId": "s1", "title": "fix the tests"}, "items": [], "run": "run1"}}}}], "on": "b"},
+    {"computer": [{"v2": {"reply": {"clientSeq": "2", "done": {}}}}, {"v2": {"snapshot": {"ref": {"instance": "pi-a", "session": "s1"}, "epoch": "e1", "reason": 1, "state": {"info": {"sessionId": "s1", "title": "fix the tests"}}}}}, {"v2": {"reply": {"clientSeq": "3", "done": {}}}}, {"v2": {"snapshot": {"ref": {"instance": "pi-a", "session": "s1"}, "epoch": "e1", "reason": 1, "state": {"info": {"sessionId": "s1", "title": "fix the tests"}}}}}], "on": "b"},
     {"toAdapter": []}
   ]
 }

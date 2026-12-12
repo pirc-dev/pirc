@@ -4,7 +4,7 @@
 // per session with the reducer every holder shares, numbered, kept in a
 // window, and served to the clients that said hello on a channel
 // (channel.proto): the computer and its sessions, subscriptions with
-// catching up, children expanded, older items, commands with the first
+// catching up, children expanded, older entries, commands with the first
 // answer winning, resends answered once, and uploads.
 //
 // Transport-free: a channel is anything that sends HostFrames in a
@@ -16,11 +16,12 @@ import { clone, create, equals, toBinary, type MessageInitShape } from "@bufbuil
 import type { Manifest, PiFrame } from "@pirc/protocol/local";
 import {
   applyEvent,
-  findItem,
+  EntrySchema,
+  findEntry,
+  pageFrom,
+  path,
   ComputerSchema,
   HostFrameSchema,
-  ItemListSchema,
-  ItemSchema,
   RejectionSchema,
   SessionCommandSchema,
   SessionReplySchema,
@@ -35,8 +36,9 @@ import {
   type ListPastSessions,
   type PastSessions,
   PastSessionsSchema,
+  type Entry,
   type HostFrame,
-  type Item,
+  type Page,
   type Rejection,
   type Send,
   type SessionCommand,
@@ -52,65 +54,48 @@ import { MODEL_MINOR } from "./wire.ts";
 export const MODEL = 2;
 /** Sessions subscribed at once on one channel. */
 export const MAX_SUBSCRIPTIONS = 8;
-/** pircd keeps at least this many of a session's latest events, or this many bytes of them, to catch clients up from. */
-// What pircd keeps of a session's items (the rest an Older brings): the
-// latest within a count and bytes, the session's list and each child's.
-export const HELD_ITEMS = 1000;
+// What pircd keeps of a session's log (the rest an Older brings): the
+// latest of each path within a count and bytes, the session's and each
+// child's. Entries never change, so nothing kept is ever stale.
+export const HELD_ENTRIES = 1000;
 export const HELD_BYTES = 8 << 20;
-const CHILD_HELD_ITEMS = 500;
+const CHILD_HELD_ENTRIES = 500;
 const CHILD_HELD_BYTES = 2 << 20;
-const CHILD_OF_MAX = 20_000;
-/** An item that changes no more: a tool ended, a reply finished. */
-export const final = (it: Item) => {
-  const k = it.kind;
-  if (k.case === "tool") return k.value.status === 3 || k.value.status === 4 || k.value.status === 5;
-  if (k.case === "agent") return !!k.value.stopReason || !!it.cut;
-  return true;
-};
-// Items' encoded sizes, until one changes in place (an append).
-const sizes = new WeakMap<Item, number>();
-const sizeOf = (it: Item) => {
-  let n = sizes.get(it);
-  if (n === undefined) sizes.set(it, (n = toBinary(ItemSchema, it).length));
+// Entries' encoded sizes: an entry never changes.
+const sizes = new WeakMap<Entry, number>();
+export const sizeOf = (e: Entry) => {
+  let n = sizes.get(e);
+  if (n === undefined) sizes.set(e, (n = toBinary(EntrySchema, e).length));
   return n;
 };
 
 /**
- * Cuts a list to its latest items within `count` and `bytes` (at least
- * one), saying there is more before; the items cut away. Not past an item
- * still changing (a running tool, a reply streaming) within twice those,
- * so that what is cut away mostly changes no more.
+ * The latest entries of the path ending at `leaf` within `count` and
+ * `bytes` (at least one), oldest first.
  */
-function latest(l: { items: Item[]; moreBefore: boolean; floorOrder: bigint }, bytes: number, count: number): Item[] {
-  let from = l.items.length;
+function latest(s: SessionState, leaf: string, bytes: number, count: number): Entry[] {
+  const all = path(s, leaf).entries;
+  let from = all.length;
   let size = 0;
-  while (from > 0 && l.items.length - from < count) {
-    const n = sizeOf(l.items[from - 1]!);
-    if (from < l.items.length && size + n > bytes) break;
+  while (from > 0 && all.length - from < count) {
+    const n = sizeOf(all[from - 1]!);
+    if (from < all.length && size + n > bytes) break;
     size += n;
     from--;
   }
-  // Back to the earliest item still open within twice the caps.
-  let hard = from;
-  let more = size;
-  while (hard > 0 && l.items.length - hard < 2 * count) {
-    const n = sizeOf(l.items[hard - 1]!);
-    if (more + n > 2 * bytes) break;
-    more += n;
-    hard--;
-  }
-  for (let i = hard; i < from; i++) {
-    if (final(l.items[i]!)) continue;
-    from = i;
-    break;
-  }
-  if (from === 0) return [];
-  const cut = l.items.slice(0, from);
-  // A new array: the reducer's index of the list is made afresh.
-  l.items = l.items.slice(from);
-  l.moreBefore = true;
-  l.floorOrder = l.items[0]!.order;
-  return cut;
+  return all.slice(from);
+}
+
+/**
+ * Keeps the latest of each path (the session's within `bytes` and
+ * `count`, each child's within its own), and drops every other entry:
+ * branches left, and what is older. An Older brings any of it back.
+ */
+function trimLog(s: SessionState, bytes: number, count: number, childBytes: number, childCount: number): void {
+  const keep = new Set<Entry>(latest(s, s.leaf, bytes, count));
+  for (const leaf of Object.values(s.childLeaves)) for (const e of latest(s, leaf, childBytes, childCount)) keep.add(e);
+  // A new array: the reducer indexes it afresh.
+  if (keep.size !== s.entries.length) s.entries = s.entries.filter((e) => keep.has(e));
 }
 export const WINDOW_EVENTS = 1024;
 export const WINDOW_BYTES = 4 << 20;
@@ -128,7 +113,7 @@ export const ADAPTER_GRACE_MS = 2_000;
 const FRAME_ROOM = (1 << 20) - 64 * 1024;
 const FRAME_SPARE = 64 * 1024;
 const CLOSED_KEPT = 256;
-// How long a page of older items for today's clients is waited for.
+// How long a page of older entries for today's clients is waited for.
 const HISTORY_WAIT_MS = 10_000;
 // How long a catalogue has to connect and say which agent it lists.
 export const CATALOGUE_MS = 30_000;
@@ -155,17 +140,18 @@ export const NEWER = 6;
 export const NEWER_MS = 5_000;
 
 /**
- * The event kinds and item kinds added after 2.0, by the minor that added
+ * The event kinds and entry kinds added after 2.0, by the minor that added
  * them (ClientHello.minor): a client of an older minor gets the session
  * whole in their place (Snapshot reason 6). None yet.
  */
 export const EVENT_MINOR: Record<string, number> = {};
-export const ITEM_MINOR: Record<string, number> = {};
+export const ENTRY_MINOR: Record<string, number> = {};
 
 function minorOf(e: SessionEvent): number {
   const b = e.body;
-  const kind = EVENT_MINOR[b.case ?? ""] ?? 0;
-  return b.case === "item" ? Math.max(kind, ITEM_MINOR[b.value.kind.case ?? ""] ?? 0) : kind;
+  let minor = EVENT_MINOR[b.case ?? ""] ?? 0;
+  if (b.case === "appended") for (const x of b.value.entries) minor = Math.max(minor, ENTRY_MINOR[x.kind.case ?? ""] ?? 0);
+  return minor;
 }
 
 export interface SessionChange {
@@ -179,6 +165,9 @@ export interface SessionChange {
   // New or resync: the newest notice already pushed, as the adapter kept it
   // (local Pushed), so a pircd that restarts pushes a notice once.
   pushed?: bigint;
+  // Events: the entries appended (these objects, in `events`) that pircd
+  // held already (an adapter may send an entry again), which are not new.
+  repeated?: Set<Entry>;
 }
 
 /** An adapter's connection to pircd at local version 4. */
@@ -211,7 +200,7 @@ export interface ModelOptions {
   frameBytes?: () => number;
   // The most a session's snapshot takes in all where nothing paces its
   // parts (a self-hosted relay, which closes a client that has more than a
-  // few frames queued): its latest items within it, the rest an Older away.
+  // few frames queued): its latest entries within it, the rest an Older away.
   snapshotBytes?: () => number | undefined;
   // The adapters' manifests changed (one connected, said which agent it
   // runs, or went): the computer is made again.
@@ -250,15 +239,11 @@ interface Held {
   reset: bigint;
   window: Window[];
   windowBytes: number;
-  // An item's child, for its appends.
-  childOf: Map<string, string>;
+  // The bytes and count of entries held, to trim only when over.
+  heldBytes: number;
   // Requests closed lately, and answers with the agent by request.
   closed: Set<string>;
   answering: Map<string, bigint>;
-  // Bumped, from a count across sessions, whenever the items are
-  // reshaped other than by adding to them and the trim: the adapter's
-  // snapshot, a Replace, a Truncate (ModelHost.shape).
-  shape: number;
 }
 
 interface Sub {
@@ -355,9 +340,7 @@ export class ModelHost {
   // again within the grace ended while it was down.
   private readonly confirming = new Map<AdapterLink, NodeJS.Timeout>();
   private readonly pending = new Map<bigint, Pending>();
-  private readonly history = new Map<bigint, { c?: Client; clientSeq: bigint; run: string; key: string; adapter: AdapterLink; beforeOrder?: bigint; childId?: string; done?: (p: { items: Item[]; moreBefore: boolean } | undefined) => void }>();
-  // The count Held.shape takes its numbers from.
-  private shapes = 0;
+  private readonly history = new Map<bigint, { c?: Client; clientSeq: bigint; key: string; adapter: AdapterLink; done?: (p: Page | undefined) => void }>();
   private readonly replies = new Map<string, { reply: SessionReply; at: number }>();
   private readonly waiting = new Map<string, Pending>();
   private readonly uploads = new Map<string, Upload>();
@@ -481,13 +464,8 @@ export class ModelHost {
         if (!part) return this.o.log(`adapter ${a.instance}: a snapshot of ${k.value.sessionId} with no state`);
         const mine = this.partial.get(a) ?? new Map<string, { state: SessionState; pushed: bigint }>();
         let held = mine.get(key);
-        if (held) {
-          held.state.items.push(...part.items);
-          for (const [id, l] of Object.entries(part.childItems)) {
-            const into = (held.state.childItems[id] ??= create(ItemListSchema));
-            into.items.push(...l.items);
-          }
-        } else held = { state: part, pushed: 0n };
+        if (held) held.state.entries.push(...part.entries);
+        else held = { state: part, pushed: 0n };
         if (k.value.pushed) held.pushed = k.value.pushed;
         if (k.value.more) {
           mine.set(key, held);
@@ -513,23 +491,12 @@ export class ModelHost {
         const q = this.history.get(k.value.id);
         if (!q || q.adapter !== a) return;
         this.history.delete(k.value.id);
-        if (q.done) return q.done(k.value.run === q.run ? { items: k.value.items, moreBefore: k.value.moreBefore } : undefined);
+        const page = k.value.page ?? { $typeName: "pirc.v2alpha1.Page", upto: "", entries: [], more: false };
+        if (q.done) return q.done(page.entries.length ? page : undefined);
         if (!q.c) return;
-        // A page of another run: the adapter restarted meanwhile.
-        const c = q.c;
-        if (k.value.run !== q.run) return this.reject(c, q.clientSeq, q.key, CONFLICT, "the session's items were renumbered: take its snapshot");
-        // The latest items of the page that fit a frame; the client asks again for the rest.
-        let items = k.value.items;
-        // An empty page has nothing before it to give, whatever it says.
-        let more = k.value.moreBefore && items.length > 0;
-        let size = 0;
-        let from = items.length;
-        while (from > 0 && (from === items.length || size + toBinary(ItemSchema, items[from - 1]!).length + 6 <= this.room())) size += toBinary(ItemSchema, items[--from]!).length + 6;
-        if (from > 0) {
-          items = items.slice(from);
-          more = true;
-        }
-        return this.reply(c, q.clientSeq, q.key, { case: "older", value: { items, moreBefore: more, floorOrder: more && items.length ? items[0]!.order : 0n, run: k.value.run, beforeOrder: q.beforeOrder ?? 0n, childId: q.childId ?? "" } });
+        // No entries: the adapter does not hold `upto` (an earlier run's).
+        if (!page.entries.length) return this.reject(q.c, q.clientSeq, q.key, GONE, "the agent no longer has that entry");
+        return this.reply(q.c, q.clientSeq, q.key, { case: "older", value: this.fit(page) });
       }
     }
   }
@@ -539,11 +506,10 @@ export class ModelHost {
     let h = this.sessions.get(key);
     if (!h) {
       const from = (this.ended.get(key) ?? -1n) + 1n;
-      h = { key, instance: a.instance, session: sessionId, adapter: a, state, seq: from, base: from, reset: from, window: [], windowBytes: 0, childOf: new Map(), closed: new Set(), answering: new Map(), shape: ++this.shapes };
+      h = { key, instance: a.instance, session: sessionId, adapter: a, state, seq: from, base: from, reset: from, window: [], windowBytes: 0, heldBytes: 0, closed: new Set(), answering: new Map() };
       this.sessions.set(key, h);
       this.ended.delete(key);
-      this.trim(h);
-      this.index(h);
+      this.trim(h, true);
       for (const c of this.live()) this.entry(c, h);
       this.o.onSession?.({ kind: "new", instance: h.instance, session: h.session, state: h.state, pushed });
       return;
@@ -569,11 +535,9 @@ export class ModelHost {
     h.seq++;
     h.base = h.seq;
     h.reset = h.seq;
-    h.shape = ++this.shapes;
     h.window = [];
     h.windowBytes = 0;
-    this.trim(h);
-    this.index(h);
+    this.trim(h, true);
     // An answer the agent took, or one gone with a link, holds nothing up now.
     for (const [id, cmd] of [...h.answering]) if (!this.pending.has(cmd) || !state.requests.some((r) => r.id === id)) h.answering.delete(id);
     for (const c of this.live()) {
@@ -583,37 +547,33 @@ export class ModelHost {
     this.o.onSession?.({ kind: "resync", instance: h.instance, session: h.session, state: h.state, pushed });
   }
 
-  // pircd's copy kept to the latest items (HELD_ITEMS, HELD_BYTES); those
-  // before are the adapter's, an Older away.
-  private trim(h: Held): void {
-    latest(h.state, HELD_BYTES, HELD_ITEMS);
-    for (const l of Object.values(h.state.childItems)) latest(l, CHILD_HELD_BYTES, CHILD_HELD_ITEMS);
-    // A child's items cut away still name their child (an append to one
-    // goes only where it is expanded), the oldest forgotten past a bound.
-    for (const id of h.childOf.keys()) {
-      if (h.childOf.size <= CHILD_OF_MAX) break;
-      h.childOf.delete(id);
-    }
-  }
-
-  private index(h: Held): void {
-    h.childOf.clear();
-    for (const [id, l] of Object.entries(h.state.childItems)) for (const it of l.items) h.childOf.set(it.id, id);
+  // pircd's copy kept to the latest of each path (HELD_ENTRIES,
+  // HELD_BYTES); the rest is the adapter's, an Older away. Done when what
+  // is held is over what the session's path alone may keep, or always.
+  private trim(h: Held, always = false): void {
+    const s = h.state;
+    if (always) h.heldBytes = s.entries.reduce((n, e) => n + sizeOf(e), 0);
+    const children = Object.keys(s.childLeaves).length;
+    if (!always && s.entries.length <= HELD_ENTRIES + children * CHILD_HELD_ENTRIES && h.heldBytes <= HELD_BYTES + children * CHILD_HELD_BYTES) return;
+    trimLog(s, HELD_BYTES, HELD_ENTRIES, CHILD_HELD_BYTES, CHILD_HELD_ENTRIES);
+    h.heldBytes = s.entries.reduce((n, e) => n + sizeOf(e), 0);
   }
 
   private events(h: Held, events: SessionEvent[]): void {
     const numbered: Window[] = [];
     let info = false;
     let ended: SessionEvent["body"] | undefined;
+    let repeated: Set<Entry> | undefined;
     for (const e of events) {
       const b = e.body;
       h.seq++;
-      if (b.case === "append") {
-        const it = findItem(h.state, b.value.itemId);
-        if (it) sizes.delete(it);
+      if (b.case === "appended") {
+        for (const x of b.value.entries) {
+          if (findEntry(h.state, x.id)) (repeated ??= new Set()).add(x);
+          else h.heldBytes += sizeOf(x);
+        }
       }
       applyEvent(h.state, e, { allChildren: true });
-      if (b.case === "item" && b.value.childId) h.childOf.set(b.value.id, b.value.childId);
       // A request asked again (a new revision) takes a new answer.
       if (b.case === "request") h.answering.delete(b.value.id);
       if (b.case === "requestClosed") {
@@ -622,7 +582,6 @@ export class ModelHost {
         if (h.closed.size > CLOSED_KEPT) h.closed.delete(h.closed.values().next().value!);
       }
       if (b.case === "info") info = true;
-      if (b.case === "replace" || b.case === "truncate") h.shape = ++this.shapes;
       if (b.case === "ended") ended = b;
       const w = { seq: h.seq, event: e, size: toBinary(SessionEventSchema, e).length };
       numbered.push(w);
@@ -635,7 +594,7 @@ export class ModelHost {
       h.base = w.seq;
     }
     this.trim(h);
-    // An event over a frame (a Replace, a big item) goes as the session
+    // An event over a frame (many entries at once) goes as the session
     // whole, and a position before it can be caught up only so.
     const big = numbered.some((w) => w.size > this.room());
     if (big) {
@@ -650,7 +609,7 @@ export class ModelHost {
       else if (sub) this.changes(c, h, sub, numbered);
       if (info && !ended) this.entry(c, h);
     }
-    this.o.onSession?.({ kind: "events", instance: h.instance, session: h.session, state: h.state, events });
+    this.o.onSession?.({ kind: "events", instance: h.instance, session: h.session, state: h.state, events, repeated });
     if (ended?.case === "ended") this.end(h, ended.value.reason, ended.value.replacedBy);
   }
 
@@ -680,11 +639,11 @@ export class ModelHost {
   }
 
   /**
-   * A page of a session's items older than pircd holds, from its adapter
-   * (for today's clients' history, derive.ts); undefined if the session
-   * or its run changed meanwhile.
+   * The page of a session's path up to `upto`, which pircd does not hold,
+   * from its adapter (for today's clients' history, derive.ts); undefined
+   * if none came.
    */
-  older(instance: string, session: string, beforeOrder: bigint, limit: number): Promise<{ items: Item[]; moreBefore: boolean } | undefined> {
+  older(instance: string, session: string, upto: string, limit: number): Promise<Page | undefined> {
     const h = this.sessions.get(keyOf(instance, session));
     // Its link closed (a reload's gap): none to ask, and no waiting.
     if (!h || !this.linked(h)) return Promise.resolve(undefined);
@@ -694,9 +653,19 @@ export class ModelHost {
         if (this.history.delete(id)) done(undefined);
       }, HISTORY_WAIT_MS);
       t.unref?.();
-      this.history.set(id, { clientSeq: 0n, run: h.state.run, key: h.key, adapter: h.adapter, done: (p) => (clearTimeout(t), done(p)) });
-      h.adapter.send({ case: "historyRequest", value: { id, sessionId: session, beforeOrder, limit, childId: "", run: h.state.run } });
+      this.history.set(id, { clientSeq: 0n, key: h.key, adapter: h.adapter, done: (p) => (clearTimeout(t), done(p)) });
+      h.adapter.send({ case: "historyRequest", value: { id, sessionId: session, upto, limit } });
     });
+  }
+
+  // A page cut to its latest entries that fit a frame (at least one): the
+  // client asks again for the rest.
+  private fit(p: Page): Page {
+    let size = 0;
+    let from = p.entries.length;
+    while (from > 0 && (from === p.entries.length || size + sizeOf(p.entries[from - 1]!) + 6 <= this.room())) size += sizeOf(p.entries[--from]!) + 6;
+    if (!from) return p;
+    return { ...p, entries: p.entries.slice(from), more: true };
   }
 
   // The most a frame to a client takes here.
@@ -720,15 +689,6 @@ export class ModelHost {
   /** A session's state as pircd holds it. */
   state(instance: string, session: string): SessionState | undefined {
     return this.sessions.get(keyOf(instance, session))?.state;
-  }
-
-  /**
-   * A number that changes whenever the session's items are reshaped other
-   * than by adding to them and keeping the latest: a snapshot from the
-   * adapter, a Replace, a Truncate, the session ending and coming back.
-   */
-  shape(instance: string, session: string): number | undefined {
-    return this.sessions.get(keyOf(instance, session))?.shape;
   }
 
   /** Every session held. */
@@ -789,16 +749,23 @@ export class ModelHost {
     c.ch.sendV2(h.key, host({ case: "session", value: { ref: { instance: h.instance, session: h.session }, info: h.state.info } }));
   }
 
-  // Whether an event goes to a subscriber: a child's items and their
-  // appends only once it expanded that child.
-  private shown(h: Held, sub: Sub, e: SessionEvent): boolean {
+  // Whether an event goes to a subscriber: a child's Appended and Moved
+  // only once it expanded that child.
+  private shown(sub: Sub, e: SessionEvent): boolean {
     const b = e.body;
-    if (b.case === "item") return !b.value.childId || sub.expanded.has(b.value.childId);
-    if (b.case === "append") {
-      const child = h.childOf.get(b.value.itemId);
-      return !child || sub.expanded.has(child);
-    }
+    if (b.case === "appended" || b.case === "moved") return !b.value.childId || sub.expanded.has(b.value.childId);
     return true;
+  }
+
+  // What of a numbered event a subscriber is sent: the event, or, for a
+  // child's Appended it is not shown that carries Live, that Live alone
+  // (Live goes to every subscriber); nothing for the rest.
+  private sent(sub: Sub, w: Window): { event: SessionEvent; size: number } | undefined {
+    if (this.shown(sub, w.event)) return w;
+    const b = w.event.body;
+    if (b.case !== "appended" || !b.value.live) return undefined;
+    const event = create(SessionEventSchema, { body: { case: "live", value: b.value.live } });
+    return { event, size: toBinary(SessionEventSchema, event).length };
   }
 
   // The session whole for a subscriber, made when its turn comes: its
@@ -823,7 +790,7 @@ export class ModelHost {
   // NEWER_MS, the events between waiting for it.
   private changes(c: Client, h: Held, sub: Sub, numbered: Window[]): void {
     if (sub.newer) return;
-    if (!numbered.some((w) => this.shown(h, sub, w.event) && minorOf(w.event) > c.minor)) {
+    if (!numbered.some((w) => { const x = this.sent(sub, w); return x && minorOf(x.event) > c.minor; })) {
       for (const f of this.changeFrames(h, sub, numbered)) c.ch.sendV2(h.key, f, true);
       return;
     }
@@ -853,63 +820,59 @@ export class ModelHost {
       size = 0;
     };
     for (const w of numbered) {
-      if (!this.shown(h, sub, w.event)) {
+      const x = this.sent(sub, w);
+      if (!x) {
         if (events.length) seq = w.seq;
         continue;
       }
-      if (events.length && size + w.size > this.room()) flush();
-      events.push(w.event);
-      size += w.size;
+      if (events.length && size + x.size > this.room()) flush();
+      events.push(x.event);
+      size += x.size;
       seq = w.seq;
     }
     flush();
     return out;
   }
 
-  // The session whole for a subscriber, its expanded children's lists with
+  // The session whole for a subscriber, its expanded children's logs with
   // it, cut into parts when over a frame.
   private snapshotFrames(h: Held, sub: Sub, reason: number): HostFrame[] {
     const ref = { instance: h.instance, session: h.session };
     const state = clone(SessionStateSchema, h.state);
-    state.childItems = {};
-    // Each expanded child's list, an empty one for a child with none yet:
-    // the client keeps taking its items.
+    // Each expanded child's log, an empty leaf for a child with none yet:
+    // the client keeps holding it.
+    state.childLeaves = {};
     for (const id of sub.expanded) {
-      const l = h.state.childItems[id];
-      if (l) state.childItems[id] = clone(ItemListSchema, l);
-      else if (h.state.children.some((x) => x.id === id)) state.childItems[id] = create(ItemListSchema);
+      if (id in h.state.childLeaves) state.childLeaves[id] = h.state.childLeaves[id]!;
+      else if (h.state.children.some((x) => x.id === id)) state.childLeaves[id] = "";
     }
+    state.entries = state.entries.filter((e) => !e.childId || e.childId in state.childLeaves);
     const most = this.o.snapshotBytes?.();
     if (most !== undefined) {
-      const lists = Object.values(state.childItems);
-      latest(state, Math.floor(most / 2), HELD_ITEMS);
-      for (const l of lists) latest(l, Math.floor(most / 2 / lists.length), CHILD_HELD_ITEMS);
+      const children = Object.keys(state.childLeaves).length;
+      trimLog(state, Math.floor(most / 2), HELD_ENTRIES, Math.floor(most / 2 / Math.max(1, children)), CHILD_HELD_ENTRIES);
     }
     const frame = (s: SessionState, more: boolean) => host({ case: "snapshot", value: { ref, epoch: this.epoch, seq: h.seq, reason, state: s, more } });
     if (toBinary(HostFrameSchema, frame(state, false)).length <= this.room()) return [frame(state, false)];
-    // Parts: the first with everything but the items, then the items,
-    // oldest first, each part's as many as fit.
-    const all: Item[] = [...state.items];
-    const children: [string, Item][] = Object.entries(state.childItems).flatMap(([id, l]) => l.items.map((it) => [id, it] as [string, Item]));
+    // Parts: the first with everything but the entries, then the entries,
+    // each part's as many as fit.
+    const all = state.entries;
     const first = clone(SessionStateSchema, state);
-    first.items = [];
-    for (const l of Object.values(first.childItems)) l.items = [];
+    first.entries = [];
     const parts: SessionState[] = [first];
     let cur = first;
     let size = toBinary(SessionStateSchema, first).length;
-    const add = (it: Item, child?: string) => {
-      const n = toBinary(SessionEventSchema, create(SessionEventSchema, { body: { case: "item", value: it } })).length;
-      if (size + n > this.room() && (cur.items.length || Object.keys(cur.childItems).length)) {
+    for (const e of all) {
+      const n = sizeOf(e) + 6;
+      // The first part may hold none: what it carries besides is large.
+      if (size + n > this.room() && (cur === first || cur.entries.length)) {
         cur = create(SessionStateSchema);
         parts.push(cur);
         size = 0;
       }
-      if (child) (cur.childItems[child] ??= create(ItemListSchema)).items.push(it);
-      else cur.items.push(it);
+      cur.entries.push(e);
       size += n;
-    };
-    for (const it of all) add(it);
-    for (const [id, it] of children) add(it, id);
+    }
     return parts.map((s, i) => frame(s, i < parts.length - 1));
   }
 
@@ -986,29 +949,27 @@ export class ModelHost {
           sub.expanded.delete(b.value.childId);
           return this.reply(c, s.clientSeq, key, { case: "done", value: {} });
         }
-        if (!h.state.children.some((x) => x.id === b.value.childId)) return this.reject(c, s.clientSeq, key, INVALID, "no such child");
-        sub.expanded.add(b.value.childId);
+        const childId = b.value.childId;
+        if (!h.state.children.some((x) => x.id === childId)) return this.reject(c, s.clientSeq, key, INVALID, "no such child");
+        sub.expanded.add(childId);
         this.reply(c, s.clientSeq, key, { case: "done", value: {} });
-        const list = h.state.childItems[b.value.childId] ? clone(ItemListSchema, h.state.childItems[b.value.childId]!) : create(ItemListSchema);
-        // Its latest items that fit a frame; the client asks for the rest (Older).
-        let size = toBinary(ItemListSchema, list).length;
-        let cut = 0;
-        while (size > this.room() && cut < list.items.length - 1) size -= toBinary(ItemSchema, list.items[cut++]!).length + 6;
-        if (cut) {
-          list.items = list.items.slice(cut);
-          list.moreBefore = true;
-          list.floorOrder = list.items[0]!.order;
-        }
-        // A snapshot due covers it: it has the child's items too.
-        c.ch.sendV2(key, host({ case: "childItems", value: { ref: s.ref, childId: b.value.childId, seq: h.seq, list } }), false, true);
+        // The latest of its path that fit a frame; the client asks for the rest (Older).
+        const leaf = h.state.childLeaves[childId] ?? "";
+        const { entries } = this.fit({ $typeName: "pirc.v2alpha1.Page", upto: leaf, entries: path(h.state, leaf).entries, more: false });
+        // A snapshot due covers it: it has the child's log too.
+        c.ch.sendV2(key, host({ case: "childLog", value: { ref: s.ref, childId, seq: h.seq, entries, leaf } }), false, true);
         return;
       }
       case "older": {
-        if (b.value.run !== h.state.run) return this.reject(c, s.clientSeq, key, CONFLICT, "the session's items were renumbered: take its snapshot");
+        const { upto, limit } = b.value;
+        if (!upto || limit < 1) return this.reject(c, s.clientSeq, key, INVALID, "an Older names the entry it lacks, and a limit");
+        // What pircd holds answers it; else the adapter.
+        const held = pageFrom(h.state, upto, limit);
+        if (held) return this.reply(c, s.clientSeq, key, { case: "older", value: this.fit(held) });
         if (!this.linked(h)) return this.reject(c, s.clientSeq, key, BUSY, "the session's agent is reconnecting: ask again in a moment");
         const id = ++this.nextId;
-        this.history.set(id, { c, clientSeq: s.clientSeq, run: b.value.run, key, adapter: h.adapter, beforeOrder: b.value.beforeOrder, childId: b.value.childId });
-        h.adapter.send({ case: "historyRequest", value: { id, sessionId: h.session, beforeOrder: b.value.beforeOrder, limit: b.value.limit, childId: b.value.childId, run: b.value.run } });
+        this.history.set(id, { c, clientSeq: s.clientSeq, key, adapter: h.adapter });
+        h.adapter.send({ case: "historyRequest", value: { id, sessionId: h.session, upto, limit } });
         return;
       }
       case "command":
@@ -1085,10 +1046,10 @@ export class ModelHost {
     }
     const b = cmd.body;
     // A prompt that reached the agent already (its reply lost with an
-    // adapter that restarted): its item is there, under the same key.
+    // adapter that restarted): its entry is there, under the same key.
     if (b.case === "prompt" && cmd.idempotencyKey) {
-      const it = h.state.items.find((x) => x.kind.case === "user" && x.kind.value.idempotencyKey === cmd.idempotencyKey && (x.kind.value.client === from.name || x.kind.value.client === ""));
-      if (it) return from.done(create(SessionReplySchema, { body: { case: "accepted", value: { itemId: it.id } } }));
+      const e = h.state.entries.find((x) => x.kind.case === "user" && x.kind.value.idempotencyKey === cmd.idempotencyKey && (x.kind.value.client === from.name || x.kind.value.client === ""));
+      if (e) return from.done(create(SessionReplySchema, { body: { case: "accepted", value: { entryId: e.id } } }));
     }
     if (b.case === "upload") return this.upload(keyHex, dedupe, b.value, from.done);
     // Its link closed and none took it over yet (a reload's grace): the

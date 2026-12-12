@@ -45,7 +45,7 @@ mkdirSync(join(HOME, "src", "app"), { recursive: true });
 
 type J = Record<string, JsonValue>;
 
-// The cases' shorthands, both ways: "filler": n for n "x"s of an item's
+// The cases' shorthands, both ways: "filler": n for n "x"s of an entry's
 // text, and devices by their names in the cases.
 function caseIn(j: JsonValue): JsonValue {
   let s = JSON.stringify(j);
@@ -85,14 +85,10 @@ function framesOut(fs: ChannelFrame[]): JsonValue[] {
     if (part) {
       const st = part.state as J;
       const more = (snap!.state ?? {}) as J;
-      st.items = [...((st.items as JsonValue[]) ?? []), ...((more.items as JsonValue[]) ?? [])];
-      for (const [id, l] of Object.entries((more.childItems ?? {}) as Record<string, J>)) {
-        const into = (((st.childItems ??= {}) as J)[id] ??= {}) as J;
-        into.items = [...((into.items as JsonValue[]) ?? []), ...((l.items as JsonValue[]) ?? [])];
-      }
+      st.entries = [...((st.entries as JsonValue[]) ?? []), ...((more.entries as JsonValue[]) ?? [])];
       if (!snap!.more) {
         delete part.more;
-        if (!(st.items as JsonValue[]).length) delete st.items;
+        if (!(st.entries as JsonValue[]).length) delete st.entries;
         out.push(caseOut(norm({ snapshot: part })));
         part = undefined;
       }
@@ -273,9 +269,7 @@ async function run(path: string): Promise<void> {
       const [kind, v] = Object.entries(frame)[0] as [string, J];
       let pi: J;
       if (kind === "snapshot") {
-        const state = (v.state ?? {}) as J;
-        if (v.moreBefore) state.moreBefore = true;
-        pi = { snapshot: { sessionId: v.session, state } };
+        pi = { snapshot: { sessionId: v.session, state: (v.state ?? {}) as J } };
       } else if (kind === "events") pi = { events: { sessionId: v.session, events: v.events } };
       else if (kind === "reply") pi = { commandReply: { id: String(ids.command[(v.command as number) - 1]), reply: v.reply } };
       else if (kind === "historyPage") {

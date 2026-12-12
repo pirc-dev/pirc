@@ -60,26 +60,33 @@ old and new clients alike.
 
 ## Events
 
+Each entry of the session's log is the one v1alpha1 conversation item it
+stands for, so pircd remembers nothing of what it sent: a tool's call and
+its result are entries of their own, a reply is an entry once finished,
+and what is still happening is Live.
+
 | model event | v1alpha1 |
 |---|---|
-| `item` UserMessage | ConversationItem.user_message; `request_id` from the command's, when a client of this protocol sent it; attachments that are images with their bytes inline as `images`, the rest as `attachments` |
-| `item` AgentMessage | assistant_message: blocks kind 1 and 2 as text and thinking; stop_reason 1→STOP, 2→TOOL_USE, 3→ABORTED, 4→LENGTH, 5→ERROR; usage |
-| `append` | AssistantDelta, `message_id` the item's ID |
-| `item` ToolCall, first seen | tool_call: name, `arguments_json` from `input` |
-| `item` ToolCall, running, output changed | ToolProgress with the output so far |
-| `item` ToolCall, status 3, 4 or 5 | tool_result: `is_error` for 4 and 5, text from output, duration, exit code, `images` from its images' inline bytes; `diff` its changes' patches, one after another |
-| `item` Compacted | compaction |
-| `item` BranchSummary | branch_summary |
-| `item` Custom, CommandRun | extension_message (`type` the label or the command's name, text the markdown or output) |
-| `item` Plan | extension_message `plan`, its steps or document as text |
-| any item | cut to fit a frame as today: images left out (empty data), then texts clipped |
-| `item` of a child, Child, ChildRemoved | nothing: old clients show no children |
-| `truncate`, `replace` | BranchChanged (the last item's ID): today's clients fetch the history again, as on a move in pi's tree |
+| `appended`, each entry pircd did not hold already | its item (below), in order |
+| entry UserMessage | ConversationItem.user_message; `request_id` from the command's, when a client of this protocol sent it; attachments that are images with their bytes inline as `images`, the rest as `attachments` |
+| entry AgentMessage | assistant_message: blocks kind 1 and 2 as text and thinking; stop_reason 1→STOP, 2→TOOL_USE, 3→ABORTED, 4→LENGTH, 5→ERROR; usage. `message_id` the entry's id, but for the first agent entry of an Appended whose Live drops the session's live reply: that reply's id, which its deltas carried |
+| entry ToolCall | tool_call: `tool_call_id` the entry's id, name, `arguments_json` from `input` |
+| entry ToolResult | tool_result: `tool_call_id` its `call_id`, `is_error` for status 4 and 5, text from output, duration, exit code, `images` from its images' inline bytes; `diff` its changes' patches, one after another |
+| entry Compacted | compaction |
+| entry BranchSummary | branch_summary |
+| entry Custom, CommandRun | extension_message (`type` the label or the command's name, text the markdown or output) |
+| entry of another kind, with text | extension_message (`type` its title) |
+| any entry | cut to fit a frame as today: images left out (empty data), then texts clipped |
+| `reply_text` to the session's live reply | AssistantDelta, `message_id` the live reply's id |
+| `live`, or an `appended`'s Live: a tool of the session's running (status 2) whose output changed | ToolProgress with the output so far (its turn) |
+| a child's entries, Live, replies; Child, ChildRemoved | nothing: old clients show no children |
+| `moved` of the session's log | BranchChanged (the new leaf): today's clients fetch the history again, as on a move in pi's tree |
 | `request`, `request_closed` | the announcement again, its questions changed |
 | `info`, `settings`, `usage`, `queue` | the announcement again, when what it shows changed |
 | `panels` | ExtensionUi: widgets and statuses as they are |
 | `actions`, `commands` | the announcement again (`requests`) |
 | `ended` | SessionEnd, and the next session's announcement with `replaces_session_id` |
+| the adapter's snapshot (pircd's copy replaced) | BranchChanged (its leaf) |
 
 ## Sequence numbers
 
@@ -89,8 +96,8 @@ numbers what it sends them itself, apart from the model's numbers:
 
 - one counter per session, raised by one for each v1alpha1 event pircd
   actually sends (a model event that derives to nothing, such as a
-  child's item or an unchanged announcement, raises nothing; one that
-  derives to two, such as a tool call that started and ended at once,
+  child's entry or an unchanged announcement, raises nothing; one that
+  derives to two, such as an Appended of a call and its result,
   raises it twice);
 - `History.seq` is that counter's value when the history was made from
   pircd's copy;
@@ -106,7 +113,7 @@ numbers what it sends them itself, apart from the model's numbers:
 |---|---|
 | prompt | Prompt (delivery 1, or 2 and 3 by today's `deliver_as`); attachments as today's chunks, a client's waiting at most 10 MiB together as today. Text `/name args` naming one of the session's commands not `at_computer` is Prompt `command` `name` with `args` as its text |
 | abort | RunAction `stop` |
-| history_request | answered by pircd from its copy, after older items from the adapter when it holds only the latest; a reply still streaming left out. With `after_entry_id`: the items after that entry, `from_entry` set, when it is found among them, no more than `limit` follow, and they fit one frame; else the latest `limit` that fit, `truncated` when any were left out |
+| history_request | the session's path, from pircd's copy, after pages of the entries before it from the adapter (Page, up to the entry pircd lacks) when it holds only the latest; the live reply left out. With `after_entry_id`: the items after that entry, `from_entry` set, when it is found among them, no more than `limit` follow, and they fit one frame; else the latest `limit` that fit, `truncated` when any were left out |
 | list_models, set_model | the values of the setting of category 1 and scope 1 (the session's); SetSetting on it. Never a saved default (scope 2): with no session-scope model setting, INVALID |
 | set_thinking_level | SetSetting on the setting of category 2 and scope 1, the same way |
 | compact | RunAction `compact` with the instructions as text |
@@ -114,10 +121,10 @@ numbers what it sends them itself, apart from the model's numbers:
 | rename | RunAction `rename` |
 | stats_request | answered by pircd from `usage` |
 | list_commands | answered by pircd from `commands` |
-| fork, clone, resume | RunAction `fork` (the item), `clone`, `resume` |
+| fork, clone, resume | RunAction `fork` (the entry), `clone`, `resume` |
 | reload | RunAction `pi/reload` |
-| navigate_tree | RunAction `navigate` (the item, summarize) |
-| list_tree | ListBranches: each Branch as today's (`leaf_item_id` as `leaf_id`, `latest` as `last`, `items` as `message_count`, `modified_at` as a time) |
+| navigate_tree | RunAction `navigate` (the entry, summarize) |
+| list_tree | ListBranches: each Branch as today's (`leaf_id`, `latest` as `last`, `entries` as `message_count`, `modified_at` as a time) |
 | stop | RunAction `quit` |
 | launch, check_folder, list_past_sessions | the computer's Launch (the session's agent; under the request's ID as its launch ID, beside the session's pi), CheckFolder, ListPastSessions |
 | answer | Answer, the option by the index among those shown, and the revision from the Question's id: a derived Question's id is the request's id and its revision (`r1#2`), so pircd checks the revision the old client was shown, not the latest. A request changed since is refused (INVALID, "the question changed") rather than answered |
@@ -136,5 +143,5 @@ RATE_LIMITED.
 - `origin`: pircd holds why a session replaced another (`Ended.reason`
   of the one before) and fills it from that.
 - Cost in another currency than US dollars: old clients show none.
-- A child's items, children and the queue: old clients have no place
+- A child's entries, children and the queue: old clients have no place
   for them.

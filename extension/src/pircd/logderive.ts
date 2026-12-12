@@ -1,32 +1,48 @@
-// TRIAL (branch log-v2-trial): today's protocol (pirc.v1alpha1) from the
-// conversation as an immutable log (log.proto), in place of derive.ts's
-// items(), events() and history(). Each entry is today's conversation item
-// it stands for, one for one, so nothing here remembers what it sent: a
-// tool's call and its result are entries of their own, a reply is an entry
-// once finished, and what is still happening is Live.
+// Today's protocol (pirc.v1alpha1) from the conversation as a log
+// (session.proto): each entry is today's conversation item it stands for,
+// one for one, so nothing here remembers what it sent. A tool's call and
+// its result are entries of their own, a reply is an entry once finished,
+// and what is still happening is Live.
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { ConversationItemSchema, SessionMessageSchema, StopReason, type ConversationItem, type SessionMessage } from "@pirc/protocol";
-import { type Entry, type Live, type LogEvent, type LogHolder, path } from "@pirc/protocol/log";
+import type { Entry, Live, Panels, SessionEvent } from "@pirc/protocol/v2";
 import { clip, fitItem, fitting } from "../fit.ts";
-import { splitModel, V1_KEY } from "./derive.ts";
 
 const STOP: Record<number, StopReason> = { 1: StopReason.STOP, 2: StopReason.TOOL_USE, 3: StopReason.ABORTED, 4: StopReason.LENGTH, 5: StopReason.ERROR };
 // A tool result's text, at most, as today's pis cut it.
 const RESULT_MAX = 64 * 1024;
 const ms = (n: number) => timestampFromMs(n);
 
-type ItemInit = MessageInitShape<typeof ConversationItemSchema>;
-type EventBody = Extract<MessageInitShape<typeof SessionMessageSchema>["body"], { case: "event" }>["value"]["body"];
+// Old clients' prompts carry this before their request ID as the
+// command's idempotency key, so the user message names the request.
+export const V1_KEY = "v1:";
 
-/** An entry as today's conversation item; none for a child's entry. */
-export function itemOf(e: Entry): ItemInit | undefined {
+/** A model id as today's Model: "provider/id" split, else the id alone. */
+export function splitModel(id: string, label: string) {
+  const at = id.indexOf("/");
+  return at > 0 ? { provider: id.slice(0, at), id: id.slice(at + 1), name: label } : { provider: "", id, name: label };
+}
+
+// A session's panels as today's extension UI.
+const extensionUiOf = (p: Panels) => ({ widgets: p.widgets.map((w) => ({ key: w.key, lines: w.lines, belowEditor: w.placement === 2 })), statuses: p.statuses.map((x) => ({ key: x.key, text: x.text })) });
+
+type ItemInit = MessageInitShape<typeof ConversationItemSchema>;
+export type EventBody = Extract<MessageInitShape<typeof SessionMessageSchema>["body"], { case: "event" }>["value"]["body"];
+
+/**
+ * An entry as today's conversation item; none for a child's entry. A
+ * reply's messageId is `messageId` when given: the id of the live reply
+ * whose deltas it ends.
+ */
+export function itemOf(e: Entry, messageId = e.id): ItemInit | undefined {
   if (e.childId) return undefined;
   const base = { entryId: e.id, turnId: e.turnId, at: e.at ? ms(Number(e.at)) : undefined };
   const k = e.kind;
   switch (k.case) {
     case "user": {
       const key = k.value.idempotencyKey;
+      // Pictures sent inline are today's images; other files, attachments.
       const picture = (x: { mediaType: string; inline: Uint8Array }) => x.mediaType.startsWith("image/") && x.inline.length > 0;
       const images = k.value.attachments.filter(picture).map((x) => ({ mimeType: x.mediaType, data: x.inline }));
       const files = k.value.attachments.filter((x) => !picture(x)).map((x) => ({ id: x.ref, name: x.name, mimeType: x.mediaType, size: x.size }));
@@ -39,7 +55,7 @@ export function itemOf(e: Entry): ItemInit | undefined {
         body: {
           case: "assistantMessage",
           value: {
-            messageId: e.id,
+            messageId,
             content: m.blocks.map((b) => ({ body: b.kind === 2 ? { case: "thinking" as const, value: b.text } : { case: "text" as const, value: b.text } })),
             usage: m.usage ? { inputTokens: m.usage.input, outputTokens: m.usage.output, cacheReadTokens: m.usage.cacheRead, cacheWriteTokens: m.usage.cacheWrite, cost: m.usage.cost ?? 0 } : undefined,
             stopReason: STOP[m.stopReason] ?? StopReason.UNSPECIFIED,
@@ -68,30 +84,42 @@ export function itemOf(e: Entry): ItemInit | undefined {
 }
 
 /**
- * Today's event bodies for a log event, given the holder as it was before
- * it (for what Live held then): an entry appended to the conversation as
- * its item, streamed text as a delta, a running tool's new output as
- * progress, the leaf moving as a branch change.
+ * Today's event bodies for one of the model's events, given Live as it was
+ * before it: each entry appended to the session's log as its item (but
+ * those in `repeated`, pircd held already), streamed text as a delta, a running
+ * tool's new output as progress, the leaf moving as a branch change.
  */
-export function eventsOf(before: LogHolder, ev: LogEvent, budget: number): EventBody[] {
+export function eventsOf(before: Live | undefined, ev: SessionEvent, repeated: Set<Entry> | undefined, budget: number): EventBody[] {
   const out: EventBody[] = [];
   const progress = (live: Live) => {
     for (const [id, t] of Object.entries(live.tools)) {
-      if (t.childId || t.status !== 2 || !t.output || t.output === before.live.tools[id]?.output) continue;
-      out.push({ case: "toolProgress", value: { toolCallId: id, text: clip(t.output, Math.floor(budget / 4)) } });
+      if (t.childId || t.status !== 2 || !t.output || t.output === before?.tools[id]?.output) continue;
+      out.push({ case: "toolProgress", value: { toolCallId: id, turnId: t.turnId, text: clip(t.output, Math.floor(budget / 4)) } });
     }
   };
   const b = ev.body;
   switch (b.case) {
-    case "appended":
-      if (b.value.childId) break;
-      for (const e of b.value.entries) {
-        if (before.entries.has(e.id)) continue;
-        const it = itemOf(e);
+    case "appended": {
+      const a = b.value;
+      // A child's entries are not today's; the Live it carries may be.
+      if (a.childId) {
+        if (a.live) progress(a.live);
+        break;
+      }
+      // The session's live reply this event ends: its deltas went under its
+      // own id, which the reply's entry takes as today's messageId.
+      const was = before?.replies.find((r) => !r.childId);
+      let ends = a.live && was && !a.live.replies.some((r) => r.id === was.id) ? was.id : undefined;
+      for (const e of a.entries) {
+        if (repeated?.has(e)) continue;
+        const agent = e.kind.case === "agent";
+        const it = itemOf(e, agent && ends ? ends : e.id);
+        if (agent) ends = undefined;
         if (it) out.push({ case: "item", value: fitItem(create(ConversationItemSchema, it), budget - 1280) });
       }
-      if (b.value.live) progress(b.value.live);
+      if (a.live) progress(a.live);
       break;
+    }
     case "moved":
       if (!b.value.childId) out.push({ case: "branchChanged", value: { leafId: b.value.leaf } });
       break;
@@ -99,13 +127,16 @@ export function eventsOf(before: LogHolder, ev: LogEvent, budget: number): Event
       progress(b.value);
       break;
     case "replyText": {
-      const r = before.live.reply;
-      if (!r?.id || r.childId || r.kind.case !== "agent") break;
+      const r = before?.replies.find((x) => x.id === b.value.replyId);
+      if (!r || r.childId || r.cut || r.kind.case !== "agent") break;
       const block = b.value.block;
       const kind = r.kind.value.blocks[block]?.kind ?? b.value.kind;
       out.push({ case: "assistantDelta", value: { messageId: r.id, turnId: r.turnId, blockIndex: block, body: kind === 2 ? { case: "thinking", value: b.value.text } : { case: "text", value: b.value.text } } });
       break;
     }
+    case "panels":
+      out.push({ case: "extensionUi", value: extensionUiOf(b.value) });
+      break;
   }
   return out;
 }
@@ -115,26 +146,29 @@ export function eventsOf(before: LogHolder, ev: LogEvent, budget: number): Event
  * saying entries before it exist and are not given: those after the
  * client's last entry, when no more than `limit` follow and they fit
  * whole; else the latest `limit`, which replace what the client has.
+ * `cut`: the frame's budget held fewer than `limit`.
  */
-export function historyOf(entries: Entry[], more: boolean, o: { requestId: string; limit: number; afterEntryId: string; seq: bigint; budget: number }): SessionMessage {
+export function historyOf(
+  entries: Entry[],
+  more: boolean,
+  o: { requestId: string; limit: number; afterEntryId: string; seq: bigint; budget: number; panels?: Panels },
+): { m: SessionMessage; cut: boolean } {
   const budget = o.budget - 1024;
+  const p = o.panels;
+  const extensionUi = p ? extensionUiOf(p) : undefined;
   const all = entries.flatMap((e) => {
     const it = itemOf(e);
     return it ? [fitItem(create(ConversationItemSchema, it), budget - 256)] : [];
   });
-  const build = (items: ConversationItem[], fromEntry: boolean, truncated: boolean) => create(SessionMessageSchema, { body: { case: "history", value: { requestId: o.requestId, items, seq: o.seq, truncated, fromEntry } } });
+  const build = (items: ConversationItem[], fromEntry: boolean, truncated: boolean) =>
+    create(SessionMessageSchema, { body: { case: "history", value: { requestId: o.requestId, items, seq: o.seq, truncated, fromEntry, extensionUi } } });
   const at = o.afterEntryId ? all.findLastIndex((i) => i.entryId === o.afterEntryId) : -1;
   if (at >= 0 && (o.limit === 0 || all.length - at - 1 <= o.limit)) {
     const after = all.slice(at + 1);
     const m = fitting(after, budget, (kept) => build(kept, true, false));
-    if (m.body.case === "history" && m.body.value.items.length === after.length) return m;
+    if (m.body.case === "history" && m.body.value.items.length === after.length) return { m, cut: false };
   }
   const items = o.limit > 0 ? all.slice(-o.limit) : all;
-  return fitting(items, budget, (kept) => build(kept, false, kept.length < all.length || more));
-}
-
-/** The History from what a holder has of the path to its leaf. */
-export function historyFrom(h: LogHolder, o: { requestId: string; limit: number; afterEntryId: string; seq: bigint; budget: number }): SessionMessage {
-  const p = path(h);
-  return historyOf(p.entries, p.missing !== "", o);
+  const m = fitting(items, budget, (kept) => build(kept, false, kept.length < all.length || more));
+  return { m, cut: m.body.case === "history" && m.body.value.items.length < items.length };
 }

@@ -1,11 +1,11 @@
 // The adapter's side of the session model: what every adapter gets from
-// ModelSession whatever its agent (order, revisions, keys, checks, secrets),
-// and that its events give every holder its own state.
+// ModelSession whatever its agent (the log, revisions, keys, checks,
+// secrets), and that its events give every holder its own state.
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { emptyState, reduce, SessionCommandSchema, SessionEventSchema, type SessionEvent } from "@pirc/protocol/session";
-import { ANSWERED, BUSY, CONFLICT, ModelSession, NOT_OFFERED, orderOf, type Handler } from "../src/model/session.ts";
+import { conversation, emptyState, reduce, SessionCommandSchema, SessionEventSchema, type SessionEvent } from "@pirc/protocol/session";
+import { ANSWERED, BUSY, CONFLICT, ModelSession, NOT_OFFERED, snapshotState, WINDOW, type Handler } from "../src/model/session.ts";
 
 function make(h: Partial<Handler> = {}) {
   const sent: SessionEvent[] = [];
@@ -19,39 +19,92 @@ function make(h: Partial<Handler> = {}) {
     ...h,
   };
   let t = 1_800_000_000_000;
-  const s = new ModelSession({ sessionId: "s1", emit: (b) => sent.push(...b), handler, now: () => t, run: "r1" });
+  const s = new ModelSession({ sessionId: "s1", emit: (b) => sent.push(...b), handler, now: () => t });
   return { s, sent, did, tick: (ms: number) => { t += ms; } };
 }
 
 const cmd = (body: any, key = "") => create(SessionCommandSchema, { idempotencyKey: key, body });
+const json = (v: unknown) => JSON.stringify(v, (_, x) => (typeof x === "bigint" ? String(x) : x));
+const user = (id: string, text = id) => ({ id, kind: { case: "user" as const, value: { text } } });
 
-test("a new item takes at least its list's last order plus one; a held one keeps its order", () => {
-  const { s } = make();
-  const a = s.item({ id: "a", order: orderOf(1000, 0), kind: { case: "user", value: { text: "one" } } });
-  const b = s.item({ id: "b", order: orderOf(1000, 0), kind: { case: "agent", value: {} } });
-  assert.equal(b.order, a.order + 1n);
-  const c = s.item({ id: "c", order: orderOf(500, 0) });
-  assert.equal(c.order, b.order + 1n);
-  const a2 = s.item({ id: "a", order: orderOf(9999, 0), kind: { case: "user", value: { text: "one, edited" } } });
-  assert.equal(a2.order, a.order);
-  assert.ok(c.order < 2n ** 53n);
+test("entries follow the leaf; one sent again is not; linked ones keep their parents", () => {
+  const { s, sent } = make();
+  s.write([user("a"), user("b")]);
+  s.write([user("b"), user("c")]);
+  s.flush();
+  assert.deepEqual(s.state.entries.map((e) => [e.id, e.parent]), [["a", ""], ["b", "a"], ["c", "b"]]);
+  assert.equal(s.state.leaf, "c");
+  const ap = sent.filter((e) => e.body.case === "appended");
+  assert.deepEqual(ap.map((e) => (e.body.value as { entries: { id: string }[] }).entries.map((x) => x.id)), [["a", "b"], ["c"]]);
+  // A branch from a, linked by the adapter: b2 after a.
+  s.write([{ ...user("b2"), parent: "a" }], { linked: true });
+  assert.deepEqual(conversation(s.state).entries.map((e) => e.id), ["a", "b2"]);
+  s.move("c", { composerText: "again" });
+  s.move("c");
+  s.flush();
+  assert.equal(sent.filter((e) => e.body.case === "moved").length, 1);
+  assert.deepEqual(conversation(s.state).entries.map((e) => e.id), ["a", "b", "c"]);
 });
 
-test("the events reduce, in any holder, to the adapter's own state", async () => {
+test("the events reduce, in any holder, to the adapter's own state", () => {
   const { s, sent } = make();
   s.infoChange({ name: "fix it" });
-  s.item({ id: "u", kind: { case: "user", value: { text: "go" } } });
-  s.item({ id: "a", kind: { case: "agent", value: {} } });
-  s.append("a", 0, "Hel");
-  s.append("a", 0, "lo");
-  s.child({ id: "k", kind: 1, hasItems: true });
-  s.item({ id: "k1", childId: "k", kind: { case: "agent", value: { blocks: [{ kind: 1, text: "child" }] } } });
-  s.truncateAfter("u", "go");
+  s.write([user("u", "go")]);
+  s.setReply("r1", { kind: { case: "agent", value: {} } });
+  s.replyText("r1", 0, "Hel");
+  s.replyText("r1", 0, "lo");
+  s.child({ id: "k", kind: 1, hasEntries: true });
+  s.write([{ id: "k1", kind: { case: "agent", value: { blocks: [{ kind: 1, text: "child" }] } } }], { childId: "k" });
+  s.write([{ id: "a", kind: { case: "agent", value: { blocks: [{ kind: 1, text: "Hello" }] } } }], { endReply: "r1" });
+  s.setTool("a#t", { status: 2, output: "..." });
+  s.move("u", { composerText: "go" });
   s.flush();
   const there = reduce(emptyState(), sent);
-  assert.deepEqual(there.items.map((i) => i.id), ["u"]);
-  assert.deepEqual(there.items, s.state.items);
-  assert.equal(there.childItems.k.items.length, 0);
+  assert.deepEqual(there.entries, s.state.entries);
+  assert.equal(there.leaf, "u");
+  assert.deepEqual(there.childLeaves, { k: "k1" });
+  assert.deepEqual(there.live, s.state.live);
+  assert.deepEqual(there.live?.replies, []);
+  assert.equal(there.entries.find((e) => e.id === "k1")?.childId, "k");
+});
+
+test("a move to no entry while a reply ends goes as a Moved and a Live, and holders follow", () => {
+  const { s, sent } = make();
+  s.write([user("e1")]);
+  s.setReply("r1", { kind: { case: "agent", value: {} } });
+  s.setTool("t1", { status: 2 });
+  s.write([], { leaf: "", endReply: "r1" });
+  s.write([], { leaf: "e1", endTools: ["t1"] });
+  s.write([], { leaf: "" });
+  s.flush();
+  assert.equal(s.state.leaf, "");
+  assert.deepEqual(s.state.live?.replies, []);
+  assert.deepEqual(s.state.live?.tools, {});
+  const there = reduce(emptyState(), sent);
+  assert.equal(there.leaf, "");
+  assert.deepEqual(there.live, s.state.live);
+  assert.ok(!sent.some((e) => e.body.case === "appended" && !e.body.value.entries.length));
+});
+
+test("a reply's entry takes it out of Live in the same event; Live changes in a row go as one", () => {
+  const { s, sent } = make();
+  s.setReply("r1", { kind: { case: "agent", value: {} } });
+  s.setTool("c1", { status: 1 });
+  s.setTool("c1", { status: 2 });
+  s.flush();
+  assert.equal(sent.filter((e) => e.body.case === "live").length, 1);
+  s.replyText("r1", 0, "done");
+  s.write([{ id: "a1", kind: { case: "agent", value: { blocks: [{ kind: 1, text: "done" }] } } }], { endReply: "r1", endTools: ["c1"] });
+  s.flush();
+  const last = sent.at(-1)!;
+  assert.ok(last.body.case === "appended");
+  assert.deepEqual(last.body.value.live?.replies, []);
+  assert.deepEqual(last.body.value.live?.tools, {});
+  // Ending what is not live sends nothing more.
+  const n = sent.length;
+  s.write([], { endReply: "r9" });
+  s.flush();
+  assert.equal(sent.length, n);
 });
 
 test("a changed request rises in revision; an answer to the old one is refused, the new one carried out", async () => {
@@ -83,6 +136,7 @@ test("a key carried out is answered from memory, a refused one runs again, and k
   const r1 = await s.command(p, "phone");
   const r2 = await s.command(p, "phone");
   assert.equal(r1.body.case, "accepted");
+  assert.equal(r1.body.case === "accepted" && r1.body.value.entryId, "u1");
   assert.deepEqual(r2, r1);
   assert.deepEqual(did, ["prompt hi"]);
   tick(25 * 60 * 60 * 1000);
@@ -105,15 +159,21 @@ test("command text, unlisted actions, settings and values are refused before the
   assert.deepEqual(did, ["set model=sonnet", "action stop"]);
 });
 
-test("a secret answer is taken out of every item sent after it", async () => {
+test("a secret answer is taken out of every entry, live reply, live tool and plan sent after it", async () => {
   const { s, sent } = make();
   s.request({ id: "f", kind: { case: "form", value: { questions: [{ id: "pw", kind: 1, secret: true }] } } });
   await s.command(cmd({ case: "answer", value: { requestId: "f", revision: 1, fields: [{ questionId: "pw", text: "hunter22" }] } }), "p");
-  s.item({ id: "t", kind: { case: "tool", value: { name: "AskUserQuestion", output: "answer: hunter22" } } });
-  s.item({ id: "a", kind: { case: "agent", value: {} } });
-  s.append("a", 0, "you said hunter22");
+  s.write([{ id: "c", kind: { case: "call", value: { name: "bash", input: "echo hunter22", summary: "echo hunter22", description: "hunter22", paths: ["/tmp/hunter22.txt"] } } }]);
+  s.write([{ id: "r", kind: { case: "result", value: { callId: "c", output: "answer: hunter22", changes: [{ path: "/tmp/hunter22.txt", movePath: "/x/hunter22", patch: "+hunter22" }] } } }]);
+  s.write([{ id: "k", title: "hunter22", text: "hunter22", kind: { case: "command", value: { name: "run", args: "hunter22", output: "hunter22" } } }]);
+  s.write([{ id: "m", kind: { case: "custom", value: { label: "hunter22", markdown: "hunter22" } } }]);
+  s.setTool("c2", { status: 2, output: "so far hunter22" });
+  s.setPlans([{ planId: "p", steps: [{ text: "use hunter22" }], document: "hunter22" }]);
+  s.setReply("a", { kind: { case: "agent", value: {} } });
+  s.replyText("a", 0, "you said hunter22");
+  s.move("c", { composerText: "hunter22" });
   s.flush();
-  assert.ok(!JSON.stringify(sent, (_, v) => (typeof v === "bigint" ? String(v) : v)).includes("hunter22"));
+  assert.ok(!json(sent).includes("hunter22"));
 });
 
 test("review fixes: a choice answered without a choice is refused; a secret split across appends never shows", async () => {
@@ -124,60 +184,58 @@ test("review fixes: a choice answered without a choice is refused; a secret spli
   assert.deepEqual(did, []);
   s.request({ id: "f", kind: { case: "form", value: { questions: [{ id: "pw", kind: 1, secret: true }] } } });
   await s.command(cmd({ case: "answer", value: { requestId: "f", revision: 1, fields: [{ questionId: "pw", text: "hunter2" }] } }), "c");
-  s.item({ id: "a", kind: { case: "agent", value: {} } });
-  s.append("a", 0, "the token is hun");
-  s.append("a", 0, "ter2 ok");
+  s.setReply("a", { kind: { case: "agent", value: {} } });
+  s.replyText("a", 0, "the token is hun");
+  s.replyText("a", 0, "ter2 ok");
   s.flush();
-  const streamed = JSON.stringify(sent, (_, v) => (typeof v === "bigint" ? String(v) : v));
-  assert.ok(!streamed.includes("hun"), "no part of the secret is streamed");
-  s.item({ id: "a", kind: { case: "agent", value: { blocks: [{ kind: 1, text: "the token is hunter2 ok" }] } } });
+  assert.ok(!json(sent).includes("hun"), "no part of the secret is streamed");
+  s.write([{ id: "a1", kind: { case: "agent", value: { blocks: [{ kind: 1, text: "the token is hunter2 ok" }] } } }], { endReply: "a" });
   s.flush();
-  const all = JSON.stringify(sent, (_, v) => (typeof v === "bigint" ? String(v) : v));
-  assert.ok(!all.includes("hunter2"));
+  assert.ok(!json(sent).includes("hunter2"));
   const there = reduce(emptyState(), sent);
-  const a = there.items.find((i) => i.id === "a");
+  const a = there.entries.find((i) => i.id === "a1");
   assert.ok(a?.kind.case === "agent");
-  assert.equal(a.kind.value.blocks[0].text, "the token is •••••• ok");
-});
-
-test("review fixes: a Replace keeps the orders of items already held", () => {
-  const { s } = make();
-  const a = s.item({ id: "e1", order: orderOf(1_800_000_000_000, 0) });
-  s.replace([{ id: "e1", order: orderOf(1_700_000_000_000, 0) }, { id: "e2", order: orderOf(1_700_000_000_001, 0) }]);
-  assert.equal(s.state.items[0].order, a.order);
-  assert.ok(s.state.items[1].order > a.order);
+  assert.equal(a.kind.value.blocks[0]!.text, "the token is •••••• ok");
+  assert.deepEqual(there.live?.replies, []);
 });
 
 test("review fixes: with a secret known, streamed text still keeps the caps; a reply alone answers a plan that takes one", async () => {
   const { s, sent } = make();
   s.request({ id: "f", kind: { case: "form", value: { questions: [{ id: "pw", kind: 1, secret: true }] } } });
   await s.command(cmd({ case: "answer", value: { requestId: "f", revision: 1, fields: [{ questionId: "pw", text: "hunter2" }] } }), "c");
-  s.item({ id: "a", kind: { case: "agent", value: {} } });
-  for (let i = 0; i < 80; i++) s.append("a", 0, "x".repeat(1024));
+  s.setReply("a", { kind: { case: "agent", value: {} } });
+  for (let i = 0; i < 80; i++) s.replyText("a", 0, "x".repeat(1024));
   s.flush();
   const there = reduce(emptyState(), sent);
-  const a = there.items.find((i) => i.id === "a");
+  const a = there.live?.replies.find((i) => i.id === "a");
   assert.ok(a?.kind.case === "agent");
-  assert.ok(a.cut && a.kind.value.blocks[0].text.length <= 64 * 1024);
-  assert.ok(sent.filter((e) => e.body.case === "item").length <= 2, "appends stay appends");
+  assert.ok(a.cut && a.kind.value.blocks[0]!.text.length <= 64 * 1024);
+  assert.ok(sent.filter((e) => e.body.case === "live").length <= 2, "appends stay appends");
   s.request({ id: "p", kind: { case: "planReview", value: { plan: "1.", takesReply: true, options: [{ id: "change", label: "Change", kind: 4 }] } } });
   const r = await s.command(cmd({ case: "answer", value: { requestId: "p", revision: 1, reply: "smaller steps" } }), "c");
   assert.equal(r.body.case, "accepted");
 });
 
-test("review fixes: a Replace past the window sends holders the latest items, the floor under them, and keeps the rest here", () => {
+test("many entries at once send holders the latest only, and keep the rest here; a snapshot carries each path's latest", () => {
   const { s, sent } = make();
-  const items = Array.from({ length: 300 }, (_, i) => ({ id: `e${i}`, order: orderOf(1_800_000_000_000 + i, 0), kind: { case: "user" as const, value: { text: "x".repeat(50_000) } } }));
-  s.replace(items);
+  const many = Array.from({ length: 300 }, (_, i) => user(`e${i}`, "x".repeat(50_000)));
+  s.child({ id: "k", kind: 1, hasEntries: true });
+  s.write(many);
+  s.write(Array.from({ length: 250 }, (_, i) => user(`k${i}`)), { childId: "k" });
   s.flush();
-  const rep = sent.find((e) => e.body.case === "replace");
-  assert.ok(rep?.body.case === "replace");
-  assert.ok(rep.body.value.moreBefore && rep.body.value.items.length < 300);
-  assert.equal(rep.body.value.floorOrder, rep.body.value.items[0].order);
-  assert.ok(toBinary(SessionEventSchema, rep).length < 16 * 1024 * 1024);
-  assert.equal(s.state.items.length, 300);
+  const ap = sent.find((e) => e.body.case === "appended");
+  assert.ok(ap?.body.case === "appended");
+  assert.ok(ap.body.value.entries.length < 300);
+  assert.equal(ap.body.value.leaf, "e299");
+  assert.ok(toBinary(SessionEventSchema, ap).length < 16 * 1024 * 1024);
+  assert.equal(s.state.entries.length, 550);
   const there = reduce(emptyState(), sent);
-  assert.deepEqual(there.items, s.state.items.slice(300 - there.items.length));
+  const path = conversation(there);
+  assert.equal(path.missing, `e${299 - path.entries.length}`);
+  assert.deepEqual(path.entries, conversation(s.state).entries.slice(300 - path.entries.length));
+  const snap = snapshotState(s.state);
+  assert.equal(conversation(snap, "k").entries.length, WINDOW);
+  assert.ok(conversation(snap).entries.length <= WINDOW && conversation(snap).entries.at(-1)?.id === "e299");
 });
 
 // Secrets learned from a form answer, then holders' view through the wire.
@@ -185,33 +243,33 @@ async function withSecrets(...secrets: string[]) {
   const m = make();
   m.s.request({ id: "f", kind: { case: "form", value: { questions: secrets.map((_, i) => ({ id: `q${i}`, kind: 1, secret: true })) } } });
   await m.s.command(cmd({ case: "answer", value: { requestId: "f", revision: 1, fields: secrets.map((t, i) => ({ questionId: `q${i}`, text: t })) } }), "c");
-  m.s.item({ id: "a", kind: { case: "agent", value: {} } });
+  m.s.setReply("a", { kind: { case: "agent", value: {} } });
   const holders = () => {
     m.s.flush();
     const wire = m.sent.map((e) => fromBinary(SessionEventSchema, toBinary(SessionEventSchema, e)));
-    return reduce(emptyState(), wire).items.find((i) => i.id === "a");
+    return reduce(emptyState(), wire).live?.replies.find((i) => i.id === "a");
   };
   const blocks = () => {
     const a = holders();
     return a?.kind.case === "agent" ? a.kind.value.blocks.map((b) => b.text) : [];
   };
-  return { ...m, holders, blocks, streamed: () => JSON.stringify(m.sent, (_, v) => (typeof v === "bigint" ? String(v) : v)) };
+  return { ...m, holders, blocks, streamed: () => json(m.sent) };
 }
 
 test("third review: held text never splits a UTF-16 pair, so holders and the adapter agree", async () => {
   const w = await withSecrets("abcd");
-  w.s.append("a", 0, "hello😀xy");
-  w.s.append("a", 0, "zzzzzz");
-  const mine = w.s.state.items.find((i) => i.id === "a");
+  w.s.replyText("a", 0, "hello😀xy");
+  w.s.replyText("a", 0, "zzzzzz");
+  const mine = w.s.reply("a");
   assert.ok(mine?.kind.case === "agent");
-  assert.deepEqual(w.blocks(), [mine.kind.value.blocks[0].text]);
-  assert.ok(!w.blocks()[0].includes("�"));
+  assert.deepEqual(w.blocks(), [mine.kind.value.blocks[0]!.text]);
+  assert.ok(!w.blocks()[0]!.includes("�"));
 });
 
 test("a block held whole is opened empty, so the next block's text is taken; release() gives every block its rest", async () => {
   const w = await withSecrets("a-secret-twenty-nine-chars-xx");
-  w.s.append("a", 0, "Thinking short", 2);
-  w.s.append("a", 1, "a long reply ".repeat(10));
+  w.s.replyText("a", 0, "Thinking short", 2);
+  w.s.replyText("a", 1, "a long reply ".repeat(10));
   assert.equal(w.blocks().length, 2);
   assert.equal(w.blocks()[0], "");
   w.s.release("a");
@@ -220,34 +278,36 @@ test("a block held whole is opened empty, so the next block's text is taken; rel
 
 test("fourth review: a secret split across appends to two blocks taking turns never streams", async () => {
   const w = await withSecrets("hunter2");
-  w.s.append("a", 0, "is hun");
-  w.s.append("a", 1, "x");
-  w.s.append("a", 0, "t");
-  w.s.append("a", 0, "er2 ok");
+  w.s.replyText("a", 0, "is hun");
+  w.s.replyText("a", 1, "x");
+  w.s.replyText("a", 0, "t");
+  w.s.replyText("a", 0, "er2 ok");
   w.s.release("a");
   assert.ok(!w.streamed().includes("hun"));
   assert.equal(w.blocks()[0], "is •••••• ok");
 });
 
-test("fourth review: an ended session gives what it held; a truncate drops holds of items cut away", async () => {
+test("fourth review: an ended session gives what it held; a reply that ends drops its holds", async () => {
   const w = await withSecrets("hunter2");
-  w.s.append("a", 0, "All good here");
+  w.s.replyText("a", 0, "All good here");
   w.s.ended(1);
   assert.equal(w.blocks()[0], "All good here");
   const v = await withSecrets("hunter2");
-  v.s.item({ id: "u", kind: { case: "user", value: { text: "hi" } } });
-  v.s.append("a", 0, "gone soon");
-  v.s.truncateAfter("");
+  v.s.replyText("a", 0, "gone soon");
+  v.s.flush();
+  const texts = v.sent.filter((e) => e.body.case === "replyText").length;
+  v.s.setReply("a", undefined);
   v.s.release("a");
   v.s.flush();
-  assert.equal(v.sent.at(-1)?.body.case, "truncate");
+  assert.equal(v.sent.at(-1)?.body.case, "live");
+  assert.equal(v.sent.filter((e) => e.body.case === "replyText").length, texts, "what it held is not sent after it ended");
 });
 
 test("third review: overlapping secrets stream no part of either, in whichever order they were learned", async () => {
   for (const order of [["abcdef", "defghi"], ["defghi", "abcdef"]]) {
     const w = await withSecrets(...order);
-    w.s.append("a", 0, "xxabcdefghiyy");
-    w.s.append("a", 0, " and on and on");
+    w.s.replyText("a", 0, "xxabcdefghiyy");
+    w.s.replyText("a", 0, " and on and on");
     w.s.release("a");
     const all = w.streamed();
     for (const part of ["abc", "def", "ghi"]) assert.ok(!all.includes(part), `${order}: ${part}`);
@@ -260,11 +320,10 @@ test("third review: options' descriptions, rules and effects, a permission's fol
   w.s.request({ id: "p", kind: { case: "permission", value: { target: "t", folder: "/x/hunter2", options: [{ id: "o", label: "l", description: "d hunter2", rule: "Bash(hunter2)", effect: "e hunter2" }] } } });
   w.s.request({ id: "g", kind: { case: "form", value: { questions: [{ id: "q", header: "hunter2", text: "is hunter2 right?", kind: 1, options: [{ id: "y", label: "hunter2" }] }] } } });
   w.s.flush();
-  const after = JSON.stringify(w.sent.slice(-2), (_, v) => (typeof v === "bigint" ? String(v) : v));
-  assert.ok(!after.includes("hunter2"));
+  assert.ok(!json(w.sent.slice(-2)).includes("hunter2"));
 });
 
-test("fuzz: whatever the secrets, chunks and block order, holders end with the masked text and no append carries a secret", async () => {
+test("fuzz: whatever the secrets, chunks and block order, holders end with the masked text and no ReplyText carries a secret", async () => {
   const alphabet = ["a", "b", "c", "d", "😀", " "];
   let seed = 7;
   const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2 ** 31), seed % n);
@@ -275,13 +334,13 @@ test("fuzz: whatever the secrets, chunks and block order, holders end with the m
     // Block 1 only once block 0 has begun, as agents stream them.
     const full = [word(1, 40), word(0, 40)];
     const sent = [0, 0];
-    while (sent[0] < full[0].length || sent[1] < full[1].length) {
-      const b = !sent[0] || sent[1] >= full[1].length ? 0 : sent[0] >= full[0].length ? 1 : rnd(2);
+    while (sent[0]! < full[0]!.length || sent[1]! < full[1]!.length) {
+      const b = !sent[0] || sent[1]! >= full[1]!.length ? 0 : sent[0]! >= full[0]!.length ? 1 : rnd(2);
       let n = 1 + rnd(6);
       // Never split a UTF-16 pair: agents stream whole characters.
-      if (/[\uD800-\uDBFF]/.test(full[b][sent[b] + n - 1] ?? "")) n++;
-      w.s.append("a", b, full[b].slice(sent[b], sent[b] + n));
-      sent[b] += n;
+      if (/[\uD800-\uDBFF]/.test(full[b]![sent[b]! + n - 1] ?? "")) n++;
+      w.s.replyText("a", b, full[b]!.slice(sent[b], sent[b]! + n));
+      sent[b]! += n;
     }
     w.s.release("a");
     w.s.flush();
@@ -291,9 +350,9 @@ test("fuzz: whatever the secrets, chunks and block order, holders end with the m
       spans.sort((x, y) => x[0] - y[0]);
       let out = "", from = 0;
       for (let i = 0; i < spans.length; ) {
-        let end = spans[i][1];
-        const start = spans[i][0];
-        for (i++; i < spans.length && spans[i][0] < end; i++) end = Math.max(end, spans[i][1]);
+        let end = spans[i]![1];
+        const start = spans[i]![0];
+        for (i++; i < spans.length && spans[i]![0] < end; i++) end = Math.max(end, spans[i]![1]);
         out += t.slice(from, start) + "••••••";
         from = end;
       }
@@ -301,44 +360,22 @@ test("fuzz: whatever the secrets, chunks and block order, holders end with the m
     };
     const ctx = JSON.stringify({ secrets, full });
     const blocks = w.blocks();
-    for (const b of [0, 1]) if (full[b] || blocks[b] !== undefined) assert.equal(blocks[b] ?? "", mask(full[b]), ctx);
-    for (const e of w.sent) if (e.body.case === "append") for (const s of secrets) assert.ok(!e.body.value.text.includes(s), ctx);
+    for (const b of [0, 1]) if (full[b] || blocks[b] !== undefined) assert.equal(blocks[b] ?? "", mask(full[b]!), ctx);
+    for (const e of w.sent) if (e.body.case === "replyText") for (const s of secrets) assert.ok(!e.body.value.text.includes(s), ctx);
   }
 });
 
-test("Fable review: a long session's items are found by id, not read through: 20,000 added, then replaced twice, in well under a second each", () => {
+test("Fable review: a long session's entries are found by id, not read through: 20,000 written one by one, then all again, in well under a second each", () => {
   const { s } = make();
-  const items = Array.from({ length: 20_000 }, (_, i) => ({ id: `i${i}`, order: orderOf(1_800_000_000_000 + i, 0), kind: { case: "user" as const, value: { text: "x" } } }));
+  const entries = Array.from({ length: 20_000 }, (_, i) => user(`i${i}`, "x"));
   let t = performance.now();
-  for (const it of items) s.item(it);
+  for (const e of entries) s.write([e]);
   s.flush();
   const added = performance.now() - t;
   t = performance.now();
-  s.replace(items);
-  s.replace(items);
+  s.write(entries);
+  s.write(entries);
   s.flush();
-  const replaced = performance.now() - t;
-  assert.ok(added < 1000 && replaced < 2000, `added in ${added} ms, replaced in ${replaced} ms`);
-});
-
-test("an item given again unchanged sends nothing; changed, it goes; one its streamed text already made is not sent again", () => {
-  const { s, sent } = make();
-  const tool = { id: "t1", turnId: "t", at: 1n, kind: { case: "tool" as const, value: { name: "bash", status: 3, output: "ok" } } };
-  s.item(tool);
-  s.item(tool);
-  s.flush();
-  assert.equal(sent.filter((e) => e.body.case === "item").length, 1);
-  s.item({ ...tool, kind: { case: "tool", value: { name: "bash", status: 4, output: "failed" } } });
-  s.flush();
-  assert.equal(sent.filter((e) => e.body.case === "item").length, 2);
-  const msg = { id: "a1", turnId: "t", at: 2n, kind: { case: "agent" as const, value: { blocks: [{ kind: 1, text: "Hi" }] } } };
-  s.item(msg);
-  s.append("a1", 0, " there");
-  s.item({ ...msg, kind: { case: "agent", value: { blocks: [{ kind: 1, text: "Hi there" }] } } });
-  s.item({ ...msg, kind: { case: "agent", value: { blocks: [{ kind: 1, text: "Hi there" }], stopReason: 1 } } });
-  s.flush();
-  const a1 = reduce(emptyState(), sent).items.find((i) => i.id === "a1");
-  assert.ok(a1?.kind.case === "agent");
-  assert.deepEqual([a1.kind.value.blocks[0].text, a1.kind.value.stopReason], ["Hi there", 1]);
-  assert.equal(sent.filter((e) => e.body.case === "item" && e.body.value.id === "a1").length, 2);
+  const again = performance.now() - t;
+  assert.ok(added < 1500 && again < 1000, `added in ${added} ms, again in ${again} ms`);
 });

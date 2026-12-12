@@ -3,13 +3,14 @@
 // state and the computer, events numbered one by one, an agent's reply
 // streamed as deltas and then whole, a tool call with its progress and
 // result, requests as questions, old clients' answers and settings as
-// model commands, and the history from pircd's copy.
+// model commands, and the history from pircd's copy. Each entry of the log
+// is today's item it stands for, one for one: nothing is remembered.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { ErrorCode, QuestionKind, SessionMessageSchema, StopReason, ThinkingLevel, type SessionMessage } from "@pirc/protocol";
-import { applyEvent, ComputerSchema, SessionEventSchema, SessionReplySchema, SessionStateSchema, type SessionEvent, type SessionState } from "@pirc/protocol/v2";
+import { applyEvent, ComputerSchema, findEntry, path, SessionEventSchema, SessionReplySchema, SessionStateSchema, type Entry, type SessionEvent, type SessionState } from "@pirc/protocol/v2";
 
 import { Derivation, V1_KEY } from "../src/pircd/derive.ts";
 
@@ -38,14 +39,38 @@ const START: JsonValue = {
   },
   actions: { actions: [{ id: "stop", available: true }, { id: "compact", available: false, unavailableReason: "nothing to compact" }] },
   usage: { contextTokens: "1000", contextWindow: "200000", cost: 0.5, currency: "USD" },
-  run: "r1",
 };
 
+// The model's events applied to pircd's copy and derived, as ModelHost
+// and carry.ts do: entries pircd held already are `repeated`.
 function derive(d: Derivation, s: SessionState, events: JsonValue[]): SessionMessage[] {
   const es: SessionEvent[] = events.map((e) => fromJson(SessionEventSchema, e));
-  for (const e of es) applyEvent(s, e);
-  return d.derive(s, es);
+  const repeated = new Set<Entry>();
+  for (const e of es) {
+    if (e.body.case === "appended") for (const x of e.body.value.entries) if (findEntry(s, x.id)) repeated.add(x);
+    applyEvent(s, e);
+  }
+  return d.derive(s, es, repeated);
 }
+
+// Entries in the cases' shorthand.
+const user = (id: string, parent: string, text = id, more: object = {}) => ({ id, parent, user: { text, ...more } });
+const agent = (id: string, parent: string, text: string) => ({ id, parent, agent: { blocks: [{ kind: 1, text }], stopReason: 1 } });
+const call = (id: string, parent: string, name = "bash") => ({ id, parent, call: { name, input: "{}" } });
+const result = (id: string, parent: string, callId: string, output: string, more: object = {}) => ({ id, parent, result: { callId, status: 3, output, ...more } });
+
+// Today's events in short: an item by its kind and entry id, a delta by
+// its message id and text.
+const short = (ms: SessionMessage[]) =>
+  ms.flatMap((m) => {
+    if (m.body.case !== "event") return [];
+    const b = m.body.value.body;
+    if (b.case === "item") return [`${b.value.body.case} ${b.value.entryId}`];
+    if (b.case === "assistantDelta") return [`delta ${b.value.messageId} ${b.value.body.value}`];
+    if (b.case === "toolProgress") return [`progress ${b.value.toolCallId} ${b.value.text}`];
+    if (b.case === "branchChanged") return [`branch ${b.value.leafId}`];
+    return [];
+  });
 
 const bodies = (ms: SessionMessage[]) => ms.map((m) => (m.body.case === "event" ? m.body.value.body.case : m.body.case));
 const seqs = (ms: SessionMessage[]) => ms.map((m) => (m.body.case === "event" ? m.body.value.seq : -1n));
@@ -79,43 +104,107 @@ test("an agent's reply: deltas while it streams, then the message whole; numbere
   const s = state(START);
   d.start(s);
   d.changed(s);
-  const a = derive(d, s, [{ item: { id: "a1", order: "1", turnId: "t1", agent: { blocks: [{ kind: 1, text: "" }] } } }, { append: { itemId: "a1", block: 0, text: "Hel" } }, { append: { itemId: "a1", block: 0, text: "lo" } }]);
+  const a = derive(d, s, [{ live: { replies: [{ id: "a1", turnId: "t1", agent: { blocks: [] } }] } }, { replyText: { replyId: "a1", block: 0, text: "Hel" } }, { replyText: { replyId: "a1", block: 0, text: "lo" } }]);
   assert.deepEqual(bodies(a), ["assistantDelta", "assistantDelta"]);
   assert.deepEqual(seqs(a), [1001n, 1002n]);
-  const b = derive(d, s, [{ item: { id: "a1", order: "1", turnId: "t1", agent: { blocks: [{ kind: 1, text: "Hello" }], stopReason: 1 } } }]);
+  const b = derive(d, s, [{ appended: { entries: [{ ...agent("a1", "", "Hello"), turnId: "t1" }], live: {} } }]);
   assert.deepEqual(bodies(b), ["item"]);
   assert.deepEqual(seqs(b), [1003n]);
   const item = (b[0].body.value as { body: { value: { body: { value: { content: { body: { value: string } }[]; stopReason: StopReason } } } } }).body.value.body.value;
   assert.equal(item.content[0].body.value, "Hello");
   assert.equal(item.stopReason, StopReason.STOP);
-  assert.deepEqual(bodies(derive(d, s, [{ append: { itemId: "a1", block: 0, text: "!" } }])), [], "nothing after it was sent whole");
+  assert.deepEqual(bodies(derive(d, s, [{ replyText: { replyId: "a1", block: 0, text: "!" } }])), [], "nothing after it ended");
 });
 
-test("a tool call: the call, its progress, its result; a child's items are not shown", () => {
+test("a reply's entry under another id than its live reply ends that reply's deltas", () => {
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
+  const s = state(START);
+  d.start(s);
+  const out = derive(d, s, [
+    { appended: { entries: [user("u1", "")] } },
+    { live: { replies: [{ id: "live-1", agent: { blocks: [] } }] } },
+    { replyText: { replyId: "live-1", block: 0, text: "Hi" } },
+    { appended: { entries: [agent("m1", "u1", "Hi"), agent("m2", "m1", "and more")], live: {} } },
+  ]);
+  const items = out.flatMap((m) => (m.body.case === "event" && m.body.value.body.case === "item" && m.body.value.body.value.body.case === "assistantMessage" ? [[m.body.value.body.value.entryId, m.body.value.body.value.body.value.messageId]] : []));
+  assert.deepEqual(items, [["m1", "live-1"], ["m2", "m2"]]);
+});
+
+// A turn: a prompt, a reply streamed then finished, a tool run with
+// progress and its result, a last reply.
+const TURN: JsonValue[] = [
+  { appended: { entries: [user("u1", "")], leaf: "u1" } },
+  { live: { replies: [{ id: "a1", parent: "u1", agent: { blocks: [{ kind: 1, text: "" }] } }] } },
+  { replyText: { replyId: "a1", block: 0, text: "Let me " } },
+  { replyText: { replyId: "a1", block: 0, text: "look." } },
+  { appended: { entries: [agent("a1", "u1", "Let me look.")], leaf: "a1", live: {} } },
+  { appended: { entries: [call("c1", "a1")], leaf: "c1", live: { tools: { c1: { status: 2, turnId: "t1" } } } } },
+  { live: { tools: { c1: { status: 2, output: "3 passed", turnId: "t1" } } } },
+  { live: { tools: { c1: { status: 2, output: "3 passed", turnId: "t1" } } } },
+  { appended: { entries: [result("r1", "c1", "c1", "5 passed")], leaf: "r1", live: {} } },
+  { appended: { entries: [agent("a2", "r1", "All pass.")], leaf: "a2", live: {} } },
+];
+
+test("a turn: each entry once as its item, streamed text as deltas, new tool output as progress", () => {
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
+  const s = state(START);
+  d.start(s);
+  const out = derive(d, s, TURN);
+  assert.deepEqual(short(out), ["userMessage u1", "delta a1 Let me ", "delta a1 look.", "assistantMessage a1", "toolCall c1", "progress c1 3 passed", "toolResult r1", "assistantMessage a2"]);
+  const p = out.find((m) => m.body.case === "event" && m.body.value.body.case === "toolProgress")!;
+  assert.ok(p.body.case === "event" && p.body.value.body.case === "toolProgress" && p.body.value.body.value.turnId === "t1");
+  assert.deepEqual(short(derive(d, s, [{ appended: { entries: [result("r1", "c1", "c1", "5 passed")], leaf: "a2" } }])), [], "an entry given again is not sent again");
+});
+
+test("an entry appended twice in one batch is sent once, the first time", () => {
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
+  const s = state(START);
+  d.start(s);
+  assert.deepEqual(short(derive(d, s, [{ appended: { entries: [user("u1", "")] } }, { appended: { entries: [user("u1", "")] } }])), ["userMessage u1"]);
+});
+
+test("the session's tool progress carried by a child's Appended is sent", () => {
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
+  const s = state(START);
+  d.start(s);
+  derive(d, s, [{ child: { id: "k1", hasEntries: true } }, { appended: { entries: [call("t1", "")], live: { tools: { t1: { status: 2, output: "line 1" } } } } }]);
+  const out = derive(d, s, [{ appended: { childId: "k1", entries: [{ ...user("k-u1", ""), childId: "k1" }], live: { tools: { t1: { status: 2, output: "line 1\nline 2" } } } } }]);
+  assert.deepEqual(short(out), ["progress t1 line 1\nline 2"]);
+});
+
+test("a tool that fails: its result is an error, under its own entry", () => {
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
+  const s = state(START);
+  d.start(s);
+  const out = derive(d, s, [{ appended: { entries: [call("x1", "", "Bash"), result("x1r", "x1", "x1", "1 failed", { status: 4, exitCode: 1 })] } }]);
+  assert.deepEqual(short(out), ["toolCall x1", "toolResult x1r"]);
+  const r = out.flatMap((m) => (m.body.case === "event" && m.body.value.body.case === "item" ? [m.body.value.body.value.body] : [])).find((b) => b.case === "toolResult");
+  assert.ok(r?.case === "toolResult" && r.value.toolCallId === "x1" && r.value.isError && r.value.exitCode === 1);
+});
+
+test("a child's entries and live state stay out of today's protocol", () => {
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
+  const s = state(START);
+  d.start(s);
+  const out = derive(d, s, [
+    { child: { id: "k1", hasEntries: true } },
+    { appended: { entries: [user("u1", "")] } },
+    { appended: { childId: "k1", entries: [{ ...user("k-u1", ""), childId: "k1" }], live: { tools: { kc: { status: 2, output: "x", childId: "k1" } }, replies: [{ id: "kr", childId: "k1", agent: {} }] } } },
+    { replyText: { replyId: "kr", block: 0, text: "in the child" } },
+  ]);
+  assert.deepEqual(short(out), ["userMessage u1"]);
+});
+
+test("a rewind is a branch change, and the history is the new path; working is said when it changes", () => {
   const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
   const s = state(START);
   d.start(s);
   d.changed(s);
-  assert.deepEqual(bodies(derive(d, s, [{ item: { id: "x1", order: "2", tool: { name: "Bash", status: 2, input: '{"command":"npm test"}' } } }])), ["item"]);
-  assert.deepEqual(bodies(derive(d, s, [{ item: { id: "x1", order: "2", tool: { name: "Bash", status: 2, input: "{}", output: "3 passed" } } }])), ["toolProgress"]);
-  const done = derive(d, s, [{ item: { id: "x1", order: "2", tool: { name: "Bash", status: 4, input: "{}", output: "1 failed", exitCode: 1 } } }]);
-  assert.deepEqual(bodies(done), ["item"]);
-  const r = (done[0].body.value as { body: { value: { entryId: string; body: { value: { isError: boolean; exitCode?: number } } } } }).body.value;
-  assert.equal(r.entryId, "x1:result");
-  assert.equal(r.body.value.isError, true);
-  assert.equal(r.body.value.exitCode, 1);
-  s.children.push(fromJson(SessionStateSchema, { children: [{ id: "sub1", hasItems: true }] }).children[0]);
-  s.childItems.sub1 = fromJson(SessionStateSchema, { childItems: { sub1: {} } }).childItems.sub1;
-  assert.deepEqual(bodies(derive(d, s, [{ item: { id: "k1", order: "3", childId: "sub1", text: "in the subagent" } }])), []);
-});
-
-test("a rewind is a branch change; working is said when it changes; the announcement again when it changed", () => {
-  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
-  const s = state(START);
-  d.start(s);
-  d.changed(s);
-  derive(d, s, [{ item: { id: "u1", order: "1", user: { text: "hi" } } }, { item: { id: "u2", order: "2", user: { text: "again" } } }]);
-  assert.deepEqual(bodies(derive(d, s, [{ truncate: { afterOrder: "1" } }])), ["branchChanged"]);
+  derive(d, s, TURN);
+  assert.deepEqual(short(derive(d, s, [{ moved: { leaf: "u1" } }, { appended: { entries: [user("u2", "u1", "again")] } }])), ["branch u1", "userMessage u2"]);
+  const h = d.history(s, "h", 0, "");
+  assert.ok(h.body.case === "history");
+  assert.deepEqual(h.body.value.items.map((i) => i.entryId), ["u1", "u2"]);
   assert.deepEqual(bodies(derive(d, s, [{ info: { ...((START as { info: object }).info), state: { status: 2 } } }])), ["workingChanged", "announcement"]);
 });
 
@@ -175,14 +264,7 @@ test("settings: the session's own model and thinking level, never a saved defaul
 
 test("the history from pircd's copy, at the seq the client goes on from", () => {
   const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 500n);
-  const s = state({
-    ...(START as object),
-    items: [
-      { id: "u1", order: "1", user: { text: "fix it", idempotencyKey: "v1:p1" } },
-      { id: "x1", order: "2", tool: { name: "Bash", status: 3, input: "{}", output: "ok" } },
-      { id: "a1", order: "3", agent: { blocks: [{ kind: 1, text: "done" }], stopReason: 1 } },
-    ],
-  });
+  const s = state({ ...(START as object), entries: [user("u1", "", "fix it", { idempotencyKey: "v1:p1" }), call("x1", "u1"), result("x1r", "x1", "x1", "ok"), agent("a1", "x1r", "done")], leaf: "a1" });
   d.start(s);
   const h = d.history(s, "h1", 3, "");
   assert.ok(h.body.case === "history");
@@ -203,33 +285,33 @@ test("a prompt resent after its reply was lost reaches the agent once", async ()
   const m = new ModelHost({ pircdVersion: "dev", computer: () => computer, log: () => {}, invalidCode: 4 });
   const a = { instance: "cc-1", send: (k: unknown) => sent.push(k) };
   m.adapterConnected(a);
-  m.adapterFrame(a, fromJson(PiFrameSchema, { snapshot: { sessionId: "s1", state: { items: [{ id: "u7", order: "1", user: { text: "run the tests", idempotencyKey: "kp5", client: "0102030405060708" } }] } } }));
+  m.adapterFrame(a, fromJson(PiFrameSchema, { snapshot: { sessionId: "s1", state: { entries: [user("u7", "", "run the tests", { idempotencyKey: "kp5", client: "0102030405060708" })], leaf: "u7" } } }));
   const key = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9]);
   let reply: unknown;
   m.sessionCommand("cc-1", "s1", fromJson((await import("@pirc/protocol/v2")).SessionCommandSchema, { idempotencyKey: "kp5", prompt: { text: "run the tests" } }), { key, name: "0102030405060708", done: (r) => (reply = r) });
   assert.equal(sent.length, 0, "not passed to the adapter again");
-  assert.ok((reply as { body: { case: string; value: { itemId: string } } }).body.case === "accepted" && (reply as { body: { value: { itemId: string } } }).body.value.itemId === "u7");
+  assert.ok((reply as { body: { case: string; value: { entryId: string } } }).body.case === "accepted" && (reply as { body: { value: { entryId: string } } }).body.value.entryId === "u7");
 });
 
-test("a session held from a windowed Replace: today's history pages older items from the adapter", async () => {
+test("pircd holding only the latest of the path: today's history pages the rest from the adapter", async () => {
   const { ModelHost } = await import("../src/pircd/model.ts");
   const { PiFrameSchema } = await import("@pirc/protocol/local");
-  const sent: { case: string; value: { id: bigint; beforeOrder: bigint; run: string } }[] = [];
+  const sent: { case: string; value: { id: bigint; upto: string; limit: number } }[] = [];
   const m = new ModelHost({ pircdVersion: "dev", computer: () => computer, log: () => {}, invalidCode: 4 });
   const a = { instance: "cc-1", send: (k: unknown) => void sent.push(k as (typeof sent)[0]) };
   m.adapterConnected(a);
-  m.adapterFrame(a, fromJson(PiFrameSchema, { snapshot: { sessionId: "s1", state: { ...(START as object), moreBefore: true, floorOrder: "10", items: [{ id: "a10", order: "10", agent: { blocks: [{ kind: 1, text: "latest" }], stopReason: 1 } }] } } }));
+  m.adapterFrame(a, fromJson(PiFrameSchema, { snapshot: { sessionId: "s1", state: { ...(START as object), entries: [agent("a10", "u1", "latest")], leaf: "a10" } } }));
   const s = m.state("cc-1", "s1")!;
   const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
   d.start(s);
   const held = d.history(s, "h1", 200, "");
   assert.ok(held.body.case === "history" && held.body.value.truncated && held.body.value.items.length === 1, "pircd's copy alone says there is more");
-  const page = m.older("cc-1", "s1", s.floorOrder, 200);
+  const page = m.older("cc-1", "s1", "u1", 200);
   const q = sent.find((x) => x.case === "historyRequest")!;
-  assert.equal(q.value.beforeOrder, 10n);
-  m.adapterFrame(a, fromJson(PiFrameSchema, { historyPage: { id: String(q.value.id), run: "r1", moreBefore: false, items: [{ id: "u1", order: "1", user: { text: "first" } }] } }));
+  assert.deepEqual([q.value.upto, q.value.limit], ["u1", 200]);
+  m.adapterFrame(a, fromJson(PiFrameSchema, { historyPage: { id: String(q.value.id), page: { upto: "u1", entries: [user("u1", "", "first")], more: false } } }));
   const p = (await page)!;
-  const all = d.history(s, "h2", 200, "", p.items, p.moreBefore);
+  const { m: all } = d.historyOf(s, "h2", 200, "", [...p.entries, ...path(s, s.leaf).entries], p.more);
   assert.ok(all.body.case === "history");
   assert.deepEqual(all.body.value.items.map((i) => i.body.case), ["userMessage", "assistantMessage"]);
   assert.equal(all.body.value.truncated, false);
@@ -246,11 +328,11 @@ test("a history asked while a reply streams leaves it out, and its deltas and en
   const s = state({ ...(START as object), info: { sessionId: "s1", state: { status: 2 } } });
   const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
   d.start(s);
-  derive(d, s, [{ item: { id: "u1", order: "1", user: { text: "hi" } } }, { item: { id: "m1", order: "2", agent: {} } }]);
-  derive(d, s, [{ append: { itemId: "m1", block: 0, kind: 1, text: "Hel" } }]);
+  derive(d, s, [{ appended: { entries: [user("u1", "", "hi")] } }, { live: { replies: [{ id: "m1", agent: {} }] } }]);
+  derive(d, s, [{ replyText: { replyId: "m1", block: 0, kind: 1, text: "Hel" } }]);
   assert.deepEqual(historyOf(d, s, 200).items.map((i) => i.entryId), ["u1"]);
-  assert.deepEqual(bodies(derive(d, s, [{ append: { itemId: "m1", block: 0, kind: 1, text: "lo" } }])), ["assistantDelta"]);
-  const end = derive(d, s, [{ item: { id: "m1", order: "2", agent: { blocks: [{ kind: 1, text: "Hello" }], stopReason: 1 } } }]);
+  assert.deepEqual(bodies(derive(d, s, [{ replyText: { replyId: "m1", block: 0, kind: 1, text: "lo" } }])), ["assistantDelta"]);
+  const end = derive(d, s, [{ appended: { entries: [agent("m1", "u1", "Hello")], live: {} } }]);
   assert.deepEqual(bodies(end).slice(0, 1), ["item"]);
 });
 
@@ -258,16 +340,23 @@ test("catching up after a tool call seen running gives its result", () => {
   const s = state(START);
   const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
   d.start(s);
-  derive(d, s, [{ item: { id: "t1", order: "1", tool: { name: "bash", input: "{}", status: 2 } } }]);
-  derive(d, s, [{ item: { id: "t1", order: "1", tool: { name: "bash", input: "{}", status: 3, output: "done" } } }]);
+  derive(d, s, [{ appended: { entries: [call("t1", "")], live: { tools: { t1: { status: 2 } } } } }]);
+  derive(d, s, [{ appended: { entries: [result("t1r", "t1", "t1", "done")], live: {} } }]);
   const h = historyOf(d, s, 200, "t1");
   assert.equal(h.fromEntry, true);
-  assert.deepEqual(h.items.map((i) => i.entryId), ["t1:result"]);
+  assert.deepEqual(h.items.map((i) => i.entryId), ["t1r"]);
 });
 
+// A path of `n` entries made by `make(i, parent)`.
+const chain = (n: number, make: (i: number, parent: string) => { id: string }) => {
+  const out: { id: string }[] = [];
+  for (let i = 0; i < n; i++) out.push(make(i, out.at(-1)?.id ?? ""));
+  return out;
+};
+
 test("more than the limit after the client's entry: the latest, replacing what it has", () => {
-  const items = Array.from({ length: 10 }, (_, i) => ({ id: `u${i + 1}`, order: String(i + 1), user: { text: `p${i + 1}` } }));
-  const s = state({ ...(START as object), items });
+  const entries = chain(10, (i, parent) => user(`u${i + 1}`, parent, `p${i + 1}`));
+  const s = state({ ...(START as object), entries, leaf: "u10" });
   const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
   d.start(s);
   const h = historyOf(d, s, 3, "u2");
@@ -281,15 +370,15 @@ test("more than the limit after the client's entry: the latest, replacing what i
 
 test("a history fits the frame: the oldest dropped, truncated said", async () => {
   const { toBinary } = await import("@bufbuild/protobuf");
-  const items = Array.from({ length: 100 }, (_, i) => ({ id: `t${i + 1}`, order: String(i + 1), tool: { name: "read", input: "{}", status: 3, output: "x".repeat(20000) } }));
-  const s = state({ ...(START as object), items });
+  const entries = chain(100, (i, parent) => result(`t${i + 1}`, parent, `c${i + 1}`, "x".repeat(20000)));
+  const s = state({ ...(START as object), entries, leaf: "t100" });
   const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
   d.start(s);
   const t = d.translate(hreq(200), s);
   assert.ok(t.kind === "reply" && t.reply.body.case === "history");
   assert.ok(toBinary(SessionMessageSchema, t.reply).length <= (1 << 20) - 1024);
   assert.equal(t.reply.body.value.truncated, true);
-  assert.equal(t.reply.body.value.items.at(-1)?.entryId, "t100:result");
+  assert.equal(t.reply.body.value.items.at(-1)?.entryId, "t100");
 });
 
 test("an old client's launch from a model session runs under its request's ID, beside that session", async () => {
@@ -319,8 +408,8 @@ test("pictures: a prompt's inline images and a tool's, as today's images, left o
   const png = Buffer.from("png-bytes").toString("base64");
   const big = Buffer.alloc(100 * 1024).toString("base64");
   const out = derive(d, s, [
-    { item: { id: "u1", order: "1", user: { text: "look", attachments: [{ name: "a.png", mediaType: "image/png", size: "9", inline: png }, { name: "notes.txt", mediaType: "text/plain", size: "5", ref: "r1" }] } } },
-    { item: { id: "t1", order: "2", tool: { name: "screenshot", input: "{}", status: 3, output: "ok", images: [{ name: "s.png", mediaType: "image/png", size: "102400", inline: big }] } } },
+    { appended: { entries: [user("u1", "", "look", { attachments: [{ name: "a.png", mediaType: "image/png", size: "9", inline: png }, { name: "notes.txt", mediaType: "text/plain", size: "5", ref: "r1" }] })] } },
+    { appended: { entries: [call("t1", "u1", "screenshot"), result("t1r", "t1", "t1", "ok", { images: [{ name: "s.png", mediaType: "image/png", size: "102400", inline: big }] })] } },
   ]);
   const items = out.flatMap((m) => (m.body.case === "event" && m.body.value.body.case === "item" ? [m.body.value.body.value] : []));
   const u = items[0]!.body;
@@ -369,27 +458,27 @@ test("a file edit's patches as today's diff", () => {
   const s = state(START);
   const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
   d.start(s);
-  const out = derive(d, s, [{ item: { id: "t1", order: "1", tool: { name: "edit", input: "{}", status: 3, output: "ok", changes: [{ path: "a.ts", kind: 3, patch: "--- a.ts\n+++ a.ts\n@@ -1 +1 @@\n-x\n+y" }, { path: "b.ts", kind: 3 }] } } }]);
+  const out = derive(d, s, [{ appended: { entries: [call("t1", "", "edit"), result("t1r", "t1", "t1", "ok", { changes: [{ path: "a.ts", kind: 3, patch: "--- a.ts\n+++ a.ts\n@@ -1 +1 @@\n-x\n+y" }, { path: "b.ts", kind: 3 }] })] } }]);
   const r = out.flatMap((m) => (m.body.case === "event" && m.body.value.body.case === "item" ? [m.body.value.body.value.body] : [])).find((b) => b.case === "toolResult");
   assert.ok(r?.case === "toolResult");
   assert.equal(r.value.diff, "--- a.ts\n+++ a.ts\n@@ -1 +1 @@\n-x\n+y");
 });
 
-test("a tool's progress comes before its result in one batch, cut to the frame; an append to a tool is no reply's delta", () => {
+test("a tool's progress comes before its result in one batch, cut to the frame; text to no live reply is no delta", () => {
   const s = state(START);
   const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 64 * 1024 }, 0n);
   d.start(s);
   const out = derive(d, s, [
-    { item: { id: "t", order: "1", tool: { name: "bash", status: 2, output: "" } } },
-    { item: { id: "t", order: "1", tool: { name: "bash", status: 2, output: "y".repeat(100_000) } } },
-    { item: { id: "t", order: "1", tool: { name: "bash", status: 3, output: "done" } } },
+    { appended: { entries: [call("t", "")], live: { tools: { t: { status: 2 } } } } },
+    { live: { tools: { t: { status: 2, output: "y".repeat(100_000) } } } },
+    { appended: { entries: [result("tr", "t", "t", "done")], live: {} } },
   ]);
   const kinds = out.map((m) => (m.body.case === "event" ? (m.body.value.body.case === "item" ? m.body.value.body.value.body.case : m.body.value.body.case) : ""));
   assert.deepEqual(kinds.filter((k) => k !== "workingChanged" && k !== "announcement"), ["toolCall", "toolProgress", "toolResult"]);
   const p = out.find((m) => m.body.case === "event" && m.body.value.body.case === "toolProgress")!;
   assert.ok(p.body.case === "event" && p.body.value.body.case === "toolProgress" && p.body.value.body.value.text.length < 20_000);
   assert.deepEqual(seqs(out), out.map((_, i) => BigInt(i + 1)));
-  assert.deepEqual(bodies(derive(d, s, [{ append: { itemId: "t", block: 0, text: "stray" } }])), []);
+  assert.deepEqual(bodies(derive(d, s, [{ replyText: { replyId: "t", block: 0, text: "stray" } }])), []);
 });
 
 test("an old client's note with an option that takes a written reply is that reply", () => {
@@ -410,43 +499,12 @@ test("v2 is announced only where its frames fit", () => {
   assert.deepEqual([small.announcement(state(START)).models, big.announcement(state(START)).models], [[], [2]]);
 });
 
-test("the derivation keeps no ended tool's output, and nothing of items pircd no longer holds", () => {
+test("the adapter sending the session whole again: a branch change to its leaf, its live reply's deltas go on", () => {
   const s = state(START);
   const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
   d.start(s);
-  for (let i = 0; i < 300; i++) {
-    derive(d, s, [{ item: { id: `t${i}`, order: String(i + 1), tool: { name: "bash", status: 3, output: "y".repeat(1000) } } }]);
-    // pircd's copy keeps the latest only.
-    if (s.items.length > 20) s.items = s.items.slice(-20);
-  }
-  const tools = (d as unknown as { tools: Map<string, { output: string }> }).tools;
-  assert.ok(tools.size <= 2 * 20 + 64, `${tools.size} kept`);
-  assert.ok([...tools.values()].every((t) => t.output === ""));
-});
-
-test("the derivation keeps a running tool pircd no longer holds: when it ends, its call is not sent again", () => {
-  const s = state(START);
-  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
-  d.start(s);
-  derive(d, s, [{ item: { id: "bg", order: "1", tool: { name: "bash", status: 2 } } }]);
-  for (let i = 0; i < 300; i++) {
-    derive(d, s, [{ item: { id: `u${i}`, order: String(i + 2), user: { text: "x" } } }]);
-    if (s.items.length > 20) s.items = s.items.slice(-20);
-  }
-  const out = derive(d, s, [{ item: { id: "bg", order: "1", tool: { name: "bash", status: 3, output: "done" } } }]);
-  const kinds = out.flatMap((m) => (m.body.case === "event" && m.body.value.body.case === "item" ? [m.body.value.body.value.body.case] : []));
-  assert.deepEqual(kinds, ["toolResult"]);
-});
-
-test("the derivation starting over keeps a running tool it no longer sees: when it ends, its call is not sent again", () => {
-  const s = state(START);
-  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
-  d.start(s);
-  derive(d, s, [{ item: { id: "bg", order: "1", tool: { name: "bash", status: 2 } } }, { item: { id: "u1", order: "2", user: { text: "x" } } }]);
-  // The adapter reconnects with its latest items only.
-  s.items = s.items.slice(-1);
-  d.start(s);
-  const out = derive(d, s, [{ item: { id: "bg", order: "1", tool: { name: "bash", status: 3, output: "done" } } }]);
-  const kinds = out.flatMap((m) => (m.body.case === "event" && m.body.value.body.case === "item" ? [m.body.value.body.value.body.case] : []));
-  assert.deepEqual(kinds, ["toolResult"]);
+  derive(d, s, [{ appended: { entries: [user("u1", "")] } }]);
+  const again = state({ ...(START as object), entries: [user("u1", "")], leaf: "u1", live: { replies: [{ id: "r", agent: { blocks: [{ kind: 1, text: "So" }] } }] } });
+  assert.deepEqual(short(d.resynced(again)), ["branch u1"]);
+  assert.deepEqual(short(derive(d, again, [{ replyText: { replyId: "r", block: 0, text: " far" } }])), ["delta r  far"]);
 });

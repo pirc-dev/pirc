@@ -6,7 +6,7 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { accepted, errorReply, ErrorCode, messageRequestId, SessionOrigin, SessionAnnouncementSchema, SessionMessageSchema, type SessionAnnouncement, type SessionMessage } from "@pirc/protocol";
 import { RelayMode, RelayStateSchema, type LaunchReport, type PiFrame, type RelayState } from "@pirc/protocol/local";
-import { SessionReplySchema, type Attachment, type ComputerReply, type Item, type Rejection, type SessionState } from "@pirc/protocol/v2";
+import { findEntry, SessionReplySchema, type Attachment, type ComputerReply, type Entry, type Rejection, type SessionState } from "@pirc/protocol/v2";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -18,7 +18,7 @@ import type { Report } from "../launching.ts";
 import type { Machine, Reporter } from "./machine.ts";
 import { LAUNCH_ENV, launchName } from "../launch.ts";
 import { checkFolder, ComputerService, type AgentLaunch } from "./computer.ts";
-import { clientName, final, ModelHost, type SessionChange } from "./model.ts";
+import { clientName, ModelHost, type SessionChange } from "./model.ts";
 import { Derivation } from "./derive.ts";
 import { SelfRelay } from "./selfrelay.ts";
 import type { HostConfig } from "../config.ts";
@@ -219,7 +219,7 @@ export class Carry {
       return;
     }
     if (e.pushed && e.pushed > k.pushed) k.pushed = e.pushed;
-    const out = e.kind === "resync" ? k.d.resynced(e.state) : k.d.derive(e.state, e.events ?? []);
+    const out = e.kind === "resync" ? k.d.resynced(e.state) : k.d.derive(e.state, e.events ?? [], e.repeated);
     let announce = false;
     for (const m of out) {
       if (m.body.case === "event" && m.body.value.body.case === "announcement") announce = true;
@@ -254,7 +254,7 @@ export class Carry {
     if (!k || !state) return deliver(errorReply(id, ErrorCode.SESSION_GONE, "the session has ended"));
     const who = Buffer.from(clientKey).toString("hex");
     if (m.body.case === "attachmentChunk") return this.chunk(`${session}\n${who}\n`, m.body.value);
-    if (m.body.case === "historyRequest" && state.moreBefore) return void this.modelHistory(instance, session, k.d, m.body.value, id, deliver);
+    if (m.body.case === "historyRequest" && pathOf(state, new Map()).missing) return void this.modelHistory(instance, session, k.d, m.body.value, id, deliver);
     const t = k.d.translate(m, state);
     if (t.kind === "reply") return deliver(t.reply);
     if (t.kind === "none") return;
@@ -329,55 +329,27 @@ export class Carry {
     return undefined;
   }
 
-  // Today's history of a session pircd holds only the latest of: what it
-  // holds, after pages of older items from the adapter, until there are
-  // `limit` (every one for 0, up to HISTORY_PAGES pages).
+  // Today's history of a session pircd holds only the latest of: its
+  // path, after pages of the entries before it from the adapter, until
+  // there are `limit` (every one for 0, up to HISTORY_PAGES pages). A page
+  // is right whenever it comes, so the leaf moving meanwhile only changes
+  // which entries the path takes.
   private async modelHistory(instance: string, session: string, d: Derivation, r: { limit: number; afterEntryId: string }, id: string, deliver: (m: SessionMessage) => void): Promise<void> {
-    let older: Item[] = [];
-    let more = true;
-    // pircd's items as the first pass found them, and those after: what
-    // its copy drops meanwhile (it keeps only the latest) stays in, and
-    // what it still holds is taken as it is now.
-    let base: Item[] | undefined;
-    let floor = 0n;
-    let shape: number | undefined;
-    const held = (): SessionState | undefined => {
-      const now = this.model.state(instance, session);
-      if (!now) return undefined;
-      const current = new Map(now.items.map((it) => [it.id, it]));
-      // Taken afresh, the older pages too, when the items were reshaped
-      // (a new run, a Replace, a Truncate), or an item still changing was
-      // cut away meanwhile: its latest form is the adapter's to give.
-      const at = this.model.shape(instance, session);
-      if (!base || at !== shape || base.some((it) => !final(it) && !current.has(it.id))) {
-        if (base) {
-          older = [];
-          more = true;
-        }
-        base = now.items.slice();
-        floor = now.floorOrder;
-        shape = at;
-      }
-      const last = base.at(-1)?.order ?? -1n;
-      return { ...now, items: [...base.map((it) => current.get(it.id) ?? it), ...now.items.filter((it) => it.order > last)], floorOrder: floor };
-    };
-    for (let i = 0; i < HISTORY_PAGES; i++) {
-      const state = held();
+    const paged = new Map<string, Entry>();
+    for (let i = 0; ; i++) {
+      const state = this.model.state(instance, session);
       if (!state) return deliver(errorReply(id, ErrorCode.SESSION_GONE, "the session has ended"));
-      const { m: h, cut } = d.historyOf(state, id, r.limit, r.afterEntryId, older, more);
+      const p = pathOf(state, paged);
+      const { m: h, cut } = d.historyOf(state, id, r.limit, r.afterEntryId, p.entries, p.missing !== "");
       const v = h.body.value as { items: unknown[]; truncated: boolean; fromEntry: boolean };
       // Older pages would not help: what follows the entry was found, the
-      // limit is reached, or the frame is full.
-      if (!v.truncated || v.fromEntry || cut || (r.limit > 0 && v.items.length >= r.limit) || !more) return deliver(h);
-      const before = older[0]?.order ?? state.floorOrder;
-      const page = await this.model.older(instance, session, before, HISTORY_PAGE);
-      if (!page) break;
-      older.unshift(...page.items);
-      more = page.moreBefore && page.items.length > 0;
+      // limit is reached, the frame is full, or the path is whole.
+      if (i >= HISTORY_PAGES || !v.truncated || v.fromEntry || cut || (r.limit > 0 && v.items.length >= r.limit) || !p.missing) return deliver(h);
+      const page = await this.model.older(instance, session, p.missing, HISTORY_PAGE);
+      // None came, or it brought nothing new: what there is.
+      if (!page || !page.entries.some((e) => !paged.has(e.id))) i = HISTORY_PAGES;
+      for (const e of page?.entries ?? []) paged.set(e.id, e);
     }
-    const state = held();
-    if (!state) return deliver(errorReply(id, ErrorCode.SESSION_GONE, "the session has ended"));
-    deliver(d.history(state, id, r.limit, r.afterEntryId, older, more));
   }
 
   // An agent started by its manifest's recipe: a terminal agent through
@@ -708,4 +680,19 @@ export function computerReplyV1(requestId: string, r: ComputerReply | Rejection)
     });
   }
   return accepted(requestId);
+}
+
+// The session's conversation from pircd's copy and entries paged in.
+function pathOf(s: SessionState, paged: Map<string, Entry>): { entries: Entry[]; missing: string } {
+  const out: Entry[] = [];
+  const seen = new Set<string>();
+  let id = s.leaf;
+  while (id && !seen.has(id)) {
+    const e = findEntry(s, id) ?? paged.get(id);
+    if (!e) return { entries: out.reverse(), missing: id };
+    seen.add(id);
+    out.push(e);
+    id = e.parent;
+  }
+  return { entries: out.reverse(), missing: "" };
 }

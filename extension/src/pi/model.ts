@@ -21,12 +21,12 @@ import {
   type SessionAnnouncement,
   type SessionMessage,
 } from "@pirc/protocol";
-import type { Item, SessionCommand, SessionReply } from "@pirc/protocol/session";
-import { findItem, SessionReplySchema } from "@pirc/protocol/session";
+import type { SessionCommand, SessionReply } from "@pirc/protocol/session";
+import { SessionReplySchema } from "@pirc/protocol/session";
 
 import { ANSWERED, ANSWERED_OUTSIDE, BUSY, DISMISSED, EXPIRED, WITHDRAWN, CONFLICT, FAILED, GONE, INVALID, ModelSession, NOT_OFFERED, RATE_LIMITED, Refused, TIMED_OUT, type Handler } from "../model/session.ts";
 import { BUILTIN_COMMANDS, PROMPT_ECHO_MS } from "../live.ts";
-import { cutText, fileChange, modelItems } from "./items.ts";
+import { modelEntries, tailText } from "./items.ts";
 
 /** What PiModel needs of Live. */
 export interface LiveLike {
@@ -35,6 +35,8 @@ export interface LiveLike {
   onRequest(m: SessionMessage, respond: (reply: SessionMessage) => void, files?: Saved[]): void;
   /** The branch whole, as items. */
   branchItems(): ConversationItem[];
+  /** A compaction's first kept entry, by the compaction's entry id. */
+  compactionKept?(entryId: string): string;
   announcement(): SessionAnnouncement;
   /** How a question no longer asked went, if known. */
   questionEnded?(id: string): Ended | undefined;
@@ -75,26 +77,32 @@ export class PiModel {
   readonly model: ModelSession;
   private nextId = 1;
   private announced?: SessionAnnouncement;
-  // A streamed reply's content blocks by pi's index, as block numbers.
-  private blocks = new Map<string, Map<number, number>>();
-  private running = new Set<string>();
+  // The live reply (Live's message id) and its content blocks by pi's
+  // index, as block numbers.
+  private replyId = "";
+  private blocks = new Map<number, number>();
+  // Each call id's latest call entry, for its progress.
+  private callOf = new Map<string, string>();
+  // The notifications pi showed, latest last: pi does not keep them, so
+  // they are beside the conversation, not in it.
+  private notices: { id: string; severity: number; text: string }[] = [];
+  private ui: { widgets: { key: string; lines: string[]; placement: number }[]; statuses: { key: string; text: string }[] } = { widgets: [], statuses: [] };
   private commandNames = new Set<string>();
   private questions = new Map<string, Question>();
-  // Requests a client's answer is being given to, and by whom.
   // The client answering each request, and whether it dismissed it.
   private answering = new Map<string, { client: string; dismiss: boolean }>();
-  // A streamed reply's item id (Live's message id) to pi's entry id, once
-  // pi has saved it: what navigate and fork name.
+  // A streamed reply's id (Live's message id) to pi's entry id, once pi has
+  // saved it.
   private entryOf = new Map<string, string>();
-  // Who sent each prompt seen as it came, by item: the last few thousand.
+  // Who sent each prompt seen as it came, by entry: the last few thousand.
   private senders = new Map<string, { from: number; client: string; idempotencyKey: string }>();
 
   private remember(id: string, who: { from: number; client: string; idempotencyKey: string }): void {
     this.senders.set(id, who);
     if (this.senders.size > 4096) this.senders.delete(this.senders.keys().next().value!);
   }
-  // Clients' prompts by Live's request id: who sent each, its key, its item.
-  private prompts = new Map<string, { client: string; idempotencyKey: string; itemId?: string; got?: () => void; expands?: boolean }>();
+  // Clients' prompts by Live's request id: who sent each, its key, its entry.
+  private prompts = new Map<string, { client: string; idempotencyKey: string; entryId?: string; got?: () => void; expands?: boolean }>();
 
   constructor(
     private readonly live: LiveLike,
@@ -119,34 +127,40 @@ export class PiModel {
     return r;
   }
 
-  /** Reads the session whole: at the start, and after its branch changes. */
+  /** Reads the session whole: at the start. */
   async load(): Promise<void> {
     // The info first, so that the session's first Snapshot names it.
     this.announce(this.live.announcement());
-    this.reload();
+    this.sync();
     await Promise.all([this.loadModels(), this.loadCommands()]);
   }
 
-  private reload(): void {
-    this.blocks.clear();
-    // A streamed reply keeps the id it streamed under while it is on the
-    // branch: clients holding it by that id still find it.
-    const streamed = new Map([...this.entryOf].map(([id, entry]) => [entry, id]));
-    this.entryOf.clear();
-    const items = this.items(this.live.branchItems()).map((it) => {
+  /**
+   * The log from pi's branch as pi has saved it: the entries not sent yet,
+   * then the leaf at the branch's end. A live reply pi has saved, and the
+   * calls whose results it has, leave Live with them.
+   */
+  private sync(): void {
+    const conv = this.live.branchItems().filter((c) => c.body.case !== "notification");
+    const entries = modelEntries(conv, "", (id) => this.live.compactionKept?.(id) ?? "");
+    const fresh = entries.filter((e) => !this.model.entry(e.id));
+    const endTools: string[] = [];
+    for (const e of fresh) {
       // Who sent a prompt, as seen when it came: the branch does not say.
-      const sent = it.kind.case === "user" ? this.senders.get(it.id) : undefined;
-      if (sent && it.kind.case === "user") Object.assign(it.kind.value, sent);
-      const id = streamed.get(it.id);
-      if (!id) return it;
-      this.entryOf.set(id, it.id);
-      return { ...it, id };
-    });
-    this.model.replace(items);
+      const sent = e.kind.case === "user" ? this.senders.get(e.id) : undefined;
+      if (sent && e.kind.case === "user") Object.assign(e.kind.value, sent);
+      if (e.kind.case === "call") this.callOf.set(e.id.slice(e.id.indexOf("#") + 1), e.id);
+      if (e.kind.case === "result" && this.model.state.live?.tools[e.kind.value.callId]) endTools.push(e.kind.value.callId);
+    }
+    const saved = this.entryOf.get(this.replyId);
+    const endReply = this.replyId && saved && entries.some((e) => e.id === saved) ? this.replyId : undefined;
+    if (endReply) this.endReply();
+    this.model.write(fresh, { linked: true, leaf: entries.at(-1)?.id ?? "", endReply, endTools });
   }
 
-  private items(conv: ConversationItem[]): Item[] {
-    return modelItems(conv, this.running, this.announced?.working ?? false).map((it) => (it.id ? it : { ...it, id: `x${this.nextId++}` }));
+  private endReply(): void {
+    this.replyId = "";
+    this.blocks.clear();
   }
 
   private async loadModels(): Promise<void> {
@@ -189,29 +203,33 @@ export class PiModel {
       case "assistantDelta": {
         const d = b.value;
         if (!d.body.case) return;
-        if (!this.held(d.messageId)) this.model.item({ id: d.messageId, turnId: d.turnId, at: BigInt(Date.now()), kind: { case: "agent", value: {} } });
-        let map = this.blocks.get(d.messageId);
-        if (!map) this.blocks.set(d.messageId, (map = new Map()));
-        let n = map.get(d.blockIndex);
-        if (n === undefined) map.set(d.blockIndex, (n = map.size));
-        return this.model.append(d.messageId, n, d.body.value, d.body.case === "thinking" ? 2 : 1);
+        if (this.replyId !== d.messageId || !this.model.reply(d.messageId)) {
+          this.replyId = d.messageId;
+          this.blocks.clear();
+          this.model.setReply(d.messageId, { turnId: d.turnId, at: BigInt(Date.now()), kind: { case: "agent", value: {} } });
+        }
+        let n = this.blocks.get(d.blockIndex);
+        if (n === undefined) this.blocks.set(d.blockIndex, (n = this.blocks.size));
+        return this.model.replyText(d.messageId, n, d.body.value, d.body.case === "thinking" ? 2 : 1);
       }
       case "toolProgress": {
         const p = b.value;
-        this.running.add(p.toolCallId);
-        const it = this.held(p.toolCallId);
-        if (it?.kind.case !== "tool") return;
-        const [output, outputCut] = cutText(p.text);
-        return void this.model.item({ ...it, kind: { case: "tool", value: { ...it.kind.value, status: 2, cancellable: true, output, outputCut } } });
+        const id = this.callOf.get(p.toolCallId);
+        if (!id || !this.model.entry(id) || this.hasResult(id)) return;
+        const [output, outputCut] = tailText(p.text, LIVE_OUTPUT_MAX);
+        return this.model.setTool(id, { status: 2, cancellable: true, output, outputCut });
       }
       case "workingChanged":
         if (!b.value.working) {
-          // A call not done when the run stopped was cut off, whether it
-          // had started or not.
-          for (const it of this.model.state.items) {
-            if (it.kind.case === "tool" && it.kind.value.status <= 2) this.model.item({ ...it, kind: { case: "tool", value: { ...it.kind.value, status: 5, cancellable: false } } });
+          this.sync();
+          // What the run left unfinished ended with it: a call with no
+          // result was cut off, a reply pi did not save is not kept.
+          for (const id of Object.keys(this.model.state.live?.tools ?? {})) this.model.setTool(id, undefined);
+          if (this.replyId) {
+            this.model.release(this.replyId);
+            this.model.setReply(this.replyId, undefined);
+            this.endReply();
           }
-          this.running.clear();
           // A run's echoes are in: a command still unseen made none.
           for (const p of this.prompts.values()) p.expands = false;
           // A /reload, an extension, may have brought other commands.
@@ -221,70 +239,55 @@ export class PiModel {
       case "announcement":
         return this.announce(b.value);
       case "branchChanged":
-        return this.reload();
+        return this.sync();
       case "extensionUi":
-        return this.model.panels({
+        this.ui = {
           widgets: b.value.widgets.map((w) => ({ key: w.key, lines: w.lines, placement: w.belowEditor ? 2 : 1 })),
           statuses: b.value.statuses.map((s) => ({ key: s.key, text: s.text })),
-        });
+        };
+        return this.panels();
     }
   }
 
-  private held(id: string): Item | undefined {
-    return findItem(this.model.state, id);
+  private panels(): void {
+    this.model.panels({ ...this.ui, notices: this.notices.map((n) => ({ id: n.id, severity: n.severity, title: "", text: n.text })) });
+  }
+
+  private hasResult(callEntryId: string): boolean {
+    return this.model.state.entries.some((e) => e.kind.case === "result" && e.kind.value.callId === callEntryId);
   }
 
   private item(c: ConversationItem): void {
     const b = c.body;
-    if (b.case === "toolResult") {
-      // A tool's result finishes its call's item.
-      const call = this.held(b.value.toolCallId);
-      this.running.delete(b.value.toolCallId);
-      if (call?.kind.case !== "tool") return;
-      const [merged] = modelItems([
-        { ...c, entryId: c.entryId, body: { case: "toolCall", value: { $typeName: "pirc.v1alpha1.ToolCall", toolCallId: call.id, toolName: call.kind.value.name, argumentsJson: call.kind.value.input } } } as ConversationItem,
-        c,
-      ]);
-      // What the call said of itself stays: its input may have been cut,
-      // and no longer read as what it was.
-      if (merged.kind.case === "tool") {
-        const was = call.kind.value;
-        Object.assign(merged.kind.value, { name: was.name, kind: was.kind, summary: was.summary, input: was.input, inputCut: was.inputCut, paths: was.paths });
-        const r = b.value;
-        if (r.diff && was.paths[0] && !merged.kind.value.changes.length) {
-          merged.kind.value.changes = [fileChange(was.paths[0], r.diff)];
-        }
+    if (b.case === "notification") {
+      // Shown in pi's terminal and not kept: beside the conversation, the
+      // latest few.
+      this.notices.push({ id: b.value.id, severity: b.value.level === 3 ? 3 : b.value.level === 2 ? 2 : 1, text: b.value.text });
+      if (this.notices.length > NOTICES_KEPT) this.notices.splice(0, this.notices.length - NOTICES_KEPT);
+      return this.panels();
+    }
+    if (b.case === "assistantMessage" && b.value.messageId && c.entryId) {
+      this.entryOf.set(b.value.messageId, c.entryId);
+      if (this.entryOf.size > 4096) this.entryOf.delete(this.entryOf.keys().next().value!);
+      // Streamed text still held back (a secret may begin there) goes
+      // first: the entry is whole.
+      this.model.release(b.value.messageId);
+    }
+    // A client's prompt: who sent it and its key, as session.proto asks.
+    if (b.case === "userMessage" && c.entryId) {
+      // Not matched: the oldest client command that expands, still unseen.
+      const sent = this.prompts.get(b.value.requestId) ?? (!b.value.requestId ? [...this.prompts.values()].find((x) => x.expands && !x.entryId) : undefined);
+      if (sent) {
+        this.remember(c.entryId, { from: 2, client: sent.client, idempotencyKey: sent.idempotencyKey });
+        sent.entryId = c.entryId;
+        sent.got?.();
+      } else if (!b.value.requestId) {
+        // Seen as it was sent, and no client's: typed at the computer.
+        this.remember(c.entryId, { from: 1, client: "", idempotencyKey: "" });
       }
-      return void this.model.item({ ...merged, id: call.id, turnId: call.turnId, at: call.at, order: call.order });
     }
-    // A streamed reply keeps the id its deltas came under.
-    const id = b.case === "assistantMessage" && b.value.messageId ? b.value.messageId : c.entryId || `x${this.nextId++}`;
-    for (const it of this.items([c])) {
-      const own = it.kind.case === "tool" ? it.id : id;
-      // A client's prompt: who sent it and its key, as session.proto asks.
-      if (b.case === "userMessage" && it.kind.case === "user") {
-        // Not matched: the oldest client command that expands, still unseen.
-        const sent = this.prompts.get(b.value.requestId) ?? (!b.value.requestId ? [...this.prompts.values()].find((x) => x.expands && !x.itemId) : undefined);
-        if (sent) {
-          Object.assign(it.kind.value, { from: 2, client: sent.client, idempotencyKey: sent.idempotencyKey });
-          this.remember(own, { from: 2, client: sent.client, idempotencyKey: sent.idempotencyKey });
-          sent.itemId = own;
-          sent.got?.();
-        } else if (!b.value.requestId) {
-          // Seen as it was sent, and no client's: typed at the computer.
-          it.kind.value.from = 1;
-          this.remember(own, { from: 1, client: "", idempotencyKey: "" });
-        }
-      }
-      const was = this.held(own);
-      // A finished call is not set back to pending by its message.
-      if (it.kind.case === "tool" && was?.kind.case === "tool" && was.kind.value.status >= 2) continue;
-      this.model.item({ ...it, id: own });
-    }
-    if (b.case === "assistantMessage") {
-      this.blocks.delete(id);
-      if (c.entryId && c.entryId !== id) this.entryOf.set(id, c.entryId);
-    }
+    // Not saved yet: its entry comes once pi has saved it.
+    if (c.entryId) this.sync();
   }
 
   /** Reads pi's announcement afresh: what changed while no one was told. */
@@ -428,33 +431,32 @@ export class PiModel {
             } else this.prompts.delete(requestId);
             throw e;
           }
-          // An idle pi takes a plain prompt, then saves it: its item comes
+          // An idle pi takes a plain prompt, then saves it: its entry comes
           // a moment later. A steered or queued one waits for pi to reach
           // it, and a command may make no item: those are answered now.
           const sent = this.prompts.get(requestId);
           const soon = idle && delivery === Delivery.UNSPECIFIED && !text.startsWith("/");
-          if (soon && sent && !sent.itemId) await new Promise<void>((res) => ((sent.got = res), setTimeout(res, 2000).unref?.()));
-          return this.prompts.get(requestId)?.itemId;
+          if (soon && sent && !sent.entryId) await new Promise<void>((res) => ((sent.got = res), setTimeout(res, 2000).unref?.()));
+          return this.prompts.get(requestId)?.entryId;
         } finally {
           // Its item, whenever pi reaches it, still says who sent it: for as
           // long as Live matches a prompt to its echo.
           setTimeout(() => this.prompts.delete(requestId), PROMPT_ECHO_MS).unref?.();
         }
       },
-      // pi's tree: each branch by its last entry, as its item is named.
+      // pi's tree: each branch by its last entry.
       other: async (c) => {
         if (c.body.case !== "listBranches") throw new Refused(NOT_OFFERED, "not offered by this agent");
         const r = await this.must({ case: "listTree", value: { requestId: this.rid() } } as never);
         if (r.body.case !== "tree") throw new Refused(FAILED, "pi gave no tree");
-        const named = new Map([...this.entryOf].map(([id, entry]) => [entry, id]));
         return create(SessionReplySchema, {
           body: {
             case: "branches",
             value: {
               truncated: r.body.value.truncated,
               branches: r.body.value.branches.map((b) => ({
-                leafItemId: named.get(b.leafId) ?? b.leafId, current: b.current, prompt: b.prompt, latest: b.last,
-                modifiedAt: b.modifiedAt ? BigInt(timestampMs(b.modifiedAt)) : 0n, items: b.messageCount,
+                leafId: b.leafId, current: b.current, prompt: b.prompt, latest: b.last,
+                modifiedAt: b.modifiedAt ? BigInt(timestampMs(b.modifiedAt)) : 0n, entries: b.messageCount,
               })),
             },
           },
@@ -496,8 +498,8 @@ export class PiModel {
             if (!a.text.trim()) throw new Refused(INVALID, "a name, please");
             return void (await this.must({ case: "rename", value: { requestId, name: a.text.trim() } } as never));
           case "fork":
-            if (!a.itemId) throw new Refused(INVALID, "fork from which message?");
-            return void (await this.must({ case: "fork", value: { requestId, entryId: this.entryOf.get(a.itemId) ?? a.itemId } } as never));
+            if (!a.entryId) throw new Refused(INVALID, "fork from which message?");
+            return void (await this.must({ case: "fork", value: { requestId, entryId: piEntry(a.entryId) } } as never));
           case "clone":
             return void (await this.must({ case: "clone", value: { requestId } } as never));
           case "clear":
@@ -506,8 +508,8 @@ export class PiModel {
             if (!a.ref) throw new Refused(INVALID, "resume which session?");
             return void (await this.must({ case: "resume", value: { requestId, path: a.ref } } as never));
           case "navigate":
-            if (!a.itemId) throw new Refused(INVALID, "go to which message?");
-            return void (await this.must({ case: "navigateTree", value: { requestId, entryId: this.entryOf.get(a.itemId) ?? a.itemId, summarize: a.summarize } } as never));
+            if (!a.entryId) throw new Refused(INVALID, "go to which message?");
+            return void (await this.must({ case: "navigateTree", value: { requestId, entryId: piEntry(a.entryId), summarize: a.summarize } } as never));
           case "pi/reload":
             return void (await this.must({ case: "reload", value: { requestId } } as never));
           case "quit":
@@ -527,6 +529,18 @@ export class PiModel {
   command(c: SessionCommand, client: string): Promise<SessionReply> {
     return this.model.command(c, client);
   }
+}
+
+// A running tool's output in Live: its last 16 KiB (session.proto, Size).
+export const LIVE_OUTPUT_MAX = 16 * 1024;
+
+// How many of pi's notifications are kept beside the conversation.
+export const NOTICES_KEPT = 5;
+
+/** pi's entry for an entry of the log: a call's is its reply's. */
+export function piEntry(entryId: string): string {
+  const at = entryId.indexOf("#");
+  return at < 0 ? entryId : entryId.slice(0, at);
 }
 
 /** pi's dialog (questions.ts) as a Request. */
