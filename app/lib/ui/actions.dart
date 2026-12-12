@@ -60,7 +60,8 @@ String? stats(Outcome r) {
       : tokens == null
           ? 'unknown until the next reply, of ${_thousands(window)} tokens'
           : '**${(tokens / window * 100).toStringAsFixed(1)}%**, ${_thousands(tokens)} of ${_thousands(window)} tokens';
-  final cost = st['cost'] as num;
+  final cost = st['cost'] as num?;
+  if (cost == null) return 'Context $ctx';
   return '**\$${cost < 0.1 ? cost.toStringAsFixed(4) : cost.toStringAsFixed(2)}** so far · '
       '${_thousands(st['input'] as int)} in, ${_thousands(st['output'] as int)} out, ${_thousands(st['cacheRead'] as int)} cached\n\nContext $ctx';
 }

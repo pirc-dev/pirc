@@ -18,7 +18,8 @@ export type Result =
   | { kind: "models"; models: ModelChoice[]; current?: ModelChoice }
   | {
     kind: "stats";
-    cost: number;
+    // Absent when the agent counts none.
+    cost?: number;
     input: number;
     output: number;
     cacheRead: number;
@@ -87,7 +88,7 @@ export function outcome(m: SessionMessage): Outcome {
         ok: true,
         result: {
           kind: "stats",
-          cost: t?.cost ?? 0,
+          ...(t ? { cost: t.cost } : {}),
           input: Number(t?.inputTokens ?? 0n),
           output: Number(t?.outputTokens ?? 0n),
           cacheRead: Number(t?.cacheReadTokens ?? 0n),

@@ -86,8 +86,8 @@ export function Actions(p: {
     void live.command(s.id, "stats", {}).then((r) => {
       if (r.ok && r.result.kind === "stats") {
         const st = r.result;
-        const pct = st.contextWindow > 0 && st.contextTokens !== undefined ? ` · ${Math.round((st.contextTokens / st.contextWindow) * 100)}%` : "";
-        setCost(`$${st.cost.toFixed(2)}${pct}`);
+        const pct = st.contextWindow > 0 && st.contextTokens !== undefined ? `${Math.round((st.contextTokens / st.contextWindow) * 100)}%` : "";
+        setCost([st.cost !== undefined && `$${st.cost.toFixed(2)}`, pct].filter(Boolean).join(" · "));
       }
     }, () => {});
     // Once per opening.
@@ -221,8 +221,11 @@ export function Actions(p: {
             const ctx = st.contextWindow === 0 ? "unknown" : st.contextTokens === undefined
               ? `unknown until the next reply, of ${st.contextWindow.toLocaleString()} tokens`
               : `**${((st.contextTokens / st.contextWindow) * 100).toFixed(1)}%**, ${st.contextTokens.toLocaleString()} of ${st.contextWindow.toLocaleString()} tokens`;
-            const cost = st.cost < 0.1 ? st.cost.toFixed(4) : st.cost.toFixed(2);
-            p.say(`**$${cost}** so far · ${st.input.toLocaleString()} in, ${st.output.toLocaleString()} out, ${st.cacheRead.toLocaleString()} cached\n\nContext ${ctx}`);
+            if (st.cost === undefined) p.say(`Context ${ctx}`);
+            else {
+              const cost = st.cost < 0.1 ? st.cost.toFixed(4) : st.cost.toFixed(2);
+              p.say(`**$${cost}** so far · ${st.input.toLocaleString()} in, ${st.output.toLocaleString()} out, ${st.cacheRead.toLocaleString()} cached\n\nContext ${ctx}`);
+            }
           }
         }} />
         <SheetRow label="Compact" sub={`Asks ${agent} to compact the conversation${hint("/compact")}`} disabled={busy} onClick={() => void act("compact", {})} />

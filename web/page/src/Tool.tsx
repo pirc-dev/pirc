@@ -231,7 +231,7 @@ export const Folded = memo(function Folded(p: { tools: ToolItem[] }) {
     <details className="group" open={open} onToggle={toggled}>
       <summary className="flex min-h-[30px] cursor-pointer list-none items-baseline gap-2.5 py-1 font-mono text-[12.5px] text-ink2 [&::-webkit-details-marker]:hidden cards:items-center cards:gap-1.5 cards:font-ui cards:text-[13px] cards:text-ink3 new:gap-2 new:font-mono new:text-[12.5px]">
         <span className="w-3 flex-none text-center font-semibold text-done new:text-[10px] new:text-ink3">{useLook() === "new" ? "●" : "✓"}</span>
-        <span className="min-w-0 truncate"><span className="font-semibold text-ink cards:font-normal cards:text-ink3 new:text-ink2">{p.tools.length} tools</span> {p.tools.map((t) => t.name || "tool").join(", ")}</span>
+        <span className={`min-w-0 ${open ? "" : "truncate"}`}><span className="font-semibold text-ink cards:font-normal cards:text-ink3 new:text-ink2">{p.tools.length} tools</span> {p.tools.map((t) => t.name || "tool").join(", ")}</span>
         <Icon name="chevron" className="size-3 self-center transition-transform group-open:rotate-90" />
       </summary>
       <div className="ml-1.5 flex flex-col border-l border-rule pl-3 cards:mt-1.5 cards:ml-0 cards:gap-1.5 cards:border-l-0 cards:pl-0 cockpit:mt-1.5 cockpit:ml-0 cockpit:gap-1.5 cockpit:border-l-0 cockpit:pl-0 new:mt-0 new:ml-1 new:gap-0 new:border-l new:pl-3">{p.tools.map((t) => <Tool key={t.id} item={t} />)}</div>
@@ -285,7 +285,7 @@ export function Messaged(p: { item: ToolItem; message: Message }) {
   return (
     <div className="flex flex-col gap-1.5">
       <button
-        className="hit relative flex min-h-[30px] max-w-full items-center gap-1.5 self-start text-left text-sm text-ink3 hover:text-ink2"
+        className={`hit relative flex min-h-[30px] max-w-full gap-1.5 self-start text-left text-sm text-ink3 hover:text-ink2 ${open ? "items-start py-1" : "items-center"}`}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
@@ -299,9 +299,9 @@ export function Messaged(p: { item: ToolItem; message: Message }) {
         <Icon name="chevron" className={`size-3 flex-none transition-transform ${open ? "rotate-90" : ""}`} />
       </button>
       {open && (
-        <div className="flex flex-col gap-1.5 rounded-xl bg-wash px-3 py-2.5">
+        <div className="flex flex-col gap-2.5 rounded-xl bg-wash px-3 py-2.5">
           {m.message && <div data-find="" className="prose-chat text-[14px]"><Markdown {...markdown}>{m.message}</Markdown></div>}
-          {failed && <p className="text-[13px] text-del">{p.item.result!.text}</p>}
+          {failed && <p className={`text-[13px] text-del ${m.message ? "border-t border-rule pt-2" : ""}`}>{p.item.result!.text}</p>}
         </div>
       )}
     </div>

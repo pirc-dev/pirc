@@ -11,8 +11,7 @@ import { hostedMode } from "./mode.ts";
 import { Icon } from "./icons.tsx";
 import { SideToggle } from "./SideToggle.tsx";
 import { free, setKeys, useKey, useKeyboard, useKeys } from "./keys.ts";
-import { LOOKS, SCHEMES, setLook, setScheme, useChosenLook, useLook, useScheme } from "./look.ts";
-import { setSpendShown, useSpendShown } from "./spendshown.ts";
+import { LOOKS, SCHEMES, setLook, setScheme, useChosenLook, useScheme } from "./look.ts";
 import { live } from "./live.ts";
 import { unblock, unsubscribe, useNotify } from "./Notify.tsx";
 
@@ -55,7 +54,6 @@ export function Settings(p: { back: () => void; wide: boolean; devices: DeviceVi
             <LookChoice />
             <SchemeChoice />
             <Keys />
-            <SpendShown />
             {hosted.note && <Row label="Keep this browser" sub={hosted.note} />}
             <Leave leave={hosted.leave} />
           </Section>
@@ -65,7 +63,6 @@ export function Settings(p: { back: () => void; wide: boolean; devices: DeviceVi
             <LookChoice />
             <SchemeChoice />
             <Keys />
-            <SpendShown />
             <SignOut />
           </Section>
         )}
@@ -252,21 +249,6 @@ function SchemeChoice() {
           ))}
         </div>
       }
-    />
-  );
-}
-
-// New's chat header: the session's context and cost, off unless turned on.
-function SpendShown() {
-  const on = useSpendShown();
-  const label = useId();
-  if (useLook() !== "new") return null;
-  return (
-    <Row
-      label="Context and cost in the chat"
-      labelId={label}
-      sub={on ? "Under the session's name." : "Off: in the session's actions (•••)."}
-      end={<Switch on={on} labelledBy={label} set={setSpendShown} />}
     />
   );
 }

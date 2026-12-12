@@ -13,20 +13,23 @@ import 'look.dart';
 import 'sheet.dart';
 
 class Spend {
-  const Spend({required this.cost, this.contextTokens, required this.contextWindow});
+  const Spend({this.cost, this.contextTokens, required this.contextWindow, this.agent = 'pi'});
   Spend.of(SessionUsageView u) : this(cost: u.cost, contextTokens: u.contextTokens, contextWindow: u.contextWindow);
 
-  final double cost;
+  // Absent when the agent counts none (a subscription's).
+  final double? cost;
+  // Who keeps the context: its name, for the sheet that explains it.
+  final String agent;
   // Absent until a reply says.
   final int? contextTokens;
   // 0 when there is no model.
   final int contextWindow;
 
   // A stats request's answer; null when it has none.
-  static Spend? fromStats(Outcome r) {
+  static Spend? fromStats(Outcome r, {String agent = 'pi'}) {
     final st = r.result;
     if (!r.ok || st?['kind'] != 'stats') return null;
-    return Spend(cost: (st!['cost'] as num).toDouble(), contextTokens: st['contextTokens'] as int?, contextWindow: st['contextWindow'] as int);
+    return Spend(cost: (st!['cost'] as num?)?.toDouble(), contextTokens: st['contextTokens'] as int?, contextWindow: st['contextWindow'] as int, agent: agent);
   }
 
   // How full the context is, 0 to 100; null when not known.
@@ -42,10 +45,10 @@ class Spend {
     return p < 1 && contextTokens! > 0 ? '<1%' : '${p.round()}%';
   }
 
-  String get costText => dollars(cost);
+  String get costText => cost == null ? '' : dollars(cost!);
 
-  // The header's: "61% context · $1.84", or the cost alone.
-  String get text => [if (pctText != null) '$pctText context', costText].join(' · ');
+  // The header's: "61% context · $1.84", or either alone.
+  String get text => [if (pctText != null) '$pctText context', if (cost != null) costText].join(' · ');
 
   // Said, and the list's row: "Context 61% used · $1.84 so far".
   String get said {
@@ -54,7 +57,7 @@ class Spend {
         : pctText == null
             ? 'Context unknown until the next reply'
             : 'Context $pctText used';
-    return '$context · $costText so far';
+    return cost == null ? context : '$context · $costText so far';
   }
 }
 
@@ -113,7 +116,13 @@ class SpendButton extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: () => showUsage(context, usage),
         // A taller target than the line, which moves nothing.
-        child: Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Text(usage.text, style: style.copyWith(fontFeatures: const [FontFeature.tabularFigures()]))),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
+            if (usage.pct != null) ContextRing(usage.pct!, size: (style.fontSize ?? 13) * 0.85, color: style.color),
+            Flexible(child: Text(usage.text, style: style.copyWith(fontFeatures: const [FontFeature.tabularFigures()]))),
+          ]),
+        ),
       ),
     );
   }
@@ -127,9 +136,9 @@ Future<void> showUsage(BuildContext context, Spend u) => showSheet<void>(context
       final context0 = u.contextWindow == 0
           ? "How much of the model's context this conversation fills; there is no model to say."
           : tokens == null
-              ? "How much of the model's context this conversation fills. It is known after pi's next reply."
+              ? "How much of the model's context this conversation fills. It is known after ${u.agent}'s next reply."
               : "This conversation fills ${tokensText(tokens)} of the model's ${tokensText(u.contextWindow)} tokens of context, all of which the model reads each turn.";
-      return Sheet(title: 'Context and cost', done: 'Done', children: [
+      return Sheet(title: u.cost == null ? 'Context' : 'Context and cost', done: 'Done', children: [
         Padding(
           padding: EdgeInsets.fromLTRB(20, 0, 20, math.max(20, MediaQuery.paddingOf(context).bottom)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 20, children: [
@@ -139,14 +148,57 @@ Future<void> showUsage(BuildContext context, Spend u) => showSheet<void>(context
                 if (u.pctText != null) ContextMeter(u, width: 40),
                 Text(u.pctText != null ? '${u.pctText} used' : 'Not known yet', style: head),
               ]),
-              Text('$context0 When it is nearly full, pi compacts it: it sums up the earlier part to make room.', style: body),
+              Text('$context0 When it is nearly full, ${u.agent} compacts it: it sums up the earlier part to make room.', style: body),
               Text("In the list, the bar beside a session's cost is this meter.", style: body.copyWith(color: look.ink3)),
             ]),
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 6, children: [
-              Row(children: [Expanded(child: Text('Cost', style: head)), Text('${u.costText} so far', style: head)]),
-              Text("What this session's model calls have cost, as pi counts them at the provider's prices. What you pay depends on your plan with the provider.", style: body),
-            ]),
+            if (u.cost != null)
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 6, children: [
+                Row(children: [Expanded(child: Text('Cost', style: head)), Text('${u.costText} so far', style: head)]),
+                Text("What this session's model calls have cost, as ${u.agent} counts them at the provider's prices. What you pay depends on your plan with the provider.", style: body),
+              ]),
           ]),
         ),
       ]);
     });
+
+// How full the context is, as a ring (web/page/src/Usage.tsx, Ring): the
+// sand that means the agent needs you past 90%; a little shows a sliver.
+class ContextRing extends StatelessWidget {
+  const ContextRing(this.pct, {super.key, this.size = 12, this.color});
+  final double pct;
+  final double size;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return SizedBox.square(
+      dimension: size,
+      child: CustomPaint(painter: _Ring(pct: pct, track: look.wash2, fill: pct > 90 ? look.asks : (color ?? look.ink3))),
+    );
+  }
+}
+
+class _Ring extends CustomPainter {
+  _Ring({required this.pct, required this.track, required this.fill});
+  final double pct;
+  final Color track;
+  final Color fill;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.shortestSide * 0.16;
+    final r = Rect.fromLTWH(w / 2, w / 2, size.width - w, size.height - w);
+    final line = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w;
+    canvas.drawArc(r, 0, 2 * math.pi, false, line..color = track);
+    final full = pct <= 0 ? 0.0 : math.min(100, math.max(pct, 3)) / 100;
+    canvas.drawArc(r, -math.pi / 2, 2 * math.pi * full, false, line
+      ..color = fill
+      ..strokeCap = StrokeCap.round);
+  }
+
+  @override
+  bool shouldRepaint(_Ring old) => old.pct != pct || old.track != track || old.fill != fill;
+}

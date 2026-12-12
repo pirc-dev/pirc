@@ -50,7 +50,6 @@ import 'wide.dart';
 import 'keys.dart';
 import 'launch.dart';
 import 'adaptive.dart';
-import 'spend_shown.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key, required this.model, required this.id, this.drafts, this.open, this.show, this.wide = false});
@@ -481,7 +480,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
     if (now == _spendFor) return;
     _spendFor = now;
     widget.model.act(widget.id, (r) => SessionMessage(statsRequest: StatsRequest(requestId: r))).then((r) {
-      final u = Spend.fromStats(r);
+      final u = Spend.fromStats(r, agent: agentNameOf(s.agent, s.agentName));
       if (mounted && _spendFor == now && u != null) setState(() => _spend = u);
     });
   }
@@ -656,7 +655,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
                 target: _target,
                 child: Column(
                 children: [
-                  ValueListenableBuilder<bool>(valueListenable: spendShown, builder: (context, shown, _) => _Header(session: s, ended: ended ? _seen : null, news: model.news, spend: shown ? _spend : null, actions: s == null ? null : _actions, back: !widget.wide, show: widget.show, pirc: model)),
+                  _Header(session: s, ended: ended ? _seen : null, news: model.news, spend: _spend, actions: s == null ? null : _actions, back: !widget.wide, show: widget.show, pirc: model),
                   if (_notice != null) _Notice(_notice!, dismiss: () => setState(() => _notice = null)),
                   if (_finding)
                     FindBar(
@@ -1917,8 +1916,9 @@ class _MessagedState extends State<_Messaged> {
                       TextSpan(text: '$verb $who', style: look.text(size: TextSize.footnote, weight: FontWeight.w600, color: failed ? look.del : look.ink2)),
                       if (m.summary.isNotEmpty) TextSpan(text: ' ${m.summary}', style: look.text(size: TextSize.footnote, color: look.ink3)),
                     ]),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    // Opened, the whole summary.
+                    maxLines: _open ? null : 1,
+                    overflow: _open ? null : TextOverflow.ellipsis,
                   ),
                 ),
                 const SizedBox(width: 4),
@@ -1932,9 +1932,15 @@ class _MessagedState extends State<_Messaged> {
             margin: const EdgeInsets.only(top: 4),
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
             decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(12)),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 10, children: [
               if (m.message.isNotEmpty) Markdown(m.message, writing: false, source: 'message ${widget.item.id}'),
-              if (failed) Text(r!.text, style: look.text(size: TextSize.footnote, color: look.del)),
+              if (failed)
+                Container(
+                  width: double.infinity,
+                  padding: EdgeInsets.only(top: m.message.isNotEmpty ? 8 : 0),
+                  decoration: m.message.isNotEmpty ? BoxDecoration(border: Border(top: BorderSide(color: look.rule))) : null,
+                  child: Text(r!.text, style: look.text(size: TextSize.footnote, color: look.del)),
+                ),
             ]),
           ),
       ]),

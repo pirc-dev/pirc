@@ -52,7 +52,8 @@ Outcome outcome(SessionMessage m) {
       final t = v.total;
       return Outcome.ok({
         'kind': 'stats',
-        'cost': t.cost,
+        // None where the agent counts none.
+        if (v.hasTotal()) 'cost': t.cost,
         'input': t.inputTokens.toInt(),
         'output': t.outputTokens.toInt(),
         'cacheRead': t.cacheReadTokens.toInt(),

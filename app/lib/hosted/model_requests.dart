@@ -156,7 +156,7 @@ class ModelRequests {
       case v1.SessionMessage_Body.statsRequest:
         final u = s.usage;
         return v1.SessionMessage(
-            stats: v1.Stats(requestId: id, total: v1.Usage(cost: u.hasCost() ? u.cost : 0), contextTokens: u.hasContextTokens() ? u.contextTokens : null, contextWindow: u.contextWindow));
+            stats: v1.Stats(requestId: id, total: u.hasCost() ? v1.Usage(cost: u.cost) : null, contextTokens: u.hasContextTokens() ? u.contextTokens : null, contextWindow: u.contextWindow));
       case v1.SessionMessage_Body.listCommands:
         return v1.SessionMessage(
           commands: v1.Commands(requestId: id, commands: [

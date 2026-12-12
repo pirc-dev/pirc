@@ -40,7 +40,6 @@ import { type Heard, said } from "./said.ts";
 import { Spend } from "./Usage.tsx";
 import { useLook } from "./look.ts";
 import { ChangesPanel, changesOf } from "./Changes.tsx";
-import { useSpendShown } from "./spendshown.ts";
 import { clockOf, useNow } from "./time.ts";
 import type { UsageOf } from "./usage.ts";
 
@@ -225,7 +224,6 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
     if (notice) announce(notice.text, notice.bad);
   }, [notice]);
   const spend = useSpend(s, items?.findLast((x) => x.kind === "assistant")?.id);
-  const spendShown = useSpendShown();
   // New: the files pi changed, from its edits and writes in the chat, a
   // panel beside the chat or over it (Changes.tsx).
   const changed = useMemo(() => (plain ? changesOf(items) : []), [plain, items]);
@@ -300,7 +298,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
                   {filesSaid}
                 </button>
               )}
-              {spend && spendShown && <Spend usage={spend} className="px-1.5 text-[12.5px]" />}
+              {spend && <Spend usage={spend} className="px-1.5 text-[12.5px]" />}
               {actions}
             </div>
           )}
@@ -317,7 +315,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
                   <h1 className="flex max-w-full min-w-0 items-center gap-1.5 text-[15px] font-semibold tracking-[-0.015em]">{s && <span className={`flex-none ${agentText(agentOf(s), "text-ink2")}`} title={agentName(s)}><AgentMark agent={markOf(s)} className={agentOf(s) === "pi" ? "size-[11px]" : "size-[13px]"} /></span>}<span className="truncate">{s ? title(s) : p.loading ? <Unknown /> : ended ? title(ended) : "Session ended"}</span>{ended && <EndedMark />}</h1>
                   <div className="flex max-w-full min-w-0 items-baseline gap-1.5 text-[11.5px] whitespace-nowrap text-ink3">
                     {s && <HeaderState session={s} since={since} />}
-                    {spend && spendShown && <><span aria-hidden="true">·</span><Spend usage={spend} className="text-[11.5px] text-ink3" /></>}
+                    {spend && <><span aria-hidden="true">·</span><Spend usage={spend} className="text-[11.5px] text-ink3" /></>}
                     {changed.length > 0 && (
                       <>
                         <span aria-hidden="true">·</span>

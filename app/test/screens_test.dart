@@ -47,7 +47,7 @@ import 'package:pirc/ui/lock_screen.dart';
 import 'package:pirc/ui/scan_screen.dart';
 import 'package:pirc/ui/selectable.dart';
 import 'package:pirc/ui/spend_shown.dart';
-import 'package:pirc/ui/usage.dart' show ContextMeter;
+import 'package:pirc/ui/usage.dart' show ContextMeter, ContextRing;
 import 'package:pirc/ui/devices.dart';
 import 'package:pirc/ui/hosts.dart';
 import 'package:pirc/ui/files.dart';
@@ -2178,17 +2178,16 @@ void main() {
     expect(find.text('laptop · $long'), findsOneWidget, reason: 'the whole folder, in the actions');
   });
 
-  testWidgets("the header's context and cost show only while turned on in Settings", (tester) async {
+  testWidgets("the header's context and cost show always, with a ring; the setting is the list's only", (tester) async {
     addTearDown(() => spendShown.value = false);
     await docs(tester);
     await tester.pump();
-    expect(find.text('61% context · \$1.84'), findsNothing, reason: 'off, the default');
+    expect(spendShown.value, isFalse, reason: 'the default');
+    expect(find.text('61% context · \$1.84'), findsOneWidget);
+    expect(find.byType(ContextRing), findsOneWidget);
     spendShown.value = true;
     await tester.pump();
     expect(find.text('61% context · \$1.84'), findsOneWidget);
-    spendShown.value = false;
-    await tester.pump();
-    expect(find.text('61% context · \$1.84'), findsNothing);
   });
 
   testWidgets("the header's context and cost, tapped, say what they are", (tester) async {
@@ -2764,7 +2763,7 @@ void main() {
         ...before,
         ChatItem.fromJson({
           'kind': 'tool', 'id': 'm1', 'entryId': 'm1', 'turnId': 't9', 'at': 0, 'name': 'SendMessage',
-          'args': jsonEncode({'to': 'release-builds', 'summary': 'Build 32cf2a0', 'message': 'The owner approved the redesign: build **32cf2a0** for PiRC Test.'}),
+          'args': jsonEncode({'to': 'release-builds', 'summary': 'Build 32cf2a0 for the next PiRC Test, with the background tasks redesign and its age', 'message': 'The owner approved the redesign: build **32cf2a0** for PiRC Test.'}),
           'result': {'text': 'sent', 'isError': false},
         }),
         ChatItem.fromJson({
@@ -2806,6 +2805,8 @@ void main() {
       model.client.modelChat(SessionRef(hostKey: hostKey, sessionId: 's-i3', instanceId: 'i3'), ChatView(items: claudeLines(model.client.chat(id)!.items), truncated: false, loading: false));
       await tester.pump();
       await tester.tap(find.textContaining('Messaged @release-builds'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Not sent to another session'));
       await tester.pumpAndSettle();
       await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('claude_lines_${b.name}.png')));
       await tester.pumpWidget(const SizedBox());
@@ -5340,13 +5341,13 @@ void main() {
       await tester.pump(const Duration(minutes: 31));
     }, variant: both);
 
-    testWidgets('Context and cost turned on in Settings, and kept', (tester) async {
+    testWidgets('Context and cost in the list turned on in Settings, and kept', (tester) async {
       addTearDown(() => spendShown.value = false);
       final store = await app(tester);
       await openSettings(tester);
-      final toggle = find.descendant(of: find.ancestor(of: find.text('Context and cost'), matching: find.byType(Row)).first, matching: find.byType(Toggle));
+      final toggle = find.descendant(of: find.ancestor(of: find.text('Context and cost in the list'), matching: find.byType(Row)).first, matching: find.byType(Toggle));
       expect(tester.widget<Toggle>(toggle).value, isFalse, reason: 'off, the default');
-      expect(find.text("Off: in the session's actions (•••)."), findsOneWidget);
+      expect(find.text("Off: in the chat, under the session's name."), findsOneWidget);
       await tester.tap(toggle);
       await tester.pumpAndSettle();
       expect(tester.widget<Toggle>(toggle).value, isTrue);

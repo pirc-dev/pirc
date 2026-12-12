@@ -155,7 +155,7 @@
   },
   {
    "fn": "outcome",
-   "about": "stats with nothing yet",
+   "about": "stats with no total: no cost counted (an agent on a subscription counts none), the rest nothing yet",
    "args": [
     {
      "stats": {
@@ -167,7 +167,6 @@
     "ok": true,
     "result": {
      "kind": "stats",
-     "cost": 0,
      "input": 0,
      "output": 0,
      "cacheRead": 0,

@@ -141,8 +141,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     below: _Choice(values: Scheme.values, chosen: s.scheme, set: s.setScheme, name: (x) => '${x.name[0].toUpperCase()}${x.name.substring(1)}'),
                   ),
                   _Row(
-                    label: 'Context and cost',
-                    sub: s.spend ? "On each session in the list, and under its name in the chat." : "Off: in the session's actions (•••).",
+                    label: 'Context and cost in the list',
+                    sub: s.spend ? 'On each session in the list.' : "Off: in the chat, under the session's name.",
                     end: _Switch(on: s.spend, set: s.setSpend),
                   ),
                   // Beside the list, a tablet's: what a keyboard's keys do.
