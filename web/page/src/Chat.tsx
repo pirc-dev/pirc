@@ -9,6 +9,7 @@ import { free, useKey, useKeys } from "./keys.ts";
 import { afterLayers, layerOpen, useLayer } from "./layer.ts";
 import { answered, type Pending as SentPending, quiet, settle, userIds } from "../../core/pending.ts";
 import { markSeen } from "./seen.ts";
+import { PhotosOf, usePhotos } from "./photos.ts";
 import { AgentMark, AgentName, agentName, agentOf, agentText, useAgentName } from "./agents.tsx";
 import { folder, title, where } from "./names.ts";
 import { asks, Status } from "./Status.tsx";
@@ -411,6 +412,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
       )}
       <OpenTools.Provider value={openTools}>
       <Opened.Provider value={opened}>
+        <PhotosOf.Provider value={s ? { session: s.id, photos: s.sessionModel?.photos } : undefined}>
         <OfferFrom.Provider value={s ? offerFrom : undefined}>
           <Waiting.Provider value={s?.questions?.length && last?.kind === "tool" && !last.result ? last.id : undefined as string | undefined}>
             <Items
@@ -433,6 +435,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
             />
           </Waiting.Provider>
         </OfferFrom.Provider>
+        </PhotosOf.Provider>
       </Opened.Provider>
       </OpenTools.Provider>
       {s && (
@@ -901,6 +904,12 @@ function User(p: { item: UserItem }) {
   const it = p.item;
   const plain = useLook() === "new";
   const from = useContext(OfferFrom);
+  // Photos too big to come with it, fetched from the computer; their
+  // chips are those photos, so not shown as files.
+  const photos = usePhotos(it.entryId);
+  const images = photos.refs.length ? [...it.images, ...photos.refs.map((r, i) => ({ mimeType: r.mediaType, url: photos.urls[i] }))] : it.images;
+  const files = photos.refs.length ? it.attachments?.filter((f) => !f.mimeType.startsWith("image/")) : it.attachments;
+  const chips = files?.length ? files : undefined;
   const offer = from && it.entryId
     ? () => {
       if (!window.getSelection()?.toString()) from(it);
@@ -911,8 +920,8 @@ function User(p: { item: UserItem }) {
   return (
     <div className="group flex flex-col items-end">
     <Bubble offer={offer}>
-      {it.images.length > 0 && <div className={it.text || it.attachments ? "pb-1.5" : ""}><Thumbs images={it.images} /></div>}
-      {it.attachments && <div className={it.text ? "pb-1.5" : ""}><FileChips files={it.attachments} inBubble /></div>}
+      {images.length > 0 && <div className={it.text || chips ? "pb-1.5" : ""}><Thumbs images={images} /></div>}
+      {chips && <div className={it.text ? "pb-1.5" : ""}><FileChips files={chips} inBubble /></div>}
       <span data-find="">{it.text}</span>
     </Bubble>
     {plain

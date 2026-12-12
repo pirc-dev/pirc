@@ -7,6 +7,14 @@
 // which shows it by its label. Nothing here runs only on Node.
 import { rows, type Computer, type Option as OptionMsg, type Request as RequestMsg, type SessionState } from "@pirc/protocol/v2";
 
+/** A photo sent with a user message, its bytes to fetch by ref. */
+export interface PhotoRef {
+  ref: string;
+  mediaType: string;
+  name: string;
+  size: number;
+}
+
 export interface SessionModel {
   agent?: { id: string; name: string; version: string };
   // State.status: 1 idle, 2 working, 3 waiting for the person, 4
@@ -38,6 +46,9 @@ export interface SessionModel {
   // them, by the call's entry ID (the same as today's tool call's): its
   // status the result's, else the running tool's (Live).
   tools: Record<string, ToolView>;
+  // A user message's photos that came without their bytes, by its entry
+  // id: each fetched by its ref (ItemDetail part 4).
+  photos?: Record<string, PhotoRef[]>;
   // The agents its computer has, and whether each can be started there
   // (computer.proto, AgentInfo).
   agentsHere: { id: string; name: string; launch: boolean; why: string; headless: boolean }[];
@@ -148,6 +159,18 @@ function request(r: RequestMsg): RequestView {
   return { id: r.id, revision: r.revision, entryId: r.entryId, childId: r.childId, title: r.title, text: r.text, expiresAt: Number(r.expiresAt), blocking: r.blocking, atComputer: r.atComputer, kind };
 }
 
+// The photos of user messages that came without their bytes but with a
+// ref, by entry id; undefined when there are none.
+function photos(s: SessionState): Record<string, PhotoRef[]> | undefined {
+  const out: Record<string, PhotoRef[]> = {};
+  for (const { entry: e } of rows(s).rows) {
+    if (e.kind.case !== "user") continue;
+    const ph = e.kind.value.attachments.filter((a) => a.mediaType.startsWith("image/") && !a.inline.length && a.ref).map((a) => ({ ref: a.ref, mediaType: a.mediaType, name: a.name, size: Number(a.size) }));
+    if (ph.length) out[e.id] = ph;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 /** The page's view of a session's model state; `client` is this device as pircd names it (HostWelcome.client). */
 export function sessionModel(s: SessionState, client = "", closed: { requestId: string; title: string; outcome: number; answeredBy: string; reason: string; at: number }[] = [], computer?: Computer): SessionModel {
   const info = s.info;
@@ -181,6 +204,7 @@ export function sessionModel(s: SessionState, client = "", closed: { requestId: 
     actions: (s.actions?.actions ?? []).map((a) => ({ id: a.id, label: a.label, available: a.available, unavailableReason: a.unavailableReason, atComputer: a.atComputer, takes: [...a.takes] })),
     closed: closed.map((c) => ({ requestId: c.requestId, title: c.title, outcome: c.outcome, mine: !!client && c.answeredBy === client, reason: c.reason, at: c.at })),
     agentsHere: (computer?.agents ?? []).map((a) => ({ id: a.agent?.id ?? "", name: a.agent?.name ?? "", launch: a.launch, why: a.why, headless: a.headless })),
+    photos: photos(s),
     tools: Object.fromEntries(
       rows(s).rows.flatMap(({ entry: e, result }) => {
         if (e.kind.case !== "call") return [];

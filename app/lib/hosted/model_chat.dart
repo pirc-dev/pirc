@@ -8,6 +8,8 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:fixnum/fixnum.dart';
+
 import '../core/client.dart';
 import '../core/protocol.dart' show hex;
 import '../core/session_state.dart';
@@ -25,6 +27,13 @@ const _stop = {1: 'stop', 2: 'tool_use', 3: 'aborted', 4: 'length', 5: 'error'};
 /// ToolResult.status 3: it worked.
 const _done = 3;
 
+/// A photo that came without its bytes but with a ref: its key once
+/// fetched from the computer, else null (and the fetch under way).
+typedef FetchPhoto = String? Function(Attachment a);
+
+// A photo to fetch by its ref: an image with no bytes inline.
+bool _byRef(Attachment x) => x.mediaType.startsWith('image/') && x.inline.isEmpty && x.ref.isNotEmpty;
+
 /// Keeps an image's bytes for the screens; its key.
 typedef PutImage = String Function(String mimeType, Uint8List data);
 
@@ -34,22 +43,23 @@ ModelView? _model(String id) {
   return at > 0 ? ModelView(provider: id.substring(0, at), id: id.substring(at + 1), name: '') : ModelView(provider: '', id: id, name: '');
 }
 
-List<ImageView> _images(Iterable<Attachment> xs, PutImage put) => [
+List<ImageView> _images(Iterable<Attachment> xs, PutImage put, FetchPhoto? photo) => [
       for (final x in xs)
-        if (x.mediaType.startsWith('image/')) ImageView(mimeType: x.mediaType, key: x.inline.isEmpty ? null : put(x.mediaType, Uint8List.fromList(x.inline))),
+        if (x.mediaType.startsWith('image/'))
+          ImageView(mimeType: x.mediaType, key: x.inline.isNotEmpty ? put(x.mediaType, Uint8List.fromList(x.inline)) : _byRef(x) ? photo?.call(x) : null),
     ];
 
-ToolResultView _result(ToolResult r, PutImage put) => ToolResultView(
+ToolResultView _result(ToolResult r, PutImage put, FetchPhoto? photo) => ToolResultView(
       text: r.output,
       isError: r.status != _done,
       durationMs: r.durationMs == 0 ? null : r.durationMs.toInt(),
       exitCode: r.hasExitCode() ? r.exitCode : null,
       diff: switch (r.changes.map((c) => c.patch).where((p) => p.isNotEmpty).join('\n')) { '' => null, final d => d },
-      images: _images(r.images, put),
+      images: _images(r.images, put, photo),
     );
 
 /// A row as the chat's item; null for an entry the chat does not show.
-ChatItem? itemOf(Row row, PutImage put, {LiveTool? live}) {
+ChatItem? itemOf(Row row, PutImage put, {LiveTool? live, FetchPhoto? photo}) {
   final e = row.entry;
   final id = 'e-${e.id}';
   final at = e.at.toInt();
@@ -65,10 +75,16 @@ ChatItem? itemOf(Row row, PutImage put, {LiveTool? live}) {
         at: at,
         text: u.text,
         requestId: key.startsWith(v1Key) ? key.substring(v1Key.length) : null,
-        images: [for (final x in u.attachments) if (x.mediaType.startsWith('image/') && x.inline.isNotEmpty) ImageView(mimeType: x.mediaType, key: put(x.mediaType, Uint8List.fromList(x.inline)))],
+        // Pictures inline, and those fetched by ref (a photo bigger than a
+        // frame), are images; other files, attachments.
+        images: [
+          for (final x in u.attachments)
+            if (x.mediaType.startsWith('image/') && x.inline.isNotEmpty) ImageView(mimeType: x.mediaType, key: put(x.mediaType, Uint8List.fromList(x.inline)))
+            else if (_byRef(x)) ImageView(mimeType: x.mediaType, key: photo?.call(x)),
+        ],
         attachments: [
           for (final x in u.attachments)
-            if (!(x.mediaType.startsWith('image/') && x.inline.isNotEmpty)) AttachmentView(name: x.name, mimeType: x.mediaType, size: x.size.toInt()),
+            if (!(x.mediaType.startsWith('image/') && x.inline.isNotEmpty) && !_byRef(x)) AttachmentView(name: x.name, mimeType: x.mediaType, size: x.size.toInt()),
         ],
       );
     case Entry_Kind.agent:
@@ -99,18 +115,18 @@ ChatItem? itemOf(Row row, PutImage put, {LiveTool? live}) {
         name: c.name,
         args: c.input,
         progress: row.running && live != null && live.output.isNotEmpty ? live.output : null,
-        result: row.result == null ? null : _result(row.result!.result, put),
+        result: row.result == null ? null : _result(row.result!.result, put, photo),
       );
     case Entry_Kind.result:
       // A result whose call is not held: shown on its own.
       final r = e.result;
-      return ToolItem(id: r.callId, entryId: e.id, turnId: turn, at: at, name: '', args: '', result: _result(r, put));
+      return ToolItem(id: r.callId, entryId: e.id, turnId: turn, at: at, name: '', args: '', result: _result(r, put, photo));
     case Entry_Kind.compacted:
       return CompactionItem(id: id, entryId: e.id, turnId: turn, at: at, summary: e.compacted.summary, tokensBefore: e.compacted.tokensBefore.toInt());
     case Entry_Kind.branchSummary:
       return BranchSummaryItem(id: id, entryId: e.id, turnId: turn, at: at, summary: e.branchSummary.summary);
     case Entry_Kind.custom:
-      return ExtensionItem(id: id, entryId: e.id, turnId: turn, at: at, type: e.custom.label, text: e.custom.markdown, images: _images(e.custom.images, put));
+      return ExtensionItem(id: id, entryId: e.id, turnId: turn, at: at, type: e.custom.label, text: e.custom.markdown, images: _images(e.custom.images, put, photo));
     case Entry_Kind.command:
       return ExtensionItem(id: id, entryId: e.id, turnId: turn, at: at, type: e.command.name, text: e.command.output, images: const []);
     case Entry_Kind.notSet:
@@ -121,12 +137,12 @@ ChatItem? itemOf(Row row, PutImage put, {LiveTool? live}) {
 
 /// The session's conversation as the chat: `truncated` while entries
 /// before those held exist, which the link pages in.
-ChatView chatOf(SessionState s, PutImage put) {
+ChatView chatOf(SessionState s, PutImage put, {FetchPhoto? photo}) {
   final r = rows(s);
   final tools = s.hasLive() ? s.live.tools : const <String, LiveTool>{};
   return ChatView(
     items: [
-      for (final row in r.rows) ?itemOf(row, put, live: tools[row.entry.id]),
+      for (final row in r.rows) ?itemOf(row, put, live: tools[row.entry.id], photo: photo),
     ],
     truncated: r.missing.isNotEmpty,
     loading: false,
@@ -143,6 +159,12 @@ class ModelChats {
   final Duration wait;
   final _due = <String, ({ModelLink link, common.SessionRef ref})>{};
   Timer? _timer;
+  // Photos fetched by ref, their image keys, by session and ref; those
+  // being fetched; and the bytes' limit of one.
+  final _photos = <String, String>{};
+  final _fetching = <String>{};
+  final _refused = <String>{};
+  static const photoMax = 32 << 20;
 
   /// HostedSessions.onModel: a session's state changed (a computer's
   /// change, with no session, says nothing of a chat).
@@ -171,7 +193,7 @@ class ModelChats {
       if (link.closed || !link.current(ref.instanceId, ref.sessionId)) continue;
       final s = link.state(ref.instanceId, ref.sessionId);
       if (s == null) continue;
-      final chat = chatOf(s, client.putImage);
+      final chat = chatOf(s, client.putImage, photo: (a) => _photo(link, ref, a));
       client.modelChat(ref, chat);
       // As today's history: the latest historyLimit items, those before
       // what is held paged in; each page is a change, and comes back here.
@@ -179,7 +201,46 @@ class ModelChats {
     }
   }
 
+  // A photo's key once fetched; the first ask starts its fetch, piece by
+  // piece (ItemDetail part 4), and the chat is given again once it is in.
+  // One the computer does not give stays a placeholder.
+  String? _photo(ModelLink link, common.SessionRef ref, Attachment a) {
+    final k = '${hex(ref.hostKey)} ${ref.instanceId} ${ref.sessionId} ${a.ref}';
+    final had = _photos[k];
+    if (had != null || _refused.contains(k) || !_fetching.add(k)) return had;
+    unawaited(_fetch(link, ref, a).then((got) {
+      _fetching.remove(k);
+      if (_disposed) return;
+      if (got == null) {
+        _refused.add(k);
+        return;
+      }
+      _photos[k] = client.putImage(got.type, got.data);
+      changed(Uint8List.fromList(ref.hostKey), link, ref.instanceId, ref.sessionId);
+    }));
+    return null;
+  }
+
+  Future<({Uint8List data, String type})?> _fetch(ModelLink link, common.SessionRef ref, Attachment a) async {
+    final out = BytesBuilder(copy: false);
+    var type = a.mediaType;
+    for (;;) {
+      if (link.closed) return null;
+      final r = await link.command(ref.instanceId, ref.sessionId, SessionCommand(detail: ItemDetail(ref: a.ref, part: 4, offset: Int64(out.length))));
+      if (r.whichBody() != SessionReply_Body.detail) return null;
+      final d = r.detail;
+      if (d.mediaType.isNotEmpty) type = d.mediaType;
+      out.add(d.data);
+      if (!d.more) break;
+      if (d.data.isEmpty || out.length > photoMax) return null;
+    }
+    return out.isEmpty ? null : (data: out.takeBytes(), type: type);
+  }
+
+  var _disposed = false;
+
   void dispose() {
+    _disposed = true;
     _timer?.cancel();
     _timer = null;
     _due.clear();
