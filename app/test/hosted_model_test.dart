@@ -4,7 +4,8 @@
 // (extension/test/hosted-model.ts). The session on screen is subscribed
 // through the app's link (lib/hosted/model_link.dart) and held: the
 // entries before those held page in, a prompt is answered, a request is shown and
-// answered, and off screen then back it is whole again.
+// answered, off screen then back it is whole again, and a rewind moves
+// what is shown back to an entry held.
 //
 // PIRC_TEST_RELAY, an origin such as wss://relay.example, runs it against
 // that relay, which must take test attestations and open sign-ups, instead
@@ -205,5 +206,11 @@ void main() {
     await until('whole again', () => link.current('pi-a', 's-a') && text(link.state('pi-a', 's-a')!, -1) == 'while away' ? true : null);
     expect(rows(link.state('pi-a', 's-a')!).rows.where((r) => r.entry.agent.blocks.firstOrNull?.text == 'echo hi'), hasLength(1));
     expect(events.whereType<ChatDelta>(), isEmpty, reason: "nothing of it reaches today's Client");
-  }, skip: 'pircd and the adapters do not give the log yet (pirc-setup docs/personal/plan-log-v2.md, parts 2 and 3)');
+
+    // A rewind: the leaf moves back to an entry held, nothing fetched.
+    computer.say('move i100');
+    await until('the rewind', () => text(link.state('pi-a', 's-a')!, -1) == 'old 99' ? true : null);
+    expect(rows(link.state('pi-a', 's-a')!).rows, hasLength(100));
+    expect(link.hasOlder('pi-a', 's-a'), isFalse);
+  });
 }

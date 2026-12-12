@@ -2,12 +2,13 @@
 // session protocol v2, for the app's tests (app/test/hosted_model_test.dart):
 // it joins as `/pirc join` does, starts a real pircd, and connects one
 // stand-in agent over the local link at version 4, instance "pi-a", with a
-// session "s-a" titled "first" holding older items enough to page. It
-// prints the code's text on one line, then "joined", then "ready" once its
-// session is in pircd, and "prompt <text>" for each prompt, which it
-// answers with the user's item and an agent's "echo <text>". From stdin it
-// takes "say <text>", an agent message as the session's next item, and
-// "ask <title>", a permission request.
+// session "s-a" titled "first" whose log holds entries enough to page, i1
+// to i260, each the one before's child. It prints the code's text on one
+// line, then "joined", then "ready" once its session is in pircd, and
+// "prompt <text>" for each prompt, which it answers with the user's entry
+// and an agent's "echo <text>". From stdin it takes "say <text>", an agent
+// message as the log's next entry, "move <id>", the leaf moved to an entry
+// written before (a rewind), and "ask <title>", a permission request.
 //
 //   node --experimental-transform-types --no-warnings extension/test/hosted-model.ts <origin>
 import { spawn, type ChildProcess } from "node:child_process";
@@ -84,14 +85,15 @@ const id = () => `i${++n}`;
 const session: ModelSession = new ModelSession({
   sessionId: "s-a",
   emit: adapter.emitter("s-a"),
-  run: "r1",
   handler: {
     async prompt(p) {
       out(`prompt ${p.text}`);
-      const u = session.item({ id: id(), kind: { case: "user", value: { text: p.text } } });
-      session.item({ id: id(), kind: { case: "agent", value: { blocks: [{ kind: 1, text: `echo ${p.text}` }] } } });
+      const [u] = session.write([
+        { id: id(), kind: { case: "user", value: { text: p.text } } },
+        { id: id(), kind: { case: "agent", value: { blocks: [{ kind: 1, text: `echo ${p.text}` }] } } },
+      ]);
       session.flush();
-      return u.id;
+      return u!.id;
     },
     async answer(a, r) {
       out(`answer ${r.title} ${a.optionId}`);
@@ -101,7 +103,7 @@ const session: ModelSession = new ModelSession({
   },
 });
 session.info({ title: "first", folder: "/work", state: { status: 1 } });
-for (let i = 0; i < 260; i++) session.item({ id: id(), kind: { case: "agent", value: { blocks: [{ kind: 1, text: `old ${i}` }] } } });
+session.write(Array.from({ length: 260 }, (_, i) => ({ id: id(), kind: { case: "agent" as const, value: { blocks: [{ kind: 1, text: `old ${i}` }] } } })));
 session.flush();
 adapter.add(session);
 readFrames(socket, decodePircd, (f: PircdFrame) => {
@@ -117,7 +119,8 @@ send({ case: "hello", value: { minVersion: 1, maxVersion: 4, instanceId: "pi-a",
 createInterface({ input: process.stdin })
   .on("line", (line) => {
     const [cmd, ...rest] = line.split(" ");
-    if (cmd === "say") session.item({ id: id(), kind: { case: "agent", value: { blocks: [{ kind: 1, text: rest.join(" ") }] } } });
+    if (cmd === "say") session.write([{ id: id(), kind: { case: "agent", value: { blocks: [{ kind: 1, text: rest.join(" ") }] } } }]);
+    if (cmd === "move") session.move(rest[0]!);
     if (cmd === "ask") session.request({ id: id(), title: rest.join(" "), blocking: true, kind: { case: "permission", value: { subject: 1, target: "make", options: [{ id: "yes", label: "Yes" }, { id: "no", label: "No" }] } } });
     session.flush();
   })
