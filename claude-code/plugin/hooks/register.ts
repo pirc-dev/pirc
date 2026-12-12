@@ -22,7 +22,9 @@ const S: {
   // Why the command this plugin is running was blocked, if it was: seen at
   // its own prompt.submit, as $.command.run does not say.
   dropped: Map<string, string>
-} = { token: undefined, turnId: undefined, model: undefined, effort: undefined, planFile: undefined, asks: new Set(), answers: new Map(), replies: new Map(), calls: 0, dropped: new Map() }
+  // The effort last told to the bridge.
+  told: string | undefined
+} = { token: undefined, turnId: undefined, model: undefined, effort: undefined, planFile: undefined, asks: new Set(), answers: new Map(), replies: new Map(), calls: 0, dropped: new Map(), told: undefined }
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 
@@ -86,7 +88,13 @@ async function handle($: any, c: any) {
         if (why !== undefined) [ok, text] = [false, `blocked: ${why}`]
         break
       }
+      // Claude Code holds a /rename until the turn under way ends: the
+      // client hears at once, and the name is applied then.
       case 'rename':
+        if (S.turnId !== undefined) {
+          void $.command.run({ command: 'rename', args: c.name }).catch((err: unknown) => $.ui.log(`pirc: rename: ${String(err)}`))
+          break
+        }
         text = (await $.command.run({ command: 'rename', args: c.name }))?.text ?? ''
         break
       case 'compact':
@@ -322,6 +330,12 @@ export const register: Register = on => {
     const main = e.agentId === undefined
     const it = next(main ? { ...e, ...(S.model ? { model: S.model } : {}), ...(S.effort ? { effort: S.effort as any } : {}) } : e)
     if (main) send($, { t: 'step_start', model: S.model ?? e.model })
+    // The effort the step runs at, as clients show it.
+    const level = S.effort ?? e.effort
+    if (main && typeof level === 'string' && level !== S.told) {
+      S.told = level
+      send($, { t: 'effort', level })
+    }
     for (;;) {
       const step = await it.next()
       if (step.done) {
@@ -544,7 +558,9 @@ async function hello($: any) {
     transcript: info.transcriptPath ?? '',
     // A client's choice still applies after a /clear or a resume.
     model: S.model ?? (await $.session.model()),
-    effort: S.effort ?? '',
+    // The effort: a client's choice, else the person's setting; each step
+    // says the one it runs at.
+    effort: (S.told = S.effort ?? (await settingEffort($))),
     history,
     // The history lines sent just before; the bridge drops them all when
     // one did not go.
@@ -558,6 +574,11 @@ async function hello($: any) {
   }
   // Too big after all: the session is shared still, without its past.
   if (!(await sent($, hello)) && history.length) await sent($, { ...hello, history: [], parts: 0, historyPartial: true })
+}
+
+async function settingEffort($: any): Promise<string> {
+  const v = await Promise.resolve().then(() => $.settings.read({ key: 'effortLevel' })).catch(() => undefined)
+  return typeof v === 'string' && EFFORTS.includes(v) ? v : ''
 }
 
 async function commands($: any) {

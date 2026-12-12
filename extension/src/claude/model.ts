@@ -119,6 +119,10 @@ export class ClaudeSession {
   private costSoFar = 0;
   private spent = 0;
   private name = "";
+  // A name a client gave that Claude Code has not applied yet (it waits
+  // for the turn to end): shown meanwhile, over the transcript's.
+  private naming = "";
+  private namingTurn = 0;
   private userN = 0;
   // Ids are this run's, so that a resumed session's never name another
   // entry the same: Claude Code's lines carry no ids of their own, and its
@@ -166,6 +170,9 @@ export class ClaudeSession {
         return;
       }
       case "turn_start":
+        // Claude Code writes a session's name with its first message: one
+        // started a moment ago has it now.
+        this.rename();
         this.turn++;
         this.aborted = false;
         this.failed = false;
@@ -628,6 +635,12 @@ export class ClaudeSession {
 
   private rename(): void {
     const name = this.o.title(this.transcript);
+    // Held until Claude Code has it, or past the turn after the one it
+    // waited for (a name Claude Code dropped).
+    if (this.naming) {
+      if (name !== this.naming && this.turn <= this.namingTurn) return;
+      this.naming = "";
+    }
     if (name && name !== this.name) {
       this.name = name;
       this.model.infoChange({ name });
@@ -928,7 +941,8 @@ export class ClaudeSession {
           case "rename":
             if (!a.text.trim()) throw new Refused(INVALID, "a name, please");
             await must({ c: "rename", name: a.text.trim() });
-            this.name = a.text.trim();
+            this.name = this.naming = a.text.trim();
+            this.namingTurn = this.turn;
             this.model.infoChange({ name: this.name });
             return;
           case "claude-code/reload":

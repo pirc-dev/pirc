@@ -210,3 +210,23 @@ test("the tasks running come again in the hello of a reloaded plugin", async () 
   await r.tick();
   assert.deepEqual(lines.find((l) => l.t === "hello")?.tasks?.map((t: any) => t.id), ["b3"]);
 });
+
+test("the effort is the person's setting at the start, then the one each step runs at, and a client's choice wins", async () => {
+  const r = rig();
+  r.$.settings = { read: async ({ key }: { key: string }) => (key === "effortLevel" ? "high" : undefined) };
+  await r.hook("session.start")(r.$, {}, async () => ({}));
+  await r.tick();
+  const effort = () => r.state().settings?.settings.find((x) => x.id === "effort")?.current;
+  assert.equal(effort(), "high");
+  assert.equal(r.state().info?.effortLabel, "high");
+  // A step at another level (the model's default, an env variable).
+  const step = (e: any) => r.hook("turn.step")(r.$, { index: 0, model: "claude-sonnet-5-5", ...e }, () => (async function* () { return { answer: "", stopReason: "end_turn", usage: {}, toolUses: [] }; })());
+  for await (const _ of step({ effort: "medium" }));
+  await r.tick();
+  assert.equal(effort(), "medium");
+  const reply = await r.cmd({ case: "setSetting", value: { id: "effort", value: "low" } });
+  assert.equal(reply.body.case, "accepted");
+  for await (const _ of step({ effort: "medium" }));
+  await r.tick();
+  assert.equal(effort(), "low");
+});

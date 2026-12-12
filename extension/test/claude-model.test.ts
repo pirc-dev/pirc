@@ -1011,3 +1011,44 @@ test("a SendUserFile in the history is the same card", () => {
   assert.equal(card.kind.value.images.length, 1);
   assert.equal(card.kind.value.markdown, "");
 });
+
+test("a session's name is read again as a turn starts; a client's rename shows at once and holds until Claude Code has it", async () => {
+  let title: string | undefined;
+  const sent: SessionEvent[] = [];
+  const c = new ClaudeSession({ version: "1", models: MODELS, command: async () => ({ ok: true, text: "" }), emit: (b) => sent.push(...b), savePhoto: () => "", title: () => title });
+  c.onLine({ t: "hello", sessionId: "s7", cwd: "/w", transcript: "/t", model: "claude-sonnet-5-5", history: [] });
+  const name = () => (c.model.flush(), reduce(emptyState(), sent).info?.name);
+  assert.equal(name(), "");
+  // Started with --name: written with the first message.
+  title = "my-session";
+  c.onLine({ t: "turn_start" });
+  assert.equal(name(), "my-session");
+  // Renamed from a client mid-turn: Claude Code applies it after the turn.
+  const r = await c.model.command(create(SessionCommandSchema, { body: { case: "action", value: { id: "rename", text: "whisper" } } }), "phone");
+  assert.equal(r.body.case, "accepted");
+  assert.equal(name(), "whisper");
+  c.onLine({ t: "turn_end" });
+  assert.equal(name(), "whisper");
+  title = "whisper";
+  c.onLine({ t: "turn_start" });
+  c.onLine({ t: "turn_end" });
+  assert.equal(name(), "whisper");
+  // Renamed at the terminal later: that name.
+  title = "at the terminal";
+  c.onLine({ t: "turn_start" });
+  assert.equal(name(), "at the terminal");
+});
+
+test("a rename Claude Code dropped gives way after the next turn", async () => {
+  const sent: SessionEvent[] = [];
+  const c = new ClaudeSession({ version: "1", models: MODELS, command: async () => ({ ok: true, text: "" }), emit: (b) => sent.push(...b), savePhoto: () => "", title: () => "old" });
+  c.onLine({ t: "hello", sessionId: "s8", cwd: "/w", transcript: "/t", model: "claude-sonnet-5-5", history: [] });
+  const name = () => (c.model.flush(), reduce(emptyState(), sent).info?.name);
+  c.onLine({ t: "turn_start" });
+  await c.model.command(create(SessionCommandSchema, { body: { case: "action", value: { id: "rename", text: "new" } } }), "phone");
+  c.onLine({ t: "turn_end" });
+  c.onLine({ t: "turn_start" });
+  assert.equal(name(), "new");
+  c.onLine({ t: "turn_end" });
+  assert.equal(name(), "old");
+});

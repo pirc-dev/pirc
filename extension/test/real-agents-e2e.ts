@@ -505,6 +505,36 @@ async function claudeRun(): Promise<void> {
   await turn(x, "prompt 4");
   await check("after the stop and a turn");
 
+  step("Claude: renamed from the client");
+  console.log(`  named ${json(x.s.info?.name)} at first`);
+  await command(x, { action: { id: "rename", text: "Renamed From PiRC" } }, "rename");
+  await until("the new name", () => x.s.info?.name === "Renamed From PiRC", 15_000);
+  const titles = readFileSync(transcript(), "utf8").split("\n").filter((l) => l.includes('"custom-title"')).map((l) => JSON.parse(l).customTitle);
+  console.log(`  Claude Code's titles: ${json(titles)}`);
+  assert.equal(titles.at(-1), "Renamed From PiRC", "Claude Code kept the name");
+  await command(x, { prompt: { text: "Reply with just the word ok." } }, "prompt r");
+  await turn(x, "prompt r");
+  assert.equal(x.s.info?.name, "Renamed From PiRC", "the name after a turn");
+
+  step("Claude: renamed from the client while a turn runs");
+  await command(x, { prompt: { text: "Run exactly this with the Bash tool, in the foreground: `sleep 20`. Then reply with just the word done." } }, "prompt busy");
+  await until("the sleep running", () => Object.values(x.s.live?.tools ?? {}).some((t) => t.status === 2) || x.s.requests.length > 0, 120_000);
+  await answerRequests(x);
+  const r0 = Date.now();
+  const busyRename = await ask(x, { command: { idempotencyKey: `k${seq}`, action: { id: "rename", text: "Renamed While Busy" } } }, "rename while busy");
+  console.log(`  rename while busy answered after ${Date.now() - r0} ms: ${json(busyRename.body.case === "reply" ? busyRename.body.value.result : busyRename.body)}`.slice(0, 400));
+  console.log(`  name now ${json(x.s.info?.name)}`);
+  assert.ok(Date.now() - r0 < 10_000, "a rename while busy is answered at once");
+  assert.equal(x.s.info?.name, "Renamed While Busy", "shown at once");
+  console.log(`  effort ${json(x.s.settings?.settings.find((v) => v.id === "effort")?.current)}, label ${json(x.s.info?.effortLabel)}`);
+  await turn(x, "prompt busy");
+  await sleep(3000);
+  await drain();
+  const titles2 = readFileSync(transcript(), "utf8").split("\n").filter((l) => l.includes('"custom-title"')).map((l) => JSON.parse(l).customTitle);
+  console.log(`  after the turn: name ${json(x.s.info?.name)}; Claude Code's last title ${json(titles2.at(-1))}`);
+  assert.equal(x.s.info?.name, "Renamed While Busy", "the name after a busy rename");
+  assert.equal(titles2.at(-1), "Renamed While Busy", "Claude Code kept the busy rename");
+
   step("Claude: a question, shown to the client and answered there");
   await command(x, { prompt: { text: "Call the AskUserQuestion tool once to ask me: pick A or B (options A and B). Then reply with just the letter I picked." } }, "prompt q");
   const q = await until("the question", () => x.s.requests.find((r) => r.kind.case !== "permission"), 120_000);
