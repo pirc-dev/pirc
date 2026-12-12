@@ -8,6 +8,53 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+## 0.6.0 (2026-12-12)
+
+- Extension: the session model, which describes a session in the
+  agent's own terms, whatever the agent (protocol v2). It is off by
+  default and changes nothing until turned on: `"model": true` in
+  host.json (or `PIRC_MODEL=1`), on the hosted relay. With it on, pircd
+  holds each session's state and gives today's clients what they read
+  now, while the web app and the apps read the session itself: the
+  agent's own settings, questions and permission prompts as it words
+  them, what only the computer can answer shown and not offered, its
+  subagents and background tasks with Stop, its notices and usage
+  limits, and its history paged in from the start. A relay of your own
+  carries today's protocol only, model or not.
+- Extension: with the model on, one pircd serves the computer, the
+  newest installed: each release puts its pircd in a shared folder, and
+  a running pircd hands over to a newer one. A pircd restarting holds
+  its lock until the new one listens, and a pircd started by a Claude
+  Code session outlives it.
+- Upgrading: the parts move in any order. The relay is unchanged, and
+  apps from before the session model keep working with it on.
+- Claude Code: a plugin, experimental, released on its own from the
+  `pirc-claude` marketplace, puts Claude Code sessions on PiRC beside
+  pi's, through the same pircd; pi is not needed. From a client: follow
+  a session, send it a prompt or a photo, answer its prompts, questions
+  and permission prompts, stop a background task (a shell, subagent,
+  monitor or workflow, each with when it started), see the effort level
+  and its name (a rename during a turn shows at once), and files the
+  agent sends you as a "Sent to you" card. History up to 32 MiB comes in
+  parts. A session on a claude.ai subscription shows no cost. Its
+  sessions say where their terminal is, so the apps group them with the
+  computer's others, and Reload runs `/reload-plugins`. A history
+  holding U+2028 or U+2029 no longer keeps a session out of PiRC.
+- Web and apps: each session shows its agent's mark (pi's or Claude
+  Code's) in its row and its chat, and the chat's words name the agent.
+- Web and apps: a run of tool calls opens out of the chat, beside it on
+  a wide screen and from the bottom on a phone: a line for each call
+  saying what it did and how it went, opened to its command, changes or
+  output, each with Copy; Copy all takes the run as Markdown. A call the
+  agent describes shows its description over its command.
+- Web and apps: a photo too big to come with its message is fetched
+  apart, and a photo sent stays shown while it is fetched.
+- Web and apps: the chat header always shows how full the context is,
+  as a ring; background tasks are one line above the box, opening a
+  sheet with how long each has run; a message no person sent (a notice,
+  another session's message) is a quiet line; a long unbroken word wraps
+  rather than scrolling the chat sideways.
+
 ## 0.5.3 (2026-12-09)
 
 - Extension: pircd is on by default: on a hosted relay the pis of a
