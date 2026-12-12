@@ -1364,6 +1364,12 @@ export class Live {
     return withNotes(historyItems(this.ctx.sessionManager.getBranch()), this.notes);
   }
 
+  /** A compaction's first kept entry, by the compaction's entry id. */
+  compactionKept(entryId: string): string {
+    const e = this.ctx.sessionManager.getEntry(entryId) as { type?: string; firstKeptEntryId?: string | null } | undefined;
+    return e?.type === "compaction" ? (e.firstKeptEntryId ?? "") : "";
+  }
+
   /** Every past session, here or in every folder. */
   /** The folder pi runs in. */
   get cwd(): string {

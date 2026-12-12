@@ -6,28 +6,33 @@
 // after the checks session.proto asks of every adapter.
 //
 // What the rules ask, done here once for every agent:
-// - Item order: one space per session, below 2^53, a new item at least its
-//   list's last order plus one ("Item order").
+// - The log: an entry is sent once, as it is; one sent again is not. What
+//   is not finished is in Live, and an entry that ends a live reply or tool
+//   takes it out of Live in the same event.
 // - Request revisions rising on every change, and answers to an earlier
 //   one refused.
 // - Idempotency keys kept, with their replies, for a day, only for commands
 //   carried out.
 // - Refusing what is at the computer, not listed or not available, and
 //   prompt text the agent would run as a command.
-// - Secret answers taken out of every item sent after them.
+// - Secret answers taken out of every entry sent after them.
 import { clone, create, equals, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
-import { randomBytes } from "node:crypto";
 import {
-  findItem,
+  findEntry,
   AcceptedSchema,
   ActionsSchema,
   type Answer,
   applyEvent,
   ChildSchema,
   CommandsSchema,
-  type Item,
-  ItemSchema,
+  conversation,
+  type Entry,
+  EntrySchema,
+  type Live,
+  LiveSchema,
+  LiveToolSchema,
   PanelsSchema,
+  PlanSchema,
   type Prompt,
   QueueSchema,
   type Request,
@@ -74,7 +79,7 @@ export class Refused extends Error {
 
 /** What the agent does for PiRC's clients; each throws Refused to refuse. */
 export interface Handler {
-  /** Resolves with the id of the item the prompt made, when it made one. */
+  /** Resolves with the id of the entry the prompt made, when it made one. */
   prompt(p: Prompt, client: string, idempotencyKey: string): Promise<string | void>;
   /** The request and option are the session's own copies, checked. */
   answer(a: Answer, request: Request, client: string): Promise<void>;
@@ -92,12 +97,10 @@ export interface Options {
   emit: (events: SessionEvent[]) => void;
   handler: Handler;
   now?: () => number;
-  run?: string;
 }
 
 export class ModelSession {
   readonly sessionId: string;
-  readonly run: string;
   readonly state: SessionState;
   private pending: SessionEvent[] = [];
   private flushing = false;
@@ -106,17 +109,16 @@ export class ModelSession {
   private inFlight = new Map<string, Promise<SessionReply>>();
   private secrets = new Set<string>();
   private longest = 0;
-  // Streamed text held back while it may begin a secret, by item and
+  // Streamed text held back while it may begin a secret, by live reply and
   // block; `open` once holders have the block.
-  private holds = new Map<string, { itemId: string; block: number; kind: number; text: string; open: boolean }>();
+  private holds = new Map<string, { replyId: string; block: number; kind: number; text: string; open: boolean }>();
   private readonly now: () => number;
 
   constructor(private readonly o: Options) {
     this.sessionId = o.sessionId;
-    this.run = o.run ?? randomBytes(8).toString("hex");
     this.now = o.now ?? Date.now;
     this.state = emptyState();
-    this.state.run = this.run;
+    this.state.live = create(LiveSchema);
   }
 
   /** The session whole, as a Snapshot carries it. */
@@ -124,11 +126,13 @@ export class ModelSession {
     return clone(SessionStateSchema, this.state);
   }
 
-  // `e` applied here; `wire`, when given, what goes to pircd instead (a
-  // Replace's latest items only).
+  // `e` applied here; `wire`, when given, what goes to pircd instead (the
+  // latest of many entries only). A Live after a Live still waiting takes
+  // its place.
   private send(e: SessionEvent, wire: SessionEvent = e): void {
     applyEvent(this.state, e);
-    this.pending.push(wire);
+    if (wire.body.case === "live" && this.pending.at(-1)?.body.case === "live") this.pending[this.pending.length - 1] = wire;
+    else this.pending.push(wire);
     if (this.flushing) return;
     this.flushing = true;
     queueMicrotask(() => this.flush());
@@ -173,48 +177,141 @@ export class ModelSession {
     this.info(base);
   }
 
-  // The highest order sent in this run, across every list: a new item goes
-  // above it, so that within a run no two items share an order at all.
-  private top = 0n;
+  /** The entry of `id`, held here. */
+  entry(id: string): Entry | undefined {
+    return findEntry(this.state, id);
+  }
 
-  private find(id: string): Item | undefined {
-    return findItem(this.state, id);
+  /** The log's leaf: the session's, or a child's. */
+  leaf(childId = ""): string {
+    return childId ? (this.state.childLeaves[childId] ?? "") : this.state.leaf;
   }
 
   /**
-   * An item, whole. `order` is the recipe's (orderOf) when the agent has
-   * written the entry; else the time it was first seen is used. An item
-   * already held keeps its order.
+   * Entries written, in order. With `linked`, each keeps the parent it
+   * gives; otherwise each follows the one before, the first the log's leaf.
+   * One held already is not sent again. Then the leaf is `leaf`, else the
+   * last entry's. `endReply` and `endTools` leave Live in the same event:
+   * the reply and the calls these entries finish.
    */
-  item(i: MessageInitShape<typeof ItemSchema>): Item {
-    const it = create(ItemSchema, i);
-    const held = this.find(it.id);
-    if (held) it.order = held.order;
-    else {
-      const base = it.order || orderOf(Number(it.at) || this.now(), 0);
-      const next = this.top + 1n;
-      it.order = base > next ? base : next;
-      this.top = it.order;
+  write(
+    entries: MessageInitShape<typeof EntrySchema>[],
+    o: { childId?: string; linked?: boolean; leaf?: string; endReply?: string; endTools?: string[] } = {},
+  ): Entry[] {
+    const childId = o.childId ?? "";
+    let parent = this.leaf(childId);
+    const out: Entry[] = [];
+    const seen = new Set<string>();
+    for (const i of entries) {
+      const e = create(EntrySchema, i);
+      e.childId = childId;
+      if (!o.linked) e.parent = parent;
+      parent = e.id;
+      if (!e.id || this.entry(e.id) || seen.has(e.id)) continue;
+      seen.add(e.id);
+      this.redact(e);
+      out.push(e);
     }
-    this.redact(it);
-    // The same again, with nothing of its text waiting: no news to send.
-    if (held && ![...this.holds.values()].some((h) => h.itemId === it.id) && equals(ItemSchema, held, it)) return held;
-    // The item whole: what waited of its streamed text is in it.
-    this.drop((id) => id === it.id);
-    this.ev({ case: "item", value: it });
-    return it;
+    const leaf = o.leaf ?? (entries.length ? parent : this.leaf(childId));
+    let live: Live | undefined;
+    if (o.endReply || o.endTools?.length) {
+      live = clone(LiveSchema, this.state.live ?? create(LiveSchema));
+      if (o.endReply) {
+        const id = o.endReply;
+        this.drop((r) => r === id);
+        live.replies = live.replies.filter((r) => r.id !== id);
+      }
+      for (const t of o.endTools ?? []) delete live.tools[t];
+      if (this.state.live && equals(LiveSchema, this.state.live, live)) live = undefined;
+    }
+    if (!out.length && leaf === this.leaf(childId)) {
+      if (live) this.ev({ case: "live", value: live });
+      return out;
+    }
+    // Nothing new: the leaf moved to an entry written before.
+    if (!out.length && !live) {
+      this.move(leaf, { childId });
+      return out;
+    }
+    const whole = create(SessionEventSchema, { body: { case: "appended", value: { entries: out, leaf, childId, live } } });
+    // Holders get the latest of many: the rest they ask for (Older).
+    const t = tail(out, WINDOW, WINDOW_BYTES);
+    if (!t.more) this.send(whole);
+    else this.send(whole, create(SessionEventSchema, { body: { case: "appended", value: { entries: t.entries, leaf, childId, live } } }));
+    return out;
   }
 
-  /** Text streamed into an agent message's block. */
-  append(itemId: string, block: number, text: string, kind = 1): void {
+  /** The log's leaf moved to an entry written before. */
+  move(leaf: string, o: { childId?: string; composerText?: string } = {}): void {
+    const childId = o.childId ?? "";
+    if (leaf === this.leaf(childId)) return;
+    this.ev({ case: "moved", value: { $typeName: "pirc.v2alpha1.Moved", leaf, childId, composerText: this.mask(o.composerText ?? "") } });
+  }
+
+  private live(change: (l: Live) => void): void {
+    const l = clone(LiveSchema, this.state.live ?? create(LiveSchema));
+    change(l);
+    if (this.state.live && equals(LiveSchema, this.state.live, l)) return;
+    this.ev({ case: "live", value: l });
+  }
+
+  /** The live reply of `id`, if any. */
+  reply(id: string): Entry | undefined {
+    return this.state.live?.replies.find((r) => r.id === id);
+  }
+
+  /**
+   * A reply being written, whole (its blocks so far), in place of any live
+   * reply of its log; undefined takes the reply of `id` out of Live.
+   */
+  setReply(id: string, init: MessageInitShape<typeof EntrySchema> | undefined, childId = ""): void {
+    if (!init) {
+      this.drop((r) => r === id);
+      return this.live((l) => (l.replies = l.replies.filter((r) => r.id !== id)));
+    }
+    const r = create(EntrySchema, { ...init, id, childId });
+    this.redact(r);
+    this.drop((x) => x === id);
+    this.live((l) => {
+      l.replies = l.replies.filter((x) => x.id !== id && x.childId !== childId);
+      l.replies.push(r);
+    });
+  }
+
+  /** A tool running, whole; undefined takes it out of Live. */
+  setTool(callId: string, init: MessageInitShape<typeof LiveToolSchema> | undefined): void {
+    this.live((l) => {
+      if (!init) delete l.tools[callId];
+      else {
+        const t = create(LiveToolSchema, init);
+        t.output = this.mask(t.output);
+        l.tools[callId] = t;
+      }
+    });
+  }
+
+  /** The plans as they stand. */
+  setPlans(plans: MessageInitShape<typeof PlanSchema>[]): void {
+    this.live((l) => {
+      l.plans = plans.map((p) => {
+        const v = create(PlanSchema, p);
+        for (const st of v.steps) st.text = this.mask(st.text);
+        v.document = this.mask(v.document);
+        return v;
+      });
+    });
+  }
+
+  /** Text streamed into a live reply's block. */
+  replyText(replyId: string, block: number, text: string, kind = 1): void {
     if (!text) return;
     if (this.secrets.size) {
       // A secret may be split across appends: each block's end that may
       // begin one waits for the next append to that block, or for the
-      // item's end. A block that waits whole is opened for holders empty,
+      // reply's end. A block that waits whole is opened for holders empty,
       // so that the blocks after it are taken.
-      const key = `${itemId}\u0000${block}`;
-      const h = this.holds.get(key) ?? { itemId, block, kind, text: "", open: false };
+      const key = `${replyId}\u0000${block}`;
+      const h = this.holds.get(key) ?? { replyId, block, kind, text: "", open: false };
       const all = h.text + text;
       const cut = this.safeCut(all);
       h.text = all.slice(cut);
@@ -223,24 +320,24 @@ export class ModelSession {
       h.open = true;
       text = all.slice(0, cut);
     }
-    this.ev({ case: "append", value: { $typeName: "pirc.v2alpha1.ItemAppend", itemId, block, kind, text: this.mask(text) } });
+    this.ev({ case: "replyText", value: { $typeName: "pirc.v2alpha1.ReplyText", replyId, block, kind, text: this.mask(text) } });
   }
 
   /**
-   * Sends what streamed text of `itemId` still waits (masked), so that its
-   * item here is whole: when it has ended, and before reading it back.
+   * Sends what streamed text of `replyId` still waits (masked), so that its
+   * live reply here is whole: before reading it back to write its entry.
    */
-  release(itemId: string): void {
+  release(replyId: string): void {
     for (const [key, h] of [...this.holds].sort((x, y) => x[1].block - y[1].block)) {
-      if (h.itemId !== itemId) continue;
+      if (h.replyId !== replyId) continue;
       this.holds.delete(key);
-      if (h.text) this.ev({ case: "append", value: { $typeName: "pirc.v2alpha1.ItemAppend", itemId, block: h.block, kind: h.kind, text: this.mask(h.text) } });
+      if (h.text) this.ev({ case: "replyText", value: { $typeName: "pirc.v2alpha1.ReplyText", replyId, block: h.block, kind: h.kind, text: this.mask(h.text) } });
     }
   }
 
-  // Holds of items given whole, or cut away, wait no more.
-  private drop(which: (itemId: string) => boolean): void {
-    for (const [key, h] of this.holds) if (which(h.itemId)) this.holds.delete(key);
+  // Holds of replies ended, or given whole, wait no more.
+  private drop(which: (replyId: string) => boolean): void {
+    for (const [key, h] of this.holds) if (which(h.replyId)) this.holds.delete(key);
   }
 
   // Where `all` may be sent up to: before any secret it holds part of, and
@@ -264,41 +361,6 @@ export class ModelSession {
       }
     }
     return cut;
-  }
-
-
-  /** Cuts every list after `afterItemId` (empty: all of it). */
-  truncateAfter(afterItemId: string, composerText = ""): void {
-    const order = afterItemId ? this.find(afterItemId)?.order : 0n;
-    if (order === undefined) return;
-    this.drop((id) => (this.find(id)?.order ?? 0n) > order);
-    this.ev({ case: "truncate", value: { $typeName: "pirc.v2alpha1.Truncate", afterOrder: order, composerText } });
-  }
-
-  replace(items: MessageInitShape<typeof ItemSchema>[], composerText = ""): void {
-    // Every item is given whole: nothing streamed waits any more.
-    this.holds.clear();
-    let last = 0n;
-    const all = items.map((i) => {
-      const it = create(ItemSchema, i);
-      // An item held keeps its order where it still rises.
-      const was = this.find(it.id)?.order;
-      const base = was && was > last ? was : it.order || orderOf(Number(it.at) || this.now(), 0);
-      it.order = base > last ? base : last + 1n;
-      last = it.order;
-      if (last > this.top) this.top = last;
-      this.redact(it);
-      return it;
-    });
-    const whole = create(SessionEventSchema, { body: { case: "replace", value: { items: all, composerText } } });
-    // Holders get the latest items, as a Snapshot gives them; the earlier
-    // ones they ask for (HistoryRequest), from the whole list kept here.
-    const main = all.filter((it) => !it.childId);
-    const t = tail(main, WINDOW, WINDOW_BYTES);
-    if (!t.more) return this.send(whole);
-    const kept = new Set(t.items);
-    const latest = all.filter((it) => it.childId || kept.has(it));
-    this.send(whole, create(SessionEventSchema, { body: { case: "replace", value: { items: latest, composerText, moreBefore: true, floorOrder: t.items[0].order } } }));
   }
 
   /** A request opened, or changed (its revision rises when it changes). */
@@ -400,7 +462,7 @@ export class ModelSession {
   }
 
   ended(reason: number, replacedBy = "", message = ""): void {
-    for (const id of new Set([...this.holds.values()].map((h) => h.itemId))) this.release(id);
+    for (const id of new Set([...this.holds.values()].map((h) => h.replyId))) this.release(id);
     this.ev({ case: "ended", value: { $typeName: "pirc.v2alpha1.Ended", reason, replacedBy, message } });
     this.flush();
   }
@@ -430,28 +492,26 @@ export class ModelSession {
     return out + text.slice(from);
   }
 
-  private redact(it: Item): void {
+  private redact(e: Entry): void {
     if (!this.secrets.size) return;
-    it.text = this.mask(it.text);
-    const k = it.kind;
-    if (k.case === "agent") for (const b of k.value.blocks) b.text = this.mask(b.text);
-    else if (k.case === "tool") {
+    e.text = this.mask(e.text);
+    e.title = this.mask(e.title);
+    const k = e.kind;
+    if (k.case === "agent") {
+      for (const b of k.value.blocks) b.text = this.mask(b.text);
+      k.value.error = this.mask(k.value.error);
+    } else if (k.case === "call") {
       k.value.input = this.mask(k.value.input);
-      k.value.output = this.mask(k.value.output);
       k.value.summary = this.mask(k.value.summary);
       k.value.description = this.mask(k.value.description);
+    } else if (k.case === "result") {
+      k.value.output = this.mask(k.value.output);
       for (const c of k.value.changes) c.patch = this.mask(c.patch);
     } else if (k.case === "user") k.value.text = this.mask(k.value.text);
     else if (k.case === "command") k.value.output = this.mask(k.value.output);
     else if (k.case === "compacted") k.value.summary = this.mask(k.value.summary);
     else if (k.case === "branchSummary") k.value.summary = this.mask(k.value.summary);
     else if (k.case === "custom") k.value.markdown = this.mask(k.value.markdown);
-    else if (k.case === "plan") {
-      for (const st of k.value.steps) st.text = this.mask(st.text);
-      k.value.document = this.mask(k.value.document);
-    }
-    if (k.case === "agent") k.value.error = this.mask(k.value.error);
-    it.title = this.mask(it.title);
   }
 
   // --- what clients ask ---------------------------------------------------
@@ -574,37 +634,36 @@ function optionsOf(r: Request) {
   }
 }
 
-export function accepted(itemId: string): SessionReply {
-  return create(SessionReplySchema, { body: { case: "accepted", value: create(AcceptedSchema, { itemId }) } });
+export function accepted(entryId: string): SessionReply {
+  return create(SessionReplySchema, { body: { case: "accepted", value: create(AcceptedSchema, { entryId }) } });
 }
 
 export function rejection(code: number, message: string): SessionReply {
   return create(SessionReplySchema, { body: { case: "rejection", value: { $typeName: "pirc.v2alpha1.Rejection", code, message } } });
 }
 
-// What a Snapshot, or a Replace, carries of the main list; earlier items
-// come by HistoryRequest.
+// What a Snapshot carries of each path, and an Appended of many entries;
+// earlier ones come by Older (HistoryRequest).
 export const WINDOW = 200;
 export const WINDOW_BYTES = 4 * 1024 * 1024;
 
-/**
- * The last of `items`, at most `n` and `bytes` encoded, widened back so as
- * not to start inside a tie of orders; `more` when earlier ones are left out.
- */
-export function tail(items: Item[], n: number, bytes = Infinity): { items: Item[]; more: boolean } {
-  let from = items.length;
+/** The last of `entries`, at most `n` and `bytes` encoded (at least one); `more` when earlier ones are left out. */
+export function tail(entries: Entry[], n: number, bytes = Infinity): { entries: Entry[]; more: boolean } {
+  let from = entries.length;
   let size = 0;
-  while (from > 0 && items.length - from < n) {
-    const b = bytes === Infinity ? 0 : toBinary(ItemSchema, items[from - 1]).length;
-    if (size + b > bytes && from < items.length) break;
+  while (from > 0 && entries.length - from < n) {
+    const b = bytes === Infinity ? 0 : toBinary(EntrySchema, entries[from - 1]!).length;
+    if (size + b > bytes && from < entries.length) break;
     size += b;
     from--;
   }
-  while (from > 0 && from < items.length && items[from - 1].order === items[from].order) from--;
-  return { items: from ? items.slice(from) : items, more: from > 0 };
+  return { entries: from ? entries.slice(from) : entries, more: from > 0 };
 }
 
-/** The order recipe: Unix ms times 1024 plus the position within the ms. */
-export function orderOf(ms: number, position: number): bigint {
-  return BigInt(Math.floor(ms)) * 1024n + BigInt(Math.min(Math.max(0, position), 1023));
+/** What a Snapshot carries: the latest of each path, all else whole. */
+export function snapshotState(s: SessionState): SessionState {
+  const out = clone(SessionStateSchema, s);
+  out.entries = [];
+  for (const childId of ["", ...Object.keys(s.childLeaves)]) out.entries.push(...tail(conversation(s, childId).entries, WINDOW, WINDOW_BYTES).entries.map((e) => clone(EntrySchema, e)));
+  return out;
 }

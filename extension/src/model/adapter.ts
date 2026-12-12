@@ -16,11 +16,11 @@ import {
   SnapshotSchema,
   type PircdFrame,
 } from "@pirc/protocol/local";
-import { ItemSchema, SessionStateSchema, type Item, type SessionEvent, type SessionState } from "@pirc/protocol/session";
+import { EntrySchema, pageFrom, PageSchema, SessionStateSchema, type Entry, type SessionEvent, type SessionState } from "@pirc/protocol/session";
 
 import { PastSessionsSchema, type ListPastSessions } from "@pirc/protocol/v2";
 
-import { FAILED, GONE, NOT_OFFERED, Refused, rejection, tail, WINDOW, WINDOW_BYTES, type ModelSession } from "./session.ts";
+import { FAILED, GONE, NOT_OFFERED, Refused, rejection, snapshotState, tail, WINDOW_BYTES, type ModelSession } from "./session.ts";
 
 export { tail, WINDOW } from "./session.ts";
 
@@ -41,7 +41,7 @@ export interface Link {
   sendFrame(f: ModelFrame): boolean;
 }
 
-// A Snapshot part's items, in encoded bytes, well under the link's frame.
+// A Snapshot part's entries, in encoded bytes, well under the link's frame.
 export const PART_BYTES = 4 * 1024 * 1024;
 export const PAGE_MAX = 200;
 
@@ -110,14 +110,7 @@ export class ModelAdapter {
 
   private snapshot(s: ModelSession, requestId: bigint): void {
     s.flush();
-    const state = s.snapshot();
-    const main = tail(state.items, WINDOW);
-    if (main.more) {
-      state.items = main.items;
-      state.moreBefore = true;
-      state.floorOrder = main.items[0].order;
-    }
-    const parts = split(state);
+    const parts = split(snapshotState(s.state));
     parts.forEach((p, i) => {
       const ok = this.link.sendFrame({
         case: "snapshot",
@@ -162,19 +155,18 @@ export class ModelAdapter {
         return true;
       }
       case "historyRequest": {
+        // The path up to the entry asked for, from the whole log kept here;
+        // an empty page when it is not held (another run's, or none).
         const h = k.value;
         const s = this.sessions.get(h.sessionId);
-        const page = create(HistoryPageSchema, { id: h.id, run: s?.run ?? "" });
-        // Another run's orders mean nothing here: an empty page with this
-        // run says so, and pircd asks again from a Snapshot.
-        if (s && h.run === s.run) {
-          const list = h.childId ? (s.state.childItems[h.childId]?.items ?? []) : s.state.items;
-          const before = list.filter((it) => it.order < h.beforeOrder);
-          const t = tail(before, Math.min(h.limit || PAGE_MAX, PAGE_MAX), WINDOW_BYTES);
-          page.items = t.items;
-          page.moreBefore = t.more;
+        const p = s ? pageFrom(s.state, h.upto, Math.min(h.limit || PAGE_MAX, PAGE_MAX)) : undefined;
+        const page = create(PageSchema, { upto: h.upto });
+        if (p) {
+          const t = tail(p.entries, p.entries.length, WINDOW_BYTES);
+          page.entries = t.entries;
+          page.more = t.more || p.more;
         }
-        this.link.sendFrame({ case: "historyPage", value: page });
+        this.link.sendFrame({ case: "historyPage", value: create(HistoryPageSchema, { id: h.id, page }) });
         return true;
       }
       case "pastSessionsRequest": {
@@ -197,24 +189,23 @@ export class ModelAdapter {
   }
 }
 
-// A state over PART_BYTES as parts, oldest items first; parts after the
-// first carry items only.
+// A state over PART_BYTES as parts, the entries split in order; parts
+// after the first carry entries only.
 function split(state: SessionState): SessionState[] {
-  const size = (it: Item) => toBinary(ItemSchema, it).length;
-  const items = state.items;
+  const size = (e: Entry) => toBinary(EntrySchema, e).length;
   let total = 0;
-  for (const it of items) total += size(it);
+  for (const e of state.entries) total += size(e);
   if (total <= PART_BYTES) return [state];
-  const parts: Item[][] = [[]];
+  const parts: Entry[][] = [[]];
   let n = 0;
-  for (const it of items) {
-    const b = size(it);
-    if (n + b > PART_BYTES && parts[parts.length - 1].length) {
+  for (const e of state.entries) {
+    const b = size(e);
+    if (n + b > PART_BYTES && parts[parts.length - 1]!.length) {
       parts.push([]);
       n = 0;
     }
-    parts[parts.length - 1].push(it);
+    parts[parts.length - 1]!.push(e);
     n += b;
   }
-  return parts.map((p, i) => (i === 0 ? { ...state, items: p } : create(SessionStateSchema, { items: p, run: state.run })));
+  return parts.map((p, i) => (i === 0 ? { ...state, entries: p } : create(SessionStateSchema, { entries: p })));
 }

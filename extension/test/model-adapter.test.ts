@@ -5,41 +5,44 @@ import { create, toBinary } from "@bufbuild/protobuf";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { HistoryPageSchema, ManifestSchema, PircdFrameSchema } from "@pirc/protocol/local";
-import { SessionCommandSchema } from "@pirc/protocol/session";
+import { EntrySchema, SessionCommandSchema } from "@pirc/protocol/session";
 import { ModelAdapter, tail, WINDOW, type ModelFrame } from "../src/model/adapter.ts";
-import { ModelSession, orderOf } from "../src/model/session.ts";
+import { ModelSession } from "../src/model/session.ts";
+
+const user = (id: string, text = id) => ({ id, kind: { case: "user" as const, value: { text } } });
 
 function rig() {
   const sent: ModelFrame[] = [];
   let up = true;
   const a = new ModelAdapter({ sendFrame: (f) => (up ? (sent.push(f), true) : false) }, () => create(ManifestSchema, { minor: 5 }));
   const handler = { async prompt() { return "u1"; }, async answer() {}, async setSetting() {}, async action() {} };
-  const s = new ModelSession({ sessionId: "s1", emit: a.emitter("s1"), handler, run: "r1" });
+  const s = new ModelSession({ sessionId: "s1", emit: a.emitter("s1"), handler });
   a.add(s);
   return { a, s, sent, down: () => { up = false; a.lost(); }, upAgain: () => { up = true; } };
 }
 
 test("nothing is sent before a connection; then Manifest, Snapshot, Events, in that order, again after a reconnect", async () => {
   const { a, s, sent, down, upAgain } = rig();
-  s.item({ id: "u", kind: { case: "user", value: { text: "hi" } } });
+  s.write([user("u", "hi")]);
   s.flush();
   assert.equal(sent.length, 0);
   a.onConnected();
   assert.deepEqual(sent.map((f) => f.case), ["manifest", "snapshot"]);
-  s.item({ id: "a", kind: { case: "agent", value: {} } });
+  s.setReply("a", { kind: { case: "agent", value: {} } });
   s.flush();
   assert.deepEqual(sent.map((f) => f.case), ["manifest", "snapshot", "events"]);
   down();
-  s.append("a", 0, "lost");
+  s.replyText("a", 0, "lost");
   s.flush();
   upAgain();
   a.onConnected();
   assert.deepEqual(sent.map((f) => f.case), ["manifest", "snapshot", "events", "manifest", "snapshot"]);
   const snap = sent[4];
   assert.ok(snap.case === "snapshot");
-  const held = snap.value.state?.items.find((i) => i.id === "a");
+  const held = snap.value.state?.live?.replies.find((i) => i.id === "a");
   assert.ok(held?.kind.case === "agent");
-  assert.equal(held.kind.value.blocks[0].text, "lost");
+  assert.equal(held.kind.value.blocks[0]!.text, "lost");
+  assert.deepEqual(snap.value.state?.entries.map((e) => e.id), ["u"]);
 });
 
 test("a command is carried out and replied to by id; an ended session's is refused", async () => {
@@ -53,32 +56,43 @@ test("a command is carried out and replied to by id; an ended session's is refus
   assert.deepEqual(replies.sort(), ["accepted", "rejection"]);
 });
 
-test("a Snapshot carries the last items, not starting inside a tie; history pages back from the floor, in this run only", () => {
+test("a Snapshot carries the path's last entries; history pages back along the path from what the adapter keeps, empty for an entry not held", () => {
   const { a, s, sent } = rig();
-  for (let i = 0; i < WINDOW + 50; i++) s.item({ id: `i${i}`, order: orderOf(1000 + i, 0), kind: { case: "user", value: { text: `${i}` } } });
+  s.write(Array.from({ length: WINDOW + 50 }, (_, i) => user(`i${i}`)));
+  // A branch: the path the snapshot carries goes through i9, not i10 on.
+  s.write([{ ...user("b0"), parent: "i9" }], { linked: true });
   a.onConnected();
   const snap = sent.find((f) => f.case === "snapshot");
   assert.ok(snap?.case === "snapshot");
   const st = snap.value.state!;
-  assert.equal(st.items.length, WINDOW);
-  assert.equal(st.moreBefore, true);
-  assert.equal(st.floorOrder, st.items[0].order);
-  a.onFrame(create(PircdFrameSchema, { kind: { case: "historyRequest", value: { id: 3n, sessionId: "s1", beforeOrder: st.floorOrder, limit: 30, run: "r1" } } }));
-  a.onFrame(create(PircdFrameSchema, { kind: { case: "historyRequest", value: { id: 4n, sessionId: "s1", beforeOrder: st.floorOrder, limit: 30, run: "old" } } }));
+  assert.deepEqual(st.entries.map((e) => e.id), [...Array.from({ length: 10 }, (_, i) => `i${i}`), "b0"]);
+  assert.equal(st.leaf, "b0");
+  s.move(`i${WINDOW + 49}`);
+  a.onConnected();
+  const last = sent.filter((f) => f.case === "snapshot").at(-1);
+  assert.ok(last?.case === "snapshot");
+  const st2 = last.value.state!;
+  assert.equal(st2.entries.length, WINDOW);
+  assert.equal(st2.entries[0]!.id, "i50");
+  a.onFrame(create(PircdFrameSchema, { kind: { case: "historyRequest", value: { id: 3n, sessionId: "s1", upto: "i49", limit: 30 } } }));
+  a.onFrame(create(PircdFrameSchema, { kind: { case: "historyRequest", value: { id: 4n, sessionId: "s1", upto: "earlier-run", limit: 30 } } }));
+  a.onFrame(create(PircdFrameSchema, { kind: { case: "historyRequest", value: { id: 5n, sessionId: "s1", upto: "i5", limit: 30 } } }));
   const pages = sent.filter((f) => f.case === "historyPage").map((f) => (f.case === "historyPage" ? f.value : undefined)!);
-  assert.equal(pages[0].items.length, 30);
-  assert.equal(pages[0].moreBefore, true);
-  assert.equal(st.items[0].id, "i50");
-  assert.equal(pages[0].items[29].id, "i49");
-  assert.equal(pages[1].items.length, 0);
-  assert.equal(pages[1].run, "r1");
+  assert.deepEqual(pages.map((p) => p.id), [3n, 4n, 5n]);
+  assert.equal(pages[0]!.page!.entries.length, 30);
+  assert.deepEqual([pages[0]!.page!.entries[0]!.id, pages[0]!.page!.entries[29]!.id, pages[0]!.page!.more], ["i20", "i49", true]);
+  assert.deepEqual([pages[1]!.page!.upto, pages[1]!.page!.entries.length], ["earlier-run", 0]);
+  assert.deepEqual([pages[2]!.page!.entries.map((e) => e.id).join(), pages[2]!.page!.more], ["i0,i1,i2,i3,i4,i5", false]);
 });
 
-test("tail widens back over a tie", () => {
-  const it = (id: string, o: bigint) => ({ id, order: o }) as any;
-  const r = tail([it("a", 1n), it("b", 2n), it("c", 2n), it("d", 3n)], 2);
-  assert.deepEqual(r.items.map((x: any) => x.id), ["b", "c", "d"]);
+test("tail keeps the last entries within the count and the bytes, at least one", () => {
+  const e = (id: string, n = 1) => create(EntrySchema, { id, kind: { case: "user", value: { text: "x".repeat(n) } } });
+  const r = tail([e("a"), e("b"), e("c"), e("d")], 2);
+  assert.deepEqual(r.entries.map((x) => x.id), ["c", "d"]);
   assert.equal(r.more, true);
+  const big = tail([e("a", 100), e("b", 100)], 5, 10);
+  assert.deepEqual([big.entries.map((x) => x.id), big.more], [["b"], true]);
+  assert.equal(tail([e("a")], 5).more, false);
 });
 
 test("past sessions are listed by the adapter's lister, or refused without one", async () => {
@@ -101,12 +115,14 @@ test("past sessions are listed by the adapter's lister, or refused without one",
 
 test("a history page stays within the byte budget, so a page of big items fits a frame", () => {
   const { a, s, sent } = rig();
-  for (let i = 0; i < 300; i++) s.item({ id: `i${i}`, order: orderOf(1000 + i, 0), kind: { case: "user", value: { text: "x".repeat(60_000) } } });
+  s.write(Array.from({ length: 300 }, (_, i) => user(`i${i}`, "x".repeat(60_000))));
   a.onConnected();
-  a.onFrame(create(PircdFrameSchema, { kind: { case: "historyRequest", value: { id: 7n, sessionId: "s1", beforeOrder: s.state.items[299].order, limit: 200, run: "r1" } } }));
+  a.onFrame(create(PircdFrameSchema, { kind: { case: "historyRequest", value: { id: 7n, sessionId: "s1", upto: "i299", limit: 200 } } }));
   const page = sent.find((f) => f.case === "historyPage");
   assert.ok(page?.case === "historyPage");
-  assert.ok(page.value.items.length > 0 && page.value.items.length < 200 && page.value.moreBefore);
+  const p = page.value.page!;
+  assert.ok(p.entries.length > 0 && p.entries.length < 200 && p.more);
+  assert.equal(p.entries.at(-1)?.id, "i299");
   assert.ok(toBinary(HistoryPageSchema, page.value).length <= 4 * 1024 * 1024 + 70_000);
 });
 
@@ -115,7 +131,7 @@ test("a reply to a command from an earlier connection is not sent on the next: t
   let finish!: () => void;
   const a = new ModelAdapter({ sendFrame: (f) => (sent.push(f), true) }, () => create(ManifestSchema, { minor: 5 }));
   const handler = { prompt: () => new Promise<string>((r) => (finish = () => r("u1"))), async answer() {}, async setSetting() {}, async action() {} };
-  a.add(new ModelSession({ sessionId: "s1", emit: a.emitter("s1"), handler, run: "r1" }));
+  a.add(new ModelSession({ sessionId: "s1", emit: a.emitter("s1"), handler }));
   a.onConnected();
   a.onFrame(create(PircdFrameSchema, { kind: { case: "command", value: { id: 1n, sessionId: "s1", client: "phone", command: create(SessionCommandSchema, { body: { case: "prompt", value: { text: "go" } } }) } } }));
   a.lost();

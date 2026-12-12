@@ -4,8 +4,8 @@
 // link or process: bridge.ts feeds it lines and carries its commands, and
 // tests do the same.
 import { create } from "@bufbuild/protobuf";
-import type { FileChange, Item, Option, Request } from "@pirc/protocol/session";
-import { findItem } from "@pirc/protocol/session";
+import type { MessageInitShape } from "@bufbuild/protobuf";
+import type { EntrySchema, FileChange, Option, Request } from "@pirc/protocol/session";
 import { OptionSchema } from "@pirc/protocol/session";
 
 import { cutText, fileChange } from "../pi/items.ts";
@@ -98,7 +98,8 @@ export class ClaudeSession {
   private name = "";
   private userN = 0;
   // Ids are this run's, so that a resumed session's never name another
-  // message the same: Claude Code's lines carry no ids of their own.
+  // entry the same: Claude Code's lines carry no ids of their own, and its
+  // tool ids come again when a resumed session's history is read.
   private readonly runTag = Math.random().toString(36).slice(2, 10);
 
   constructor(o: ClaudeOptions) {
@@ -110,7 +111,12 @@ export class ClaudeSession {
     return `${this.runTag}.${local}`;
   }
 
-  /** An item's text cut to the cap, its `cut` set when it was. */
+  /** A tool call's entry id, from Claude's tool id. */
+  private callId(toolUseId: string): string {
+    return this.id(`c.${toolUseId}`);
+  }
+
+  /** An entry's text cut to the cap, its `cut` set when it was. */
   private cut<T>(text: string, make: (t: string) => T): T & { cut: boolean } {
     const [t, cut] = cutText(text);
     return { ...make(t), cut };
@@ -131,7 +137,8 @@ export class ClaudeSession {
       case "hello":
         return this.hello(e);
       case "user":
-        return this.user(String(e.text ?? ""), fromOrigin(String(e.origin ?? "composer")));
+        this.user(String(e.text ?? ""), fromOrigin(String(e.origin ?? "composer")));
+        return;
       case "turn_start":
         this.turn++;
         this.aborted = false;
@@ -145,16 +152,24 @@ export class ClaudeSession {
         return this.stepEnd(e);
       case "tool_block":
         if (typeof e.id === "string" && e.id) this.stepTools.push(e.id);
-        return this.toolItem(String(e.id), String(e.name), { status: 1 });
-      case "tool_start":
-        this.calls.set(String(e.key), String(e.id));
-        return this.toolItem(String(e.id), String(e.name), { status: 2, input: JSON.stringify(e.input ?? {}) });
+        return;
+      case "tool_start": {
+        const id = String(e.id);
+        if (!id || id === "undefined") return;
+        this.calls.set(String(e.key), id);
+        const input = JSON.stringify(e.input ?? {});
+        // Its call is written at the step's end; a step that ended unsaid
+        // leaves it to be written here.
+        if (!this.model.entry(this.callId(id))) this.writeCalls([{ id, name: String(e.name), input }]);
+        this.inputs.set(id, input);
+        return this.model.setTool(this.callId(id), { status: 2, cancellable: true, turnId: this.turnId() });
+      }
       case "tool_end": {
         // Matched by the plugin's short key: Claude Code may scrub the id
         // from a line that carries a tool's output.
         const id = this.calls.get(String(e.key));
         this.calls.delete(String(e.key));
-        if (id !== undefined) this.toolItem(id, String(e.name), { status: e.isError ? 4 : 3, output: String(e.text ?? "") });
+        if (id !== undefined) this.toolEnd(id, String(e.name), e.isError === true, String(e.text ?? ""));
         return;
       }
       case "usage":
@@ -164,10 +179,10 @@ export class ClaudeSession {
         return this.state();
       case "compacted": {
         const [summary] = cutText(String(e.summary ?? ""));
-        this.model.item({
-          id: this.id(`c${++this.compactions}`), at: BigInt(this.now()), title: "Compacted",
+        this.model.write([{
+          id: this.id(`k${++this.compactions}`), at: BigInt(this.now()), title: "Compacted",
           kind: { case: "compacted", value: { summary, tokensBefore: BigInt(Number(e.tokensBefore) || 0), tokensAfter: BigInt(Number(e.tokensAfter) || 0), trigger: e.auto ? 2 : 1 } },
-        });
+        }]);
         return;
       }
       case "turn_end":
@@ -265,6 +280,7 @@ export class ClaudeSession {
     let at = 0n;
     let turns = 0;
     let turnId = "";
+    const out: MessageInitShape<typeof EntrySchema>[] = [];
     for (const r of rows) {
       const t = r.uuid ? stamps.get(r.uuid) : undefined;
       if (t) at = BigInt(t);
@@ -272,42 +288,72 @@ export class ClaudeSession {
         const text = typed(r.text ?? "");
         // Each prompt typed starts a turn of the history.
         if (text) turnId = `h${++turns}`;
-        if (text) this.model.item({ id: this.id(`h${n++}`), turnId, at, ...this.cut(text, (t) => ({ kind: { case: "user", value: { text: t, from: 0 } } })) });
+        if (text) out.push({ id: this.id(`h${n++}`), turnId, at, ...this.cut(text, (t) => ({ kind: { case: "user" as const, value: { text: t, from: 0 } } })) });
         continue;
       }
       const uses = r.toolUses ?? [];
-      if (r.text) this.model.item({ id: this.id(`h${n++}`), turnId, at, ...this.cut(r.text, (t) => ({ kind: { case: "agent", value: { blocks: [{ kind: 1, text: t }], stopReason: uses.length ? 2 : 1 } } })) });
+      if (r.text) out.push({ id: this.id(`h${n++}`), turnId, at, ...this.cut(r.text, (t) => ({ kind: { case: "agent" as const, value: { blocks: [{ kind: 1, text: t }], stopReason: uses.length ? 2 : 1 } } })) });
+      for (const u of uses) out.push(this.callEntry(u.tool_use_id, u.tool, JSON.stringify(u.input ?? {}), turnId, at));
+      // A call with no result never ended.
       for (const u of uses) {
+        if (u.text === undefined) continue;
         const input = JSON.stringify(u.input ?? {});
-        this.model.item({
-          id: u.tool_use_id,
-          turnId,
-          at,
-          kind: {
-            case: "tool",
-            value: {
-              name: u.tool,
-              kind: TOOL_KIND[u.tool] ?? 10,
-              status: u.text === undefined ? 5 : u.isError ? 4 : 3,
-              summary: summarize(u.tool, input),
-              description: said(input),
-              // Counted by the plugin before it cut the input.
-              changes: changesOf(u.tool, input, u.text).map((c) => (Array.isArray(u.counts) ? { ...c, added: Number(u.counts[0]) || 0, removed: Number(u.counts[1]) || 0 } : c)),
-              ...inOut(input, u.text ?? ""),
-            },
-          },
-        });
+        // Counted by the plugin before it cut the input.
+        const changes = changesOf(u.tool, input, u.text).map((c) => (Array.isArray(u.counts) ? { ...c, added: Number(u.counts[0]) || 0, removed: Number(u.counts[1]) || 0 } : c));
+        out.push(this.resultEntry(u.tool_use_id, u.isError === true, u.text, changes, turnId, at));
       }
+    }
+    this.model.write(out);
+  }
+
+  private callEntry(toolUseId: string, name: string, input: string, turnId: string, at: bigint): MessageInitShape<typeof EntrySchema> {
+    const [i, inputCut] = cutText(input);
+    return {
+      id: this.callId(toolUseId),
+      turnId,
+      at,
+      kind: { case: "call", value: { name, kind: TOOL_KIND[name] ?? 10, summary: summarize(name, input), description: said(input), input: i, inputCut } },
+    };
+  }
+
+  private resultEntry(toolUseId: string, isError: boolean, output: string, changes: FileChange[], turnId: string, at: bigint): MessageInitShape<typeof EntrySchema> {
+    const [o, outputCut] = cutText(output);
+    const callId = this.callId(toolUseId);
+    return { id: `${callId}:r`, turnId, at, kind: { case: "result", value: { callId, status: isError ? 4 : 3, output: o, outputCut, changes } } };
+  }
+
+  // Calls of the step, written after its reply; each waits to start.
+  private writeCalls(calls: { id: string; name: string; input: string }[], endReply?: string, before: MessageInitShape<typeof EntrySchema>[] = []): void {
+    const at = BigInt(this.now());
+    const fresh = calls.filter((c) => !this.model.entry(this.callId(c.id)));
+    this.model.write([...before, ...fresh.map((c) => this.callEntry(c.id, c.name, c.input, this.turnId(), at))], { endReply });
+    for (const c of fresh) {
+      this.inputs.set(c.id, c.input);
+      this.model.setTool(this.callId(c.id), { status: 1, turnId: this.turnId() });
     }
   }
 
-  private user(text: string, from: number, client = "", idempotencyKey = ""): void {
-    if (!text) return;
+  private toolEnd(id: string, name: string, isError: boolean, output: string): void {
+    const callId = this.callId(id);
+    if (!this.model.entry(callId)) this.writeCalls([{ id, name, input: this.inputs.get(id) ?? "{}" }]);
+    if (this.model.entry(`${callId}:r`)) return;
+    const input = this.inputs.get(id);
+    this.inputs.delete(id);
+    // Made from the call's input; a write's result says whether it made
+    // the file.
+    const changes = input !== undefined ? changesOf(name, input, output) : [];
+    this.model.write([this.resultEntry(id, isError, output, changes, this.turnId(), BigInt(this.now()))], { endTools: [callId] });
+  }
+
+  private user(text: string, from: number, client = "", idempotencyKey = ""): string {
+    if (!text) return "";
     // Typed while no turn runs, it starts the next.
-    this.model.item({ id: this.id(`u${this.userN++}`), turnId: this.working ? this.turnId() : `t${this.turn + 1}`, at: BigInt(this.now()), ...this.cut(text, (t) => ({ kind: { case: "user", value: { text: t, from, client, idempotencyKey } } })) });
+    const id = this.id(`u${this.userN++}`);
+    this.model.write([{ id, turnId: this.working ? this.turnId() : `t${this.turn + 1}`, at: BigInt(this.now()), ...this.cut(text, (t) => ({ kind: { case: "user" as const, value: { text: t, from, client, idempotencyKey } } })) }]);
     // Latest's 0 is the agent's reply: a prompt whose sender is not known
     // is still a person's, and previews as one.
     this.model.infoChange({ latest: { from: from || 1, text: text.slice(0, 300), at: BigInt(this.now()) } });
+    return id;
   }
 
   // The step's reply item is made with its first text, so that a step
@@ -322,9 +368,12 @@ export class ClaudeSession {
   private failed = false;
   // The ids of the calls the step streams, in order.
   private stepTools: string[] = [];
+  // Each call's input, by Claude's tool id, until it ends: its changes.
+  private inputs = new Map<string, string>();
 
   private stepStart(model: string): void {
-    if (this.agentItem) this.model.release(this.agentItem);
+    // A step that ended unsaid keeps what it streamed.
+    this.closeReply(0);
     this.step++;
     this.stepModel = model;
     // A model chosen at the terminal (/model) shows here first.
@@ -342,24 +391,20 @@ export class ClaudeSession {
 
   private delta(kind: number, index: number, text: string): void {
     if (!this.agentItem || !text) return;
-    if (!this.held(this.agentItem)) this.model.item({ id: this.agentItem, turnId: this.turnId(), at: BigInt(this.now()), kind: { case: "agent", value: { model: this.stepModel } } });
+    if (!this.model.reply(this.agentItem)) this.model.setReply(this.agentItem, { turnId: this.turnId(), at: BigInt(this.now()), kind: { case: "agent", value: { model: this.stepModel } } });
     let b = this.blocks.get(index);
     if (b === undefined) {
       b = this.nextBlock++;
       this.blocks.set(index, b);
     }
-    this.model.append(this.agentItem, b, text, kind);
-  }
-
-  private held(id: string): Item | undefined {
-    return findItem(this.model.state, id);
+    this.model.replyText(this.agentItem, b, text, kind);
   }
 
   private stepEnd(e: Record<string, any>): void {
     if (!this.agentItem) return;
     // Streamed text still held back (a secret may begin there) is in it.
     this.model.release(this.agentItem);
-    const it = this.held(this.agentItem);
+    const it = this.model.reply(this.agentItem);
     const blocks = it?.kind.case === "agent" ? it.kind.value.blocks.map((b) => ({ kind: b.kind, text: b.text })) : [];
     // A step that streamed nothing still says what it answered.
     let cut = it?.cut ?? false;
@@ -370,8 +415,9 @@ export class ClaudeSession {
     }
     const u = (e.usage ?? {}) as Record<string, number>;
     const stopReason = e.stopReason === null ? 3 : (STOP[e.stopReason ?? ""] ?? 1);
+    const reply: MessageInitShape<typeof EntrySchema>[] = [];
     if (blocks.length) {
-      this.model.item({
+      reply.push({
         id: this.agentItem,
         turnId: this.turnId(),
         at: it?.at ?? BigInt(this.now()),
@@ -393,47 +439,13 @@ export class ClaudeSession {
       }
     }
     // The step's result names its calls by place only: each is the call
-    // streamed in that place.
-    (e.toolUses ?? []).forEach((t: Record<string, unknown>, i: number) => {
-      const id = typeof t.id === "string" && t.id ? t.id : this.stepTools[i];
-      if (id) this.toolItem(id, String(t.name), { status: 1, input: JSON.stringify(t.input ?? {}) });
-    });
+    // streamed in that place. The reply and its calls go in one event, the
+    // reply leaving Live.
+    const calls = (e.toolUses ?? [])
+      .map((t: Record<string, unknown>, i: number) => ({ id: typeof t.id === "string" && t.id ? t.id : this.stepTools[i], name: String(t.name), input: JSON.stringify(t.input ?? {}) }))
+      .filter((c: { id?: string }) => c.id) as { id: string; name: string; input: string }[];
+    this.writeCalls(calls, this.agentItem, reply);
     this.agentItem = "";
-  }
-
-  private toolItem(id: string, name: string, ch: { status: number; input?: string; output?: string }): void {
-    if (!id || id === "undefined") return;
-    const it = this.held(id);
-    const was = it?.kind.case === "tool" ? it.kind.value : undefined;
-    // A call never goes back: a finished one to pending or running, a
-    // running one to pending (its input is kept).
-    if (was && was.status >= 3 && ch.status < 3) return;
-    if (was && was.status === 2 && ch.status === 1) ch = { ...ch, status: 2 };
-    this.model.item({
-      id,
-      turnId: it?.turnId || this.turnId(),
-      at: it?.at || BigInt(this.now()),
-      kind: {
-        case: "tool",
-        value: {
-          name,
-          kind: TOOL_KIND[name] ?? (name.startsWith("mcp__") ? 10 : 10),
-          status: ch.status,
-          summary: ch.input !== undefined ? summarize(name, ch.input) : (was?.summary ?? name),
-          description: ch.input !== undefined ? said(ch.input) : (was?.description ?? ""),
-          // Made again once the result says whether a write made the file.
-          // One whose input was cut keeps its diff; a write's result
-          // still says whether it made the file.
-          changes:
-            ch.input !== undefined || (was && !was.inputCut)
-              ? changesOf(name, ch.input ?? was!.input, ch.output ?? was?.output)
-              : (was?.changes ?? []).map((c) => (name === "Write" && ch.output !== undefined ? { ...c, kind: writeKind(ch.output) } : c)),
-          ...(ch.input !== undefined ? inOut(ch.input, undefined) : { input: was?.input ?? "", inputCut: was?.inputCut ?? false }),
-          ...(ch.output !== undefined ? { output: cutText(ch.output)[0], outputCut: cutText(ch.output)[1] } : { output: was?.output ?? "", outputCut: was?.outputCut ?? false }),
-          cancellable: ch.status === 2,
-        },
-      },
-    });
   }
 
   private usage(e: Record<string, any>): void {
@@ -567,17 +579,28 @@ export class ClaudeSession {
     this.model.infoChange({ notice: { number: this.noticeNumber, kind, text: noticeText(plainText(text)) } });
   }
 
-  // What a turn that ended leaves open: a call still going was cut off, a
+  // What a turn that ended leaves open: a call still going ends cancelled, a
   // reply still streaming stopped (or failed). A question stays: a
   // background agent's may outlive the turn, and the plugin closes each.
   private turnLeft(failed = false): void {
-    for (const it of this.model.state.items) {
-      if (it.kind.case === "tool" && (it.kind.value.status === 1 || it.kind.value.status === 2)) {
-        this.model.item({ ...it, kind: { case: "tool", value: { ...it.kind.value, status: 5, cancellable: false } } });
-      } else if (it.kind.case === "agent" && !it.kind.value.stopReason && it.id === this.agentItem) {
-        this.model.item({ ...it, kind: { case: "agent", value: { ...it.kind.value, stopReason: failed ? 5 : 3 } } });
-      }
-    }
+    const tools = this.model.state.live?.tools ?? {};
+    const open = Object.keys(tools).filter((id) => this.model.entry(id) && !this.model.entry(`${id}:r`));
+    const at = BigInt(this.now());
+    if (open.length) this.model.write(open.map((callId) => ({ id: `${callId}:r`, turnId: tools[callId].turnId, at, kind: { case: "result" as const, value: { callId, status: 5 } } })), { endTools: open });
+    for (const id of Object.keys(this.model.state.live?.tools ?? {})) this.model.setTool(id, undefined);
+    this.inputs.clear();
+    this.closeReply(failed ? 5 : 3);
+  }
+
+  // The step's live reply written as it stands, with this stop reason
+  // (0: not said); one with no text leaves Live with nothing written.
+  private closeReply(stopReason: number): void {
+    if (!this.agentItem) return;
+    this.model.release(this.agentItem);
+    const r = this.model.reply(this.agentItem);
+    if (r?.kind.case === "agent" && r.kind.value.blocks.length) {
+      this.model.write([{ id: r.id, turnId: r.turnId, at: r.at, cut: r.cut, kind: { case: "agent", value: { blocks: r.kind.value.blocks.map((b) => ({ kind: b.kind, text: b.text })), model: r.kind.value.model, stopReason } } }], { endReply: r.id });
+    } else if (r) this.model.setReply(r.id, undefined);
     this.agentItem = "";
   }
 
@@ -655,16 +678,14 @@ export class ClaudeSession {
         if (p.command) {
           if (p.attachments.length) throw new Refused(INVALID, "a command takes no photos");
           await must({ c: "run", command: p.command, args: p.text });
-          this.user(`/${p.command}${p.text ? ` ${p.text}` : ""}`, 2, client, key);
-          return this.model.state.items[this.model.state.items.length - 1]?.id;
+          return this.user(`/${p.command}${p.text ? ` ${p.text}` : ""}`, 2, client, key);
         }
         let text = p.text;
         for (const at of p.attachments) text += `\n\n[Photo from PiRC: ${this.o.savePhoto(this.model.sessionId, at.inline, at.mediaType)}]`;
         text = text.trim();
         await must({ c: "prompt", text, wait: steer ? false : undefined });
-        // The plugin does not hear its own prompt back: the item is ours.
-        this.user(text, 2, client, key);
-        return this.model.state.items[this.model.state.items.length - 1]?.id;
+        // The plugin does not hear its own prompt back: the entry is ours.
+        return this.user(text, 2, client, key);
       },
       answer: async (a, r, client) => {
         const decision = this.decide(r, a);
@@ -762,13 +783,6 @@ export class ClaudeSession {
       },
     };
   }
-}
-
-function inOut(input: string, output: string | undefined) {
-  const [i, inputCut] = cutText(input);
-  if (output === undefined) return { input: i, inputCut };
-  const [o, outputCut] = cutText(output);
-  return { input: i, inputCut, output: o, outputCut };
 }
 
 function opt(id: string, label: string, kind: number, more: Partial<Omit<Option, "$typeName">> = {}): Option {
