@@ -8,7 +8,7 @@ session, and get a notification when a session finishes or needs you.
 The website is [pirc.dev](https://pirc.dev).
 
 PiRC attaches to pi; it does not run pi for you. Run pi in
-[Rex](https://superlogical.com/rex), tmux or herdr and PiRC also shows
+[Rex](https://superlogical.com/rex), herdr or tmux and PiRC also shows
 where each session runs and can open new ones beside it.
 
 ## How it works
