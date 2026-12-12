@@ -56,6 +56,8 @@ export const UPLOAD_PART = 512 * 1024;
 /** Pages of earlier entries fetched for one history, at most, and their size. */
 export const HISTORY_PAGES = 8;
 export const HISTORY_PAGE = 200;
+/** How long a history waits for pages of earlier entries, in all: well within the Client's wait for it. */
+export const HISTORY_MS = 30_000;
 /** Files of today's prompts in pieces, all sessions together, and how long they wait. */
 export const PIECES_MAX = 64 << 20;
 export const PIECES_MS = 10 * 60_000;
@@ -432,6 +434,7 @@ export class ModelLink {
     if (m.body.case !== "historyRequest") return;
     const id = messageRequestId(m);
     const r = m.body.value;
+    const until = Date.now() + HISTORY_MS;
     for (let i = 0; ; i++) {
       const state = h.state;
       if (!state) return deliver(errorReply(id, ErrorCode.SESSION_GONE, "the session has ended"));
@@ -441,7 +444,13 @@ export class ModelLink {
       // Earlier pages would not help: what follows the entry was found, the
       // limit is reached, the frame is full, or the path is whole.
       if (i >= HISTORY_PAGES || !v.truncated || v.fromEntry || cut || (r.limit > 0 && v.items.length >= r.limit) || !p.missing) return deliver(page);
-      const got = await this.ask(h.instance, h.session, { case: "older", value: { limit: HISTORY_PAGE, upto: p.missing } });
+      // A page not come in time is not waited for: the history is what there is.
+      let timer: Parameters<typeof clearTimeout>[0];
+      const got = await Promise.race([
+        this.ask(h.instance, h.session, { case: "older", value: { limit: HISTORY_PAGE, upto: p.missing } }),
+        new Promise<undefined>((r) => (timer = setTimeout(r, Math.max(0, until - Date.now())))),
+      ]);
+      clearTimeout(timer);
       // None came, or it brought nothing new: what there is.
       const now = h.state;
       if (got?.case !== "older" || !now || !got.value.entries.some((e) => !findEntry(now, e.id))) i = HISTORY_PAGES;

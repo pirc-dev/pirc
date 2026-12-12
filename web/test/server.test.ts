@@ -590,6 +590,26 @@ test("a chat whose history was cut asks its session for the items before, when t
   assert.equal(t.client.chat(VID)!.truncated, false);
 });
 
+test("a chat whose history was cut, of a session with none before to give, says so; one not answered is an error to try again", async () => {
+  const t = setup();
+  await t.pair(new SoftAuthenticator());
+  t.client.onState({ state: "ready" });
+  t.client.onFrame(frameIn({ sessionList: { sessions: [{ session: REF, hostLabel: "laptop", announcement: { cwd: "/src/app", hostname: "laptop.local" } }] } }));
+  const at = "2026-10-25T10:00:00Z";
+  const items = Array.from({ length: 50 }, (_, i) => ({ entryId: `u${i}`, turnId: `u${i}`, at, userMessage: { text: `message ${i}` } }));
+  t.client.onFrame(frameIn({ routed: { session: REF, message: { history: { requestId: "id-1", seq: "0", truncated: true, items } } } }));
+  await new Promise((r) => setImmediate(r));
+  const asked = t.req(`/api/chat/${VID}/older?before=e-u0`);
+  await new Promise((r) => setImmediate(r));
+  t.client.onFrame(frameIn({ routed: { session: REF, message: { history: { requestId: "id-2", seq: "0", truncated: true, items } } } }));
+  assert.deepEqual(await (await asked).json(), { id: `run1.${t.log.seq}`, items: [], earlier: false });
+
+  const again = t.req(`/api/chat/${VID}/older?before=e-u0`);
+  await new Promise((r) => setImmediate(r));
+  t.client.onFrame(frameIn({ routed: { session: REF, message: { error: { requestId: "id-3", code: "ERROR_CODE_TIMEOUT", message: "no answer" } } } }));
+  assert.equal((await again).status, 503);
+});
+
 test("on the stream, a chat's reset carries its latest items, and a change to an item it had is marked old", async () => {
   const t = setup();
   await t.pair(new SoftAuthenticator());

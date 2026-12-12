@@ -611,16 +611,17 @@ export class Client {
    * Fetches the items before those a chat holds, when its history was cut,
    * and puts them first: a longer history asked of the session, of which
    * what comes before the chat's first item is kept. Up to CHAT_LIMIT
-   * items in all. Whether any came.
+   * items in all. "more" when some came; "none" when the session has none
+   * before them to give; "failed" when it did not answer.
    */
-  async older(id: string): Promise<boolean> {
+  async older(id: string): Promise<"more" | "none" | "failed"> {
     const s = this.sessions.get(id);
     const first = s?.chat.items[0];
-    if (!s || !first || !s.chat.truncated || s.chat.items.length >= CHAT_LIMIT) return false;
+    if (!s || !first || !s.chat.truncated || s.chat.items.length >= CHAT_LIMIT) return "none";
     const requestId = this.newId();
     const limit = Math.min(CHAT_LIMIT, s.chat.items.length + HISTORY_LIMIT);
     const m = await this.request(s.ref, { case: "historyRequest", value: { requestId, limit } }, requestId);
-    if (this.sessions.get(id) !== s || m.body.case !== "history") return false;
+    if (this.sessions.get(id) !== s || m.body.case !== "history") return "failed";
     // Made aside from the chat, which goes on as it was meanwhile.
     const was = s.chat;
     s.chat = { items: [], truncated: false, loading: false };
@@ -629,9 +630,10 @@ export class Client {
     s.chat = was;
     const head = s.chat.items[0];
     const i = head ? got.findIndex((x) => x.id === head.id) : -1;
-    if (i <= 0) return false;
+    if (i < 0) return "failed";
+    if (i === 0) return "none";
     s.chat = { ...s.chat, items: [...got.slice(0, i), ...s.chat.items], truncated: m.body.value.truncated && s.chat.items.length + i < CHAT_LIMIT };
-    return true;
+    return "more";
   }
 
   private applyHistory(s: Live, h: History): void {

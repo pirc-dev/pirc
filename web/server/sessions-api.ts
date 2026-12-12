@@ -304,12 +304,19 @@ export function sessionApi(app: Hono, o: SessionApiOptions): void {
     if (!older) return c.json({ error: "the chat no longer has that message" }, 409);
     // At the start of what is held, of a history that was cut: the
     // session is asked for the items before.
-    if (!older.earlier && chat.truncated && (await o.client.older(id))) {
+    let none = false;
+    if (!older.earlier && chat.truncated) {
+      const got = await o.client.older(id);
+      // Not answered: said, for the reader to try again.
+      if (got === "failed") return c.json({ error: "the session did not send the messages before these" }, 503);
+      // The session has none to give (an agent that holds only its latest):
+      // the page says earlier ones are not shown.
+      none = got === "none";
       chat = o.client.chat(id);
       older = chat && olderThan(chat, before);
       if (!chat || !older) return c.json({ error: "the chat no longer has that message" }, 409);
     }
-    return c.json({ id: o.log.id(o.log.seq), ...older, earlier: older.earlier || chat.truncated });
+    return c.json({ id: o.log.id(o.log.seq), ...older, earlier: older.earlier || (chat.truncated && !none) });
   });
 
   // Written here rather than with Hono's streamSSE, whose

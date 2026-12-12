@@ -11,7 +11,7 @@ import { ClientFrameSchema, HostFrameSchema, type ClientFrame } from "@pirc/prot
 import type { ClientChannel } from "@pirc/relay-client/channel";
 import { SessionFrameSchema, type SessionFrame } from "@pirc/protocol/v1alpha2";
 
-import { ModelLink } from "../core/hosted/model.ts";
+import { HISTORY_MS, ModelLink } from "../core/hosted/model.ts";
 
 type Init = Parameters<typeof create<typeof HostFrameSchema>>[1];
 const entry = (id: string, parent: string) => ({ id, parent, kind: { case: "agent" as const, value: { blocks: [{ kind: 1, text: id }], stopReason: 1 } } });
@@ -99,4 +99,17 @@ test("unwatched and watched again: the snapshot right behind the unsubscribe's r
   r.host({ body: { case: "reply", value: { clientSeq: unsub.clientSeq, result: { case: "done", value: {} } } } });
   r.host({ body: { case: "snapshot", value: { ref: r.ref, epoch: "e2", seq: 1n, state: { leaf: "e2", entries: [entry("e1", ""), entry("e2", "e1")] } } } });
   assert.equal(r.link.state("pi-a", "s1")?.entries.length, 2);
+});
+
+test("a page of earlier entries not come in time is not waited for: the history is what there is", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const r = rig();
+  r.host({ body: { case: "snapshot", value: { ref: r.ref, epoch: "e1", seq: 1n, state: { leaf: "e5", entries: [entry("e4", "e3"), entry("e5", "e4")] } } } });
+  r.ask();
+  await Promise.resolve();
+  assert.equal(r.lastSend().body.case, "older");
+  assert.deepEqual(r.histories(), []);
+  t.mock.timers.tick(HISTORY_MS);
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+  assert.deepEqual(r.histories(), [["e4", "e5"]]);
 });
