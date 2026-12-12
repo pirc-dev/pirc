@@ -1,4 +1,5 @@
-// v2 clients on a self-hosted relay (pircd/selfrelay.ts): one forgotten
+// v2 clients on a self-hosted relay (pircd/selfrelay.ts): refused unless
+// turned on (SelfRelay.v2On); turned on, one forgotten
 // after an hour unheard, or whose frames could not reach it, is told to
 // say hello again, and a relay whose frames are too small for v2 refuses
 // its hello.
@@ -23,6 +24,7 @@ function rig() {
   model.adapterConnected(a);
   model.adapterFrame(a, fromJson(PiFrameSchema, { snapshot: { sessionId: "s", state: { info: { sessionId: "s" } } } }));
   const relay = new SelfRelay({ relay: "ws://unused", keyFile: "/nonexistent", label: "x" } as unknown as HostConfig, "dev", { instanceId: "pircd", computerSession: () => "computer", lives: () => [], announce() {}, request() {}, onStatus() {}, model, log() {} });
+  relay.v2On = true;
   const out: Record<string, string[]> = { A: [], B: [] };
   const r = relay as unknown as { toClient: (k: Uint8Array, m: SessionMessage) => boolean; v2: (k: Uint8Array, b: Uint8Array, m: SessionMessage, reply: (m: SessionMessage) => void) => void };
   r.toClient = (key, m) => {
@@ -53,6 +55,15 @@ test("a client unheard for an hour is forgotten, and told to say hello again", (
   } finally {
     mock.timers.reset();
   }
+});
+
+test("by default a self-hosted relay refuses a v2 hello: today's protocol only", () => {
+  const { relay, out, v2, replies } = rig();
+  relay.v2On = false;
+  v2(keyA, { hello: { models: [2] } });
+  v2(keyA, { send: { clientSeq: "1", ref: { instance: "i", session: "s" }, subscribe: {} } });
+  assert.deepEqual(out.A, []);
+  assert.deepEqual(replies, ["this relay carries today's protocol only", "say hello first"]);
 });
 
 test("a relay with frames too small for v2 refuses its hello", () => {
@@ -88,6 +99,7 @@ test("the computer's connection goes and comes back: its clients ended, then tol
       },
     };
   });
+  relay.v2On = true;
   relay.start();
   const r = relay as unknown as { v2: (k: Uint8Array, b: Uint8Array, m: SessionMessage, reply: (m: SessionMessage) => void) => void };
   const v2 = (j: JsonValue) => r.v2(keyA, toBinary(ClientFrameSchema, fromJson(ClientFrameSchema, j)), create(SessionMessageSchema), () => {});

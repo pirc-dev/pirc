@@ -508,3 +508,11 @@ test("the adapter sending the session whole again: a branch change to its leaf, 
   assert.deepEqual(short(d.resynced(again)), ["branch u1"]);
   assert.deepEqual(short(derive(d, again, [{ replyText: { replyId: "r", block: 0, text: " far" } }])), ["delta r  far"]);
 });
+
+test("a session's announcement offers v2 only where it is offered and its frames fit", () => {
+  const s = state(START);
+  const models = (ctx: { budget: () => number; v2?: () => boolean }) => new Derivation("cc-1", "s1", { computer: () => computer, ...ctx }, 0n).announcement(s).models;
+  assert.deepEqual(models({ budget: () => 1 << 20 }), [2]);
+  assert.deepEqual(models({ budget: () => 1 << 20, v2: () => false }), []);
+  assert.deepEqual(models({ budget: () => 60 * 1024 }), []);
+});

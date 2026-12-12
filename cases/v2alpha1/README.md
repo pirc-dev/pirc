@@ -96,4 +96,6 @@ given decoded, as a SessionMessage, whose `v2` is given decoded too;
 older clients, checked by `session/`. A client's side is `{"client"}`
 for what it sends, `{"clientIn"}` for what reaches it, and
 `{"clientSpeaks": 1 | 2}` for the protocol it then uses with that
-session.
+session. They describe v2 on a self-hosted relay for when it is offered;
+pircd does not offer it yet, refusing a v2 hello there and announcing no
+`models`, so that clients speak today's protocol.

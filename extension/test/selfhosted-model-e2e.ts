@@ -3,10 +3,9 @@
 // and a fake model) of one computer with "model": true, and the pircd they
 // start. pircd holds a relay connection per pi and one for the computer.
 // A client of today's protocol lists the computer's session and both pis',
-// prompts one and gets its reply derived from the model; a v2 client says
-// hello to the computer's session and gets the welcome, the computer, both
-// sessions and `listed`, subscribes to one and gets its snapshot, then its
-// changes as the pi works. A pi quitting ends its session for both.
+// prompts one and gets its reply derived from the model. No session offers
+// v2, and a v2 client's hello is refused: a self-hosted relay carries
+// today's protocol alone. A pi quitting ends its session.
 //
 //   node --experimental-transform-types --no-warnings extension/test/selfhosted-model-e2e.ts
 //
@@ -98,7 +97,7 @@ try {
   const s1 = pis.find((x) => x.ann.cwd === pi1.work)!;
   const s2 = pis.find((x) => x.ann.cwd === pi2.work)!;
   assert.ok(s1 && s2, `a session per pi: ${json(pis.map((p) => p.ann.cwd))}`);
-  assert.deepEqual(s1.ann.models, [2], "the session says it speaks v2");
+  assert.deepEqual(s1.ann.models, [], "no session offers v2 on a self-hosted relay");
 
   step("today's client prompts pi1 and gets its reply, derived from the model");
   attach(s1.ref);
@@ -108,33 +107,17 @@ try {
   await until("pi1's model asked", () => pi1.modelRequests.length > 0);
   await until("the reply's text", () => replies.some((r) => r.body.case === "event" && json(r.body.value).includes("fake model")));
 
-  step("a v2 client says hello to the computer's session");
+  step("a v2 client's hello is refused: today's protocol only");
   sendV2(own.ref, "h1", { hello: { models: [2], minor: 5 } });
-  await until("listed", () => v2.some((x) => x.f.body.case === "listed"));
-  const kinds = v2.map((x) => x.f.body.case);
-  assert.equal(kinds[0], "welcome");
-  assert.equal(kinds[1], "computer");
-  const entries = v2.filter((x) => x.f.body.case === "session").map((x) => x.f.body.value as { ref: { instance: string; session: string } });
-  assert.deepEqual(new Set(entries.map((e) => `${e.ref.instance}/${e.ref.session}`)), new Set(pis.map((p) => key(p.ref))));
-  for (const x of v2) assert.equal(key(x.on), key(own.ref), "the computer's frames come on its session");
+  const refused = await reply("h1");
+  assert.ok(refused.body.case === "error" && /today's protocol only/.test(refused.body.value.message), json(refused));
+  assert.deepEqual(v2, [], "no v2 frame");
 
-  step("it subscribes to pi2's session: a snapshot, then changes as pi2 works");
-  v2.length = 0;
-  const ref2 = { instance: s2.ref.instanceId, session: s2.ref.sessionId };
-  sendV2(s2.ref, "x1", { send: { clientSeq: "1", ref: ref2, subscribe: {} } });
-  const snap = await until("pi2's snapshot", () => v2.find((x) => x.f.body.case === "snapshot"));
-  assert.equal(key(snap.on), key(own.ref), "on the computer's session, as every v2 frame");
-  assert.ok(v2.some((x) => x.f.body.case === "reply"));
-  sendV2(s2.ref, "x2", { send: { clientSeq: "2", ref: ref2, command: { idempotencyKey: "k1", prompt: { text: "hello from v2" } } } });
-  await until("pi2's model asked", () => pi2.modelRequests.length > 0);
-  await until("pi2's reply as changes", () => v2.some((x) => x.f.body.case === "changes" && json(x.f.body.value).includes("fake model")));
-
-  step("pi2 quits: its session ends for both clients");
+  step("pi2 quits: its session ends");
   pi2.keys("C-c");
   await sleep(200);
   pi2.keys("C-d");
   await until("pi2's session ended", () => ended.has(key(s2.ref)), 15_000);
-  await until("gone, for the v2 client", () => v2.some((x) => x.f.body.case === "gone"), 15_000);
   assert.ok(!ended.has(key(s1.ref)) && !ended.has(key(own.ref)), "the others stay");
   code = 0;
   console.log("ok");

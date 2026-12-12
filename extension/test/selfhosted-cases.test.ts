@@ -59,6 +59,9 @@ function run(path: string): void {
       return connect(() => opened[n]!)(o);
     },
   );
+  // The cases describe v2 on a self-hosted relay, which pircd serves only
+  // once turned on (SelfRelay.v2On).
+  relay.v2On = true;
   relay.start();
   const hostKey = (relay as unknown as { key: { publicKey: Uint8Array } }).key.publicKey;
   const links = new Map<string, { instance: string; send: () => void }>();

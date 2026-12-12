@@ -63,6 +63,8 @@ export interface DeriveContext {
   computer(): Computer;
   /** The most bytes a message to a client may take. */
   budget(): number;
+  /** Whether v2 is offered on this relay (not on a self-hosted one): yes if not given. */
+  v2?(): boolean;
 }
 
 /** An old client's request, as pircd carries it out. */
@@ -192,9 +194,8 @@ export class Derivation {
       updateAvailable: part && (part.status === 2 || part.status === 3) ? c.pircdVersion : "",
       notificationsMuted: info?.muted ?? false,
       latestMessage: latest?.text ? { fromUser: latest.from !== 0, text: latest.text, at: latest.at ? ms(latest.at) : undefined } : undefined,
-      // v2 only where its frames fit: a self-hosted relay with small ones
-      // carries today's protocol alone.
-      models: this.ctx.budget() >= V2_FRAME_MIN ? [2] : [],
+      // v2 only where it is offered and its frames fit.
+      models: (this.ctx.v2?.() ?? true) && this.ctx.budget() >= V2_FRAME_MIN ? [2] : [],
     });
   }
 

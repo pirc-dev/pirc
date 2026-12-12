@@ -13,7 +13,9 @@ syntax = "proto3";
 //   does not know. A channel that said hello speaks v2 only: a frame of
 //   today's protocol on it ends it, INVALID.
 // - On a self-hosted relay (v1alpha1), inside a routed SessionMessage
-//   (session.proto v1alpha1, SessionMessage.v2). pircd holds one relay
+//   (session.proto v1alpha1, SessionMessage.v2). pircd does not offer
+//   it there yet: its sessions list no models, and it answers a hello
+//   INVALID ("today's protocol only"). Once offered, pircd holds one relay
 //   connection per agent instance and one of its own for the computer; a
 //   client says hello to the computer's, and sends to a session's
 //   instance. pircd's v2 frames all come on the computer's connection, in

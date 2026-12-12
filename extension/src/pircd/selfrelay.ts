@@ -87,6 +87,12 @@ export class SelfRelay {
   private stopped = false;
   readonly info: { origin: string };
   readonly listCounter = 0n;
+  /**
+   * Whether v2 clients are served. Off: a self-hosted relay carries today's
+   * protocol alone until v2 on it has a design of its own (reconnecting,
+   * flow control, tried on the Go relay). Tests turn it on.
+   */
+  v2On = false;
 
   constructor(
     private readonly config: HostConfig,
@@ -278,6 +284,10 @@ export class SelfRelay {
     const key = Buffer.from(clientKey).toString("hex");
     let c = this.clients.get(key);
     if (f.body.case === "hello") {
+      if (!this.v2On) {
+        this.sink.log("a v2 hello refused: a self-hosted relay carries today's protocol");
+        return reply(errorReply(messageRequestId(m), ErrorCode.INVALID, "this relay carries today's protocol only"));
+      }
       // Its frames too small for v2's (derive.ts): today's protocol only.
       if (this.maxPayloadBytes < V2_FRAME_MIN) {
         this.sink.log(`a v2 hello refused: the relay's frames take ${this.maxPayloadBytes} bytes, under ${V2_FRAME_MIN}`);

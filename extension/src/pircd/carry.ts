@@ -202,7 +202,7 @@ export class Carry {
     const key = `${e.instance}\n${e.session}`;
     const carried = this.mode === RelayMode.CARRIED;
     if (e.kind === "new") {
-      const d = new Derivation(e.instance, e.session, { computer: () => this.service.computer(), budget: () => this.hosted?.maxPayloadBytes ?? HOSTED_PAYLOAD_BYTES }, this.seqBase);
+      const d = new Derivation(e.instance, e.session, { computer: () => this.service.computer(), budget: () => this.hosted?.maxPayloadBytes ?? HOSTED_PAYLOAD_BYTES, v2: () => !(this.hosted instanceof SelfRelay) || this.hosted.v2On }, this.seqBase);
       d.origin = this.origins.get(key) ?? (e.state.info?.replaces ? SessionOrigin.NEW : SessionOrigin.STARTUP);
       this.origins.delete(key);
       d.start(e.state);
