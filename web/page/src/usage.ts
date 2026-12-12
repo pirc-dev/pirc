@@ -3,7 +3,8 @@
 // model's window the conversation fills, the cost as pi counts it.
 
 export interface UsageOf {
-  cost: number;
+  // Absent when the agent counts none (a subscription's).
+  cost?: number;
   // Absent until a reply says.
   contextTokens?: number;
   // 0 when there is no model.
@@ -26,17 +27,17 @@ export function costText(cost: number): string {
   return cost > 0 && cost < 0.005 ? "<$0.01" : `$${cost.toFixed(2)}`;
 }
 
-// The header's: "61% context · $1.84", or the cost alone.
+// The header's: "61% context · $1.84", or either alone.
 export function spendText(u: UsageOf): string {
   const pct = pctText(u);
-  return `${pct ? `${pct} context · ` : ""}${costText(u.cost)}`;
+  return [pct && `${pct} context`, u.cost !== undefined && costText(u.cost)].filter(Boolean).join(" · ");
 }
 
 // Said, and the list's row: "Context 61% used · $1.84 so far".
 export function usageSaid(u: UsageOf): string {
   const pct = pctText(u);
   const context = u.contextWindow === 0 ? "Context unknown" : pct === undefined ? "Context unknown until the next reply" : `Context ${pct} used`;
-  return `${context} · ${costText(u.cost)} so far`;
+  return u.cost === undefined ? context : `${context} · ${costText(u.cost)} so far`;
 }
 
 // Tokens, short: 950, 12k, 1.2M.

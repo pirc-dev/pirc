@@ -1,5 +1,7 @@
 // How a chat shows: how its items group into runs, what its end holds, and
 // a tool's time and diff. A port of web/core/chat.ts.
+import 'dart:convert';
+
 import 'view.dart';
 
 // An item, or tool calls folded into one line.
@@ -27,6 +29,35 @@ class ToolsPart extends Part {
 // to do with it. Shown as a plan in the chat, never folded with the tools.
 bool isPlan(ChatItem t) => t is ToolItem && t.name == 'plan_mode_complete' && t.result != null && !t.result!.isError && t.result!.text.trim().isNotEmpty;
 
+// A message Claude Code sent another session (its SendMessage): to whom,
+// its summary and the whole of it. Shown as a line of its own, as the
+// Claude app has it, never folded with the tools. `to` is a session's
+// name, or empty when sent by socket address, which says no name.
+typedef Message = ({String to, String summary, String message});
+
+Message? messageOf(ChatItem t) {
+  if (t is! ToolItem || t.name != 'SendMessage') return null;
+  Object? a;
+  try {
+    a = jsonDecode(t.args);
+  } on FormatException {
+    return null;
+  }
+  if (a is! Map) return null;
+  final to = a['to'];
+  if (to is! String || to.isEmpty) return null;
+  final summary = a['summary'];
+  final message = a['message'];
+  return (
+    to: RegExp(r'^(uds|unix):').hasMatch(to) ? '' : to,
+    summary: summary is String ? summary : '',
+    message: message is String ? message : '',
+  );
+}
+
+// A call shown on its own rather than in a run of tools.
+bool alone(ChatItem t) => isPlan(t) || messageOf(t) != null;
+
 // Tool calls one after another read as one log: they are kept together.
 // Within it, two or more in a row that finished well fold into one line;
 // one running or failed stays in sight. pi's mostly empty messages between
@@ -48,7 +79,7 @@ List<List<Part>> runs(List<ChatItem> items) {
 
   for (final it in items) {
     if (run != null && _blank(it)) continue;
-    if (it is! ToolItem || isPlan(it)) {
+    if (it is! ToolItem || alone(it)) {
       flush();
       run = null;
       out.add([ItemPart(it)]);

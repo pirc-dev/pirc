@@ -643,6 +643,232 @@
    ]
   },
   {
+   "fn": "runs",
+   "about": "a message sent to another session (SendMessage) stands apart from the tools around it, as a line of its own, sent, sending or not sent",
+   "args": [
+    [
+     {
+      "kind": "tool",
+      "id": "a",
+      "turnId": "",
+      "at": 0,
+      "name": "Bash",
+      "args": "{}",
+      "result": {
+       "text": "",
+       "isError": false
+      }
+     },
+     {
+      "kind": "tool",
+      "id": "m",
+      "turnId": "",
+      "at": 0,
+      "name": "SendMessage",
+      "args": "{\"to\": \"release-builds\", \"summary\": \"Build 32cf2a0\", \"message\": \"The owner approved it.\"}",
+      "result": {
+       "text": "",
+       "isError": false
+      }
+     },
+     {
+      "kind": "tool",
+      "id": "b",
+      "turnId": "",
+      "at": 0,
+      "name": "Bash",
+      "args": "{}",
+      "result": {
+       "text": "",
+       "isError": false
+      }
+     },
+     {
+      "kind": "tool",
+      "id": "c",
+      "turnId": "",
+      "at": 0,
+      "name": "Read",
+      "args": "{}",
+      "result": {
+       "text": "",
+       "isError": false
+      }
+     },
+     {
+      "kind": "tool",
+      "id": "n",
+      "turnId": "",
+      "at": 0,
+      "name": "SendMessage",
+      "args": "{\"to\": \"release-builds\", \"summary\": \"Build 32cf2a0\", \"message\": \"The owner approved it.\"}"
+     },
+     {
+      "kind": "tool",
+      "id": "o",
+      "turnId": "",
+      "at": 0,
+      "name": "SendMessage",
+      "args": "{\"to\": \"x\", \"summary\": \"Build 32cf2a0\", \"message\": \"The owner approved it.\"}",
+      "result": {
+       "text": "no such session",
+       "isError": true
+      }
+     },
+     {
+      "kind": "tool",
+      "id": "d",
+      "turnId": "",
+      "at": 0,
+      "name": "Bash",
+      "args": "{}",
+      "result": {
+       "text": "",
+       "isError": false
+      }
+     }
+    ]
+   ],
+   "is": [
+    [
+     {
+      "item": "a"
+     }
+    ],
+    [
+     {
+      "item": "m"
+     }
+    ],
+    [
+     {
+      "tools": [
+       "b",
+       "c"
+      ]
+     }
+    ],
+    [
+     {
+      "item": "n"
+     }
+    ],
+    [
+     {
+      "item": "o"
+     }
+    ],
+    [
+     {
+      "item": "d"
+     }
+    ]
+   ]
+  },
+  {
+   "fn": "messageOf",
+   "about": "a message sent to another session: to whom by name, its summary and the whole of it",
+   "args": [
+    {
+     "kind": "tool",
+     "id": "m",
+     "turnId": "",
+     "at": 0,
+     "name": "SendMessage",
+     "args": "{\"to\": \"release-builds\", \"summary\": \"Build 32cf2a0\", \"message\": \"The owner approved it.\"}",
+     "result": {
+      "text": "",
+      "isError": false
+     }
+    }
+   ],
+   "is": {
+    "to": "release-builds",
+    "summary": "Build 32cf2a0",
+    "message": "The owner approved it."
+   }
+  },
+  {
+   "fn": "messageOf",
+   "about": "one sent by socket address names no one",
+   "args": [
+    {
+     "kind": "tool",
+     "id": "m",
+     "turnId": "",
+     "at": 0,
+     "name": "SendMessage",
+     "args": "{\"to\": \"uds:/tmp/agents/1.sock\", \"summary\": \"Build 32cf2a0\", \"message\": \"The owner approved it.\"}",
+     "result": {
+      "text": "",
+      "isError": false
+     }
+    }
+   ],
+   "is": {
+    "to": "",
+    "summary": "Build 32cf2a0",
+    "message": "The owner approved it."
+   }
+  },
+  {
+   "fn": "messageOf",
+   "about": "arguments not yet whole are no message",
+   "args": [
+    {
+     "kind": "tool",
+     "id": "m",
+     "turnId": "",
+     "at": 0,
+     "name": "SendMessage",
+     "args": "{\"to\":\"release",
+     "result": {
+      "text": "",
+      "isError": false
+     }
+    }
+   ],
+   "is": null
+  },
+  {
+   "fn": "messageOf",
+   "about": "another tool is no message",
+   "args": [
+    {
+     "kind": "tool",
+     "id": "m",
+     "turnId": "",
+     "at": 0,
+     "name": "Bash",
+     "args": "{\"to\": \"release-builds\", \"summary\": \"Build 32cf2a0\", \"message\": \"The owner approved it.\"}",
+     "result": {
+      "text": "",
+      "isError": false
+     }
+    }
+   ],
+   "is": null
+  },
+  {
+   "fn": "messageOf",
+   "about": "one with no recipient is no message",
+   "args": [
+    {
+     "kind": "tool",
+     "id": "m",
+     "turnId": "",
+     "at": 0,
+     "name": "SendMessage",
+     "args": "{\"summary\": \"s\", \"message\": \"m\"}",
+     "result": {
+      "text": "",
+      "isError": false
+     }
+    }
+   ],
+   "is": null
+  },
+  {
    "fn": "signature",
    "about": "nothing",
    "args": [

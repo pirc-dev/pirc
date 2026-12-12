@@ -598,7 +598,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
           if (!ended && (chat == null || (chat.loading && items.isEmpty))) ('loading', const InColumn(child: _Loading())),
           for (final run in chatRuns)
             // A run of tool calls is one line, "Called 3 tools".
-            if (run.length > 1 || run.first is ToolsPart || ((run.first as ItemPart).item is ToolItem && !isPlan((run.first as ItemPart).item)))
+            if (run.length > 1 || run.first is ToolsPart || ((run.first as ItemPart).item is ToolItem && !alone((run.first as ItemPart).item)))
               (run.first.key, _Called(_toolsOf(run), waiting: _waiting, open: _openTools))
             else
               (run.first.key, _part(run.first)),
@@ -802,6 +802,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
         // that it is not built again for each word of another.
         ItemPart(item: AssistantItem item) => _replies[item] ??= _Reply(item),
         ItemPart(item: ToolItem item) when isPlan(item) => _Plan(item),
+        ItemPart(item: ToolItem item) when messageOf(item) != null => _Messaged(item, messageOf(item)!),
         ItemPart(item: ToolItem item) => _Called([item], waiting: _waiting, open: _openTools),
         ItemPart(item: CompactionItem item) => InColumn(child: _Summary('Context compacted', item.summary, fold: item.id)),
         ItemPart(item: BranchSummaryItem item) => InColumn(child: _Summary('Went back · what came after, summarised', item.summary, fold: item.id)),
@@ -1608,6 +1609,10 @@ class _FromExtension extends StatefulWidget {
   State<_FromExtension> createState() => _FromExtensionState();
 }
 
+// What Claude Code sends the person (its SendUserFile), as its plugin
+// labels the entry.
+const sentToYou = 'Sent to you';
+
 // A card apart from pi's own replies, under the extension's name for its
 // kind, its text as markdown, its images; a long one folded to its start,
 // with Show all (fold.dart), as the web page's.
@@ -1619,21 +1624,29 @@ class _FromExtensionState extends State<_FromExtension> {
     final look = Look.of(context);
     final item = widget.item;
     final kind = item.type.isNotEmpty ? item.type : 'extension';
+    // What the agent sent the person: a card of its own, under who sent it.
+    final sent = item.type == sentToYou;
     final folded = foldText(item.text);
     final text = folded != null && !_all ? folded.head : item.text;
     return Semantics(
       container: true,
-      label: 'From an extension, $kind',
+      label: sent ? sentToYou : 'From an extension, $kind',
       child: InColumn(
         child: Container(
           padding: const EdgeInsets.fromLTRB(14, 11, 14, 12),
-          decoration: BoxDecoration(border: Border.all(color: look.rule), borderRadius: BorderRadius.circular(14)),
+          decoration: BoxDecoration(color: sent ? look.wash : null, border: Border.all(color: look.rule), borderRadius: BorderRadius.circular(14)),
           child: Selectable(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
-              Row(spacing: 6, children: [
-                Icon(CupertinoIcons.square_stack_3d_up, size: 13, color: look.ink3),
-                Flexible(child: Text(kind, maxLines: 1, overflow: TextOverflow.ellipsis, style: look.mono(size: TextSize.footnote, color: look.ink3))),
-              ]),
+              if (sent)
+                Row(spacing: 6, children: [
+                  Icon(CupertinoIcons.arrow_down_to_line, size: 13, color: look.ink2),
+                  Text(sentToYou, style: look.text(size: TextSize.footnote, weight: FontWeight.w500, color: look.ink2)),
+                ])
+              else
+                Row(spacing: 6, children: [
+                  Icon(CupertinoIcons.square_stack_3d_up, size: 13, color: look.ink3),
+                  Flexible(child: Text(kind, maxLines: 1, overflow: TextOverflow.ellipsis, style: look.mono(size: TextSize.footnote, color: look.ink3))),
+                ]),
               if (text.trim().isNotEmpty) Markdown(text, writing: false, source: 'extension ${item.id}'),
               if (folded != null)
                 Semantics(
@@ -1857,6 +1870,74 @@ class _CalledState extends State<_Called> with SingleTickerProviderStateMixin {
           ),
         ),
       ),
+    );
+  }
+}
+
+// A message the agent sent another session (chat.dart, messageOf), as the
+// Claude app has it: one line, "Messaged @name" and its summary, that
+// opens to the whole message; one not sent says so
+// (web/page/src/Tool.tsx, Messaged).
+class _Messaged extends StatefulWidget {
+  const _Messaged(this.item, this.message);
+  final ToolItem item;
+  final Message message;
+
+  @override
+  State<_Messaged> createState() => _MessagedState();
+}
+
+class _MessagedState extends State<_Messaged> {
+  var _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    final m = widget.message;
+    final r = widget.item.result;
+    final who = m.to.isEmpty ? 'another session' : '@${m.to}';
+    final failed = r?.isError ?? false;
+    final verb = r == null ? 'Messaging' : failed ? 'Not sent to' : 'Messaged';
+    return InColumn(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Semantics(
+          button: true,
+          expanded: _open,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => setState(() => _open = !_open),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 32),
+              child: Row(children: [
+                Icon(CupertinoIcons.paperplane, size: 14, color: look.ink3),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text.rich(
+                    TextSpan(children: [
+                      TextSpan(text: '$verb $who', style: look.text(size: TextSize.footnote, weight: FontWeight.w600, color: failed ? look.del : look.ink2)),
+                      if (m.summary.isNotEmpty) TextSpan(text: ' ${m.summary}', style: look.text(size: TextSize.footnote, color: look.ink3)),
+                    ]),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                AnimatedRotation(turns: _open ? 0.25 : 0, duration: const Duration(milliseconds: 150), child: Icon(CupertinoIcons.chevron_right, size: 11, color: look.ink3)),
+              ]),
+            ),
+          ),
+        ),
+        if (_open)
+          Container(
+            margin: const EdgeInsets.only(top: 4),
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(12)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (m.message.isNotEmpty) Markdown(m.message, writing: false, source: 'message ${widget.item.id}'),
+              if (failed) Text(r!.text, style: look.text(size: TextSize.footnote, color: look.del)),
+            ]),
+          ),
+      ]),
     );
   }
 }

@@ -4,7 +4,7 @@ import { fromJson, type JsonObject, type JsonValue } from "@bufbuild/protobuf";
 
 import { SessionMessageSchema } from "@pirc/protocol";
 
-import { diffLines, type Part, runs, signature, took } from "../core/chat.ts";
+import { diffLines, messageOf, type Part, runs, signature, took } from "../core/chat.ts";
 import { fuzzy, rank } from "../core/fuzzy.ts";
 import { imageKey } from "../core/images.ts";
 import { ago, details, folder, title, where, windowOf } from "../core/names.ts";
@@ -59,6 +59,7 @@ const functions: Record<string, (a: Args) => unknown> = {
     pendingOut(answered(pending(p), ok as boolean, (error as string | null) ?? undefined, unsure as boolean)),
   quiet: ([list]) => quiet(items(list)),
   runs: ([list]) => runs(items(list)).map((r) => r.map(part)),
+  messageOf: ([it]) => messageOf(it as unknown as ChatItem),
   signature: ([it]) => signature((it ?? undefined) as unknown as ChatItem | undefined),
   took: ([ms]) => took(ms as number),
   diffLines: ([diff]) => diffLines(diff as string),

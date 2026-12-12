@@ -6,7 +6,9 @@ import { Icon } from "./icons.tsx";
 import { Thumbs } from "./Images.tsx";
 import { useNow } from "./time.ts";
 import { FullScreen, useFullScreen, Wide } from "./Wide.tsx";
-import { diffLines, took } from "../../core/chat.ts";
+import { diffLines, took, type Message } from "../../core/chat.ts";
+import Markdown from "react-markdown";
+import { useMarkdown } from "./Markdown.tsx";
 import { useLook } from "./look.ts";
 import { DiffView } from "./DiffView.tsx";
 
@@ -269,3 +271,39 @@ export const Called = memo(function Called(p: { tools: ToolItem[] }) {
     </div>
   );
 }, (a, b) => a.tools.length === b.tools.length && a.tools.every((t, i) => t === b.tools[i]));
+
+// A message the agent sent another session (core/chat.ts, messageOf), as
+// the Claude app has it: one line, "Messaged @name" and its summary, that
+// opens to the whole message; one not sent says so.
+export function Messaged(p: { item: ToolItem; message: Message }) {
+  const [open, setOpen] = useState(false);
+  const markdown = useMarkdown();
+  const m = p.message;
+  const who = m.to ? `@${m.to}` : "another session";
+  const failed = p.item.result?.isError;
+  const verb = !p.item.result ? "Messaging" : failed ? "Not sent to" : "Messaged";
+  return (
+    <div className="flex flex-col gap-1.5">
+      <button
+        className="hit relative flex min-h-[30px] max-w-full items-center gap-1.5 self-start text-left text-sm text-ink3 hover:text-ink2"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <svg viewBox="0 0 24 24" className={`size-3.5 flex-none fill-none stroke-current stroke-[1.8] ${!p.item.result ? "animate-pulse" : ""}`} aria-hidden="true">
+          <path d="M4 12l16-8-6 16-2.5-6.5L4 12z" strokeLinejoin="round" />
+        </svg>
+        <span className="min-w-0 truncate">
+          <span className={`font-medium ${failed ? "text-del" : "text-ink2"}`}>{verb} {who}</span>
+          {m.summary && <span> {m.summary}</span>}
+        </span>
+        <Icon name="chevron" className={`size-3 flex-none transition-transform ${open ? "rotate-90" : ""}`} />
+      </button>
+      {open && (
+        <div className="flex flex-col gap-1.5 rounded-xl bg-wash px-3 py-2.5">
+          {m.message && <div data-find="" className="prose-chat text-[14px]"><Markdown {...markdown}>{m.message}</Markdown></div>}
+          {failed && <p className="text-[13px] text-del">{p.item.result!.text}</p>}
+        </div>
+      )}
+    </div>
+  );
+}

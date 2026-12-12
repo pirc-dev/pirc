@@ -11,25 +11,46 @@ import { useMarkdown } from "./Markdown.tsx";
 import { plain as said, readWidget, type Tone, type WidgetLine } from "./widgetlines.ts";
 import { useLook } from "./look.ts";
 import { foldText } from "./fold.ts";
+import { usePhotos } from "./photos.ts";
+
+// What Claude Code sends the person (its SendUserFile), as its plugin
+// labels the entry.
+export const SENT = "Sent to you";
 
 // A message from an extension, in the chat: a card apart from pi's own
 // replies, under the extension's name for its kind, its text as markdown,
-// its images; a long one folded to its start, with Show all (fold.ts).
+// its images, those too big to come with it fetched from the computer; a
+// long one folded to its start, with Show all (fold.ts). What the agent
+// sent the person is a card of its own, under who sent it.
 export function FromExtension(p: { item: ExtensionItem }) {
   const it = p.item;
   const markdown = useMarkdown();
   const kind = it.type || "extension";
+  const sent = it.type === SENT;
   const folded = foldText(it.text);
   const [all, setAll] = useState(false);
   const text = folded && !all ? folded.head : it.text;
+  const photos = usePhotos(it.entryId);
+  const images = photos.refs.length ? [...it.images, ...photos.refs.map((_, i) => ({ mimeType: photos.refs[i].mediaType, url: photos.urls[i] }))] : it.images;
   return (
-    <div className="flex flex-col gap-2 rounded-[14px] px-3.5 py-3 ring-1 ring-rule ring-inset cards:bg-card cockpit:rounded-lg" role="group" aria-label={`From an extension, ${kind}`}>
-      <span className="flex items-center gap-1.5 text-[12px] text-ink3">
-        <svg viewBox="0 0 24 24" className="size-3.5 flex-none fill-none stroke-current stroke-[1.8]" aria-hidden="true">
-          <path d="M10 4h4v3a2 2 0 1 0 0 0h3a1 1 0 0 1 1 1v3h-1a2 2 0 1 0 0 4h1v3a1 1 0 0 1-1 1h-3v-1a2 2 0 1 0-4 0v1H7a1 1 0 0 1-1-1v-3h1a2 2 0 1 0 0-4H6V8a1 1 0 0 1 1-1h3V4z" strokeLinejoin="round" />
-        </svg>
-        <span className="font-mono">{kind}</span>
-      </span>
+    <div className={`flex flex-col gap-2 rounded-[14px] px-3.5 py-3 cards:bg-card cockpit:rounded-lg ${sent ? "bg-wash ring-1 ring-rule ring-inset" : "ring-1 ring-rule ring-inset"}`} role="group" aria-label={sent ? "Sent to you" : `From an extension, ${kind}`}>
+      {sent
+        ? (
+          <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink2">
+            <svg viewBox="0 0 24 24" className="size-3.5 flex-none fill-none stroke-current stroke-[1.8]" aria-hidden="true">
+              <path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19h14" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <span>Sent to you</span>
+          </span>
+        )
+        : (
+          <span className="flex items-center gap-1.5 text-[12px] text-ink3">
+            <svg viewBox="0 0 24 24" className="size-3.5 flex-none fill-none stroke-current stroke-[1.8]" aria-hidden="true">
+              <path d="M10 4h4v3a2 2 0 1 0 0 0h3a1 1 0 0 1 1 1v3h-1a2 2 0 1 0 0 4h1v3a1 1 0 0 1-1 1h-3v-1a2 2 0 1 0-4 0v1H7a1 1 0 0 1-1-1v-3h1a2 2 0 1 0 0-4H6V8a1 1 0 0 1 1-1h3V4z" strokeLinejoin="round" />
+            </svg>
+            <span className="font-mono">{kind}</span>
+          </span>
+        )}
       {text.trim() && (
         <div data-find="" className="prose-chat">
           <Markdown {...markdown}>{text}</Markdown>
@@ -40,7 +61,7 @@ export function FromExtension(p: { item: ExtensionItem }) {
           {all ? "Show less" : `Show all · ${folded.more} more ${folded.more === 1 ? "line" : "lines"}`}
         </button>
       )}
-      {it.images.length > 0 && <Thumbs images={it.images} />}
+      {images.length > 0 && <Thumbs images={images} />}
     </div>
   );
 }

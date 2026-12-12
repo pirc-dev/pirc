@@ -28,19 +28,31 @@ test("a refusal, an empty piece that says more, or nothing at all, is no photo",
   assert.equal(await readPhoto(async () => ({ ok: true, reply: { detail: { more: false } } }), "s", photo), undefined);
 });
 
-test("the session model names a user message no person sent, and a photo to fetch", async () => {
+test("the session model names a user message no person sent, and the photos to fetch, sent or received", async () => {
   const { create } = await import("@bufbuild/protobuf");
   const { SessionStateSchema } = await import("@pirc/protocol/v2");
   const { sessionModel } = await import("../core/model.ts");
   const s = create(SessionStateSchema, {
-    leaf: "e3",
+    leaf: "e4",
     entries: [
       { id: "e1", kind: { case: "user", value: { text: "hi", from: 2 } } },
       { id: "e2", parent: "e1", kind: { case: "user", value: { text: "Task done", from: 3 } } },
       { id: "e3", parent: "e2", kind: { case: "user", value: { text: "look", attachments: [{ name: "p.png", mediaType: "image/png", size: 99_000n, ref: "photo:p.png" }] } } },
+      // What the agent sent the person: the image that came whole needs no fetch.
+      { id: "e4", parent: "e3", kind: { case: "custom", value: { label: "Sent to you", markdown: "The mockups", images: [{ name: "a.png", mediaType: "image/png", size: 2_000_000n, ref: "photo:sent-a.png" }, { name: "b.png", mediaType: "image/png", size: 3n, inline: new Uint8Array([1, 2, 3]), ref: "photo:sent-b.png" }] } } },
     ],
   });
   const m = sessionModel(s);
+  assert.equal(m.usage, undefined, "no usage said, none shown");
   assert.deepEqual(m.noPerson, ["e2"]);
-  assert.deepEqual(m.photos, { e3: [{ ref: "photo:p.png", mediaType: "image/png", name: "p.png", size: 99_000 }] });
+  assert.deepEqual(m.photos, { e3: [{ ref: "photo:p.png", mediaType: "image/png", name: "p.png", size: 99_000 }], e4: [{ ref: "photo:sent-a.png", mediaType: "image/png", name: "a.png", size: 2_000_000 }] });
+});
+
+test("the session model's usage: context with no cost for a subscription, and cost when counted", async () => {
+  const { create } = await import("@bufbuild/protobuf");
+  const { SessionStateSchema } = await import("@pirc/protocol/v2");
+  const { sessionModel } = await import("../core/model.ts");
+  assert.deepEqual(sessionModel(create(SessionStateSchema, { usage: { contextTokens: 300_000n, contextWindow: 1_000_000n } })).usage, { contextWindow: 1_000_000, contextTokens: 300_000 });
+  assert.deepEqual(sessionModel(create(SessionStateSchema, { usage: { contextTokens: 0n, contextWindow: 200_000n, cost: 1.5 } })).usage, { contextWindow: 200_000, cost: 1.5 }, "unknown right after a compaction");
+  assert.equal(sessionModel(create(SessionStateSchema, { usage: { contextTokens: 5n, contextWindow: 0n } })).usage, undefined, "no window, no model to measure against");
 });

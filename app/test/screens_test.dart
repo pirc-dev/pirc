@@ -2758,6 +2758,61 @@ void main() {
     }, skip: !drawsGoldens, variant: ios);
   }
 
+  // A message to another session and what the agent sent the person, as
+  // Claude Code has them.
+  List<ChatItem> claudeLines(List<ChatItem> before) => [
+        ...before,
+        ChatItem.fromJson({
+          'kind': 'tool', 'id': 'm1', 'entryId': 'm1', 'turnId': 't9', 'at': 0, 'name': 'SendMessage',
+          'args': jsonEncode({'to': 'release-builds', 'summary': 'Build 32cf2a0', 'message': 'The owner approved the redesign: build **32cf2a0** for PiRC Test.'}),
+          'result': {'text': 'sent', 'isError': false},
+        }),
+        ChatItem.fromJson({
+          'kind': 'tool', 'id': 'm2', 'entryId': 'm2', 'turnId': 't9', 'at': 0, 'name': 'SendMessage',
+          'args': jsonEncode({'to': 'uds:/tmp/x.sock', 'summary': 'Yellow dot was mine', 'message': 'The dot was the working colour.'}),
+          'result': {'text': 'no session at that address', 'isError': true},
+        }),
+        ChatItem.fromJson({'kind': 'extension', 'id': 'c1', 'entryId': 'c1', 'turnId': 't9', 'at': 0, 'type': 'Sent to you', 'text': 'The mockups, light and dark\n\nnotes.md', 'images': []}),
+      ];
+
+  testWidgets('a message to another session is a line of its own that opens to the whole of it; what the agent sent is a card of its own', (tester) async {
+    final model = await docs(tester);
+    const id = '0101010101010101-i3';
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: id)));
+    await tester.pump();
+    model.client.modelChat(SessionRef(hostKey: hostKey, sessionId: 's-i3', instanceId: 'i3'), ChatView(items: claudeLines(model.client.chat(id)!.items), truncated: false, loading: false));
+    await tester.pump();
+    expect(find.textContaining('Messaged @release-builds'), findsOneWidget);
+    expect(find.textContaining('Not sent to another session'), findsOneWidget);
+    expect(find.textContaining('The owner approved the redesign'), findsNothing, reason: 'one line, until opened');
+    await tester.tap(find.textContaining('Messaged @release-builds'));
+    await tester.pump();
+    expect(find.textContaining('The owner approved the redesign'), findsOneWidget);
+    await tester.tap(find.textContaining('Not sent to another session'));
+    await tester.pump();
+    expect(find.text('no session at that address'), findsOneWidget);
+    expect(find.text('Sent to you'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('^Sent to you')), findsOneWidget);
+    expect(find.textContaining('Called'), findsNothing, reason: 'messages are not folded with the tools');
+  });
+
+  for (final b in Brightness.values) {
+    testWidgets('a message to another session and what the agent sent, ${b.name}', (tester) async {
+      await phone(tester);
+      final model = await docs(tester);
+      const id = '0101010101010101-i3';
+      await tester.pumpWidget(frame(ChatScreen(model: model, id: id), brightness: b, still: true));
+      await tester.pump();
+      model.client.modelChat(SessionRef(hostKey: hostKey, sessionId: 's-i3', instanceId: 'i3'), ChatView(items: claudeLines(model.client.chat(id)!.items), truncated: false, loading: false));
+      await tester.pump();
+      await tester.tap(find.textContaining('Messaged @release-builds'));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('claude_lines_${b.name}.png')));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(minutes: 1));
+    }, skip: !drawsGoldens, variant: ios);
+  }
+
   testWidgets('pictures from the phone added to a message, one removed, and sent with it', (tester) async {
     final was = ImagePickerPlatform.instance;
     final picker = _Picker([picture, picture, Uint8List.fromList(utf8.encode('not a picture'))]);

@@ -14,6 +14,33 @@ export function isPlan(t: ChatItem): boolean {
   return t.kind === "tool" && t.name === "plan_mode_complete" && Boolean(t.result && !t.result.isError && t.result.text.trim());
 }
 
+// A message Claude Code sent another session (its SendMessage): to whom,
+// its summary and the whole of it. Shown as a line of its own, as the
+// Claude app has it, never folded with the tools. `to` is a session's
+// name, or its socket when sent by address, which says no name.
+export interface Message {
+  to: string;
+  summary: string;
+  message: string;
+}
+
+export function messageOf(t: ChatItem): Message | undefined {
+  if (t.kind !== "tool" || t.name !== "SendMessage") return undefined;
+  let a: unknown;
+  try {
+    a = JSON.parse(t.args);
+  } catch {
+    return undefined;
+  }
+  if (!a || typeof a !== "object") return undefined;
+  const { to, summary, message } = a as Record<string, unknown>;
+  if (typeof to !== "string" || !to) return undefined;
+  return { to: /^(uds|unix):/.test(to) ? "" : to, summary: typeof summary === "string" ? summary : "", message: typeof message === "string" ? message : "" };
+}
+
+// A call shown on its own rather than in a run of tools.
+export const alone = (t: ChatItem) => isPlan(t) || messageOf(t) !== undefined;
+
 // Tool calls one after another read as one log: they are kept together.
 // Within it, two or more in a row that finished well fold into one line;
 // one running or failed stays in sight. pi sends a message of its own
@@ -30,7 +57,7 @@ export function runs(items: ChatItem[]): Part[][] {
   };
   for (const it of items) {
     if (run && blank(it)) continue;
-    if (it.kind !== "tool" || isPlan(it)) {
+    if (it.kind !== "tool" || alone(it)) {
       flush();
       run = undefined;
       out.push([{ item: it }]);

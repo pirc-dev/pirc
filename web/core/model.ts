@@ -37,6 +37,8 @@ export interface SessionModel {
   historyPartial: boolean;
   requests: RequestView[];
   settings: SettingView[];
+  // How full its context is, and what it has cost when the agent counts it.
+  usage?: { contextTokens?: number; contextWindow: number; cost?: number };
   // Messages waiting for the agent; `mine`, sent from this device (shown
   // already as its own pending messages).
   queue?: { entries: { id: string; text: string; delivery: number; editable: boolean; mine: boolean }[]; complete: boolean };
@@ -46,7 +48,7 @@ export interface SessionModel {
   // them, by the call's entry ID (the same as today's tool call's): its
   // status the result's, else the running tool's (Live).
   tools: Record<string, ToolView>;
-  // A user message's photos that came without their bytes, by its entry
+  // A user message's photos, or a custom entry's images, that came without their bytes, by its entry
   // id: each fetched by its ref (ItemDetail part 4).
   photos?: Record<string, PhotoRef[]>;
   // The user messages no person sent (a task's notice, another agent, a
@@ -164,13 +166,15 @@ function request(r: RequestMsg): RequestView {
   return { id: r.id, revision: r.revision, entryId: r.entryId, childId: r.childId, title: r.title, text: r.text, expiresAt: Number(r.expiresAt), blocking: r.blocking, atComputer: r.atComputer, kind };
 }
 
-// The photos of user messages that came without their bytes but with a
-// ref, by entry id; undefined when there are none.
+// The photos of user messages, and of what the agent sent the person (a
+// custom entry's images), that came without their bytes but with a ref,
+// by entry id; undefined when there are none.
 function photos(s: SessionState): Record<string, PhotoRef[]> | undefined {
   const out: Record<string, PhotoRef[]> = {};
   for (const { entry: e } of rows(s).rows) {
-    if (e.kind.case !== "user") continue;
-    const ph = e.kind.value.attachments.filter((a) => a.mediaType.startsWith("image/") && !a.inline.length && a.ref).map((a) => ({ ref: a.ref, mediaType: a.mediaType, name: a.name, size: Number(a.size) }));
+    const all = e.kind.case === "user" ? e.kind.value.attachments : e.kind.case === "custom" ? e.kind.value.images : undefined;
+    if (!all) continue;
+    const ph = all.filter((a) => a.mediaType.startsWith("image/") && !a.inline.length && a.ref).map((a) => ({ ref: a.ref, mediaType: a.mediaType, name: a.name, size: Number(a.size) }));
     if (ph.length) out[e.id] = ph;
   }
   return Object.keys(out).length ? out : undefined;
@@ -205,6 +209,7 @@ export function sessionModel(s: SessionState, client = "", closed: { requestId: 
       known: x.known,
       atComputer: x.atComputer,
     })),
+    ...(s.usage && s.usage.contextWindow > 0n ? { usage: { contextWindow: Number(s.usage.contextWindow), ...(s.usage.contextTokens > 0n ? { contextTokens: Number(s.usage.contextTokens) } : {}), ...(s.usage.cost !== undefined ? { cost: s.usage.cost } : {}) } } : {}),
     queue: s.queue ? { entries: s.queue.entries.map((e) => ({ id: e.id, text: e.text, delivery: e.delivery, editable: e.editable, mine: !!client && e.client === client })), complete: s.queue.complete } : undefined,
     actions: (s.actions?.actions ?? []).map((a) => ({ id: a.id, label: a.label, available: a.available, unavailableReason: a.unavailableReason, atComputer: a.atComputer, takes: [...a.takes] })),
     closed: closed.map((c) => ({ requestId: c.requestId, title: c.title, outcome: c.outcome, mine: !!client && c.answeredBy === client, reason: c.reason, at: c.at })),

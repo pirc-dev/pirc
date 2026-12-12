@@ -115,6 +115,9 @@ Object? call(String fn, List<Object?> a) {
       return [
         for (final r in runs(items(a[0]))) [for (final p in r) part(p)],
       ];
+    case 'messageOf':
+      final m = messageOf(ChatItem.fromJson(a[0] as Json));
+      return m == null ? null : {'to': m.to, 'summary': m.summary, 'message': m.message};
     case 'signature':
       return signature(a[0] == null ? null : ChatItem.fromJson(a[0] as Json));
     case 'took':

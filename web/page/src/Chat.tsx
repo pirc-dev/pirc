@@ -15,9 +15,9 @@ import { folder, title, where } from "./names.ts";
 import { asks, Status } from "./Status.tsx";
 import { useHold } from "./update.ts";
 import { type Run } from "./chat.ts";
-import { type Part, partKey, runs, signature, isPlan } from "../../core/chat.ts";
+import { type Part, partKey, runs, signature, isPlan, alone, messageOf } from "../../core/chat.ts";
 import { Block, blocksOf, useMarkdown } from "./Markdown.tsx";
-import { Called, Folded, Opened, OpenTools, Tool, ToolViews, Waiting } from "./Tool.tsx";
+import { Called, Folded, Messaged, Opened, OpenTools, Tool, ToolViews, Waiting } from "./Tool.tsx";
 import { ToolsView } from "./Tools.tsx";
 import { Composer } from "./Composer.tsx";
 import { CopyButton } from "./Copy.tsx";
@@ -526,11 +526,14 @@ function Ended(p: { was: SessionView | undefined; sessions: SessionView[]; open?
 // while it is not known. Asked here, once, for wherever the header shows it.
 function useSpend(s: SessionView | undefined, reply: string | undefined): UsageOf | undefined {
   const [usage, setUsage] = useState<UsageOf>();
+  // What the session model says, kept current by its agent: no need to ask.
+  const said = s?.sessionModel?.usage;
+  const has = said !== undefined;
   const model = s?.model && `${s.model.provider}/${s.model.id}`;
   const idle = s && !s.working && !s.compacting;
   const id = s?.id;
   useEffect(() => {
-    if (!id) return;
+    if (!id || has) return;
     let current = true;
     // Quietly: the header works without it.
     void live.command(id, "stats", {}).then((r) => {
@@ -541,8 +544,8 @@ function useSpend(s: SessionView | undefined, reply: string | undefined): UsageO
     return () => {
       current = false;
     };
-  }, [id, model, idle, reply]);
-  return s ? usage : undefined;
+  }, [id, model, idle, reply, has]);
+  return s ? said ?? usage : undefined;
 }
 
 // Under the title, where it runs and the last part of its folder, then the
@@ -786,7 +789,7 @@ function Items(p: {
             // A run of tool calls keeps its wrapper as it shrinks, so that a
             // fold opened in it stays open when the last call finishes. In
             // New, the run is one line (Called).
-            run.length > 1 || "tools" in run[0] || (run[0].item.kind === "tool" && !isPlan(run[0].item))
+            run.length > 1 || "tools" in run[0] || (run[0].item.kind === "tool" && !alone(run[0].item))
               ? plain
                 ? <Called key={partKey(run[0])} tools={run.flatMap((x) => ("tools" in x ? x.tools : [x.item as ToolItem]))} />
                 : <div key={partKey(run[0])} className="flex flex-col cards:gap-1.5 cockpit:gap-1.5">{run.map((x) => <PartView key={partKey(x)} part={x} />)}</div>
@@ -862,7 +865,10 @@ const Item = memo(function Item(p: { item: ChatItem }) {
     case "assistant":
       return <Assistant item={it} />;
     case "tool":
-      return isPlan(it) ? <Plan item={it} /> : <Tool item={it} />;
+    {
+      const m = messageOf(it);
+      return m ? <Messaged item={it} message={m} /> : isPlan(it) ? <Plan item={it} /> : <Tool item={it} />;
+    }
     case "compaction":
       return <Summary label={`Context compacted · ${it.tokensBefore.toLocaleString()} tokens before`} text={it.summary} />;
     case "branchSummary":

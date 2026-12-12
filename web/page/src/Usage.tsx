@@ -4,6 +4,7 @@
 // that what the list's meter means can be learnt there too.
 import { useState } from "react";
 
+import { useAgentName } from "./agents.tsx";
 import { useLayer } from "./layer.ts";
 import { Sheet } from "./Sheet.tsx";
 import { contextPct, costText, pctText, spendText, tokensText, usageSaid, type UsageOf } from "./usage.ts";
@@ -35,6 +36,7 @@ export function Spend(p: { usage: UsageOf; className: string }) {
           setOpen(true);
         }}
       >
+        {contextPct(p.usage) !== undefined && <Ring pct={contextPct(p.usage)!} />}
         {spendText(p.usage)}
       </button>
       {open && <Explained usage={p.usage} close={layer.close} />}
@@ -42,13 +44,27 @@ export function Spend(p: { usage: UsageOf; className: string }) {
   );
 }
 
+// How full the context is, as a ring: its colour the work colour past 90%.
+function Ring(p: { pct: number }) {
+  const r = 5;
+  const c = 2 * Math.PI * r;
+  const full = Math.min(100, Math.max(p.pct, p.pct > 0 ? 3 : 0));
+  return (
+    <svg viewBox="0 0 14 14" className="size-3 flex-none self-center -rotate-90" aria-hidden="true">
+      <circle cx="7" cy="7" r={r} className="fill-none stroke-wash2" strokeWidth="2" />
+      <circle cx="7" cy="7" r={r} className={`fill-none ${p.pct > 90 ? "stroke-work" : "stroke-current"}`} strokeWidth="2" strokeDasharray={`${(full / 100) * c} ${c}`} strokeLinecap="round" />
+    </svg>
+  );
+}
+
 function Explained(p: { usage: UsageOf; close: () => void }) {
   const u = p.usage;
+  const agent = useAgentName();
   const pct = pctText(u);
   const body = "font-read text-[15.5px] leading-relaxed text-ink2 cards:text-[14.5px] cockpit:text-[14px]";
   const head = "flex items-baseline gap-2 text-[15px] font-semibold text-ink tabular-nums cockpit:font-mono cockpit:text-sm";
   return (
-    <Sheet title="Context and cost" done="Done" close={p.close}>
+    <Sheet title={u.cost === undefined ? "Context" : "Context and cost"} done="Done" close={p.close}>
       <div className="flex flex-col gap-5 px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] cards:px-4 native:px-5">
         <section className="flex flex-col gap-1.5">
           <h3 className={head}>
@@ -60,19 +76,21 @@ function Explained(p: { usage: UsageOf; close: () => void }) {
             {u.contextWindow === 0
               ? "How much of the model's context this conversation fills; there is no model to say."
               : u.contextTokens === undefined
-              ? "How much of the model's context this conversation fills. It is known after pi's next reply."
+              ? `How much of the model's context this conversation fills. It is known after ${agent}'s next reply.`
               : `This conversation fills ${tokensText(u.contextTokens)} of the model's ${tokensText(u.contextWindow)} tokens of context, all of which the model reads each turn.`}
-            {" "}When it is nearly full, pi compacts it: it sums up the earlier part to make room.
+            {" "}When it is nearly full, {agent} compacts it: it sums up the earlier part to make room.
           </p>
           <p className={`${body} text-ink3`}>In the list, the bar beside a session's cost is this meter.</p>
         </section>
-        <section className="flex flex-col gap-1.5">
-          <h3 className={head}>
-            <span className="flex-1">Cost</span>
-            <span>{costText(u.cost)} so far</span>
-          </h3>
-          <p className={body}>What this session's model calls have cost, as pi counts them at the provider's prices. What you pay depends on your plan with the provider.</p>
-        </section>
+        {u.cost !== undefined && (
+          <section className="flex flex-col gap-1.5">
+            <h3 className={head}>
+              <span className="flex-1">Cost</span>
+              <span>{costText(u.cost)} so far</span>
+            </h3>
+            <p className={body}>What this session's model calls have cost, as {agent} counts them at the provider's prices. What you pay depends on your plan with the provider.</p>
+          </section>
+        )}
       </div>
     </Sheet>
   );
