@@ -729,10 +729,48 @@ class UsageView {
   Json toJson() => {'input': input, 'output': output, 'cacheRead': cacheRead, 'cacheWrite': cacheWrite, 'cost': cost};
 }
 
+/// What runs beside a session on the session model: a subagent, teammate,
+/// background shell, task or monitor it started (session.proto Child),
+/// running or failed.
+class ChildView {
+  const ChildView({required this.id, required this.kind, required this.title, this.detail = '', this.model = '', required this.status, this.stopReason = 0, this.canStop = false});
+
+  final String id;
+  // 1 a subagent, 2 a teammate, 3 a background shell, 4 a background task, 5 a monitor.
+  final int kind;
+  final String title;
+  final String detail;
+  final String model;
+  // session.proto State: 1 idle, 2 working, 3 waiting, 4 compacting, 5 starting.
+  final int status;
+  // When idle: 1 ended, 2 stopped, 3 failed, 4 a limit stopped it.
+  final int stopReason;
+  final bool canStop;
+
+  /// Under way: working, waiting, compacting or starting.
+  bool get running => status >= 2 && status <= 5;
+  bool get failed => status == 1 && stopReason == 3;
+
+  factory ChildView.fromJson(Json j) => ChildView(
+        id: j['id'] as String,
+        kind: _int(j['kind']) ?? 0,
+        title: j['title'] as String? ?? '',
+        detail: j['detail'] as String? ?? '',
+        model: j['model'] as String? ?? '',
+        status: _int(j['status']) ?? 0,
+        stopReason: _int(j['stopReason']) ?? 0,
+        canStop: j['canStop'] as bool? ?? false,
+      );
+
+  Json toJson() => {'id': id, 'kind': kind, 'title': title, 'detail': detail, 'model': model, 'status': status, 'stopReason': stopReason, 'canStop': canStop};
+}
+
 class ChatView {
-  const ChatView({required this.items, required this.truncated, required this.loading, this.ui});
+  const ChatView({required this.items, required this.truncated, required this.loading, this.ui, this.children = const []});
 
   final List<ChatItem> items;
+  // What runs beside the session (the session model's), running or failed.
+  final List<ChildView> children;
   // Older items were dropped.
   final bool truncated;
   // Its history is being fetched.
@@ -741,18 +779,19 @@ class ChatView {
   final ExtensionUiView? ui;
 
   ChatView copyWith({List<ChatItem>? items, bool? truncated, bool? loading}) =>
-      ChatView(items: items ?? this.items, truncated: truncated ?? this.truncated, loading: loading ?? this.loading, ui: ui);
+      ChatView(items: items ?? this.items, truncated: truncated ?? this.truncated, loading: loading ?? this.loading, ui: ui, children: children);
 
-  ChatView withUi(ExtensionUiView? ui) => ChatView(items: items, truncated: truncated, loading: loading, ui: ui == null || ui.isEmpty ? null : ui);
+  ChatView withUi(ExtensionUiView? ui) => ChatView(items: items, truncated: truncated, loading: loading, ui: ui == null || ui.isEmpty ? null : ui, children: children);
 
   factory ChatView.fromJson(Json j) => ChatView(
         items: _list(j['items'], ChatItem.fromJson)!,
         truncated: j['truncated'] as bool,
         loading: j['loading'] as bool,
         ui: j['ui'] == null ? null : ExtensionUiView.fromJson(j['ui'] as Json),
+        children: _list(j['children'], ChildView.fromJson) ?? const [],
       );
 
-  Json toJson() => _json({'items': items.map((i) => i.toJson()).toList(), 'truncated': truncated, 'loading': loading, 'ui': ui?.toJson()});
+  Json toJson() => _json({'items': items.map((i) => i.toJson()).toList(), 'truncated': truncated, 'loading': loading, 'ui': ui?.toJson(), if (children.isNotEmpty) 'children': children.map((c) => c.toJson()).toList()});
 }
 
 class RelayView {

@@ -581,6 +581,18 @@ class Client {
     _updateLast(s);
   }
 
+  /// Stops what runs beside a session on the session model (ChildCommand),
+  /// given by its v2 link (model_chat.dart): why not, or null once done.
+  Future<String?> Function(SessionRef ref, String childId)? stopChild;
+
+  /// Stops the child of the session with this view ID: why not, or null.
+  Future<String?> stopChildOf(String id, String childId) async {
+    final ref = refOf(id);
+    final stop = stopChild;
+    if (ref == null || stop == null) return 'this session cannot stop it';
+    return stop(ref, childId);
+  }
+
   /// The agent a session runs, as its v2 link says, whether or not the
   /// session is listed yet: its rows and chat show the agent's mark.
   void modelAgent(SessionRef ref, String id, String name) {

@@ -224,6 +224,15 @@ void main() {
     expect(ans2.hasAccepted(), isTrue, reason: ans2.error.message);
     await computer.until((l) => l == 'answer Run tests? no');
 
+    // A background shell beside it, in the chat the screens read, and
+    // stopped as the screen stops it.
+    computer.say('shell npm test');
+    final shell = await until('the shell', () => client.chat(a.id)!.children.firstOrNull);
+    expect([shell.id, shell.kind, shell.title, shell.running, shell.canStop], ['sh1', 3, 'npm test', true, true]);
+    expect(await client.stopChildOf(a.id, 'sh1'), isNull);
+    await computer.until((l) => l == 'stop sh1');
+    await until('stopped', () => client.chat(a.id)!.children.isEmpty ? true : null);
+
     // Off screen and others looked at: still watched among the recent; then
     // unwatched, shown from its info; back on screen, whole again with what
     // came meanwhile.

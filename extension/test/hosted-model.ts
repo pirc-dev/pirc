@@ -9,7 +9,9 @@
 // "prompt <text>" for each prompt, which it answers with the user's entry
 // and an agent's "echo <text>". From stdin it takes "say <text>", an agent
 // message as the log's next entry, "move <id>", the leaf moved to an entry
-// written before (a rewind), and "ask <title>", a permission request.
+// written before (a rewind), "ask <title>", a permission request, and
+// "shell <title>", a background shell "sh1" running beside the session,
+// which a stop (ChildCommand change 1) ends, printing "stop sh1".
 //
 //   node --experimental-transform-types --no-warnings extension/test/hosted-model.ts <origin>
 import { spawn, type ChildProcess } from "node:child_process";
@@ -101,6 +103,12 @@ const session: ModelSession = new ModelSession({
     },
     async setSetting() {},
     async action() {},
+    async other(c) {
+      if (c.body.case !== "child" || c.body.value.change !== 1) return;
+      out(`stop ${c.body.value.childId}`);
+      session.child({ id: c.body.value.childId, kind: 3, title: "npm test", state: { status: 1, stopReason: 2 } });
+      session.flush();
+    },
   },
 });
 session.info({ agent: { id: "stand-in", name: "Stand-in", version: "1", adapterVersion: "1" }, title: "first", folder: "/work", state: { status: 1 } });
@@ -130,6 +138,7 @@ createInterface({ input: process.stdin })
     const [cmd, ...rest] = line.split(" ");
     if (cmd === "say") session.write([{ id: id(), kind: { case: "agent", value: { blocks: [{ kind: 1, text: rest.join(" ") }] } } }]);
     if (cmd === "move") session.move(rest[0]!);
+    if (cmd === "shell") session.child({ id: "sh1", kind: 3, title: rest.join(" "), state: { status: 2 }, canStop: true });
     if (cmd === "ask") session.request({ id: id(), title: rest.join(" "), blocking: true, kind: { case: "permission", value: { subject: 1, target: "make", options: [{ id: "yes", label: "Yes" }, { id: "no", label: "No" }] } } });
     session.flush();
   })

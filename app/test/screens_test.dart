@@ -2660,6 +2660,53 @@ void main() {
     await tester.pump(const Duration(minutes: 1));
   }, variant: ios);
 
+  testWidgets('what runs beside a session shows above its box, each stopped with Stop where the agent takes it', (tester) async {
+    final model = await docs(tester);
+    const id = '0101010101010101-i3';
+    final ref = SessionRef(hostKey: hostKey, sessionId: 's-i3', instanceId: 'i3');
+    final asked = <String>[];
+    String? refuse;
+    model.client.stopChild = (r, child) async {
+      asked.add('${r.instanceId} ${r.sessionId} $child');
+      return refuse;
+    };
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: id)));
+    await tester.pump();
+    expect(find.text('Running beside it'), findsNothing, reason: 'nothing beside it yet');
+    model.client.modelChat(ref, ChatView(items: model.client.chat(id)!.items, truncated: false, loading: false, children: const [
+      ChildView(id: 'b1', kind: 3, title: 'npm test', status: 2, canStop: true),
+      ChildView(id: 'a1', kind: 1, title: 'Explore the relay', model: 'haiku', status: 2),
+      ChildView(id: 'b2', kind: 3, title: 'build', status: 1, stopReason: 3),
+    ]));
+    await tester.pump();
+    expect(find.text('Running beside it'), findsOneWidget);
+    expect(find.text('2 running'), findsOneWidget);
+    expect(find.text('Background shell · running'), findsOneWidget);
+    expect(find.text('Subagent · haiku · running'), findsOneWidget);
+    expect(find.text('Background shell · failed'), findsOneWidget);
+    expect(find.bySemanticsLabel('Stop npm test'), findsOneWidget);
+    expect(find.bySemanticsLabel('Stop Explore the relay'), findsNothing, reason: 'the agent does not take a stop for it');
+    expect(find.bySemanticsLabel('Stop build'), findsNothing, reason: 'it has ended');
+
+    await tester.tap(find.bySemanticsLabel('Stop npm test'));
+    await tester.pump();
+    expect(asked, ['i3 s-i3 b1']);
+
+    refuse = 'the task has already ended';
+    await tester.tap(find.bySemanticsLabel('Stop npm test'));
+    await tester.pump();
+    expect(find.text('npm test was not stopped: the task has already ended'), findsOneWidget);
+
+    await tester.tap(find.text('Hide'));
+    await tester.pump();
+    expect(find.text('npm test'), findsNothing, reason: 'hidden');
+    expect(find.text('Running beside it'), findsOneWidget);
+    await tester.tap(find.text('Show'));
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 1));
+  }, variant: ios);
+
   testWidgets('pictures from the phone added to a message, one removed, and sent with it', (tester) async {
     final was = ImagePickerPlatform.instance;
     final picker = _Picker([picture, picture, Uint8List.fromList(utf8.encode('not a picture'))]);

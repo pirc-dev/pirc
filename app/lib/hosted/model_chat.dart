@@ -152,6 +152,11 @@ ChatView chatOf(SessionState s, PutImage put, {FetchPhoto? photo}) {
     ],
     truncated: r.missing.isNotEmpty,
     loading: false,
+    children: [
+      for (final c in s.children)
+        if (c.parentId.isEmpty)
+          if (ChildView(id: c.id, kind: c.kind, title: c.title, detail: c.detail, model: c.model, status: c.state.status, stopReason: c.state.stopReason, canStop: c.canStop) case final v when v.running || v.failed) v,
+    ],
   );
 }
 
@@ -159,11 +164,15 @@ ChatView chatOf(SessionState s, PutImage put, {FetchPhoto? photo}) {
 /// Client, at most once a frame: a reply streams as many changes. A chat
 /// with fewer than historyLimit items and more before them pages them in.
 class ModelChats {
-  ModelChats(this.client, {this.wait = const Duration(milliseconds: 16)});
+  ModelChats(this.client, {this.wait = const Duration(milliseconds: 16)}) {
+    client.stopChild = _stopChild;
+  }
 
   final Client client;
   final Duration wait;
   final _due = <String, ({ModelLink link, common.SessionRef ref})>{};
+  // Each computer's link, by its key, as it last said of a change.
+  final _links = <String, ModelLink>{};
   Timer? _timer;
   // Photos fetched by ref, their image keys, by session and ref; those
   // being fetched; and the bytes' limit of one.
@@ -175,6 +184,7 @@ class ModelChats {
   /// HostedSessions.onModel: a session's state changed (a computer's
   /// change, with no session, says nothing of a chat).
   void changed(Uint8List hostKey, ModelLink link, String? instance, String? session) {
+    _links[hex(hostKey)] = link;
     // Each session's agent, for its row, watched or not.
     for (final x in link.sessions()) {
       final agent = x.info?.agent;
@@ -205,6 +215,14 @@ class ModelChats {
       // what is held paged in; each page is a change, and comes back here.
       if (chat.truncated && chat.items.length < historyLimit) unawaited(link.older(ref.instanceId, ref.sessionId));
     }
+  }
+
+  // Stops a child of a session (ChildCommand change 1): why not, or null.
+  Future<String?> _stopChild(common.SessionRef ref, String childId) async {
+    final link = _links[hex(ref.hostKey)];
+    if (link == null || link.closed) return 'the computer is not connected';
+    final r = await link.command(ref.instanceId, ref.sessionId, SessionCommand(child: ChildCommand(childId: childId, change: 1)));
+    return r.hasRejection() ? (r.rejection.message.isEmpty ? 'it was not stopped' : r.rejection.message) : null;
   }
 
   // A photo's key once fetched; the first ask starts its fetch, piece by

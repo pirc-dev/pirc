@@ -33,6 +33,7 @@ import 'line_icons.dart';
 import 'sessions_screen.dart' show day;
 import 'look.dart';
 import 'extension_ui.dart';
+import 'running.dart';
 import 'fold.dart';
 import 'files.dart';
 import 'find.dart';
@@ -728,7 +729,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
                       if (!_atEnd) Positioned(right: 16 + MediaQuery.paddingOf(context).right, bottom: 12, child: _ToEnd(more: _more, onTap: _toEnd)),
                     ]),
                   ),
-                  if (s != null) _KeyboardAway(child: _Composer(model: model, session: s, text: _text, images: _images, files: _files, wide: widget.wide, room: room, ui: chat?.ui, pickModel: _pickModel)),
+                  if (s != null) _KeyboardAway(child: _Composer(model: model, session: s, text: _text, images: _images, files: _files, wide: widget.wide, room: room, ui: chat?.ui, running: chat?.children ?? const [], pickModel: _pickModel)),
                   if (ended) _Ended(model: model, was: _seen, wide: widget.wide, open: widget.open),
                 ],
               ),
@@ -1908,12 +1909,14 @@ class _TurnTimeState extends State<_TurnTime> {
 // whole task is done (Queue, as Alt+Enter in pi), and Stop, the only one
 // that interrupts pi; the send button says which.
 class _Composer extends StatefulWidget {
-  const _Composer({required this.model, required this.session, required this.text, required this.images, required this.files, this.wide = false, this.room, this.ui, this.pickModel});
+  const _Composer({required this.model, required this.session, required this.text, required this.images, required this.files, this.wide = false, this.room, this.ui, this.running = const [], this.pickModel});
   // Opens the sheet of the model and thinking level.
   final VoidCallback? pickModel;
   // Other extensions' widgets, around the box as pi's terminal has them
   // around its input, and their status texts under it (extension_ui.dart).
   final ExtensionUiView? ui;
+  // What runs beside the session (the session model's), running or failed.
+  final List<ChildView> running;
   // Beside the list: in the conversation's column.
   final bool wide;
   // The screen's height above the keyboard, for pi's question.
@@ -2178,6 +2181,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
             : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 10, children: [
                 // Other extensions' widgets pi shows above its input, above
                 // the box; not while pi asks, whose question takes the room.
+                if (widget.running.isNotEmpty) RunningBeside(session: s.id, children: widget.running, stop: (id) => widget.model.client.stopChildOf(s.id, id)),
                 if (widget.ui case final ui?) ExtensionWidgets(ui),
                 // What pi is doing is under the title; here, once there is
                 // something to send while it works, how to queue it.
