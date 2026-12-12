@@ -320,6 +320,7 @@ export class Channel {
         }
         const hello = f.body.case === "hello";
         if (hello === (this.speaks === 2)) break;
+        if (hello) this.dropToday();
         this.speaks = 2;
         this.host.v2(this, f);
         return true;
@@ -387,6 +388,19 @@ export class Channel {
     }
     this.pump();
     this.release();
+  }
+
+  // At the hello: every frame queued is of today's protocol (a session's
+  // announcement, message or resync, queued before it), which a channel
+  // that speaks v2 must not carry, so all go. The frame being sent ends
+  // first, before any of v2's.
+  private dropToday(): void {
+    for (const q of this.queues.values()) clearTimeout(q.resyncTimer);
+    this.queues.clear();
+    this.turns = [];
+    this.queued = 0;
+    this.otherBytes = 0;
+    this.madeBytes = 0;
   }
 
   private queue(key: string): Queue {
@@ -543,6 +557,7 @@ export class Channel {
 
   /** An answer to this client's own request, watching or not. */
   answer(instanceId: string, sessionId: string, message: Uint8Array): boolean {
+    if (this.speaks === 2) return true;
     return this.enqueue(keyOf(instanceId, sessionId), this.encode(instanceId, sessionId, { case: "message", value: message }), false);
   }
 
@@ -553,6 +568,7 @@ export class Channel {
 
   /** A session's frame, as an answer is sent: in its session's turn, never dropped. */
   sendSession(s: SessionFrame): boolean {
+    if (this.speaks === 2) return true;
     return this.enqueue(keyOf(s.instanceId, s.sessionId), toBinary(ChannelFrameSchema, create(ChannelFrameSchema, { body: { case: "session", value: s } })), false);
   }
 

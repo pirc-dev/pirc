@@ -174,3 +174,27 @@ test("with counts apart, a count between a frame's pieces is no part of it", asy
   assert.equal(t.frames().filter((f) => f.body.case === "reply" && f.body.value.result.case === "older").length, 1);
   assert.equal(t.closed(), null);
 });
+
+test("announcements queued before the hello are dropped by it: after the first v2 frame, only v2's", async () => {
+  const t = await make();
+  const ch = t.channels.ready[0]!;
+  // Many sessions announced while the client is not counting: most stay queued.
+  t.client.counts = false;
+  // Sessions are served in turn, one frame each: with three apiece, those
+  // queued come round again after the hello's first reply.
+  for (let n = 0; n < 3; n++) for (let i = 0; i < 100; i++) ch.announce("i", `s${i}`, new Uint8Array(2048).fill(n + 1));
+  await t.deliver();
+  t.model.adapterFrame(t.a, pi({ snapshot: { sessionId: "s", state: { info: { sessionId: "s" } } } }));
+  t.v2({ hello: { models: [2] } });
+  t.client.counts = true;
+  for (let k = 0; k < 6; k++) {
+    t.ack();
+    await t.deliver();
+  }
+  assert.equal(t.closed(), null);
+  const kinds = t.client.frames.map((f: any) => f.body.case as string);
+  const first = kinds.indexOf("v2");
+  assert.ok(first >= 0, "v2 frames came");
+  assert.deepEqual([...new Set(kinds.slice(first))], ["v2"], `after the first v2 frame: ${[...new Set(kinds.slice(first))]}`);
+  assert.ok(kinds.slice(0, first).filter((k) => k === "message" || k === "announce" || k === "announcement").length < 300, "some were dropped");
+});
