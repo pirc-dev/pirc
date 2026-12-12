@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:pirc/app/app.dart';
 import 'package:pirc/app/model.dart';
+import 'package:pirc/core/view.dart';
 import 'package:pirc/e2e/list.dart';
 import 'package:pirc/gen/pirc/v1alpha2/relay.pb.dart';
 import 'package:pirc/hosted/account.dart';
@@ -130,4 +131,50 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 31));
   }, skip: !ready);
+
+  // Needs tmux and pi on PATH too.
+  final hasPi = Process.runSync('sh', ['-c', 'command -v pi && command -v tmux']).exitCode == 0;
+
+  testWidgets('a real pi on v2: a prompt from the composer streams its reply, a tool call shows with its result', (tester) async {
+    final store = MemoryKeyStore();
+    final prefs = MemoryPrefs();
+    await tester.pumpWidget(PircApp(store: store, prefs: prefs, protect: false, hosted: relay.origin, attest: testAttest, model: true));
+    await tester.pump();
+    await tester.tap(find.text('Sign up'));
+    await until(tester, () => find.byType(SessionsScreen).evaluate().isNotEmpty && model(tester).relay.state == 'ready');
+
+    final computer = (await tester.runAsync(() => TsComputer.start(relay.origin, script: 'hosted-pi-model.ts')))!;
+    addTearDown(computer.close);
+    await tester.runAsync(() => addComputer(store, prefs, computer));
+    await tester.runAsync(() => computer.until((l) => l == 'ready', timeout: const Duration(seconds: 60)));
+    String? id() => model(tester).sessions.where((s) => s.cwd.isNotEmpty).firstOrNull?.id;
+    await until(tester, () => id() != null, tries: 300);
+    expect(id(), isNotNull, reason: shown(tester));
+
+    await tester.tap(find.byKey(ValueKey('swipe ${id()}')));
+    await until(tester, () => find.byType(ChatScreen).evaluate().isNotEmpty && model(tester).client.isModel(id()!));
+    expect(model(tester).client.isModel(id()!), isTrue, reason: 'from the link, not today\'s protocol');
+
+    Future<void> say(String text) async {
+      await tester.enterText(find.descendant(of: find.byType(ChatScreen), matching: find.byType(CupertinoTextField)), text);
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('send')));
+      await tester.pump();
+    }
+
+    await say('hello');
+    await until(tester, () => find.textContaining('from the fake model', findRichText: true).evaluate().isNotEmpty, tries: 300);
+    expect(find.textContaining('from the fake model', findRichText: true), findsWidgets, reason: shown(tester));
+
+    await say('run a tool');
+    await until(tester, () => find.textContaining('done with the tool', findRichText: true).evaluate().isNotEmpty, tries: 300);
+    expect(find.textContaining('done with the tool', findRichText: true), findsWidgets, reason: shown(tester));
+    final chat = model(tester).client.chat(id()!)!;
+    final tool = chat.items.whereType<ToolItem>().last;
+    expect(tool.name, 'bash');
+    expect(tool.result?.text, contains('pirc-tool-output'));
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 31));
+  }, skip: !ready || !hasPi);
 }
