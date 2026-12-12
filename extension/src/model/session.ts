@@ -228,9 +228,11 @@ export class ModelSession {
       if (live) this.ev({ case: "live", value: live });
       return out;
     }
-    // Nothing new: the leaf moved to an entry written before.
-    if (!out.length && !live) {
+    // Nothing new: the leaf moved to an entry written before, or to none,
+    // which only a Moved can say.
+    if (!out.length) {
       this.move(leaf, { childId });
+      if (live) this.ev({ case: "live", value: live });
       return out;
     }
     const whole = create(SessionEventSchema, { body: { case: "appended", value: { entries: out, leaf, childId, live } } });
@@ -504,14 +506,24 @@ export class ModelSession {
       k.value.input = this.mask(k.value.input);
       k.value.summary = this.mask(k.value.summary);
       k.value.description = this.mask(k.value.description);
+      k.value.paths = k.value.paths.map((p) => this.mask(p));
     } else if (k.case === "result") {
       k.value.output = this.mask(k.value.output);
-      for (const c of k.value.changes) c.patch = this.mask(c.patch);
+      for (const c of k.value.changes) {
+        c.path = this.mask(c.path);
+        c.movePath = this.mask(c.movePath);
+        c.patch = this.mask(c.patch);
+      }
     } else if (k.case === "user") k.value.text = this.mask(k.value.text);
-    else if (k.case === "command") k.value.output = this.mask(k.value.output);
-    else if (k.case === "compacted") k.value.summary = this.mask(k.value.summary);
+    else if (k.case === "command") {
+      k.value.args = this.mask(k.value.args);
+      k.value.output = this.mask(k.value.output);
+    } else if (k.case === "compacted") k.value.summary = this.mask(k.value.summary);
     else if (k.case === "branchSummary") k.value.summary = this.mask(k.value.summary);
-    else if (k.case === "custom") k.value.markdown = this.mask(k.value.markdown);
+    else if (k.case === "custom") {
+      k.value.label = this.mask(k.value.label);
+      k.value.markdown = this.mask(k.value.markdown);
+    }
   }
 
   // --- what clients ask ---------------------------------------------------

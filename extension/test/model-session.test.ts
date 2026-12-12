@@ -68,6 +68,24 @@ test("the events reduce, in any holder, to the adapter's own state", () => {
   assert.equal(there.entries.find((e) => e.id === "k1")?.childId, "k");
 });
 
+test("a move to no entry while a reply ends goes as a Moved and a Live, and holders follow", () => {
+  const { s, sent } = make();
+  s.write([user("e1")]);
+  s.setReply("r1", { kind: { case: "agent", value: {} } });
+  s.setTool("t1", { status: 2 });
+  s.write([], { leaf: "", endReply: "r1" });
+  s.write([], { leaf: "e1", endTools: ["t1"] });
+  s.write([], { leaf: "" });
+  s.flush();
+  assert.equal(s.state.leaf, "");
+  assert.deepEqual(s.state.live?.replies, []);
+  assert.deepEqual(s.state.live?.tools, {});
+  const there = reduce(emptyState(), sent);
+  assert.equal(there.leaf, "");
+  assert.deepEqual(there.live, s.state.live);
+  assert.ok(!sent.some((e) => e.body.case === "appended" && !e.body.value.entries.length));
+});
+
 test("a reply's entry takes it out of Live in the same event; Live changes in a row go as one", () => {
   const { s, sent } = make();
   s.setReply("r1", { kind: { case: "agent", value: {} } });
@@ -145,8 +163,10 @@ test("a secret answer is taken out of every entry, live reply, live tool and pla
   const { s, sent } = make();
   s.request({ id: "f", kind: { case: "form", value: { questions: [{ id: "pw", kind: 1, secret: true }] } } });
   await s.command(cmd({ case: "answer", value: { requestId: "f", revision: 1, fields: [{ questionId: "pw", text: "hunter22" }] } }), "p");
-  s.write([{ id: "c", kind: { case: "call", value: { name: "bash", input: "echo hunter22", summary: "echo hunter22" } } }]);
-  s.write([{ id: "r", kind: { case: "result", value: { callId: "c", output: "answer: hunter22", changes: [{ path: "a", patch: "+hunter22" }] } } }]);
+  s.write([{ id: "c", kind: { case: "call", value: { name: "bash", input: "echo hunter22", summary: "echo hunter22", description: "hunter22", paths: ["/tmp/hunter22.txt"] } } }]);
+  s.write([{ id: "r", kind: { case: "result", value: { callId: "c", output: "answer: hunter22", changes: [{ path: "/tmp/hunter22.txt", movePath: "/x/hunter22", patch: "+hunter22" }] } } }]);
+  s.write([{ id: "k", title: "hunter22", text: "hunter22", kind: { case: "command", value: { name: "run", args: "hunter22", output: "hunter22" } } }]);
+  s.write([{ id: "m", kind: { case: "custom", value: { label: "hunter22", markdown: "hunter22" } } }]);
   s.setTool("c2", { status: 2, output: "so far hunter22" });
   s.setPlans([{ planId: "p", steps: [{ text: "use hunter22" }], document: "hunter22" }]);
   s.setReply("a", { kind: { case: "agent", value: {} } });
