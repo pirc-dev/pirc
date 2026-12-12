@@ -2,8 +2,9 @@
 // session protocol v2, for the app's tests (app/test/hosted_model_test.dart):
 // it joins as `/pirc join` does, starts a real pircd, and connects one
 // stand-in agent over the local link at version 4, instance "pi-a", with a
-// session "s-a" titled "first" whose log holds entries enough to page, i1
-// to i260, each the one before's child. It prints the code's text on one
+// session "s-a" titled "first" whose log holds entries enough to page, each
+// the one before's child: i1 to i200 the agent's "old 0" to "old 199", then
+// 200 tool calls each with its result, then the agent's "latest". It prints the code's text on one
 // line, then "joined", then "ready" once its session is in pircd, and
 // "prompt <text>" for each prompt, which it answers with the user's entry
 // and an agent's "echo <text>". From stdin it takes "say <text>", an agent
@@ -103,7 +104,15 @@ const session: ModelSession = new ModelSession({
   },
 });
 session.info({ title: "first", folder: "/work", state: { status: 1 } });
-session.write(Array.from({ length: 260 }, (_, i) => ({ id: id(), kind: { case: "agent" as const, value: { blocks: [{ kind: 1, text: `old ${i}` }] } } })));
+session.write(Array.from({ length: 200 }, (_, i) => ({ id: id(), kind: { case: "agent" as const, value: { blocks: [{ kind: 1, text: `old ${i}` }] } } })));
+for (let i = 0; i < 200; i++) {
+  const call = id();
+  session.write([
+    { id: call, kind: { case: "call", value: { name: "Bash", input: `{"command":"echo ${i}"}` } } },
+    { id: id(), kind: { case: "result", value: { callId: call, status: 3, output: `${i}` } } },
+  ]);
+}
+session.write([{ id: id(), kind: { case: "agent", value: { blocks: [{ kind: 1, text: "latest" }] } } }]);
 session.flush();
 adapter.add(session);
 readFrames(socket, decodePircd, (f: PircdFrame) => {

@@ -134,7 +134,8 @@ ChatView chatOf(SessionState s, PutImage put) {
 }
 
 /// Each change a v2 link says of a session, as that session's chat for the
-/// Client, at most once a frame: a reply streams as many changes.
+/// Client, at most once a frame: a reply streams as many changes. A chat
+/// with fewer than historyLimit items and more before them pages them in.
 class ModelChats {
   ModelChats(this.client, {this.wait = const Duration(milliseconds: 16)});
 
@@ -162,7 +163,12 @@ class ModelChats {
       // from what the chat has.
       if (link.closed || !link.current(ref.instanceId, ref.sessionId)) continue;
       final s = link.state(ref.instanceId, ref.sessionId);
-      if (s != null) client.modelChat(ref, chatOf(s, client.putImage));
+      if (s == null) continue;
+      final chat = chatOf(s, client.putImage);
+      client.modelChat(ref, chat);
+      // As today's history: the latest historyLimit items, those before
+      // what is held paged in; each page is a change, and comes back here.
+      if (chat.truncated && chat.items.length < historyLimit) unawaited(link.older(ref.instanceId, ref.sessionId));
     }
   }
 

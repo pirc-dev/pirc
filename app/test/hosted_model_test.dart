@@ -175,12 +175,13 @@ void main() {
     await until('s-a whole', () => link.current('pi-a', 's-a') ? true : null);
     var s = link.state('pi-a', 's-a')!;
     expect(s.info.title, 'first');
-    expect(text(s, -1), 'old 259');
-    expect(rows(s).rows.length, lessThan(260), reason: 'a snapshot of the latest entries');
+    expect(text(s, -1), 'latest');
+    expect(rows(s).rows.length, lessThan(401), reason: 'a snapshot of the latest entries');
     expect(link.hasOlder('pi-a', 's-a'), isTrue);
-    // The chat the screens read: from the state, the older ones not held yet.
-    final chat = await until('the chat', () => client.chat(a.id)?.items.isNotEmpty == true ? client.chat(a.id) : null);
-    expect((chat.items.last as AssistantItem).blocks.single.text, 'old 259');
+    // The chat the screens read: from the state, with entries before it
+    // paged in up to today's history limit, and more before those.
+    final chat = await until('the chat', () => (client.chat(a.id)?.items.length ?? 0) >= historyLimit ? client.chat(a.id) : null);
+    expect((chat.items.last as AssistantItem).blocks.single.text, 'latest');
     expect(chat.truncated, isTrue);
     expect(chat.loading, isFalse);
 
@@ -189,7 +190,7 @@ void main() {
       expect(await link.older('pi-a', 's-a'), isTrue);
     }
     s = link.state('pi-a', 's-a')!;
-    expect(rows(s).rows.length, 260);
+    expect(rows(s).rows.length, 401);
     expect(text(s, 0), 'old 0');
 
     // A prompt: the agent's items stream in as changes.
