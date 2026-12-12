@@ -1919,7 +1919,7 @@ void main() {
     expect(tester.getRect(find.byType(CupertinoTextField)).height, lessThan(110));
     await tester.enterText(find.byType(CupertinoTextField), '');
     await tester.pump();
-    await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('landscape_light.png')));
+    if (drawsGoldens) await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('landscape_light.png')));
     // The list, as clear of it.
     await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, settings: () {}), size: size, padding: padding));
     await tester.pump();

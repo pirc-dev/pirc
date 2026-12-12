@@ -183,6 +183,9 @@ void main() {
         'expect': 'fix the build · build box: Swift sees this',
         if (captured.existsSync()) 'captured': jsonDecode(captured.readAsStringSync()),
       }));
+    // Its protocol types, as sh/notices.sh makes them: sh/app.sh runs first.
+    final gen = await Process.run('node_modules/.bin/buf', ['generate', '--template', 'buf.gen.swift.yaml'], workingDirectory: '..');
+    expect(gen.exitCode, 0, reason: '${gen.stdout}\n${gen.stderr}');
     final r = await Process.run('swift', ['test', '--filter', 'aWakeAgainstTheRelay|replayedNoticesShowOnce'], workingDirectory: 'ios/PircNotices', environment: {'PIRC_HOSTED_WAKE': state.path});
     expect(r.exitCode, 0, reason: '${r.stdout}\n${r.stderr}');
     expect('${r.stdout}', contains('aWakeAgainstTheRelay() passed'));
