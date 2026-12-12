@@ -158,7 +158,6 @@ export class ClientChannel {
   /** Whether this channel carries the session protocol v2 only: the client sent a v2 frame. */
   speaksV2 = false;
   // The computer's first v2 frame came: it took the hello.
-  private heardV2 = false;
   private handshake: Handshake | undefined;
   private transport: Transport | undefined;
   private readonly joiner = new Joiner();
@@ -322,10 +321,11 @@ export class ClientChannel {
     if (this.phase !== "ready") return true;
     if (this.speaksV2) {
       if (f.body.case === "v2") {
-        this.heardV2 = true;
         this.o.events.v2?.(this, f.body.value);
-      } else if (this.heardV2 || f.body.case !== "session") this.close(ErrorCode.INVALID, "a frame of today's protocol on a v2 channel");
-      // Today's frames the computer sent before it took the hello are dropped.
+      } else if (f.body.case !== "session") this.close(ErrorCode.INVALID, "a frame of today's protocol on a v2 channel");
+      // Today's session frames the computer queued before it took the hello
+      // are dropped, after its welcome too: an older pircd sends them in each
+      // session's turn, which can come after the welcome's.
       return true;
     }
     if (f.body.case === "session" && f.body.value.sessionId) this.o.events.session(this, f.body.value);
