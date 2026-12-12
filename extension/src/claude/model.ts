@@ -10,6 +10,7 @@ import type { Attachment, EntrySchema, FileChange, Option, Request } from "@pirc
 import { OptionSchema } from "@pirc/protocol/session";
 
 import { cutText, fileChange, images } from "../pi/items.ts";
+import { bytesAsked, bytesReply } from "../model/detail.ts";
 import { nextNumber, noticeText, plainText } from "../notice.ts";
 import { ANSWERED, ANSWERED_OUTSIDE, BUSY, CONFLICT, INVALID, DISMISSED, ModelSession, NOT_OFFERED, Refused, TIMED_OUT, WITHDRAWN, type Handler } from "../model/session.ts";
 
@@ -102,6 +103,8 @@ export class ClaudeSession {
   private commandNames: Set<string> | undefined;
   private lastReply = "";
   private pending = new Map<string, Pending>();
+  // Each client photo's file, by its ref (photoRef).
+  private photos = new Map<string, string>();
   // Asks a client's answer is on its way to: the plugin's close of one
   // waits for the answer's reply, which says who answered it.
   private answering = new Map<string, Answering>();
@@ -309,7 +312,9 @@ export class ClaudeSession {
       if (r.role === "user") {
         // A client's photos, named in the prompt, shown as photos.
         const { text, paths } = photoPaths(typed(r.text ?? ""));
-        const attachments = images(paths.map((p) => ({ mimeType: photoType(p), data: this.o.readPhoto?.(p) ?? new Uint8Array() })));
+        const found = paths.map((p) => this.o.readPhoto?.(p));
+        // A photo gone from its file has no bytes to fetch either.
+        const attachments = images(paths.map((p, i) => ({ mimeType: photoType(p), data: found[i] ?? new Uint8Array() })), (i) => (found[i] ? this.photoRef(paths[i]) : ""));
         if (!text && !attachments.length) continue;
         // Each prompt typed starts a turn of the history.
         turnId = `h${++turns}`;
@@ -368,6 +373,13 @@ export class ClaudeSession {
     // the file.
     const changes = input !== undefined ? changesOf(name, input, output) : [];
     this.model.write([this.resultEntry(id, isError, output, changes, this.turnId(), BigInt(this.now()))], { endTools: [callId] });
+  }
+
+  /** A photo's ref, the same for the same file in every run. */
+  private photoRef(path: string): string {
+    const ref = `photo:${path.slice(path.lastIndexOf("/") + 1)}`;
+    this.photos.set(ref, path);
+    return ref;
   }
 
   private user(text: string, from: number, client = "", idempotencyKey = "", attachments: Attachment[] = []): string {
@@ -726,6 +738,12 @@ export class ClaudeSession {
       return r;
     };
     return {
+      // A client photo's bytes, from its file.
+      other: async (c) => {
+        const { ref, offset } = bytesAsked(c);
+        const path = this.photos.get(ref);
+        return bytesReply(path ? this.o.readPhoto?.(path) : undefined, path ? photoType(path) : "", offset);
+      },
       prompt: async (p, client, key) => {
         // Refused before any photo is saved: a refused prompt leaves none.
         if (p.attachments.some((at) => !at.mediaType.startsWith("image/"))) throw new Refused(NOT_OFFERED, "Claude Code takes photos only");
@@ -740,11 +758,11 @@ export class ClaudeSession {
           return this.user(`/${p.command}${p.text ? ` ${p.text}` : ""}`, 2, client, key);
         }
         // Claude reads each photo from its file; the chat shows the photo.
-        let text = p.text;
-        for (const at of p.attachments) text += `\n\n${photoLine(this.o.savePhoto(this.model.sessionId, at.inline, at.mediaType))}`;
-        await must({ c: "prompt", text: text.trim(), wait: steer ? false : undefined });
+        const paths = p.attachments.map((at) => this.o.savePhoto(this.model.sessionId, at.inline, at.mediaType));
+        const text = [p.text, ...paths.map(photoLine)].join("\n\n").trim();
+        await must({ c: "prompt", text, wait: steer ? false : undefined });
         // The plugin does not hear its own prompt back: the entry is ours.
-        return this.user(p.text.trim(), 2, client, key, images(p.attachments.map((a) => ({ mimeType: a.mediaType, data: a.inline }))));
+        return this.user(p.text.trim(), 2, client, key, images(p.attachments.map((a) => ({ mimeType: a.mediaType, data: a.inline })), (i) => this.photoRef(paths[i])));
       },
       answer: async (a, r, client) => {
         const decision = this.decide(r, a);

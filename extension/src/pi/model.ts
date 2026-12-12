@@ -26,7 +26,8 @@ import { SessionReplySchema } from "@pirc/protocol/session";
 
 import { ANSWERED, ANSWERED_OUTSIDE, BUSY, DISMISSED, EXPIRED, WITHDRAWN, CONFLICT, FAILED, GONE, INVALID, ModelSession, NOT_OFFERED, RATE_LIMITED, Refused, TIMED_OUT, type Handler } from "../model/session.ts";
 import { BUILTIN_COMMANDS, PROMPT_ECHO_MS } from "../live.ts";
-import { modelEntries, tailText } from "./items.ts";
+import { itemImages, modelEntries, tailText } from "./items.ts";
+import { bytesAsked, bytesReply } from "../model/detail.ts";
 
 /** What PiModel needs of Live. */
 export interface LiveLike {
@@ -446,6 +447,14 @@ export class PiModel {
       },
       // pi's tree: each branch by its last entry.
       other: async (c) => {
+        if (c.body.case === "detail") {
+          // An image's bytes, from the item on the branch that holds it.
+          const { ref, offset } = bytesAsked(c);
+          const m = /^img:(.+):(\d+)$/.exec(ref);
+          const item = m ? this.live.branchItems().find((x) => x.entryId === m[1]) : undefined;
+          const img = item ? itemImages(item)[Number(m![2])] : undefined;
+          return bytesReply(img?.data, img?.mimeType ?? "", offset);
+        }
         if (c.body.case !== "listBranches") throw new Refused(NOT_OFFERED, "not offered by this agent");
         const r = await this.must({ case: "listTree", value: { requestId: this.rid() } } as never);
         if (r.body.case !== "tree") throw new Refused(FAILED, "pi gave no tree");

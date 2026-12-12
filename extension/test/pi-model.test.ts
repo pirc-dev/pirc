@@ -625,3 +625,29 @@ test("a compaction's first kept entry is pi's, as Live reads it", async () => {
   assert.deepEqual([c.kind.value.firstKept, c.parent], [kept, kept]);
   live.dispose();
 });
+
+test("an image in pi's chat has a ref its bytes are fetched by, a piece at a time; a ref not held is refused", async () => {
+  const { pi, live, state, cmd } = await setup();
+  const big = new Uint8Array(700 * 1024).map((_, i) => i % 251);
+  const u = { role: "user", content: [{ type: "text", text: "look" }, { type: "image", data: Buffer.from(big).toString("base64"), mimeType: "image/jpeg" }], timestamp: 0 } as never;
+  live.onMessageEnd(u);
+  pi.persist(u);
+  live.onWorking(false);
+  const m = state().entries.flatMap((e) => (e.kind.case === "user" ? [e.kind.value] : [])).at(-1);
+  const a = m?.attachments[0];
+  assert.ok(a && a.ref.startsWith("img:") && a.inline.length === 0 && a.size === BigInt(big.length), JSON.stringify(a?.ref));
+  const got: Uint8Array[] = [];
+  for (let offset = 0n, more = true; more; ) {
+    const r = await cmd({ case: "detail", value: { ref: a.ref, part: 4, offset } });
+    assert.ok(r.body.case === "detail", JSON.stringify(r.body.value));
+    assert.equal(r.body.value.mediaType, "image/jpeg");
+    got.push(r.body.value.data);
+    offset += BigInt(r.body.value.data.length);
+    more = r.body.value.more;
+  }
+  assert.equal(got.length, 2, "in two pieces");
+  assert.deepEqual(Buffer.concat(got), Buffer.from(big));
+  const gone = await cmd({ case: "detail", value: { ref: "img:nope:0", part: 4, offset: 0n } });
+  assert.equal(gone.body.case === "rejection" && gone.body.value.code, 4);
+  live.dispose();
+});

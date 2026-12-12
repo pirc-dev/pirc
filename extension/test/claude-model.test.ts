@@ -832,10 +832,40 @@ test("a client's photos in the history are shown as photos, read back from their
   c.model.flush();
   const s = reduce(emptyState(), sent);
   assert.deepEqual(read, ["/tmp/pirc-claude/s1/1-a.jpg", "/tmp/pirc-claude/s1/2-b.png", "/tmp/pirc-claude/s1/3-c.jpg"]);
-  assert.deepEqual(users(s).map((u) => [u.text, u.attachments.map((a) => [a.mediaType, [...a.inline]])]), [
-    ["what is this", [["image/jpeg", [7, 8]], ["image/png", []]]],
-    ["", [["image/jpeg", [7, 8]]]],
+  assert.deepEqual(users(s).map((u) => [u.text, u.attachments.map((a) => [a.mediaType, [...a.inline], a.ref])]), [
+    ["what is this", [["image/jpeg", [7, 8], "photo:1-a.jpg"], ["image/png", [], ""]]],
+    ["", [["image/jpeg", [7, 8], "photo:3-c.jpg"]]],
   ]);
+});
+
+test("a client photo's bytes are fetched by its ref from its file, a piece at a time; a ref not held is refused", async () => {
+  const sent: SessionEvent[] = [];
+  const big = new Uint8Array(600 * 1024).map((_, i) => i % 253);
+  const c = new ClaudeSession({
+    version: "1", models: MODELS, emit: (b) => sent.push(...b), title: () => undefined, command: async () => ({ ok: true, text: "" }),
+    savePhoto: () => "/tmp/pirc-claude/s1/9-z.jpg", readPhoto: (path) => (path === "/tmp/pirc-claude/s1/9-z.jpg" ? big : undefined),
+  });
+  c.onLine({ t: "hello", sessionId: "s1", cwd: "/w", transcript: "/t.jsonl", model: "claude-sonnet-5-5", history: [] });
+  const cmd = (body: any) => c.model.command(create(SessionCommandSchema, { body }), "phone");
+  await cmd({ case: "prompt", value: { text: "see", attachments: [{ mediaType: "image/jpeg", inline: big }] } });
+  c.model.flush();
+  const a = users(reduce(emptyState(), sent)).at(-1)?.attachments[0];
+  assert.ok(a && a.ref === "photo:9-z.jpg" && a.inline.length === 0 && a.size === BigInt(big.length));
+  const got: Uint8Array[] = [];
+  for (let offset = 0n, more = true; more; ) {
+    const r = await cmd({ case: "detail", value: { ref: a.ref, part: 4, offset } });
+    assert.ok(r.body.case === "detail", JSON.stringify(r.body.value));
+    assert.equal(r.body.value.mediaType, "image/jpeg");
+    got.push(r.body.value.data);
+    offset += BigInt(r.body.value.data.length);
+    more = r.body.value.more;
+  }
+  assert.equal(got.length, 2);
+  assert.deepEqual(Buffer.concat(got), Buffer.from(big));
+  const gone = await cmd({ case: "detail", value: { ref: "photo:other.jpg", part: 4, offset: 0n } });
+  assert.equal(gone.body.case === "rejection" && gone.body.value.code, 4);
+  const other = await cmd({ case: "detail", value: { ref: a.ref, part: 2, offset: 0n } });
+  assert.equal(other.body.case === "rejection" && other.body.value.code, 8);
 });
 
 test("a prompt of photos alone previews as its images", async () => {

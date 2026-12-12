@@ -56,14 +56,28 @@ export function tailText(s: string, max = TEXT_MAX): [string, boolean] {
   return [s.slice(lo), true];
 }
 
-/** Images as an entry's attachments, inline while they fit the cap. */
-export function images(imgs: readonly Pick<Image, "mimeType" | "data">[]): Attachment[] {
+/** An image's ref, for its bytes (ItemDetail): pi's entry and its place. */
+export function imageRef(entryId: string, i: number): string {
+  return `img:${entryId}:${i}`;
+}
+
+/** The images of one of pi's items, in the order its entry gives them. */
+export function itemImages(c: ConversationItem): readonly Image[] {
+  const b = c.body;
+  return b.case === "userMessage" || b.case === "toolResult" || b.case === "extensionMessage" ? b.value.images : [];
+}
+
+/**
+ * Images as an entry's attachments, inline while they fit the cap; each
+ * with its ref, when given one, for the bytes of those that do not.
+ */
+export function images(imgs: readonly Pick<Image, "mimeType" | "data">[], ref?: (i: number) => string): Attachment[] {
   let room = TEXT_MAX;
   const out: Attachment[] = [];
-  for (const i of imgs) {
+  for (const [n, i] of imgs.entries()) {
     const fits = i.data.length <= room;
     if (fits) room -= i.data.length;
-    out.push({ $typeName: "pirc.v2alpha1.Attachment", name: "", mediaType: i.mimeType, size: BigInt(i.data.length), ref: "", inline: fits ? i.data : new Uint8Array() });
+    out.push({ $typeName: "pirc.v2alpha1.Attachment", name: "", mediaType: i.mimeType, size: BigInt(i.data.length), ref: ref?.(n) ?? "", inline: fits ? i.data : new Uint8Array() });
   }
   return out;
 }
@@ -136,7 +150,7 @@ export function modelEntries(conv: readonly ConversationItem[], parent = "", kep
         // A client's files, named as pi has them (the file stays on the
         // computer): photos and files alike.
         const files = b.value.attachments.map((f) => ({ $typeName: "pirc.v2alpha1.Attachment" as const, name: f.name, mediaType: f.mimeType, size: f.size, ref: "", inline: new Uint8Array() }));
-        push({ ...base, id: c.entryId, cut, kind: { case: "user", value: { text, attachments: [...images(b.value.images), ...files], from: 0 } } }, c.entryId);
+        push({ ...base, id: c.entryId, cut, kind: { case: "user", value: { text, attachments: [...images(b.value.images, (i) => imageRef(c.entryId, i)), ...files], from: 0 } } }, c.entryId);
         break;
       }
       case "assistantMessage": {
@@ -204,7 +218,7 @@ export function modelEntries(conv: readonly ConversationItem[], parent = "", kep
               ...(r.durationMs !== undefined ? { durationMs: BigInt(r.durationMs) } : {}),
               ...(r.exitCode !== undefined ? { exitCode: r.exitCode } : {}),
               changes: r.diff && path ? [fileChange(path, r.diff)] : [],
-              images: images(r.images),
+              images: images(r.images, (i) => imageRef(c.entryId, i)),
             },
           },
         }, c.entryId);
@@ -220,7 +234,7 @@ export function modelEntries(conv: readonly ConversationItem[], parent = "", kep
         break;
       case "extensionMessage": {
         const [markdown, cut] = cutText(b.value.text);
-        push({ ...base, id: c.entryId, cut, title: b.value.type, text: markdown.slice(0, 300), kind: { case: "custom", value: { label: b.value.type, markdown, images: images(b.value.images) } } }, c.entryId);
+        push({ ...base, id: c.entryId, cut, title: b.value.type, text: markdown.slice(0, 300), kind: { case: "custom", value: { label: b.value.type, markdown, images: images(b.value.images, (i) => imageRef(c.entryId, i)) } } }, c.entryId);
         break;
       }
     }
