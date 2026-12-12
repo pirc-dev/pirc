@@ -72,6 +72,9 @@ const font = 'Roboto';
 // Code and tool output: SF Mono, the web page's ui-monospace on Apple's,
 // from macOS, where the goldens are drawn.
 const mono = 'Mono';
+// Without it (off macOS) code draws in the test font, every letter as wide
+// as it is high.
+final sfMono = File('/System/Library/Fonts/SFNSMono.ttf');
 // Not in CI either: GitHub's Macs draw them differently (on macOS 15
 // runners, about 3% of each image's pixels).
 const goldensSkip = 'skipped: golden images are drawn on macOS, outside CI';
@@ -119,7 +122,6 @@ Future<void> loadFonts() async {
     if (f.existsSync()) roboto.addFont(Future.value(ByteData.sublistView(f.readAsBytesSync())));
   }
   await roboto.load();
-  final sfMono = File('/System/Library/Fonts/SFNSMono.ttf');
   if (sfMono.existsSync()) await (FontLoader(mono)..addFont(Future.value(ByteData.sublistView(sfMono.readAsBytesSync())))).load();
   // Material's icons, Android's back arrow among them.
   final material = File('$cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
@@ -1252,7 +1254,7 @@ void main() {
     expect(words.left, moreOrLessEquals((size.width - 640) / 2, epsilon: 1), reason: 'the words in the centred column');
     expect(code.width, greaterThan(640), reason: 'the code grows beside it');
     expect((code.center.dx - size.width / 2).abs(), lessThan(2), reason: 'centred on the column');
-    expect(find.text('Full screen'), findsNothing, reason: 'grown, it fits');
+    if (sfMono.existsSync()) expect(find.text('Full screen'), findsNothing, reason: 'grown, it fits');
     if (drawsGoldens) await expectLater(find.byType(ChatScreen), matchesGoldenFile(golden('wide_code_light.png')));
     // A phone: the column is the screen; the code scrolls, and opens full screen.
     tester.view.physicalSize = const Size(390, 844) * 3;
