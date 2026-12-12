@@ -150,9 +150,14 @@ async function handle($: any, c: any) {
 
 // Cost and context, from Claude Code's own figures: after each turn, a
 // compaction and the start.
+// The cost only where it is billed by the token: a claude.ai
+// subscription's (or a token a host handed over) is an estimate no one pays.
 async function reportUsage($: any) {
   const u = await $.session.usage().catch(() => undefined)
-  if (u) send($, { t: 'usage', usd: u.cost?.usd, tokens: u.context?.tokens, window: u.context?.window })
+  if (!u) return
+  const kind = (await Promise.resolve().then(() => $.session.identity()).catch(() => undefined))?.kind
+  const billed = typeof kind === 'string' && !['claude.ai', 'oauth-token', 'none'].includes(kind)
+  send($, { t: 'usage', usd: billed ? u.cost?.usd : undefined, tokens: u.context?.tokens, window: u.context?.window })
 }
 
 async function loop($: any) {

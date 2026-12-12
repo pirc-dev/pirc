@@ -480,6 +480,10 @@ async function claudeRun(): Promise<void> {
   await turn(x, "prompt 1");
   await check("after tools");
 
+  // Signed in with a claude.ai plan: Claude Code's cost is no bill, and none is sent.
+  console.log(`  context ${x.s.info?.contextPercent}%, cost ${json(x.s.info?.cost)}`);
+  assert.equal(x.s.info?.cost, undefined, "no cost on a subscription");
+
   step("Claude: parallel calls");
   await command(x, { prompt: { text: "In a single message, call Bash twice in parallel: `echo one` and `echo two`. Then reply with just the word done." } }, "prompt 2");
   await turn(x, "prompt 2");

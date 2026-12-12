@@ -603,15 +603,17 @@ export class ClaudeSession {
   }
 
   private usage(e: Record<string, any>): void {
-    if (typeof e.usd === "number") {
+    // No cost where it is not billed by the token (the plugin sends none).
+    const billed = typeof e.usd === "number";
+    if (billed) {
       if (e.usd < this.costSoFar) this.costSoFar = 0; // /clear starts Claude Code's ledger over
       this.spent += e.usd - this.costSoFar;
       this.costSoFar = e.usd;
     }
     const tokens = Number(e.tokens ?? 0);
     const window = Number(e.window ?? this.current.contextWindow);
-    this.model.usage({ contextTokens: BigInt(tokens), contextWindow: BigInt(window), cost: this.spent, currency: "USD", wholeSession: true });
-    this.model.infoChange({ cost: this.spent, contextPercent: window ? Math.min(100, Math.round((tokens / window) * 100)) : 0 });
+    this.model.usage({ contextTokens: BigInt(tokens), contextWindow: BigInt(window), ...(billed ? { cost: this.spent, currency: "USD" } : {}), wholeSession: true });
+    this.model.infoChange({ cost: billed ? this.spent : undefined, contextPercent: window ? Math.min(100, Math.round((tokens / window) * 100)) : 0 });
   }
 
   private setWorking(on: boolean): void {

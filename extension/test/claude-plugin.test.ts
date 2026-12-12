@@ -230,3 +230,17 @@ test("the effort is the person's setting at the start, then the one each step ru
   await r.tick();
   assert.equal(effort(), "low");
 });
+
+test("the cost is sent only where it is billed by the token, not on a claude.ai subscription", async () => {
+  for (const [kind, shown] of [["claude.ai", false], ["oauth-token", false], ["api-key", true], ["console", true]] as const) {
+    const r = rig();
+    r.$.session.usage = async () => ({ cost: { usd: 12.5 }, context: { tokens: 1000, window: 200_000 } });
+    r.$.session.identity = async () => ({ kind });
+    await r.hook("session.start")(r.$, {}, async () => ({}));
+    await r.tick();
+    const s = r.state();
+    assert.equal(s.usage?.cost, shown ? 12.5 : undefined, kind);
+    assert.equal(s.info?.cost, shown ? 12.5 : undefined, kind);
+    assert.equal(s.info?.contextPercent, 1, kind);
+  }
+});
