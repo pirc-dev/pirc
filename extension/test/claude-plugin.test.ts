@@ -153,6 +153,8 @@ test("a background shell is a child until its notice comes; a subagent's too, an
   await r.hook("tool.call")(r.$, { tool: "Bash", tool_use_id: "toolu_3", command: "ls" }, asModel({ result: { stdout: "a", stderr: "", interrupted: false }, text: "a" }));
   await r.tick();
   assert.deepEqual(kids(), [["b1", 3, "Run the tests", "npm test"], ["a1", 1, "Look around", "Explore"]]);
+  // Started as the call's result came.
+  assert.ok(r.state().children.every((x) => Math.abs(Number(x.startedAt) - Date.now()) < 5000));
 
   await r.hook("prompt.submit")(r.$, { text: "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n<summary>Background command \"Run the tests\" completed</summary>\n</task-notification>", origin: { kind: "task-notification" } }, async () => ({}));
   await r.tick();
@@ -160,9 +162,12 @@ test("a background shell is a child until its notice comes; a subagent's too, an
 
   // At the turn's end Claude Code lists what runs: a1 ended unheard, m1 was
   // started before the plugin loaded.
-  await r.hook("classic.Stop")(r.$, { hook_event_name: "Stop", background_tasks: [{ id: "m1", type: "monitor", status: "running", description: "Watch the log", tool: "Monitor" }, { id: "x", type: "shell", status: "completed", description: "done" }] }, async () => ({}));
+  r.$.agent = { list: async () => [{ id: "a5", startTime: 1_765_000_000_000 }] };
+  await r.hook("classic.Stop")(r.$, { hook_event_name: "Stop", background_tasks: [{ id: "m1", type: "monitor", status: "running", description: "Watch the log", tool: "Monitor" }, { id: "x", type: "shell", status: "completed", description: "done" }, { id: "a5", type: "subagent", status: "running", description: "Older agent", agent_type: "Plan" }] }, async () => ({}));
   await r.tick();
-  assert.deepEqual(kids(), [["m1", 5, "Watch the log", "Monitor"]]);
+  assert.deepEqual(kids(), [["m1", 5, "Watch the log", "Monitor"], ["a5", 1, "Older agent", "Plan"]]);
+  // A subagent's start Claude Code kept; a monitor's it did not say.
+  assert.deepEqual(r.state().children.map((x) => x.startedAt), [0n, 1_765_000_000_000n]);
 });
 
 test("a client stops a background task through TaskStop, as the plugin's own call, not shown as the model's", async () => {

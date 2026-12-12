@@ -351,7 +351,7 @@ export const register: Register = on => {
     const r = await next(e)
     if (main) send($, { t: 'tool_end', key, name: e.tool, ...summary(r) })
     // A subagent's background work is the session's too.
-    const started = r?.isError ? undefined : taskOf(e.tool, e as any, r?.result)
+    const started = r?.isError ? undefined : taskOf(e.tool, e as any, r?.result, Date.now())
     if (started) await taskStarted($, started)
     else if (e.tool === 'TaskStop' && !r?.isError && typeof (r?.result as any)?.task_id === 'string') await taskEnded($, (r!.result as any).task_id)
     return r
@@ -480,12 +480,18 @@ function taskEnded($: any, id: string) {
 
 // What Claude Code says still runs: tasks not in it ended unheard, and one
 // in it not held (started before this plugin loaded) is added.
-function tasksNow($: any, list: any[]) {
+async function tasksNow($: any, list: any[]) {
   const running = list.filter(b => b && typeof b.id === 'string' && (b.status === 'running' || b.status === 'pending'))
+  // A subagent's start Claude Code keeps; a shell's it does not say.
+  const agents: any[] = running.some(b => b.type === 'subagent') ? await $.agent.list().catch(() => []) : []
+  const startOf = (id: string) => agents.find(x => x?.id === id)?.startTime
   return changeTasks($, held => {
     const now = held.filter(t => running.some(b => b.id === t.id))
     for (const b of running)
-      if (!now.some(t => t.id === b.id)) now.push({ id: b.id, kind: TASK_KIND[b.type] ?? 4, title: String(b.description ?? '').slice(0, 300), detail: String(b.command ?? b.agent_type ?? b.name ?? b.tool ?? '').slice(0, 1000) })
+      if (!now.some(t => t.id === b.id)) {
+        const startedAt = startOf(b.id)
+        now.push({ id: b.id, kind: TASK_KIND[b.type] ?? 4, title: String(b.description ?? '').slice(0, 300), detail: String(b.command ?? b.agent_type ?? b.name ?? b.tool ?? '').slice(0, 1000), ...(typeof startedAt === 'number' ? { startedAt } : {}) })
+      }
     return now.length === held.length && now.every((t, i) => t === held[i]) ? held : now
   })
 }
@@ -494,7 +500,12 @@ const TASK_KIND: Record<string, number> = { shell: 3, subagent: 1, monitor: 5, w
 
 // The background task a call started, from its result: a shell run in the
 // background (or sent there), a subagent, a monitor, a workflow.
-function taskOf(tool: string, input: any, result: any): Task | undefined {
+function taskOf(tool: string, input: any, result: any, startedAt: number): Task | undefined {
+  const t = taskOfResult(tool, input, result)
+  return t && { ...t, startedAt }
+}
+
+function taskOfResult(tool: string, input: any, result: any): Task | undefined {
   if (!result || typeof result !== 'object') return undefined
   const text = (v: unknown, n: number) => (typeof v === 'string' ? v.slice(0, n) : '')
   if (tool === 'Bash' && typeof result.backgroundTaskId === 'string')

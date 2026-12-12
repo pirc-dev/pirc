@@ -9,6 +9,9 @@ export type Task = {
   title: string
   detail: string
   model?: string
+  // When it started, Unix milliseconds; absent when not known (one that
+  // started before the plugin loaded).
+  startedAt?: number
 }
 
 declare module 'claude-code' {

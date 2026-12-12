@@ -519,6 +519,8 @@ async function claudeRun(): Promise<void> {
   await turn(x, "prompt 5");
   const shell = await until("the shell, a child that stops", () => x.s.children.find((c) => c.kind === 3 && c.canStop && c.state?.status === 2), 30_000);
   assert.ok(napping(), `${nap} is not running`);
+  const age = Date.now() - Number(shell.startedAt);
+  assert.ok(age >= 0 && age < 180_000, `the shell started ${age} ms ago`);
   console.log(`  child ${shell.id}: ${shell.title} (${shell.detail})`);
   await command(x, { child: { childId: shell.id, change: 1 } }, "stop the shell");
   await until("the shell gone for the client", () => !x.s.children.some((c) => c.id === shell.id), 30_000);

@@ -283,6 +283,7 @@ export class ClaudeSession {
       model: typeof t.model === "string" ? t.model : "",
       state: { status: 2 },
       canStop: true,
+      startedAt: BigInt(Math.max(0, Math.floor(Number(t.startedAt) || 0))),
     });
   }
 

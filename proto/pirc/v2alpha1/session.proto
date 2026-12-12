@@ -817,6 +817,8 @@ message Child {
   string output_ref = 11;
   uint64 output_size = 13;
   optional double cost = 12;
+  // When it started, Unix milliseconds; 0 when not known.
+  int64 started_at = 14;
 }
 
 // --- Commands ------------------------------------------------------------

@@ -923,7 +923,7 @@ test("a message sent while a turn ran is in the history, by its time, in that tu
 
 test("background tasks are children a client stops: the plugin's TaskStop, then gone", async () => {
   const { c, plugin, cmd, flush } = rig();
-  c.onLine({ t: "task", id: "b7x", kind: 3, title: "Run the tests", detail: "npm test" });
+  c.onLine({ t: "task", id: "b7x", kind: 3, title: "Run the tests", detail: "npm test", startedAt: 1_765_000_000_000 });
   c.onLine({ t: "task", id: "a9", kind: 1, title: "Look around", detail: "Explore", model: "claude-haiku-5-5" });
   let s = flush();
   assert.deepEqual(s.children.map((x) => [x.id, x.kind, x.title, x.detail, x.state?.status, x.canStop]), [
@@ -931,6 +931,8 @@ test("background tasks are children a client stops: the plugin's TaskStop, then 
     ["a9", 1, "Look around", "Explore", 2, true],
   ]);
   assert.equal(s.children[1]!.model, "claude-haiku-5-5");
+  // When it started, when known.
+  assert.deepEqual(s.children.map((x) => x.startedAt), [1_765_000_000_000n, 0n]);
 
   const r = await cmd({ case: "child", value: { childId: "b7x", change: 1 } });
   assert.equal(r.body.case, "accepted");
