@@ -275,10 +275,48 @@ void main() {
     // Listed by the relay, no channel open: the prompt is held, opens the
     // channel, which speaks v2, and goes once the link lists its session.
     final a = await until('s-a listed', () => client.snapshot().sessions.where((s) => client.refOf(s.id)?.sessionId == 's-a').firstOrNull);
-    expect(sessions.modelOf(client.refOf(a.id)!), isNull, reason: 'no channel yet');
     final asked = await client.ask(a.id, v1.SessionMessage(prompt: v1.Prompt(requestId: 'h1', text: 'held')));
     expect(asked.hasAccepted(), isTrue, reason: asked.error.message);
     await computer.until((l) => l == 'prompt held');
     expect(sessions.modelOf(client.refOf(a.id)!), isNotNull, reason: 'carried over v2');
+  });
+
+  test('the list shows each session\'s agent before any chat is opened: the computer\'s channel opens to learn it', () async {
+    late final Client client;
+    late final ModelChats chats;
+    late final HostedSessions sessions;
+    final conn = HostedConnection(
+      origin: account.origin,
+      accountId: account.accountId,
+      publicKey: main.signing.publicKey,
+      sign: (m) async => main.sign(m),
+      listCounter: () => account.newest.counter,
+      onFrame: (f) => sessions.onFrame(f),
+      onState: (s) => sessions.onState(s),
+      minBackoff: const Duration(milliseconds: 50),
+    );
+    sessions = HostedSessions(
+      e2e: e2e,
+      account: account,
+      main: main,
+      sendRelay: conn.send,
+      toClient: (f) => client.onFrame(f),
+      relayState: (r) => client.onState(r),
+      model: true,
+      onModel: (hostKey, link, instance, session) => chats.changed(hostKey, link, instance, session),
+    );
+    client = Client(send: sessions.fromClient, onEvent: (_) {}, publicKey: main.signing.publicKey);
+    chats = ModelChats(client, wait: Duration.zero);
+    conn.start();
+    addTearDown(() {
+      chats.dispose();
+      sessions.dispose();
+      conn.stop();
+    });
+
+    // Nothing viewed, nothing asked: the row has its agent all the same.
+    final a = await until('s-a listed with its agent', () => client.snapshot().sessions.where((s) => client.refOf(s.id)?.sessionId == 's-a' && s.agent != null).firstOrNull);
+    expect(a.agent, 'stand-in');
+    expect(a.agentName, 'Stand-in');
   });
 }

@@ -99,6 +99,8 @@ test("the web app's Client speaks v2 to pircd and shows both pis' sessions", { s
       },
       30_000,
     );
+    // Nothing viewed: each row has its agent from the link all the same.
+    await until("both agents, nothing viewed", () => client.snapshot().sessions.filter((x) => x.cwd !== "" && x.sessionModel?.agent?.id === "pi").length === 2, 30_000);
     sessions.view(a.id);
     const reply = await client.ask(a.id, { case: "prompt", value: { requestId: client.id(), text: "hello a" } });
     assert.equal(reply.body.case, "accepted", JSON.stringify(reply.body));

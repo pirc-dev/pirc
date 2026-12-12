@@ -134,6 +134,13 @@ class _Process {
 
   /// Today's requests to [model]'s sessions, carried out through it.
   ModelRequests? requests;
+
+  /// Whether the computer serves v2 (ListState.models), once a channel
+  /// has said; null before.
+  bool? servesV2;
+
+  /// The sessions a v2 link has listed, their info (the agent) known.
+  final met = <String>{};
 }
 
 // A link's way to its channel.
@@ -537,6 +544,9 @@ class HostedSessions implements ChannelEvents {
     }
     s.announcedAt = e.hasAnnouncedAt() ? e.announcedAt : null;
     if (p.host) _syncWatches(p);
+    // A session its computer serves on v2 says its agent only there: the
+    // channel opens to learn it for the list, as for a chat on screen.
+    if (model && p.host && p.servesV2 != false && !p.met.contains(_sessionKey(ref.instanceId, ref.sessionId))) _need(p);
     return _entry(s);
   }
 
@@ -933,6 +943,7 @@ class HostedSessions implements ChannelEvents {
       _idleSoon(p);
       return;
     }
+    p.met.add(key);
     if (p.sessions.containsKey(key)) return;
     if (hostEndpoints) _route[_processId(p.hostKey, instance)] = p.instanceId;
     p.sessions[key] = _Session(common.SessionRef(hostKey: p.hostKey, sessionId: session, instanceId: instance));
@@ -955,6 +966,7 @@ class HostedSessions implements ChannelEvents {
     p.backoff = reopenMin;
     if (newer != null) unawaited(_take(newer, fromRelay: false));
     p.urgent = false;
+    if (p.host && model) p.servesV2 = ch.models.contains(2);
     if (p.host && model && ch.models.contains(2)) _openModel(p, ch);
     if (p.host) {
       // Watches belong to the channel: sent on each new one. Each one

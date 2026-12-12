@@ -103,7 +103,7 @@ const session: ModelSession = new ModelSession({
     async action() {},
   },
 });
-session.info({ title: "first", folder: "/work", state: { status: 1 } });
+session.info({ agent: { id: "stand-in", name: "Stand-in", version: "1", adapterVersion: "1" }, title: "first", folder: "/work", state: { status: 1 } });
 session.write(Array.from({ length: 200 }, (_, i) => ({ id: id(), kind: { case: "agent" as const, value: { blocks: [{ kind: 1, text: `old ${i}` }] } } })));
 for (let i = 0; i < 200; i++) {
   const call = id();
