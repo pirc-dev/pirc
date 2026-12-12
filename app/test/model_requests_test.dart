@@ -1,0 +1,163 @@
+// Today's requests from the screens carried out on v2
+// (lib/hosted/model_requests.dart), against a link whose frames are as
+// pircd sends them: each becomes the command derive.ts's translate() makes,
+// and the command's reply today's.
+import 'dart:typed_data';
+
+import 'package:fixnum/fixnum.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:pirc/core/protocol.dart' as v1;
+import 'package:pirc/gen/pirc/v2alpha1/channel.pb.dart';
+import 'package:pirc/gen/pirc/v2alpha1/session.pb.dart';
+import 'package:pirc/hosted/model_link.dart';
+import 'package:pirc/hosted/model_requests.dart';
+
+class _Channel implements V2Channel {
+  final sent = <ClientFrame>[];
+  @override
+  bool sendV2(Uint8List frame) {
+    sent.add(ClientFrame.fromBuffer(frame));
+    return true;
+  }
+
+  @override
+  void fault(String why) {}
+}
+
+final ref = SessionRef(instance: 'pi-a', session: 's1');
+
+void main() {
+  late _Channel ch;
+  late ModelLink link;
+  late ModelRequests req;
+  void host(HostFrame f) => link.receive(f.writeToBuffer());
+  Send last() => ch.sent.lastWhere((f) => f.hasSend()).send;
+
+  // Today's request handled; the command it sent, answered with [reply].
+  Future<(SessionCommand?, v1.SessionMessage?)> ask(v1.SessionMessage m, [SessionReply? reply]) async {
+    final before = ch.sent.length;
+    final got = req.handle('pi-a', 's1', m);
+    // Uploads and the prompt go one after another, each once answered.
+    SessionCommand? cmd;
+    for (var i = 0; i < 20; i++) {
+      await Future<void>.delayed(Duration.zero);
+      if (ch.sent.length > before && last().hasCommand() && last().command != cmd) {
+        cmd = last().command;
+        host(HostFrame(reply: Reply(clientSeq: last().clientSeq, command: cmd.hasUpload() ? SessionReply(accepted: Accepted()) : reply ?? SessionReply(accepted: Accepted()))));
+      }
+    }
+    return (cmd, await got);
+  }
+
+  setUp(() {
+    ch = _Channel();
+    link = ModelLink(ch);
+    req = ModelRequests(link);
+    link.watch('pi-a', 's1');
+    host(HostFrame(
+      snapshot: Snapshot(
+        ref: ref,
+        epoch: 'e1',
+        seq: Int64(1),
+        state: SessionState(
+          requests: [
+            Request(id: 'q1', revision: 2, title: 'Run make?', permission: Permission(options: [
+              Option(id: 'here', label: 'At the computer', atComputer: true),
+              Option(id: 'yes', label: 'Yes'),
+              Option(id: 'no', label: 'No', takesReply: true),
+            ])),
+            Request(id: 'q2', revision: 1, form: Form(questions: [Form_Question(id: 'f1', kind: 3, text: 'Sure?')])),
+            Request(id: 'q3', revision: 1, atComputer: true, title: 'In the terminal'),
+          ],
+          settings: Settings(settings: [
+            Setting(id: 'model', category: 1, scope: 1, current: 'a/one', values: [SettingValue(id: 'a/one', label: 'One'), SettingValue(id: 'a/two', label: 'Two')]),
+            Setting(id: 'effort', category: 2, scope: 1, current: 'low', values: [SettingValue(id: 'low'), SettingValue(id: 'high')]),
+          ]),
+          actions: Actions(actions: [Action(id: 'stop', available: true), Action(id: 'compact', available: false, unavailableReason: 'nothing to compact')]),
+          commands: Commands(commands: [Command(name: 'review', kind: 2)]),
+        ),
+      ),
+    ));
+  });
+
+  test('an answer by the option\'s place among those the phone may choose; a note with an option that takes a reply is that reply', () async {
+    var (cmd, r) = await ask(v1.SessionMessage(answer: v1.Answer(requestId: 'a1', questionId: 'q1#2', option: 0)));
+    expect(cmd!.answer.optionId, 'yes', reason: 'the option at the computer is not counted');
+    expect(cmd.answer.revision, 2);
+    expect(cmd.idempotencyKey, 'v1:a1');
+    expect(r!.hasAccepted(), isTrue);
+
+    (cmd, r) = await ask(v1.SessionMessage(answer: v1.Answer(requestId: 'a2', questionId: 'q1#2', option: 1, note: 'use ninja')));
+    expect(cmd!.answer.optionId, 'no');
+    expect(cmd.answer.reply, 'use ninja');
+
+    (cmd, r) = await ask(v1.SessionMessage(answer: v1.Answer(requestId: 'a3', questionId: 'q2#1', confirmed: true)));
+    expect(cmd!.answer.fields.single.questionId, 'f1');
+    expect(cmd.answer.fields.single.text, 'yes');
+  });
+
+  test('an answer that cannot be carried out is refused here, as today\'s errors', () async {
+    Future<v1.SessionMessage?> refused(v1.Answer a) async {
+      final (cmd, r) = await ask(v1.SessionMessage(answer: a));
+      expect(cmd, isNull, reason: 'nothing sent');
+      return r;
+    }
+
+    expect((await refused(v1.Answer(requestId: 'b1', questionId: 'q9#1', option: 0)))!.error.code, v1.ErrorCode.ERROR_CODE_CONFLICT);
+    expect((await refused(v1.Answer(requestId: 'b2', questionId: 'q1#1', option: 0)))!.error.message, 'the question changed');
+    expect((await refused(v1.Answer(requestId: 'b3', questionId: 'q1#2', option: 5)))!.error.message, 'no such option');
+    expect((await refused(v1.Answer(requestId: 'b4', questionId: 'q3#1', option: 0)))!.error.message, 'this question is answered at the computer');
+  });
+
+  test('a model and a thinking level as settings; a stop as the action; one not available refused with its reason; a rejection as today\'s error', () async {
+    var (cmd, r) = await ask(v1.SessionMessage(setModel: v1.SetModel(requestId: 'm1', model: v1.Model(provider: 'a', id: 'two'))));
+    expect(cmd!.setSetting.id, 'model');
+    expect(cmd.setSetting.value, 'a/two');
+
+    (cmd, r) = await ask(v1.SessionMessage(setThinkingLevel: v1.SetThinkingLevel(requestId: 'm2', level: v1.ThinkingLevel.THINKING_LEVEL_HIGH)));
+    expect(cmd!.setSetting.value, 'high');
+
+    (cmd, r) = await ask(v1.SessionMessage(abort: v1.Abort(requestId: 'm3')), SessionReply(rejection: Rejection(code: 2, message: 'busy')));
+    expect(cmd!.action.id, 'stop');
+    expect(r!.error.code, v1.ErrorCode.ERROR_CODE_BUSY);
+
+    (cmd, r) = await ask(v1.SessionMessage(compact: v1.Compact(requestId: 'm4')));
+    expect(cmd, isNull);
+    expect(r!.error.message, 'nothing to compact');
+
+    (cmd, r) = await ask(v1.SessionMessage(listModels: v1.ListModels(requestId: 'm5')));
+    expect(cmd, isNull);
+    expect([for (final m in r!.models.models) m.model.id], ['one', 'two']);
+    expect(r.models.current.model.name, 'One');
+  });
+
+  test('a prompt: its file\'s pieces sent ahead, its pictures inline, a slash command as the command, today\'s request ID in its key', () async {
+    final data = Uint8List.fromList(List.generate(10, (i) => i));
+    expect(await req.handle('pi-a', 's1', v1.SessionMessage(attachmentChunk: v1.AttachmentChunk(id: 'f1', offset: Int64.ZERO, data: data.sublist(0, 6)))), isNull);
+    expect(await req.handle('pi-a', 's1', v1.SessionMessage(attachmentChunk: v1.AttachmentChunk(id: 'f1', offset: Int64(6), data: data.sublist(6)))), isNull);
+    final (cmd, r) = await ask(v1.SessionMessage(
+      prompt: v1.Prompt(
+        requestId: 'p1',
+        text: '/review the diff',
+        images: [v1.Image(mimeType: 'image/png', data: [9, 9])],
+        attachments: [v1.Attachment(id: 'f1', name: 'a.txt', mimeType: 'text/plain', size: Int64(10))],
+        delivery: v1.Delivery.DELIVERY_FOLLOW_UP,
+      ),
+    ));
+    final p = cmd!.prompt;
+    expect(cmd.idempotencyKey, 'v1:p1');
+    expect(p.command, 'review');
+    expect(p.text, 'the diff');
+    expect(p.delivery, 3);
+    expect([for (final a in p.attachments) a.name], ['image-1', 'a.txt']);
+    expect(p.attachments.first.inline, [9, 9]);
+    expect(p.attachments.last.ref, isNotEmpty, reason: 'uploaded ahead');
+    expect(r!.hasAccepted(), isTrue);
+
+    // A file whose pieces did not all come: refused, nothing sent.
+    final (none, bad) = await ask(v1.SessionMessage(prompt: v1.Prompt(requestId: 'p2', text: 'x', attachments: [v1.Attachment(id: 'f9', name: 'b.txt', size: Int64(3))])));
+    expect(none, isNull);
+    expect(bad!.error.message, 'the file b.txt did not arrive whole');
+  });
+}

@@ -53,6 +53,7 @@ import 'channel.dart';
 import 'connection.dart';
 import 'keys.dart';
 import 'model_link.dart';
+import 'model_requests.dart';
 
 /// How long a process's channel stays open after its last session ends.
 const idleClose = Duration(seconds: 10);
@@ -130,6 +131,9 @@ class _Process {
   /// On a host endpoint's channel that speaks the session protocol v2:
   /// its sessions, held as the session model.
   ModelLink? model;
+
+  /// Today's requests to [model]'s sessions, carried out through it.
+  ModelRequests? requests;
 }
 
 // A link's way to its channel.
@@ -877,8 +881,10 @@ class HostedSessions implements ChannelEvents {
       log: debugPrint,
     );
     p.model = link;
+    p.requests = ModelRequests(link);
     if (!link.start()) {
       p.model = null;
+      p.requests = null;
       return;
     }
     onModel?.call(p.hostKey, link, null, null);
@@ -987,6 +993,7 @@ class HostedSessions implements ChannelEvents {
     p.watching.clear();
     final link = p.model;
     p.model = null;
+    p.requests = null;
     if (link != null) {
       link.close();
       // Its sessions are known again from the next channel's link.
@@ -1008,6 +1015,7 @@ class HostedSessions implements ChannelEvents {
     ch?.close(ErrorCode.ERROR_CODE_PERMISSION_DENIED, why);
     final link = p.model;
     p.model = null;
+    p.requests = null;
     if (link != null) {
       link.close();
       onModel?.call(p.hostKey, link, null, null);
@@ -1196,6 +1204,15 @@ class HostedSessions implements ChannelEvents {
         } catch (_) {}
         final history = sm != null && sm.hasHistoryRequest();
         final id = sm == null ? '' : requestIdOf(bodyOf(sm));
+        // A v2 session's: carried out through the link, answered here.
+        final link = p.model, requests = p.requests;
+        if (sm != null && link != null && requests != null && !link.closed && link.sessions().any((x) => x.instance == ref.instanceId && x.session == ref.sessionId)) {
+          if (!history) p.used = ++_uses;
+          unawaited(requests.handle(ref.instanceId, ref.sessionId, sm).then((r) {
+            if (r != null) toClient(v1.Frame(routed: v1.Routed(session: ref, payload: r.writeToBuffer())));
+          }));
+          return true;
+        }
         final ch = p.channel;
         // A host endpoint's history waits for its session to be watched.
         final waits = p.host && history && !p.watching.contains(_sessionKey(ref.instanceId, ref.sessionId));

@@ -20,6 +20,7 @@ import '../hosted/attest.dart';
 import '../hosted/names.dart' show forgetNames;
 import '../ui/connection.dart';
 import '../ui/hosted_account_screens.dart';
+import '../hosted/model_chat.dart' show ModelChats;
 import '../hosted/setup.dart';
 import 'awake.dart';
 import '../hosted/try_stores.dart' show hostedBuild;
@@ -788,9 +789,12 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
   Future<void> _connectHosted(String relay, OpenAccount open) async {
     final e2e = await E2e.load();
     late final PircModel model;
+    late final ModelChats chats;
     final run = HostedRun(
       e2e: e2e,
       open: open,
+      model: modelBuild,
+      onModel: (hostKey, link, instance, session) => chats.changed(hostKey, link, instance, session),
       toClient: (f) {
         _notes?.onFrame(f);
         model.client.onFrame(f);
@@ -834,6 +838,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
       onResync: (ref) => model.client.resync(ref),
     );
     model = PircModel(send: run.send, cache: widget.cache, publicKey: open.main.signing.publicKey, backlog: run.backlog, viewing: run.sessions.view);
+    chats = ModelChats(model.client);
     _notes?.attach(model, run.send);
     final key = await DeviceKey.fromSeed(open.mainSeed);
     if (!mounted) {

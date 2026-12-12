@@ -358,8 +358,9 @@ class ModelLink {
   }
 
   /// A prompt with files: each file sent ahead as Upload commands in parts,
-  /// then the prompt naming them by ref. Its reply, or why not.
-  Future<SessionReply> prompt(String instance, String session, Prompt p, List<({String name, String mediaType, Uint8List data})> files) async {
+  /// then the prompt naming them by ref, under [idempotencyKey] when given.
+  /// Its reply, or why not.
+  Future<SessionReply> prompt(String instance, String session, Prompt p, List<({String name, String mediaType, Uint8List data})> files, {String? idempotencyKey}) async {
     for (final f in files) {
       final ref = randomKey();
       for (var at = 0; at == 0 || at < f.data.length; at += uploadPart) {
@@ -379,7 +380,7 @@ class ModelLink {
       }
       p.attachments.add(Attachment(ref: ref, name: f.name, mediaType: f.mediaType, size: Int64(f.data.length)));
     }
-    return command(instance, session, SessionCommand(prompt: p));
+    return command(instance, session, SessionCommand(prompt: p, idempotencyKey: idempotencyKey));
   }
 
   /// A request to the computer itself (computer.proto), as a launch: its

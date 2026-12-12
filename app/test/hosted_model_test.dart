@@ -20,6 +20,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sodium/sodium_sumo.dart';
 
 import 'package:pirc/core/client.dart';
+import 'package:pirc/core/protocol.dart' as v1;
 import 'package:pirc/core/session_state.dart';
 import 'package:pirc/core/view.dart';
 import 'package:pirc/gen/pirc/v2alpha1/session.pb.dart' as m;
@@ -30,6 +31,7 @@ import 'package:pirc/hosted/connection.dart';
 import 'package:pirc/hosted/join.dart';
 import 'package:pirc/hosted/keys.dart';
 import 'package:pirc/hosted/link.dart';
+import 'package:pirc/hosted/model_chat.dart';
 import 'package:pirc/hosted/sessions.dart';
 
 import 'support/relay.dart';
@@ -131,6 +133,7 @@ void main() {
   test('a v2 session on screen: held, the entries before paged in, a prompt and a request answered, back whole after off screen', () async {
     final events = <ViewEvent>[];
     late final Client client;
+    late final ModelChats chats;
     late final HostedSessions sessions;
     final changed = <String?>[];
     final conn = HostedConnection(
@@ -151,9 +154,13 @@ void main() {
       toClient: (f) => client.onFrame(f),
       relayState: (r) => client.onState(r),
       model: true,
-      onModel: (_, _, _, session) => changed.add(session),
+      onModel: (hostKey, link, instance, session) {
+        changed.add(session);
+        chats.changed(hostKey, link, instance, session);
+      },
     );
     client = Client(send: sessions.fromClient, onEvent: events.add, publicKey: main.signing.publicKey);
+    chats = ModelChats(client, wait: Duration.zero);
     conn.start();
     addTearDown(() {
       sessions.dispose();
@@ -171,6 +178,11 @@ void main() {
     expect(text(s, -1), 'old 259');
     expect(rows(s).rows.length, lessThan(260), reason: 'a snapshot of the latest entries');
     expect(link.hasOlder('pi-a', 's-a'), isTrue);
+    // The chat the screens read: from the state, the older ones not held yet.
+    final chat = await until('the chat', () => client.chat(a.id)?.items.isNotEmpty == true ? client.chat(a.id) : null);
+    expect((chat.items.last as AssistantItem).blocks.single.text, 'old 259');
+    expect(chat.truncated, isTrue);
+    expect(chat.loading, isFalse);
 
     // The entries before, a page at a time, until the first.
     while (link.hasOlder('pi-a', 's-a')) {
@@ -187,6 +199,14 @@ void main() {
     await until('the echo', () => text(link.state('pi-a', 's-a')!, -1) == 'echo hi' ? true : null);
     expect(changed, contains('s-a'));
 
+    // A prompt as the chat screen sends it, in today's protocol: carried out
+    // through the link, and the chat shows it as that request's.
+    final asked = await client.ask(a.id, v1.SessionMessage(prompt: v1.Prompt(requestId: 'p1', text: 'from screen')));
+    expect(asked.hasAccepted(), isTrue, reason: asked.error.message);
+    await computer.until((l) => l == 'prompt from screen');
+    await until('the screen\'s echo', () => client.chat(a.id)!.items.whereType<AssistantItem>().lastOrNull?.blocks.firstOrNull?.text == 'echo from screen' ? true : null);
+    expect(client.chat(a.id)!.items.whereType<UserItem>().last.requestId, 'p1');
+
     // A request, shown and answered.
     computer.say('ask Run make?');
     final q = await until('the request', () => link.state('pi-a', 's-a')!.requests.firstOrNull);
@@ -194,6 +214,14 @@ void main() {
     final ans = await link.command('pi-a', 's-a', m.SessionCommand(answer: m.Answer(requestId: q.id, revision: q.revision, optionId: 'yes')));
     expect(ans.hasRejection(), isFalse, reason: ans.rejection.message);
     await computer.until((l) => l == 'answer Run make? yes');
+
+    // Asked again, and answered as the screen answers: today's question id
+    // and the option's place.
+    computer.say('ask Run tests?');
+    final q2 = await until('the second request', () => link.state('pi-a', 's-a')!.requests.where((x) => x.title == 'Run tests?').firstOrNull);
+    final ans2 = await client.ask(a.id, v1.SessionMessage(answer: v1.Answer(requestId: 'a2', questionId: '${q2.id}#${q2.revision}', option: 1)));
+    expect(ans2.hasAccepted(), isTrue, reason: ans2.error.message);
+    await computer.until((l) => l == 'answer Run tests? no');
 
     // Off screen and others looked at: still watched among the recent; then
     // unwatched, shown from its info; back on screen, whole again with what

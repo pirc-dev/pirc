@@ -86,10 +86,10 @@ const session: ModelSession = new ModelSession({
   sessionId: "s-a",
   emit: adapter.emitter("s-a"),
   handler: {
-    async prompt(p) {
+    async prompt(p, client, idempotencyKey) {
       out(`prompt ${p.text}`);
       const [u] = session.write([
-        { id: id(), kind: { case: "user", value: { text: p.text } } },
+        { id: id(), kind: { case: "user", value: { text: p.text, from: 2, client, idempotencyKey } } },
         { id: id(), kind: { case: "agent", value: { blocks: [{ kind: 1, text: `echo ${p.text}` }] } } },
       ]);
       session.flush();

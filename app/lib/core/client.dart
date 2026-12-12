@@ -69,6 +69,9 @@ class _Live {
   Object? endTimer;
   // Numbers items that have no ID of their own yet.
   int unsaved = 0;
+  // Its chat comes whole from a v2 link (modelChat): no history is asked
+  // for it, and today's events for it are not taken.
+  bool model = false;
 }
 
 class _Pending {
@@ -562,8 +565,26 @@ class Client {
 
   // --- History and events --------------------------------------------------
 
+  /// A v2 session's chat, whole, from the state its link holds
+  /// (hosted/model_chat.dart): it replaces the chat, and from now on no
+  /// history is asked for the session.
+  void modelChat(SessionRef ref, ChatView chat) {
+    final s = _sessions[viewId(ref)];
+    if (s == null || s.ref.sessionId != ref.sessionId) return;
+    s.model = true;
+    s.historyId = null;
+    s.buffered = null;
+    s.lastSeq = null;
+    s.chat = chat.withUi(s.chat.ui);
+    onEvent(ChatReset(s.view.id, s.chat));
+    _updateLast(s);
+  }
+
+  /// Keeps an image of a v2 session's chat; its key.
+  String putImage(String mimeType, Uint8List data) => _images.put(mimeType, data);
+
   void _fetchHistory(_Live s) {
-    if (s.historyId != null) return;
+    if (s.historyId != null || s.model) return;
     s.buffered ??= [];
     if (!s.chat.loading) s.chat = s.chat.copyWith(loading: true);
     final requestId = _newId();
@@ -619,7 +640,7 @@ class Client {
     }
     if (m.whichBody() == SessionMessage_Body.event) {
       final s = _sessions[viewId(ref)];
-      if (s == null || s.ref.sessionId != ref.sessionId) return;
+      if (s == null || s.ref.sessionId != ref.sessionId || s.model) return;
       if (s.buffered != null) {
         s.buffered!.add(m.event);
         return;
