@@ -1,8 +1,7 @@
 // Each agent's mark, monochrome, drawn in the text's colour as Rex draws
 // them: pi's pixel P and i, Claude Code's burst, Codex's knot; an agent
-// this page does not know gets a generic prompt mark. Which agent a session
-// runs is what the session model says (SessionView.sessionModel.agent);
-// a computer that does not speak it runs pi.
+// this page does not know gets a generic prompt mark, and one not known yet
+// none. Which agent a session runs is agents-seen.ts's.
 import { createContext, useContext } from "react";
 
 import type { SessionView } from "../../core/view.ts";
@@ -13,8 +12,8 @@ const MARKS: Record<string, { viewBox: string; d: string; crisp?: true }> = {
   codex: { viewBox: "0 0 48 48", d: "M18.41,17.316 L18.41,12.796 C18.41,12.416 18.554,12.13 18.886,11.94 L27.972,6.708 C29.21,5.994 30.684,5.662 32.206,5.662 C37.914,5.662 41.53,10.086 41.53,14.794 C41.53,15.128 41.53,15.508 41.482,15.888 L32.062,10.37 C31.5397542,10.0375415 30.8722458,10.0375415 30.35,10.37 L18.41,17.316 L18.41,17.316 Z M39.628,34.916 L39.628,24.12 C39.628,23.454 39.342,22.98 38.77,22.646 L26.83,15.7 L30.73,13.464 C31.0188733,13.2739334 31.3931267,13.2739334 31.682,13.464 L40.768,18.698 C43.386,20.218 45.146,23.454 45.146,26.594 C45.146,30.21 43.006,33.54 39.626,34.92 L39.628,34.916 Z M15.604,25.406 L11.704,23.122 C11.37,22.932 11.226,22.646 11.226,22.266 L11.226,11.798 C11.226,6.708 15.126,2.854 20.408,2.854 C22.408,2.854 24.262,3.52 25.832,4.71 L16.46,10.134 C15.89,10.466 15.604,10.942 15.604,11.608 L15.604,25.404 L15.604,25.406 Z M24,30.256 L18.41,27.116 L18.41,20.456 L24,17.316 L29.59,20.456 L29.59,27.116 L24,30.256 Z M27.592,44.716 C25.592,44.716 23.738,44.052 22.168,42.862 L31.54,37.438 C32.11,37.106 32.396,36.63 32.396,35.964 L32.396,22.168 L36.344,24.452 C36.678,24.642 36.82,24.928 36.82,25.308 L36.82,35.774 C36.82,40.864 32.872,44.718 27.592,44.718 L27.592,44.716 Z M16.318,34.11 L7.23,28.876 C4.614,27.354 2.85394606,24.12 2.85394606,20.98 C2.84138414,17.3303634 5.04271676,14.0374609 8.42,12.654 L8.42,23.5 C8.42,24.166 8.706,24.642 9.276,24.976 L21.17,31.874 L17.27,34.11 C16.9812848,34.3005936 16.6067152,34.3005936 16.318,34.11 Z M15.794,41.91 C10.418,41.91 6.47,37.868 6.47,32.872 C6.47,32.492 6.518,32.112 6.564,31.732 L15.936,37.152 C16.508,37.486 17.078,37.486 17.648,37.152 L29.588,30.256 L29.588,34.776 C29.588,35.156 29.448,35.442 29.114,35.632 L20.028,40.864 C18.79,41.578 17.316,41.91 15.794,41.91 L15.794,41.91 Z M27.592,47.57 C33.2430671,47.5704567 38.1142662,43.5945819 39.246,38.058 C44.574,36.678 48,31.68 48,26.592 C48,23.262 46.574,20.028 44.004,17.696 C44.242,16.696 44.384,15.698 44.384,14.7 C44.384,7.898 38.866,2.806 32.492,2.806 C31.208,2.806 29.972,2.996 28.732,3.426 C26.5119959,1.24081719 23.5250149,0.0111371972 20.41,0 C14.7583195,0 9.8869063,3.97662306 8.756,9.514 C3.426,10.894 0,15.89 0,20.98 C0,24.312 1.426,27.546 3.996,29.876 C3.758,30.876 3.616,31.876 3.616,32.874 C3.616,39.676 9.134,44.766 15.508,44.766 C16.792,44.766 18.028,44.576 19.268,44.148 C21.4882591,46.3340282 24.476207,47.5638107 27.592,47.574 L27.592,47.57 Z" },
 };
 
-/** The agent a session runs, by its id: "pi" when the computer does not say. */
-export const agentOf = (s: SessionView | undefined) => s?.sessionModel?.agent?.id || "pi";
+export { agentOf, forgetSeen, knownAgent, markOf, SEEN_MAX } from "./agents-seen.ts";
+import { agentOf } from "./agents-seen.ts";
 
 /** What to call it. */
 export const agentName = (s: SessionView | undefined) => s?.sessionModel?.agent?.name || (agentOf(s) === "pi" ? "pi" : agentOf(s));
@@ -34,6 +33,8 @@ export const agentText = (agent: string, otherwise: string) => COLOURS[agent]?.t
 
 /** An agent's mark, the text's colour. */
 export function AgentMark(p: { agent: string; className?: string }) {
+  // Not known yet: none.
+  if (!p.agent) return null;
   const m = MARKS[p.agent];
   if (!m)
     return (

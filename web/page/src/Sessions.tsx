@@ -12,7 +12,7 @@ import { useLayer } from "./layer.ts";
 import { screenKeyboard } from "./viewport.ts";
 import { launchable, LaunchSheet } from "./Launch.tsx";
 import { connected, type Launcher, launchPlaces, unavailable, unlaunchable } from "./beside.ts";
-import { AgentMark, agentOf, agentTile } from "./agents.tsx";
+import { AgentMark, agentTile, markOf } from "./agents.tsx";
 import { Icon } from "./icons.tsx";
 import { Marked } from "./Marked.tsx";
 import { resubscribe } from "./Notify.tsx";
@@ -985,7 +985,7 @@ function CardRow(p: { session: SessionView; news: boolean; matched?: Set<number>
   const said = q ? q.title : bare ? s.sessionModel?.waitingText || "Asks you something" : waits ? waits.text : s.last ? `${s.last.who === "user" ? "You: " : ""}${s.last.text}` : "";
   return (
     <span className="col-span-full flex min-w-0 items-center gap-3">
-      <AgentTile agent={agentOf(s)} dot={q || bare || waits?.you ? "asking" : p.news ? "done" : undefined} small={p.dense} />
+      <AgentTile agent={markOf(s)} dot={q || bare || waits?.you ? "asking" : p.news ? "done" : undefined} small={p.dense} />
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-2.5">
           <span className={`min-w-0 flex-1 truncate ${p.dense ? "text-[14px]" : "text-base"} tracking-[-0.012em] ${q || bare || p.news ? "font-semibold" : ""}`}>{p.matched ? <Marked text={title(s)} offset={0} positions={p.matched} /> : title(s)}</span>
