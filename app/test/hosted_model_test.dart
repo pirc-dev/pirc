@@ -242,4 +242,43 @@ void main() {
     expect(rows(link.state('pi-a', 's-a')!).rows, hasLength(100));
     expect(link.hasOlder('pi-a', 's-a'), isFalse);
   });
+
+  test('a request sent before the channel opens: held, then carried over v2 once its session is listed', () async {
+    late final Client client;
+    late final HostedSessions sessions;
+    final conn = HostedConnection(
+      origin: account.origin,
+      accountId: account.accountId,
+      publicKey: main.signing.publicKey,
+      sign: (m) async => main.sign(m),
+      listCounter: () => account.newest.counter,
+      onFrame: (f) => sessions.onFrame(f),
+      onState: (s) => sessions.onState(s),
+      minBackoff: const Duration(milliseconds: 50),
+    );
+    sessions = HostedSessions(
+      e2e: e2e,
+      account: account,
+      main: main,
+      sendRelay: conn.send,
+      toClient: (f) => client.onFrame(f),
+      relayState: (r) => client.onState(r),
+      model: true,
+    );
+    client = Client(send: sessions.fromClient, onEvent: (_) {}, publicKey: main.signing.publicKey);
+    conn.start();
+    addTearDown(() {
+      sessions.dispose();
+      conn.stop();
+    });
+
+    // Listed by the relay, no channel open: the prompt is held, opens the
+    // channel, which speaks v2, and goes once the link lists its session.
+    final a = await until('s-a listed', () => client.snapshot().sessions.where((s) => client.refOf(s.id)?.sessionId == 's-a').firstOrNull);
+    expect(sessions.modelOf(client.refOf(a.id)!), isNull, reason: 'no channel yet');
+    final asked = await client.ask(a.id, v1.SessionMessage(prompt: v1.Prompt(requestId: 'h1', text: 'held')));
+    expect(asked.hasAccepted(), isTrue, reason: asked.error.message);
+    await computer.until((l) => l == 'prompt held');
+    expect(sessions.modelOf(client.refOf(a.id)!), isNotNull, reason: 'carried over v2');
+  });
 }

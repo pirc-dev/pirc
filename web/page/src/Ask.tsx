@@ -107,10 +107,12 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
   // that option; not while typing (the note goes with it, written first),
   // with a modifier, or under a sheet. A confirm has none: n is the next
   // session waiting.
+  // A permission's or plan review's options a number picks: those shown.
+  const keyed = own ? new Set(shownOptions(own).flatMap(({ n }) => (n === undefined ? [] : [n]))) : undefined;
   useKey(useKeys() && q.answerable && !sending, (e) => {
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.isComposing || e.repeat || layerOpen() || typing(e.target)) return;
     const n = Number(e.key);
-    if (q.kind === "select" && Number.isInteger(n) && n >= 1 && n <= Math.min(9, q.options?.length ?? 0)) {
+    if (q.kind === "select" && Number.isInteger(n) && n >= 1 && n <= Math.min(9, q.options?.length ?? 0) && (!keyed || keyed.has(n - 1))) {
       e.preventDefault();
       void answer({ option: n - 1 });
     }
@@ -196,7 +198,7 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
       {q.answerable && q.kind === "select" && own && (
         <>
           <div className="flex max-h-[35vh] flex-col gap-2 overflow-y-auto">
-            {numbered(own.options).filter(({ o }) => !(own.case === "planReview" && own.takesReply && o.takesReply)).map(({ o, n }) => (
+            {shownOptions(own).map(({ o, n }) => (
               <button
                 key={o.id}
                 className={`${choice} flex flex-col items-start py-2.5 text-left font-medium [overflow-wrap:anywhere] new:rounded-[13px] new:bg-wash new:font-normal new:hover:bg-wash2`}
@@ -379,6 +381,12 @@ function Body(p: { parts: Part[] }) {
 // The options as the agent words them, each numbered as today's protocol
 // counts them (those answered only at the computer are left out of the
 // count, and shown, not offered).
+// The options shown as buttons: a plan review that takes a reply has a
+// field for it instead of the option that does.
+function shownOptions(own: { case: string; options: OptionView[]; takesReply?: boolean }) {
+  return numbered(own.options).filter(({ o }) => !(own.case === "planReview" && own.takesReply && o.takesReply));
+}
+
 function numbered(options: OptionView[]): { o: OptionView; n: number | undefined }[] {
   let n = 0;
   return options.map((o) => ({ o, n: o.atComputer ? undefined : n++ }));

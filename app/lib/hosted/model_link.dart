@@ -85,6 +85,8 @@ class _Held {
   // Unsubscribes not answered yet: frames of the subscription before them
   // may still be on their way, and are dropped.
   var draining = 0;
+  // Subscribes sent, so that a refusal undoes only its own.
+  var watches = 0;
   // A page on its way, per log ('' the session's own).
   final paging = <String>{};
   // Children whose Expand off pircd has not answered yet: what of them is
@@ -116,6 +118,8 @@ class ModelLink {
   final _held = <String, _Held>{};
   var _seq = Int64.ZERO;
   final _replies = <Int64, Completer<Reply?>>{};
+  // What a reply changes, run as it is read, before any frame after it.
+  final _settle = <Int64, void Function(Reply?)>{};
   var _closed = false;
 
   static String _key(String instance, String session) => '$instance $session';
@@ -126,6 +130,10 @@ class ModelLink {
   /// The channel ended: every reply waiting fails, and nothing more is sent.
   void close() {
     _closed = true;
+    for (final w in _settle.values) {
+      w(null);
+    }
+    _settle.clear();
     for (final w in _replies.values) {
       w.complete(null);
     }
@@ -191,6 +199,7 @@ class ModelLink {
         listed = true;
         changed?.call(null, null);
       case HostFrame_Body.reply:
+        _settle.remove(f.reply.clientSeq)?.call(f.reply);
         _replies.remove(f.reply.clientSeq)?.complete(f.reply);
       case HostFrame_Body.snapshot:
         final s = f.snapshot;
@@ -267,8 +276,10 @@ class ModelLink {
     // From where its copy stands. After an Unsubscribe the session comes
     // whole, so the state waits for that snapshot before it is current.
     final from = h.state != null && h.epoch.isNotEmpty ? Position(epoch: h.epoch, seq: h.seq) : null;
-    unawaited(_ask(instance, session, Send(subscribe: Subscribe(from: from))).then((r) {
-      if (r == null || r.whichResult() != Reply_Result.rejected) return;
+    // A refusal undoes this subscribe only, not one made since.
+    final watches = ++h.watches;
+    unawaited(_ask(instance, session, Send(subscribe: Subscribe(from: from)), settled: (r) {
+      if (r == null || r.whichResult() != Reply_Result.rejected || h.watches != watches || !h.watched) return;
       h.watched = false;
       log?.call('hosted: subscribing to $session refused: ${r.rejected.message}');
       changed?.call(instance, session);
@@ -284,7 +295,7 @@ class ModelLink {
     h.current = false;
     h.parts = null;
     h.draining++;
-    unawaited(_ask(instance, session, Send(unsubscribe: Unsubscribe())).whenComplete(() => h.draining--));
+    unawaited(_ask(instance, session, Send(unsubscribe: Unsubscribe()), settled: (_) => h.draining--));
     changed?.call(instance, session);
   }
 
@@ -393,15 +404,21 @@ class ModelLink {
   }
 
   // One Send, and its reply; null when the channel closed first.
-  Future<Reply?> _ask(String? instance, String? session, Send send) {
-    if (_closed) return Future.value(null);
+  Future<Reply?> _ask(String? instance, String? session, Send send, {void Function(Reply?)? settled}) {
+    if (_closed) {
+      settled?.call(null);
+      return Future.value(null);
+    }
     _seq += 1;
-    send.clientSeq = _seq;
+    final seq = _seq;
+    send.clientSeq = seq;
     if (instance != null && session != null) send.ref = SessionRef(instance: instance, session: session);
     final c = Completer<Reply?>();
-    _replies[_seq] = c;
+    _replies[seq] = c;
+    if (settled != null) _settle[seq] = settled;
     if (!_sendFrame(ClientFrame(send: send))) {
-      _replies.remove(_seq);
+      _replies.remove(seq);
+      _settle.remove(seq)?.call(null);
       c.complete(null);
     }
     return c.future;

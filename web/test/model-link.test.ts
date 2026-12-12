@@ -44,7 +44,7 @@ function rig() {
     const m = create(SessionMessageSchema, { body: { case: "historyRequest", value: { requestId: "h1", limit: 0 } } });
     assert.ok(link.sendSession("pi-a", "s1", toBinary(SessionMessageSchema, m)));
   };
-  return { sent, host, ref, tick, lastSend, reply, histories, ask };
+  return { link, sent, host, ref, tick, lastSend, reply, histories, ask };
 }
 
 test("the entries before the path held are paged in up to the one missing; a page is taken after the leaf moved, and paging goes on from the new path", async () => {
@@ -81,4 +81,22 @@ test("a page that brings nothing new ends the paging: the history is what there 
   await r.tick();
   assert.equal(r.sent.length, asks, "not asked again");
   assert.deepEqual(r.histories(), [["e4", "e5"]]);
+});
+
+test("unwatched and watched again: the snapshot right behind the unsubscribe's reply is taken; a refusal of the first subscribe does not undo the second", () => {
+  const r = rig();
+  const sub1 = r.lastSend();
+  assert.equal(sub1.body.case, "subscribe");
+  r.host({ body: { case: "snapshot", value: { ref: r.ref, epoch: "e1", seq: 1n, state: { leaf: "e1", entries: [entry("e1", "")] } } } });
+  assert.equal(r.link.state("pi-a", "s1")?.entries.length, 1);
+
+  r.link.unwatch("pi-a", "s1");
+  const unsub = r.lastSend();
+  r.link.watch("pi-a", "s1");
+  // In the same turn, no microtask between: the first subscribe refused
+  // late, the unsubscribe's reply, then the new subscribe's snapshot.
+  r.host({ body: { case: "reply", value: { clientSeq: sub1.clientSeq, result: { case: "rejected", value: { code: 4, message: "late" } } } } });
+  r.host({ body: { case: "reply", value: { clientSeq: unsub.clientSeq, result: { case: "done", value: {} } } } });
+  r.host({ body: { case: "snapshot", value: { ref: r.ref, epoch: "e2", seq: 1n, state: { leaf: "e2", entries: [entry("e1", ""), entry("e2", "e1")] } } } });
+  assert.equal(r.link.state("pi-a", "s1")?.entries.length, 2);
 });

@@ -270,6 +270,8 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
   RelayConnection? _conn;
   // The hosted account's connection, in place of _conn.
   HostedRun? _hosted;
+  // The v2 sessions' chats handed to the Client; it goes with _hosted.
+  ModelChats? _chats;
   AppHostedDevices? _hostedDevices;
   AppHostedAccount? _hostedAccount;
   // The account as the last login said it: locked, its subscriptions.
@@ -563,6 +565,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
     _noModel.dispose();
     _conn?.stop();
     _hosted?.dispose();
+    _chats?.dispose();
     _notes?.dispose();
     _links?.cancel();
     _storeChanged?.cancel();
@@ -640,6 +643,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
     _inSettings = false;
     _conn?.stop();
     _hosted?.dispose();
+    _chats?.dispose();
     _notes?.detach();
     _holder?.forget();
     _settings!.key = null;
@@ -842,10 +846,13 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
     );
     model = PircModel(send: run.send, cache: widget.cache, publicKey: open.main.signing.publicKey, backlog: run.backlog, viewing: run.sessions.view);
     chats = ModelChats(model.client);
+    _chats?.dispose();
+    _chats = chats;
     _notes?.attach(model, run.send);
     final key = await DeviceKey.fromSeed(open.mainSeed);
     if (!mounted) {
       run.dispose();
+      chats.dispose();
       return;
     }
     _settings!
@@ -1244,6 +1251,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
   Future<void> _removedOnce(String relay) async {
     _conn?.stop();
     _hosted?.dispose();
+    _chats?.dispose();
     _hosted = null;
     _hostedDevices = null;
     _hostedAccount = null;

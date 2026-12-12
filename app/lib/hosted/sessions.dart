@@ -726,6 +726,7 @@ class HostedSessions implements ChannelEvents {
   // Sends what is held for a ready channel; a host endpoint's history for
   // a session it does not watch stays held until it does.
   void _flushHeld(_Process p, HostedChannel ch) {
+    if (p.model != null) return _flushModel(p);
     for (final h in [...p.held]) {
       if (p.host && h.history && !p.watching.contains(_sessionKey(h.instanceId, h.sessionId))) continue;
       p.held.remove(h);
@@ -876,6 +877,7 @@ class HostedSessions implements ChannelEvents {
       changed: (instance, session) {
         if (!identical(p.model, link)) return;
         if (instance != null && session != null) _modelSession(p, instance, session);
+        if (p.held.isNotEmpty) _flushModel(p);
         onModel?.call(p.hostKey, link, instance, session);
       },
       log: debugPrint,
@@ -888,6 +890,35 @@ class HostedSessions implements ChannelEvents {
       return;
     }
     onModel?.call(p.hostKey, link, null, null);
+  }
+
+  static bool _listed(ModelLink link, String instance, String session) => link.sessions().any((x) => x.instance == instance && x.session == session);
+
+  // Today's request to a v2 session, carried out through its link; the
+  // reply to the Client in today's protocol.
+  void _carry(_Process p, String instance, String session, sp.SessionMessage sm) {
+    final ref = common.SessionRef(hostKey: p.hostKey, instanceId: instance, sessionId: session);
+    unawaited(p.requests!.handle(instance, session, sm).then((r) {
+      if (r != null) toClient(v1.Frame(routed: v1.Routed(session: ref, payload: r.writeToBuffer())));
+    }));
+  }
+
+  // What is held, for a channel on v2: each request whose session the link
+  // lists now carried out through it; a history is the link's to give.
+  void _flushModel(_Process p) {
+    final link = p.model;
+    if (link == null || link.closed) return;
+    for (final h in [...p.held]) {
+      if (!_listed(link, h.instanceId, h.sessionId)) continue;
+      p.held.remove(h);
+      sp.SessionMessage? sm;
+      try {
+        sm = sp.SessionMessage.fromBuffer(h.message);
+      } catch (_) {}
+      // Answered here, not by the channel: no longer waited for there.
+      if (sm != null) p.asked.remove(requestIdOf(bodyOf(sm)));
+      if (sm != null && !h.history) _carry(p, h.instanceId, h.sessionId, sm);
+    }
   }
 
   // A v2 session listed or gone: known to the channel's watches and idling
@@ -1204,18 +1235,18 @@ class HostedSessions implements ChannelEvents {
         } catch (_) {}
         final history = sm != null && sm.hasHistoryRequest();
         final id = sm == null ? '' : requestIdOf(bodyOf(sm));
-        // A v2 session's: carried out through the link, answered here.
-        final link = p.model, requests = p.requests;
-        if (sm != null && link != null && requests != null && !link.closed && link.sessions().any((x) => x.instance == ref.instanceId && x.session == ref.sessionId)) {
+        // A v2 session's: carried out through the link, answered here; one
+        // the link does not list yet is held until it does.
+        final link = p.model;
+        final v2 = link != null && !link.closed;
+        if (sm != null && v2 && _listed(link, ref.instanceId, ref.sessionId)) {
           if (!history) p.used = ++_uses;
-          unawaited(requests.handle(ref.instanceId, ref.sessionId, sm).then((r) {
-            if (r != null) toClient(v1.Frame(routed: v1.Routed(session: ref, payload: r.writeToBuffer())));
-          }));
+          _carry(p, ref.instanceId, ref.sessionId, sm);
           return true;
         }
         final ch = p.channel;
         // A host endpoint's history waits for its session to be watched.
-        final waits = p.host && history && !p.watching.contains(_sessionKey(ref.instanceId, ref.sessionId));
+        final waits = v2 || (p.host && history && !p.watching.contains(_sessionKey(ref.instanceId, ref.sessionId)));
         if (ch != null && ch.ready && !waits) {
           if (!history) p.used = ++_uses;
           if (id.isNotEmpty) p.asked.add(id);

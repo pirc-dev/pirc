@@ -231,4 +231,24 @@ void main() {
     link.receive(Uint8List.fromList([0xff, 0xff, 0xff]));
     expect(ch.faulted, isNotNull);
   });
+
+  test('unwatched and watched again: the snapshot right behind the unsubscribe\'s reply is taken; a refusal of the first subscribe does not undo the second', () {
+    link.start();
+    host(HostFrame(session: SessionEntry(ref: ref, info: SessionInfo(title: 'one'))));
+    link.watch('pi-a', 's1');
+    final sub1 = ch.lastSend.clientSeq;
+    host(HostFrame(snapshot: Snapshot(ref: ref, epoch: 'e1', seq: Int64(1), state: SessionState(leaf: 'u1', entries: [user('u1', '', 'hi')]))));
+    expect(ids(link.state('pi-a', 's1')), ['u1']);
+
+    link.unwatch('pi-a', 's1');
+    final unsub = ch.lastSend.clientSeq;
+    link.watch('pi-a', 's1');
+    // In one go, no microtask between: the first subscribe refused late, the
+    // unsubscribe's reply, then the new subscribe's snapshot.
+    reply(Reply(clientSeq: sub1, rejected: Rejection(code: 4, message: 'late')));
+    reply(Reply(clientSeq: unsub, done: Done()));
+    host(HostFrame(snapshot: Snapshot(ref: ref, epoch: 'e2', seq: Int64(1), state: SessionState(leaf: 'a1', entries: [user('u1', '', 'hi'), agent('a1', 'u1', 'hello')]))));
+    expect(link.current('pi-a', 's1'), isTrue);
+    expect(ids(link.state('pi-a', 's1')), ['u1', 'a1']);
+  });
 }

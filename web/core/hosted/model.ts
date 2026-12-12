@@ -88,6 +88,8 @@ interface Held {
   // Unsubscribes not answered yet: frames of the subscription before them
   // may still be on their way, and are dropped.
   draining: number;
+  // Subscribes sent, so that a refusal undoes only its own.
+  watches: number;
   // Today's events have been started for the Client (Derivation.start).
   started: boolean;
 }
@@ -264,7 +266,7 @@ export class ModelLink {
     let h = this.held.get(k);
     if (!h) {
       const d = new Derivation(instance, session, { computer: () => this.computer ?? create(ComputerSchema), budget: () => BUDGET }, 0n);
-      h = { instance, session, info: undefined, state: undefined, epoch: "", seq: 0n, d, watched: false, waiting: [], closed: [], current: false, draining: 0, started: false };
+      h = { instance, session, info: undefined, state: undefined, epoch: "", seq: 0n, d, watched: false, waiting: [], closed: [], current: false, draining: 0, watches: 0, started: false };
       this.held.set(k, h);
     }
     return h;
@@ -325,11 +327,12 @@ export class ModelLink {
     // From where its copy stands. After an Unsubscribe the session comes
     // whole, so the state waits for that snapshot before it is current.
     const from = h.state && h.epoch ? { epoch: h.epoch, seq: h.seq } : undefined;
-    void this.ask(instance, session, { case: "subscribe", value: { from } }).then((r) => {
-      if (r?.case === "rejected") {
-        h.watched = false;
-        this.o.log?.(`hosted: subscribing to ${session} refused: ${r.value.message}`);
-      }
+    // A refusal undoes this subscribe only, not one made since.
+    const watches = ++h.watches;
+    void this.ask(instance, session, { case: "subscribe", value: { from } }, (r) => {
+      if (r?.case !== "rejected" || h.watches !== watches || !h.watched) return;
+      h.watched = false;
+      this.o.log?.(`hosted: subscribing to ${session} refused: ${r.value.message}`);
     });
     return true;
   }
@@ -342,7 +345,7 @@ export class ModelLink {
     h.current = false;
     h.parts = undefined;
     h.draining++;
-    void this.ask(instance, session, { case: "unsubscribe", value: {} }).finally(() => h.draining--);
+    void this.ask(instance, session, { case: "unsubscribe", value: {} }, () => h.draining--);
     // Shown from its info alone now, not its state as last held.
     this.announce(h);
     this.o.changed?.(h.instance, h.session);
@@ -490,14 +493,23 @@ export class ModelLink {
   }
 
   // One Send, and its reply; undefined when the channel closed first.
-  private ask(instance: string | undefined, session: string | undefined, body: SendBody): Promise<Reply["result"] | undefined> {
-    if (this.closed) return Promise.resolve(undefined);
+  // settled, if given, runs as the reply is read, before any frame after
+  // it: what a reply changes must hold for the frames that follow.
+  private ask(instance: string | undefined, session: string | undefined, body: SendBody, settled?: (r: Reply["result"] | undefined) => void): Promise<Reply["result"] | undefined> {
+    if (this.closed) {
+      settled?.(undefined);
+      return Promise.resolve(undefined);
+    }
     const clientSeq = ++this.seq;
     const ref = instance !== undefined && session !== undefined ? { instance, session } : undefined;
     return new Promise((resolve) => {
-      this.replies.set(clientSeq, resolve);
+      this.replies.set(clientSeq, (r) => {
+        settled?.(r);
+        resolve(r);
+      });
       if (!this.sendFrame({ case: "send", value: { clientSeq, ref, body } })) {
         this.replies.delete(clientSeq);
+        settled?.(undefined);
         resolve(undefined);
       }
     });
