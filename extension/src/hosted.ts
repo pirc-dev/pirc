@@ -35,6 +35,9 @@ export const HOSTED_PAYLOAD_BYTES = FRAME_MAX - 4096;
 
 export type HostedStatus =
   | { kind: "connecting" | "stopped" }
+  // A relay of the person's own holding this computer's key for its
+  // operator to approve.
+  | { kind: "pending" }
   // hostEndpoints: the relay takes host endpoints (relay.proto, Welcome).
   | { kind: "ready"; hostEndpoints?: boolean }
   | { kind: "offline" | "refused" | "unsupported"; reason: string }

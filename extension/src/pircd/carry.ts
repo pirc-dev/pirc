@@ -18,7 +18,7 @@ import type { Report } from "../launching.ts";
 import type { Machine, Reporter } from "./machine.ts";
 import { LAUNCH_ENV, launchName } from "../launch.ts";
 import { checkFolder, ComputerService, type AgentLaunch } from "./computer.ts";
-import { clientName, ModelHost, type SessionChange } from "./model.ts";
+import { clientName, DEDUPE_MS, ModelHost, type SessionChange } from "./model.ts";
 import { Derivation } from "./derive.ts";
 import { SelfRelay } from "./selfrelay.ts";
 import { agentArgs, type HostConfig } from "../config.ts";
@@ -33,6 +33,8 @@ const HISTORY_PAGES = 25;
 const HISTORY_PAGE = 200;
 // How long a file's pieces, or a file taken, are kept for its prompt.
 const CHUNKS_KEPT_MS = 10 * 60_000;
+// As many answers kept by pis as a pi keeps.
+const KEPT_MAX = 1000;
 // Requests waiting for their pi's reply, past which the oldest is let go.
 const PENDING_MAX = 4096;
 
@@ -77,6 +79,9 @@ export interface CarryOptions {
   // carries the model's sessions there, each instance on a connection of
   // its own, and the computer's session always.
   selfHosted?: HostConfig;
+  // That relay removed this computer: recorded in host.json, so that
+  // nothing asks to join again until the person enrols it again.
+  removed?: (at: Date) => void;
   // The session model off: clients are offered none. On when unset.
   model?: boolean;
 }
@@ -89,6 +94,13 @@ export function agentCommand(m: { launchCommand: string[]; nameArgs: string[]; r
   const fill = (args: string[], v: string) => args.map((a) => a.replaceAll("{}", v));
   return [...m.launchCommand, ...extra, ...(l.name && m.nameArgs.length ? fill(m.nameArgs, l.name) : []), ...(l.resume ? fill(m.resumeArgs, l.resume) : [])];
 }
+
+// What took an ended session's place (session.proto, Ended.reason), as
+// today's clients name it.
+const ORIGIN_OF: Record<number, SessionOrigin> = { 2: SessionOrigin.NEW, 3: SessionOrigin.RESUME, 6: SessionOrigin.FORK };
+
+// How long a session ended waits for the answers still owed in it.
+const OWED_MS = 5000;
 
 export class Carry {
   private hosted: Hosted | SelfRelay | undefined;
@@ -112,11 +124,19 @@ export class Carry {
   // Each model session as today's clients see it (derive.ts), with the
   // newest notice pushed; why a session took another's place; and old
   // clients' attachments in pieces, by session, client and ID.
-  private readonly derived = new Map<string, { d: Derivation; pushed: bigint }>();
+  private readonly derived = new Map<string, { d: Derivation; pushed: bigint; owed?: number; ending?: () => void }>();
   private readonly origins = new Map<string, SessionOrigin>();
+  // Answers a pi kept for repeats before the model carried its sessions
+  // (local.proto, KeptReplies), by session, client and request ID.
+  private readonly kept = new Map<string, { reply: SessionMessage; at: number }>();
   private readonly chunks = new Map<string, { parts: Uint8Array[]; size: number; at: number; failed?: string; whole?: Uint8Array }>();
-  // Today's event numbers start above everything an earlier pircd sent.
-  private readonly seqBase = BigInt(Date.now()) * 1024n;
+  // Today's event numbers start, for each session, above everything sent
+  // for it before: by an earlier pircd, or in an earlier life of the same
+  // session (one resumed). Fewer than 1024 events a millisecond keep them
+  // rising.
+  private seqBase(): bigint {
+    return BigInt(Date.now()) * 1024n;
+  }
 
   constructor(private readonly o: CarryOptions) {
     if (o.machine) o.machine.onChange = () => {
@@ -165,6 +185,7 @@ export class Carry {
         announce: (c) => this.announceOne(c.instanceId, c.sessionId),
         request: (instanceId, sessionId, clientKey, m, deliver) => this.request(instanceId, sessionId, clientKey, m, deliver),
         onStatus: (s) => this.onStatus(s),
+        removed: (at) => this.o.removed?.(at),
         model: this.model,
         log: (m) => this.o.log(m),
       });
@@ -214,7 +235,7 @@ export class Carry {
     const key = `${e.instance}\n${e.session}`;
     const carried = this.mode === RelayMode.CARRIED;
     if (e.kind === "new") {
-      const d = new Derivation(e.instance, e.session, { computer: () => this.service.computer(), budget: () => this.hosted?.maxPayloadBytes ?? HOSTED_PAYLOAD_BYTES, v2: () => !(this.hosted instanceof SelfRelay) || this.hosted.v2On }, this.seqBase);
+      const d = new Derivation(e.instance, e.session, { computer: () => this.service.computer(), budget: () => this.hosted?.maxPayloadBytes ?? HOSTED_PAYLOAD_BYTES, v2: () => !(this.hosted instanceof SelfRelay) || this.hosted.v2On }, this.seqBase());
       d.origin = this.origins.get(key) ?? (e.state.info?.replaces ? SessionOrigin.NEW : SessionOrigin.STARTUP);
       this.origins.delete(key);
       d.start(e.state);
@@ -226,8 +247,19 @@ export class Carry {
     if (!k) return;
     if (e.kind === "ended") {
       this.derived.delete(key);
-      if (e.replacedBy) this.origins.set(`${e.instance}\n${e.replacedBy}`, e.reason === 3 ? SessionOrigin.RESUME : SessionOrigin.NEW);
-      if (carried) this.hosted?.end({ instanceId: e.instance, sessionId: e.session });
+      if (e.replacedBy) this.origins.set(`${e.instance}\n${e.replacedBy}`, ORIGIN_OF[e.reason ?? 0] ?? SessionOrigin.NEW);
+      if (!carried) return;
+      // An answer still owed in it (to the request that ended it, a new
+      // session's) reaches its client first, as today's pi gives it.
+      let ended = false;
+      const end = () => {
+        if (ended) return;
+        ended = true;
+        this.hosted?.end({ instanceId: e.instance, sessionId: e.session });
+      };
+      if (!k.owed) return end();
+      k.ending = end;
+      setTimeout(end, OWED_MS).unref?.();
       return;
     }
     if (e.pushed && e.pushed > k.pushed) k.pushed = e.pushed;
@@ -257,6 +289,24 @@ export class Carry {
     }
   }
 
+  /** A pi's answers kept for repeats: a repeat gets its answer and is not run. */
+  keep(replies: { sessionId: string; clientKey: Uint8Array; requestId: string; message: Uint8Array }[]): void {
+    const now = Date.now();
+    for (const r of replies.slice(-KEPT_MAX)) {
+      let reply: SessionMessage;
+      try {
+        reply = fromBinary(SessionMessageSchema, r.message);
+      } catch {
+        continue;
+      }
+      this.kept.set(`${r.sessionId}\n${Buffer.from(r.clientKey).toString("hex")}\n${r.requestId}`, { reply, at: now });
+    }
+    for (const k of this.kept.keys()) {
+      if (this.kept.size <= KEPT_MAX) break;
+      this.kept.delete(k);
+    }
+  }
+
   // An old client's request for a model session.
   private modelRequest(instance: string, session: string, clientKey: Uint8Array, m: SessionMessage, deliver: (m: SessionMessage) => void): void {
     const key = `${instance}\n${session}`;
@@ -266,6 +316,10 @@ export class Carry {
     if (!k || !state) return deliver(errorReply(id, ErrorCode.SESSION_GONE, "the session has ended"));
     const who = Buffer.from(clientKey).toString("hex");
     if (m.body.case === "attachmentChunk") return this.chunk(`${session}\n${who}\n`, m.body.value);
+    const old = Date.now() - DEDUPE_MS;
+    for (const [x, v] of this.kept) if (v.at < old) this.kept.delete(x);
+    const kept = this.kept.get(`${session}\n${who}\n${id}`);
+    if (kept) return deliver(kept.reply);
     if (m.body.case === "historyRequest" && pathOf(state, new Map()).missing) return void this.modelHistory(instance, session, k.d, m.body.value, id, deliver);
     const t = k.d.translate(m, state);
     if (t.kind === "reply") return deliver(t.reply);
@@ -279,10 +333,14 @@ export class Carry {
       const why = this.take(`${session}\n${who}\n`, cmd.body.value.attachments);
       if (why) return deliver(errorReply(id, ErrorCode.INVALID, why));
     }
+    k.owed = (k.owed ?? 0) + 1;
     this.model.sessionCommand(instance, session, cmd, {
       key: clientKey,
       name: clientName(clientKey),
-      done: (r) => deliver(r.$typeName === "pirc.v2alpha1.Rejection" ? k.d.replyOf(m, create(SessionReplySchema, { body: { case: "rejection", value: r } })) : k.d.replyOf(m, r)),
+      done: (r) => {
+        deliver(r.$typeName === "pirc.v2alpha1.Rejection" ? k.d.replyOf(m, create(SessionReplySchema, { body: { case: "rejection", value: r } })) : k.d.replyOf(m, r));
+        if (--k.owed! === 0) k.ending?.();
+      },
     });
   }
 
@@ -684,7 +742,7 @@ export function computerReplyV1(requestId: string, r: ComputerReply | Rejection)
         case: "pastSessions",
         value: {
           requestId,
-          sessions: r.body.value.sessions.map((p) => ({ path: p.id, sessionId: p.id, cwd: p.folder, name: p.title, firstPrompt: p.firstPrompt, createdAt: at(p.createdAt), modifiedAt: at(p.modifiedAt), messageCount: p.messages })),
+          sessions: r.body.value.sessions.map((p) => ({ path: p.id, sessionId: p.sessionId || p.id, cwd: p.folder, name: p.title, firstPrompt: p.firstPrompt, createdAt: at(p.createdAt), modifiedAt: at(p.modifiedAt), messageCount: p.messages })),
           truncated: r.body.value.next !== "",
         },
       },

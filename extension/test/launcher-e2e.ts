@@ -36,7 +36,9 @@ const agentDir = join(T, "agent");
 mkdirSync(agentDir);
 writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ packages: [pkg], radiusIntroShown: true }));
 const config = join(T, "host.json");
-writeFileSync(config, JSON.stringify({ relay: relay.url, label: "e2e-launcher", keyFile: join(T, "host.key") }));
+// The launcher pi is pircd off's launcher: with pircd on, pircd's own
+// session starts agents (docs/design.md, section 4).
+writeFileSync(config, JSON.stringify({ relay: relay.url, label: "e2e-launcher", keyFile: join(T, "host.key"), pircd: false }));
 const work = join(T, "work");
 mkdirSync(work);
 

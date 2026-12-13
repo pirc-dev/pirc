@@ -8,10 +8,26 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
-- Extension: the session model is on by default, on the hosted relay;
-  `"model": false` in host.json (or `PIRC_MODEL=0`) turns it off. Apps
-  from before the model keep working with it on. A relay of your own
-  still carries today's protocol only.
+- Extension: the session model is on by default; `"model": false` in
+  host.json (or `PIRC_MODEL=0`) turns it off. Apps from before the model
+  keep working with it on. On a relay of your own, pircd now carries the
+  computer's sessions, each pi on a connection of its own, still in
+  today's protocol.
+- Extension, with the model on, for apps from before it: a session's
+  token counts in its stats; a fork or clone shown as one, not as a
+  resume; a past session found by its own ID; a request the agent cannot
+  take while it works refused as busy, and an already compacted session's
+  refusal said as such; the answer to the request that replaced a
+  session (/new, a clone) delivered; going back in pi's tree with a
+  summary shown at once; each question's note in a questionnaire's
+  answer kept; a request ID used in one session no longer refused in
+  another; and answers a pi kept for repeats honoured after a /reload
+  into this release.
+- Extension, on a relay of your own with the model on: a computer
+  waiting for approval says so ("pirc: awaiting approval"); one removed
+  from the relay records it and stops asking to join, until
+  `/pirc enrol` again, which brings pircd back; `/pirc status` shows the
+  host's key and label.
 
 ## 0.6.0 (2026-12-12)
 

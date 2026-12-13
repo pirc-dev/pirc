@@ -5,7 +5,7 @@ import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import { startFakeModel, type ModelCall } from "../extension/test/fake-model.ts";
 
@@ -225,10 +225,14 @@ export async function startPi(h: Harness, relay: Relay | undefined, hostToken: s
   writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ compaction: { keepRecentTokens: 1 }, radiusIntroShown: true, ...(o.asPackage && { packages: [extension], defaultProvider: "fake", defaultModel: "fake-1" }) }));
   const work = join(h.dir, `${name}-work`);
   mkdirSync(work);
-  const config = o.config ?? join(h.dir, `${name}-host.json`);
-  // A key of its own, so that each pi is a host of its own; o.pircd, its
-  // "pircd" setting, else the default.
-  if (!o.config) writeFileSync(config, JSON.stringify({ ...(relay && { relay: relay.url }), label: `e2e-${name}`, keyFile: join(h.dir, `${name}-host.key`), ...(o.pircd !== undefined && { pircd: o.pircd }) }));
+  // An account folder and a key of its own, so that each pi is a host of
+  // its own, with its own pircd (one per folder); o.pircd, its "pircd"
+  // setting, else the default.
+  const config = o.config ?? join(h.dir, `${name}-host`, "host.json");
+  if (!o.config) {
+    mkdirSync(dirname(config));
+    writeFileSync(config, JSON.stringify({ ...(relay && { relay: relay.url }), label: `e2e-${name}`, keyFile: join(h.dir, `${name}-host.key`), ...(o.pircd !== undefined && { pircd: o.pircd }) }));
+  }
   const logFile = join(h.dir, `${name}-extension.log`);
   const env = {
     // A Rex server of the test's own, if any: never the person's default.

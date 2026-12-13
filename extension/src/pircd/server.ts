@@ -284,6 +284,9 @@ export class Pircd {
       case "pastSessionsReply":
         if (pi.adapter) this.carry?.model.adapterFrame(pi.adapter, f);
         return;
+      case "keptReplies":
+        if (pi.adapter) this.carry?.keep(k.value.replies);
+        return;
       case "report": {
         const r = k.value;
         this.log(`pi ${pi.instanceId} reports ${r.rex ? `Rex session ${r.rex.sessionId}` : r.herdr ? `herdr workspace ${r.herdr.workspace}` : r.tmux ? `tmux session ${r.tmux.session}` : "no multiplexer"}, pi ${r.command.join(" ")}`);

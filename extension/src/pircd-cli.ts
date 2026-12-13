@@ -17,7 +17,7 @@ import { existsSync, realpathSync, statSync } from "node:fs";
 import { userInfo } from "node:os";
 
 import { accountDir, hasAccount, readInfo, readSecrets, signingKeyOf } from "./account.ts";
-import { configPath, loadConfig, pircdSettings, selfHostedPircd, updateConfigAsync } from "./config.ts";
+import { configPath, loadConfig, pircdSettings, saveRemoved, selfHostedPircd, updateConfigAsync } from "./config.ts";
 import { HOSTED_PAYLOAD_BYTES } from "./hosted.ts";
 import { runnable } from "./launch.ts";
 import { exec, latestOnNpm, newerRelease, RELEASE_CHECK_MS } from "./launcher.ts";
@@ -146,7 +146,7 @@ function main(): void {
       service,
       launcher: () => pircdSettings(config).launcher,
       everyCheck,
-      carry: (instanceId, ended) => new Carry({ accountDir: dir, instanceId, computerName: host.label, log: stamp, ended, machine: machineFor(instanceId), version: VERSION, selfHosted: host }),
+      carry: (instanceId, ended) => new Carry({ accountDir: dir, instanceId, computerName: host.label, log: stamp, ended, machine: machineFor(instanceId), version: VERSION, selfHosted: host, removed: (at) => saveRemoved(at) }),
     });
     void pircd.start().catch(fail);
     return;

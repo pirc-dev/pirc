@@ -51,7 +51,9 @@ const replies: SessionMessage[] = [];
 function drain(): void {
   for (const f of frames.splice(0)) {
     if (f.body.case === "sessionList" || f.body.case === "sessionUpdated") {
-      const e = f.body.case === "sessionList" ? f.body.value.sessions[0] : f.body.value.entry;
+      // pi's session: not pircd's own, which only starts agents.
+      const pis = (f.body.case === "sessionList" ? f.body.value.sessions : [f.body.value.entry!]).filter((e) => e && !fromBinary(SessionAnnouncementSchema, e.payload).startsAgents);
+      const e = pis[0];
       if (e) {
         ref = e.session;
         ann = fromBinary(SessionAnnouncementSchema, e.payload);

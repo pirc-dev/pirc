@@ -32,8 +32,10 @@ export interface SelfRelaySink {
   lives(): Carried[];
   announce(c: Carried): void;
   request(instanceId: string, sessionId: string, clientKey: Uint8Array, m: SessionMessage, deliver: (m: SessionMessage) => void): void;
-  // The computer's own connection.
+  // The computer's own connection. "removed": the relay took its key away,
+  // which removed() records first.
   onStatus(s: HostedStatus): void;
+  removed?(at: Date): void;
   model: ModelHost;
   log(m: string): void;
 }
@@ -244,6 +246,7 @@ export class SelfRelay {
         for (const key of this.lost) this.toClient(Buffer.from(key, "hex"), errorReply("", ErrorCode.INVALID, "pircd ended this client's v2 conversation: say hello again"));
         this.lost.clear();
       }
+      if (s.kind === "refused" && s.removed) this.sink.removed?.(new Date());
       this.sink.onStatus(statusOf(s));
     }
     else if (s.kind !== "connecting") this.sink.log(`relay, for ${instance}: ${s.kind}${"reason" in s ? `: ${s.reason}` : ""}`);
@@ -329,9 +332,10 @@ function statusOf(s: ConnectionState): HostedStatus {
       return { kind: "ready", hostEndpoints: true };
     case "connecting":
     case "stopped":
+    case "pending":
       return { kind: s.kind };
     case "refused":
-      return { kind: "refused", reason: s.reason };
+      return s.removed ? { kind: "removed" } : { kind: "refused", reason: s.reason };
     default:
       return { kind: "offline", reason: s.reason };
   }

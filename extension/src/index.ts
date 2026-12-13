@@ -217,8 +217,11 @@ function linkPircd(root: string, again = false): void {
         case "connected":
           version = st.welcome.version;
           mode = RelayMode.UNSPECIFIED;
-          if (version >= 4) adapter().onConnected();
-          else model?.lost();
+          if (version >= 4) {
+            adapter().onConnected();
+            const replies = proc.host.keptReplies();
+            if (replies.length) link.sendFrame({ case: "keptReplies", value: { replies } });
+          } else model?.lost();
           if (version >= 3) void reportTo(link);
           // Version 1 carries nothing: this pi keeps its own connection.
           return proc.host.usePircd(version >= 2 ? carried(st.welcome) : { kind: "direct" });
@@ -552,8 +555,9 @@ export default async function (pi: ExtensionAPI): Promise<void> {
             return ctx.ui.notify(`pirc: ${(err as Error).message}`, "error");
           }
           proc.host.connect(token);
-          // With the session model, pircd holds the sessions there: a link to it.
-          if (!token && selfHostedPircd(loadConfig()) && !proc.pircd) proc.host.onAccountChanged?.();
+          // With the session model, pircd holds the sessions there: a link
+          // to it, made again where one stopped (a removal stops pircd).
+          if (!token && selfHostedPircd(loadConfig())) proc.host.onAccountChanged?.();
           ctx.ui.notify(`pirc: enrolling with ${url}; /pirc status shows the result`, "info");
           return;
         }

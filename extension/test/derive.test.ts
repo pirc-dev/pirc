@@ -533,3 +533,66 @@ test("today's Reload is offered for either agent's own reload, and runs the one 
   const t = d.translate(fromJson(SessionMessageSchema, { reload: { requestId: "r1" } }), s);
   assert.ok(t.kind === "command" && t.command.body.case === "action" && t.command.body.value.id === "claude-code/reload");
 });
+
+test("stats: the session's tokens and cost, as today's Stats has them", () => {
+  const s = state({ ...(START as object), usage: { contextTokens: "40", contextWindow: "1000", cost: 0.25, inputTokens: "13", outputTokens: "7", cacheReadTokens: "100", cacheWriteTokens: "5" } } as JsonValue);
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
+  const t = d.translate(create(SessionMessageSchema, { body: { case: "statsRequest", value: { requestId: "s1" } } }), s);
+  assert.ok(t.kind === "reply" && t.reply.body.case === "stats");
+  const v = t.reply.body.value;
+  assert.deepEqual([v.total?.inputTokens, v.total?.outputTokens, v.total?.cacheReadTokens, v.total?.cacheWriteTokens, v.total?.cost], [13n, 7n, 100n, 5n, 0.25]);
+  assert.equal(v.contextTokens, 40n);
+});
+
+test("an action not offered now: busy while the agent works, else invalid, with its reason", () => {
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
+  const ask = (status: number) => {
+    const s = state(START);
+    s.info!.state = { ...(s.info!.state ?? {}), status } as never;
+    const t = d.translate(create(SessionMessageSchema, { body: { case: "compact", value: { requestId: `c${status}` } } }), s);
+    assert.ok(t.kind === "reply" && t.reply.body.case === "error");
+    return [t.reply.body.value.code, t.reply.body.value.message];
+  };
+  assert.deepEqual(ask(2), [ErrorCode.BUSY, "nothing to compact"]);
+  assert.deepEqual(ask(1), [ErrorCode.INVALID, "nothing to compact"]);
+});
+
+test("a refusal's code, as today's", () => {
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
+  const m = create(SessionMessageSchema, { body: { case: "compact", value: { requestId: "c1" } } });
+  const code = (c: number) => {
+    const r = d.replyOf(m, create(SessionReplySchema, { body: { case: "rejection", value: { code: c, message: "no" } } }));
+    return r.body.case === "error" ? r.body.value.code : undefined;
+  };
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8].map(code), [ErrorCode.INVALID, ErrorCode.BUSY, ErrorCode.TIMEOUT, ErrorCode.SESSION_GONE, ErrorCode.PI_FAILED, ErrorCode.CONFLICT, ErrorCode.RATE_LIMITED, ErrorCode.INVALID]);
+});
+
+test("entries written where the session went back to (a summary of the branch left) are a branch change, after them", () => {
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
+  const s = state(START);
+  d.start(s);
+  d.changed(s);
+  derive(d, s, TURN);
+  const summary = { id: "b1", parent: "u1", branchSummary: { summary: "what was left" } };
+  const out = short(derive(d, s, [{ appended: { entries: [summary], leaf: "b1" } }]));
+  assert.equal(out.at(-1), "branch b1");
+  // Going on from there is no change.
+  assert.deepEqual(short(derive(d, s, [{ appended: { entries: [user("u9", "b1", "next")], leaf: "u9" } }])), ["userMessage u9"]);
+});
+
+test("a questionnaire's answer: each question's options, text and note, and the note for them all", () => {
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
+  const s = state({
+    ...(START as object),
+    requests: [{ id: "r1", title: "Choose", revision: 1, form: { questions: [
+      { id: "c", kind: 4, header: "Caching", options: [{ id: "o0", label: "In memory" }, { id: "o1", label: "Redis" }] },
+      { id: "t", kind: 5, header: "Tests", options: [{ id: "o0", label: "Unit" }, { id: "o1", label: "Integration" }] },
+    ] } }],
+  });
+  const q = d.announcement(s).questions[0]!;
+  const t = d.translate(fromJson(SessionMessageSchema, { requestId: "a1", answer: { questionId: q.id, note: "keep it small", questionnaire: { replies: [{ options: [1], note: "we run redis" }, { options: [0, 1], text: "and e2e" }] } } }), s);
+  assert.ok(t.kind === "command" && t.command.body.case === "answer");
+  const a = t.command.body.value;
+  assert.equal(a.note, "keep it small");
+  assert.deepEqual(a.fields.map((f) => [f.questionId, f.optionIds, f.text, f.note]), [["c", ["o1"], "", "we run redis"], ["t", ["o0", "o1"], "and e2e", ""]]);
+});

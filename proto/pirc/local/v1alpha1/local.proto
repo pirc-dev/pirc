@@ -50,7 +50,25 @@ message PiFrame {
     CommandReply command_reply = 14;
     HistoryPage history_page = 15;
     PastSessionsReply past_sessions_reply = 16;
+    KeptReplies kept_replies = 17;
   }
+}
+
+// The answers a pi kept for clients' repeats of their changes, sent as it
+// starts carrying its sessions on the session model (after a /reload from
+// code without it): pircd answers such a repeat from them, for as long as
+// it keeps its own answers, rather than run it again. A pircd without it
+// ignores it.
+message KeptReplies {
+  repeated KeptReply replies = 1;
+}
+
+message KeptReply {
+  string session_id = 1;
+  bytes client_key = 2;
+  string request_id = 3;
+  // A pirc.v1alpha1.SessionMessage.
+  bytes message = 4;
 }
 
 // From pircd.

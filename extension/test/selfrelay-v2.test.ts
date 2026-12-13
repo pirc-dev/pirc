@@ -118,3 +118,20 @@ test("the computer's connection goes and comes back: its clients ended, then tol
   assert.match(sent[0]!, /^error .*say hello again/);
   relay.stop();
 });
+
+test("the relay taking the computer's key away is recorded, then said as removed", () => {
+  const model = new ModelHost({ pircdVersion: "dev", computer: () => create(ComputerSchema), log: () => {}, invalidCode: 4, epoch: "E" });
+  const keyFile = join(mkdtempSync(join(tmpdir(), "pirc-selfrelay-")), "key");
+  const seen: string[] = [];
+  let state: (s: { kind: "refused"; code: number; reason: string; removed?: boolean }) => void = () => {};
+  const relay = new SelfRelay({ relay: "ws://relay.invalid", keyFile, label: "x" } as unknown as HostConfig, "dev", { instanceId: "pircd", computerSession: () => "computer", lives: () => [], announce() {}, request() {}, onStatus: (s) => void seen.push(`status ${s.kind}`), removed: () => void seen.push("recorded"), model, log() {} }, (o) => {
+    state = (s) => o.onState?.(s as never);
+    return { start: () => {}, stop: () => {}, send: () => true, get current() { return { kind: "connecting" as const }; } } as never;
+  });
+  relay.start();
+  state({ kind: "refused", code: 3, reason: "unknown key" });
+  assert.deepEqual(seen, ["status refused"], "a refusal alone is no removal");
+  state({ kind: "refused", code: 3, reason: "removed", removed: true });
+  assert.deepEqual(seen, ["status refused", "recorded", "status removed"]);
+  relay.stop();
+});

@@ -38,6 +38,8 @@ export interface LiveLike {
   branchItems(): ConversationItem[];
   /** A compaction's first kept entry, by the compaction's entry id. */
   compactionKept?(entryId: string): string;
+  /** The session's token totals, as its announcement last read them. */
+  totals?(): { inputTokens: bigint; outputTokens: bigint; cacheReadTokens: bigint; cacheWriteTokens: bigint } | undefined;
   announcement(): SessionAnnouncement;
   /** How a question no longer asked went, if known. */
   questionEnded?(id: string): Ended | undefined;
@@ -321,7 +323,8 @@ export class PiModel {
         ? { kind: a.place.kind, group: a.place.group, groupNumber: a.place.groupNumber, window: a.place.window, windowNumber: a.place.windowNumber, pane: a.place.pane, display: a.place.display }
         : undefined,
     });
-    this.model.usage({ contextTokens: a.contextTokens ?? 0n, contextWindow: a.contextWindow, cost: a.cost, currency: "USD", wholeSession: true });
+    const t = this.live.totals?.();
+    this.model.usage({ contextTokens: a.contextTokens ?? 0n, contextWindow: a.contextWindow, cost: a.cost, currency: "USD", wholeSession: true, ...(t && { inputTokens: t.inputTokens, outputTokens: t.outputTokens, cacheReadTokens: t.cacheReadTokens, cacheWriteTokens: t.cacheWriteTokens }) });
     this.questionsChanged(a.questions);
     this.actions(a);
     this.state();

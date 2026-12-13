@@ -1052,3 +1052,21 @@ test("a rename Claude Code dropped gives way after the next turn", async () => {
   c.onLine({ t: "turn_end" });
   assert.equal(name(), "old");
 });
+
+test("usage: the steps' tokens summed, with the context and cost", () => {
+  const { flush, c } = rig();
+  for (const l of [
+    { t: "user", text: "go" },
+    { t: "turn_start" },
+    { t: "step_start", model: "claude-sonnet-5-5" },
+    { t: "step_end", answer: "One.", stopReason: "end_turn", usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 100, cache_creation_input_tokens: 7 }, toolUses: [] },
+    { t: "step_start", model: "claude-sonnet-5-5" },
+    { t: "step_end", answer: "Two.", stopReason: "end_turn", usage: { input_tokens: 3, output_tokens: 2 }, toolUses: [] },
+    { t: "turn_end" },
+    { t: "usage", tokens: 40, window: 1000, usd: 0.5 },
+  ]) c.onLine(l);
+  const u = flush().usage!;
+  assert.deepEqual([u.inputTokens, u.outputTokens, u.cacheReadTokens, u.cacheWriteTokens], [13n, 7n, 100n, 7n]);
+  assert.equal(u.contextTokens, 40n);
+  assert.equal(u.cost, 0.5);
+});

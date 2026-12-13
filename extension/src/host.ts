@@ -561,6 +561,7 @@ export class Host implements Sink {
     const r = this.pircdRelay;
     if (!r || r.mode === RelayMode.DIRECT) return { kind: "connecting" };
     if (r.state === "ready") return { kind: "ready" };
+    if (r.state === "pending") return { kind: "pending" };
     if (r.state === "connecting" || r.state === "stopped") return { kind: "connecting" };
     return { kind: "offline", reason: r.reason || r.state };
   }
@@ -640,6 +641,8 @@ export class Host implements Sink {
           return "pirc: online";
         case "connecting":
           return "pirc: connecting";
+        case "pending":
+          return "pirc: awaiting approval";
         case "stopped":
           return "pirc: off";
         case "removed":
@@ -678,7 +681,10 @@ export class Host implements Sink {
     const lines = [this.statusText()];
     const c = this.config;
     const h = this.hosted;
-    if (this.hostedStatus) {
+    // A relay of the person's own, through pircd: the host's own key and
+    // label, as when this pi connects itself.
+    const own = !!this.hostedStatus && !!c?.relay && !this.inAccount();
+    if (this.hostedStatus && !own) {
       lines.push(`account ${accountDir(configPath())}`);
       if (h) lines.push(`relay ${h.info.origin}`, `key ${Buffer.from(h.signingKey).toString("base64url")}`, `list version ${h.listCounter}`);
       else if (this.carrier && this.pircdRelay) lines.push(`relay ${this.pircdRelay.origin}, through pircd`, `key ${Buffer.from(this.carrier.signingKey).toString("base64url")}`, `list version ${this.pircdRelay.listCounter}`);
@@ -686,11 +692,21 @@ export class Host implements Sink {
       if ("reason" in this.hostedStatus) lines.push(`relay said: ${this.hostedStatus.reason}`);
     } else if (c) {
       lines.push(`config ${c.path}`);
-      if (c.relay) lines.push(`relay ${c.relay}`);
-      lines.push(`key ${c.keyFile}${this.key ? ` (${Buffer.from(this.key.publicKey).toString("base64url")})` : ""}`);
+      if (c.relay) lines.push(`relay ${c.relay}${own ? ", through pircd" : ""}`);
+      let key = this.key;
+      // pircd made it, or makes it.
+      if (own && !key) {
+        try {
+          key = loadOrCreateKey(c.keyFile);
+        } catch {
+          // Said as the key file alone.
+        }
+      }
+      lines.push(`key ${c.keyFile}${key ? ` (${Buffer.from(key.publicKey).toString("base64url")})` : ""}`);
       // The relay names a host by its token's label, or as approved, once
       // it has joined; this is only the name it asks for.
       lines.push(`label asked for ${c.label} (the relay's name for this machine may differ: pirc-relay list)`);
+      if (own && this.hostedStatus && "reason" in this.hostedStatus) lines.push(`relay said: ${this.hostedStatus.reason}`);
     }
     if ("reason" in this.state) lines.push(`relay said: ${this.state.reason}`);
     if (this.live) lines.push(`session ${this.live.sessionId}, instance ${this.instanceId}`);
@@ -783,7 +799,7 @@ export class Host implements Sink {
     // pi lists its own folder's alone, or every folder's.
     const all = (await live.listPast(!list.folder || list.folder !== live.cwd))
       .filter((x) => x.id !== live.sessionId && (!list.folder || x.cwd === list.folder))
-      .map((x) => ({ id: x.path, title: x.name ?? "", folder: x.cwd, firstPrompt: x.firstMessage, createdAt: BigInt(ms(x.created)), modifiedAt: BigInt(ms(x.modified)), messages: x.messageCount }));
+      .map((x) => ({ id: x.path, sessionId: x.id, title: x.name ?? "", folder: x.cwd, firstPrompt: x.firstMessage, createdAt: BigInt(ms(x.created)), modifiedAt: BigInt(ms(x.modified)), messages: x.messageCount }));
     return { agent: "pi", ...page(all, list) };
   }
 
@@ -1028,6 +1044,18 @@ export class Host implements Sink {
     }
   }
 
+  /** The answers kept for repeats, for pircd to answer them once it carries the sessions. */
+  keptReplies(): { sessionId: string; clientKey: Uint8Array; requestId: string; message: Uint8Array }[] {
+    const out = [];
+    for (const [k, v] of this.replies) {
+      if (v === "pending") continue;
+      const [sessionId, client] = k.split("/", 2);
+      const requestId = k.slice(sessionId!.length + client!.length + 2);
+      out.push({ sessionId: sessionId!, clientKey: Buffer.from(client!, "hex"), requestId, message: toBinary(SessionMessageSchema, v) });
+    }
+    return out;
+  }
+
   private remember(key: string, v: SessionMessage | "pending"): void {
     this.replies.delete(key);
     this.replies.set(key, v);
@@ -1042,10 +1070,12 @@ function ms(d: Date | undefined): number {
 }
 
 // The session model's Ended for pi's shutdown reason: a new session is a
-// clear; a resume or fork puts another in its place, named by its file.
-function endedOf(reason: string, file?: string): { reason: number; replacedBy: string } {
+// clear; a resume, fork or clone puts another in its place, named by its
+// file.
+export function endedOf(reason: string, file?: string): { reason: number; replacedBy: string } {
   const replacedBy = /_([0-9a-f-]{36})\.jsonl$/.exec(file ?? "")?.[1] ?? "";
   if (reason === "new") return { reason: 2, replacedBy };
-  if (reason === "resume" || reason === "fork") return { reason: 3, replacedBy };
+  if (reason === "resume") return { reason: 3, replacedBy };
+  if (reason === "fork") return { reason: 6, replacedBy };
   return { reason: 1, replacedBy: "" };
 }

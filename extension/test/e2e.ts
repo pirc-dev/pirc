@@ -27,6 +27,7 @@ import {
   type SessionEvent,
   type SessionMessage,
   type SessionRef,
+  type SessionEntry,
 } from "@pirc/protocol";
 import { loadOrCreateKey, RelayConnection } from "@pirc/relay-client";
 
@@ -62,10 +63,25 @@ const client = new RelayConnection({
   software: "pirc-e2e",
   onFrame: (f) => {
     observe(f);
+    if (pircdOwn(f)) return;
     frames.push(f);
     wake?.();
   },
 });
+
+// pircd's own session, the computer's way to start agents, is not the
+// pis' this suite follows: kept apart, the rest of the list as it was.
+const computerEntries: SessionEntry[] = [];
+function pircdOwn(f: Frame): boolean {
+  const own = (e: SessionEntry | undefined) => !!e?.payload.length && fromBinary(SessionAnnouncementSchema, e.payload).startsAgents;
+  if (f.body.case === "sessionUpdated" && own(f.body.value.entry)) return (computerEntries.push(f.body.value.entry!), true);
+  if (f.body.case === "sessionList") {
+    const all = f.body.value.sessions;
+    computerEntries.push(...all.filter((e) => own(e)));
+    f.body.value.sessions = all.filter((e) => !own(e));
+  }
+  return false;
+}
 h.onCleanup(() => client.stop());
 
 // Waits for the first frame that pick() accepts, consuming it and every
@@ -100,9 +116,18 @@ async function next<T>(what: string, pick: (f: Frame) => T | undefined, timeoutM
 // one before it, with no gap. Checked on arrival, whatever later consumes
 // or discards the frame.
 const lastSeq = new Map<string, bigint>();
+const endedAt = new Map<string, bigint>();
 let observeError: unknown;
 
 function observe(f: Frame): void {
+  // A session that ends and comes back (resumed) numbers on from where it
+  // was, or above.
+  if (f.body.case === "sessionEnded") {
+    const id = f.body.value.session?.sessionId ?? "";
+    const was = lastSeq.get(id);
+    lastSeq.delete(id);
+    if (was !== undefined) endedAt.set(id, was);
+  }
   if (f.body.case !== "routed") return;
   const s = f.body.value.session!;
   const m = fromBinary(SessionMessageSchema, f.body.value.payload);
@@ -122,6 +147,8 @@ function checkSeq(s: SessionRef, m: SessionMessage): void {
   if (m.body.case === "history") {
     // History reflects exactly the events sent before it.
     const prev = lastSeq.get(s.sessionId);
+    const before = endedAt.get(s.sessionId);
+    if (before !== undefined) assert.ok(m.body.value.seq >= before, "a session back numbered on from its earlier life");
     if (prev !== undefined) assert.equal(m.body.value.seq, prev, "history is as of the last event before it");
     lastSeq.set(s.sessionId, m.body.value.seq);
   }
@@ -475,7 +502,8 @@ try {
   send(ref, act({ case: "reload", value: { requestId: "rl1" } } as never));
   r = await reply(ref, "reload");
   assert.equal(r.body.case, "accepted", "reload accepted");
-  await next("the session announced again", (f) => (f.body.case === "sessionUpdated" && f.body.value.entry?.session?.sessionId === ref.sessionId ? true : undefined));
+  // pircd holds the session through it: nothing to announce again.
+  await sleep(2000);
   assert.ok(!frames.some((f) => f.body.case === "sessionEnded"), "no SessionEnded on a reload");
   send(ref, prompt("p5r", "hello"));
   await reply(ref, "accepted after a client's reload");
@@ -489,14 +517,15 @@ try {
   writeFileSync(join(pkg, "pirc.js"), bundle.replaceAll(JSON.stringify(version), JSON.stringify(`${version}-updated`)));
   frames.length = 0;
   keys("/reload", "Enter");
-  const updated = `software=pirc-extension/${version}-updated`;
-  for (let i = 0; i < 50 && !relay.log().includes(updated); i++) await sleep(200);
-  assert.ok(relay.log().includes(updated), "the new code connects");
-  // The old connection closes 2 seconds after the new one announces.
-  const disconnects = () => relay.log().split("\n").filter((l) => l.includes("msg=disconnected role=host")).length;
-  const before = disconnects();
-  for (let i = 0; i < 50 && disconnects() === before; i++) await sleep(200);
-  assert.equal(disconnects(), before + 1, "the old code's connection closes");
+  // The new code says its version: to pircd, which goes on carrying the
+  // session and passes it on; or, without the session model, to the relay
+  // in the session's announcement again.
+  await next("the new code", (f) => {
+    const updated = (a: SessionAnnouncement) => a.extensionVersion === `${version}-updated`;
+    if (f.body.case === "sessionUpdated" && f.body.value.entry?.session?.sessionId === ref.sessionId) return updated(fromBinary(SessionAnnouncementSchema, f.body.value.entry.payload)) || undefined;
+    const m = payloadOf(f, ref);
+    return m?.body.case === "event" && m.body.value.body.case === "announcement" && updated(m.body.value.body.value) ? true : undefined;
+  });
   assert.ok(!frames.some((f) => f.body.case === "sessionEnded"), "no SessionEnded on an update");
   send(ref, prompt("p5u", "hello"));
   await reply(ref, "accepted after the update");
@@ -697,14 +726,14 @@ try {
   await next("pi2's session to end", (f) => (f.body.case === "sessionEnded" && f.body.value.session?.sessionId === joined!.session!.sessionId ? true : undefined), 30_000);
   for (let i = 0; i < 50 && !pi2.screen().includes("pirc: removed from the relay"); i++) await sleep(200);
   assert.match(pi2.screen(), /pirc: removed from the relay/);
-  assert.match(readFileSync(join(T, "pi2-host.json"), "utf8"), /"removed":/);
+  assert.match(readFileSync(join(T, "pi2-host", "host.json"), "utf8"), /"removed":/);
   // Longer than a reconnect, or a request's repeat, would take.
   await sleep(3000);
   assert.equal(relay.cmd("pending").split("\n").length, 1, "the removed host does not ask to join");
   pi2.keys(`/pirc enrol ${relayURL}`, "Enter");
   for (let i = 0; i < 100 && !relay.cmd("pending").includes("e2e-pi2 "); i++) await sleep(200);
   assert.match(relay.cmd("pending"), /e2e-pi2 /, "enrolled again, it asks");
-  assert.doesNotMatch(readFileSync(join(T, "pi2-host.json"), "utf8"), /"removed":/);
+  assert.doesNotMatch(readFileSync(join(T, "pi2-host", "host.json"), "utf8"), /"removed":/);
 
   step("installed twice, the copy pi loads first runs, and the other says which to remove");
   // A second install, of another version, where pi keeps git checkouts.

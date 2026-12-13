@@ -321,6 +321,9 @@ function rejection(code: number, message: string): Rejection {
   return create(RejectionSchema, { code, message });
 }
 
+// How long a replaced session's agent may still answer what it was asked.
+const REPLACED_ANSWER_MS = 5000;
+
 export class ModelHost {
   readonly epoch: string;
   private readonly sessions = new Map<string, Held>();
@@ -625,10 +628,17 @@ export class ModelHost {
       c.reasons.delete(h.key);
       c.ch.sendV2(h.key, host({ case: "gone", value: { ref: { instance: h.instance, session: h.session }, reason, replacedBy: replacedBy ? { instance: h.instance, session: replacedBy } : undefined } }));
     }
-    for (const [id, p] of this.pending) {
-      if (p.held !== h) continue;
+    // Replaced, its agent still answers what it was asked (the request that
+    // replaced it, most often), for a while; ended, nothing more comes.
+    const gone = (id: bigint, p: Pending) => {
+      if (this.pending.get(id) !== p) return;
       this.pending.delete(id);
       this.settle(p, create(SessionReplySchema, { body: { case: "rejection", value: rejection(GONE, "the session has ended") } }), false);
+    };
+    for (const [id, p] of this.pending) {
+      if (p.held !== h) continue;
+      if (replacedBy) setTimeout(() => gone(id, p), REPLACED_ANSWER_MS).unref?.();
+      else gone(id, p);
     }
     for (const [id, q] of this.history) {
       if (q.key !== h.key) continue;
@@ -1020,7 +1030,9 @@ export class ModelHost {
 
   private run(h: Held, cmd: SessionCommand, from: Sender): void {
     const keyHex = hex(from.key);
-    const dedupe = cmd.idempotencyKey ? `${keyHex}\n${cmd.idempotencyKey}` : undefined;
+    // A client's key within its session: today's clients' request IDs, which
+    // pircd's keys carry, are a session's own, as each pi kept them.
+    const dedupe = cmd.idempotencyKey ? `${keyHex}\n${h.key}\n${cmd.idempotencyKey}` : undefined;
     // A command with no key gets one: the adapter keeps replies by it.
     if (!cmd.idempotencyKey && cmd.body.case !== "upload") {
       cmd = clone(SessionCommandSchema, cmd);

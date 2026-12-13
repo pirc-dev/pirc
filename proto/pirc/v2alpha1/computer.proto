@@ -126,6 +126,10 @@ message PastSession {
   int64 created_at = 5;
   int64 modified_at = 6;
   uint32 messages = 7;
+  // The session's own ID, as it had while it ran (SessionRef.session), so
+  // that a client finds the session it saw end; empty where it is the ID
+  // above.
+  string session_id = 8;
 }
 
 // Launches the agent on one of its saved sessions, as Launch does, in the

@@ -559,12 +559,19 @@ export class Live {
     return false;
   }
 
+  // The session's totals as the last announcement read them.
+  private totalsRead: ReturnType<typeof sessionTotals> | undefined;
+  totals(): ReturnType<typeof sessionTotals> | undefined {
+    return this.totalsRead;
+  }
+
   // What the session has cost and how full its context is, as Stats has
   // them.
   private usage(): { cost: number; contextTokens?: bigint; contextWindow: bigint } {
     const usage = this.ctx.getContextUsage();
+    this.totalsRead = sessionTotals(this.ctx.sessionManager.getEntries());
     return {
-      cost: sessionTotals(this.ctx.sessionManager.getEntries()).cost,
+      cost: this.totalsRead.cost,
       contextTokens: usage && usage.tokens !== null ? count(usage.tokens) : undefined,
       contextWindow: count(usage?.contextWindow ?? this.ctx.model?.contextWindow),
     };

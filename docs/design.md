@@ -731,10 +731,15 @@ Within this:
     alone, never across a service manager's commands. pircd waits for it
     without holding up its pis. The writes pis made before pircd (the
     relay, a removal) go ahead without it when it cannot be taken.
-  - **On a self-hosted relay** pircd runs only with the launcher on, and
-    only to offer the `starts_agents` session; the pis keep their own
-    connections and launch beside themselves with the same launch code
-    and setting.
+  - **On a self-hosted relay** with the session model (on unless
+    `"model": false`), pircd carries the computer's sessions there, each
+    pi's on a connection of its own with the host's key, in today's
+    protocol, and passes the relay's state on to the pis: awaiting
+    approval, or removed, which it records in host.json before it stops,
+    so that nothing asks to join again until `/pirc enrol`. With the
+    model off, pircd runs only with the launcher on, and only to offer
+    the `starts_agents` session; the pis keep their own connections and
+    launch beside themselves with the same launch code and setting.
   - `/pirc status` shows it; `/pirc pircd restart` replaces it with one
     from this pi's own install (with the launcher on, by reinstalling and
     restarting its item).

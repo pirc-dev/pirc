@@ -43,7 +43,7 @@ import {
 import { eventsOf, historyOf, splitModel, V1_KEY } from "./logderive.ts";
 
 // Rejection codes (session.proto) as today's error codes.
-const ERROR_OF: Record<number, ErrorCode> = { 1: ErrorCode.INVALID, 2: ErrorCode.BUSY, 3: ErrorCode.PI_FAILED, 4: ErrorCode.SESSION_GONE, 5: ErrorCode.PERMISSION_DENIED, 6: ErrorCode.CONFLICT, 7: ErrorCode.RATE_LIMITED, 8: ErrorCode.INVALID };
+const ERROR_OF: Record<number, ErrorCode> = { 1: ErrorCode.INVALID, 2: ErrorCode.BUSY, 3: ErrorCode.TIMEOUT, 4: ErrorCode.SESSION_GONE, 5: ErrorCode.PI_FAILED, 6: ErrorCode.CONFLICT, 7: ErrorCode.RATE_LIMITED, 8: ErrorCode.INVALID };
 
 const LEVELS: Record<string, ThinkingLevel> = { off: ThinkingLevel.OFF, minimal: ThinkingLevel.MINIMAL, low: ThinkingLevel.LOW, medium: ThinkingLevel.MEDIUM, high: ThinkingLevel.HIGH, xhigh: ThinkingLevel.XHIGH, max: ThinkingLevel.MAX };
 const LEVEL_NAMES = Object.fromEntries(Object.entries(LEVELS).map(([k, v]) => [v, k])) as Record<number, string>;
@@ -136,6 +136,8 @@ export class Derivation {
   private live = create(SessionStateSchema);
   private announced?: Uint8Array;
   private working = false;
+  // The session's leaf as today's clients last heard it.
+  private leaf = "";
   // The ID of today's request that sent each prompt, by its key.
   origin = SessionOrigin.UNSPECIFIED;
 
@@ -152,6 +154,7 @@ export class Derivation {
   start(s: SessionState): void {
     this.live = create(SessionStateSchema, { live: s.live ? clone(LiveSchema, s.live) : undefined });
     this.working = s.info?.state?.status === 2;
+    this.leaf = s.leaf;
   }
 
   // --- The announcement -------------------------------------------------------
@@ -253,6 +256,17 @@ export class Derivation {
       for (const body of eventsOf(this.live.live, e, repeated, this.ctx.budget())) out.push(this.event(body, at));
       // Live alone is kept: the reducer's own rules for it.
       const b = e.body;
+      // Entries that do not go on from the leaf (a summary of the branch
+      // left, written where pi went back to) moved it: today's clients
+      // fetch the history again, as for a Moved.
+      if (b.case === "appended" && !b.value.childId) {
+        const first = b.value.entries.find((x) => !repeated?.has(x));
+        // As the reducer reads it: no leaf named, the last entry.
+        const leaf = b.value.leaf || b.value.entries.at(-1)?.id || this.leaf;
+        if (first && first.parent !== this.leaf) out.push(this.event({ case: "branchChanged", value: { leafId: leaf } }));
+        this.leaf = leaf;
+      }
+      if (b.case === "moved" && !b.value.childId) this.leaf = b.value.leaf;
       if (b.case === "live" || b.case === "replyText") applyEvent(this.live, e);
       else if (b.case === "appended" && b.value.live) this.live.live = clone(LiveSchema, b.value.live);
     }
@@ -300,7 +314,10 @@ export class Derivation {
     const cmd = (body: MessageInitShape<typeof SessionCommandSchema>["body"]): Translated => ({ kind: "command", command: create(SessionCommandSchema, { idempotencyKey: `${V1_KEY}${id}`, body }) });
     const run = (actionId: string, extra: { entryId?: string; text?: string; ref?: string; summarize?: boolean } = {}): Translated => {
       const a = action(s, actionId);
-      if (!a?.available) return { kind: "reply", reply: errorReply(id, ErrorCode.INVALID, a?.unavailableReason || "this session's agent does not take that request; update it") };
+      if (!a) return { kind: "reply", reply: errorReply(id, ErrorCode.INVALID, "this session's agent does not take that request; update it") };
+      // Not now, while the agent works: busy, as today's pi says.
+      const status = s.info?.state?.status ?? 0;
+      if (!a.available) return { kind: "reply", reply: errorReply(id, status === 2 || status === 4 ? ErrorCode.BUSY : ErrorCode.INVALID, a.unavailableReason || "not now") };
       return cmd({ case: "action", value: { id: actionId, ...extra } });
     };
     const b = m.body;
@@ -361,7 +378,7 @@ export class Derivation {
       }
       case "statsRequest": {
         const u = s.usage;
-        return { kind: "reply", reply: create(SessionMessageSchema, { body: { case: "stats", value: { requestId: id, total: { cost: u?.cost ?? 0 }, contextTokens: u?.contextTokens, contextWindow: u?.contextWindow ?? 0n } } }) };
+        return { kind: "reply", reply: create(SessionMessageSchema, { body: { case: "stats", value: { requestId: id, total: { cost: u?.cost ?? 0, inputTokens: u?.inputTokens ?? 0n, outputTokens: u?.outputTokens ?? 0n, cacheReadTokens: u?.cacheReadTokens ?? 0n, cacheWriteTokens: u?.cacheWriteTokens ?? 0n }, contextTokens: u?.contextTokens, contextWindow: u?.contextWindow ?? 0n } } }) };
       }
       case "listCommands":
         return { kind: "reply", reply: create(SessionMessageSchema, { body: { case: "commands", value: { requestId: id, commands: (s.commands?.commands ?? []).filter((c) => !c.atComputer).map((c) => ({ name: c.name, description: c.description, source: c.kind === 2 ? 2 : c.kind === 3 ? 3 : 1 })) } } }) };
@@ -388,7 +405,7 @@ export class Derivation {
     const q = questionOf(r);
     if (!q.answerable) return bad("this question is answered at the computer");
     const v = a.value;
-    const answer = (x: { optionId?: string; reply?: string; fields?: { questionId: string; optionIds?: string[]; text?: string }[]; dismiss?: boolean }) =>
+    const answer = (x: { optionId?: string; reply?: string; fields?: { questionId: string; optionIds?: string[]; text?: string; note?: string }[]; dismiss?: boolean }) =>
       cmd({ case: "answer", value: { requestId: r.id, revision: r.revision, note: a.note, ...x } });
     if (v.case === "dismissed") return answer({ dismiss: true });
     const k = r.kind;
@@ -411,7 +428,7 @@ export class Derivation {
       if (qs.length === 1 && v.case === "text") return answer({ fields: [{ questionId: qs[0]!.id, text: v.value as string }] });
       if (v.case === "questionnaire") {
         const replies = (v.value as { replies: { options: number[]; text: string; note: string }[] }).replies;
-        return answer({ fields: qs.map((x, i) => ({ questionId: x.id, optionIds: (replies[i]?.options ?? []).map((n) => x.options[n]?.id ?? "").filter(Boolean), text: replies[i]?.text ?? "" })) });
+        return answer({ fields: qs.map((x, i) => ({ questionId: x.id, optionIds: (replies[i]?.options ?? []).map((n) => x.options[n]?.id ?? "").filter(Boolean), text: replies[i]?.text ?? "", note: replies[i]?.note ?? "" })) });
       }
     }
     return bad("that answer does not fit the question");

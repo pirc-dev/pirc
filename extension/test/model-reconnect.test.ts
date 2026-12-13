@@ -181,3 +181,30 @@ test("a reload: what was in flight with the closed link is answered busy, and to
   assert.equal(await m.older("i", "s", "x", 10), undefined);
   assert.ok(Date.now() - at < 500);
 });
+
+test("a client's command key is its session's own: the same key in another session runs there", () => {
+  const { m } = host();
+  const sent: string[] = [];
+  const a = { instance: "i", send: (k: { case: string; value: { sessionId?: string } }) => void (k.case === "command" && sent.push(k.value.sessionId ?? "")) };
+  m.adapterConnected(a as never);
+  m.adapterFrame(a as never, snap("s1", { info: { sessionId: "s1" } }));
+  m.adapterFrame(a as never, snap("s2", { info: { sessionId: "s2" } }));
+  const from = { key: new Uint8Array(32), name: "c", done: () => {} };
+  m.sessionCommand("i", "s1", fromJson(SessionCommandSchema, { idempotencyKey: "v1:p8", prompt: { text: "one" } }), from);
+  m.sessionCommand("i", "s2", fromJson(SessionCommandSchema, { idempotencyKey: "v1:p8", prompt: { text: "two" } }), from);
+  assert.deepEqual(sent, ["s1", "s2"]);
+});
+
+test("the command that put another session in its place is still answered, from the agent", () => {
+  const { m } = host();
+  const ids: bigint[] = [];
+  const a = { instance: "i", send: (k: { case: string; value: { id?: bigint } }) => void (k.case === "command" && ids.push(k.value.id!)) };
+  m.adapterConnected(a as never);
+  m.adapterFrame(a as never, snap("s1", { info: { sessionId: "s1" } }));
+  let reply = "";
+  m.sessionCommand("i", "s1", fromJson(SessionCommandSchema, { idempotencyKey: "k", action: { id: "clear" } }), { key: new Uint8Array(32), name: "c", done: (r) => (reply = r.$typeName === "pirc.v2alpha1.Rejection" ? `rejected ${r.code}` : String(r.body.case)) });
+  m.adapterFrame(a as never, pi({ events: { sessionId: "s1", events: [{ ended: { reason: 2, replacedBy: "s2" } }] } }));
+  assert.equal(reply, "", "not refused as the session ends");
+  m.adapterFrame(a as never, pi({ commandReply: { id: String(ids[0]) } }));
+  assert.equal(reply, "accepted");
+});

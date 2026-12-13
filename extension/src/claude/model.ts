@@ -118,6 +118,8 @@ export class ClaudeSession {
   private answering = new Map<string, Answering>();
   private costSoFar = 0;
   private spent = 0;
+  // Tokens of the steps seen, as the cost is counted.
+  private tokens = { inputTokens: 0n, outputTokens: 0n, cacheReadTokens: 0n, cacheWriteTokens: 0n };
   private name = "";
   // A name a client gave that Claude Code has not applied yet (it waits
   // for the turn to end): shown meanwhile, over the transcript's.
@@ -575,6 +577,10 @@ export class ClaudeSession {
       blocks.push({ kind: 1, text });
     }
     const u = (e.usage ?? {}) as Record<string, number>;
+    this.tokens.inputTokens += BigInt(u.input_tokens ?? 0);
+    this.tokens.outputTokens += BigInt(u.output_tokens ?? 0);
+    this.tokens.cacheReadTokens += BigInt(u.cache_read_input_tokens ?? 0);
+    this.tokens.cacheWriteTokens += BigInt(u.cache_creation_input_tokens ?? 0);
     const stopReason = e.stopReason === null ? 3 : (STOP[e.stopReason ?? ""] ?? 1);
     const reply: MessageInitShape<typeof EntrySchema>[] = [];
     if (blocks.length) {
@@ -612,7 +618,7 @@ export class ClaudeSession {
     }
     const tokens = Number(e.tokens ?? 0);
     const window = Number(e.window ?? this.current.contextWindow);
-    this.model.usage({ contextTokens: BigInt(tokens), contextWindow: BigInt(window), ...(billed ? { cost: this.spent, currency: "USD" } : {}), wholeSession: true });
+    this.model.usage({ contextTokens: BigInt(tokens), contextWindow: BigInt(window), ...(billed ? { cost: this.spent, currency: "USD" } : {}), wholeSession: true, ...this.tokens });
     this.model.infoChange({ cost: billed ? this.spent : undefined, contextPercent: window ? Math.min(100, Math.round((tokens / window) * 100)) : 0 });
   }
 

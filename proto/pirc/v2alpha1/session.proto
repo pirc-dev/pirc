@@ -251,7 +251,8 @@ message ChildRemoved {
 message Ended {
   // 1 the process quit, 2 cleared (Claude Code's /clear, pi's new
   // session), 3 resumed another session in its place, 4 the agent failed,
-  // 5 closed (archived or deleted while it ran).
+  // 5 closed (archived or deleted while it ran), 6 forked (a fork or a
+  // copy of it in its place).
   uint32 reason = 1;
   // The session that took its place, when one did.
   string replaced_by = 2;
@@ -853,6 +854,11 @@ message Usage {
   // the current branch only.
   bool whole_session = 5;
   repeated Limit limits = 6;
+  // Tokens, summed as the cost is; unset where the agent does not say.
+  optional uint64 input_tokens = 7;
+  optional uint64 output_tokens = 8;
+  optional uint64 cache_read_tokens = 9;
+  optional uint64 cache_write_tokens = 10;
 }
 
 message Limit {
