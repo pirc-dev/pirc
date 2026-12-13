@@ -17,7 +17,6 @@ import { ManifestSchema } from "@pirc/protocol/local";
 import { standIn, type Model, type PromptPart } from "../agent/standin.ts";
 import { configPath, pircdSettings } from "../config.ts";
 import { onPath } from "../launch.ts";
-import { detectPlace, PlaceTracker } from "../place.ts";
 import { ModelAdapter } from "../model/adapter.ts";
 import type { PiFrameKind } from "../pircd/wire.ts";
 import { MODEL_MINOR } from "../pircd/wire.ts";
@@ -442,13 +441,10 @@ let ending: string | undefined;
 // Given up on as no hello came: a later replacement is not that one's.
 let endingTimer: NodeJS.Timeout | undefined;
 
-// Where Claude Code's terminal is, for the session on the model: checked
-// at hello and at each prompt, as pi's is on activity.
-const places = new PlaceTracker(
-  () => claude?.placeChanged(),
-  (err) => s.host.fail("place", err),
-  () => detectPlace(process.env),
-);
+// Where Claude Code's terminal is, for the session on the model: the
+// stand-in's own, watched by its host, and checked at hello and each prompt.
+const places = s.host.places;
+places.listen(() => claude?.placeChanged());
 
 // Every line also to the session's model, made at hello.
 function modelLine(e: Record<string, any>): void {

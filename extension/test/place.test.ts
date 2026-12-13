@@ -7,9 +7,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import type { Place } from "@pirc/protocol";
+import { create } from "@bufbuild/protobuf";
+import { PlaceSchema, type Place } from "@pirc/protocol";
 
-import { herdrPlace, parseGiven, PlaceTracker, tmuxPlace } from "../src/place.ts";
+import { herdrPlace, parseGiven, PlaceTracker, rexMoved, tmuxPlace, type PlaceFollow } from "../src/place.ts";
 import { oneShotHerdr } from "./herdr-stand-in.ts";
 
 const plain = (p: Place | undefined | null) => (p ? { kind: p.kind, group: p.group, groupNumber: p.groupNumber, window: p.window, windowNumber: p.windowNumber, pane: p.pane, display: p.display } : p);
@@ -122,3 +123,72 @@ function hasTmux(): boolean {
     return false;
   }
 }
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const rexAt = (window: string) => create(PlaceSchema, { kind: "rex", group: "agents", window, windowNumber: 1 });
+
+test("Rex's events that may move a block: labels, tabs and sessions; not clients coming and going", () => {
+  const ev = (type: string) => JSON.stringify({ type: "session_event", payload: { session_id: "session:1", event: { type, payload: {} } } });
+  for (const t of ["window_label_changed", "session_label_changed", "session_view_changed", "window_created", "window_closed"]) assert.equal(rexMoved(ev(t)), true, t);
+  for (const t of ["client_connected", "client_disconnected", "block_owner_changed"]) assert.equal(rexMoved(ev(t)), false, t);
+  assert.equal(rexMoved(JSON.stringify({ type: "session_removed", payload: {} })), true);
+  assert.equal(rexMoved("not json"), false);
+});
+
+test("a watched place: a rename Rex reports is checked at once, an idle one on the timer, a follow that ended starts again", async () => {
+  let at = rexAt("api");
+  let checks = 0;
+  const changes: string[] = [];
+  const t = new PlaceTracker(() => changes.push(t.current?.window ?? ""), () => {}, async () => (checks++, at));
+  let moved: (() => void) | undefined;
+  let ended: (() => void) | undefined;
+  let follows = 0;
+  let stops = 0;
+  const follow: PlaceFollow = (p, m, e) => {
+    if (p.kind !== "rex") return undefined;
+    follows++;
+    moved = m;
+    ended = e;
+    return () => stops++;
+  };
+  t.watch({ follow, pollMs: 40, followedPollMs: 10_000 });
+  await wait(20);
+  assert.deepEqual(changes, ["api"]);
+  assert.equal(follows, 1);
+
+  // Renamed while idle: Rex's events (a burst) make one check, soon.
+  at = rexAt("web");
+  const before = checks;
+  moved!();
+  moved!();
+  moved!();
+  await wait(400);
+  assert.deepEqual(changes, ["api", "web"]);
+  assert.equal(checks - before, 1);
+
+  // The stream stopped: the timer, now the short one, checks and follows again.
+  ended!();
+  at = rexAt("docs");
+  await wait(150);
+  assert.deepEqual(changes, ["api", "web", "docs"]);
+  assert.equal(follows, 2);
+
+  t.stop();
+  assert.equal(stops, 1);
+  const after = checks;
+  moved!();
+  await wait(300);
+  assert.equal(checks, after);
+});
+
+test("a watched place nothing follows (tmux, herdr) is checked on the timer", async () => {
+  let window = "one";
+  const changes: string[] = [];
+  const t = new PlaceTracker(() => changes.push(t.current?.window ?? ""), () => {}, async () => create(PlaceSchema, { kind: "tmux", group: "s", window }));
+  t.watch({ follow: () => undefined, pollMs: 30 });
+  await wait(15);
+  window = "two";
+  await wait(80);
+  t.stop();
+  assert.deepEqual(changes, ["one", "two"]);
+});

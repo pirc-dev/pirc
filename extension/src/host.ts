@@ -31,7 +31,7 @@ import { Uploads, type Saved } from "./attachments.ts";
 import { builtInLauncher, LAUNCH_ENV, LauncherChoice, piCommand, runnable, type Launcher } from "./launch.ts";
 import { envReport, herdrAt, Launching, ownReport, parseLaunch, tmuxAt } from "./launching.ts";
 import { piRangeNote } from "./pi.ts";
-import { detectPlace, PlaceTracker, run } from "./place.ts";
+import { detectPlace, PlaceTracker, rexFollow, run } from "./place.ts";
 import { rexHere, type RexAt } from "./rex.ts";
 import { Questions } from "./questions.ts";
 import { Widgets } from "./widgets.ts";
@@ -59,6 +59,8 @@ interface Predecessor {
   conn?: { stop(): void };
   // Absent from versions before hosted accounts.
   hosted?: { stop(): void };
+  // Absent from versions before the place was watched.
+  places?: { stop?(): void };
 }
 
 // The longest a predecessor's connection is kept, for this host to take its
@@ -208,6 +210,7 @@ export class Host implements Sink {
       for (const live of lives) live?.dispose();
       old.conn?.stop();
       old.hosted?.stop();
+      old.places?.stop?.();
     } catch (e) {
       this.fail("previous version", e);
     }
@@ -268,6 +271,9 @@ export class Host implements Sink {
     this.suspended = undefined;
     this.log(`session ${id} (${ev.reason})`);
     void this.places.refresh();
+    // Then on Rex's changes and a timer too, so that an idle session
+    // renamed or moved shows it.
+    this.places.watch({ follow: rexFollow(process.env) });
     if (!this.conn && !this.hosted && !this.pircd) this.connect();
     else if (this.state.kind === "ready") this.announce(this.live);
     this.showStatus();

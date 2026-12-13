@@ -246,12 +246,16 @@ Within this:
     turn it off), and `null` hands back to the built-in detection. So the
     customisation lives in extensions, not in PiRC's configuration: a few
     lines in a person's own extension, or in herdr's pi integration upstream.
-  - **When it is checked**: on activity only (the session starting or
-    changing, a prompt, a turn starting or ending, a reconnect, a request from
-    a client), never on a timer, and announced only when it changed. An idle
-    session whose window is renamed shows the old name until it next does
-    something; an extension that gives the place can update it whenever it
-    likes.
+  - **When it is checked**: on activity (the session starting or
+    changing, a prompt, a turn starting or ending, a reconnect, a request
+    from a client); in Rex, at once when the server's events (`rex events`,
+    one stream per process) say a session or tab was renamed, moved,
+    opened or closed; and on a timer besides, every 15 seconds where
+    nothing reports changes (tmux, herdr) and every two minutes beside
+    Rex's events, in case one was missed. It is announced only when it
+    changed. So an idle session renamed or moved shows it within a moment
+    in Rex and within 15 seconds elsewhere. An extension that gives the
+    place can update it whenever it likes.
   - **Names and windows.** A Rex tab, tmux window or herdr tab can
     hold several panes, each with its own pi, so it cannot name a session.
     Clients title a session by pi's own name for it (`/name`, `--name`, or
