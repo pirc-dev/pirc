@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:pirc/core/protocol.dart' as v1;
 import 'package:pirc/gen/pirc/v2alpha1/channel.pb.dart';
+import 'package:pirc/gen/pirc/v2alpha1/computer.pb.dart';
 import 'package:pirc/gen/pirc/v2alpha1/session.pb.dart';
 import 'package:pirc/hosted/model_link.dart';
 import 'package:pirc/hosted/model_requests.dart';
@@ -159,5 +160,25 @@ void main() {
     final (none, bad) = await ask(v1.SessionMessage(prompt: v1.Prompt(requestId: 'p2', text: 'x', attachments: [v1.Attachment(id: 'f9', name: 'b.txt', size: Int64(3))])));
     expect(none, isNull);
     expect(bad!.error.message, 'the file b.txt did not arrive whole');
+  });
+
+  test('a new agent beside a session not opened, known from the list, is of that session\'s agent, in its folder', () async {
+    host(HostFrame(session: SessionEntry(ref: SessionRef(instance: 'cc-b', session: 's2'), info: SessionInfo(agent: Agent(id: 'claude-code', name: 'Claude Code'), folder: '/w'))));
+    final before = ch.sent.length;
+    final got = req.handle('cc-b', 's2', v1.SessionMessage(launch: v1.Launch(requestId: 'r1', cwd: '/w', name: 'shopping')));
+    await Future<void>.delayed(Duration.zero);
+    final f = ch.sent.skip(before).lastWhere((f) => f.hasSend() && f.send.hasComputer()).send;
+    expect(f.computer.launch.agent, 'claude-code');
+    expect(f.computer.launch.name, 'shopping');
+    host(HostFrame(reply: Reply(clientSeq: ch.sent.last.send.clientSeq, computer: ComputerReply())));
+    expect((await got)!.hasError(), false);
+
+    final past = req.handle('cc-b', 's2', v1.SessionMessage(listPastSessions: v1.ListPastSessions(requestId: 'r2')));
+    await Future<void>.delayed(Duration.zero);
+    final p = ch.sent.lastWhere((f) => f.hasSend() && f.send.hasComputer()).send.computer.pastSessions;
+    expect(p.agent, 'claude-code');
+    expect(p.folder, '/w');
+    host(HostFrame(reply: Reply(clientSeq: ch.sent.last.send.clientSeq, rejected: Rejection(code: 3, message: 'no'))));
+    await past;
   });
 }

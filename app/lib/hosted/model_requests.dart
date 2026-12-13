@@ -103,6 +103,9 @@ class ModelRequests {
     if (m.whichBody() == v1.SessionMessage_Body.historyRequest) return null;
     final id = v1.requestIdOf(v1.bodyOf(m));
     final s = link.current(instance, session) ? link.state(instance, session) ?? SessionState() : SessionState();
+    // The session's info, held from the list whether or not it is
+    // subscribed: which agent it runs, in which folder.
+    final info = (link.state(instance, session) ?? SessionState()).info;
     SessionCommand cmd(SessionCommand c) => c..idempotencyKey = '$v1Key$id';
     Future<v1.SessionMessage> send(SessionCommand c) async => replyOf(id, await link.command(instance, session, cmd(c)));
     Future<v1.SessionMessage> run(String action, [RunAction? extra]) async {
@@ -178,11 +181,11 @@ class ModelRequests {
       case v1.SessionMessage_Body.answer:
         return _answer(instance, session, id, m.answer, s, send);
       case v1.SessionMessage_Body.launch:
-        return _computer(id, ComputerRequest(idempotencyKey: '$v1Key$id', launch: Launch(agent: s.info.agent.id, folder: m.launch.cwd, name: m.launch.name)));
+        return _computer(id, ComputerRequest(idempotencyKey: '$v1Key$id', launch: Launch(agent: info.agent.id, folder: m.launch.cwd, name: m.launch.name)));
       case v1.SessionMessage_Body.checkFolder:
         return _computer(id, ComputerRequest(checkFolder: CheckFolder(folder: m.checkFolder.path)));
       case v1.SessionMessage_Body.listPastSessions:
-        return _computer(id, ComputerRequest(pastSessions: ListPastSessions(agent: s.info.agent.id, folder: m.listPastSessions.allFolders ? '' : s.info.folder, max: 200)));
+        return _computer(id, ComputerRequest(pastSessions: ListPastSessions(agent: info.agent.id, folder: m.listPastSessions.allFolders ? '' : info.folder, max: 200)));
       default:
         return _invalid(id, "this session's agent does not take that request; update it");
     }
