@@ -9,7 +9,7 @@
 //	pirc-relay backup-hosted [--data-dir DIR] OUT
 //	pirc-relay signups-hosted [--data-dir DIR] [open|invite|closed]
 //	pirc-relay invite-hosted [--data-dir DIR] [--review | --launch] [--uses N] [--days D] [--note TEXT]
-//	pirc-relay invites-hosted [--data-dir DIR] [--revoke ID]
+//	pirc-relay invites-hosted [--data-dir DIR] [--revoke ID | --extend ID (--until YYYY-MM-DD | --days D)]
 //	pirc-relay traffic-hosted [--data-dir DIR] [--day YYYY-MM-DD] [--top N]
 //
 // Its accounts are in hosted.db in the data directory, which a self-hosted
@@ -135,20 +135,51 @@ func inviteHosted(args []string) error {
 }
 
 // invitesHosted lists the invite codes kept, by an ID (the start of the
-// code's hash), or revokes those whose ID starts with --revoke.
+// code's hash), revokes those whose ID starts with --revoke, or gives
+// those whose ID starts with --extend a new expiry: the end of the --until
+// day (UTC), or --days from now.
 //
-//	pirc-relay invites-hosted [--data-dir DIR] [--revoke ID]
+//	pirc-relay invites-hosted [--data-dir DIR] [--revoke ID | --extend ID (--until YYYY-MM-DD | --days D)]
 func invitesHosted(args []string) error {
+	const usage = "usage: pirc-relay invites-hosted [--data-dir DIR] [--revoke ID | --extend ID (--until YYYY-MM-DD | --days D)]"
 	fs, dataDir := flags("invites-hosted")
 	revoke := fs.String("revoke", "", "end the codes whose ID starts with this")
+	extend := fs.String("extend", "", "give the codes whose ID starts with this a new expiry, by --until or --days")
+	until := fs.String("until", "", "with --extend: the last day the codes work, UTC, to its end")
+	days := fs.Int("days", 0, "with --extend: days from now until the codes expire")
 	if err := parse(fs, dataDir, args); err != nil {
 		return err
+	}
+	if fs.NArg() != 0 || (*revoke != "" && *extend != "") || (*extend == "") != (*until == "" && *days == 0) || (*until != "" && *days != 0) || *days < 0 {
+		return errors.New(usage)
+	}
+	var expires time.Time
+	switch {
+	case *until != "":
+		d, err := time.Parse("2006-01-02", *until)
+		if err != nil {
+			return fmt.Errorf("--until %q: YYYY-MM-DD", *until)
+		}
+		expires = d.Add(24*time.Hour - time.Millisecond)
+	case *days != 0:
+		expires = time.Now().Add(time.Duration(*days) * 24 * time.Hour)
+	}
+	if *extend != "" && !expires.After(time.Now()) {
+		return fmt.Errorf("the new expiry, %s, has passed", expires.UTC().Format(time.RFC3339))
 	}
 	s, err := openHosted(*dataDir)
 	if err != nil {
 		return err
 	}
 	defer s.Close()
+	if *extend != "" {
+		n, err := s.ExtendInvites(*extend, expires)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%d extended to %s\n", n, expires.UTC().Format(time.RFC3339))
+		return nil
+	}
 	if *revoke != "" {
 		n, err := s.RevokeInvites(*revoke)
 		if err != nil {

@@ -135,8 +135,8 @@ func (s *Store) Invites() ([]Invite, error) {
 // RevokeInvites ends every code whose hash starts with prefix (hex, as
 // pirc-relay invites-hosted lists them); how many it ended.
 func (s *Store) RevokeInvites(prefix string) (int, error) {
-	if len(prefix) < 6 || strings.Trim(strings.ToLower(prefix), "0123456789abcdef") != "" {
-		return 0, errors.New("give at least 6 hex characters of the code's ID")
+	if err := checkInviteID(prefix); err != nil {
+		return 0, err
 	}
 	r, err := s.db.Exec(`DELETE FROM invites WHERE lower(hex(code_hash)) LIKE ? || '%'`, strings.ToLower(prefix))
 	if err != nil {
@@ -144,6 +144,29 @@ func (s *Store) RevokeInvites(prefix string) (int, error) {
 	}
 	n, err := r.RowsAffected()
 	return int(n), err
+}
+
+// ExtendInvites sets a new expiry on every code whose hash starts with
+// prefix, as RevokeInvites matches them; how many it changed. A code
+// already expired takes the new date too, and its uses left are kept.
+func (s *Store) ExtendInvites(prefix string, expires time.Time) (int, error) {
+	if err := checkInviteID(prefix); err != nil {
+		return 0, err
+	}
+	r, err := s.db.Exec(`UPDATE invites SET expires_ms = ? WHERE lower(hex(code_hash)) LIKE ? || '%'`, expires.UnixMilli(), strings.ToLower(prefix))
+	if err != nil {
+		return 0, err
+	}
+	n, err := r.RowsAffected()
+	return int(n), err
+}
+
+// checkInviteID refuses an ID too short to name one code with confidence.
+func checkInviteID(prefix string) error {
+	if len(prefix) < 6 || strings.Trim(strings.ToLower(prefix), "0123456789abcdef") != "" {
+		return errors.New("give at least 6 hex characters of the code's ID")
+	}
+	return nil
 }
 
 // errNoInvite is a code that is not kept, used up or expired.

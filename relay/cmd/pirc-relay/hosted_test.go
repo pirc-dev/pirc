@@ -61,7 +61,34 @@ func TestInviteCommands(t *testing.T) {
 	if len(is) != 1 || !is[0].Review || is[0].UsesLeft != 20 || is[0].Note != "App Review" || is[0].Expires.Before(time.Now().Add(89*24*time.Hour)) {
 		t.Fatalf("invites %+v", is)
 	}
-	if err := invitesHosted([]string{"--data-dir", dir, "--revoke", fmt.Sprintf("%x", is[0].CodeHash[:3])}); err != nil {
+	id := fmt.Sprintf("%x", is[0].CodeHash[:3])
+	for _, bad := range [][]string{
+		{"--extend", id},
+		{"--until", "2099-01-01"},
+		{"--extend", id, "--until", "2099-01-01", "--days", "3"},
+		{"--extend", id, "--until", "1 Jan"},
+		{"--extend", id, "--until", "2000-01-01"},
+		{"--extend", id, "--days", "-1"},
+		{"--extend", id, "--revoke", id, "--days", "3"},
+		{"--extend", "abc", "--days", "3"},
+	} {
+		if err := invitesHosted(append([]string{"--data-dir", dir}, bad...)); err == nil {
+			t.Errorf("%q taken", bad)
+		}
+	}
+	if err := invitesHosted([]string{"--data-dir", dir, "--extend", id, "--until", "2099-03-04"}); err != nil {
+		t.Fatal(err)
+	}
+	if is, _ := s.Invites(); len(is) != 1 || !is[0].Expires.Equal(time.Date(2099, 3, 4, 23, 59, 59, 999e6, time.UTC)) || is[0].UsesLeft != 20 {
+		t.Fatalf("not extended to 2099-03-04: %+v", is)
+	}
+	if err := invitesHosted([]string{"--data-dir", dir, "--extend", id, "--days", "3"}); err != nil {
+		t.Fatal(err)
+	}
+	if is, _ := s.Invites(); len(is) != 1 || is[0].Expires.After(time.Now().Add(3*24*time.Hour)) || is[0].Expires.Before(time.Now().Add(71*time.Hour)) {
+		t.Fatalf("not extended by 3 days: %+v", is)
+	}
+	if err := invitesHosted([]string{"--data-dir", dir, "--revoke", id}); err != nil {
 		t.Fatal(err)
 	}
 	if is, _ := s.Invites(); len(is) != 0 {

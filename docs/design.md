@@ -3469,9 +3469,11 @@ built; steps 14 and 15 are not finished.
        store and set by `pirc-relay signups-hosted` while the relay runs
        (a relay's `--signups` before any is set: invite, or open with
        `--test-attestation`); invite codes made by `pirc-relay
-       invite-hosted [--review] [--uses N] [--days D] [--note T]`, listed
-       and revoked by `invites-hosted`; the app asks the mode and the code
-       before buying ("I have a code" asks for one while sign-ups are
+       invite-hosted [--review] [--uses N] [--days D] [--note T]`, listed,
+       revoked and given a new expiry by `invites-hosted` (`--extend
+       ID` with `--until YYYY-MM-DD`, to that day's end in UTC, or `--days
+       D`; a code already expired works again, its uses left kept); the
+       app asks the mode and the code before buying ("I have a code" asks for one while sign-ups are
        open, for a reviewer), and a review code's account skips the
        purchase; a sign-up tried again is answered with its account
        whatever the mode or the code's uses since; codes are tried only
