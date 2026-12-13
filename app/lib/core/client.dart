@@ -614,14 +614,15 @@ class Client {
   /// Starts an agent on a session's computer over its v2 link
   /// (ComputerRequest.launch, model_chat.dart): the new session's launch
   /// ID, which it announces once it connects, or why not.
-  Future<({String? launchId, String? error})> Function(SessionRef ref, String agent, String folder, String name)? launchAgent;
+  /// Beside: in that session's group, else where the computer chooses.
+  Future<({String? launchId, String? error})> Function(SessionRef ref, String agent, String folder, String name, {bool beside})? launchAgent;
 
   /// Starts an agent on the computer of the session with this view ID.
-  Future<({String? launchId, String? error})> launchOn(String id, String agent, String folder, String name) async {
+  Future<({String? launchId, String? error})> launchOn(String id, String agent, String folder, String name, {bool beside = false}) async {
     final ref = refOf(id);
     final launch = launchAgent;
     if (ref == null || launch == null) return (launchId: null, error: 'this computer cannot start one from here');
-    return launch(ref, agent, folder, name);
+    return launch(ref, agent, folder, name, beside: beside);
   }
 
   /// The agent a session runs, as its v2 link says, whether or not the

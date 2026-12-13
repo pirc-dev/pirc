@@ -355,7 +355,9 @@ class _LaunchSheetState extends State<LaunchSheet> {
       _starting = (requestId: asking, cwd: cwd);
       _failed = null;
     });
-    final r = await widget.model.client.launchOn(_beside.id, agent, cwd, name);
+    // Beside the session chosen, in its group; a computer's own entry
+    // names none.
+    final r = await widget.model.client.launchOn(_beside.id, agent, cwd, name, beside: _beside.startsAgents != true);
     if (!mounted || _opened || _starting?.requestId != asking) return;
     final id = r.launchId;
     if (id == null || id.isEmpty) {

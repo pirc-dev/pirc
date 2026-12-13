@@ -191,7 +191,9 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
       if (agents.length) {
         // Over the session model: the launch's ID comes back, and the new
         // session announces it.
-        const r = await live.computer(s.id, { launch: { agent, folder: cwd, name: name.trim() || folderName(cwd) } });
+        // Beside the session chosen, in its group; a computer's own entry
+        // names none.
+        const r = await live.computer(s.id, { launch: { agent, folder: cwd, name: name.trim() || folderName(cwd), beside: s.startsAgents ? "" : s.id } });
         if (!r.ok) return setState({ kind: "failed", message: r.message });
         const id = (r.reply as { launched?: { launchId?: string } }).launched?.launchId;
         if (id) setState({ kind: "starting", requestId: id, cwd });

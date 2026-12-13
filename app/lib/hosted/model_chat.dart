@@ -223,12 +223,13 @@ class ModelChats {
     }
   }
 
-  // Starts an agent on the session's computer: the launch ID the new
-  // session announces, or why not.
-  Future<({String? launchId, String? error})> _launch(common.SessionRef ref, String agent, String folder, String name) async {
+  // Starts an agent on the session's computer, beside it in its group or
+  // where the computer chooses: the launch ID the new session announces,
+  // or why not.
+  Future<({String? launchId, String? error})> _launch(common.SessionRef ref, String agent, String folder, String name, {bool beside = false}) async {
     final link = _links[hex(ref.hostKey)];
     if (link == null || link.closed) return (launchId: null, error: 'the computer is not connected');
-    final r = await link.computerRequest(ComputerRequest(launch: Launch(agent: agent, folder: folder, name: name)));
+    final r = await link.computerRequest(ComputerRequest(launch: Launch(agent: agent, folder: folder, name: name, beside: beside ? ref.instanceId : '')));
     final no = r.rejection;
     if (no != null) return (launchId: null, error: no.message.isEmpty ? 'it did not start' : no.message);
     return (launchId: r.reply?.launched.launchId, error: null);

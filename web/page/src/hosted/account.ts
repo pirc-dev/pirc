@@ -137,6 +137,11 @@ export class BrowserAccount {
         } catch (e) {
           return { ok: false, code: "INVALID", message: (e as Error).message };
         }
+        // The page names the session to open beside by its view ID; the
+        // computer, by its agent instance.
+        if ((req.body.case === "launch" || req.body.case === "resume") && req.body.value.beside) {
+          req.body.value.beside = this.engine.client.refOf(req.body.value.beside)?.instanceId ?? "";
+        }
         const r = await link.computerRequest(req);
         if (!r.ok) return { ok: false, code: REJECTION[r.rejection.code] ?? "FAILED", message: r.rejection.message };
         return { ok: true, reply: toJson(ComputerReplySchema, r.reply) };

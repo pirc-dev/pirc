@@ -868,8 +868,8 @@ void main() {
       (id: 'codex', name: 'Codex', launch: false, why: 'not installed'),
     ]);
     final asked = <String>[];
-    model.client.launchAgent = (ref, agent, folder, name) async {
-      asked.add('$agent $folder $name');
+    model.client.launchAgent = (ref, agent, folder, name, {beside = false}) async {
+      asked.add('$agent $folder $name ${beside ? ref.instanceId : 'anywhere'}');
       return (launchId: 'L1', error: null);
     };
     final opened = <String>[];
@@ -891,7 +891,7 @@ void main() {
     sent.clear();
     await tester.tap(find.text('Start Claude Code'));
     await tester.pump();
-    expect(asked, ['claude-code /home/me/src/pirc pirc']);
+    expect(asked, ['claude-code /home/me/src/pirc pirc i1'], reason: 'beside the session it opens in, release');
     expect(sent.where((f) => f.hasRouted() && SessionMessage.fromBuffer(f.routed.payload).hasLaunch()), isEmpty, reason: "not today's launch");
     expect(find.text('Opening Claude Code in /home/me/src/pirc…'), findsOneWidget);
     model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i5', 'laptop', SessionAnnouncement(cwd: '/home/me/src/pirc', hostname: 'laptop.local', launchId: 'L1')))));
@@ -905,7 +905,7 @@ void main() {
     await phone(tester);
     final model = await fixture(tester);
     model.client.modelAgents(hostKey, [(id: 'pi', name: 'pi', launch: true, why: '')]);
-    model.client.launchAgent = (ref, agent, folder, name) async => (launchId: null, error: 'no launcher tmux on this computer');
+    model.client.launchAgent = (ref, agent, folder, name, {beside = false}) async => (launchId: null, error: 'no launcher tmux on this computer');
     await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}), still: true));
     await tester.pump();
     await tester.tap(find.bySemanticsLabel('New agent in work'));
