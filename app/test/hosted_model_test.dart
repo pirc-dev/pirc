@@ -233,6 +233,13 @@ void main() {
     await computer.until((l) => l == 'stop sh1');
     await until('stopped', () => client.chat(a.id)!.children.isEmpty ? true : null);
 
+    // The computer's agents, for the New agent sheet; a launch of one it
+    // does not have comes back with its reason.
+    expect(client.agentsHere(a.id).map((x) => x.id), isNotEmpty);
+    final no = await client.launchOn(a.id, 'nobody', '/tmp', 'x');
+    expect(no.launchId, isNull);
+    expect(no.error, 'no agent nobody on this computer');
+
     // Off screen and others looked at: still watched among the recent; then
     // unwatched, shown from its info; back on screen, whole again with what
     // came meanwhile.

@@ -3,7 +3,8 @@
 // computer's launcher (docs/design.md, section 4). Its name first: the
 // session's name in the list, given once it connects, and its window's or
 // tab's; then its folder and, when there is a choice, where it opens, each
-// on one line with Change. Change opens the folder search (the folders the
+// on one line with Change; on a computer with more than one agent, which
+// to start (pi, Claude Code...). Change opens the folder search (the folders the
 // computer used last, every one its sessions have used as one types, or a
 // path of one's own, checked there) or the places, by computer, each saying
 // how it opens. Start opens the new pi; once it connects, its chat opens.
@@ -15,6 +16,7 @@ import '../app/model.dart';
 import '../core/fuzzy.dart';
 import '../core/protocol.dart';
 import '../core/view.dart';
+import 'agent_mark.dart';
 import 'look.dart';
 import 'sheet.dart';
 import 'adaptive.dart';
@@ -167,6 +169,26 @@ class _LaunchSheetState extends State<LaunchSheet> {
   var _opened = false;
   // The new pi is taking up the ended conversation.
   var _resuming = false;
+  // The agent asked for: a resume's own, else the one beside's.
+  late var _picked = widget.resume != null ? agentNameKey(widget.resume!) : widget.beside.startsAgents == true ? 'pi' : agentNameKey(widget.beside);
+
+  // The agents of the computer it opens on, where it speaks the session
+  // model; none, and today's launch starts the one beside's.
+  List<AgentHere> get _agents => widget.model.client.agentsHere(_beside.id);
+
+  // The agent it starts: the one asked for if the computer can, else the
+  // first it can.
+  String get _agent {
+    final agents = _agents;
+    if (widget.resume != null || agents.any((a) => a.id == _picked && a.launch)) return _picked;
+    return agents.where((a) => a.launch).firstOrNull?.id ?? _picked;
+  }
+
+  // The agent's name, as the sheet says it.
+  String get _agentName {
+    final a = _agents.where((a) => a.id == _agent).firstOrNull;
+    return a != null && a.name.isNotEmpty ? a.name : a?.id ?? agentNameOf(_beside.agent, _beside.agentName);
+  }
 
   @override
   void initState() {
@@ -288,6 +310,7 @@ class _LaunchSheetState extends State<LaunchSheet> {
 
   Future<void> _launch(String cwd) async {
     final name = _name.text.trim();
+    if (_agents.isNotEmpty) return _launchModel(cwd, name.isEmpty ? folderName(cwd) : name);
     // Set by the time act returns: act builds the request before its first
     // await.
     late final String requestId;
@@ -306,7 +329,7 @@ class _LaunchSheetState extends State<LaunchSheet> {
       if (!mounted || _opened) return;
       setState(() {
         _starting = null;
-        _failed = 'pi opened in $cwd but has not connected yet; it shows in the list once it does.';
+        _failed = '$_agentName opened in $cwd but has not connected yet; it shows in the list once it does.';
       });
     });
     final r = await answer;
@@ -319,6 +342,38 @@ class _LaunchSheetState extends State<LaunchSheet> {
       });
       return;
     }
+    // It may have connected before the answer came.
+    _connected();
+  }
+
+  // Over the session model: the computer starts the agent chosen and gives
+  // the launch ID the new session announces.
+  Future<void> _launchModel(String cwd, String name) async {
+    final agent = _agent;
+    final asking = Object().hashCode.toString();
+    setState(() {
+      _starting = (requestId: asking, cwd: cwd);
+      _failed = null;
+    });
+    final r = await widget.model.client.launchOn(_beside.id, agent, cwd, name);
+    if (!mounted || _opened || _starting?.requestId != asking) return;
+    final id = r.launchId;
+    if (id == null || id.isEmpty) {
+      setState(() {
+        _starting = null;
+        _failed = r.error ?? 'it did not start';
+      });
+      return;
+    }
+    setState(() => _starting = (requestId: id, cwd: cwd));
+    _waiting?.cancel();
+    _waiting = Timer(const Duration(milliseconds: connectMs), () {
+      if (!mounted || _opened) return;
+      setState(() {
+        _starting = null;
+        _failed = '$_agentName opened in $cwd but has not connected yet; it shows in the list once it does.';
+      });
+    });
     // It may have connected before the answer came.
     _connected();
   }
@@ -453,14 +508,17 @@ class _LaunchSheetState extends State<LaunchSheet> {
     }
 
     final cwd = _chosen;
-    final can = cwd.isNotEmpty && !starting;
+    final agents = _agents;
+    final agent = agents.where((a) => a.id == _agent).firstOrNull;
+    final can = cwd.isNotEmpty && !starting && (agents.isEmpty || (agent?.launch ?? false));
+    final startText = resume != null ? 'Resume' : agent != null ? 'Start ${agent.name.isNotEmpty ? agent.name : agent.id}' : 'Start agent';
     void start() {
       if (can) _launch(cwd);
     }
 
     return Sheet(title: resume != null ? 'Resume in a new agent' : 'New agent', sub: resume != null ? 'In ${besideWhere(s)}' : null, done: 'Cancel', children: [
-      if (resume != null && !starting && _failed == null) say('A new pi opens in ${resume.cwd} and picks up this conversation.'),
-      if (_starting != null) say('Opening pi in ${_starting!.cwd}…'),
+      if (resume != null && !starting && _failed == null) say('A new $_agentName opens in ${resume.cwd} and picks up this conversation.'),
+      if (_starting != null) say('Opening $_agentName in ${_starting!.cwd}…'),
       if (_resuming) say('Resuming the conversation…'),
       if (_failed != null) say(_failed!, bad: true),
       if (resume == null)
@@ -472,6 +530,20 @@ class _LaunchSheetState extends State<LaunchSheet> {
             Text("The session's name in the list, and its window's. Empty, the first message names it.", style: look.text(size: TextSize.footnote, color: look.ink2)),
           ]),
         ),
+      if (resume == null && agents.length > 1) ...[
+        label('Agent'),
+        SheetGroup(children: [
+          for (final a in agents)
+            SheetRow(
+              label: a.name.isNotEmpty ? a.name : a.id,
+              sub: a.launch ? null : 'Cannot start here: ${a.why}',
+              checked: a.id == _agent,
+              disabled: starting || !a.launch,
+              onTap: () => setState(() => _picked = a.id),
+            ),
+        ]),
+        const SizedBox(height: 12),
+      ],
       if (resume == null)
         SheetGroup(children: [
           SheetRow(
@@ -497,7 +569,7 @@ class _LaunchSheetState extends State<LaunchSheet> {
         child: Semantics(
           button: true,
           enabled: can,
-          label: resume != null ? 'Resume' : 'Start agent',
+          label: startText,
           excludeSemantics: true,
           onTap: can ? start : null,
           child: GestureDetector(
@@ -508,7 +580,7 @@ class _LaunchSheetState extends State<LaunchSheet> {
                 height: 50,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(color: look.accent, borderRadius: BorderRadius.circular(14)),
-                child: Text(resume != null ? 'Resume' : 'Start agent', style: look.text(size: TextSize.callout, weight: FontWeight.w600, color: look.onAccent)),
+                child: Text(startText, style: look.text(size: TextSize.callout, weight: FontWeight.w600, color: look.onAccent)),
               ),
             ),
           ),
@@ -517,3 +589,6 @@ class _LaunchSheetState extends State<LaunchSheet> {
     ]);
   }
 }
+
+// The agent a session runs, by its id; pi where it does not say.
+String agentNameKey(SessionView s) => s.agent ?? 'pi';

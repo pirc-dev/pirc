@@ -15,6 +15,7 @@ import '../core/protocol.dart' show hex;
 import '../core/session_state.dart';
 import '../core/view.dart';
 import '../gen/pirc/v1alpha1/common.pb.dart' as common;
+import '../gen/pirc/v2alpha1/computer.pb.dart' show ComputerRequest, Launch;
 import '../gen/pirc/v2alpha1/session.pb.dart';
 import 'model_link.dart';
 
@@ -166,6 +167,7 @@ ChatView chatOf(SessionState s, PutImage put, {FetchPhoto? photo}) {
 class ModelChats {
   ModelChats(this.client, {this.wait = const Duration(milliseconds: 16)}) {
     client.stopChild = _stopChild;
+    client.launchAgent = _launch;
   }
 
   final Client client;
@@ -185,6 +187,10 @@ class ModelChats {
   /// change, with no session, says nothing of a chat).
   void changed(Uint8List hostKey, ModelLink link, String? instance, String? session) {
     _links[hex(hostKey)] = link;
+    client.modelAgents(hostKey, [
+      if (link.computer case final c?) for (final a in c.agents)
+        if (a.agent.id.isNotEmpty) (id: a.agent.id, name: a.agent.name, launch: a.launch, why: a.why),
+    ]);
     // Each session's agent, for its row, watched or not.
     for (final x in link.sessions()) {
       final agent = x.info?.agent;
@@ -215,6 +221,17 @@ class ModelChats {
       // what is held paged in; each page is a change, and comes back here.
       if (chat.truncated && chat.items.length < historyLimit) unawaited(link.older(ref.instanceId, ref.sessionId));
     }
+  }
+
+  // Starts an agent on the session's computer: the launch ID the new
+  // session announces, or why not.
+  Future<({String? launchId, String? error})> _launch(common.SessionRef ref, String agent, String folder, String name) async {
+    final link = _links[hex(ref.hostKey)];
+    if (link == null || link.closed) return (launchId: null, error: 'the computer is not connected');
+    final r = await link.computerRequest(ComputerRequest(launch: Launch(agent: agent, folder: folder, name: name)));
+    final no = r.rejection;
+    if (no != null) return (launchId: null, error: no.message.isEmpty ? 'it did not start' : no.message);
+    return (launchId: r.reply?.launched.launchId, error: null);
   }
 
   // Stops a child of a session (ChildCommand change 1): why not, or null.

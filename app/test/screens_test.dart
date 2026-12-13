@@ -859,6 +859,67 @@ void main() {
     await tester.pump(const Duration(minutes: 31));
   });
 
+  testWidgets("a new agent on a computer with more than one: chosen in the sheet, started over the session model, its chat opened once it connects", (tester) async {
+    await phone(tester);
+    final model = await fixture(tester);
+    model.client.modelAgents(hostKey, [
+      (id: 'pi', name: 'pi', launch: true, why: ''),
+      (id: 'claude-code', name: 'Claude Code', launch: true, why: ''),
+      (id: 'codex', name: 'Codex', launch: false, why: 'not installed'),
+    ]);
+    final asked = <String>[];
+    model.client.launchAgent = (ref, agent, folder, name) async {
+      asked.add('$agent $folder $name');
+      return (launchId: 'L1', error: null);
+    };
+    final opened = <String>[];
+    await tester.pumpWidget(frame(SessionsScreen(model: model, open: opened.add), still: true));
+    await tester.pump();
+    await tester.tap(find.bySemanticsLabel('New agent in work'));
+    await tester.pumpAndSettle();
+    expect(find.text('AGENT'), findsOneWidget);
+    expect(find.text('Cannot start here: not installed'), findsOneWidget);
+    expect(find.text('Start pi'), findsOneWidget, reason: "the one beside's");
+    await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('launch_agents_light.png')));
+    await tester.tap(find.text('Codex'));
+    await tester.pumpAndSettle();
+    expect(find.text('Start pi'), findsOneWidget, reason: 'one it cannot start is not chosen');
+    await tester.tap(find.text('Claude Code'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Start Claude Code'));
+    await tester.pumpAndSettle();
+    sent.clear();
+    await tester.tap(find.text('Start Claude Code'));
+    await tester.pump();
+    expect(asked, ['claude-code /home/me/src/pirc pirc']);
+    expect(sent.where((f) => f.hasRouted() && SessionMessage.fromBuffer(f.routed.payload).hasLaunch()), isEmpty, reason: "not today's launch");
+    expect(find.text('Opening Claude Code in /home/me/src/pirc…'), findsOneWidget);
+    model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i5', 'laptop', SessionAnnouncement(cwd: '/home/me/src/pirc', hostname: 'laptop.local', launchId: 'L1')))));
+    await tester.pumpAndSettle();
+    expect(find.byType(LaunchSheet), findsNothing, reason: 'the sheet closed');
+    expect(opened, ['0101010101010101-i5']);
+    await tester.pump(const Duration(minutes: 1));
+  });
+
+  testWidgets("a new agent the computer refuses says why", (tester) async {
+    await phone(tester);
+    final model = await fixture(tester);
+    model.client.modelAgents(hostKey, [(id: 'pi', name: 'pi', launch: true, why: '')]);
+    model.client.launchAgent = (ref, agent, folder, name) async => (launchId: null, error: 'no launcher tmux on this computer');
+    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}), still: true));
+    await tester.pump();
+    await tester.tap(find.bySemanticsLabel('New agent in work'));
+    await tester.pumpAndSettle();
+    expect(find.text('AGENT'), findsNothing, reason: 'one agent: no choice');
+    await tester.ensureVisible(find.text('Start pi'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Start pi'));
+    await tester.pumpAndSettle();
+    expect(find.text('no launcher tmux on this computer'), findsOneWidget);
+    expect(find.byType(LaunchSheet), findsOneWidget);
+   await tester.pump(const Duration(minutes: 1));
+  });
+
   testWidgets("a new agent from a group's +, in a folder chosen, its chat opened once the new pi connects", (tester) async {
     await phone(tester);
     final model = await fixture(tester);

@@ -16,6 +16,10 @@ List<T>? _list<T>(Object? v, T Function(Json) f) => v == null ? null : [for (fin
 
 // One pi process's session. The ID stays the same when the process moves
 // to another session (/new, resume, fork): the chat is reset instead.
+/// An agent a computer has (Computer.agents): whether it can be started
+/// there, and why not.
+typedef AgentHere = ({String id, String name, bool launch, String why});
+
 class SessionView {
   const SessionView({
     required this.id,
