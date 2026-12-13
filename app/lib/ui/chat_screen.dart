@@ -40,6 +40,7 @@ import 'find.dart';
 import 'herald.dart';
 import 'images.dart';
 import 'markdown.dart';
+import 'user_text.dart';
 import 'question.dart';
 import 'selectable.dart';
 import 'sheet.dart';
@@ -298,7 +299,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
       for (final it in items) {
         switch (it) {
           case UserItem():
-            add('user ${it.id}', it.id, hitsIn(it.text, needle).length);
+            add('user ${it.id}', it.id, countInUserText(it.text, needle));
           case AssistantItem():
             for (final (i, b) in it.blocks.indexed) {
               if (b.kind != 'thinking' && b.text.trim().isNotEmpty) add('reply ${it.id} $i', it.id, countInMarkdown(b.text, needle));
@@ -1297,13 +1298,7 @@ class _Bubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final look = Look.of(context);
     final style = look.text(size: TextSize.callout, height: 1.42, color: look.ink);
-    final source = this.source;
-    final finding = source == null ? null : Finding.of(context);
-    final hits = finding == null ? const <Hit>[] : hitsIn(text, finding.needle);
-    final shown = source == null ? null : finding?.shownIn(source);
-    final shownHit = hits.where((h) => h.n == shown).firstOrNull;
-    Widget words = hits.isEmpty ? Text(text, style: style) : Text.rich(markSpan(look, TextSpan(text: text), hits, shown), style: style);
-    if (shownHit != null) words = FoundMark(at: (source: source!, n: shownHit.n), range: TextRange(start: shownHit.start, end: shownHit.end), child: words);
+    final words = UserText(text, style: style, source: source);
     // On the right, in a faint wash of the accent: it says whose the words
     // are without drawing the eye from pi's. A refused one's in red.
     final bubble = ConstrainedBox(

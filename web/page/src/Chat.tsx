@@ -39,6 +39,8 @@ import type { Scope } from "./Sessions.tsx";
 import { type Heard, said } from "./said.ts";
 import { Spend } from "./Usage.tsx";
 import { useLook } from "./look.ts";
+import { type UserPart, userParts } from "./usertext.ts";
+import { fence } from "./fence.ts";
 import { ChangesPanel, changesOf } from "./Changes.tsx";
 import { clockOf, useNow } from "./time.ts";
 import { spendText, type UsageOf } from "./usage.ts";
@@ -936,7 +938,7 @@ function User(p: { item: UserItem }) {
     <Bubble offer={offer}>
       {images.length > 0 && <div className={it.text || chips ? "pb-1.5" : ""}><Thumbs images={images} /></div>}
       {chips && <div className={it.text ? "pb-1.5" : ""}><FileChips files={chips} inBubble /></div>}
-      <span data-find="">{it.text}</span>
+      <UserText text={it.text} />
     </Bubble>
     {plain
       ? (
@@ -946,6 +948,52 @@ function User(p: { item: UserItem }) {
         </div>
       )
       : it.text && <CopyButton text={() => it.text} label="Copy your message" className="-mb-2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100" />}
+    </div>
+  );
+}
+
+// The words of the user's message, as typed but for code (usertext.ts):
+// inline code in monospace, and a code block in a box of its own that
+// scrolls sideways, with its language and file when named, and Copy.
+function UserText(p: { text: string }) {
+  const parts = useMemo(() => userParts(p.text), [p.text]);
+  const out: React.ReactNode[] = [];
+  let run: UserPart[] = [];
+  const flush = () => {
+    if (!run.length) return;
+    out.push(
+      <span key={out.length} data-find="">
+        {run.map((r, i) => r.kind === "code"
+          ? <code key={i} className="rounded-[4px] bg-[color-mix(in_srgb,currentColor_10%,transparent)] px-1 py-px font-mono text-[0.86em]">{r.text}</code>
+          : r.text)}
+      </span>,
+    );
+    run = [];
+  };
+  for (const part of parts) {
+    if (part.kind !== "block") {
+      run.push(part);
+      continue;
+    }
+    flush();
+    out.push(<UserCode key={out.length} part={part} />);
+  }
+  flush();
+  return out;
+}
+
+function UserCode(p: { part: Extract<UserPart, { kind: "block" }> }) {
+  const f = fence(p.part.lang, p.part.meta);
+  return (
+    <div className="my-1.5 overflow-hidden rounded-lg bg-[color-mix(in_srgb,currentColor_8%,transparent)] whitespace-normal">
+      <div className="flex items-center gap-2 pl-3 pr-1 pt-0.5">
+        <span className="flex min-w-0 flex-1 items-baseline gap-2 text-[12px] opacity-75">
+          {f.lang && <span className="flex-none font-semibold">{f.lang}</span>}
+          {f.file && <span className="min-w-0 truncate font-mono [direction:rtl]" title={f.file}><bdi>{f.file}</bdi></span>}
+        </span>
+        <CopyButton text={() => p.part.text} label="Copy code" className="text-inherit! opacity-75 hover:opacity-100" />
+      </div>
+      <pre data-find="" className="overflow-x-auto px-3 pt-0.5 pb-2.5 font-mono text-[12.5px] leading-[1.55] whitespace-pre [overflow-wrap:normal]">{p.part.text}</pre>
     </div>
   );
 }

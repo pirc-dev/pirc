@@ -211,6 +211,8 @@ const working: ChatItem[] = [
   { kind: "branchSummary", id: `i${i}`, turnId: "", at: at(), summary: "The user explored a different conversation branch before returning here.\nSummary of that exploration:\n\nOption A was tried: a second region. It still left a 15 second gap." },
   // A background agent's result, as pi-subagents puts it in the chat.
   { kind: "extension", id: `i${i}`, turnId: "", at: at(), type: "subagent-notify", images: [], text: "Background task completed: **scout**\n\nFound 3 callers of `reconnect()`:\n\n- `src/relay/socket.ts:88`, after a close\n- `src/relay/socket.ts:131`, on a heartbeat timeout\n- `src/app/resume.ts:22`, when the page is shown again\n\nNone of them checks for 4409 before scheduling.\n\nSession: ~/.pi/agent/sessions/scout-7f3a.jsonl\n\nParent action: Read the saved results above and resume the already-authorized parent task, or report completion." },
+  // The user's own code: a block and inline code; other marks as typed.
+  user("Still failing after `pnpm test`, *only* on CI:\n\n```ts src/relay/socket.test.ts\nError: expected reconnect after 4409, got none\n    at Object.<anonymous> (src/relay/socket.test.ts:41:5)\n```\n\nAny idea?"),
   // A message no person sent (a finished task's notice): a quiet line.
   { ...user("Task done: the full test suite passed (412 tests)"), entryId: "e7" } as ChatItem,
   // The turn under way, which the composer times from its first message.

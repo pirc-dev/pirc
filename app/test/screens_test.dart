@@ -176,6 +176,8 @@ export const major = () => Number(version.split(".")[0]);
 var sent = <Frame>[];
 // The stats answer says nothing yet: no cost counted, no reply's context.
 var statsSayNothing = false;
+// What docs (i3) was asked, in place of its usual message.
+String? docsAsked;
 
 Future<PircModel> fixture(WidgetTester tester) async {
   sent = [];
@@ -237,7 +239,7 @@ Future<PircModel> fixture(WidgetTester tester) async {
       call('c3', 'bash', '{"command":"sh/check.sh","description":"Run every check"}', now - 7 * m),
     ],
     'i2': [user('fix the flaky tests', now - 30 * m, entry: 'e2'), reply('a2', [ContentBlock(text: 'The fixture is rewritten by each run. I can regenerate it.')], now - 3 * m)],
-    'i3': [user('update the docs for 0.2', now - 60 * m, entry: 'e3'), reply('a3', [ContentBlock(text: markdownReply)], now - 40 * m)],
+    'i3': [user(docsAsked ?? 'update the docs for 0.2', now - 60 * m, entry: 'e3'), reply('a3', [ContentBlock(text: markdownReply)], now - 40 * m)],
     'i4': [],
   };
   for (final f in sent.where((f) => f.hasRouted())) {
@@ -2253,6 +2255,28 @@ void main() {
     spendShown.value = true;
     await tester.pump();
     expect(find.text('61% context · \$1.84'), findsOneWidget);
+  });
+
+  testWidgets("your message's code drawn as code, its other marks as typed; words found in each piece", (tester) async {
+    docsAsked = 'Still failing after `pnpm test`, *only* on CI:\n\n```ts src/relay/socket.test.ts\nError: expected reconnect after 4409\n    at Object.<anonymous> (src/relay/socket.test.ts:41:5)\n```\n\nAny idea about 4409?';
+    addTearDown(() => docsAsked = null);
+    await docs(tester);
+    expect(find.text('pnpm test'), findsOneWidget, reason: 'the inline code, without its backticks');
+    expect(find.textContaining('*only* on CI:', findRichText: true), findsOneWidget, reason: 'other marks as typed');
+    expect(find.textContaining('```'), findsNothing);
+    expect(find.text('src/relay/socket.test.ts'), findsOneWidget, reason: "the block's file");
+    expect(find.text('Error: expected reconnect after 4409\n    at Object.<anonymous> (src/relay/socket.test.ts:41:5)'), findsOneWidget, reason: 'the block, as written');
+    expect(find.text('Copy'), findsNWidgets(3), reason: "its block's, and the reply's code and the reply");
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 300));
+    await tester.pumpAndSettle();
+    if (drawsGoldens) await expectLater(find.byType(ChatScreen), matchesGoldenFile(golden('user_code_light.png')));
+    await openFind(tester);
+    await look(tester, '4409');
+    expect(find.text('2 of 2'), findsOneWidget, reason: 'in the block and in the words after it');
+    expect(marks(tester).map((m) => m.text), ['Error: expected reconnect after 4409\n    at Object.<anonymous> (src/relay/socket.test.ts:41:5)', 'Any idea about 4409?']);
+    await look(tester, 'pnpm');
+    expect(find.text('1 of 1'), findsOneWidget, reason: 'in the inline code');
+    expect(marks(tester).single.shown, isTrue);
   });
 
   testWidgets("the header shows no context and cost, and no dot before them, while there is neither", (tester) async {
