@@ -10,7 +10,7 @@ import { test } from "node:test";
 
 import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { ErrorCode, QuestionKind, SessionMessageSchema, StopReason, ThinkingLevel, type SessionMessage } from "@pirc/protocol";
-import { ActionSchema, applyEvent, ComputerSchema, findEntry, path, SessionEventSchema, SessionReplySchema, SessionStateSchema, type Entry, type SessionEvent, type SessionState } from "@pirc/protocol/v2";
+import { ActionSchema, applyEvent, ComputerRequestSchema, ComputerSchema, findEntry, path, SessionEventSchema, SessionReplySchema, SessionStateSchema, type Entry, type SessionEvent, type SessionState } from "@pirc/protocol/v2";
 
 import { Derivation, V1_KEY } from "../src/pircd/derive.ts";
 
@@ -399,6 +399,13 @@ test("an old client's launch from a model session runs under its request's ID, b
   const r = await svc.request(t.request, "client", { launchId: t.launchId!, beside: "pi-1" });
   assert.ok(r.$typeName === "pirc.v2alpha1.ComputerReply" && r.body.case === "launched" && r.body.value.launchId === "REQ-1");
   assert.deepEqual([launched[0]?.launchId, launched[0]?.beside], ["REQ-1", "pi-1"]);
+
+  // A v2 client's launch names the session to open beside; none, the newest.
+  const v2 = await svc.request(create(ComputerRequestSchema, { idempotencyKey: "k2", body: { case: "launch", value: { agent: "pi", folder: "/tmp", beside: "pi-1" } } }), "client");
+  assert.ok(v2.$typeName === "pirc.v2alpha1.ComputerReply" && v2.body.case === "launched" && v2.body.value.launchId === "RANDOM");
+  assert.deepEqual([launched[1]?.launchId, launched[1]?.beside], ["RANDOM", "pi-1"]);
+  await svc.request(create(ComputerRequestSchema, { idempotencyKey: "k3", body: { case: "launch", value: { agent: "pi", folder: "/tmp" } } }), "client");
+  assert.equal(launched[2]?.beside, undefined);
 });
 
 test("pictures: a prompt's inline images and a tool's, as today's images, left out when too big for the frame", () => {

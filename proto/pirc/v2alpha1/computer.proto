@@ -83,6 +83,11 @@ message Launch {
   string launcher = 3;
   // The new tab's or window's name; empty leaves it to the launcher.
   string name = 4;
+  // The agent instance (SessionRef.instance) whose session the new one
+  // opens beside, in its group (its Rex or tmux session, its herdr
+  // workspace); empty opens beside the newest agent reporting, or on its
+  // own where none does. Ignored for a headless agent.
+  string beside = 5;
 }
 
 // Whether a folder typed in a client could be launched in: Done, or
@@ -130,6 +135,8 @@ message ResumePast {
   string past = 2;
   string launcher = 3;
   string name = 4;
+  // As Launch.beside.
+  string beside = 5;
 }
 
 message ComputerReply {

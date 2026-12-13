@@ -589,8 +589,11 @@ Within this:
     running pi; with the launcher on and no pi running, it imports pi's own
     package from the pi command it would launch with and lists through its
     `SessionManager`, or answers that past sessions need a pi running. A
-    launch beside a group uses the most recent report of that group; one
-    with no group (the `starts_agents` session) the most recent report, or
+    launch beside a group uses the most recent report of that group (on
+    the session model, a client names the session to open beside in
+    `Launch.beside` or `ResumePast.beside`, its agent instance); one
+    with no group (the `starts_agents` session, or a v2 launch naming
+    none) the most recent report, or
     the launcher's saved settings, with pircd's clean environment, which
     has no `TMUX` and no `REX_*`, so the background session never opens in
     a tmux or Rex server pircd happened to start from: the Rex server is

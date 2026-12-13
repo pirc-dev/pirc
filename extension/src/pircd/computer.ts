@@ -32,6 +32,13 @@ export interface AgentLaunch {
   beside?: string;
 }
 
+// The session a launch opens beside: today's client's own, else the one a
+// v2 client names.
+function besideOf(as: LaunchAs | undefined, beside: string): LaunchAs | undefined {
+  if (as?.beside || !beside) return as;
+  return { launchId: as?.launchId ?? "", beside };
+}
+
 /** How today's clients' launches go: under their request's ID, beside their session. */
 export interface LaunchAs {
   launchId: string;
@@ -153,11 +160,11 @@ export class ComputerService {
         });
       }
       case "launch":
-        return this.once(client, r.idempotencyKey, () => this.launch(b.value.agent, b.value.folder, b.value.launcher, b.value.name, undefined, as));
+        return this.once(client, r.idempotencyKey, () => this.launch(b.value.agent, b.value.folder, b.value.launcher, b.value.name, undefined, besideOf(as, b.value.beside)));
       case "resume": {
         const folder = this.folders.get(`${b.value.agent}\n${b.value.past}`);
         if (folder === undefined) return Promise.resolve(reject(INVALID, "list the agent's past sessions first: this one is not known here"));
-        return this.once(client, r.idempotencyKey, () => this.launch(b.value.agent, folder, b.value.launcher, b.value.name, b.value.past));
+        return this.once(client, r.idempotencyKey, () => this.launch(b.value.agent, folder, b.value.launcher, b.value.name, b.value.past, besideOf(as, b.value.beside)));
       }
     }
     return Promise.resolve(reject(INVALID, "an empty request"));
