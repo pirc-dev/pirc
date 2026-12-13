@@ -653,6 +653,16 @@ Within this:
       seconds (5 by default) the group gets SIGTERM, SIGKILL a second
       later, and the launch fails. Launches run one at a time. The built-in
       methods go through the same code.
+    - **The agent's own arguments, the person's.** `"agents": {"<agent
+      id>": {"args": [...]}}` in host.json (`"pi"`, `"claude-code"`) adds
+      arguments to the command that starts that agent when PiRC launches
+      or resumes one, after the adapter's command and before its name and
+      resume arguments: `--dangerously-skip-permissions` for Claude Code,
+      say. Read at each launch; anything but a list of strings adds none.
+      It changes only the agents PiRC starts, not the ones the person
+      starts in a terminal, and it is the person's setting, not the
+      clients': a client cannot add arguments, as one able to would run
+      any command on the computer.
     - **A launch counts** when a session carrying its `launch_id` is
       announced in the account within 30 seconds, wherever that pi
       connects, so a command may start pi in a container or over ssh.

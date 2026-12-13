@@ -305,7 +305,7 @@ test("with no group, auto opens a window in the background session pirc of the d
 
 // --- pircd's answers -----------------------------------------------------
 
-function machine(o: { launcher?: boolean; setting?: unknown; listWithoutPi?: () => Promise<never[]>; runnable?: () => Promise<string[]>; dir?: string; launchesFile?: string } = {}) {
+function machine(o: { launcher?: boolean; setting?: unknown; listWithoutPi?: () => Promise<never[]>; runnable?: () => Promise<string[]>; dir?: string; launchesFile?: string; agentArgs?: (agent: string) => string[] } = {}) {
   const dir = o.dir ?? scratch();
   const seen = join(dir, "seen");
   const cmd = script(dir, "launch", `cat >> "${seen}"`);
@@ -322,6 +322,7 @@ function machine(o: { launcher?: boolean; setting?: unknown; listWithoutPi?: () 
     runnable: o.runnable ?? (async (c) => c),
     listWithoutPi: o.listWithoutPi,
     launchesFile: o.launchesFile,
+    agentArgs: o.agentArgs ?? (() => []),
   });
   return { m, dir, seen: () => (existsSync(seen) ? readFileSync(seen, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []) };
 }
@@ -586,4 +587,11 @@ test("host.json's lock: pircd waits for it without holding up its event loop; th
   assert.equal(JSON.parse(readFileSync(config, "utf8")).relay, "wss://r");
   assert.throws(() => updateConfig((f) => ({ ...f, b: 1 }), config), /held by another process/);
   rmSync(`${config}.lock`);
+});
+
+test("the person's own arguments for pi go after pi's command in a launch", async () => {
+  const { m, dir, seen } = machine({ agentArgs: (a) => (a === "pi" ? ["--model", "x/y"] : ["no"]) });
+  const r = await ask(m, { own: true, body: { case: "launch", value: { requestId: "A1", cwd: dir, name: "x" } } });
+  assert.equal(r.reply?.body.case, "accepted");
+  assert.deepEqual(seen()[0].command, ["/saved/pi", "--model", "x/y"]);
 });

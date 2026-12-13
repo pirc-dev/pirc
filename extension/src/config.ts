@@ -36,6 +36,9 @@ export function configPath(): string {
 }
 
 export interface FileConfig {
+  // Each agent's own settings, by its id ("pi", "claude-code"): "args" are
+  // added to the command that starts it when PiRC launches one.
+  agents?: Record<string, { args?: unknown }>;
   relay?: string;
   keyFile?: string;
   label?: string;
@@ -114,6 +117,22 @@ export function pircdSettings(path = configPath(), env: NodeJS.ProcessEnv = proc
     socketDir: typeof f.pircdSocketDir === "string" && f.pircdSocketDir ? f.pircdSocketDir : undefined,
     stateDir: typeof f.pircdStateDir === "string" && f.pircdStateDir ? f.pircdStateDir : undefined,
   };
+}
+
+/**
+ * The arguments host.json adds to the command that starts an agent PiRC
+ * launches ("agents": {"<id>": {"args": [...]}}): none when unset,
+ * unreadable or not a list of strings.
+ */
+export function agentArgs(agent: string, path = configPath()): string[] {
+  let f: FileConfig;
+  try {
+    f = readFile(path);
+  } catch {
+    return [];
+  }
+  const args = f.agents?.[agent]?.args;
+  return Array.isArray(args) && args.every((a) => typeof a === "string") ? args : [];
 }
 
 function readFile(path: string): FileConfig {

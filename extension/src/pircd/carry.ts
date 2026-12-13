@@ -21,7 +21,7 @@ import { checkFolder, ComputerService, type AgentLaunch } from "./computer.ts";
 import { clientName, ModelHost, type SessionChange } from "./model.ts";
 import { Derivation } from "./derive.ts";
 import { SelfRelay } from "./selfrelay.ts";
-import type { HostConfig } from "../config.ts";
+import { agentArgs, type HostConfig } from "../config.ts";
 import type { PircdFrameKind } from "./wire.ts";
 
 // How long a pi's sessions stay after its last connection closes: a
@@ -57,6 +57,9 @@ export interface CarriedPi extends Reporter {
 }
 
 export interface CarryOptions {
+  // The arguments the operator adds to an agent's command (config.ts,
+  // agentArgs), read at each launch.
+  agentArgs?: (agent: string) => string[];
   accountDir: string;
   // pircd's own instance on the relay.
   instanceId: string;
@@ -76,6 +79,15 @@ export interface CarryOptions {
   selfHosted?: HostConfig;
   // The session model off: clients are offered none. On when unset.
   model?: boolean;
+}
+
+/**
+ * The command that starts an agent: its manifest's, then the operator's
+ * own arguments for it, then its name and the session it resumes.
+ */
+export function agentCommand(m: { launchCommand: string[]; nameArgs: string[]; resumeArgs: string[] }, l: { name: string; resume?: string }, extra: string[] = []): string[] {
+  const fill = (args: string[], v: string) => args.map((a) => a.replaceAll("{}", v));
+  return [...m.launchCommand, ...extra, ...(l.name && m.nameArgs.length ? fill(m.nameArgs, l.name) : []), ...(l.resume ? fill(m.resumeArgs, l.resume) : [])];
 }
 
 export class Carry {
@@ -357,8 +369,7 @@ export class Carry {
   private async launchAgent(l: AgentLaunch): Promise<void> {
     const m = l.manifest;
     if (!m?.launchCommand.length) throw new Error(`${l.agent} cannot be launched here`);
-    const fill = (args: string[], v: string) => args.map((a) => a.replaceAll("{}", v));
-    const command = [...m.launchCommand, ...(l.name && m.nameArgs.length ? fill(m.nameArgs, l.name) : []), ...(l.resume ? fill(m.resumeArgs, l.resume) : [])];
+    const command = agentCommand(m, l, (this.o.agentArgs ?? agentArgs)(l.agent));
     if (l.resume && !m.resumeArgs.length) throw new Error(`${l.agent} cannot resume a past session here`);
     if (m.headless) {
       const child = spawn(command[0]!, command.slice(1), { cwd: l.path, env: { ...process.env, ...m.launchEnv, [LAUNCH_ENV]: l.launchId }, detached: true, stdio: "ignore" });

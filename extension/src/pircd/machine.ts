@@ -12,7 +12,7 @@ import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import type { LauncherService } from "../config.ts";
+import { agentArgs, type LauncherService } from "../config.ts";
 import { launchFolder, launchName, onPath, runnable } from "../launch.ts";
 import { Launching, type LaunchRequest, type LaunchSetting, type Report } from "../launching.ts";
 import { LAUNCHER_REQUESTS, pastSessionsReply } from "../live.ts";
@@ -50,6 +50,8 @@ export interface MachineOptions {
   launchesFile?: string;
   // Past sessions with no pi to ask (pi's own package); tests replace it.
   runnable?: (command: string[], env: NodeJS.ProcessEnv) => Promise<string[]>;
+  // The arguments the operator adds to an agent's command, read at each launch.
+  agentArgs?: (agent: string) => string[];
   listWithoutPi?: (command: string[], env: Record<string, string>, allFolders: boolean) => Promise<SessionInfoLike[]>;
 }
 
@@ -219,7 +221,9 @@ export class Machine {
       try {
         const report = o.own ? await this.aloneNow(newest?.report) : this.besideGroup(o.named!, reporting);
         if (!report.command.length) throw new Error("no pi has run here since pircd started, so it does not know how to run pi: start one");
-        await this.o.launching.launch(this.o.setting(), report, { cwd: value.cwd, name: launchName(value.name), launchId: requestId });
+        // The person's own arguments for pi (config.ts, agentArgs).
+        const extra = (this.o.agentArgs ?? agentArgs)("pi");
+        await this.o.launching.launch(this.o.setting(), extra.length ? { ...report, command: [...report.command, ...extra] } : report, { cwd: value.cwd, name: launchName(value.name), launchId: requestId });
         reply = accepted(requestId);
         this.o.log(`launched ${requestId} in ${value.cwd}`);
       } catch (e) {
