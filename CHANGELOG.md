@@ -8,6 +8,11 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Extension: the session model is on by default, on the hosted relay;
+  `"model": false` in host.json (or `PIRC_MODEL=0`) turns it off. Apps
+  from before the model keep working with it on. A relay of your own
+  still carries today's protocol only.
+
 ## 0.6.0 (2026-12-12)
 
 - Extension: the session model, which describes a session in the
