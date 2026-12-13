@@ -598,7 +598,10 @@ Within this:
     has no `TMUX` and no `REX_*`, so the background session never opens in
     a tmux or Rex server pircd happened to start from: the Rex server is
     the one the report names (`REX_SERVER`, or the launcher's saved
-    one), else Rex's default, found from `HOME` and `XDG_RUNTIME_DIR`. A pi at version 2 or below reports
+    one), else Rex's default, found from `HOME` and `XDG_RUNTIME_DIR`. A Claude Code session reports
+    too, its place without a pi command, and again whenever its place
+    changes; a pi launched beside its group runs the newest pi's command,
+    else the launcher's saved one. A pi at version 2 or below reports
     nothing and launches beside itself, as without pircd. The same launch
     code runs in pis connected directly while pircd is on.
     - **The `launch` setting** in host.json: `"auto"` (the default),

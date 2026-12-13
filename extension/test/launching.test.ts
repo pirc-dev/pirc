@@ -383,6 +383,13 @@ test("a pi's launch beside its group goes through pircd with the newest report o
   assert.deepEqual(seen()[0].group, { kind: "tmux", socket: "/t/default", session: "web", window: "api" });
   // A pi's own requests stay with it.
   assert.equal((await ask(m, { own: false, named: p1, pis: [p1], body: { case: "listPastSessions", value: { requestId: "z", allFolders: true } } })).taken, false);
+  // Newest in the group, a Claude Code session, which says no pi command:
+  // the pi opens there, with the saved pi.
+  const cc: Reporter = { instanceId: "cc" };
+  m.reported(cc, report({ tmux: { ...tmux, pane: "%3" }, command: [] }));
+  assert.equal((await ask(m, { own: false, named: p1, pis: [p1, p2, cc], body: { case: "launch", value: { requestId: "y2", cwd: dir, name: "n" } } })).reply?.body.case, "accepted");
+  assert.deepEqual(seen()[1].command, ["/saved/pi"]);
+  assert.deepEqual(seen()[1].group, { kind: "tmux", socket: "/t/default", session: "web", window: "api" });
 });
 
 test("a launch runs once across a restart of pircd, and not at all once its pi is announced", async () => {

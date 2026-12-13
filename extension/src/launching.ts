@@ -472,6 +472,11 @@ function vars(env: Record<string, string>): string[] {
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+/** A report as the local link carries it (local.proto, LaunchReport). */
+export function reportFrame(r: Report) {
+  return { case: "report" as const, value: { rex: r.rex, tmux: r.tmux, herdr: r.herdr, command: r.command, path: r.path, shell: r.shell, env: r.env, tmuxTmpdir: r.tmuxTmpdir ?? "", rexServer: r.rexServer ?? "" } };
+}
+
 /**
  * This process's own report: what launching beside it needs, with its
  * group named. Rex comes first, when this process runs in it.

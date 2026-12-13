@@ -219,7 +219,9 @@ export class Machine {
     void (async () => {
       let reply: SessionMessage;
       try {
-        const report = o.own ? await this.aloneNow(newest?.report) : this.besideGroup(o.named!, reporting);
+        const at = o.own ? await this.aloneNow(newest?.report) : this.besideGroup(o.named!, reporting);
+        // Beside another agent (a Claude Code session reports no pi command).
+        const report = at.command.length ? at : { ...at, command: (await this.aloneNow(newest?.report)).command };
         if (!report.command.length) throw new Error("no pi has run here since pircd started, so it does not know how to run pi: start one");
         // The person's own arguments for pi (config.ts, agentArgs).
         const extra = (this.o.agentArgs ?? agentArgs)("pi");

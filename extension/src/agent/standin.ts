@@ -24,7 +24,10 @@ import { configPath, pircdSettings } from "../config.ts";
 import { Host } from "../host.ts";
 import type { AgentMessage } from "../convert.ts";
 import { pircdPaths } from "../pircd/files.ts";
+import { herdrAt, ownReport, reportFrame, tmuxAt } from "../launching.ts";
+import { run } from "../place.ts";
 import { cleanEnv, PircdLink } from "../pircd/link.ts";
+import { rexHere } from "../rex.ts";
 import type { PiFrameKind } from "../pircd/wire.ts";
 
 export type Model = { provider: string; id: string; name: string; reasoning: boolean; contextWindow: number; input: string[] };
@@ -435,6 +438,16 @@ export function standIn(agent: Agent, first: Model) {
   // --- pircd ----------------------------------------------------------------
 
   let link: PircdLink | undefined;
+  // What launching beside this agent needs, for pircd (local version 3):
+  // its place, and no pi command. Again whenever the place changes.
+  let reportsTo: PircdLink | undefined;
+  async function report(): Promise<void> {
+    const to = reportsTo;
+    if (!to) return;
+    const r = await ownReport(process.env, [], () => tmuxAt(process.env), () => herdrAt(process.env), () => rexHere(process.env, run)).catch(() => undefined);
+    if (r && to === reportsTo) to.sendFrame(reportFrame(r));
+  }
+  host.places.listen(() => void report());
   function linkPircd(): PircdLink {
     const config = configPath();
     const dir = accountDir(config);
@@ -468,6 +481,8 @@ export function standIn(agent: Agent, first: Model) {
         switch (st.kind) {
           case "connected":
             mode = RelayMode.UNSPECIFIED;
+            reportsTo = st.welcome.version >= 3 ? l : undefined;
+            void report();
             if (st.welcome.version >= 4 && agent.model) {
               // The session goes on the model; the stand-in's own carrying waits.
               agent.status("shared on PiRC");
@@ -482,15 +497,18 @@ export function standIn(agent: Agent, first: Model) {
             agent.status("PiRC: this computer's pircd is too old");
             return;
           case "connecting":
+            reportsTo = undefined;
             agent.model?.lost();
             agent.status("PiRC: connecting");
             return host.usePircd({ kind: "waiting" });
           case "direct":
+            reportsTo = undefined;
             agent.model?.lost();
             // No connection of its own: the session waits for pircd.
             agent.status(st.why === "pircd is turned off" ? agent.offline(hasAccount(dir)) : `PiRC: ${st.why}`);
             return host.usePircd({ kind: "waiting" });
           case "stopped":
+            reportsTo = undefined;
             agent.model?.lost();
             agent.status(`PiRC: ${st.why}`);
             return host.usePircd({ kind: "stopped", why: st.why });

@@ -19,7 +19,7 @@ import { LAUNCHER_EVENT, onPath, piCommand, runnable } from "./launch.ts";
 import { disable, enable, enabled, installedVersion, keptEnv, LAUNCHER_FLAG, latestOnNpm, newerInstalled, newerRelease, RELEASE_CHECK_MS, TMUX_SESSION, UPDATE_CHECK_MS } from "./launcher.ts";
 import { loadPhotos, onConverted, PHOTO_ENTRY, photoRenderer, type PiParts } from "./photos.ts";
 import { piVersion } from "./pi.ts";
-import { herdrAt, ownReport, tmuxAt } from "./launching.ts";
+import { herdrAt, ownReport, reportFrame, tmuxAt } from "./launching.ts";
 import { pircdPaths } from "./pircd/files.ts";
 import * as service from "./service.ts";
 import { cleanEnv, pircdCommand, PircdLink } from "./pircd/link.ts";
@@ -79,7 +79,7 @@ async function reportTo(link: PircdLink): Promise<void> {
   try {
     const command = await runnable(piCommand()).catch(() => piCommand());
     const r = await ownReport(process.env, command, () => tmuxAt(process.env), () => herdrAt(process.env), () => rexHere(process.env, run));
-    const sent = link.sendFrame({ case: "report", value: { rex: r.rex, tmux: r.tmux, herdr: r.herdr, command: r.command, path: r.path, shell: r.shell, env: r.env, tmuxTmpdir: r.tmuxTmpdir ?? "", rexServer: r.rexServer ?? "" } });
+    const sent = link.sendFrame(reportFrame(r));
     proc.host.log(`pircd: ${sent ? "reported" : "could not report"} what launching beside this pi needs`);
   } catch (err) {
     proc.host.fail("launch report", err);
