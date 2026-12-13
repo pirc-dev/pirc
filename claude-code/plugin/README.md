@@ -77,12 +77,15 @@ title Claude Code gives the conversation.
 - A photo from PiRC is saved under the system's temporary folder and named
   in the prompt; Claude reads it with its `Read` tool, which may ask for
   permission.
-- Cost is Claude Code's own estimate, as `/cost` shows it.
+- Cost is Claude Code's own estimate, as `/cost` shows it, and is shown
+  only where Claude Code is billed by the token (an API key or the Claude
+  Console): on a claude.ai subscription, PiRC shows the context alone.
 
 ## Limits
 
-- PiRC's apps still offer pi's own actions for these sessions (reload,
-  clone, resume, clear, branches); the session refuses them.
+- PiRC's apps offer what Claude Code takes from a client: stop, compact,
+  rename and reload (`/reload-plugins`). pi's clone, resume, clear and
+  branches are not offered.
 - A permission prompt answered from PiRC is answered once ("Yes" or "No"),
   never "don't ask again".
 
