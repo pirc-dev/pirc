@@ -469,7 +469,7 @@ void main() {
     // Gone once the client has waited for it to come back.
     await tester.pump(const Duration(seconds: 10));
     await tester.pumpAndSettle();
-    expect(find.text('No pi sessions in work now.'), findsOneWidget);
+    expect(find.text('No sessions in work now.'), findsOneWidget);
     expect(find.textContaining('Start pi with the PiRC extension'), findsNothing);
   });
 
@@ -536,6 +536,20 @@ void main() {
     await tester.pump();
     expect(find.text('Resume in a new agent'), findsNothing);
     expect(find.text('To go on, start pi again on server, in /srv/relay, and use /resume.'), findsOneWidget);
+  });
+
+  testWidgets('an ended Claude Code session, which PiRC cannot resume, says how to start Claude Code again', (tester) async {
+    await phone(tester);
+    final model = await fixture(tester);
+    // Beside the pis on laptop that could open another.
+    model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('c1', 'laptop', SessionAnnouncement(name: 'notes', cwd: '/home/me/notes', hostname: 'laptop.local', piVersion: 'Claude Code')))));
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-c1', open: (_) {})));
+    await tester.pump();
+    model.client.onFrame(Frame(sessionEnded: SessionEnded(session: SessionRef(hostKey: hostKey, sessionId: 's-c1', instanceId: 'c1'))));
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pump();
+    expect(find.text('Resume in a new agent'), findsNothing);
+    expect(find.text('To go on, start Claude Code again on laptop, in /home/me/notes, and use /resume.'), findsOneWidget);
   });
 
   testWidgets('a session that ends before its conversation came stops loading', (tester) async {

@@ -489,11 +489,13 @@ function EndedMark() {
 
 // In the composer's place once the session has ended: where it ran, and
 // its conversation resumed in a new pi in its folder, beside one still
-// running there (Launch.tsx). Without one, how to start pi there again.
+// running there (Launch.tsx). Without one, or for another agent, which
+// cannot list and resume a saved conversation through PiRC, how to start
+// it there again.
 function Ended(p: { was: SessionView | undefined; sessions: SessionView[]; open?: (id: string) => void }) {
   const was = p.was;
   const { launchers } = useSyncExternalStore(live.subscribe, live.getState);
-  const beside = was && p.open ? besideEnded(was, p.sessions, connected(launchers)) : undefined;
+  const beside = was && p.open && agentOf(was) === "pi" ? besideEnded(was, p.sessions, connected(launchers)) : undefined;
   const [launching, setLaunching] = useState(false);
   const layer = useLayer(launching, () => setLaunching(false));
   return (
@@ -514,7 +516,7 @@ function Ended(p: { was: SessionView | undefined; sessions: SessionView[]; open?
               </button>
             </>
           )
-          : was && <p className="text-[13.5px] text-ink2">To go on, start pi again on {hostOf(was)}{was.cwd ? `, in ${was.cwd}` : ""}, and use /resume.</p>}
+          : was && <p className="text-[13.5px] text-ink2">To go on, start {agentName(was)} again on {hostOf(was)}{was.cwd ? `, in ${was.cwd}` : ""}, and use /resume.</p>}
       </div>
       {launching && beside && was && <LaunchSheet beside={beside} cwd={was.cwd} resume={was} close={layer.close} open={p.open!} />}
     </div>

@@ -42,3 +42,11 @@ test("only the latest are kept", async (t) => {
   assert.equal(markOf(view(`k${SEEN_MAX}`)), "claude-code");
   assert.equal((JSON.parse(store.get("pirc.agents.v1")!) as unknown[]).length, SEEN_MAX);
 });
+
+test("a computer that does not speak the session model: a bridge's agent by the name it says in pi's version's place", () => {
+  forgetSeen();
+  const last = { who: "user", text: "hi", at: 1 } as SessionView["last"];
+  assert.equal(markOf(view("b1", { piVersion: "Claude Code", last })), "claude-code");
+  assert.equal(markOf(view("b2", { piVersion: "Codex", last })), "codex");
+  assert.equal(markOf(view("b3", { piVersion: "0.70.0", last })), "pi");
+});

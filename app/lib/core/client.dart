@@ -477,7 +477,11 @@ class Client {
     final last = said == null || (kept != null && kept.at > said.at) ? kept : said;
     final told = _agents[id];
     final agent = told?.session == ref.sessionId ? told : _agentSeeds[ref.sessionId];
-    final view = _sessionView(id, e, a).withLast(last).withAgent(agent?.id ?? unsaidAgent, agent?.name);
+    // A bridge to another agent says that agent's name where pi says its
+    // version, which is how a computer that does not speak the session
+    // model tells it.
+    final bridge = _bridges[a.piVersion];
+    final view = _sessionView(id, e, a).withLast(last).withAgent(agent?.id ?? bridge ?? unsaidAgent, agent?.name ?? (bridge != null ? a.piVersion : null));
     if (s == null) {
       final live = _Live(view, ref, _seeded(ref.sessionId));
       _sessions[id] = live;
@@ -1009,3 +1013,7 @@ class Client {
     }
   }
 }
+
+// The agents bridges stand in for, by the name each says in pi's version's
+// place (extension/src/agent/standin.ts).
+const _bridges = {'Claude Code': 'claude-code', 'Codex': 'codex'};

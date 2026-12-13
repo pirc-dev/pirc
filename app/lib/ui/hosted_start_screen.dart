@@ -66,7 +66,7 @@ class _HostedStartScreenState extends State<HostedStartScreen> {
             Text('PiRC', textAlign: TextAlign.center, style: look.text(size: TextSize.large, weight: FontWeight.w700)),
             const SizedBox(height: 12),
             Text(
-              "Control pi on your computers from this phone, through PiRC's relay. "
+              "Control pi and Claude Code on your computers from this phone, through PiRC's relay. "
               'Everything between them is encrypted: the relay sees no session, prompt or reply.',
               textAlign: TextAlign.center,
               style: look.text(size: TextSize.callout, color: look.secondary),

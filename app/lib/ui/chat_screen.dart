@@ -1187,8 +1187,9 @@ class _Back extends StatelessWidget {
 // A line between messages.
 // In the composer's place once the session has ended (Chat.tsx's Ended):
 // where it ran, and its conversation resumed in a new pi in its folder,
-// beside one still running there (launch.dart). Without one, how to start
-// pi there again.
+// beside one still running there (launch.dart). Without one, or for
+// another agent, which cannot list and resume a saved conversation through
+// PiRC, how to start it there again.
 class _Ended extends StatelessWidget {
   const _Ended({required this.model, required this.was, required this.wide, this.open});
   final PircModel model;
@@ -1201,7 +1202,7 @@ class _Ended extends StatelessWidget {
     final look = Look.of(context);
     final was = this.was;
     final open = this.open;
-    final beside = was == null || open == null ? null : besideEnded(was, model.sessions);
+    final beside = was == null || open == null || (was.agent ?? 'pi') != 'pi' ? null : besideEnded(was, model.sessions);
     final pad = MediaQuery.paddingOf(context);
     final host = was == null ? '' : (was.hostLabel.isNotEmpty ? was.hostLabel : was.hostname);
     return LayoutBuilder(
@@ -1224,7 +1225,7 @@ class _Ended extends StatelessWidget {
               child: Text('Resume in a new agent', style: look.text(size: TextSize.callout, weight: FontWeight.w600, color: look.onAccent)),
             ),
           ] else if (was != null)
-            Text('To go on, start pi again on $host${was.cwd.isNotEmpty ? ', in ${was.cwd}' : ''}, and use /resume.', style: look.text(size: TextSize.footnote, color: look.ink2)),
+            Text('To go on, start ${agentNameOf(was.agent, was.agentName)} again on $host${was.cwd.isNotEmpty ? ', in ${was.cwd}' : ''}, and use /resume.', style: look.text(size: TextSize.footnote, color: look.ink2)),
         ]),
       ),
     );

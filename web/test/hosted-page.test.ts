@@ -68,7 +68,7 @@ async function approve(pg: Page) {
 // Joined: the web app's own screens, over the account's sessions, none yet,
 // and connected to the relay: no banner saying otherwise.
 async function connected(pg: Page) {
-  await pg.getByText("No pi sessions are running.").waitFor({ timeout: 15_000 }).catch(async (e) => {
+  await pg.getByText("No sessions are running.").waitFor({ timeout: 15_000 }).catch(async (e) => {
     throw new Error(`${(e as Error).message}\nthe page shows: ${await pg.locator("body").innerText()}`);
   });
   await pg.getByText(/Reconnecting to the relay|Connecting to the server/).waitFor({ state: "hidden", timeout: 15_000 });

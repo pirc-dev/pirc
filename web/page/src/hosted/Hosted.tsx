@@ -109,7 +109,7 @@ function Join(p: { libs: { e2e: E2e; noise: Noise }; joined: (h: Held) => void }
     };
   }, [p.libs, attempt]);
 
-  const lead = "On the account's phone, open Settings, tap Add a device, and scan this code or paste its text.";
+  const lead = "On the account's phone, open Settings, tap Add a phone or browser, and scan this code or paste its text.";
   if (state.kind === "failed") {
     return (
       <Screen title="Add this browser" lead={lead} error={`The join did not work: ${state.message}.`}>

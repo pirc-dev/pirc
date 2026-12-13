@@ -172,7 +172,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                       ),
                   ]),
                 if (widget.model != null && widget.hosted != null) ...[
-                  _Section(title: 'Computers', sub: 'Running pi, their sessions shown here. Each has its own keys: none can read another\'s sessions.', rows: [
+                  _Section(title: 'Computers', sub: 'Running pi or Claude Code, their sessions shown here. Each has its own keys: none can read another\'s sessions.', rows: [
                     HostedDeviceList(model: widget.model!, role: 'host', devices: widget.hosted!),
                   ]),
                   _Section(title: 'Phones and browsers', sub: 'Each reaches every computer. Only the account\'s phone adds devices.', rows: [

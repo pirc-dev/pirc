@@ -457,7 +457,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
       )}
       {shown.length === 0 && (p.listing ?? "listed") === "listed" && !(host && launcherOf(host)) && empty.length === 0 && (
         <div className="flex flex-col gap-2.5 px-8 py-20">
-          <h2 className="font-read text-2xl">{host ? `No pi sessions ${group ? `in ${group}` : `on ${host}`} now.` : "No pi sessions are running."}</h2>
+          <h2 className="font-read text-2xl">{host ? `No sessions ${group ? `in ${group}` : `on ${host}`} now.` : "No sessions are running."}</h2>
           {!host && <p className="max-w-[30ch] font-read leading-relaxed text-ink2">Start pi with the PiRC extension on any of your machines and it appears here.</p>}
         </div>
       )}

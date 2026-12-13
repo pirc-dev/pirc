@@ -413,7 +413,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(32, 80, 32, 32),
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(host == null ? 'No pi sessions are running.' : 'No pi sessions ${group != null ? 'in $group' : 'on $host'} now.', style: look.text(size: TextSize.title)),
+                          Text(host == null ? 'No sessions are running.' : 'No sessions ${group != null ? 'in $group' : 'on $host'} now.', style: look.text(size: TextSize.title)),
                           if (host == null) ...[
                             const SizedBox(height: 10),
                             Text('Start pi with the PiRC extension on any of your machines and it appears here.', style: look.text(size: TextSize.body, color: look.ink2, height: 1.5)),
@@ -1388,7 +1388,7 @@ class _AddFirstComputer extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text('Add your first computer', style: look.text(size: TextSize.title)),
       const SizedBox(height: 10),
-      Text('PiRC shows the pi sessions on your computers. On each one, macOS or Linux:', style: body),
+      Text('PiRC shows the pi and Claude Code sessions on your computers. On each one, macOS or Linux:', style: body),
       step(1, [const TextSpan(text: "Install PiRC's extension: "), code('pi install npm:pirc-extension')]),
       step(2, [const TextSpan(text: 'In pi, run '), code('/pirc join'), const TextSpan(text: '. It shows a code.')]),
       step(3, [

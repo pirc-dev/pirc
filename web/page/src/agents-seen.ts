@@ -44,6 +44,14 @@ export function forgetSeen(): void {
   seen = undefined;
 }
 
+// A bridge to another agent says that agent's name where pi says its
+// version (extension/src/agent/standin.ts), which is how a computer that
+// does not speak the session model tells it.
+const BRIDGES: Record<string, string> = { "Claude Code": "claude-code", Codex: "codex" };
+
+/** The agent a bridge says it stands in for, by its id. */
+export const bridged = (s: SessionView) => BRIDGES[s.piVersion];
+
 /**
  * The agent a session runs, when known: as its computer says on the
  * session model; pi on a computer that speaks it without saying one, or
@@ -52,7 +60,7 @@ export function forgetSeen(): void {
  */
 export function knownAgent(s: SessionView | undefined): string | undefined {
   if (!s) return undefined;
-  const said = s.sessionModel?.agent?.id;
+  const said = s.sessionModel?.agent?.id ?? bridged(s);
   if (said) {
     remember(s.sessionId, said);
     return said;
