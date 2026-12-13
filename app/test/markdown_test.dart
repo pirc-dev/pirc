@@ -100,4 +100,21 @@ void main() {
     await tester.pumpWidget(reply('${done}The phone sleeps.', writing: false));
     expect(markdownParses - whole, 1);
   });
+
+  testWidgets('a link it cannot open, to a file on the computer, is its words, not a link', (tester) async {
+    await tester.pumpWidget(const Directionality(
+      textDirection: TextDirection.ltr,
+      child: LookScope(look: Look.light, child: Markdown('See [shot.png](file:///Users/me/shot.png) and [the RFC](https://example.com).')),
+    ));
+    final spans = <String, TextSpan>{};
+    for (final rt in tester.widgetList<RichText>(find.byType(RichText))) {
+      rt.text.visitChildren((s) {
+        if (s is TextSpan && s.text != null) spans[s.text!] = s;
+        return true;
+      });
+    }
+    expect(spans['shot.png']?.recognizer, isNull);
+    expect(spans['shot.png']?.style?.decoration, isNot(TextDecoration.underline), reason: 'not drawn as a link');
+    expect(spans['the RFC']?.recognizer, isNotNull);
+  });
 }

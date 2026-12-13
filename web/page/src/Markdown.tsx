@@ -4,7 +4,7 @@
 // highlighter is a third of the page's size again, so it is fetched when
 // the first code block shows, and blocks are highlighted once it has come.
 import { memo, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import Markdown, { type Options } from "react-markdown";
+import Markdown, { defaultUrlTransform, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { CopyButton } from "./Copy.tsx";
 import { remarkFence } from "./fence.ts";
@@ -46,17 +46,31 @@ export const Block = memo(function Block(p: { text: string; options: ReturnType<
 });
 
 // Links in what a host sends open in a new tab, so that one cannot take
-// the app itself somewhere else. Tables scroll on a narrow screen.
+// the app itself somewhere else. One the page cannot open (a file on the
+// computer, or one made safe to nothing) is its words, with the file's path
+// to point at. Tables scroll on a narrow screen.
 const MARKDOWN = {
   remarkPlugins: [remarkGfm, remarkFence],
+  urlTransform: (url: string, key: string) => key === "href" && /^file:/i.test(url) ? url : defaultUrlTransform(url),
   components: {
-    a: (p: React.ComponentProps<"a">) => <a href={p.href} target="_blank" rel="noopener noreferrer">{p.children}</a>,
+    a: (p: React.ComponentProps<"a">) => !p.href || /^file:/i.test(p.href)
+      ? <span title={p.href ? filePath(p.href) : undefined}>{p.children}</span>
+      : <a href={p.href} target="_blank" rel="noopener noreferrer">{p.children}</a>,
     table: Table,
     th: Th,
     td: Td,
     pre: Code,
   },
 };
+
+// A file: URL's path, as the computer names it.
+function filePath(href: string): string {
+  try {
+    return decodeURIComponent(new URL(href).pathname);
+  } catch {
+    return href;
+  }
+}
 
 // A code block, edge to edge, with its language and its file when the
 // reply names them, and Copy, which copies the code as written. Wider than

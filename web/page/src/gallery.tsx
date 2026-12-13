@@ -192,7 +192,7 @@ socket.on("close", (code) => {
 
 > RFC 6455 §7.4 lists the close codes.
 
-I would start with **B**; see [the RFC](https://www.rfc-editor.org/rfc/rfc6455#section-7.4).`;
+I would start with **B**; see [the RFC](https://www.rfc-editor.org/rfc/rfc6455#section-7.4) and [the trace](file:///home/me/src/relay/reconnect%20trace.har).`;
 
 const finished: ChatItem[] = [
   // Saved by pi (an entry ID): tapping it offers going back or a fork.

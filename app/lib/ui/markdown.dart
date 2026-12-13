@@ -403,9 +403,11 @@ class _InlineState extends State<_Inline> {
       case 'del':
         return TextSpan(children: kids(s.copyWith(decoration: TextDecoration.lineThrough), tap: tap));
       case 'a':
+        // One the app cannot open (a file on the computer) is its words.
         final uri = openable(n.attributes['href']);
-        final t = uri == null ? null : (TapGestureRecognizer()..onTap = () => launchUrl(uri, mode: LaunchMode.externalApplication));
-        if (t != null) _taps.add(t);
+        if (uri == null) return TextSpan(children: kids(s, tap: tap));
+        final t = TapGestureRecognizer()..onTap = () => launchUrl(uri, mode: LaunchMode.externalApplication);
+        _taps.add(t);
         return TextSpan(children: kids(s.copyWith(color: look.ink, decoration: TextDecoration.underline, decorationColor: look.ink3), tap: t));
       case 'br':
         return _piece('\n', null);
