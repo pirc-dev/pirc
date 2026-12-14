@@ -11,6 +11,7 @@ import { Icon } from "./icons.tsx";
 import { useLayer } from "./layer.ts";
 import { ModelPicker } from "./ModelPicker.tsx";
 import { ago, title, where } from "./names.ts";
+import { MoveSheet, RestartSheet } from "./Relocate.tsx";
 import { useNow } from "./time.ts";
 import { Answers, selected, Sheet, SheetGroup, SheetRow } from "./Sheet.tsx";
 import { type Run } from "./chat.ts";
@@ -70,7 +71,7 @@ export function Actions(p: {
   const [cost, setCost] = useState<string>();
   const [picking, setPicking] = useState(false);
   const picker = useLayer(picking, () => setPicking(false));
-  const [mode, setMode] = useState<"menu" | "new" | "rename" | "resume" | "branches" | "stop" | "launch">(p.start ?? "menu");
+  const [mode, setMode] = useState<"menu" | "new" | "rename" | "resume" | "branches" | "stop" | "launch" | "restart" | "move">(p.start ?? "menu");
   const back = () => (p.start ? p.close() : setMode("menu"));
   const [name, setName] = useState(p.session.name || title(p.session));
   const s = p.session;
@@ -135,6 +136,8 @@ export function Actions(p: {
     );
   }
   if (mode === "launch") return <LaunchSheet beside={s} close={p.close} open={(id) => p.open?.(id)} />;
+  if (mode === "restart") return <RestartSheet session={s} close={p.close} back={back} open={(id) => p.open?.(id)} />;
+  if (mode === "move") return <MoveSheet session={s} close={p.close} back={back} open={(id) => p.open?.(id)} say={p.say} />;
   if (mode === "resume") {
     return (
       <Resume session={s} close={p.close} go={async (x) => {
@@ -254,6 +257,12 @@ export function Actions(p: {
         {takes(s, "new_session") && <SheetRow label="Clear conversation" sub={`Asks ${agent} for a new session${hint("/new")}`} danger disabled={busy} onClick={() => setMode("new")} />}
       </SheetGroup>
       </>
+      )}
+      {m?.relocates && (
+        <SheetGroup>
+          <SheetRow label={`Restart ${agent}`} sub="Stops it and starts it again on this session, in its terminal" onClick={() => setMode("restart")} />
+          <SheetRow label="Move to…" sub="Another Rex session, tmux session or herdr workspace" onClick={() => setMode("move")} />
+        </SheetGroup>
       )}
       <SheetGroup>
         {s.launcher && p.open && <SheetRow label="New agent" sub={`Another ${agent} beside this one, in ${besideWhere(s)}`} onClick={() => setMode("launch")} />}

@@ -267,6 +267,9 @@ message LaunchReport {
   // REX_SERVER, when set: the Rex server a background session opens on,
   // else Rex's default one.
   string rex_server = 9;
+  // The agent's own process (pi's; Claude Code's, not its bridge's), which
+  // a restart or a move to another multiplexer stops; 0 when not known.
+  uint32 agent_pid = 10;
 }
 
 message TmuxPane {

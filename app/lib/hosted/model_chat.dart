@@ -15,7 +15,7 @@ import '../core/protocol.dart' show hex;
 import '../core/session_state.dart';
 import '../core/view.dart';
 import '../gen/pirc/v1alpha1/common.pb.dart' as common;
-import '../gen/pirc/v2alpha1/computer.pb.dart' show ComputerRequest, Launch;
+import '../gen/pirc/v2alpha1/computer.pb.dart' show ComputerRequest, Group, Launch, ListGroups, Move, Restart;
 import '../gen/pirc/v2alpha1/session.pb.dart';
 import 'model_link.dart';
 
@@ -168,6 +168,10 @@ class ModelChats {
   ModelChats(this.client, {this.wait = const Duration(milliseconds: 16)}) {
     client.stopChild = _stopChild;
     client.launchAgent = _launch;
+    client.relocatable = _relocatable;
+    client.restartAgent = (ref) => _launched(ref, ComputerRequest(restart: Restart(instance: ref.instanceId, session: ref.sessionId)));
+    client.moveAgent = (ref, group) => _launched(ref, ComputerRequest(move: Move(instance: ref.instanceId, session: ref.sessionId, group: group)));
+    client.listGroups = _groups;
   }
 
   final Client client;
@@ -233,6 +237,36 @@ class ModelChats {
     final no = r.rejection;
     if (no != null) return (launchId: null, error: no.message.isEmpty ? 'it did not start' : no.message);
     return (launchId: r.reply?.launched.launchId, error: null);
+  }
+
+  // Whether the session's computer can restart or move its agent: pircd
+  // says it takes Restart and Move, and the agent runs in Rex, tmux or
+  // herdr and says what resumes it.
+  bool _relocatable(common.SessionRef ref) {
+    final link = _links[hex(ref.hostKey)];
+    if (link == null || link.closed || link.computer?.moves != true) return false;
+    final info = link.sessions().where((x) => x.instance == ref.instanceId && x.session == ref.sessionId).firstOrNull?.info;
+    return info != null && info.pastId.isNotEmpty && const {'rex', 'tmux', 'herdr'}.contains(info.place.kind);
+  }
+
+  // A restart or move: the launch ID its new session announces (empty for
+  // a move that kept the agent running), or why not.
+  Future<({String? launchId, String? error})> _launched(common.SessionRef ref, ComputerRequest req) async {
+    final link = _links[hex(ref.hostKey)];
+    if (link == null || link.closed) return (launchId: null, error: 'the computer is not connected');
+    final r = await link.computerRequest(req);
+    final no = r.rejection;
+    if (no != null) return (launchId: null, error: no.message.isEmpty ? 'it was not done' : no.message);
+    return (launchId: r.reply?.launched.launchId ?? '', error: null);
+  }
+
+  Future<({List<GroupHere>? groups, String? error})> _groups(common.SessionRef ref) async {
+    final link = _links[hex(ref.hostKey)];
+    if (link == null || link.closed) return (groups: null, error: 'the computer is not connected');
+    final r = await link.computerRequest(ComputerRequest(groups: ListGroups()));
+    final no = r.rejection;
+    if (no != null) return (groups: null, error: no.message.isEmpty ? 'they were not listed' : no.message);
+    return (groups: [for (final g in r.reply?.groups.groups ?? <Group>[]) (id: g.id, kind: g.kind, name: g.name)], error: null);
   }
 
   // Stops a child of a session (ChildCommand change 1): why not, or null.

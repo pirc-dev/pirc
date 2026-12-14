@@ -10,7 +10,7 @@ import { findEntry, SessionReplySchema, type Attachment, type ComputerReply, typ
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { hostname } from "node:os";
+import { hostname, userInfo } from "node:os";
 
 import { ATTACHMENTS_MAX } from "../attachments.ts";
 import { Hosted, HOSTED_PAYLOAD_BYTES, type Carried, type HostedStatus } from "../hosted.ts";
@@ -20,6 +20,8 @@ import { LAUNCH_ENV, launchName } from "../launch.ts";
 import { checkFolder, ComputerService, type AgentLaunch } from "./computer.ts";
 import { clientName, DEDUPE_MS, ModelHost, type SessionChange } from "./model.ts";
 import { Derivation } from "./derive.ts";
+import { Moves, quitCommand } from "./moves.ts";
+import { Relocator } from "../relocate.ts";
 import { SelfRelay } from "./selfrelay.ts";
 import { agentArgs, type HostConfig } from "../config.ts";
 import type { PircdFrameKind } from "./wire.ts";
@@ -126,6 +128,8 @@ export class Carry {
   // clients' attachments in pieces, by session, client and ID.
   private readonly derived = new Map<string, { d: Derivation; pushed: bigint; owed?: number; ending?: () => void }>();
   private readonly origins = new Map<string, SessionOrigin>();
+  // Restarting and moving agents, with pircd launching.
+  private readonly moves?: Moves;
   // Answers a pi kept for repeats before the model carried its sessions
   // (local.proto, KeptReplies), by session, client and request ID.
   private readonly kept = new Map<string, { reply: SessionMessage; at: number }>();
@@ -157,13 +161,30 @@ export class Carry {
       },
       catalogue: (agent) => this.catalogue(agent),
       onSession: (e) => this.modelSession(e),
+      accepted: (i, s, cmd) => this.moves?.renamed(i, s, cmd),
       log: o.log,
       frameBytes: () => this.hosted?.maxPayloadBytes ?? HOSTED_PAYLOAD_BYTES,
       // A self-hosted relay queues a few frames toward a client at most.
       snapshotBytes: () => (this.hosted instanceof SelfRelay ? 2 * this.hosted.maxPayloadBytes : undefined),
       invalidCode: ErrorCode.INVALID,
     });
+    const machine = o.machine;
+    if (machine) {
+      this.moves = new Moves({
+        relocator: new Relocator({ home: userInfo().homedir, log: o.log }),
+        state: (i, s) => this.model.state(i, s),
+        report: (i) => this.current(i)?.report,
+        reports: () => [...this.pis].flatMap((p) => (p.report ? [p.report] : [])),
+        manifest: (i) => this.model.manifestOf(i),
+        agentArgs: (a) => (o.agentArgs ?? agentArgs)(a),
+        env: (r, id) => machine.startEnv(r, id),
+        beside: (r, command, extra, folder, name, id) => machine.launchAgent(r, r.rex ? "rex" : r.herdr ? "herdr" : "tmux", command, extra, { cwd: folder, name, launchId: id }),
+        quit: (i, s) => this.quitSession(i, s),
+        log: o.log,
+      });
+    }
     this.service = service = new ComputerService({
+      moves: this.moves,
       name: o.computerName,
       hostname: hostname(),
       pircdVersion: version,
@@ -231,6 +252,15 @@ export class Carry {
 
   // A model session for today's clients: announced, its events derived and
   // broadcast, ended.
+  // Asks a session's agent to quit, when it offers that: whether it took it.
+  private quitSession(instance: string, session: string): Promise<boolean> {
+    const a = this.model.state(instance, session)?.actions?.actions.find((x) => x.id === "quit");
+    if (!a?.available) return Promise.resolve(false);
+    return new Promise((resolve) =>
+      this.model.sessionCommand(instance, session, quitCommand(), { key: new Uint8Array(32), name: "pircd", done: (r) => resolve(r.$typeName !== "pirc.v2alpha1.Rejection" && r.body.case !== "rejection") }),
+    );
+  }
+
   private modelSession(e: SessionChange): void {
     const key = `${e.instance}\n${e.session}`;
     const carried = this.mode === RelayMode.CARRIED;
@@ -729,6 +759,7 @@ export function toReport(r: LaunchReport): Report {
     env: { ...r.env },
     tmuxTmpdir: r.tmuxTmpdir || undefined,
     rexServer: r.rexServer || undefined,
+    agentPid: r.agentPid || undefined,
   };
 }
 

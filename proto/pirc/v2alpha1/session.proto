@@ -306,6 +306,10 @@ message SessionInfo {
   // The person muted the session's notifications, on every client (the
   // "mute" action changes it).
   bool muted = 19;
+  // What resumes it (PastSession.id, which ResumePast names: pi's session
+  // file, Claude Code's session ID), for restarting it; empty when the
+  // agent cannot say.
+  string past_id = 24;
 }
 
 message Latest {

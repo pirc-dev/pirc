@@ -75,6 +75,8 @@ export interface Report {
   // REX_SERVER, when set: the Rex server a background session opens on,
   // else Rex's default one.
   rexServer?: string;
+  // The agent's own process (LaunchReport.agent_pid).
+  agentPid?: number;
 }
 
 /** One launch: the folder (checked), the window's name, and the request's ID. */
@@ -474,7 +476,7 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** A report as the local link carries it (local.proto, LaunchReport). */
 export function reportFrame(r: Report) {
-  return { case: "report" as const, value: { rex: r.rex, tmux: r.tmux, herdr: r.herdr, command: r.command, path: r.path, shell: r.shell, env: r.env, tmuxTmpdir: r.tmuxTmpdir ?? "", rexServer: r.rexServer ?? "" } };
+  return { case: "report" as const, value: { rex: r.rex, tmux: r.tmux, herdr: r.herdr, command: r.command, path: r.path, shell: r.shell, env: r.env, tmuxTmpdir: r.tmuxTmpdir ?? "", rexServer: r.rexServer ?? "", agentPid: r.agentPid ?? 0 } };
 }
 
 /**

@@ -24,6 +24,8 @@ message Computer {
   string launcher = 7;
   // The versions of pircd and each adapter, and whether each is current.
   repeated Part parts = 8;
+  // pircd takes Restart, Move and ListGroups.
+  bool moves = 9;
 }
 
 message AgentInfo {
@@ -68,6 +70,9 @@ message ComputerRequest {
     CheckFolder check_folder = 2;
     ListPastSessions past_sessions = 3;
     ResumePast resume = 4;
+    Restart restart = 6;
+    Move move = 7;
+    ListGroups groups = 8;
   }
 }
 
@@ -143,11 +148,57 @@ message ResumePast {
   string beside = 5;
 }
 
+// Stops a running session's agent and starts it again on the same
+// session, in the same pane: typed into the shell it ran from, else the
+// pane's command replaced (tmux), else a tab in its place (Rex, herdr).
+// Taken for a session whose agent runs in Rex, tmux or herdr, reports its
+// process, and can be resumed (SessionInfo.past_id). Answered with the
+// launch's ID, which the new session announces.
+message Restart {
+  string instance = 1;
+  string session = 2;
+}
+
+// Moves a running session's agent to another group (ListGroups): its tab
+// moves when the agent is alone in it, else its pane alone moves to a new
+// tab there (tmux, herdr), the agent running on. Where neither can be
+// done (to another multiplexer; a Rex tab it shares), the agent stops and
+// starts again on the same session in a new tab there, as Restart does.
+// Answered with Launched: the new session's launch ID when it restarted,
+// empty when the same agent moved.
+message Move {
+  string instance = 1;
+  string session = 2;
+  // A Group.id.
+  string group = 3;
+}
+
+// The groups agents here can move to: every Rex session, tmux session and
+// herdr workspace of the servers the computer's agents run in, and of the
+// default ones.
+message ListGroups {}
+
+message Groups {
+  repeated Group groups = 1;
+}
+
+message Group {
+  // pircd's, for Move; stable while the group lasts.
+  string id = 1;
+  // "rex", "tmux", "herdr": a Launcher.id.
+  string kind = 2;
+  // The Rex session, tmux session or herdr workspace, as it names itself.
+  string name = 3;
+  optional uint32 number = 4;
+}
+
 message ComputerReply {
   oneof body {
-    // A Launch or ResumePast: the ID the new session will announce.
+    // A Launch, ResumePast, Restart or Move: the ID the new session will
+    // announce (empty for a Move that kept the agent running).
     Launched launched = 1;
     PastSessions past_sessions = 2;
+    Groups groups = 3;
   }
 }
 

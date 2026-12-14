@@ -43,6 +43,8 @@ export interface LiveLike {
   announcement(): SessionAnnouncement;
   /** How a question no longer asked went, if known. */
   questionEnded?(id: string): Ended | undefined;
+  /** The session's file, once pi has saved it: what resumes it. */
+  sessionFile?(): string | undefined;
 }
 
 // v1 error codes as Rejection codes.
@@ -316,6 +318,7 @@ export class PiModel {
       latest: a.latestMessage ? { from: a.latestMessage.fromUser ? 1 : 0, text: a.latestMessage.text.slice(0, 300), at: a.latestMessage.at ? BigInt(timestampMs(a.latestMessage.at)) : 0n } : undefined,
       muted: a.notificationsMuted,
       launchId: a.launchId,
+      pastId: this.live.sessionFile?.() ?? "",
       deliveries: [1, 2, 3],
       // What a notification shows, and where the terminal is: as pi's.
       notice: a.notice?.number ? { number: a.notice.number, kind: a.notice.kind, text: a.notice.text } : undefined,

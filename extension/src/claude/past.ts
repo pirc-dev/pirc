@@ -60,6 +60,37 @@ export function stampsOf(transcript: string): Map<string, number> {
 }
 
 /**
+ * From a transcript: the model's message each assistant line is a part of,
+ * by its uuid (Claude Code writes a line per block, and parallel calls are
+ * one message's); and where each call's result was written, by the call's
+ * id (as they finished).
+ */
+export function stepsOf(transcript: string): { steps: Map<string, string>; results: Map<string, number> } {
+  const steps = new Map<string, string>();
+  const results = new Map<string, number>();
+  let text = "";
+  try {
+    text = read(transcript, true, STAMPS);
+  } catch {
+    return { steps, results };
+  }
+  for (const line of text.split("\n")) {
+    if (!line.startsWith("{")) continue;
+    const assistant = line.includes('"assistant"');
+    if (!assistant && !line.includes('"tool_result"')) continue;
+    try {
+      const j = JSON.parse(line) as { type?: unknown; uuid?: unknown; message?: { id?: unknown; content?: unknown } };
+      if (j.type === "assistant" && typeof j.uuid === "string" && typeof j.message?.id === "string") steps.set(j.uuid, j.message.id);
+      if (j.type === "user" && Array.isArray(j.message?.content))
+        for (const b of j.message.content as { type?: unknown; tool_use_id?: unknown }[]) if (b?.type === "tool_result" && typeof b.tool_use_id === "string" && !results.has(b.tool_use_id)) results.set(b.tool_use_id, results.size);
+    } catch {
+      // A line cut by the read's start, or one still being written.
+    }
+  }
+  return { steps, results };
+}
+
+/**
  * The messages a transcript holds beside its conversation, sent while a turn
  * ran (Claude Code's queued_command), oldest first, with their times.
  */

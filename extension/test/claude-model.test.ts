@@ -921,6 +921,48 @@ test("a message sent while a turn ran is in the history, by its time, in that tu
   ]);
 });
 
+test("a message's parallel calls in the history: its calls, then their results as they finished, as they came live; the next message's after", () => {
+  const sent: SessionEvent[] = [];
+  const c = new ClaudeSession({
+    version: "1", models: MODELS, emit: (b) => sent.push(...b), savePhoto: () => "/p", title: () => undefined, command: async () => ({ ok: true, text: "" }),
+    steps: () => ({ steps: new Map([["a1", "m1"], ["a2", "m1"], ["a3", "m2"], ["a4", "m3"]]), results: new Map([["B", 0], ["A", 1], ["C", 2]]) }),
+  });
+  const use = (id: string) => ({ tool_use_id: id, tool: "Bash", input: { command: "true" }, text: "ok" });
+  c.onLine({ t: "hello", sessionId: "s1", cwd: "/w", transcript: "/t.jsonl", model: "claude-sonnet-5-5", history: [
+    { role: "user", uuid: "u1", text: "go" },
+    { role: "assistant", uuid: "a1", text: "", toolUses: [use("A")] },
+    { role: "user", uuid: "r1", text: "" },
+    { role: "assistant", uuid: "a2", text: "", toolUses: [use("B")] },
+    { role: "user", uuid: "r2", text: "" },
+    { role: "assistant", uuid: "a3", text: "", toolUses: [use("C")] },
+    { role: "assistant", uuid: "a4", text: "done" },
+  ] });
+  c.model.flush();
+  const s = reduce(emptyState(), sent);
+  // Each call by its place among the calls, each result by its call's.
+  const calls = s.entries.filter((e) => e.kind.case === "call").map((e) => e.id);
+  assert.deepEqual(s.entries.map((e) => (e.kind.case === "call" ? `call ${calls.indexOf(e.id)}` : e.kind.case === "result" ? `result ${calls.indexOf(e.kind.value.callId)}` : e.kind.case)), [
+    "user", "call 0", "call 1", "result 1", "result 0", "call 2", "result 2", "agent",
+  ]);
+});
+
+test("stepsOf reads each assistant line's message id by uuid, and where each result was written", async () => {
+  const { stepsOf } = await import("../src/claude/past.ts");
+  const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const d = mkdtempSync(join(tmpdir(), "pirc-steps-"));
+  try {
+    const f = join(d, "t.jsonl");
+    writeFileSync(f, ['{"type":"user","uuid":"u1","message":{"id":"x"}}', '{"type":"assistant","uuid":"a1","message":{"id":"m1"}}', '{"cut', '{"type":"assistant","uuid":"a2","message":{"id":"m1"}}', '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"T2"}]}}', '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"T1"}]}}'].join("\n"));
+    const got = stepsOf(f);
+    assert.deepEqual([...got.steps], [["a1", "m1"], ["a2", "m1"]]);
+    assert.deepEqual([...got.results], [["T2", 0], ["T1", 1]]);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
 test("background tasks are children a client stops: the plugin's TaskStop, then gone", async () => {
   const { c, plugin, cmd, flush } = rig();
   c.onLine({ t: "task", id: "b7x", kind: 3, title: "Run the tests", detail: "npm test", startedAt: 1_765_000_000_000 });

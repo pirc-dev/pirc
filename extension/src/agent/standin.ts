@@ -40,6 +40,8 @@ export interface Agent {
   name: string;
   /** The bridge's version, as the announcement carries it. */
   version: string;
+  /** The agent's own process, which a restart stops; unset when not known. */
+  pid?: number;
   /** The requests the agent answers; clients offer nothing else. */
   requests: string[];
   /** The models offered, the session's own first. */
@@ -445,6 +447,7 @@ export function standIn(agent: Agent, first: Model) {
     const to = reportsTo;
     if (!to) return;
     const r = await ownReport(process.env, [], () => tmuxAt(process.env), () => herdrAt(process.env), () => rexHere(process.env, run)).catch(() => undefined);
+    if (r && agent.pid) r.agentPid = agent.pid;
     if (r && to === reportsTo) to.sendFrame(reportFrame(r));
   }
   host.places.listen(() => void report());

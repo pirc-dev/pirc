@@ -621,6 +621,50 @@ class Client {
   /// Beside: in that session's group, else where the computer chooses.
   Future<({String? launchId, String? error})> Function(SessionRef ref, String agent, String folder, String name, {bool beside})? launchAgent;
 
+  /// Whether a session's computer can restart its agent or move it to
+  /// another Rex session, tmux session or herdr workspace
+  /// (computer.proto: Restart, Move), as its v2 link says.
+  bool Function(SessionRef ref)? relocatable;
+
+  /// Restarts a session's agent on the same session (Restart): the launch
+  /// ID its new session announces, or why not.
+  Future<({String? launchId, String? error})> Function(SessionRef ref)? restartAgent;
+
+  /// Moves a session's agent to a group (Move): the launch ID its new
+  /// session announces when it started again, empty when it moved
+  /// running, or why not.
+  Future<({String? launchId, String? error})> Function(SessionRef ref, String group)? moveAgent;
+
+  /// The groups a session's agent can move to (ListGroups), or why not.
+  Future<({List<GroupHere>? groups, String? error})> Function(SessionRef ref)? listGroups;
+
+  bool relocates(String id) {
+    final ref = refOf(id);
+    final f = relocatable;
+    return ref != null && f != null && f(ref);
+  }
+
+  Future<({String? launchId, String? error})> restartOn(String id) async {
+    final ref = refOf(id);
+    final f = restartAgent;
+    if (ref == null || f == null) return (launchId: null, error: 'this computer cannot restart it from here');
+    return f(ref);
+  }
+
+  Future<({String? launchId, String? error})> moveOn(String id, String group) async {
+    final ref = refOf(id);
+    final f = moveAgent;
+    if (ref == null || f == null) return (launchId: null, error: 'this computer cannot move it from here');
+    return f(ref, group);
+  }
+
+  Future<({List<GroupHere>? groups, String? error})> groupsOn(String id) async {
+    final ref = refOf(id);
+    final f = listGroups;
+    if (ref == null || f == null) return (groups: null, error: 'this computer cannot move it from here');
+    return f(ref);
+  }
+
   /// Starts an agent on the computer of the session with this view ID.
   Future<({String? launchId, String? error})> launchOn(String id, String agent, String folder, String name, {bool beside = false}) async {
     final ref = refOf(id);

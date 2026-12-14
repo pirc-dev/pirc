@@ -681,6 +681,44 @@ Within this:
       may have started an agent. A launch whose new pi is announced
       already is not run. A pi that has not reported yet launches beside
       itself, and pircd keeps its answer too.
+    - **Restarting, moving, and a rename followed** (computer.proto:
+      `Restart`, `Move`, `ListGroups`; `relocate.ts`, `pircd/moves.ts`),
+      where pircd launches, for an agent in Rex, tmux or herdr that
+      reports its process (`LaunchReport.agent_pid`: pi's own, Claude
+      Code's for its bridge) and says what resumes its session
+      (`SessionInfo.past_id`). A restart stops the agent (its quit
+      action where it has one, then SIGTERM, then SIGKILL, five seconds
+      each, a quit unanswered counting as refused) and starts it again on
+      the same session: typed into the interactive shell it ran from
+      (`cd <folder> && env PIRC_LAUNCH=<id> <command>`; sh, bash, zsh,
+      fish, dash, ksh, mksh, oksh and yash, which read that line); where
+      it was its pane's own program, or a script's (`sh -c`) that was, that program replaced (tmux
+      `respawn-pane`, its pane kept with `remain-on-exit` meanwhile) or a
+      tab made at its tab's place (Rex, herdr; a herdr workspace that
+      closed with it made again, by its name); else a new tab beside it.
+      herdr gives a pane moved to another workspace a new ID, and only
+      `pane.current` with the reported one as its caller finds it, so
+      each call asks that first.
+      A move to a group of the same server moves the tab when the agent
+      is alone in it (`rex window move --to`, tmux `move-window`), else
+      its pane alone to a new tab there (tmux `break-pane`, herdr
+      `pane.move`), the agent running on; elsewhere (another multiplexer
+      or server, a Rex tab it shares, as Rex moves no block between
+      sessions) it stops and starts again in a new tab there. Either
+      starts the agent as a launch resuming it does: the adapter's
+      command, the person's arguments (`"agents"`), its resume arguments,
+      not the arguments it was started with, which the adapter cannot
+      always read, and which may hold a prompt that would be sent again.
+      The groups listed are every Rex session, tmux session and herdr
+      workspace of the servers the agents report, and of the default Rex
+      and tmux servers. A client's rename of a session, once its agent
+      accepts it, renames the agent's tab when the agent is alone in it;
+      a name the agent gives itself (Claude Code titles a new session)
+      does not, nor one given at the terminal, where the tab is at hand. One restart or move at a time per
+      session; answered with the launch's ID, which the new session
+      announces, empty for a move that kept the agent running. The
+      agent's place is read again before each: the report says where it
+      started, and a move changes that. tmux gets a name with its `#` doubled, so no format in it is expanded.
   - **The launcher** (`"launcher": true`). The login item follows
     `"launcher"` in host.json alone, never what a pi's environment says
     of pircd: a pi installs it while the setting is on and removes it

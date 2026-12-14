@@ -61,7 +61,7 @@ const session = (host: string, group: string | undefined, window: string, o: Par
 const runs = (id: string, name: string, o: Partial<SessionModel> = {}): SessionModel => ({
   agent: { id, name, version: "" },
   status: 1, waitingFor: 0, waitingText: "", stopReason: 1, error: "", title: "", runsAt: 1, modelLabel: "", effortLabel: "",
-  deliveries: [], historyPartial: false, requests: [], settings: [], actions: [], children: [], closed: [], agentsHere: [], tools: {}, commands: [], limits: [], notices: [],
+  deliveries: [], historyPartial: false, requests: [], settings: [], actions: [], children: [], closed: [], agentsHere: [], relocates: false, tools: {}, commands: [], limits: [], notices: [],
   ...o,
 });
 

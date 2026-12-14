@@ -16,6 +16,7 @@ import '../core/protocol.dart';
 import '../core/results.dart';
 import '../core/view.dart';
 import 'launch.dart';
+import 'relocate.dart';
 import 'look.dart';
 import 'sessions_screen.dart' show day;
 import 'sheet.dart';
@@ -87,7 +88,7 @@ class SessionActions extends StatefulWidget {
 
 enum ActionStart { rename, stop, launch, model }
 
-enum _Mode { menu, rename, resume, branches, fresh, launch, stop, model }
+enum _Mode { menu, rename, resume, branches, fresh, launch, stop, model, restart, move }
 
 class _ActionsState extends State<SessionActions> {
   late var _mode = switch (widget.start) {
@@ -237,6 +238,7 @@ class _ActionsState extends State<SessionActions> {
                 _act((r) => SessionMessage(navigateTree: NavigateTree(requestId: r, entryId: x['leafId'] as String, summarize: summarize)), compacts: true, done: 'Switched to the branch $name');
               }),
             _Mode.launch => LaunchSheet(model: widget.model, beside: s, open: widget.open!),
+            _Mode.restart || _Mode.move => RelocateSheet(model: widget.model, session: s, move: _mode == _Mode.move, back: _back, close: _close, open: (id) => widget.open?.call(id), say: widget.say),
             // What PiRC does, and pi's command for it; what pi does then is
             // pi's to say (docs/design.md).
             _Mode.fresh => _confirm(context, s, 'Clear the conversation?', [
@@ -335,6 +337,11 @@ class _ActionsState extends State<SessionActions> {
         if (takes(s, 'list_past_sessions')) SheetRow(label: 'Resume', sub: 'The sessions pi lists for /resume', disabled: busy, onTap: () => setState(() => _mode = _Mode.resume)),
         if (takes(s, 'new_session')) SheetRow(label: 'Clear conversation', sub: 'Asks ${_agent(s)} for a new session${_hint(s, '/new')}', danger: true, disabled: busy, onTap: () => setState(() => _mode = _Mode.fresh)),
       ]),
+      if (widget.model.client.relocates(s.id))
+        SheetGroup(children: [
+          SheetRow(label: 'Restart ${_agent(s)}', sub: 'Stops it and starts it again on this session, in its terminal', onTap: () => setState(() => _mode = _Mode.restart)),
+          SheetRow(label: 'Move to…', sub: 'Another Rex session, tmux session or herdr workspace', onTap: () => setState(() => _mode = _Mode.move)),
+        ]),
       if (takes(s, 'stop') || (s.launcher != null && widget.open != null))
         SheetGroup(children: [
           if (s.launcher != null && widget.open != null)

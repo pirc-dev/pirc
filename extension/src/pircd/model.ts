@@ -195,6 +195,8 @@ export interface ModelOptions {
   // resume): its reply, or a rejection.
   computerRequest?: (r: ComputerRequest, client: string) => Promise<ComputerReply | Rejection>;
   log: (line: string) => void;
+  // A session's command, accepted by its agent.
+  accepted?: (instance: string, session: string, cmd: SessionCommand) => void;
   // The most bytes a client's frame may take where they go (a self-hosted
   // relay's smallest frame); a frame then has room within it.
   frameBytes?: () => number;
@@ -711,6 +713,12 @@ export class ModelHost {
     return [...this.manifests.values()];
   }
 
+  /** The manifest of an agent instance's adapter, while it is connected. */
+  manifestOf(instance: string): Manifest | undefined {
+    const a = this.adapters.get(instance);
+    return a ? this.manifests.get(a) : undefined;
+  }
+
   /** Whether one of this agent's adapters is connected now. */
   running(agent: string): boolean {
     for (const m of this.manifests.values()) if (m.agent?.id === agent) return true;
@@ -1029,6 +1037,15 @@ export class ModelHost {
   }
 
   private run(h: Held, cmd: SessionCommand, from: Sender): void {
+    const accepted = this.o.accepted;
+    if (accepted) {
+      const given = cmd;
+      const done = from.done;
+      from = { ...from, done: (r) => {
+        if (r.$typeName !== "pirc.v2alpha1.Rejection" && r.body.case !== "rejection") accepted(h.instance, h.session, given);
+        done(r);
+      } };
+    }
     const keyHex = hex(from.key);
     // A client's key within its session: today's clients' request IDs, which
     // pircd's keys carry, are a session's own, as each pi kept them.

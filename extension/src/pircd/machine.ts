@@ -250,6 +250,11 @@ export class Machine {
     this.o.log(`launched ${req.launchId}: ${command[0]} in ${req.cwd}`);
   }
 
+  /** What a new agent gets on top of its terminal's environment (Launching.env). */
+  startEnv(r: Report, launchId: string): Record<string, string> {
+    return this.o.launching.env(r, launchId);
+  }
+
   /** The launchers here a v2 client may name, and the one set. */
   launchers(path: string): { id: string; name: string }[] {
     const all = [

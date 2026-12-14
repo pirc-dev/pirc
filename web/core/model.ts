@@ -57,6 +57,11 @@ export interface SessionModel {
   // The agents its computer has, and whether each can be started there
   // (computer.proto, AgentInfo).
   agentsHere: { id: string; name: string; launch: boolean; why: string; headless: boolean }[];
+  // Whether its computer can stop its agent and start it again on the same
+  // session (computer.proto, Restart), or move it to another Rex session,
+  // tmux session or herdr workspace (Move): it runs in one of them, says
+  // what resumes it, and pircd there does it.
+  relocates: boolean;
   // Requests closed lately, newest last: outcome as RequestClosed's, `mine`
   // when this device answered.
   closed: { requestId: string; title: string; outcome: number; mine: boolean; reason: string; at: number }[];
@@ -214,6 +219,7 @@ export function sessionModel(s: SessionState, client = "", closed: { requestId: 
     actions: (s.actions?.actions ?? []).map((a) => ({ id: a.id, label: a.label, available: a.available, unavailableReason: a.unavailableReason, atComputer: a.atComputer, takes: [...a.takes] })),
     closed: closed.map((c) => ({ requestId: c.requestId, title: c.title, outcome: c.outcome, mine: !!client && c.answeredBy === client, reason: c.reason, at: c.at })),
     agentsHere: (computer?.agents ?? []).map((a) => ({ id: a.agent?.id ?? "", name: a.agent?.name ?? "", launch: a.launch, why: a.why, headless: a.headless })),
+    relocates: !!computer?.moves && !!info?.pastId && ["rex", "tmux", "herdr"].includes(info?.place?.kind ?? ""),
     photos: photos(s),
     noPerson: rows(s).rows.flatMap(({ entry: e }) => (e.kind.case === "user" && e.kind.value.from === 3 ? [e.id] : [])),
     tools: Object.fromEntries(

@@ -20,6 +20,10 @@ List<T>? _list<T>(Object? v, T Function(Json) f) => v == null ? null : [for (fin
 /// there, and why not.
 typedef AgentHere = ({String id, String name, bool launch, String why});
 
+/// A Rex session, tmux session or herdr workspace an agent can move to
+/// (computer.proto, Group).
+typedef GroupHere = ({String id, String kind, String name});
+
 class SessionView {
   const SessionView({
     required this.id,

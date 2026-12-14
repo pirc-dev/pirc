@@ -55,8 +55,14 @@ const phoneDev = await signUp(relay.origin, list);
 h.onCleanup(() => phoneDev.conn.stop());
 const { config: folder } = accountFolder([{ counter: 1n, bytes: v1 }, { counter: 2n, bytes: list }], relay.origin);
 const config = join(folder, "host.json");
-writeFileSync(config, JSON.stringify({ pircd: true, model: true, pircdIdleSeconds: 30, pircdSocketDir: join(folder, "run"), pircdStateDir: join(folder, "state"), label: "e2e-real" }));
 const T = h.dir;
+// What pircd starts each agent with, a restart too: the arguments the
+// test starts it with (the PiRC under test, the test's own folders).
+const agents = {
+  pi: { args: ["-ne", "-e", join(repo, "extension"), "-ns", "-np", "-nc", "--model", PI_MODEL, "--session-dir", join(T, "pi-sessions")] },
+  "claude-code": { args: ["--setting-sources", "local", "--plugin-dir", join(repo, "claude-code/plugin"), "--model", CLAUDE_MODEL] },
+};
+writeFileSync(config, JSON.stringify({ pircd: true, model: true, pircdIdleSeconds: 30, pircdSocketDir: join(folder, "run"), pircdStateDir: join(folder, "state"), label: "e2e-real", agents }));
 // The pircd an agent started here, stopped at the end: nothing else stops it
 // before its idle time.
 h.onCleanup(() => {
@@ -177,6 +183,28 @@ async function command(x: Held, body: JsonValue, what: string): Promise<void> {
   const r = await ask(x, { command: { idempotencyKey: `k${seq}`, ...(body as object) } }, what);
   const v = r.body.case === "reply" ? r.body.value.result : undefined;
   assert.ok(v?.case === "command" && v.value.body.case === "accepted", `${what}: ${json(v)}`);
+}
+
+// A request to the computer: its reply's result.
+async function computerAsk(body: JsonValue, what: string, ms = 60_000) {
+  const n = seq++;
+  sendV2({ send: { clientSeq: String(n), computer: { idempotencyKey: `c${n}`, ...(body as object) } } });
+  const r = await until(what, () => replies.get(n), ms);
+  return r.body.case === "reply" ? r.body.value.result : undefined;
+}
+
+// Restarts a session from the client: the new session, announced with the
+// launch's ID, on the same saved session.
+async function restarted(x: Held, what: string): Promise<string> {
+  const pastId = x.s.info?.pastId;
+  assert.ok(pastId, `${what}: the session says what resumes it`);
+  const v = await computerAsk({ restart: x.ref }, what);
+  assert.ok(v?.case === "computer" && v.value.body.case === "launched" && v.value.body.value.launchId, `${what}: ${json(v)}`);
+  const launchId = v.value.body.value.launchId;
+  const k = await until(`${what}: the new session`, () => [...sessions].find(([kk, info]) => !gone.has(kk) && info.launchId === launchId)?.[0], 90_000);
+  assert.equal(sessions.get(k)?.pastId, pastId, `${what}: on the same saved session`);
+  assert.ok(gone.has(keyOf(x.ref)) || keyOf(x.ref) !== k, `${what}: the old one ended`);
+  return k;
 }
 
 // Everything of the path pircd and the adapter can give, paged in.
@@ -411,10 +439,37 @@ async function piRun(): Promise<void> {
   x = await subscribe(k2);
   await check("after pircd restarted");
 
+  step("pi: renamed from the client; its tmux window takes the name");
+  await command(x, { action: { id: "rename", text: "pi renamed" } }, "rename pi");
+  const piTmux = (...a: string[]) => execFileSync("tmux", ["-L", pi.tmuxSession, ...a], { encoding: "utf8", env: withoutRex(process.env) }).trim();
+  await until("the window renamed", () => piTmux("list-windows", "-a", "-F", "#{window_name}") === "pi renamed", 15_000);
+
+  step("pi: restarted from the client, in its pane, on the same session");
+  const before = shown(x, piCall);
+  const k3 = await restarted(x, "restart pi");
+  x = await subscribe(k3);
+  await fill(x);
+  assert.deepEqual(shown(x, piCall), before, "the same conversation after the restart");
+  assert.equal(piTmux("list-windows", "-a", "-F", "#{window_name}"), "pi renamed", "in the same window");
+  await command(x, { prompt: { text: "Reply with just the word back." } }, "prompt after restart");
+  await turn(x, "prompt after restart");
+  await check("after a restart");
+
+  step("pi: moved to another tmux session, running on");
+  piTmux("new-session", "-d", "-s", "elsewhere");
+  const g = await computerAsk({ groups: {} }, "groups");
+  const there = g?.case === "computer" && g.value.body.case === "groups" ? g.value.body.value.groups.find((y) => y.kind === "tmux" && y.name === "elsewhere") : undefined;
+  assert.ok(there, `the other session listed: ${json(g)}`);
+  const moved = await computerAsk({ move: { ...x.ref, group: there.id } }, "move pi");
+  assert.ok(moved?.case === "computer" && moved.value.body.case === "launched" && moved.value.body.value.launchId === "", `moved running: ${json(moved)}`);
+  assert.match(piTmux("list-windows", "-a", "-F", "#{session_name} #{window_name}"), /^elsewhere pi renamed$/m);
+  assert.ok(!gone.has(keyOf(x.ref)), "the same session runs on");
+
   step("pi: quit and resume (a new adapter on the same session)");
-  pi.keys("C-c");
+  // In its window, in the session it moved to.
+  piTmux("send-keys", "-t", "=elsewhere:pi renamed", "C-c");
   await sleep(300);
-  pi.keys("C-d");
+  piTmux("send-keys", "-t", "=elsewhere:pi renamed", "C-d");
   await until("pi's session gone", () => gone.has(keyOf(x.ref)), 30_000);
   console.log("  (resume with pi -c is not driven here: startPi starts a new session)");
 }
@@ -462,7 +517,7 @@ async function claudeRun(): Promise<void> {
       await sleep(1000);
     }
   })();
-  const x = await subscribe(k);
+  let x = await subscribe(k);
   const callOf = (id: string) => (id.includes(".c.") ? id.slice(id.indexOf(".c.") + 3) : id).replace(/:r$/, "");
   const transcript = () => {
     const dir = join(homedir(), ".claude/projects", work.replace(/[^A-Za-z0-9]/g, "-"));
@@ -519,6 +574,9 @@ async function claudeRun(): Promise<void> {
   await command(x, { prompt: { text: "Reply with just the word ok." } }, "prompt r");
   await turn(x, "prompt r");
   assert.equal(x.s.info?.name, "Renamed From PiRC", "the name after a turn");
+
+  step("Claude: its tmux window took the name");
+  await until("the window renamed", () => tmux("list-windows", "-F", "#{window_name}").trim() === "Renamed From PiRC", 15_000);
 
   step("Claude: renamed from the client while a turn runs");
   await command(x, { prompt: { text: "Run exactly this with the Bash tool, in the foreground: `sleep 20`. Then reply with just the word done." } }, "prompt busy");
@@ -578,6 +636,17 @@ async function claudeRun(): Promise<void> {
   await turn(x, "prompt 6");
   await check("after a background shell was stopped");
 
+  step("Claude: restarted from the client, in its pane, on the same session");
+  const beforeRestart = shown(x, callOf);
+  const k2 = await restarted(x, "restart Claude");
+  x = await subscribe(k2);
+  await fill(x);
+  assert.deepEqual(shown(x, callOf), beforeRestart, "the same conversation after the restart");
+  await check("after a restart");
+  await command(x, { prompt: { text: "Reply with just the word back." } }, "prompt after restart");
+  await turn(x, "prompt after restart");
+  await check("after a restart");
+
   step("Claude: quit; its session ends for the client");
   const t0 = Date.now();
   keys("C-c");
@@ -586,7 +655,7 @@ async function claudeRun(): Promise<void> {
   const up = () => tmux("display-message", "-p", "-t", `=${sock}:`, "#{pane_dead}").trim() !== "1";
   await until("Claude Code exited", () => !up(), 30_000);
   const exited = Date.now() - t0;
-  await until("Claude's session gone", () => gone.has(k), 60_000);
+  await until("Claude's session gone", () => gone.has(keyOf(x.ref)), 60_000);
   console.log(`  exited after ${exited} ms; gone for the client after ${Date.now() - t0} ms`);
 }
 

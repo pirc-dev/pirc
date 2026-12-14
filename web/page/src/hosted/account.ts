@@ -142,6 +142,11 @@ export class BrowserAccount {
         if ((req.body.case === "launch" || req.body.case === "resume") && req.body.value.beside) {
           req.body.value.beside = this.engine.client.refOf(req.body.value.beside)?.instanceId ?? "";
         }
+        // A restart or move is of the session the page asks from.
+        if (req.body.case === "restart" || req.body.case === "move") {
+          req.body.value.instance = ref.instanceId;
+          req.body.value.session = ref.sessionId;
+        }
         const r = await link.computerRequest(req);
         if (!r.ok) return { ok: false, code: REJECTION[r.rejection.code] ?? "FAILED", message: r.rejection.message };
         return { ok: true, reply: toJson(ComputerReplySchema, r.reply) };

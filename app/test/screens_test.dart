@@ -2456,6 +2456,56 @@ void main() {
     expect(cards(), find.byType(SheetGroup).evaluate().length - 1);
   }, variant: both);
 
+  testWidgets("Restart and Move to are offered where the computer can do them; a restart opens the new session, a move says where it went", (tester) async {
+    final model = await docs(tester);
+    final opened = <String>[];
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i3', open: opened.add)));
+    await tester.pump();
+    await openActions(tester);
+    expect(find.text('Move to…'), findsNothing, reason: 'not where the computer cannot');
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    final asked = <String>[];
+    model.client.relocatable = (_) => true;
+    model.client.restartAgent = (ref) async {
+      asked.add('restart ${ref.instanceId}');
+      return (launchId: 'L7', error: null);
+    };
+    model.client.listGroups = (ref) async => (groups: <GroupHere>[(id: 'g1', kind: 'tmux', name: 'work'), (id: 'g2', kind: 'tmux', name: 'elsewhere'), (id: 'g3', kind: 'rex', name: 'main')], error: null);
+    model.client.moveAgent = (ref, group) async {
+      asked.add('move ${ref.instanceId} $group');
+      return (launchId: '', error: null);
+    };
+    model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i3', 'laptop', SessionAnnouncement(name: 'docs', cwd: '/home/me/src/site', hostname: 'laptop.local', place: Place(kind: 'tmux', group: 'work', window: 'docs'))))));
+    await tester.pump();
+    await openActions(tester);
+    await tester.ensureVisible(find.text('Move to…'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Move to…'));
+    await tester.pumpAndSettle();
+    expect(find.text('Here now'), findsOneWidget, reason: 'the group it is in');
+    expect(find.text('main'), findsOneWidget, reason: "Rex's too");
+    await tester.tap(find.text('elsewhere'));
+    await tester.pumpAndSettle();
+    expect(asked, ['move i3 g2']);
+    expect(find.text('Moved to tmux elsewhere'), findsOneWidget);
+    await openActions(tester);
+    await tester.ensureVisible(find.text('Restart pi'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Restart pi'));
+    await tester.pumpAndSettle();
+    expect(find.text('Restart pi?'), findsOneWidget);
+    await tester.tap(find.text('Restart'));
+    await tester.pump();
+    expect(asked.last, 'restart i3');
+    expect(find.text('Restarting…'), findsOneWidget);
+    model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i9', 'laptop', SessionAnnouncement(name: 'docs', cwd: '/home/me/src/site', hostname: 'laptop.local', launchId: 'L7')))));
+    await tester.pumpAndSettle();
+    expect(find.text('Restart pi?'), findsNothing, reason: 'the sheet closed');
+    expect(opened, ['0101010101010101-i9']);
+    await tester.pump(const Duration(minutes: 1));
+  });
+
   testWidgets('a screen reader hears who said what: You, then pi', (tester) async {
     await docs(tester);
     final semantics = tester.ensureSemantics();

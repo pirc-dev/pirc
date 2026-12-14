@@ -79,6 +79,7 @@ async function reportTo(link: PircdLink): Promise<void> {
   try {
     const command = await runnable(piCommand()).catch(() => piCommand());
     const r = await ownReport(process.env, command, () => tmuxAt(process.env), () => herdrAt(process.env), () => rexHere(process.env, run));
+    r.agentPid = process.pid;
     const sent = link.sendFrame(reportFrame(r));
     proc.host.log(`pircd: ${sent ? "reported" : "could not report"} what launching beside this pi needs`);
   } catch (err) {

@@ -10,6 +10,7 @@ import { ComputerReplySchema, ComputerSchema, RejectionSchema, type Computer, ty
 import { launchFolder } from "../launch.ts";
 import { compareReleases, isRelease } from "./builds.ts";
 import { MODEL, INVALID, NOT_OFFERED, type ModelHost } from "./model.ts";
+import type { Moves } from "./moves.ts";
 import { MODEL_MINOR } from "./wire.ts";
 
 /** How long a launch's reply is kept for its repeats. */
@@ -46,6 +47,9 @@ export interface LaunchAs {
 }
 
 export interface ComputerOptions {
+  // Restarting and moving agents (Restart, Move, ListGroups); unset where
+  // pircd does not launch.
+  moves?: Moves;
   name: string;
   hostname: string;
   pircdVersion: string;
@@ -79,7 +83,7 @@ const COMPUTER_KEPT_MS = 2000;
 const reject = (code: number, message: string): Rejection => create(RejectionSchema, { code, message });
 
 /** The computer from what its adapters said, its launchers and versions. */
-export function computerOf(o: Pick<ComputerOptions, "name" | "hostname" | "pircdVersion" | "launchers" | "launcher">, manifests: Manifest[]): Computer {
+export function computerOf(o: Pick<ComputerOptions, "name" | "hostname" | "pircdVersion" | "launchers" | "launcher" | "moves">, manifests: Manifest[]): Computer {
   // Each agent once: the manifest of its newest adapter.
   const by = new Map<string, Manifest>();
   for (const m of manifests) {
@@ -109,7 +113,7 @@ export function computerOf(o: Pick<ComputerOptions, "name" | "hostname" | "pircd
     }
     parts.push({ name: `${m.agent!.name} adapter`, version: v, status, why });
   }
-  return create(ComputerSchema, { name: o.name, hostname: o.hostname, models: [MODEL], pircdVersion: o.pircdVersion, agents, launchers: o.launchers(), launcher: o.launcher(), parts });
+  return create(ComputerSchema, { name: o.name, hostname: o.hostname, models: [MODEL], pircdVersion: o.pircdVersion, agents, launchers: o.launchers(), launcher: o.launcher(), parts, moves: !!o.moves });
 }
 
 export class ComputerService {
@@ -165,6 +169,23 @@ export class ComputerService {
         const folder = this.folders.get(`${b.value.agent}\n${b.value.past}`);
         if (folder === undefined) return Promise.resolve(reject(INVALID, "list the agent's past sessions first: this one is not known here"));
         return this.once(client, r.idempotencyKey, () => this.launch(b.value.agent, folder, b.value.launcher, b.value.name, b.value.past, besideOf(as, b.value.beside)));
+      }
+      case "restart":
+      case "move":
+      case "groups": {
+        const moves = this.o.moves;
+        if (!moves) return Promise.resolve(reject(NOT_OFFERED, "this computer's pircd does not start agents, so it cannot restart or move them"));
+        if (b.case === "groups") return moves.groups().then((gs) => create(ComputerReplySchema, { body: { case: "groups", value: { groups: gs.map((g) => ({ id: g.id, kind: g.kind, name: g.name, number: g.number })) } } }));
+        const v = b.value;
+        return this.once(client, r.idempotencyKey, async () => {
+          const launchId = this.o.newLaunchId();
+          try {
+            const started = b.case === "restart" ? (await moves.restart(v.instance, v.session, launchId), launchId) : await moves.move(v.instance, v.session, (v as { group: string }).group, launchId);
+            return create(ComputerReplySchema, { body: { case: "launched", value: { launchId: started } } });
+          } catch (e) {
+            return reject(INVALID, (e as Error).message);
+          }
+        });
       }
     }
     return Promise.resolve(reject(INVALID, "an empty request"));

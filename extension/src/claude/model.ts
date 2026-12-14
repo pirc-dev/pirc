@@ -63,8 +63,12 @@ export interface ClaudeOptions {
   readPlan?: (path: string) => string | undefined;
   /** The session this one took the place of in the process (a /clear, a resume). */
   replaces?: string;
+  /** The launch that started Claude Code (PIRC_LAUNCH), for its first session. */
+  launchId?: string;
   /** When each message of the transcript was written, by uuid. */
   stamps?: (transcript: string) => Map<string, number>;
+  /** The model's message each assistant row is a part of, by uuid (stepsOf). */
+  steps?: (transcript: string) => { steps: Map<string, string>; results: Map<string, number> };
   /** The messages sent while a turn ran, oldest first, from the transcript. */
   queued?: (transcript: string) => { at: number; text: string }[];
   /** Where Claude Code's terminal is (place.ts), if known. */
@@ -318,7 +322,10 @@ export class ClaudeSession {
       agent: { id: "claude-code", name: "Claude Code", adapterVersion: this.o.version },
       name: this.name,
       replaces: this.o.replaces ?? "",
+      launchId: this.o.launchId ?? "",
       folder: String(h.cwd ?? ""),
+      // Claude Code resumes a session by its ID (--resume).
+      pastId: String(h.sessionId),
       runsAt: 1,
       startedAt: BigInt(this.now()),
       state: { status: 1 },
@@ -342,6 +349,17 @@ export class ClaudeSession {
     // When each was written, from the transcript; a row it lacks takes the
     // time of the one before.
     const stamps = rows.length && this.o.stamps ? this.o.stamps(this.transcript) : new Map<string, number>();
+    // A message's parallel calls come as a row each, a result in each: the
+    // results wait for the message's last call, and come as they finished,
+    // as they did live.
+    const { steps, results: finished } = rows.length && this.o.steps ? this.o.steps(this.transcript) : { steps: new Map<string, string>(), results: new Map<string, number>() };
+    let step = "";
+    let results: { at: number; entries: MessageInitShape<typeof EntrySchema>[] }[] = [];
+    const settle = () => {
+      for (const r of results.sort((a, b) => a.at - b.at)) out.push(...r.entries);
+      results = [];
+      step = "";
+    };
     let at = 0n;
     let turns = 0;
     let turnId = "";
@@ -370,6 +388,7 @@ export class ClaudeSession {
         if (!begun) while (q < queued.length && queued[q].at < t) q++;
         begun = true;
         for (; q < queued.length && queued[q].at < t; q++) {
+          settle();
           at = BigInt(queued[q].at);
           user(queued[q].text, false);
         }
@@ -377,9 +396,13 @@ export class ClaudeSession {
       }
       if (r.role === "user") {
         // Each prompt typed starts a turn of the history.
+        if (r.text) settle();
         user(r.text ?? "", true);
         continue;
       }
+      const s = r.uuid ? (steps.get(r.uuid) ?? "") : "";
+      if (!s || s !== step) settle();
+      step = s;
       const uses = r.toolUses ?? [];
       if (r.text) out.push({ id: this.id(`h${n++}`), turnId, at, ...this.cut(r.text, (t) => ({ kind: { case: "agent" as const, value: { blocks: [{ kind: 1, text: t }], stopReason: uses.length ? 2 : 1 } } })) });
       for (const u of uses) out.push(this.callEntry(u.tool_use_id, u.tool, JSON.stringify(u.input ?? {}), turnId, at));
@@ -389,11 +412,14 @@ export class ClaudeSession {
         const input = JSON.stringify(u.input ?? {});
         // Counted by the plugin before it cut the input.
         const changes = changesOf(u.tool, input, u.text).map((c) => (Array.isArray(u.counts) ? { ...c, added: Number(u.counts[0]) || 0, removed: Number(u.counts[1]) || 0 } : c));
-        out.push(this.resultEntry(u.tool_use_id, u.isError === true, u.text, changes, turnId, at));
+        const entries = [this.resultEntry(u.tool_use_id, u.isError === true, u.text, changes, turnId, at)];
         const sent = u.tool === "SendUserFile" && u.isError !== true ? this.sentEntry(u.tool_use_id, input, turnId, at) : undefined;
-        if (sent) out.push(sent);
+        if (sent) entries.push(sent);
+        // One the transcript does not place keeps its place among the rest.
+        results.push({ at: finished.get(u.tool_use_id) ?? (results.at(-1)?.at ?? -1) + 1e-6, entries });
       }
     }
+    settle();
     for (; begun && q < queued.length; q++) {
       at = BigInt(queued[q].at);
       user(queued[q].text, false);

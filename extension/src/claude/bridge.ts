@@ -16,14 +16,14 @@ import { ManifestSchema } from "@pirc/protocol/local";
 
 import { standIn, type Model, type PromptPart } from "../agent/standin.ts";
 import { configPath, pircdSettings } from "../config.ts";
-import { onPath } from "../launch.ts";
+import { LAUNCH_ENV, onPath } from "../launch.ts";
 import { ModelAdapter } from "../model/adapter.ts";
 import type { PiFrameKind } from "../pircd/wire.ts";
 import { MODEL_MINOR } from "../pircd/wire.ts";
 import { ClaudeSession, photoLine } from "./model.ts";
 import { readLines } from "./lines.ts";
 import { HistoryParts } from "./parts.ts";
-import { pastSessions, queuedOf, stampsOf, titleOf } from "./past.ts";
+import { pastSessions, queuedOf, stampsOf, stepsOf, titleOf } from "./past.ts";
 
 declare const PIRC_VERSION: string;
 const VERSION = typeof PIRC_VERSION === "string" ? PIRC_VERSION : "dev";
@@ -138,6 +138,8 @@ const s = standIn(
   {
     name: "Claude Code",
     version: VERSION,
+    // Claude Code starts the bridge itself (the plugin's process.open).
+    pid: process.ppid,
     requests: ["prompt", "abort", "setModel", "setThinkingLevel", "compact", "rename", "answer", "attachmentChunk", "historyRequest", "listModels", "statsRequest", "listCommands", "setMuted"],
     models: () => MODELS,
     api: "anthropic-messages",
@@ -477,6 +479,7 @@ function modelLine(e: Record<string, any>): void {
         keepSent,
         title: titleOf,
         stamps: stampsOf,
+        steps: stepsOf,
         queued: queuedOf,
         readPlan: (path) => {
           try {
@@ -486,6 +489,9 @@ function modelLine(e: Record<string, any>): void {
           }
         },
         replaces,
+        // The launch's ID names the session Claude Code started with, not
+        // one that took its place.
+        launchId: replaces ? undefined : process.env[LAUNCH_ENV],
         place: () => places.current,
       });
       c.onLine(e);

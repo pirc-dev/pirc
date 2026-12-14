@@ -559,6 +559,12 @@ export class Live {
     return false;
   }
 
+  /** The session's file, once pi has saved it (pi writes it with the first reply). */
+  sessionFile(): string | undefined {
+    const file = this.ctx.sessionManager.getSessionFile();
+    return file && existsSync(file) ? file : undefined;
+  }
+
   // The session's totals as the last announcement read them.
   private totalsRead: ReturnType<typeof sessionTotals> | undefined;
   totals(): ReturnType<typeof sessionTotals> | undefined {

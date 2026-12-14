@@ -100,3 +100,10 @@ if command -v pi >/dev/null && command -v tmux >/dev/null; then
 else
   echo "skipped: needs pi and tmux on PATH"
 fi
+
+step "end to end: restarting, moving and renaming an agent's tab in Rex, tmux and herdr"
+if command -v rex >/dev/null && command -v tmux >/dev/null && command -v herdr >/dev/null; then
+  node --experimental-transform-types --no-warnings extension/test/relocate-e2e.ts
+else
+  echo "skipped: needs rex, tmux and herdr on PATH"
+fi

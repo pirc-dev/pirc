@@ -8,6 +8,19 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Extension, web app and app: with the session model, an agent running in
+  Rex, tmux or herdr can be restarted from its actions, stopped and
+  started again on the same session in its terminal, or moved to another
+  Rex session, tmux session or herdr workspace of the computer; and
+  renaming a session from a client renames its tab or window when the
+  agent is alone in it. A restart starts the agent with your `"agents"` arguments in
+  host.json, as PiRC's launches do, not the ones it was first started
+  with. Needs pircd launching (the default) and agents on this release.
+- Extension: Claude Code started from a client (New agent) announces its
+  launch, so the client opens its chat once it connects, as it does pi's.
+- Extension: a Claude Code session's history shows parallel tool calls as
+  they came live, the calls and then their results, not each call's result
+  after it.
 - Extension: the session model is on by default; `"model": false` in
   host.json (or `PIRC_MODEL=0`) turns it off. Apps from before the model
   keep working with it on. On a relay of your own, pircd now carries the
