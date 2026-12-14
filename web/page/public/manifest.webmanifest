@@ -1,7 +1,7 @@
 {
   "name": "PiRC",
   "short_name": "PiRC",
-  "description": "Your pi sessions, from anywhere.",
+  "description": "Your pi and Claude Code sessions, from anywhere.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
