@@ -134,6 +134,15 @@ class SessionView {
         agent: agent, agentName: agentName,
       );
 
+  SessionView withAsks(bool working, List<QuestionView>? questions) => SessionView(
+        id: id, sessionId: sessionId, hostLabel: hostLabel, hostname: hostname, name: name, first: first, cwd: cwd,
+        model: model, thinking: thinking, working: working, compacting: compacting, startedAt: startedAt,
+        piVersion: piVersion, extensionVersion: extensionVersion, requests: requests, place: place,
+        launcher: launcher, launchId: launchId, startsAgents: startsAgents, launcherLabel: launcherLabel,
+        launcherDescription: launcherDescription, launcherUnavailable: launcherUnavailable, updateAvailable: updateAvailable, notificationsMuted: notificationsMuted, last: last, questions: questions, notice: notice, usage: usage,
+        agent: agent, agentName: agentName,
+      );
+
   factory SessionView.fromJson(Json j) => SessionView(
         id: j['id'] as String,
         sessionId: j['sessionId'] as String,

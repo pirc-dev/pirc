@@ -4,7 +4,8 @@
 // (extension/test/hosted-model.ts). The session on screen is subscribed
 // through the app's link (lib/hosted/model_link.dart) and held: the
 // entries before those held page in, a prompt is answered, a request is shown and
-// answered, off screen then back it is whole again, and a rewind moves
+// answered (shown as today's question on the session's view), off screen
+// then back it is whole again, and a rewind moves
 // what is shown back to an entry held.
 //
 // PIRC_TEST_RELAY, an origin such as wss://relay.example, runs it against
@@ -212,6 +213,10 @@ void main() {
     computer.say('ask Run make?');
     final q = await until('the request', () => link.state('pi-a', 's-a')!.requests.firstOrNull);
     expect(q.title, 'Run make?');
+    // On the session's view as today's question, by id and revision, for
+    // the chat's card and the list's line: no announcement says it.
+    final shown = await until('the question on the view', () => client.snapshot().sessions.where((x) => x.id == a.id).firstOrNull?.questions?.firstOrNull);
+    expect([shown.id, shown.kind, shown.title, shown.options, shown.answerable], ['${q.id}#${q.revision}', 'select', 'Run make?', ['Yes', 'No'], true]);
     final ans = await link.command('pi-a', 's-a', m.SessionCommand(answer: m.Answer(requestId: q.id, revision: q.revision, optionId: 'yes')));
     expect(ans.hasRejection(), isFalse, reason: ans.rejection.message);
     await computer.until((l) => l == 'answer Run make? yes');

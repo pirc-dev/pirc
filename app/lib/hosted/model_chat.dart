@@ -18,6 +18,7 @@ import '../gen/pirc/v1alpha1/common.pb.dart' as common;
 import '../gen/pirc/v2alpha1/computer.pb.dart' show ComputerRequest, Group, Launch, ListGroups, Move, Restart;
 import '../gen/pirc/v2alpha1/session.pb.dart';
 import 'model_link.dart';
+import 'model_requests.dart' show questionOf;
 
 /// The idempotency key of a prompt sent as one of today's requests: the
 /// request's ID after it.
@@ -161,6 +162,25 @@ ChatView chatOf(SessionState s, PutImage put, {FetchPhoto? photo}) {
   );
 }
 
+/// Whether a session works, and what it asks, as its v2 link says: working
+/// (status 2) or waiting for the person (3), whose turn Stop ends; its open
+/// requests once its state is held whole, else, while it waits on a
+/// request, its words for it, which the list shows. Null without its info.
+({bool working, List<QuestionView>? questions})? asksOf(ModelLink link, String instance, String session, SessionInfo? info) {
+  if (info == null) return null;
+  final status = info.state.status;
+  final working = status == 2 || status == 3;
+  if (link.current(instance, session)) {
+    final requests = link.state(instance, session)?.requests ?? const <Request>[];
+    return (working: working, questions: requests.isEmpty ? null : [for (final r in requests) questionOf(r)]);
+  }
+  if (status == 3 && info.state.waitingFor == 1) {
+    final said = info.state.waitingText;
+    return (working: working, questions: [QuestionView(id: '', kind: 'custom', title: said.isEmpty ? 'Asks you something' : said, answerable: false, askedAt: 0)]);
+  }
+  return (working: working, questions: null);
+}
+
 /// Each change a v2 link says of a session, as that session's chat for the
 /// Client, at most once a frame: a reply streams as many changes. A chat
 /// with fewer than historyLimit items and more before them pages them in.
@@ -195,12 +215,15 @@ class ModelChats {
       if (link.computer case final c?) for (final a in c.agents)
         if (a.agent.id.isNotEmpty) (id: a.agent.id, name: a.agent.name, launch: a.launch, why: a.why),
     ]);
-    // Each session's agent, for its row, watched or not.
+    // Each session's agent, and whether it works or asks, for its row,
+    // watched or not.
     for (final x in link.sessions()) {
+      if ((instance != null && x.instance != instance) || (session != null && x.session != session)) continue;
+      final ref = common.SessionRef(hostKey: hostKey, instanceId: x.instance, sessionId: x.session);
+      client.modelAsks(ref, link.closed ? null : asksOf(link, x.instance, x.session, x.info));
       final agent = x.info?.agent;
       if (agent == null || agent.id.isEmpty) continue;
-      if ((instance != null && x.instance != instance) || (session != null && x.session != session)) continue;
-      client.modelAgent(common.SessionRef(hostKey: hostKey, instanceId: x.instance, sessionId: x.session), agent.id, agent.name);
+      client.modelAgent(ref, agent.id, agent.name);
     }
     if (instance == null || session == null) return;
     _due['${hex(hostKey)} $instance $session'] = (link: link, ref: common.SessionRef(hostKey: hostKey, instanceId: instance, sessionId: session));

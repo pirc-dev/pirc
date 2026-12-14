@@ -72,6 +72,10 @@ class _Live {
   // Its chat comes whole from a v2 link (modelChat): no history is asked
   // for it, and today's events for it are not taken.
   bool model = false;
+  // Whether it works, and its questions, as its announcement says: shown
+  // again once its v2 link no longer says them (modelAsks).
+  bool announcedWorking = false;
+  List<QuestionView>? announcedQuestions;
 }
 
 class _Pending {
@@ -481,9 +485,22 @@ class Client {
     // version, which is how a computer that does not speak the session
     // model tells it.
     final bridge = _bridges[a.piVersion];
-    final view = _sessionView(id, e, a).withLast(last).withAgent(agent?.id ?? bridge ?? unsaidAgent, agent?.name ?? (bridge != null ? a.piVersion : null));
+    final announced = _sessionView(id, e, a);
+    // Whether it works and what it asks, from its v2 link while one says
+    // them; today's announcement says neither for such a session.
+    final told2 = _asks[id];
+    final asks = told2?.session == ref.sessionId ? told2 : null;
+    final view = (asks == null ? announced : announced.withAsks(asks.working, asks.questions))
+        .withLast(last)
+        .withAgent(agent?.id ?? bridge ?? unsaidAgent, agent?.name ?? (bridge != null ? a.piVersion : null));
+    if (s != null) {
+      s.announcedWorking = announced.working;
+      s.announcedQuestions = announced.questions;
+    }
     if (s == null) {
-      final live = _Live(view, ref, _seeded(ref.sessionId));
+      final live = _Live(view, ref, _seeded(ref.sessionId))
+        ..announcedWorking = announced.working
+        ..announcedQuestions = announced.questions;
       _sessions[id] = live;
       onEvent(SessionChanged(view));
       if (live.chat.items.isNotEmpty) onEvent(ChatReset(id, live.chat));
@@ -685,6 +702,29 @@ class Client {
     s.view = s.view.withAgent(id, name);
     onEvent(SessionChanged(s.view));
   }
+
+  /// Whether a session works, and its open requests as questions, as its
+  /// v2 link says (hosted/model_chat.dart): the session's status 2 or 3,
+  /// and its requests (model_requests.dart questionOf). Null once the link
+  /// no longer says them: the announcement's again.
+  void modelAsks(SessionRef ref, ({bool working, List<QuestionView>? questions})? asks) {
+    final key = viewId(ref);
+    if (asks == null) {
+      if (_asks.remove(key) == null) return;
+    } else {
+      _asks[key] = (session: ref.sessionId, working: asks.working, questions: asks.questions);
+    }
+    final s = _sessions[key];
+    if (s == null || s.ref.sessionId != ref.sessionId) return;
+    final view = asks == null ? s.view.withAsks(s.announcedWorking, s.announcedQuestions) : s.view.withAsks(asks.working, asks.questions);
+    if (jsonEncode(view.toJson()) == jsonEncode(s.view.toJson())) return;
+    s.view = view;
+    onEvent(SessionChanged(view));
+  }
+
+  // What each session's v2 link says of its work and questions, by its
+  // view's ID, from modelAsks.
+  final _asks = <String, ({String session, bool working, List<QuestionView>? questions})>{};
 
   /// The agent a session was last seen to run, kept on the phone, shown
   /// until its computer says one.

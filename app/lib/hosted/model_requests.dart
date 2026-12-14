@@ -10,6 +10,7 @@ import 'package:fixnum/fixnum.dart';
 import 'package:protobuf/well_known_types/google/protobuf/timestamp.pb.dart' show Timestamp;
 
 import '../core/protocol.dart' as v1;
+import '../core/view.dart' show OptionView, QuestionView, QuestionnaireItemView;
 import '../gen/pirc/v2alpha1/computer.pb.dart';
 import '../gen/pirc/v2alpha1/session.pb.dart';
 import 'model_chat.dart' show v1Key;
@@ -73,6 +74,57 @@ bool answerable(Request r) {
       return r.picker.entries.isNotEmpty && r.picker.entries.length <= _selectMax;
     default:
       return false;
+  }
+}
+
+/// A request as today's question (derive.ts questionOf): the chat's card
+/// and the list's line, answered through [ModelRequests].
+QuestionView questionOf(Request r) {
+  final id = questionId(r);
+  final message = r.text.isEmpty ? null : r.text;
+  QuestionView custom([String? text]) => QuestionView(id: id, kind: 'custom', title: r.title, message: text ?? message, answerable: false, askedAt: 0);
+  QuestionView select(List<Option> options, bool answerable) =>
+      QuestionView(id: id, kind: 'select', title: r.title, message: message, options: [for (final o in options) o.label], answerable: answerable, askedAt: 0);
+  if (r.atComputer) return custom();
+  switch (r.whichKind()) {
+    case Request_Kind.permission:
+      final opts = [for (final o in r.permission.options) if (!o.atComputer) o];
+      return select(opts, opts.isNotEmpty);
+    case Request_Kind.planReview:
+      final opts = [for (final o in r.planReview.options) if (!o.atComputer) o];
+      if (opts.isNotEmpty) return select(opts, true);
+      if (r.planReview.takesReply) return QuestionView(id: id, kind: 'input', title: r.title, message: message, answerable: true, askedAt: 0);
+      return custom();
+    case Request_Kind.form:
+      final qs = r.form.questions;
+      if (qs.length == 1 && qs.single.kind == 3) return QuestionView(id: id, kind: 'confirm', title: r.title, message: qs.single.text.isNotEmpty ? qs.single.text : message, answerable: true, askedAt: 0);
+      if (qs.length == 1 && (qs.single.kind == 1 || qs.single.kind == 2)) {
+        return QuestionView(id: id, kind: 'input', title: r.title, message: qs.single.text.isNotEmpty ? qs.single.text : message, answerable: !qs.single.secret, askedAt: 0);
+      }
+      return QuestionView(
+        id: id,
+        kind: 'questionnaire',
+        title: r.title,
+        message: message,
+        answerable: qs.every((x) => x.kind == 4 || x.kind == 5),
+        askedAt: 0,
+        items: [
+          for (final x in qs)
+            QuestionnaireItemView(
+              header: x.header,
+              question: x.text,
+              options: [for (final o in x.options) OptionView(label: o.label, description: o.description.isEmpty ? null : o.description)],
+              multiSelect: x.kind == 5,
+            ),
+        ],
+      );
+    case Request_Kind.picker:
+      final opts = r.picker.entries;
+      return select(opts, opts.isNotEmpty && opts.length <= _selectMax);
+    case Request_Kind.url:
+      return custom([r.text, r.url.url].where((x) => x.isNotEmpty).join('\n'));
+    default:
+      return custom();
   }
 }
 
