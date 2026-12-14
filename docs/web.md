@@ -219,49 +219,20 @@ not in `web/`, since they belong to neither client.
 - **Page**: React, TypeScript, Vite and Tailwind, with our own components,
   using Radix's unstyled parts only where accessibility is hard to get right
   (menus, dialogs).
-- **Looks, chosen in the app: "New" (the default, section below), "Native", "Quiet",
-  "Triage" and "Cockpit"**, each from a mock-up of its own. Quiet is
-  type and hairlines, colour kept for status: the agent's replies in
-  Literata, a serif drawn for long reading on screens; the interface in
-  Atkinson Hyperlegible Next; code, paths and tool calls in JetBrains Mono.
-  Triage is cards and soft status tiles on a grey page, one blue accent
-  for what can be done, set in Geist and Geist Mono. Triage's mock-up had
-  an inbox of cards on top ("Waiting for you"), which did not prove useful
-  and is left out: every look lists sessions by host and group. Native makes the app feel shipped with the
-  phone: the system's grouped grey with white cards, a round tinted badge
-  for each status where a messaging app puts a face, its blue, and the
-  system's own font (San Francisco on Apple's, Roboto on Android), so it
-  downloads none. Cockpit is the pane beside tmux: Catppuccin (Latte in
-  light, Mocha in dark), IBM Plex Sans for prose and JetBrains Mono for
-  anything one would type in a terminal (names, places, times, tools),
-  counts as status symbols ("✓3 ◐4 · 19"), tool calls and code in bordered
-  boxes.
-- **One page in every look.** The screens and their behaviour are
-  shared; a look is only how they are dressed, never what the list or a
-  chat contain. `look.ts` puts `data-look` on the root element before the
-  first render, with `data-shape` for the shape it builds on: Native
-  dresses Triage's cards ("cards"), Cockpit Quiet's page ("page").
-  `index.css` holds every palette, light and dark (dark under
-  `data-scheme="dark"`, which `look.ts` sets from Settings › Light or dark:
-  the system's setting, followed as it changes, unless Light or Dark is
-  chosen, kept in this browser), under one set of names given to Tailwind as colours and fonts
-  (each look's own names mapped onto Quiet's). Classes prefixed `cards:`,
-  a Tailwind variant, apply to both card looks; `triage:`, `native:` and
-  `cockpit:` to one look, after `cards:`. A component differs by look
-  only where its markup must: Native's round send arrow. The first pages
-  (signing in, adding a browser, the hosted client's join) are always in
-  Native, one centred column under the app's icon, PiRC's one mark in
-  every look; on a computer the action sits under the title, on a phone
-  low enough for a thumb (page/src/screen.tsx). Reason: most who see them
-  have chosen no look yet, and PiRC should look the same before signing
-  in whatever a browser kept.
-  Reason: separate sets of components would build every feature and fix
-  more than once, and each set would miss fixes the others had. The price:
-  each change to the page is dressed and looked at in every look.
-- **New, the redesign on trial.** A fifth look, chosen in Settings,
-  meant to replace the other four once tried: Native's markup (the page
-  carries `data-look="native"` and `data-new`; `new:` where it differs)
-  with one palette of tinted greys, one accent, four text sizes (17, 15,
+- **One look**: grouped cards on tinted greys in the system's own font
+  (San Francisco on Apple's, Roboto on Android), so the page downloads
+  none. `look.ts` sets `data-scheme` on the root element before the
+  first render, from Settings › Light or dark: the system's setting,
+  followed as it changes, unless Light or Dark is chosen, kept in this
+  browser. `index.css` holds the palette, light and dark, under one set
+  of names given to Tailwind as colours and fonts. The first pages
+  (signing in, adding a browser, the hosted client's join) are one
+  centred column under the app's icon, PiRC's one mark; on a computer
+  the action sits under the title, on a phone low enough for a thumb
+  (page/src/screen.tsx). Rejected: several looks to choose from in
+  Settings. Each change to the page had to be dressed and looked at in
+  every one, and the one tried as the redesign served on its own.
+- **What it looks like**: one palette of tinted greys, one accent, four text sizes (17, 15,
   13, 11) and the work in one mono font; colour for status only where pi
   needs the person (an orange for asking) and as small marks. The chat:
   the person's messages
@@ -329,40 +300,6 @@ not in `web/`, since they belong to neither client.
   so that green never says "it worked". Paths stay out of sight: the
   list and the header name the host, the folder only on pointing at it.
   Reason: rich where the content has meaning, quiet everywhere else.
-- **How far Triage is dressed.** Every screen wears it: the list's rows
-  and groups on cards, status tiles, the chat's blue bubbles and tool
-  cards, the sheets' rows on cards, the model picker, the connection line
-  and a table full screen.
-  Where the two designs differed in layout rather than dress, one layout
-  serves both: the chat's header keeps Quiet's two lines, and the model
-  picker stays full screen on a phone rather than a tall sheet. Left out:
-  the glyph beside each sheet row. Reason: a second layout per screen is
-  where two looks would start to drift into two apps.
-- **Native and Cockpit, against their mock-ups**, as Triage, on the same
-  rule: one layout and one behaviour for every
-  look. Every screen wears each, including what the mock-ups did not
-  draw (forking from a message, Clone, the window headings). Taken: the
-  palettes, fonts and shapes above; Native's badges, pills for a group's
-  counts, filled search field, inset cards, white chat with grey tool
-  cards and round arrow to send when idle, and the first pages' look;
-  Cockpit's symbol counts, mono names, groups
-  set one step in under their host, bordered tool and code boxes, labels in the accent for
-  a reply's headings. Not taken, because each
-  changes what the app shows or does rather than how: Native's filter
-  (All, Needs you, Working) and its back button's count of finished
-  sessions; Cockpit's summary of every session in each chat's header,
-  its tmux-like status line, and a cost meter in the notice. Not taken
-  because they are a second layout: Native's thinking level as a
-  pull-down, Rename as an alert and New session as an action sheet, and
-  the coloured icon beside each sheet row; Cockpit's three equal composer buttons (the composer is the
-  shared one, with Queue/Steer and Stop apart). Not possible yet: a
-  thinking block's time (pi does not send it), and previews of the latest
-  message, which the list does not show. A tool's time and syntax colours
-  in code are taken (section 6), as are Cockpit's keys and Native's
-  folding title, both below.
-- **The choice is kept in the browser**, per device, as which hosts are
-  open is; it is set in Settings (below).
-  New is the default. A browser that chose a look keeps it.
 - **The session's actions are a sheet** from the bottom: model, thinking
   level as one row of seven ("min" and "med" shortened, so that it fits a
   phone), cost and context (what it has cost and how full the context is,
@@ -390,15 +327,14 @@ not in `web/`, since they belong to neither client.
   sends again after each of pi's messages; a row from an older extension has
   neither. Reason: which sessions are filling up or dear is a reason to
   open one, and would otherwise show only inside it.
-- **Text contrast**: every look's secondary and tertiary text (`--ink2`,
+- **Text contrast**: the secondary and tertiary text (`--ink2`,
   `--ink3`) is at least 4.5:1 (WCAG AA) on its paper, cards, sheets and
   the grey wash over each, light and dark, with a step kept between the
   two, and red text on its pale red likewise; web/test/contrast.test.ts
   holds the colours to it, and the app's test/contrast_test.dart its own.
   File chips in a message's bubble take the bubble's text colour,
-  outlined, as grey on the accent's blue could not be read. Reason: the
-  Quiet and Native looks' tertiary grey was about 3:1, as iOS's own
-  tertiary label is; the step down stays, at a darker shade.
+  outlined, rather than grey on the bubble. Reason: iOS's own tertiary
+  label is about 3:1; the step down stays, at a darker shade.
 - **High contrast** (Windows' forced colours): the system paints every
   background in its own colour and drops shadows, so a shape drawn by a
   fill or a ring (Tailwind's rings are shadows) would vanish. Those
@@ -429,10 +365,9 @@ not in `web/`, since they belong to neither client.
   how long ago in words ("4 minutes ago"), then its window or where it
   runs, a mute, its cost and context (page/src/listsaid.ts, the same in
   the apps); a host's or group's fold shows its counts with their words
-  and the total as "2 sessions" (Cockpit's symbols "◐1 · 2", their words
-  on hover), and says its name and counts ("ci, 1 working, 2 sessions"),
+  and the total as "2 sessions", and says its name and counts ("ci, 1 working, 2 sessions"),
   whether it is open its expanded state. The list's own counts above keep
-  their words in every look ("✓4 new ◐5 working 19 in all" in Cockpit).
+  their words.
   Reason: symbols alone say nothing to someone new, and the top counts
   are where a reader learns what the group rows' symbols mean.
 - The page's title, in the browser's tab, window and history, says what
@@ -440,7 +375,7 @@ not in `web/`, since they belong to neither client.
   "Settings", then PiRC; before it, in brackets, how many sessions are
   asking or have news, as the list counts them, so that a tab in the
   background shows pi is asking: "(2) docs · PiRC" (page/src/title.ts).
-- **The composer, while pi works** (from Triage): Stop turn on a line of its
+- **The composer, while pi works**: Stop turn on a line of its
   own, by "Working · 27m 22s" ("Working · 27m" on a phone's width, the
   word kept, the seconds let go), and away from the send button; and
   Send, the same button as when pi is idle, which steers. Held on a touch
@@ -465,8 +400,8 @@ not in `web/`, since they belong to neither client.
   what was chosen is never hidden. Stop stays its own button, not Send
   turned into Stop as in chat apps where one cannot write while a reply
   comes: here one can, and Stop would vanish while writing. Stop next to
-  Send would be one slip from the wrong one. An empty Send is grey in
-  every look, as a disabled button.
+  Send would be one slip from the wrong one. An empty Send is grey, as
+  a disabled button.
 - **Enter sends, Shift+Enter makes a new line**, except while the
   screen's own keyboard is up, whose return key is the only way to a new
   line there, and the button sends. Cmd/Ctrl+Enter sends everywhere. As
@@ -510,23 +445,8 @@ not in `web/`, since they belong to neither client.
   every width, hidden or not, so that turning a tablet or resizing a window keeps the
   chat's draft and pending messages and the list's search. Beside the
   list the chat has no back button, and its actions sit by its title.
-- **Headers fold on scroll** (from the Quiet and Native mock-ups). The list's header scrolls away; once it has passed, a bar
-  of one line holds the list's title and its counts at the top, with the
-  search held under it, and tapping the bar goes back to the top. Under
-  the search, a host's name is held while its sessions scroll by, until
-  the next host's pushes it away, so that a row far down a long list
-  still says where it runs. The bar
-  takes no room of its own, so nothing moves when it shows. On a phone
-  the chat's header lies over the chat and folds to one line (back,
-  status, title, context and cost, actions) while the reader is back in
-  the chat: neither at its end, where one arrives and writes, nor at its
-  top; the line under the title (where it runs, its folder, model,
-  thinking) returns at either. The chat starts below the unfolded header,
-  so folding moves nothing and never stops a scroll under way. Native
-  dresses both as its system's translucent bars, the list's title
-  centred. Not on a laptop's chat, where the header is already two
-  lines. Reason: a phone's height is the chat's, and folding only while
-  reading back keeps the details where the reader writes.
+- **Headers stay put**: neither the list's header nor the chat's folds
+  on scroll. Reason: on a phone the chat's header is already one line.
 - **The chat header's path is a path of links**: under the title, the
   host and its tmux session or herdr workspace (`studio › work`) open
   their lists, as Back would on a phone; on a laptop or tablet the list
@@ -604,14 +524,12 @@ not in `web/`, since they belong to neither client.
   ended (/quit), and an item that waits for the turn says so ("Quit pi:
   stop the turn first") rather than only greyed. Reason: "Stop" meant four
   things, and a greyed item gave no reason.
-- **Keys on a computer** (from the Cockpit mock-up): j and k
+- **Keys on a computer**: j and k
   move through the rows of the list and Enter opens one; n opens the next
   session waiting for the reader (those asking a question, then those
   finished since last open, each in the list's order, round again); Esc
-  stops the turn in the open chat, as in pi's terminal. In every look, since
-  they are what the app does; Cockpit alone prints them on its buttons
-  (esc on Stop, ⏎ on Send), and every look lists them in Settings, with a
-  switch to turn them off; ? opens Settings, and Esc leaves it, as its Done does beside the list. Only where there is a mouse or
+  stops the turn in the open chat, as in pi's terminal. Settings lists
+  them, with a switch to turn them off; ? opens Settings, and Esc leaves it, as its Done does beside the list. Only where there is a mouse or
   trackpad (as Enter sending is), never while typing in a field, with a
   modifier held, or while a sheet is open, which Esc closes instead. Esc
   in the message box leaves it, and only a second Esc stops the turn, so that
@@ -625,11 +543,8 @@ not in `web/`, since they belong to neither client.
   same numbers from a hardware keyboard. Reasons: a letter alone can be pressed by
   mistake or by voice control, hence the switch; the mock-up's status
   line was not taken, Settings being where the app's other settings are.
-- **Search stays at the top of the list**, held there while the list
-  scrolls under it. Triage had it at the bottom of a phone's screen, in
-  the thumb's reach; but at the top it is in one place at every width,
-  where lists usually keep it, and with no inbox it is the first thing on
-  the home screen. A result marks what matched in its title and in where
+- **Search**: on a phone a floating button at the foot of the list, in
+  the thumb's reach; beside the chat a field at the top of the list. A result marks what matched in its title and in where
   it runs, underlined in bold, as the model picker does; a match only in its folder, model or latest message marks
   nothing, as those are not shown.
 - **Settings is a screen of its own**, at
@@ -638,7 +553,7 @@ not in `web/`, since they belong to neither client.
   laptop it is where a chat would be, the list beside it, and the button
   closes it again. Back, or Esc, returns to the chat or list it was
   opened from. First "This browser": notifications (a switch, with a
-  line saying why when it cannot be used, and a test), the look (one
+  line saying why when it cannot be used, and a test), light or dark (one
   segmented control) and, on a computer, the keys (a switch, and the
   keys listed). Then "Hosts" and "Clients" (design section 5.3): every host and
   every client registered with the relay, a dot for online, this app's
@@ -658,13 +573,8 @@ not in `web/`, since they belong to neither client.
   and would not hold what is to come, sign-in settings such as how long a
   sign-in lasts. Not taken: a card
   on the list asking a phone to turn notifications on.
-- **Fonts are part of the page**, from Fontsource's packages (SIL Open
-  Font License 1.1), not loaded from Google: the CSP allows the page's own
-  files only, and opening the app should not tell anyone else. Every
-  look's fonts are in the page, but only their `@font-face` rules load
-  with it: a browser fetches a font's file when it first sets text in it,
-  so a look not chosen downloads nothing. Native names the system's
-  fonts, which need no file.
+- **Fonts are the system's own**, named in `index.css`: the page
+  carries none and fetches none, and opening the app tells no one else.
 - **The icon** is a terminal prompt sending a signal, set on one colour;
   the master is `web/page/logo.png`, from which `sh/app-icons.sh` makes
   the mobile app's.
@@ -924,16 +834,14 @@ grammars through `rehype-highlight`, beside react-markdown, only where the
 reply names the language (guessing it is slow and often wrong). It is a
 third of the page's size again, so it is fetched the first time a code
 block shows, and blocks are highlighted once it has come; the page itself
-stays as it was. Each look colours the tokens from its own palette, so
-light and dark follow: Quiet keeps to greys, by weight and shade, as its
-mock-up; the others use their accent, done, working and link colours.
+stays as it was. The tokens take the palette's colours, so light and
+dark follow.
 Copy on a code block copies the code; Copy under a reply that ends a turn
 copies the reply as the Markdown it was written in. A block shows its file
 beside its language when the reply names one after the opening fence
 (```` ```ts src/a.ts ````, `title="…"`, `file=` or `filename=`, or
 ```` ```ts:src/a.ts ````), or names only a file, whose extension is then
-the language; a long path loses its start, so that the file's name shows
-(as the Quiet mock-up drew it).
+the language; a long path loses its start, so that the file's name shows.
 
 **Images in prompts**: up to four in a message,
 chosen with the button beside the box, pasted, or dropped anywhere on the

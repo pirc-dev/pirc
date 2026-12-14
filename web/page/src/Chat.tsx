@@ -11,8 +11,8 @@ import { answered, type Pending as SentPending, quiet, settle, userIds } from ".
 import { markSeen } from "./seen.ts";
 import { PhotosOf, rememberSent, sentUrl, useNoPerson, usePhotos } from "./photos.ts";
 import { AgentMark, AgentName, agentName, agentOf, agentText, markOf, useAgentName } from "./agents.tsx";
-import { folder, title, where } from "./names.ts";
-import { asks, Status } from "./Status.tsx";
+import { title, where } from "./names.ts";
+import { asks } from "./Status.tsx";
 import { useHold } from "./update.ts";
 import { type Run } from "./chat.ts";
 import { type Part, partKey, runs, signature, isPlan, alone, messageOf } from "../../core/chat.ts";
@@ -27,7 +27,6 @@ import { Thumbs } from "./Images.tsx";
 import { FileChips } from "./Files.tsx";
 import { Actions, type FromMessage, MessageSheet } from "./SessionSheets.tsx";
 import { SideToggle } from "./SideToggle.tsx";
-import { SHORT, useMedia } from "./media.ts";
 import { announce } from "./announce.ts";
 import { Room } from "./Wide.tsx";
 import { FindBar } from "./Find.tsx";
@@ -38,7 +37,6 @@ import { hostOf } from "./beside.ts";
 import type { Scope } from "./Sessions.tsx";
 import { type Heard, said } from "./said.ts";
 import { Spend } from "./Usage.tsx";
-import { useLook } from "./look.ts";
 import { type UserPart, userParts } from "./usertext.ts";
 import { fence } from "./fence.ts";
 import { ChangesPanel, changesOf } from "./Changes.tsx";
@@ -100,34 +98,18 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
   const [pending, setPending] = useState<Pending[]>([]);
   // The folds the reader opened or closed, for as long as the chat is open.
   const opened = useRef(new Map<string, boolean>()).current;
-  // On a phone, the header lies over the chat, and folds to one line while
-  // the reader is back in it: neither at its end, where one arrives and
-  // writes, nor at its top. The chat starts below the header unfolded, so
-  // that folding moves nothing. On a phone on its side it is always
-  // folded, and the chat starts below it so.
-  const short = useMedia(SHORT);
-  const [folded, setFolded] = useState(false);
-  // New's header on a phone is one line already: it never folds.
-  const plain = useLook() === "new";
-  const fold = (folded || short) && !p.wide && !plain;
+  // On a phone, the header lies over the chat, which starts below it.
   const over = useRef<HTMLDivElement>(null);
   const [overHeight, setOverHeight] = useState(0);
   useLayoutEffect(() => {
     const el = over.current;
     if (!el || p.wide) return;
-    const measure = () => {
-      if (!foldedNow.current) setOverHeight(el.offsetHeight);
-    };
-    // From the wide layout, where it may have been left folded.
-    setFolded(false);
-    setOverHeight(el.offsetHeight);
+    const measure = () => setOverHeight(el.offsetHeight);
+    measure();
     const sized = new ResizeObserver(measure);
     sized.observe(el);
     return () => sized.disconnect();
-  }, [p.wide, short]);
-  // Folded by the reader's scrolling, which the chat's start does not follow.
-  const foldedNow = useRef(fold);
-  foldedNow.current = folded && !short && !p.wide;
+  }, [p.wide]);
   // A reload for a new version would lose both.
   useHold(text !== "" || pending.length > 0);
   const s = p.session;
@@ -226,9 +208,9 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
     if (notice) announce(notice.text, notice.bad);
   }, [notice]);
   const spend = useSpend(s, items?.findLast((x) => x.kind === "assistant")?.id);
-  // New: the files pi changed, from its edits and writes in the chat, a
-  // panel beside the chat or over it (Changes.tsx).
-  const changed = useMemo(() => (plain ? changesOf(items) : []), [plain, items]);
+  // The files pi changed, from its edits and writes in the chat, a panel
+  // beside the chat or over it (Changes.tsx).
+  const changed = useMemo(() => changesOf(items), [items]);
   const [showChanges, setShowChanges] = useState(false);
   const changesLayer = useLayer(showChanges, () => setShowChanges(false));
   const toggleChanges = () => {
@@ -238,7 +220,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
     setShowChanges(true);
   };
   const filesSaid = `${changed.length} ${changed.length === 1 ? "file" : "files"} changed`;
-  // New: a run of tool calls opened out of the chat (Tools.tsx), by its
+  // A run of tool calls opened out of the chat (Tools.tsx), by its
   // first call, and the call shown in it. The run is found again in the
   // chat as it grows; gone from it, the view closes.
   const [tools, setTools] = useState<{ first: string; at?: string }>();
@@ -282,12 +264,12 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
     <ToolViews.Provider value={s?.sessionModel?.tools}>
     <div className="flex min-h-0 flex-1">
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-      <div ref={over} className={p.wide ? "contents" : "absolute inset-x-0 top-0 z-10 bg-paper cards:bg-card native:bg-card/85 native:backdrop-blur-xl native:backdrop-saturate-[1.8] new:bg-paper/85"}>
-        <header className={`flex-none border-b border-rule ${p.wide ? (plain ? "bg-card" : "bg-paper pt-3 pb-2.5 cards:bg-card") : fold ? "pb-0" : "pb-2.5"} ${plain && !p.wide ? "border-b-0 pt-1" : ""}`}>
-          {/* New, beside the list: one line, as a desktop app's: the
+      <div ref={over} className={p.wide ? "contents" : "absolute inset-x-0 top-0 z-10 backdrop-blur-xl backdrop-saturate-[1.8] bg-paper/85"}>
+        <header className={`flex-none border-b border-rule ${p.wide ? "bg-card" : "border-b-0 pt-1 pb-2.5"}`}>
+          {/* Beside the list: one line, as a desktop app's: the
               list's button, the title and where it runs, then what pi
               changed, the context and cost, and the actions. */}
-          {plain && p.wide && (
+          {p.wide && (
             <div className="@container flex min-h-12 items-center gap-2 pr-1 pl-1">
               <SideToggle />
               {s && <span className={`ml-1 flex-none ${agentText(agentOf(s), "text-ink2")}`} title={agentName(s)}><AgentMark agent={markOf(s)} className={agentOf(s) === "pi" ? "size-3" : "size-3.5"} /></span>}
@@ -304,10 +286,10 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
               {actions}
             </div>
           )}
-          {/* New, on a phone: a round way back and actions either side of
+          {/* On a phone: a round way back and actions either side of
               the title in a pill, what pi is doing under it (and, if
               chosen in Settings, the context and cost). */}
-          {plain && !p.wide && (
+          {!p.wide && (
             <div className="flex items-center gap-2.5 px-3">
               <button className="grid size-11 flex-none place-items-center rounded-full bg-card text-ink shadow-[0_2px_12px_rgb(20_20_40/0.12)]" onClick={p.back} aria-label="Sessions">
                 <Icon name="back" className="size-5" />
@@ -337,53 +319,9 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
               )}
             </div>
           )}
-          {/* Beside the list, the chat has nowhere to go back to, and its
-              actions sit by its title. Folded, one line holds the way
-              back, the title and the actions. */}
-          {!p.wide && !plain && (
-            <div className="flex min-h-11 items-center pr-2 pl-1">
-              <button className="flex min-h-11 flex-none items-center gap-0.5 px-2 text-[15px] text-ink2 cards:text-[16px] cards:text-accent native:text-[17px] cockpit:font-mono cockpit:text-sm" onClick={p.back} aria-label={fold ? "Sessions" : undefined}>
-                <Icon name="back" className="size-5" />{!fold && "Sessions"}
-              </button>
-              {fold && s
-                ? (
-                  <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
-                    <Status on={s.working} compacting={s.compacting} asks={asks(s)} className="w-4 text-[15px]" />
-                    <h1 className="min-w-0 flex-1 truncate font-read text-[17px] font-medium cards:font-ui cards:font-[650] native:font-semibold cockpit:font-mono cockpit:text-[15px] cockpit:font-bold">{title(s)}</h1>
-                    {spend && <Spend usage={spend} className="text-[13px]" />}
-                  </div>
-                )
-                : fold
-                ? (
-                  <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
-                    <h1 className="min-w-0 truncate font-read text-[17px] font-medium cards:font-ui cards:font-[650] native:font-semibold cockpit:font-mono cockpit:text-[15px] cockpit:font-bold">{p.loading ? <Unknown /> : ended ? title(ended) : "Session ended"}</h1>
-                    {ended && <EndedMark />}
-                  </div>
-                )
-                : <span className="flex-1" />}
-              {actions}
-            </div>
-          )}
-          {!fold && !plain && (
-            // Beside the list, the title and its lines in the messages'
-            // column (40rem, in the middle), the list's button and the
-            // actions in gutters of one width either side of it.
-            <div className={p.wide ? "grid grid-cols-[3.25rem_minmax(0,1fr)_3.25rem] items-start" : "flex items-center"}>
-              {p.wide && <div className="pl-2"><SideToggle /></div>}
-              <div className={`mx-auto w-full min-w-0 max-w-[40rem] ${p.wide ? "pt-1.5" : ""}`}>
-                <div className={`flex items-baseline gap-2 ${p.wide ? "" : "px-4"}`}>
-                  {s && <Status on={s.working} compacting={s.compacting} asks={asks(s)} className="w-4 text-[17px]" />}
-                  <h1 className={`min-w-0 truncate font-read text-2xl font-medium tracking-[-0.01em] cards:text-xl cards:font-[650] native:text-lg native:font-semibold cockpit:font-mono cockpit:text-base cockpit:font-bold ${ended ? "" : "flex-1"}`}>{s ? title(s) : p.loading ? <Unknown /> : ended ? title(ended) : "Session ended"}</h1>
-                  {ended && <EndedMark />}
-                </div>
-                {s && <Meta session={s} spend={spend} wide={p.wide} show={p.show} />}
-              </div>
-              {p.wide && <div className="justify-self-end pr-2">{actions}</div>}
-            </div>
-          )}
         </header>
         {notice && (
-          <div className={`flex flex-none items-center gap-2 border-b border-rule py-1.5 pr-2 pl-5 text-[13.5px] ${notice.bad ? "text-block cards:bg-block-wash cockpit:bg-block-wash" : "text-ink2 cards:bg-wash cockpit:bg-card"} cockpit:font-mono cockpit:text-xs`}>
+          <div className={`flex flex-none items-center gap-2 border-b border-rule py-1.5 pr-2 pl-5 text-[13.5px] ${notice.bad ? "text-block bg-block-wash " : "text-ink2 bg-wash "} `}>
             <div className="notice min-w-0 flex-1"><Markdown {...markdown}>{notice.text}</Markdown></div>
             <button className="grid size-11 flex-none place-items-center" onClick={() => setNotice(undefined)} aria-label="Dismiss"><Icon name="close" /></button>
           </div>
@@ -432,7 +370,6 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
               }}
               dismiss={(x) => setPending((ps) => ps.filter((y) => y.key !== x.key))}
               top={p.wide ? 0 : overHeight}
-              fold={p.wide ? noFold : setFolded}
             />
           </Waiting.Provider>
         </OfferFrom.Provider>
@@ -484,7 +421,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
 
 // Beside an ended session's name.
 function EndedMark() {
-  return <span className="flex-none self-center rounded-full bg-wash px-2 py-0.5 text-[12px] font-semibold text-ink2 cockpit:rounded-md cockpit:font-mono cockpit:font-medium">Ended</span>;
+  return <span className="flex-none self-center rounded-full bg-wash px-2 py-0.5 text-[12px] font-semibold text-ink2">Ended</span>;
 }
 
 // In the composer's place once the session has ended: where it ran, and
@@ -499,16 +436,16 @@ function Ended(p: { was: SessionView | undefined; sessions: SessionView[]; open?
   const [launching, setLaunching] = useState(false);
   const layer = useLayer(launching, () => setLaunching(false));
   return (
-    <div className="flex-none border-t border-rule bg-paper px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] keyboard:pb-3 cards:bg-card cards:px-3 native:bg-paper cockpit:px-3">
+    <div className="flex-none border-t border-rule pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] keyboard:pb-3 px-3 bg-paper">
       <div className="mx-auto flex max-w-[40rem] flex-col gap-2.5" role="group" aria-label="Session ended">
         <div className="flex flex-col gap-0.5">
-          <p className="text-[15px] font-semibold text-ink cockpit:font-mono cockpit:text-sm">This session has ended</p>
-          {was && <p className="truncate text-[12.5px] text-ink3 cockpit:font-mono" title={was.cwd}>{[where(was), was.cwd].filter(Boolean).join(" · ")}</p>}
+          <p className="text-[15px] font-semibold text-ink">This session has ended</p>
+          {was && <p className="truncate text-[12.5px] text-ink3" title={was.cwd}>{[where(was), was.cwd].filter(Boolean).join(" · ")}</p>}
         </div>
         {beside
           ? (
             <>
-              <button className="inline-flex h-10 items-center gap-1.5 self-start rounded-full bg-ink px-4 text-[14.5px] font-semibold text-paper cards:rounded-[12px] cards:bg-accent cards:text-on-accent native:rounded-xl cockpit:rounded-[10px] cockpit:bg-accent cockpit:text-on-accent cockpit:font-ui new:bg-brand new:text-on-brand" onClick={() => {
+              <button className="inline-flex h-10 items-center gap-1.5 self-start px-4 text-[14.5px] font-semibold rounded-xl bg-brand text-on-brand" onClick={() => {
                 layer.show();
                 setLaunching(true);
               }}>
@@ -552,50 +489,6 @@ function useSpend(s: SessionView | undefined, reply: string | undefined): UsageO
   return u && spendText(u) ? u : undefined;
 }
 
-// Under the title, where it runs and the last part of its folder, then the
-// model, its provider and the thinking level, with the context and cost at
-// the right, which a tap explains (Usage.tsx). Each line truncates at its
-// end; the context and cost do not.
-// The whole folder is in the session's menu. The host and the group, drawn
-// as a path ("studio › work"), are links to their lists ([show]); the
-// window and the folder follow after dots.
-function Meta(p: { session: SessionView; spend: UsageOf | undefined; wide?: boolean; show?: (scope: Scope) => void }) {
-  const s = p.session;
-  const host = hostOf(s);
-  const group = s.place?.display ? undefined : s.place?.group;
-  const link = (label: string, scope: Scope) => p.show
-    // A finger's target, 44 by 44, that moves nothing.
-    ? <button className="hit relative underline-offset-2 hover:underline" onClick={() => p.show!(scope)} title={`Sessions ${scope.group ? `in ${scope.group}` : `on ${scope.host}`}`}>{label}</button>
-    : label;
-  // Only links are joined by ›; the window or the display string after.
-  const rest = (s.place?.display ?? s.place?.window) || "";
-  const place = (host || rest || s.cwd) && (
-    <>
-      {host && link(host, { host })}
-      {group && <>{" › "}{link(group, { host, group })}</>}
-      {rest && `${host ? " · " : ""}${rest}`}
-      {s.cwd && `${host || rest ? " · " : ""}${folder(s.cwd)}`}
-    </>
-  );
-  const model = [s.model && (s.model.name || s.model.id), s.model?.provider, s.thinking].filter(Boolean).join(" · ");
-  // In line with the title, after the status mark (each look's width).
-  const line = `${p.wide ? "pl-6 cards:pl-[30px] native:pl-10" : "pr-4 pl-10 native:pl-[54px]"} cards:font-mono cockpit:font-mono`;
-  return (
-    <>
-      {place && <p className={`-mt-3 -mb-3.5 truncate pt-3.5 pb-3.5 text-[12.5px] text-ink2 cards:text-xs cards:text-ink3 native:font-ui native:text-xs native:text-ink2 cockpit:text-[11.5px] cockpit:text-ink3 ${line}`} title={s.cwd}>{place}</p>}
-      {(model || p.spend) && (
-        <div className={`flex items-baseline gap-2 text-xs text-ink3 cards:text-[11.5px] native:font-ui cockpit:text-[11px] ${line}`}>
-          <p className="min-w-0 flex-1 truncate">{model}</p>
-          {p.spend && <Spend usage={p.spend} className="text-xs cards:text-[11.5px] cockpit:text-[11px]" />}
-        </div>
-      )}
-    </>
-  );
-}
-
-// Beside the list, the header does not fold.
-const noFold = () => {};
-
 // How long pi may sit idle with a message queued before the page says it
 // was not sent.
 const LOST_MS = 5000;
@@ -610,13 +503,10 @@ function Items(p: {
   retry: (x: Pending) => void;
   edit: (x: Pending) => void;
   dismiss: (x: Pending) => void;
-  // Room for the header over the chat, and whether it should fold.
+  // Room for the header over the chat.
   top: number;
-  fold: (folded: boolean) => void;
 }) {
-  const plain = useLook() === "new";
   const box = useRef<HTMLDivElement>(null);
-  const folded = useRef(false);
   // Follow the end while the reader is there, and after sending.
   const atEnd = useRef(true);
   const sent = useRef(p.pending.length);
@@ -694,10 +584,6 @@ function Items(p: {
     lastTop.current = el.scrollTop;
     atEnd.current = !up && gap < 80;
     setAway(!atEnd.current);
-    // Back in the chat: away from its end and from its top, folding a
-    // little further down than it unfolds, so that it does not flicker.
-    const fold = !atEnd.current && el.scrollTop > (folded.current ? 8 : 56);
-    if (fold !== folded.current) p.fold((folded.current = fold));
     if (atEnd.current) {
       setMore(false);
       lastSeen.current = last;
@@ -743,14 +629,14 @@ function Items(p: {
   if (!p.chat) {
     if (!p.loading) return <div className="flex-1" />;
     return (
-      <div className="min-h-0 flex-1 px-5 py-4 native:bg-card native:px-3.5 cockpit:px-3.5" style={p.top ? { paddingTop: p.top + 16 } : undefined}>
+      <div className="min-h-0 flex-1 py-4 bg-card px-3.5" style={p.top ? { paddingTop: p.top + 16 } : undefined}>
         <div className="mx-auto flex max-w-[40rem] flex-col"><Loading /></div>
       </div>
     );
   }
   return (
     <Room.Provider value={box}>
-    <div className="relative flex min-h-0 flex-1 flex-col native:bg-card new:bg-paper">
+    <div className="relative flex min-h-0 flex-1 flex-col bg-paper">
       <div
         ref={box}
         onScroll={onScroll}
@@ -773,7 +659,7 @@ function Items(p: {
           putAway();
         }}
         data-chat-scroll=""
-        className="min-h-0 flex-1 overflow-y-auto px-5 py-4 native:px-3.5 cockpit:px-3.5" style={p.top ? { paddingTop: p.top + 16 } : undefined}>
+        className="min-h-0 flex-1 overflow-y-auto py-4 px-3.5" style={p.top ? { paddingTop: p.top + 16 } : undefined}>
         <div className="mx-auto flex max-w-[40rem] flex-col gap-4">
           {earlier
             ? (
@@ -790,13 +676,9 @@ function Items(p: {
             : p.chat.truncated && <Note>Earlier messages are not shown</Note>}
           {p.chat.loading && p.chat.items.length === 0 && <Loading />}
           {runs(p.chat.items).map((run) =>
-            // A run of tool calls keeps its wrapper as it shrinks, so that a
-            // fold opened in it stays open when the last call finishes. In
-            // New, the run is one line (Called).
+            // A run of tool calls is one line (Called).
             run.length > 1 || "tools" in run[0] || (run[0].item.kind === "tool" && !alone(run[0].item))
-              ? plain
-                ? <Called key={partKey(run[0])} tools={run.flatMap((x) => ("tools" in x ? x.tools : [x.item as ToolItem]))} />
-                : <div key={partKey(run[0])} className="flex flex-col cards:gap-1.5 cockpit:gap-1.5">{run.map((x) => <PartView key={partKey(x)} part={x} />)}</div>
+              ? <Called key={partKey(run[0])} tools={run.flatMap((x) => ("tools" in x ? x.tools : [x.item as ToolItem]))} />
               : <PartView key={partKey(run[0])} part={run[0]} />
           )}
           {p.working && quiet(p.chat.items) && <Dots label={p.compacting ? "Compacting" : undefined} />}
@@ -833,7 +715,7 @@ function Loading() {
     <div className="flex flex-col gap-3" aria-label="Loading the conversation" role="status">
       <div className="h-9 w-[55%] self-end rounded-[18px] bg-wash" />
       {[92, 97, 88, 60].map((w) => <div key={w} className={line} style={{ width: `${w}%` }} />)}
-      <div className="-mx-5 h-20 bg-wash cards:mx-0 cards:rounded-xl cockpit:mx-0 cockpit:rounded-lg" />
+      <div className="h-20 bg-wash mx-0 rounded-xl" />
       {[94, 70].map((w) => <div key={w} className={line} style={{ width: `${w}%` }} />)}
       <Note>Loading the conversation</Note>
     </div>
@@ -856,7 +738,7 @@ function onScreen(box: HTMLElement | null): { el: Element; top: number } | undef
 
 // A line between messages, in small capitals.
 function Note(p: { children: React.ReactNode }) {
-  return <p className="text-center text-[11.5px] font-semibold tracking-[0.14em] text-ink3 uppercase native:text-[13px] native:font-normal native:tracking-normal native:text-ink2 native:normal-case cockpit:font-mono cockpit:text-xs cockpit:font-normal cockpit:tracking-normal cockpit:normal-case">{p.children}</p>;
+  return <p className="text-center text-[13px] font-normal tracking-normal text-ink2 normal-case">{p.children}</p>;
 }
 
 // A finished item does not change: keep it from rendering again while
@@ -889,7 +771,7 @@ const Item = memo(function Item(p: { item: ChatItem }) {
 function Notification(p: { level: "info" | "warning" | "error"; text: string }) {
   const [mark, tone] = p.level === "error" ? ["✕", "text-block"] : p.level === "warning" ? ["⚠", "text-work"] : ["·", "text-ink3"];
   return (
-    <p className={`flex gap-2 text-[13.5px] leading-snug ${p.level === "info" ? "text-ink3" : tone} cockpit:font-mono cockpit:text-xs`}>
+    <p className={`flex gap-2 text-[13.5px] leading-snug ${p.level === "info" ? "text-ink3" : tone} `}>
       <span className={`w-3 flex-none text-center font-mono font-semibold ${tone}`} aria-hidden="true">{mark}</span>
       <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{p.text}</span>
     </p>
@@ -900,7 +782,7 @@ function Notification(p: { level: "info" | "warning" | "error"; text: string }) 
 function Summary(p: { label: string; text: string }) {
   return (
     <details className="group">
-      <summary className="flex cursor-pointer list-none justify-center gap-1.5 text-[11.5px] font-semibold tracking-[0.14em] text-ink3 uppercase [&::-webkit-details-marker]:hidden native:text-[13px] native:font-normal native:tracking-normal native:text-ink2 native:normal-case cockpit:font-mono cockpit:text-xs cockpit:font-normal cockpit:tracking-normal cockpit:normal-case">
+      <summary className="flex cursor-pointer list-none justify-center gap-1.5 [&::-webkit-details-marker]:hidden text-[13px] font-normal tracking-normal text-ink2 normal-case">
         {p.label}
       </summary>
       <p className="mt-2 border-l border-rule pl-3.5 font-read text-[15px] leading-relaxed text-ink2 italic whitespace-pre-wrap [overflow-wrap:anywhere]">{p.text}</p>
@@ -919,7 +801,6 @@ function UserOrNotice(p: { item: UserItem }) {
 // its text does not.
 function User(p: { item: UserItem }) {
   const it = p.item;
-  const plain = useLook() === "new";
   const from = useContext(OfferFrom);
   // Photos too big to come with it, fetched from the computer; their
   // chips are those photos, so not shown as files.
@@ -942,14 +823,10 @@ function User(p: { item: UserItem }) {
       {chips && <div className={it.text ? "pb-1.5" : ""}><FileChips files={chips} inBubble /></div>}
       <UserText text={it.text} />
     </Bubble>
-    {plain
-      ? (
-        <div className="-mb-1.5 flex items-center gap-2.5 text-[12px] text-ink3 tabular-nums">
-          {it.text && <CopyButton text={() => it.text} label="Copy your message" className="opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100" />}
-          <Sent at={it.at} read />
-        </div>
-      )
-      : it.text && <CopyButton text={() => it.text} label="Copy your message" className="-mb-2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100" />}
+    <div className="-mb-1.5 flex items-center gap-2.5 text-[12px] text-ink3 tabular-nums">
+      {it.text && <CopyButton text={() => it.text} label="Copy your message" className="opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100" />}
+      <Sent at={it.at} read />
+    </div>
     </div>
   );
 }
@@ -1015,7 +892,7 @@ function Bubble(p: { faded?: boolean; refused?: boolean; offer?: () => void; chi
       onClick={p.offer && ((e) => {
         if (own(e)) p.offer!();
       })}
-      className={`edge max-w-[82%] self-end ${p.offer ? "cursor-pointer" : ""} rounded-[18px_18px_4px_18px] px-3.5 py-2 text-[15.5px] leading-snug whitespace-pre-wrap [overflow-wrap:anywhere] cards:rounded-[20px_20px_6px_20px] cards:py-[9px] native:text-base cockpit:rounded-[14px_14px_4px_14px] cockpit:px-3 cockpit:text-[15px] new:text-[15px] new:leading-[1.42] ${p.refused ? "ring-1 ring-block ring-inset cards:bg-block-wash" : "bg-wash cards:bg-accent cards:text-on-accent new:bg-mine new:text-ink"} ${p.faded ? "opacity-50" : ""}`}>
+      className={`edge max-w-[82%] self-end ${p.offer ? "cursor-pointer" : ""} px-3.5 whitespace-pre-wrap [overflow-wrap:anywhere] rounded-[20px_20px_6px_20px] py-[9px] text-[15px] leading-[1.42] ${p.refused ? "ring-1 ring-block ring-inset bg-block-wash" : "bg-mine text-ink"} ${p.faded ? "opacity-50" : ""}`}>
       <span className="sr-only select-none">You: </span>
       {p.children}
       {p.offer && (
@@ -1049,21 +926,20 @@ function Dots(p: { label?: string }) {
 // before the run starts.
 function Unsent(p: { pending: Pending; asking: boolean; compacting: boolean; retry: () => void; edit: () => void; dismiss: () => void }) {
   const x = p.pending;
-  const plain = useLook() === "new";
   // When it was sent from here: pi's own time comes with its copy.
   const [at] = useState(Date.now);
   const trouble = x.state === "failed" || x.state === "lost";
   const agent = useAgentName();
-  const [state, why] = x.state === "sending"
-    ? (p.asking ? ["Waiting", `${agent} asks something first`] : ["Sending", ""])
+  const why = x.state === "sending"
+    ? (p.asking ? `${agent} asks something first` : "")
     : x.state === "sent"
-    ? ["Sent", ""]
+    ? ""
     : x.state === "queued"
-    ? p.compacting ? ["Queued", `sends when ${agent} finishes compacting`]
-    : (x.delivery === "steer" ? ["Steering", `${agent} sends it after the current step`] : ["Queued", "sends when this turn ends"])
+    ? p.compacting ? `sends when ${agent} finishes compacting`
+    : (x.delivery === "steer" ? `${agent} sends it after the current step` : "sends when this turn ends")
     : x.state === "failed"
-    ? ["", `Not sent: ${x.error || "no answer"}`]
-    : ["", `Not sent: ${agent} stopped first, and put it back in its own input box`];
+    ? `Not sent: ${x.error || "no answer"}`
+    : `Not sent: ${agent} stopped first, and put it back in its own input box`;
   const link = "hit relative min-h-9 px-2.5 text-sm font-semibold underline decoration-ink3 underline-offset-[3px]";
   return (
     <div className="flex max-w-[84%] flex-col items-end gap-1.5 self-end">
@@ -1083,19 +959,11 @@ function Unsent(p: { pending: Pending; asking: boolean; compacting: boolean; ret
             </div>
           </>
         )
-        : plain
-        ? (
+        : (
           <>
             <span className="-mt-0.5 text-[12px] text-ink3 tabular-nums"><Sent at={at} sending={x.state === "sending"} /></span>
             {why && <span className="text-right text-[12.5px] leading-snug text-ink2">{why.startsWith(`${agent} `) ? why : `${why.charAt(0).toUpperCase()}${why.slice(1)}`}</span>}
           </>
-        )
-        : (
-          <span className="flex items-center gap-1.5 text-[11.5px] font-semibold tracking-[0.1em] text-ink2 uppercase cards:text-[12.5px] cards:font-medium cards:tracking-normal cards:text-ink3 cards:normal-case cockpit:font-mono cockpit:font-normal cockpit:tracking-normal cockpit:text-ink3 cockpit:normal-case">
-            {x.state === "sending" && <span className="size-2.5 animate-spin rounded-full border-[1.5px] border-current border-r-transparent" />}
-            {state}
-            {why && <span className="font-normal tracking-normal normal-case">· {why}</span>}
-          </span>
         )}
     </div>
   );
@@ -1109,7 +977,6 @@ function Assistant(p: { item: AssistantItem }) {
   const markdown = useMarkdown();
   const text = it.blocks.filter((b) => b.kind === "text" && b.text).map((b) => b.text).join("\n\n");
   const done = !it.streaming && (it.stop === "stop" || it.stop === "length") && text.trim() !== "";
-  const plain = useLook() === "new";
   return (
     <div className="flex flex-col gap-3">
       {it.blocks.some((b) => b.text) && <span className="sr-only select-none">{agent}: </span>}
@@ -1118,10 +985,10 @@ function Assistant(p: { item: AssistantItem }) {
         if (b.kind === "thinking") {
           return (
             <details key={i} className="group">
-              <summary className="hit relative inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 font-read text-[15px] text-ink2 italic [&::-webkit-details-marker]:hidden cards:min-h-[30px] cards:rounded-full cards:bg-wash cards:px-3 cards:text-[13.5px] cards:text-ink3 cards:not-italic native:text-sm native:font-medium cockpit:font-mono cockpit:text-[12.5px] cockpit:text-ink3 cockpit:not-italic">
-                {plain && <Icon name="think" className="size-3.5" />}Thinking<Icon name="chevron" className="size-3 transition-transform group-open:rotate-90" />
+              <summary className="hit relative inline-flex cursor-pointer list-none items-center gap-1.5 font-read [&::-webkit-details-marker]:hidden min-h-[30px] rounded-full bg-wash px-3 text-ink3 not-italic text-sm font-medium">
+                <Icon name="think" className="size-3.5" />Thinking<Icon name="chevron" className="size-3 transition-transform group-open:rotate-90" />
               </summary>
-              <p className="mt-1 border-l border-rule pl-3.5 font-read text-[15px] leading-relaxed text-ink2 italic whitespace-pre-wrap [overflow-wrap:anywhere] cards:mt-2.5 cards:border-l-2 cards:border-wash2 cards:pl-3 cards:text-sm cockpit:border-l-2 cockpit:border-wash2 cockpit:pl-2.5 cockpit:text-sm">{b.text}</p>
+              <p className="font-read leading-relaxed text-ink2 italic whitespace-pre-wrap [overflow-wrap:anywhere] mt-2.5 border-l-2 border-wash2 pl-3 text-sm">{b.text}</p>
             </details>
           );
         }
@@ -1141,7 +1008,7 @@ function Assistant(p: { item: AssistantItem }) {
   );
 }
 
-// New: when a message of yours was sent, and how far it got: a clock while
+// When a message of yours was sent, and how far it got: a clock while
 // on its way, one tick once pi has it, two once it is in the conversation
 // pi works from.
 function Sent(p: { at: number; read?: boolean; sending?: boolean }) {
@@ -1157,7 +1024,7 @@ function Sent(p: { at: number; read?: boolean; sending?: boolean }) {
   );
 }
 
-// New, on a phone: what pi is doing, under the session's name: asking,
+// On a phone: what pi is doing, under the session's name: asking,
 // working and for how long, or when it last finished.
 function HeaderState(p: { session: SessionView; since: number | undefined }) {
   const s = p.session;

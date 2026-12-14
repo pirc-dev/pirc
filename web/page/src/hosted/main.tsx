@@ -4,7 +4,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
-import "../fonts.ts";
 import "../index.css";
 import { announcer } from "../announce.ts";
 import { applyLook } from "../look.ts";

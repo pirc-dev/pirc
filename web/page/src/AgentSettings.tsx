@@ -155,7 +155,7 @@ export function SettingsGroups(p: { session: SessionView; after: () => void; sai
     <>
       {all.map((x) => (
         <div key={x.id}>
-          <p className="px-5 pt-3 pb-1.5 text-[13px] font-semibold text-ink3 cards:px-6">{x.name}{x.atComputer ? " · only at the computer" : ""}</p>
+          <p className="pt-3 pb-1.5 text-[13px] font-semibold text-ink3 px-6">{x.name}{x.atComputer ? " · only at the computer" : ""}</p>
           <SheetGroup>
             {(x.kind === 2 ? ON_OFF : valuesOf(x, all)).map((v) => (
               <SheetRow

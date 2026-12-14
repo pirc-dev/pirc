@@ -1,4 +1,4 @@
-// A run of tool calls on its own, out of the chat (New): its list, one line
+// A run of tool calls on its own, out of the chat: its list, one line
 // for each call saying what it did and how it went, and a call opened, its
 // command or arguments, its output and its details one under the other,
 // each with Copy; a command's output coloured line by line, failed or

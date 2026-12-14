@@ -44,7 +44,7 @@ function useFollow(state: State, setState: (s: State) => void, close: () => void
   }, [launchId, setState, agent]);
 }
 
-const said = "font-read text-[17px] leading-relaxed text-ink2 cards:text-[15.5px] cockpit:text-[15px]";
+const said = "font-read leading-relaxed text-ink2 text-[15.5px] ";
 
 export function RestartSheet(p: { session: SessionView; close: () => void; back: () => void; open: (id: string) => void }) {
   const s = p.session;
@@ -101,14 +101,14 @@ export function MoveSheet(p: { session: SessionView; close: () => void; back: ()
   const kinds = [...new Set(list.map((g) => g.kind))];
   return (
     <Sheet key="move" title="Move to" sub={`Another session for this ${agent}'s terminal. Where it cannot go running (another multiplexer, a Rex tab it shares), it stops and starts again there on the same session.`} done="Back" close={p.back}>
-      {groups === undefined && <p className="px-5 text-[14.5px] text-ink2 cards:px-3.5">Listing…</p>}
-      {groups && !Array.isArray(groups) && <p className="px-5 text-[14.5px] text-block cards:px-3.5" role="alert">{groups.error}</p>}
-      {Array.isArray(groups) && !groups.length && <p className="px-5 text-[14.5px] text-ink2 cards:px-3.5">No other session to move to.</p>}
-      {state.kind === "working" && <p className="px-5 pb-2 text-[14px] text-ink2 cards:px-3.5">Moving…</p>}
-      {state.kind === "failed" && <p className="px-5 pb-2 text-[14px] text-block cards:px-3.5" role="alert">{state.message}</p>}
+      {groups === undefined && <p className="text-[14.5px] text-ink2 px-3.5">Listing…</p>}
+      {groups && !Array.isArray(groups) && <p className="text-[14.5px] text-block px-3.5" role="alert">{groups.error}</p>}
+      {Array.isArray(groups) && !groups.length && <p className="text-[14.5px] text-ink2 px-3.5">No other session to move to.</p>}
+      {state.kind === "working" && <p className="pb-2 text-[14px] text-ink2 px-3.5">Moving…</p>}
+      {state.kind === "failed" && <p className="pb-2 text-[14px] text-block px-3.5" role="alert">{state.message}</p>}
       {kinds.map((k) => (
         <SheetGroup key={k}>
-          <p className="px-5 pt-3 pb-1.5 text-[12.5px] font-medium tracking-[0.03em] text-ink2 uppercase cards:px-3.5 cockpit:font-mono cockpit:normal-case">{KINDS[k] ?? k}</p>
+          <p className="pt-3 pb-1.5 text-[12.5px] font-medium tracking-[0.03em] text-ink2 uppercase px-3.5">{KINDS[k] ?? k}</p>
           {list.filter((g) => g.kind === k).map((g) => (
             <SheetRow key={g.id} label={g.name || `${KINDS[k] ?? k} ${g.number ?? ""}`} sub={here(g) ? "Here now" : undefined} disabled={here(g) || state.kind === "working"} onClick={() => void go(g)} />
           ))}

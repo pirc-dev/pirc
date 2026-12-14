@@ -38,7 +38,7 @@ export function MessageSheet(p: { session: SessionView; item: UserItem; close: (
   return (
     <Sheet title="From this message" close={p.close}>
       <p className="mx-5 mb-3 line-clamp-3 border-l-2 border-rule pl-3 font-read text-[15.5px] leading-snug whitespace-pre-wrap text-ink2 [overflow-wrap:anywhere]">{p.item.text}</p>
-      {busy && <p className="px-5 pb-3 text-[14px] text-ink2 cards:px-3.5">{agentName(s)} is working; stop it first.</p>}
+      {busy && <p className="pb-3 text-[14px] text-ink2 px-3.5">{agentName(s)} is working; stop it first.</p>}
       <SheetGroup>
         {movesInTree(s) && (
           <>
@@ -107,7 +107,7 @@ export function Actions(p: {
     return (
       <Sheet key="new" title="Clear the conversation?" close={p.close}>
         <div className="flex flex-col gap-3.5 px-5">
-          <p className="font-read text-[17px] leading-relaxed text-ink2 cards:text-[15.5px] cockpit:text-[15px]">
+          <p className="font-read leading-relaxed text-ink2 text-[15.5px]">
             {/* What PiRC does, and pi's command for it; what pi does then is pi's to say. */}
             PiRC asks this {agent} for a new session{agent === "pi" ? ", the action of pi's /new command" : ""}. The chat here then starts empty.
           </p>
@@ -120,7 +120,7 @@ export function Actions(p: {
     return (
       <Sheet key="stop" title={`Quit ${agent}?`} close={p.close}>
         <div className="flex flex-col gap-3.5 px-5">
-          <p className="font-read text-[17px] leading-relaxed text-ink2 cards:text-[15.5px] cockpit:text-[15px]">
+          <p className="font-read leading-relaxed text-ink2 text-[15.5px]">
             PiRC asks this {agent} to quit{agent === "pi" ? ", the action of pi's /quit command" : ""}. The session then leaves PiRC's list.
           </p>
           {busy && <p className="text-[14px] text-ink2">{agent} is working; stop the turn first.</p>}
@@ -170,7 +170,7 @@ export function Actions(p: {
             aria-label="Session name"
             placeholder={title(s)}
             enterKeyHint="done"
-            className="border-b-[1.5px] border-ink bg-transparent py-2 font-read text-xl outline-none placeholder:text-ink3 cockpit:min-h-11 cockpit:rounded-lg cockpit:border cockpit:border-rule cockpit:bg-card cockpit:px-3 cockpit:py-0 cockpit:font-mono cockpit:text-base cockpit:focus:border-accent cards:min-h-12 cards:rounded-xl cards:border cards:border-rule cards:bg-card cards:px-3.5 cards:py-0 cards:text-base cards:focus:border-accent"
+            className="font-read outline-none placeholder:text-ink3 min-h-12 rounded-xl border border-rule bg-card px-3.5 py-0 text-base focus:border-accent"
           />
           <Answers cancel={back} label="Rename" disabled={!name.trim()} go={() => void act("rename", { name })} submit />
         </form>
@@ -198,15 +198,15 @@ export function Actions(p: {
             setPicking(true);
           }}
         />
-        <div className="flex flex-col gap-2 border-t border-rule px-5 py-3 cards:px-3.5">
+        <div className="flex flex-col gap-2 border-t border-rule py-3 px-3.5">
           <span className="text-base">Thinking level</span>
-          <div className="-mx-1.5 grid grid-cols-7 gap-0.5 cards:mx-0 cards:rounded-[10px] cards:bg-wash cards:p-[3px] cockpit:mx-0 cockpit:gap-1" role="group" aria-label="Thinking level">
+          <div className="grid grid-cols-7 gap-0.5 mx-0 rounded-[10px] bg-wash p-[3px]" role="group" aria-label="Thinking level">
             {THINKING_NAMES.map((l) => (
               <button
                 key={l}
                 aria-pressed={s.thinking === l}
                 aria-label={l}
-                className="edge hit relative min-h-9 rounded-full text-[14px] text-ink2 aria-pressed:bg-ink aria-pressed:font-semibold aria-pressed:text-paper cards:rounded-[7px] cards:text-[12.5px] cards:aria-pressed:bg-accent cards:aria-pressed:text-on-accent cockpit:rounded-[5px] cockpit:font-mono cockpit:text-xs cockpit:ring-1 cockpit:ring-rule cockpit:ring-inset cockpit:aria-pressed:bg-accent cockpit:aria-pressed:font-bold cockpit:aria-pressed:text-on-accent cockpit:aria-pressed:ring-accent"
+                className="edge hit relative min-h-9 text-ink2 aria-pressed:font-semibold rounded-[7px] text-[12.5px] aria-pressed:bg-accent aria-pressed:text-on-accent"
                 onClick={() => (s.thinking === l ? p.close() : void act("thinking", { level: l }))}
               >
                 {SHORT[l] ?? l}
@@ -311,16 +311,16 @@ function Resume(p: { session: SessionView; close: () => void; go: (x: PastSessio
   const scope = (value: boolean, label: string) => (
     <button
       aria-pressed={all === value}
-      className="hit relative min-h-9 flex-1 rounded-full text-[14px] text-ink2 aria-pressed:bg-ink aria-pressed:font-semibold aria-pressed:text-paper cards:rounded-[7px] cards:text-[13px] cards:aria-pressed:bg-accent cards:aria-pressed:text-on-accent"
+      className="hit relative min-h-9 flex-1 text-ink2 aria-pressed:font-semibold rounded-[7px] text-[13px] aria-pressed:bg-accent aria-pressed:text-on-accent"
       onClick={() => setAll(value)}
     >
       {label}
     </button>
   );
-  const say = (text: string) => <p className="px-5 py-3 text-[14.5px] text-ink2 cards:px-3.5">{text}</p>;
+  const say = (text: string) => <p className="py-3 text-[14.5px] text-ink2 px-3.5">{text}</p>;
   return (
     <Sheet key="resume" title="Resume" sub={all ? `The sessions ${agent} lists for /resume, in every folder` : s.cwd} done="Done" close={p.close}>
-      <div className="mx-5 mb-3 flex gap-0.5 cards:mx-3 cards:rounded-[10px] cards:bg-wash cards:p-[3px]" role="group" aria-label="Which sessions">
+      <div className="mb-3 flex gap-0.5 mx-3 rounded-[10px] bg-wash p-[3px]" role="group" aria-label="Which sessions">
         {scope(false, "This folder")}
         {scope(true, "All folders")}
       </div>
@@ -369,7 +369,7 @@ function Branches(p: { session: SessionView; close: () => void; go: (x: Branch, 
     };
   }, [s.id]);
   const busy = s.working || s.compacting;
-  const say = (text: string) => <p className="px-5 py-3 text-[14.5px] text-ink2 cards:px-3.5">{text}</p>;
+  const say = (text: string) => <p className="py-3 text-[14.5px] text-ink2 px-3.5">{text}</p>;
   const facts = (x: Branch) => [ago(x.modified, now), x.messages === 1 ? "1 message" : `${x.messages} messages`].join(" · ");
   if (picked) {
     return (

@@ -6,12 +6,6 @@
   "type": "module",
   "dependencies": {
     "@bufbuild/protobuf": "2.16.0",
-    "@fontsource-variable/atkinson-hyperlegible-next": "5.3.0",
-    "@fontsource-variable/geist": "5.3.0",
-    "@fontsource-variable/geist-mono": "5.3.0",
-    "@fontsource-variable/ibm-plex-sans": "5.3.0",
-    "@fontsource-variable/jetbrains-mono": "5.3.0",
-    "@fontsource-variable/literata": "5.3.0",
     "@hono/node-server": "2.1.8",
     "@pirc/e2e": "workspace:*",
     "@pirc/protocol": "workspace:*",

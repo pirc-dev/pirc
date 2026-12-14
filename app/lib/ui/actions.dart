@@ -1,4 +1,4 @@
-// A session's actions, as the web page's Native look has them (Chat.tsx's
+// A session's actions, as the web page has them (Chat.tsx's
 // "…", SessionSheets.tsx's Actions, Resume, Branches and MessageSheet,
 // ModelPicker.tsx): its model and thinking level; its cost and context;
 // compacting, renaming, reloading; cloning it, switching to another of its

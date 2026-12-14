@@ -86,9 +86,6 @@ full, in a file written from the bundle itself (sh/licenses.ts): the
 release's third-party-licenses.txt for the server, and
 page/third-party-licenses.txt for the page, which the server also serves
 at /third-party-licenses.txt to every browser it sends the page to.
-The page's fonts, Literata, Atkinson Hyperlegible Next, JetBrains Mono,
-Geist, Geist Mono and IBM Plex Sans, are under the SIL Open Font License
-1.1 and are listed there with it.
 
 The mobile app (app/): its Dart and Flutter packages, among them image,
 re_highlight, mobile_scanner, qr, cryptography and sodium (whose licence

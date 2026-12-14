@@ -91,7 +91,7 @@ export function Wide(p: { scrollers: (el: HTMLElement) => HTMLElement[]; classNa
 // The button that opens a block full screen, under it or in its header.
 export function FullScreenButton(p: { open: () => void; className?: string }) {
   return (
-    <button className={`hit relative inline-flex min-h-8 items-center gap-1.5 font-ui text-[13px] text-ink2 underline decoration-ink3 underline-offset-[3px] cards:text-[13.5px] cards:font-medium cards:text-accent cards:no-underline ${p.className ?? ""}`} onClick={p.open}>
+    <button className={`hit relative inline-flex min-h-8 items-center gap-1.5 font-ui decoration-ink3 underline-offset-[3px] text-[13.5px] font-medium text-accent no-underline ${p.className ?? ""}`} onClick={p.open}>
       <Icon name="expand" />Full screen
     </button>
   );
@@ -129,7 +129,7 @@ export function FullScreen(p: { label: string; title?: string; close: () => void
         )}
         <span className={`min-w-0 flex-1 truncate font-mono text-[13px] text-ink2 ${p.wraps ? "" : "portrait:hidden"}`}>{p.title}</span>
         {p.actions}
-        <button ref={shut} className="grid size-11 place-items-center text-xl cards:mr-1 cards:rounded-full cards:bg-wash cards:text-lg" onClick={p.close} aria-label="Close">
+        <button ref={shut} className="grid size-11 place-items-center mr-1 rounded-full bg-wash text-lg" onClick={p.close} aria-label="Close">
           <Icon name="close" />
         </button>
       </div>

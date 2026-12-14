@@ -91,7 +91,7 @@ export function FindBar(p: {
   const count = useMemo(() => (!query.trim() ? "" : ranges.length === 0 ? "No matches" : `${at + 1} of ${ranges.length}`), [query, ranges, at]);
   const button = "grid size-11 flex-none place-items-center text-ink2 hover:text-ink disabled:opacity-40";
   return (
-    <div className="flex flex-none flex-col border-b border-rule bg-paper cards:bg-card" role="search" aria-label="Find in chat">
+    <div className="flex flex-none flex-col border-b border-rule bg-card" role="search" aria-label="Find in chat">
       <div className="mx-auto flex w-full max-w-[40rem] items-center gap-1 py-1 pr-1 pl-4">
         <Icon name="search" className="size-4 flex-none text-ink3" />
         <input
@@ -116,7 +116,7 @@ export function FindBar(p: {
           autoCorrect="off"
           spellCheck={false}
           enterKeyHint="search"
-          className="h-11 min-w-0 flex-1 bg-transparent pl-1 text-base text-ink outline-none placeholder:text-ink3 cockpit:font-mono cockpit:text-sm cockpit:touch:text-base!"
+          className="h-11 min-w-0 flex-1 bg-transparent pl-1 text-base text-ink outline-none placeholder:text-ink3"
         />
         <span id="find-count" className="flex-none text-[13px] text-ink2 tabular-nums" aria-live="polite">{count}</span>
         <button className={button} onClick={() => move(-1)} disabled={ranges.length < 2} aria-label="Earlier match" title="Earlier (Enter)">
@@ -125,12 +125,12 @@ export function FindBar(p: {
         <button className={button} onClick={() => move(1)} disabled={ranges.length < 2} aria-label="Later match" title="Later (Shift+Enter)">
           <Icon name="down" className="size-[18px]" />
         </button>
-        <button className="min-h-11 flex-none px-2 text-[15px] text-ink cards:text-accent cockpit:font-mono cockpit:text-[13px] cockpit:text-link" onClick={p.close}>Done</button>
+        <button className="min-h-11 flex-none px-2 text-[15px] text-accent" onClick={p.close}>Done</button>
       </div>
       {p.earlier && (
         <p className="mx-auto w-full max-w-[40rem] px-5 pb-2 text-[13px] text-ink2">
           Only the messages loaded are searched.{" "}
-          <button className="text-ink underline decoration-ink3 underline-offset-[3px] cards:text-accent cards:no-underline" onClick={p.earlier}>Load earlier ones</button>
+          <button className="decoration-ink3 underline-offset-[3px] text-accent no-underline" onClick={p.earlier}>Load earlier ones</button>
         </p>
       )}
     </div>

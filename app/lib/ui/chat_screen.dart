@@ -1,4 +1,4 @@
-// A session's chat, as the web page's Native look (web/page/src/Chat.tsx,
+// A session's chat, as the web page (web/page/src/Chat.tsx,
 // Tool.tsx, Composer.tsx, Ask.tsx): a header with its status, title and
 // where it runs; its items as runs (core/chat.dart), replies in Markdown,
 // a run of tool calls as one line that opens it out of the chat

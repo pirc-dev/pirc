@@ -1,4 +1,4 @@
-// Replies as Markdown, as the web page's Native look sets them
+// Replies as Markdown, as the web page sets them
 // (web/page/src/Markdown.tsx, index.css's .prose-chat): GitHub's flavour,
 // parsed by package:markdown and drawn here; code blocks with their
 // language, their file when the reply names one (fence.ts), and Copy;

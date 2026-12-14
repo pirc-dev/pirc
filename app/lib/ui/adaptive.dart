@@ -1,7 +1,7 @@
 // The controls that differ between the platforms: on iOS (and iPadOS) the
 // phone's own, as Flutter's Cupertino widgets draw them; on Android
 // Material 3's, as Flutter's Material widgets draw them. Everything else
-// (the Native look's colours, type, cards and sheets) is the same on both.
+// (the web page's colours, type, cards and sheets) is the same on both.
 //
 // - Pages: iOS slides them in from the right and back with an edge swipe;
 //   Android uses its predictive back, which shows the page underneath as
@@ -46,7 +46,7 @@ import 'look.dart';
 bool get onAndroid => defaultTargetPlatform == TargetPlatform.android;
 
 // The Material theme the Android controls take their colours from: the
-// Native look's, so that a dialog or a switch is in the app's colours.
+// web page's, so that a dialog or a switch is in the app's colours.
 ThemeData materialTheme(Look look, Brightness brightness) {
   final scheme = ColorScheme(
     brightness: brightness,

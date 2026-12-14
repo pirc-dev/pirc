@@ -211,7 +211,7 @@ export function Layout(p: { wide: boolean; banner: React.ReactNode; list: React.
           {shown && <SideEdge />}
         </nav>
         {(p.wide || p.chat) && (
-          <main ref={main} id="main" tabIndex={-1} className={`flex min-h-0 min-w-0 flex-col outline-none ${p.wide ? "cards:bg-card" : ""}`}>
+          <main ref={main} id="main" tabIndex={-1} className={`flex min-h-0 min-w-0 flex-col outline-none ${p.wide ? "bg-card" : ""}`}>
             {p.chat ?? <Choose waiting={p.waiting ?? []} open={p.open} />}
           </main>
         )}
@@ -232,18 +232,18 @@ function Choose(p: { waiting: SessionView[]; open?: (id: string) => void }) {
         <SideToggle />
       </div>
       {list.length === 0
-        ? <p className="m-auto font-read text-lg text-ink3 italic cards:text-base cards:text-ink2 cards:not-italic cockpit:font-mono cockpit:text-sm cockpit:not-italic">Choose a session to see its chat.</p>
+        ? <p className="m-auto font-read text-base text-ink2 not-italic">Choose a session to see its chat.</p>
         : (
           <section className="m-auto flex w-full max-w-md flex-col gap-3 px-8" aria-labelledby="waiting">
-            <h2 id="waiting" className="font-read text-xl text-ink cards:font-ui cards:text-[17px] cards:font-semibold cockpit:font-mono cockpit:text-[15px] cockpit:font-bold">{waitingSaid(list.length)}</h2>
-            <ul className="flex flex-col overflow-hidden border-y border-rule cards:rounded-xl cards:border-0 cards:bg-paper cockpit:rounded-lg cockpit:border cockpit:border-rule">
+            <h2 id="waiting" className="text-ink font-ui text-[17px] leading-[calc(1.75/1.25)] font-semibold">{waitingSaid(list.length)}</h2>
+            <ul className="flex flex-col overflow-hidden border-rule rounded-xl border-0 bg-paper">
               {list.slice(0, SHOWN).map((s) => (
                 <li key={s.id} className="border-t border-rule first:border-t-0">
-                  <button className="grid min-h-12 w-full grid-cols-[22px_minmax(0,1fr)] items-baseline gap-x-2.5 px-3 py-2 text-left hover:bg-wash cards:items-center native:grid-cols-[32px_minmax(0,1fr)] native:gap-x-3" onClick={() => p.open!(s.id)}>
-                    <Status on={s.working} compacting={s.compacting} asks={asks(s)} news className="w-[22px] text-[15px] leading-[1.35]" />
+                  <button className="grid min-h-12 w-full px-3 py-2 text-left hover:bg-wash items-center grid-cols-[32px_minmax(0,1fr)] gap-x-3" onClick={() => p.open!(s.id)}>
+                    <Status on={s.working} compacting={s.compacting} asks={asks(s)} news />
                     <span className="min-w-0">
-                      <span className="block truncate text-[15px] font-medium cockpit:font-mono cockpit:text-sm">{title(s)}</span>
-                      <span className="block truncate text-[12.5px] text-ink2 cockpit:font-mono cockpit:text-xs">{asks(s) ? "Asks you something" : "Finished"} · {hostOf(s)}</span>
+                      <span className="block truncate text-[15px] font-medium">{title(s)}</span>
+                      <span className="block truncate text-[12.5px] text-ink2">{asks(s) ? "Asks you something" : "Finished"} · {hostOf(s)}</span>
                     </span>
                   </button>
                 </li>
@@ -279,7 +279,7 @@ export function Banner(p: { relay: string; reason?: string; stream: string }) {
   } else if (p.relay !== "ready") text = `Reconnecting to the relay${p.reason ? `: ${p.reason}` : "…"}`;
   if (!text) return null;
   return (
-    <div className={`flex flex-none items-center gap-2.5 border-b border-rule px-5 py-2.5 text-sm cards:mx-3 cards:mt-1.5 cards:mb-1 cards:rounded-[10px] cards:border-0 cards:px-3 cards:text-[13.5px] native:mx-0 native:mt-0 native:mb-0 native:rounded-none native:px-4 native:font-medium cockpit:px-3.5 cockpit:py-2 cockpit:font-mono cockpit:text-[12.5px] ${refused ? "bg-block-wash text-block" : "bg-work-wash text-work"}`} role="status">
+    <div className={`flex flex-none items-center gap-2.5 border-rule py-2.5 border-0 text-[13.5px] leading-[calc(1.25/0.875)] mx-0 mt-0 mb-0 rounded-none px-4 font-medium ${refused ? "bg-block-wash text-block" : "bg-work-wash text-work"}`} role="status">
       {refused ? <span className="font-mono font-semibold">×</span> : <span className="size-3 flex-none animate-spin rounded-full border-[1.5px] border-current border-r-transparent" />}
       {text}
     </div>

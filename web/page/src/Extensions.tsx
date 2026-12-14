@@ -9,7 +9,6 @@ import type { ExtensionItem, ExtensionUiView, ToolItem } from "../../core/view.t
 import { Thumbs } from "./Images.tsx";
 import { useMarkdown } from "./Markdown.tsx";
 import { plain as said, readWidget, type Tone, type WidgetLine } from "./widgetlines.ts";
-import { useLook } from "./look.ts";
 import { foldText } from "./fold.ts";
 import { usePhotos } from "./photos.ts";
 
@@ -33,7 +32,7 @@ export function FromExtension(p: { item: ExtensionItem }) {
   const photos = usePhotos(it.entryId);
   const images = photos.refs.length ? [...it.images, ...photos.refs.map((_, i) => ({ mimeType: photos.refs[i].mediaType, url: photos.urls[i] }))] : it.images;
   return (
-    <div className={`flex flex-col gap-2 rounded-[14px] px-3.5 py-3 cards:bg-card cockpit:rounded-lg ${sent ? "bg-wash ring-1 ring-rule ring-inset" : "ring-1 ring-rule ring-inset"}`} role="group" aria-label={sent ? "Sent to you" : `From an extension, ${kind}`}>
+    <div className="flex flex-col gap-2 rounded-[14px] bg-card px-3.5 py-3 ring-1 ring-rule ring-inset" role="group" aria-label={sent ? "Sent to you" : `From an extension, ${kind}`}>
       {sent
         ? (
           <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink2">
@@ -57,7 +56,7 @@ export function FromExtension(p: { item: ExtensionItem }) {
         </div>
       )}
       {folded && (
-        <button className="hit relative -mt-0.5 self-start text-[13.5px] font-medium text-accent hover:underline cockpit:text-link" aria-expanded={all} onClick={() => setAll(!all)}>
+        <button className="hit relative -mt-0.5 self-start text-[13.5px] font-medium text-accent hover:underline" aria-expanded={all} onClick={() => setAll(!all)}>
           {all ? "Show less" : `Show all · ${folded.more} more ${folded.more === 1 ? "line" : "lines"}`}
         </button>
       )}
@@ -72,8 +71,8 @@ export function FromExtension(p: { item: ExtensionItem }) {
 export function Plan(p: { item: ToolItem }) {
   const markdown = useMarkdown();
   return (
-    <div className="flex flex-col gap-2 rounded-[14px] border-l-[3px] border-accent bg-wash px-3.5 py-3 cards:bg-card cards:ring-1 cards:ring-rule cards:ring-inset cockpit:rounded-lg" role="group" aria-label="Proposed plan">
-      <span className="text-[12px] font-semibold tracking-[0.04em] text-accent uppercase cockpit:font-mono cockpit:tracking-normal">Proposed plan</span>
+    <div className="flex flex-col gap-2 rounded-[14px] border-l-[3px] border-accent px-3.5 py-3 bg-card ring-1 ring-rule ring-inset" role="group" aria-label="Proposed plan">
+      <span className="text-[12px] font-semibold tracking-[0.04em] text-accent uppercase">Proposed plan</span>
       <div data-find="" className="prose-chat">
         <Markdown {...markdown}>{p.item.result!.text}</Markdown>
       </div>
@@ -106,7 +105,7 @@ export function ExtensionStatuses(p: { ui: ExtensionUiView | undefined }) {
   return (
     <ul className="-mt-1 flex flex-wrap gap-1.5" aria-label="Other extensions' status">
       {statuses.map((x) => (
-        <li key={x.key} className="max-w-full truncate rounded-full bg-wash px-2.5 py-0.5 text-[12px] leading-[1.5] text-ink2 cockpit:rounded-md cockpit:font-mono cockpit:text-[11.5px]">{x.text}</li>
+        <li key={x.key} className="max-w-full truncate rounded-full bg-wash px-2.5 py-0.5 text-[12px] leading-[1.5] text-ink2">{x.text}</li>
       ))}
     </ul>
   );
@@ -144,11 +143,10 @@ function WidgetCard(p: { id: string; lines: string[] }) {
     else folded.add(p.id);
     setShut(!shut);
   };
-  const look = useLook();
-  if (look === "new" && read.heading && read.lines.some(signOf)) return <Checklist heading={read.heading} lines={read.lines} shut={shut} toggle={toggle} />;
+  if (read.heading && read.lines.some(signOf)) return <Checklist heading={read.heading} lines={read.lines} shut={shut} toggle={toggle} />;
   const mono = "font-mono text-[11.5px] leading-[1.45] whitespace-pre";
   return (
-    <div className="overflow-hidden rounded-[10px] bg-wash cockpit:rounded-md new:rounded-xl new:border new:border-rule new:bg-card">
+    <div className="overflow-hidden rounded-xl border border-rule bg-card">
       {read.heading && (
         <button className={`flex min-h-9 w-full items-center gap-2 px-2.5 text-left font-semibold ${mono}`} aria-expanded={!shut} onClick={toggle}>
           <span className="min-w-0 flex-1 truncate"><Line line={read.heading} /></span>
@@ -179,7 +177,7 @@ function Box(p: { tone: Tone }) {
   return <span className={`${box} border-ink3`} aria-label="To do" />;
 }
 
-// New: a widget that is a list of tasks under a heading (rpiv-todo's, a
+// A widget that is a list of tasks under a heading (rpiv-todo's, a
 // plan's steps, background agents) as a checklist above the message box:
 // its name, how many are done, and the tasks, the one under way heavier,
 // those done struck through; folded to its one line on asking.

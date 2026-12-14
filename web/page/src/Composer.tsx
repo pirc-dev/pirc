@@ -8,7 +8,6 @@ import { boxSettings, SettingChips, SettingsSheetChip } from "./AgentSettings.ts
 import { useNow } from "./time.ts";
 import { type Run } from "./chat.ts";
 import { Ask } from "./Ask.tsx";
-import { useLook } from "./look.ts";
 import { ExtensionStatuses, ExtensionWidgets } from "./Extensions.tsx";
 import { Icon } from "./icons.tsx";
 import { type Attachment, type PickedFile, readFile, shrink } from "./attach.ts";
@@ -99,7 +98,7 @@ export function Composer(p: {
   since: number | undefined;
   // Other extensions' widgets and status texts, shown over the box.
   ui?: ExtensionUiView;
-  // Beside the list: New's box is a computer's.
+  // Beside the list: the box is a computer's.
   wide?: boolean;
   send: (delivery?: "steer" | "followUp") => void;
 }) {
@@ -207,24 +206,22 @@ export function Composer(p: {
     };
   }, []);
   const blind = useBlind(p.session, p.images.length > 0);
-  const shell = "flex-none border-t border-rule bg-paper px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] keyboard:pb-2.5 cards:bg-card cards:px-3 native:bg-paper cockpit:px-3 new:border-t-0 new:bg-paper new:px-3";
-  // New: the box one pill, Stop inside it while pi works and nothing is
-  // written (the Stop turn button beside the status goes).
-  const plain = useLook() === "new";
-  // On a computer, New's box is a plain bordered one, what it takes under
-  // the text: Attach, the model and the thinking level, then Send, or
-  // Stop while pi works.
-  const desk = plain && Boolean(p.wide);
-  // On a phone, New's box is a pill of two rows: the text, then Attach, the
-  // model and thinking level in one button, and Send or Stop.
-  const pocket = plain && !p.wide;
-  const two = desk || pocket;
+  const frame = "flex-none bg-paper px-3 pb-[max(0.625rem,env(safe-area-inset-bottom))] keyboard:pb-2.5";
+  const shell = `${frame} pt-2.5`;
+  // The box, with Stop inside it while pi works and nothing is written.
+  // On a computer, a plain bordered one, what it takes under the text:
+  // Attach, the model and the thinking level, then Send, or Stop while pi
+  // works.
+  const desk = Boolean(p.wide);
+  // On a phone, a pill of two rows: the text, then Attach, the model and
+  // thinking level in one button, and Send or Stop.
+  const pocket = !p.wide;
   // While pi asks, the question is in the composer's place, "Dismiss and
   // stop" in Stop's; what was being written waits for it to go.
   const asked = p.session.questions?.[0];
   if (asked) {
     return (
-      <div className={`${shell} new:pt-0`}>
+      <div className={frame}>
         <div className="@container mx-auto max-w-[40rem]">
           <Ask key={asked.id} q={asked} more={p.session.questions!.length - 1} session={p.session} run={p.run} />
         </div>
@@ -237,17 +234,14 @@ export function Composer(p: {
         <ExtensionWidgets ui={p.ui} />
         <Running session={p.session} />
         {busy && pocket && text.trim() && <p className="px-1 text-[12.5px] text-ink3">Hold Send to queue it for when the whole task is done</p>}
-        {busy && !pocket && (
-          <div className="flex items-center gap-2.5 text-[13.5px] text-ink2 cockpit:font-mono cockpit:text-xs">
+        {busy && desk && (
+          <div className="flex items-center gap-2.5 text-[13.5px] text-ink2">
             <span className="w-4 text-center font-mono font-semibold text-work" aria-hidden="true">◐</span>
             <Status since={p.since} compacting={Boolean(p.session.compacting)} />
             {/* How to queue instead, once there is something to send, in
                 the way the reader has: a hold on a touch screen, a
                 right-click and Option or Alt with Enter on a computer. */}
             {text.trim() && <span className="min-w-0 truncate text-[12.5px] text-ink3">{keyboard ? `Right-click Send or ${mac ? "⌥↩" : "Alt+Enter"} to queue` : "Hold Send to queue"}</span>}
-            <button className="edge hit relative ml-auto inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-sm font-semibold text-block ring-1 ring-block ring-inset cards:bg-block-wash cards:ring-0 native:rounded-xl cockpit:rounded-[10px] cockpit:bg-block-wash cockpit:font-ui new:hidden" onClick={() => p.run("abort", {})}>
-              <span className="size-[9px] rounded-[1.5px] bg-current" aria-hidden="true" />Stop turn{keys && <Key>esc</Key>}
-            </button>
           </div>
         )}
         {p.images.length > 0 && (
@@ -261,20 +255,20 @@ export function Composer(p: {
           </div>
         )}
         {(problem || blind) && <p className="text-[13.5px] text-block" role="alert">{problem ?? `The current model does not take images; ${agent} will leave them out or the model will refuse them.`}</p>}
-        <div className={desk ? "flex flex-wrap items-center gap-1 rounded-xl border border-rule bg-card p-1.5 shadow-[0_2px_10px_rgb(20_20_40/0.06)] focus-within:border-ink3/50" : pocket ? "flex flex-wrap items-center gap-1 rounded-[24px] bg-card px-2 pt-1.5 pb-2 shadow-[0_2px_12px_rgb(20_20_40/0.12)]" : "flex items-end gap-2.5 cards:gap-2"}>
+        <div className={desk ? "flex flex-wrap items-center gap-1 rounded-xl border border-rule bg-card p-1.5 shadow-[0_2px_10px_rgb(20_20_40/0.06)] focus-within:border-ink3/50" : "flex flex-wrap items-center gap-1 rounded-[24px] bg-card px-2 pt-1.5 pb-2 shadow-[0_2px_12px_rgb(20_20_40/0.12)]"}>
           <input ref={picker} type="file" accept={takesFiles ? undefined : "image/*"} multiple hidden onChange={(e) => {
             void add([...(e.target.files ?? [])]);
             e.target.value = "";
           }} />
           {takesFiles
             ? (
-              <button className={desk ? `${CHIP} order-2` : pocket ? `${ROUND} order-2` : "hit relative -mr-1.5 grid size-11 flex-none place-items-center text-[22px] text-ink2 hover:text-ink cards:h-[46px] native:h-[38px] new:mr-0 new:size-12 new:rounded-full new:bg-card new:text-[20px] new:text-ink new:shadow-[0_2px_12px_rgb(20_20_40/0.12)]"} aria-label="Attach an image or file" title="Attach an image or file" onClick={() => picker.current?.click()}>
-                {pocket ? <span className="text-[24px] leading-none font-light" aria-hidden="true">+</span> : <Icon name="clip" className={desk ? "size-4" : undefined} />}{desk && "Attach"}
+              <button className={desk ? `${CHIP} order-2` : `${ROUND} order-2`} aria-label="Attach an image or file" title="Attach an image or file" onClick={() => picker.current?.click()}>
+                {pocket ? <span className="text-[24px] leading-none font-light" aria-hidden="true">+</span> : <><Icon name="clip" className="size-4" />Attach</>}
               </button>
             )
             : (
-              <button className={desk ? `${CHIP} order-2 disabled:opacity-40` : pocket ? `${ROUND} order-2 disabled:opacity-40` : "hit relative -mr-1.5 grid size-11 flex-none place-items-center text-[22px] text-ink2 hover:text-ink disabled:opacity-40 cards:h-[46px] native:h-[38px] new:mr-0 new:size-12 new:rounded-full new:bg-card new:text-[20px] new:text-ink new:shadow-[0_2px_12px_rgb(20_20_40/0.12)]"} aria-label="Add an image" disabled={p.images.length >= IMAGES_MAX} onClick={() => picker.current?.click()}>
-                <Icon name="image" className={desk || pocket ? "size-[18px]" : undefined} />{desk && "Image"}
+              <button className={`${desk ? CHIP : ROUND} order-2 disabled:opacity-40`} aria-label="Add an image" disabled={p.images.length >= IMAGES_MAX} onClick={() => picker.current?.click()}>
+                <Icon name="image" className="size-[18px]" />{desk && "Image"}
               </button>
             )}
           {pocket && (
@@ -297,7 +291,7 @@ export function Composer(p: {
               {keys && !busy && <span className="order-4 mr-1.5 text-[11.5px] text-ink3">↵ send · ⇧↵ new line</span>}
             </>
           )}
-          <div className={two ? "contents" : "contents new:flex new:min-h-12 new:min-w-0 new:flex-1 new:items-end new:gap-1 new:rounded-[24px] new:bg-card new:p-1.5 new:shadow-[0_2px_12px_rgb(20_20_40/0.12)]"}>
+          <div className="contents">
           <textarea
             ref={area}
             rows={1}
@@ -334,22 +328,22 @@ export function Composer(p: {
             enterKeyHint={keyboard ? "send" : "enter"}
             placeholder={desk ? (busy ? `Message ${agent}: it reads it after the step it is on` : `Message ${agent}`) : busy ? `Message ${agent} now` : "Message"}
             aria-label="Message"
-            className={pocket ? "order-first min-h-10 min-w-0 basis-full resize-none bg-transparent px-2.5 pt-1.5 pb-1 text-base leading-[1.4] outline-none placeholder:text-ink3" : desk ? "order-first min-h-10 min-w-0 basis-full resize-none bg-transparent px-2 pt-1 pb-0.5 text-[15px] leading-[1.4] outline-none placeholder:text-ink3" : "min-h-11 min-w-0 flex-1 resize-none rounded-[22px] bg-wash px-4 py-[11px] text-base leading-[1.35] outline-none placeholder:text-ink3 focus:ring-[1.5px] focus:ring-accent native:focus:border-accent native:focus:ring-0 cockpit:focus:border-accent cockpit:focus:ring-0 cards:min-h-[46px] cards:rounded-[23px] cards:py-3 cards:text-[15.5px] native:min-h-[38px] native:rounded-[19px] native:border native:border-rule native:bg-card native:py-2 native:text-base cockpit:rounded-[10px] cockpit:border cockpit:border-rule cockpit:bg-card cockpit:px-3 cockpit:text-[15px] touch:text-base! new:min-h-9 new:rounded-none new:border-0 new:bg-transparent new:py-[7px] new:pr-1 new:pl-3 new:text-[15px] new:focus:ring-0"}
+            className={pocket ? "order-first min-h-10 min-w-0 basis-full resize-none bg-transparent px-2.5 pt-1.5 pb-1 text-base leading-[1.4] outline-none placeholder:text-ink3" : "order-first min-h-10 min-w-0 basis-full resize-none bg-transparent px-2 pt-1 pb-0.5 text-[15px] leading-[1.4] outline-none placeholder:text-ink3"}
           />
-          <div className={two ? "order-5 flex items-center" : "contents"}>
+          <div className="order-5 flex items-center">
           {desk && busy && empty
             ? (
               <button className="flex h-8 items-center gap-1.5 rounded-lg bg-ink px-3 text-[12.5px] font-semibold text-paper" aria-label="Stop turn" aria-keyshortcuts="Escape" title="Stop turn (Esc)" onClick={() => p.run("abort", {})}>
                 <span className="size-[9px] rounded-[2px] bg-paper" aria-hidden="true" />Stop
               </button>
             )
-            : plain && busy && empty
+            : busy && empty
             ? (
               <button className="hit relative grid size-9 flex-none place-items-center rounded-full bg-ink" aria-label="Stop turn" title="Stop turn" onClick={() => p.run("abort", {})}>
                 <span className="size-[11px] rounded-[2px] bg-paper" aria-hidden="true" />
               </button>
             )
-            : <Send busy={busy} empty={empty} keys={keys} send={sendAs} />}
+            : <Send busy={busy} empty={empty} send={sendAs} />}
           </div>
           </div>
         </div>
@@ -360,15 +354,10 @@ export function Composer(p: {
   );
 }
 
-// A key's name on its button, printed in Cockpit only.
-function Key(p: { children: string }) {
-  return <kbd className="ml-2 hidden rounded-[3px] border border-current/40 px-1 font-mono text-[11px] font-normal cockpit:inline" aria-hidden="true">{p.children}</kbd>;
-}
-
 // Send, idle or working, the same: working, it steers; held on a touch
 // screen, right-clicked, or with the menu key, it offers to queue instead,
-// as a messaging app offers other ways to send. Native's is a round arrow.
-function Send(p: { busy: boolean; empty: boolean; keys: boolean; send: (delivery?: "steer" | "followUp") => void }) {
+// as a messaging app offers other ways to send: a round arrow.
+function Send(p: { busy: boolean; empty: boolean; send: (delivery?: "steer" | "followUp") => void }) {
   const [menu, setMenu] = useState(false);
   const agent = useAgentName();
   const button = useRef<HTMLButtonElement>(null);
@@ -405,7 +394,7 @@ function Send(p: { busy: boolean; empty: boolean; keys: boolean; send: (delivery
   return (
     <div ref={box} className="relative flex-none">
       {menu && (
-        <div className="edge absolute right-0 bottom-full z-20 mb-2 w-64 overflow-hidden rounded-2xl bg-card text-left shadow-[0_8px_30px_rgb(0_0_0/0.18)] ring-1 ring-rule cards:rounded-[14px] cockpit:rounded-[10px]" role="menu" aria-label="Send">
+        <div className="edge absolute right-0 bottom-full z-20 mb-2 w-64 overflow-hidden bg-card text-left shadow-[0_8px_30px_rgb(0_0_0/0.18)] ring-1 ring-rule rounded-[14px]" role="menu" aria-label="Send">
           {([["steer", "Send now", `${agent} reads it after the step it is on`], ["followUp", "Queue", `${agent} reads it when the whole task is done`]] as const).map(([d, label, sub]) => (
             <button
               key={d}
@@ -424,7 +413,7 @@ function Send(p: { busy: boolean; empty: boolean; keys: boolean; send: (delivery
       )}
       <button
         ref={button}
-        className="hit relative h-11 flex-none touch-manipulation rounded-full bg-ink px-4.5 text-[15px] font-semibold text-paper select-none [-webkit-touch-callout:none] disabled:bg-wash2 disabled:text-ink3 cards:h-[46px] cards:bg-accent cards:text-on-accent native:h-[38px] native:w-[38px] native:px-0 native:text-xl cockpit:rounded-[10px] cockpit:bg-accent cockpit:text-on-accent disabled:cards:bg-wash2 disabled:cards:text-ink3 disabled:cockpit:bg-wash2 disabled:cockpit:text-ink3 new:h-9 new:w-9 new:text-lg new:bg-brand new:text-on-brand disabled:new:bg-transparent disabled:new:text-ink3"
+        className="hit relative flex-none touch-manipulation rounded-full font-semibold select-none [-webkit-touch-callout:none] px-0 h-9 w-9 text-lg bg-brand text-on-brand disabled:bg-transparent disabled:text-ink3"
         disabled={p.empty}
         aria-label="Send"
         aria-haspopup={offers ? "menu" : undefined}
@@ -453,14 +442,13 @@ function Send(p: { busy: boolean; empty: boolean; keys: boolean; send: (delivery
         onPointerLeave={stopHold}
         onPointerCancel={stopHold}
       >
-        <span className="native:hidden">Send</span><span className="hidden native:inline" aria-hidden="true">↑</span>
-        {p.keys && <Key>⏎</Key>}
+        <span aria-hidden="true">↑</span>
       </button>
     </div>
   );
 }
 
-// New's controls under the text on a computer: small, quiet buttons.
+// The controls under the text on a computer: small, quiet buttons.
 const CHIP = "flex h-8 flex-none items-center gap-1.5 rounded-lg px-2 text-[12.5px] text-ink2 hover:bg-wash hover:text-ink";
 
 function Chevron() {
@@ -557,7 +545,7 @@ function ThinkingChip(p: { session: SessionView; run: Run }) {
   );
 }
 
-// New, on a phone: a round, quiet button in the box (Attach).
+// On a phone: a round, quiet button in the box (Attach).
 const ROUND = "hit relative grid size-9 flex-none place-items-center rounded-full text-ink2 hover:text-ink";
 
 // The last models used here, newest first, for the phone's sheet.
@@ -582,7 +570,7 @@ function remember(m: Recent): Recent[] {
 
 const SHORT_LEVEL: Record<string, string> = { minimal: "min", medium: "med" };
 
-// New, on a phone: the model and thinking level in one button, which opens
+// On a phone: the model and thinking level in one button, which opens
 // a sheet: the thinking level first, then the last three models used here,
 // then all of them (the same list as the session's actions).
 function ModelSheetChip(p: { session: SessionView; run: Run }) {

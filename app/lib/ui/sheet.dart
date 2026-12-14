@@ -1,4 +1,4 @@
-// Sheets over the page, as the web page's Native look draws them
+// Sheets over the page, as the web page draws them
 // (web/page/src/Sheet.tsx): from the bottom, on the grouped grey, with a
 // handle, a title, and Done; rows on cards; two answers side by side. Above
 // the keyboard when one is open, where the web's goes to the top instead.

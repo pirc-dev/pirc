@@ -2311,15 +2311,12 @@ built; steps 14 and 15 are not finished.
       stopping pi, then hosts and devices. Because the parts only a real
       phone tests (the connection, the background, push, keys) are proved
       first, on a small app.
-    - **The Native look**, the one designed for phones (`web.md`, section
-      5), with Flutter's iOS and Android widgets. Built so that another
-      look is a theme, not a rewrite; Quiet, Triage or Cockpit follow if
-      missed. The web app's default look is Native too, and it comes first
-      in Settings' Look; a browser that chose another keeps it (`web.md`,
-      section 5). What the app has, each as the web app's unless said:
+    - **The web app's look** (`web.md`, section 5), with Flutter's iOS
+      and Android widgets. What the app has, each as the web app's unless
+      said:
       - **Each platform's own controls**, where the platforms differ;
         the rest (colours, type, cards, sheets, the list and the chat) is
-        the Native look on both. On iOS and iPadOS the phone's own: pages
+        the web app's look on both. On iOS and iPadOS the phone's own: pages
         that slide in from the right and back with an edge swipe, "‹
         Sessions", iOS's alerts, buttons that fade when pressed, its
         spinner, switch, search field, text selection and bounce. On

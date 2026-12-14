@@ -35,10 +35,11 @@ import { Answers, Sheet } from "./Sheet.tsx";
 // cannot be pressed has (Composer.tsx's Send), and an outline what the note
 // field has, so either would read as something else. In Cards, whose
 // buttons are tinted, its own light tint.
-// New: one card for every question.
-const choice = "edge min-h-12 w-full rounded-[13px] bg-accent-soft px-4 text-[15.5px] font-semibold text-ink disabled:opacity-40 hover:bg-accent/25 cards:bg-wash cards:hover:bg-wash2 native:rounded-xl cockpit:rounded-[10px] cockpit:font-ui new:rounded-[13px] new:text-[15px]";
-const primary = "edge min-h-12 w-full rounded-[13px] bg-accent px-4 text-[15.5px] font-semibold text-on-accent disabled:opacity-40 native:rounded-xl cockpit:rounded-[10px] cockpit:font-ui new:rounded-[13px] new:text-[15px] new:bg-brand new:text-on-brand";
-const field = "w-full min-w-0 rounded-[14px] border border-rule bg-paper px-3 py-2.5 text-base text-ink outline-none placeholder:text-ink3 focus:border-accent cards:bg-card native:rounded-xl cockpit:rounded-[10px] cockpit:text-[15px] touch:text-base! new:rounded-[13px] new:text-[15px]";
+// One card for every question.
+const pick = "edge min-h-12 w-full rounded-[13px] bg-wash px-4 text-[15px] text-ink hover:bg-wash2 disabled:opacity-40";
+const choice = `${pick} font-semibold`;
+const primary = "edge min-h-12 w-full px-4 font-semibold disabled:opacity-40 rounded-[13px] text-[15px] bg-brand text-on-brand";
+const field = "w-full min-w-0 border border-rule px-3 py-2.5 text-ink outline-none placeholder:text-ink3 focus:border-accent touch:text-base! bg-card rounded-[13px] text-[15px] leading-normal";
 
 export function Ask(p: { q: QuestionView; more: number; session: SessionView; run: Run }) {
   const agent = agentName(p.session);
@@ -138,11 +139,11 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
     </>
   );
   return (
-    <section ref={self} tabIndex={-1} data-own-keys className="flex flex-col gap-2.5 outline-none new:rounded-[22px] new:bg-card new:p-4 new:pt-2 new:shadow-[0_8px_30px_rgb(20_20_40/0.14)] new:ring-[0.5px] new:ring-rule" aria-label={`${agent} asks`} role="group">
+    <section ref={self} tabIndex={-1} data-own-keys className="flex flex-col gap-2.5 outline-none rounded-[22px] bg-card p-4 pt-2 shadow-[0_8px_30px_rgb(20_20_40/0.14)] ring-[0.5px] ring-rule" aria-label={`${agent} asks`} role="group">
       {stopping && (
         <Sheet title="Stop the turn?" close={() => setStopping(false)}>
           <div className="flex flex-col gap-3.5 px-5">
-            <p className="font-read text-[17px] leading-relaxed text-ink2 cards:text-[15.5px] cockpit:text-[15px]">
+            <p className="font-read leading-relaxed text-ink2 text-[15.5px]">
               The question is dismissed, unanswered, and {agent} stops what it is doing.
             </p>
             <Answers cancel={() => setStopping(false)} label="Dismiss and stop turn" danger go={() => {
@@ -154,13 +155,13 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
         </Sheet>
       )}
       <div className="flex min-h-8 items-center gap-2">
-        <span className="flex items-center gap-1.5 text-[12px] font-semibold tracking-[0.04em] text-accent uppercase cockpit:font-mono cockpit:tracking-normal new:flex-none new:text-[11px] new:whitespace-nowrap new:text-attn">
+        <span className="flex items-center gap-1.5 font-semibold tracking-[0.04em] uppercase flex-none text-[11px] whitespace-nowrap text-attn">
           <span className="size-[7px] rounded-full bg-current" aria-hidden="true" />
           {answerable ? `${agent} asks` : `${agent} asks in its terminal`}
         </span>
-        {p.more > 0 && <span className="text-[12.5px] text-ink3 new:min-w-0 new:truncate">{p.more} more after this one</span>}
+        {p.more > 0 && <span className="text-[12.5px] text-ink3 min-w-0 truncate">{p.more} more after this one</span>}
         {answerable && (
-          <button className="-my-1.5 ml-auto min-h-11 px-1 text-[14px] font-medium text-block hover:underline disabled:opacity-40 new:flex-none new:text-[13px] new:whitespace-nowrap" disabled={sending} aria-haspopup="dialog" onClick={() => setStopping(true)}>
+          <button className="-my-1.5 ml-auto min-h-11 px-1 font-medium text-block hover:underline disabled:opacity-40 flex-none text-[13px] whitespace-nowrap" disabled={sending} aria-haspopup="dialog" onClick={() => setStopping(true)}>
             Dismiss and stop turn
           </button>
         )}
@@ -168,7 +169,7 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
       {/* A questionnaire's questions are its title, each in its step. */}
       {items.length === 0 && (
         <div className="flex max-h-[45vh] flex-col gap-1.5 overflow-y-auto [overflow-wrap:anywhere]">
-          <p className="text-[16px] font-semibold text-ink new:text-[17px] new:tracking-[-0.025em]">{first || (answerable ? `${agent} asks` : `A dialog in ${agent}'s terminal`)}</p>
+          <p className="font-semibold text-ink text-[17px] tracking-[-0.025em]">{first || (answerable ? `${agent} asks` : `A dialog in ${agent}'s terminal`)}</p>
           <Body parts={body} />
         </div>
       )}
@@ -179,7 +180,7 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
             <p>Only {agent}'s terminal can answer this. Once it does, the box to write in comes back here.</p>
             <p className="text-[12.5px] text-ink3 [overflow-wrap:anywhere]">{[where(p.session), p.session.cwd].filter(Boolean).join(" · ")}</p>
           </div>
-          <button className="edge inline-flex h-9 items-center gap-2 self-start rounded-full px-3.5 text-sm font-semibold text-block ring-1 ring-block ring-inset cards:bg-block-wash cards:ring-0 native:rounded-xl cockpit:rounded-[10px] cockpit:bg-block-wash cockpit:font-ui" onClick={() => void p.run("abort", {})}>
+          <button className="edge inline-flex h-9 items-center gap-2 self-start px-3.5 text-sm font-semibold text-block ring-block ring-inset bg-block-wash ring-0 rounded-xl" onClick={() => void p.run("abort", {})}>
             <span className="size-[9px] rounded-[1.5px] bg-current" aria-hidden="true" />Stop turn
           </button>
           <p className="-mt-1 text-[12.5px] text-ink3">Stop turn ends {agent}'s turn; the dialog stays in the terminal until it is answered there.</p>
@@ -201,13 +202,13 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
             {shownOptions(own).map(({ o, n }) => (
               <button
                 key={o.id}
-                className={`${choice} flex flex-col items-start py-2.5 text-left font-medium [overflow-wrap:anywhere] new:rounded-[13px] new:bg-wash new:font-normal new:hover:bg-wash2`}
+                className={`${pick} flex flex-col items-start py-2.5 text-left font-normal [overflow-wrap:anywhere]`}
                 disabled={sending || n === undefined}
                 onClick={() => n !== undefined && void answer({ option: n })}
                 aria-keyshortcuts={n !== undefined && n < 9 ? String(n + 1) : undefined}
               >
                 <span className="flex items-baseline">
-                  {n !== undefined && <span className="mr-2.5 text-ink3 tabular-nums new:font-mono new:text-[13px] new:font-semibold">{n + 1}</span>}
+                  {n !== undefined && <span className="mr-2.5 text-ink3 tabular-nums font-mono text-[13px] font-semibold">{n + 1}</span>}
                   <span className={o.kind >= 4 && o.kind <= 6 ? "text-block" : ""}>{o.label}</span>
                 </span>
                 {optionSub(o) && <span className={`text-[12.5px] font-normal text-ink3 ${n !== undefined ? "ml-[1.4rem]" : ""}`}>{optionSub(o)}</span>}
@@ -229,8 +230,8 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
         <>
           <div className="flex max-h-[35vh] flex-col gap-2 overflow-y-auto">
             {(q.options ?? []).map((o, i) => (
-              <button key={i} className={`${choice} flex items-center py-2.5 text-left font-medium [overflow-wrap:anywhere] new:rounded-[13px] new:bg-wash new:font-normal new:hover:bg-wash2`} disabled={sending} onClick={() => void answer({ option: i })} aria-keyshortcuts={i < 9 ? String(i + 1) : undefined}>
-                <span className="mr-2.5 text-ink3 tabular-nums new:font-mono new:text-[13px] new:font-semibold">{i + 1}</span>{o}
+              <button key={i} className={`${pick} flex items-center py-2.5 text-left font-normal [overflow-wrap:anywhere]`} disabled={sending} onClick={() => void answer({ option: i })} aria-keyshortcuts={i < 9 ? String(i + 1) : undefined}>
+                <span className="mr-2.5 text-ink3 tabular-nums font-mono text-[13px] font-semibold">{i + 1}</span>{o}
               </button>
             ))}
           </div>
@@ -244,7 +245,7 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
               {items.map((item, i) => (
                 <li key={i} className="flex-none">
                   <button
-                    className={`edge inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-[13.5px] font-medium native:rounded-[10px] cockpit:rounded-md cockpit:font-mono cockpit:text-[12.5px] ${i === at ? "bg-ink text-paper cards:bg-accent cards:text-on-accent" : "bg-wash text-ink2 hover:bg-wash2"}`}
+                    className={`edge inline-flex min-h-9 items-center gap-1.5 px-3 text-[13.5px] font-medium rounded-[10px] ${i === at ? "bg-accent text-on-accent" : "bg-wash text-ink2 hover:bg-wash2"}`}
                     aria-current={i === at ? "step" : undefined}
                     aria-label={`Question ${i + 1} of ${items.length}${item.header ? `, ${item.header}` : ""}${answered(i) ? ", answered" : ""}`}
                     onClick={() => setAt(i)}
@@ -311,7 +312,7 @@ function Questionnaire(p: { n: number; item: QuestionnaireItemView; picked: numb
   const id = `questionnaire-${p.n}`;
   return (
     <div className="flex flex-col gap-2">
-      <p id={id} className="text-[16px] font-semibold text-ink new:text-[17px] new:tracking-[-0.025em]">{it.question}</p>
+      <p id={id} className="font-semibold text-ink text-[17px] tracking-[-0.025em]">{it.question}</p>
       <p className="-mt-1.5 text-[12.5px] text-ink3">{multi ? "Pick any" : "Pick one"}</p>
       <div className="flex flex-col gap-2" role={multi ? "group" : "radiogroup"} aria-labelledby={id}>
         {it.options.map((o, j) => {
@@ -323,13 +324,13 @@ function Questionnaire(p: { n: number; item: QuestionnaireItemView; picked: numb
               aria-checked={on}
               disabled={p.disabled}
               onClick={() => p.pick(j)}
-              className={`edge flex min-h-12 items-start gap-2.5 rounded-[13px] px-3 py-2.5 text-left disabled:opacity-40 native:rounded-xl cockpit:rounded-[10px] new:rounded-[13px] ${on ? "bg-accent-soft" : "bg-wash hover:bg-wash2"}`}
+              className={`edge flex min-h-12 items-start gap-2.5 px-3 py-2.5 text-left disabled:opacity-40 rounded-[13px] ${on ? "bg-accent-soft" : "bg-wash hover:bg-wash2"}`}
             >
               <span className={`mt-0.5 grid size-[18px] flex-none place-items-center border-[1.5px] text-[11px] leading-none text-on-accent ${multi ? "rounded-[4px]" : "rounded-full"} ${on ? "border-accent bg-accent" : "border-ink3"}`} aria-hidden="true">{on ? "✓" : ""}</span>
               <span className="flex min-w-0 flex-col gap-0.5 [overflow-wrap:anywhere]">
                 <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[15.5px] font-medium text-ink">
                   {o.label.replace(RECOMMENDED, "")}
-                  {RECOMMENDED.test(o.label) && <span className="rounded-full bg-done-wash px-2 py-px text-[11.5px] font-semibold text-done cockpit:rounded-md">Recommended</span>}
+                  {RECOMMENDED.test(o.label) && <span className="rounded-full bg-done-wash px-2 py-px text-[11.5px] font-semibold text-done">Recommended</span>}
                 </span>
                 {o.description && <span className="text-[13px] text-ink2">{o.description}</span>}
               </span>
@@ -370,7 +371,7 @@ function Body(p: { parts: Part[] }) {
       // Wrapped, a long word broken where it must: what is asked about
       // (the command an action runs) is read whole before Yes, never cut
       // off at the edge of a box that scrolls sideways.
-      out.push(<pre key={i} className="rounded-[10px] bg-wash px-3 py-2 font-mono text-[12.5px] leading-[1.45] whitespace-pre-wrap text-ink [overflow-wrap:anywhere] cockpit:rounded-md">{x.text}</pre>);
+      out.push(<pre key={i} className="rounded-[10px] bg-wash px-3 py-2 font-mono text-[12.5px] leading-[1.45] whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">{x.text}</pre>);
     } else {
       out.push(<p key={i} className="text-[14.5px] whitespace-pre-wrap text-ink2 [overflow-wrap:anywhere]">{x.text}</p>);
     }

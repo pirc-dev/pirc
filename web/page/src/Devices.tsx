@@ -24,18 +24,18 @@ export function Devices(p: { role: "host" | "client"; devices: DeviceView[]; con
     // layer.close reads only refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, device]);
-  if (!p.connected) return <p className="px-5 py-3 text-[14px] text-ink2 cards:px-3.5 native:px-4 cockpit:px-4 cockpit:font-mono cockpit:text-[13px]">Not connected to the relay.</p>;
+  if (!p.connected) return <p className="py-3 text-[14px] text-ink2 px-4">Not connected to the relay.</p>;
   // This web app first among the clients.
   const shown = p.devices.filter((d) => d.role === p.role).sort((a, b) => Number(b.self) - Number(a.self));
   if (p.readOnly) {
     return (
       <>
         {shown.map((d) => (
-          <div key={d.key} className="flex min-h-14 w-full items-center gap-3 border-t border-rule px-5 py-2.5 first:border-t-0 cards:px-3.5 native:px-4 cockpit:px-4">
+          <div key={d.key} className="flex min-h-14 w-full items-center gap-3 border-t border-rule py-2.5 first:border-t-0 px-4">
             <span className={`size-2 flex-none rounded-full ${d.online ? "bg-done" : "ring-1 ring-ink3 ring-inset"}`} aria-hidden="true" />
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-base cockpit:text-[15px]">{name(d)}</span>
-              <span className="block truncate text-[13px] text-ink2 cockpit:font-mono cockpit:text-xs cockpit:text-ink3">{line(d)}</span>
+              <span className="block truncate text-base">{name(d)}</span>
+              <span className="block truncate text-[13px] text-ink2">{line(d)}</span>
             </span>
           </div>
         ))}
@@ -47,7 +47,7 @@ export function Devices(p: { role: "host" | "client"; devices: DeviceView[]; con
       {shown.map((d) => (
         <button
           key={d.key}
-          className="flex min-h-14 w-full items-center gap-3 border-t border-rule px-5 py-2.5 text-left first:border-t-0 active:bg-wash cards:px-3.5 native:px-4 cockpit:px-4"
+          className="flex min-h-14 w-full items-center gap-3 border-t border-rule py-2.5 text-left first:border-t-0 active:bg-wash px-4"
           onClick={() => {
             layer.show();
             setKey(d.key);
@@ -56,14 +56,14 @@ export function Devices(p: { role: "host" | "client"; devices: DeviceView[]; con
         >
           <span className={`size-2 flex-none rounded-full ${d.online ? "bg-done" : "ring-1 ring-ink3 ring-inset"}`} aria-hidden="true" />
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-base cockpit:text-[15px]">{name(d)}</span>
-            <span className="block truncate text-[13px] text-ink2 cockpit:font-mono cockpit:text-xs cockpit:text-ink3">{line(d)}</span>
+            <span className="block truncate text-base">{name(d)}</span>
+            <span className="block truncate text-[13px] text-ink2">{line(d)}</span>
           </span>
           <Icon name="chevron" className="size-[1em] text-ink3" />
         </button>
       ))}
       <button
-        className="flex min-h-13 w-full items-center gap-3 border-t border-rule px-5 py-2.5 text-left text-base text-accent active:bg-wash cards:px-3.5 native:px-4 cockpit:px-4 cockpit:text-[15px]"
+        className="flex min-h-13 w-full items-center gap-3 border-t border-rule py-2.5 text-left text-base text-accent active:bg-wash px-4"
         onClick={() => {
           addLayer.show();
           setAdding(true);
@@ -133,7 +133,7 @@ function Rename(p: { device: DeviceView; close: () => void }) {
   };
   return (
     <form
-      className="flex flex-col gap-3.5 px-5 pb-1 cards:px-4"
+      className="flex flex-col gap-3.5 pb-1 px-4"
       onSubmit={(e) => {
         e.preventDefault();
         void save();
@@ -153,7 +153,7 @@ function Rename(p: { device: DeviceView; close: () => void }) {
           autoCapitalize="off"
           autoCorrect="off"
           spellCheck={false}
-          className="border-b-[1.5px] border-ink bg-transparent py-2 font-read text-xl text-ink outline-none placeholder:text-ink3 cockpit:min-h-11 cockpit:rounded-lg cockpit:border cockpit:border-rule cockpit:bg-card cockpit:px-3 cockpit:py-0 cockpit:font-mono cockpit:text-base cockpit:focus:border-accent cards:min-h-12 cards:rounded-xl cards:border cards:border-rule cards:bg-card cards:px-3.5 cards:py-0 cards:text-base cards:focus:border-accent"
+          className="font-read text-ink outline-none placeholder:text-ink3 min-h-12 rounded-xl border border-rule bg-card px-3.5 py-0 text-base focus:border-accent"
         />
       </label>
       <code className="rounded-[10px] bg-wash px-3.5 py-2.5 font-mono text-[13px] leading-relaxed break-all text-ink2 select-all">{d.key}</code>
@@ -184,7 +184,7 @@ function Remove(p: { device: DeviceView; back: () => void; close: () => void }) 
   };
   return (
     <Sheet title={`Remove ${d.label || (d.role === "host" ? "this host" : "this app")}?`} close={p.close}>
-      <div className="flex flex-col gap-3.5 px-5 pb-1 cards:px-4">
+      <div className="flex flex-col gap-3.5 pb-1 px-4">
         <p className="font-read text-[15.5px] leading-snug text-ink2">
           {d.role === "host"
             ? <>Its sessions end here and in every other app, and it stops connecting to the relay. To bring it back, run <code className="font-mono text-[14px]">/pirc enrol</code> on it and approve it again.</>

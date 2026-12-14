@@ -1,6 +1,6 @@
 // The page's text colours against what they sit on (page/src/index.css):
 // ink2 and ink3, secondary and tertiary text, at least 4.5:1 (WCAG AA) in
-// every look and scheme, on paper, card, sheet and sheet-card and on the
+// light and dark, on paper, card, sheet and sheet-card and on the
 // grey wash laid over each; and red text on its pale red.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -9,23 +9,17 @@ import { test } from "node:test";
 const css = readFileSync(new URL("../page/src/index.css", import.meta.url), "utf8");
 
 type Vars = Record<string, string>;
-// Each block of variables: its look ("quiet" for :root), and whether it is
-// the dark scheme's.
-const blocks: { look: string; dark: boolean; vars: Vars }[] = [];
-for (const m of css.matchAll(/:root(?:\[data-look="(\w+)"\])? \{([^}]*)\}/g)) {
+// The palette's two blocks: :root, the light scheme's, and the dark
+// scheme's, which overrides it.
+function block(selector: string): Vars {
+  const m = css.match(new RegExp(`^${selector.replace(/[[\]"]/g, "\\$&")} \\{([^}]*)\\}`, "m"));
+  assert.ok(m, `no ${selector} block in index.css`);
   const vars: Vars = {};
-  for (const v of m[2].matchAll(/--([\w-]+):\s*([^;]+);/g)) vars[v[1]] = v[2].trim();
-  if (Object.keys(vars).length === 0) continue;
-  const dark = /@media \(prefers-color-scheme: dark\) \{\s*$/.test(css.slice(0, m.index));
-  blocks.push({ look: m[1] ?? "quiet", dark, vars });
+  for (const v of m[1].matchAll(/--([\w-]+):\s*([^;]+);/g)) vars[v[1]] = v[2].trim();
+  return vars;
 }
-
-// As the cascade has them: Quiet's light, its dark, the look's light, its dark.
-function varsOf(look: string, dark: boolean): Vars {
-  const pick = (l: string, d: boolean) => blocks.find((b) => b.look === l && b.dark === d)?.vars ?? {};
-  const layers = [pick("quiet", false), dark ? pick("quiet", true) : {}, look === "quiet" ? {} : pick(look, false), look !== "quiet" && dark ? pick(look, true) : {}];
-  return Object.assign({}, ...layers);
-}
+const light = block(":root");
+const varsOf = (dark: boolean): Vars => (dark ? { ...light, ...block(':root[data-scheme="dark"]') } : light);
 
 type Rgba = [number, number, number, number];
 function color(vars: Vars, name: string): Rgba {
@@ -48,10 +42,10 @@ function lum(c: Rgba): number {
 }
 const contrast = (a: Rgba, b: Rgba) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
 
-for (const look of ["quiet", "triage", "native", "cockpit"]) {
+{
   for (const dark of [false, true]) {
-    test(`${look} ${dark ? "dark" : "light"}: secondary and tertiary text are 4.5:1 or more`, () => {
-      const vars = varsOf(look, dark);
+    test(`${dark ? "dark" : "light"}: secondary and tertiary text are 4.5:1 or more`, () => {
+      const vars = varsOf(dark);
       const grounds: [string, Rgba][] = ["paper", "card", "sheet", "sheet-card"].map((g) => [g, color(vars, g)]);
       for (const [g, c] of [...grounds]) grounds.push([`wash on ${g}`, over(color(vars, "wash"), c)]);
       // Stop's word, and errors, red on their pale red.

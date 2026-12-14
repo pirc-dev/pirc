@@ -47,7 +47,7 @@ export function placeSub(s: SessionView): string | undefined {
   if (!group) return `Beside ${nameOf(s)}`;
   if (kind === "herdr") return `A new tab in herdr workspace ${group}`;
   if (kind === "rex") return `A new tab in Rex session ${group}`;
-  return `A new window in ${TERMINALS[kind] ?? kind} session ${group}`.replace("  ", " ");
+  return `A new window in ${TERMINALS[kind] ?? kind} session ${group}`.replace(" ", " ");
 }
 
 // The pi a new one opens beside, as the sheet names it: its window, else
@@ -61,7 +61,7 @@ export function folderName(cwd: string): string {
   return last === "~" ? "" : last;
 }
 
-const field = "min-w-0 flex-1 border-b-[1.5px] border-ink bg-transparent py-2 text-[15px] text-ink outline-none placeholder:text-ink3 cards:min-h-11 cards:rounded-xl cards:border cards:border-rule cards:bg-card cards:px-3.5 cards:py-0 cards:focus:border-accent cockpit:min-h-11 cockpit:rounded-lg cockpit:border cockpit:border-rule cockpit:bg-card cockpit:px-3 cockpit:py-0 cockpit:focus:border-accent touch:text-base!";
+const field = "min-w-0 flex-1 text-[15px] text-ink outline-none placeholder:text-ink3 touch:text-base! min-h-11 rounded-xl border border-rule bg-card px-3.5 py-0 focus:border-accent";
 
 // [cwd]: an ended session's folder, chosen at first, for a new pi in its
 // place. [resume]: the ended session, whose conversation the new pi takes
@@ -210,11 +210,11 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
   const start = () => {
     if (cwd && state.kind !== "starting") void launch(cwd);
   };
-  const say = (text: string, bad = false) => <p className={`px-5 pb-3 text-[14.5px] cards:px-3.5 ${bad ? "text-block" : "text-ink2"}`} role={bad ? "alert" : undefined}>{text}</p>;
+  const say = (text: string, bad = false) => <p className={`pb-3 text-[14.5px] px-3.5 ${bad ? "text-block" : "text-ink2"}`} role={bad ? "alert" : undefined}>{text}</p>;
   const starting = state.kind === "starting" || state.kind === "resuming";
-  const change = <span className="flex-none text-[15px] text-accent cockpit:text-link">Change</span>;
-  const label = "px-5 pt-3 pb-1.5 text-[12.5px] font-medium tracking-[0.03em] text-ink2 uppercase cards:px-3.5 cockpit:font-mono cockpit:normal-case";
-  const note = "px-5 pt-2 text-[13px] text-ink2 cards:px-3.5";
+  const change = <span className="flex-none text-[15px] text-accent">Change</span>;
+  const label = "pt-3 pb-1.5 text-[12.5px] font-medium tracking-[0.03em] text-ink2 uppercase px-3.5 ";
+  const note = "pt-2 text-[13px] text-ink2 px-3.5";
   // Those that cannot start one, and why.
   const unable = (p.unable ?? []).map((h) => ({ host: h, why: p.why?.[h] ?? "no pi there runs in Rex, herdr or tmux; running /pirc launcher there lets it start agents with none running" }));
 
@@ -227,7 +227,7 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
     };
     return (
       <Sheet title="Folder" done="Back" close={() => setView("main")}>
-        <div className="px-5 pb-1 cards:px-3.5">
+        <div className="pb-1 px-3.5">
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -315,7 +315,7 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
         start();
       }}>
         {!p.resume && (
-          <label className="flex flex-col gap-1 px-5 pb-3 cards:px-3.5">
+          <label className="flex flex-col gap-1 pb-3 px-3.5">
             <span className="text-[13px] text-ink2">Name</span>
             <input
               value={name}
@@ -360,12 +360,12 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
             {/* Where it opens, always; Change only when there is a choice. */}
             {choosing
               ? <SheetRow label={`Opens in ${besideWhere(s)}`} sub={placeSub(s)} value={change} disabled={starting} onClick={() => setView("where")} />
-              : <p className="border-t border-rule px-5 py-2 text-base cards:px-3.5 native:px-4">{`Opens in ${besideWhere(s)}`}{placeSub(s) && <small className="mt-px block text-[13px] text-ink2">{placeSub(s)}</small>}</p>}
+              : <p className="border-t border-rule py-2 text-base px-4">{`Opens in ${besideWhere(s)}`}{placeSub(s) && <small className="mt-px block text-[13px] text-ink2">{placeSub(s)}</small>}</p>}
           </SheetGroup>
         )}
         {!choosing && unable.map((u) => <p key={u.host} className={note}>{`${u.host} cannot start one: ${u.why}.`}</p>)}
-        <div className="px-5 pt-4 cards:px-3.5">
-          <button className="h-12 w-full rounded-full text-[15.5px] font-semibold text-paper bg-ink disabled:opacity-40 cards:h-13 cards:rounded-[14px] cards:bg-accent cards:text-on-accent cockpit:rounded-[10px] cockpit:bg-accent cockpit:text-on-accent new:bg-brand new:text-on-brand" disabled={!cwd || starting || (agents.length > 0 && !chosenAgent?.launch)}>{p.resume ? "Resume" : chosenAgent ? `Start ${chosenAgent.name || chosenAgent.id}` : "Start agent"}</button>
+        <div className="pt-4 px-3.5">
+          <button className="w-full text-[15.5px] font-semibold disabled:opacity-40 h-13 rounded-[14px] bg-brand text-on-brand" disabled={!cwd || starting || (agents.length > 0 && !chosenAgent?.launch)}>{p.resume ? "Resume" : chosenAgent ? `Start ${chosenAgent.name || chosenAgent.id}` : "Start agent"}</button>
         </div>
       </form>
     </Sheet>

@@ -12,7 +12,7 @@ export function SideToggle() {
   const side = useSide();
   return (
     <button
-      className="grid size-11 flex-none place-items-center text-ink2 cards:text-accent native:text-accent cockpit:text-ink3"
+      className="grid size-11 flex-none place-items-center text-accent"
       aria-label={side.hidden ? "Show the list" : "Hide the list"}
       aria-expanded={!side.hidden}
       title={side.hidden ? "Show the list" : "Hide the list"}

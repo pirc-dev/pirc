@@ -107,7 +107,7 @@ px or more, and 500 high) the list and the chat are side by side, as in the app;
 session opened from the list shows the made-up chat. Its requests are answered by `src/gallery.tsx`:
 the session actions and the model picker work, and a message with
 "refuse" in it is refused. The gallery is never part of the built page.
-Look at every look, both colour schemes (Chrome DevTools can emulate
+Look at both colour schemes (Chrome DevTools can emulate
 either) and both widths, a phone's and a laptop's.
 
 ## 5. The shared test cases

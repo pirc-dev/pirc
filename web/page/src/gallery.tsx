@@ -3,9 +3,7 @@
 // cannot easily produce (docs/testing.md). Served by `vite` in development
 // only, at /gallery.html?screen=…; never part of the built page. Requests
 // the screens make are answered here, from the same made-up content.
-// &look=quiet, triage, native or cockpit chooses the look, as the switch
-// in Settings does; screen=settings opens Settings.
-import "./fonts.ts";
+// screen=settings opens Settings.
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -17,7 +15,7 @@ import { Banner, Layout, Splash, useWide } from "./App.tsx";
 import { Chat } from "./Chat.tsx";
 import "./index.css";
 import { api, live } from "./live.ts";
-import { applyLook, isLook, setLook } from "./look.ts";
+import { applyLook } from "./look.ts";
 import type { Launcher } from "./beside.ts";
 import { type Scope, scopePath, Sessions } from "./Sessions.tsx";
 import { Settings } from "./Settings.tsx";
@@ -379,8 +377,6 @@ live.signOut = async () => {
 
 const screen = new URLSearchParams(location.search).get("screen") ?? "list";
 const banner = new URLSearchParams(location.search).get("banner");
-const look = new URLSearchParams(location.search).get("look");
-if (isLook(look)) setLook(look);
 applyLook();
 
 // Notifications as Settings shows them, by &notify=off (the default), on,

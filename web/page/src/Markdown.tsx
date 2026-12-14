@@ -89,11 +89,11 @@ function Code(p: React.ComponentProps<"pre"> & { node?: unknown }) {
     <Wide scrollers={(el) => [...el.querySelectorAll<HTMLElement>(":scope > .code > pre")]}>
       {(wide) => (
         <div className="code">
-          <div className="flex items-center gap-3 px-5 pt-1 cards:px-3 cockpit:px-3">
+          <div className="flex items-center gap-3 pt-1 px-3">
             <span className="flex min-w-0 flex-1 items-baseline gap-2">
-              {lang && <span className="flex-none text-[11px] font-semibold tracking-[0.1em] text-ink2 uppercase native:text-accent native:normal-case native:tracking-normal native:text-xs cockpit:font-mono cockpit:font-normal cockpit:tracking-normal cockpit:text-ink3 cockpit:normal-case">{lang}</span>}
+              {lang && <span className="flex-none font-semibold text-accent normal-case tracking-normal text-xs">{lang}</span>}
               {/* A long path loses its start, so that the file's name shows. */}
-              {file && <span className="min-w-0 truncate font-mono text-xs text-ink2 [direction:rtl] cards:text-ink3 native:text-ink2 cockpit:text-ink2" title={file}><bdi>{file}</bdi></span>}
+              {file && <span className="min-w-0 truncate font-mono text-xs [direction:rtl] text-ink2" title={file}><bdi>{file}</bdi></span>}
             </span>
             {wide && (
               <button className="hit relative min-h-8 flex-none px-1.5 font-ui text-[12.5px] font-medium text-ink3 hover:text-ink" onClick={screen.open}>Full screen</button>

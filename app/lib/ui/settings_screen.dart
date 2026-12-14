@@ -1,5 +1,5 @@
 // Settings, over the session list from its button, as the web page's
-// Settings.tsx in the Native look: this phone's settings, kept on it (the
+// Settings.tsx has it: this phone's settings, kept on it (the
 // lock, how long it holds, notifications, light or dark), its
 // subscription, the relay's address, then the hosts and the clients registered with the relay, and
 // last the licences of what the app is built from. The web page's look and keys have nothing to set here.

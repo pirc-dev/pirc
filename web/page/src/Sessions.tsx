@@ -6,7 +6,7 @@
 // since it was last open here.
 import { memo, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { rank } from "../../core/fuzzy.ts";
-import type { PendingHostView, SessionUsageView, SessionView } from "../../core/view.ts";
+import type { PendingHostView, SessionView } from "../../core/view.ts";
 import { JoinRequests } from "./Hosts.tsx";
 import { useLayer } from "./layer.ts";
 import { screenKeyboard } from "./viewport.ts";
@@ -25,15 +25,13 @@ import { announce } from "./announce.ts";
 import { Actions } from "./SessionSheets.tsx";
 import { type RowAct, RowMenu, RowSheet, rowItems } from "./RowMenu.tsx";
 import { useHold } from "./update.ts";
-import { ago, details, title, where, windowOf } from "./names.ts";
+import { ago, details, title, where } from "./names.ts";
 import { useNow } from "./time.ts";
 import { useRoving } from "./roving.ts";
 import { foldSaid, rowSaid } from "./listsaid.ts";
-import { Meter } from "./Usage.tsx";
-import { costText, usageSaid } from "./usage.ts";
-import { asks, counted, Status, tone } from "./Status.tsx";
+import { usageSaid } from "./usage.ts";
+import { asks, counted } from "./Status.tsx";
 import type { Listing } from "./listing.ts";
-import { useLook } from "./look.ts";
 import { Invite } from "./Invite.tsx";
 import { hostedMode } from "./mode.ts";
 
@@ -100,7 +98,6 @@ function oneGroup(list: SessionView[]): string | undefined {
 // folder and model, and the latest message. A result marks what matched in
 // the two it shows, the title and where it runs.
 const searched = (s: SessionView) => `${title(s)} ${s.first ?? ""} ${where(s)} ${details(s)} ${s.last?.text ?? ""}`;
-const whereAt = (s: SessionView) => title(s).length + 1 + (s.first ?? "").length + 1;
 
 // Kept while the page is open, across visits to a chat.
 const STARTS = new Starts();
@@ -121,10 +118,6 @@ export function scopePath(scope: Scope): string {
 
 // The counts a list can be narrowed to (counted).
 type Counted = "asking" | "working" | "done";
-
-// A list of rows: plain in Quiet and Cockpit, on a card in Triage and
-// Native.
-const rows = "cards:mx-3 cards:divide-y cards:divide-rule cards:overflow-hidden cards:rounded-[14px] cards:border cards:border-rule cards:bg-card native:mx-4 native:border-0";
 
 // Drawn again only when what it is given changes: not for each word of a
 // reply in the chat beside it.
@@ -199,16 +192,6 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     const away = launchersAway.filter((l) => sessions.some((s) => hostOf(s) === hostOf(l)));
     setBeside({ places: launchPlaces(sessions, launchers), unable: unlaunchable(sessions, [...launchers, ...away]), why: unavailable(sessions, away) });
   };
-  // A button for a new agent beside the newest of these that can open one;
-  // className places it in its header.
-  const newAgent = (sessions: SessionView[], where: string, className = "", launchers: SessionView[] = []) => {
-    const s = launchable(sessions) ?? launchers[0];
-    return s && (
-      <button className={`flex min-h-11 min-w-11 flex-none items-center justify-center text-ink2 hover:text-ink cards:text-accent cockpit:text-link ${className}`} onClick={() => launchFrom(sessions, launchers)} aria-label={`New agent in ${where}`} title={`New agent in ${where}`}>
-        <Icon name="plus" className="size-[18px]" />
-      </button>
-    );
-  };
   const news = withNews(p.sessions);
   const starts = STARTS.update(p.sessions);
   const order = compare(starts, title);
@@ -234,10 +217,9 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
   // Adding a host, from the filter's menu.
   const [adding, setAdding] = useState(false);
   const addLayer = useLayer(adding, () => setAdding(false));
-  // New: the title and counts give way to a line of what asks, a search and
+  // The title and counts give way to a line of what asks, a search and
   // a filter: beside the chat at the top, on a phone floating at the foot
   // (Dock), where Search shows the field.
-  const plain = useLook() === "new";
   const [searching, setSearching] = useState(false);
   // While searching with the screen's keyboard up, the buttons at the foot
   // give the matches their room: Android's keyboard leaves them showing.
@@ -275,7 +257,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     setShut(new Set());
   };
   // A fold chosen here is kept: closed (its key) or opened ("+" and its
-  // key). Otherwise everything starts open but, in New, a group whose
+  // key). Otherwise everything starts open but a group whose
   // sessions have all been quiet for a week.
   const isOpen = (key: string, quiet = false) => (filter ? !shut.has(key) : closed.has(key) ? false : closed.has(`+${key}`) ? true : !quiet);
   const toggle = (key: string, quiet = false) => {
@@ -303,76 +285,10 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [query, p.sessions, host, group, filter]);
   const row = (s: SessionView, window?: string) => <Row key={s.id} session={s} window={window} open={p.open} menu={menuOf} news={news.has(s.id)} now={now} selected={s.id === p.selected} dense={p.wide} />;
-  // Each with its window's name above its own, the most recent first.
-  const listed = (sessions: SessionView[], className = "") => (
-    <ul className={`${rows} ${className}`}>
-      {sessions.slice().sort(order).map((s) => row(s, windowOf(s)))}
-    </ul>
-  );
-  // A host's groups, each folding, and the sessions in none.
-  const body = (h: string, list: SessionView[]) => {
-    const { groups: gs, loose } = groups(list, order);
-    return (
-      <>
-        {gs.map((g) => {
-          const groupKey = `g:${h}/${g.name}`;
-          return (
-            <div key={g.name}>
-              <div data-line className="flex min-h-11 items-center pr-5">
-                <button className="flex min-h-11 max-w-[60%] items-center gap-2.5 pl-5 text-left native:pl-8 cockpit:pl-[30px]" onClick={() => p.go({ host: h, group: g.name })} aria-label={`Open ${g.name}`}>
-                  <span className="truncate text-xs font-semibold tracking-[0.12em] text-ink2 uppercase underline-offset-4 hover:underline cards:font-mono cards:text-[13px] cards:font-medium cards:tracking-normal cards:normal-case native:font-ui native:text-[15px] native:font-semibold native:text-ink cockpit:font-mono cockpit:font-medium cockpit:tracking-normal cockpit:normal-case">{g.name}</span>
-                </button>
-                {/* Beside the name, so that the chevron is at the end whether or
-                    not there is a plus. */}
-                {newAgent(g.sessions, g.name)}
-                <button className="flex min-h-11 flex-1 items-center gap-2.5 pl-2.5 text-left" onClick={() => toggle(groupKey)} aria-expanded={isOpen(groupKey)} aria-label={foldSaid(g.name, { ...tally(g.sessions, news), sessions: g.sessions.length })}>
-                  <Counts sessions={g.sessions} news={news} />
-                  <span className="flex-1 border-t border-rule cards:border-transparent cockpit:border-transparent" />
-                  <Chevron open={isOpen(groupKey)} />
-                </button>
-              </div>
-              {isOpen(groupKey) && listed(g.sessions)}
-            </div>
-          );
-        })}
-        {loose.length > 0 && listed(loose, gs.length ? "cards:mt-2" : "pt-1.5")}
-      </>
-    );
-  };
-  // Once the header has scrolled under where the bar is, as the search
-  // reaches it, the bar shows the title in one line, held at the top over
-  // the list.
   const box = useRef<HTMLDivElement>(null);
-  const heading = useRef<HTMLElement>(null);
   const lines = useRef<HTMLDivElement>(null);
-  useRoving(lines);
-  const [folded, setFolded] = useState(false);
-  useEffect(() => {
-    const root = box.current;
-    const h = heading.current;
-    if (!root || !h) return;
-    const seen = new IntersectionObserver(([e]) => {
-      // Hidden (a chat over the list on a phone) says nothing.
-      if (e.boundingClientRect.height === 0 || !e.rootBounds) return;
-      setFolded(!e.isIntersecting && e.boundingClientRect.top < e.rootBounds.top);
-    }, { root, rootMargin: `-${BAR}px 0px 0px 0px` });
-    seen.observe(h);
-    return () => seen.disconnect();
-  }, []);
-  // A host's name is held under the search while its sessions scroll by,
-  // until the next host's pushes it away: where the search ends, as each
-  // look draws it, kept as --held.
   const search = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const root = box.current;
-    const el = search.current;
-    if (!root || !el) return;
-    const measure = () => root.style.setProperty("--held", `${BAR + el.offsetHeight}px`);
-    measure();
-    const sized = new ResizeObserver(measure);
-    sized.observe(el);
-    return () => sized.disconnect();
-  }, [shown.length > 0]);
+  useRoving(lines);
   // j and k move through the rows shown, Enter opening one as a click
   // would; n opens the next session waiting. Not while the list is hidden
   // behind a chat.
@@ -420,17 +336,13 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     if (query) setQuery("");
     else closeSearch();
   };
-  // A count is a button: its wider target a margin of its own that moves
-  // nothing; the one showing, ringed.
-  const chip = "relative forced-colors:aria-pressed:underline before:absolute before:-inset-x-1 before:-inset-y-2.5 before:content-[''] aria-pressed:underline aria-pressed:decoration-2 aria-pressed:underline-offset-4 cards:aria-pressed:no-underline cards:aria-pressed:ring-2 cards:aria-pressed:ring-current cards:aria-pressed:ring-inset";
-  const pill = "cards:inline-flex cards:h-[26px] cards:items-center cards:rounded-full cards:border cards:border-rule cards:bg-card cards:px-2.5 cards:text-[13px] native:border-0";
   // What both trees show: hosts asking to join and a launcher's update;
   // the list while it comes, or none; the sheets and menus over it.
   const joined = (
     <>
       <JoinRequests hosts={p.pendingHosts ?? []} />
       {host && !group && launcherOf(host)?.session.updateAvailable && (
-        <p className="mx-5 mb-1 rounded-xl bg-wash px-3.5 py-2.5 text-[14px] text-ink2 cards:mx-3 cockpit:mx-3.5 cockpit:font-mono cockpit:text-[13px]">
+        <p className="mb-1 rounded-xl bg-wash px-3.5 py-2.5 text-[14px] text-ink2 mx-3">
           PiRC {launcherOf(host)!.session.updateAvailable} is available on {host} · run <code className="font-mono text-ink">pi update</code> there ·{" "}
           <a className="text-ink underline decoration-ink3 underline-offset-[3px]" href="https://github.com/pirc-dev/pirc/releases" target="_blank" rel="noopener noreferrer">What's new</a>
         </p>
@@ -447,7 +359,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
           <h2 className="font-read text-2xl">No agents running</h2>
           <p className="font-read leading-relaxed text-ink2">{off(launcherOf(host)!) ? startsWord(launcherOf(host)!, now) : `Start one on ${host}.`}</p>
           <button
-            className={`mt-2 h-11 rounded-full px-5 text-[15.5px] font-semibold text-paper bg-ink cards:rounded-[14px] cards:bg-accent cards:text-on-accent cockpit:rounded-[10px] cockpit:bg-accent cockpit:text-on-accent ${off(launcherOf(host)!) ? "opacity-40" : ""}`}
+            className={`mt-2 h-11 px-5 text-[15.5px] font-semibold rounded-[14px] bg-accent text-on-accent ${off(launcherOf(host)!) ? "opacity-40" : ""}`}
             aria-label={off(launcherOf(host)!) ? `New agent on ${host}, unavailable: ${unavailableWord(launcherOf(host)!, now)}` : `New agent on ${host}`}
             onClick={() => (off(launcherOf(host)!) ? why(host, launcherOf(host)!) : launchFrom([], startOn(host)))}
           >
@@ -482,438 +394,245 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
       )}
     </>
   );
-  if (plain) {
-    const dense = p.wide ?? false;
-    const label = { asking: "Asking", done: "New", working: "Working" };
-    // On a phone, a folder's sessions on a card of their own, a rule
-    // between each, as Settings' lists are.
-    // Beside the chat, the same a size smaller.
-    const card = `overflow-hidden bg-card [&>li+li]:before:absolute [&>li+li]:before:top-0 [&>li+li]:before:h-px [&>li+li]:before:origin-top [&>li+li]:before:scale-y-50 [&>li+li]:before:bg-rule [&>li+li]:before:content-[''] ${dense ? "mx-2.5 mb-2 rounded-[14px] [&>li+li]:before:right-3 [&>li+li]:before:left-[52px]" : "mx-3.5 mb-2.5 rounded-[22px] [&>li+li]:before:right-4 [&>li+li]:before:left-[60px]"}`;
-    const flat = (sessions: SessionView[]) => <ul className={card}>{sessions.slice().sort(order).map((s) => row(s))}</ul>;
-    const quiet = (list: SessionView[]) => list.every((s) => !counted(s, news.has(s.id)) && now - recent(s) > QUIET_MS);
-    // A new agent from a heading: on a computer, shown while the heading is
-    // pointed at or has the focus; on a touch screen, always.
-    const plus = (sessions: SessionView[], at: string, from: SessionView[] = []) => (launchable(sessions) ?? from[0]) && (
-      <button
-        className={`grid flex-none place-items-center text-ink3 hover:text-ink ${dense ? "size-7 opacity-0 group-focus-within/h:opacity-100 group-hover/h:opacity-100 [@media(hover:none)]:opacity-100" : "size-11"}`}
-        onClick={() => launchFrom(sessions, from)}
-        aria-label={`New agent in ${at}`}
-        title={`New agent in ${at}`}
-      >
-        <span className={`grid place-items-center rounded-full ring-[1.5px] ring-current ${dense ? "size-[17px]" : "size-[21px]"}`} aria-hidden="true"><Icon name="plus" className={dense ? "size-2.5" : "size-3"} /></span>
-      </button>
+  const dense = p.wide ?? false;
+  const label = { asking: "Asking", done: "New", working: "Working" };
+  // On a phone, a folder's sessions on a card of their own, a rule
+  // between each, as Settings' lists are.
+  // Beside the chat, the same a size smaller.
+  const card = `overflow-hidden bg-card [&>li+li]:before:absolute [&>li+li]:before:top-0 [&>li+li]:before:h-px [&>li+li]:before:origin-top [&>li+li]:before:scale-y-50 [&>li+li]:before:bg-rule [&>li+li]:before:content-[''] ${dense ? "mx-2.5 mb-2 rounded-[14px] [&>li+li]:before:right-3 [&>li+li]:before:left-[52px]" : "mx-3.5 mb-2.5 rounded-[22px] [&>li+li]:before:right-4 [&>li+li]:before:left-[60px]"}`;
+  const flat = (sessions: SessionView[]) => <ul className={card}>{sessions.slice().sort(order).map((s) => row(s))}</ul>;
+  const quiet = (list: SessionView[]) => list.every((s) => !counted(s, news.has(s.id)) && now - recent(s) > QUIET_MS);
+  // A new agent from a heading: on a computer, shown while the heading is
+  // pointed at or has the focus; on a touch screen, always.
+  const plus = (sessions: SessionView[], at: string, from: SessionView[] = []) => (launchable(sessions) ?? from[0]) && (
+    <button
+      className={`grid flex-none place-items-center text-ink3 hover:text-ink ${dense ? "size-7 opacity-0 group-focus-within/h:opacity-100 group-hover/h:opacity-100 [@media(hover:none)]:opacity-100" : "size-11"}`}
+      onClick={() => launchFrom(sessions, from)}
+      aria-label={`New agent in ${at}`}
+      title={`New agent in ${at}`}
+    >
+      <span className={`grid place-items-center rounded-full ring-[1.5px] ring-current ${dense ? "size-[17px]" : "size-[21px]"}`} aria-hidden="true"><Icon name="plus" className={dense ? "size-2.5" : "size-3"} /></span>
+    </button>
+  );
+  // A host's or group's name, which folds it; folded, how many it hides.
+  // On a phone, as Rex's: the host's name large, a folder's small and
+  // grey, each with its plus and a chevron at the end; folded, a dot for
+  // what needs you inside, and a host's count.
+  const fold = (key: string, name: string, list: SessionView[], host: boolean, add?: React.ReactNode, still = false) => {
+    const open = isOpen(key, still);
+    const flip = () => toggle(key, still);
+    // A host's name stays at the top while its sessions scroll under it,
+    // on the page's paper, until the next host's pushes it off. Beside
+    // the chat, the same a size smaller.
+    return (
+      <div data-line className={`group/h flex items-center ${dense ? "pr-1.5" : "pr-2"} ${host ? `sticky top-0 z-[5] bg-paper ${dense ? "mt-2 min-h-9 pl-5" : "mt-3 min-h-12 pl-6"}` : dense ? "min-h-8 pl-5" : "min-h-11 pl-6"}`}>
+        <button
+          className={`flex min-w-0 flex-1 items-center gap-2 self-stretch text-left ${host ? `${dense ? "text-[15px]" : "text-[18px]"} font-semibold tracking-[-0.015em] text-ink` : `${dense ? "text-[13px]" : "text-[14.5px]"} text-ink3`}`}
+          onClick={flip}
+          aria-expanded={open}
+          aria-label={foldSaid(name, { ...tally(list, news), sessions: list.length })}
+        >
+          <span className="truncate">{name}</span>
+          {!open && <Hint sessions={list} news={news} />}
+          {!open && host && <span className={`${dense ? "text-[12px]" : "text-[13px]"} font-normal text-ink3 tabular-nums`}>{list.length}</span>}
+        </button>
+        {add}
+        <button className={`grid flex-none place-items-center text-ink3 ${dense ? "size-7" : "size-11"}`} onClick={flip} tabIndex={-1} aria-hidden="true">
+          <svg viewBox="0 0 24 24" className={`${dense ? "size-[15px]" : "size-[18px]"} fill-none stroke-current stroke-[1.7] transition-transform ${open ? "rotate-90" : ""}`}><path d="M9 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        </button>
+      </div>
     );
-    // A host's or group's name, which folds it; folded, how many it hides.
-    // On a phone, as Rex's: the host's name large, a folder's small and
-    // grey, each with its plus and a chevron at the end; folded, a dot for
-    // what needs you inside, and a host's count.
-    const fold = (key: string, name: string, list: SessionView[], host: boolean, add?: React.ReactNode, still = false) => {
-      const open = isOpen(key, still);
-      const flip = () => toggle(key, still);
-      // A host's name stays at the top while its sessions scroll under it,
-      // on the page's paper, until the next host's pushes it off. Beside
-      // the chat, the same a size smaller.
-      return (
-        <div data-line className={`group/h flex items-center ${dense ? "pr-1.5" : "pr-2"} ${host ? `sticky top-0 z-[5] bg-paper ${dense ? "mt-2 min-h-9 pl-5" : "mt-3 min-h-12 pl-6"}` : dense ? "min-h-8 pl-5" : "min-h-11 pl-6"}`}>
-          <button
-            className={`flex min-w-0 flex-1 items-center gap-2 self-stretch text-left ${host ? `${dense ? "text-[15px]" : "text-[18px]"} font-semibold tracking-[-0.015em] text-ink` : `${dense ? "text-[13px]" : "text-[14.5px]"} text-ink3`}`}
-            onClick={flip}
-            aria-expanded={open}
-            aria-label={foldSaid(name, { ...tally(list, news), sessions: list.length })}
-          >
-            <span className="truncate">{name}</span>
-            {!open && <Hint sessions={list} news={news} />}
-            {!open && host && <span className={`${dense ? "text-[12px]" : "text-[13px]"} font-normal text-ink3 tabular-nums`}>{list.length}</span>}
-          </button>
-          {add}
-          <button className={`grid flex-none place-items-center text-ink3 ${dense ? "size-7" : "size-11"}`} onClick={flip} tabIndex={-1} aria-hidden="true">
-            <svg viewBox="0 0 24 24" className={`${dense ? "size-[15px]" : "size-[18px]"} fill-none stroke-current stroke-[1.7] transition-transform ${open ? "rotate-90" : ""}`}><path d="M9 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" /></svg>
-          </button>
-        </div>
-      );
-    };
-    const pad = dense ? "px-4" : "px-4";
-    const latest = (list: readonly SessionView[]) => Math.max(0, ...list.map(recent));
-    const machines = [...hosts.entries(), ...empty.map((l) => [hostOf(l.session), [] as SessionView[]] as const)].sort(([a, x], [b, y]) => latest(y) - latest(x) || a.localeCompare(b)).map(([h, list]) => {
-      const idle = list.length === 0 && launcherOf(h);
-      if (idle) {
-        return (
-          <section key={h}>
-            <h2 className={dense ? "mt-2 pl-5 text-[15px] leading-9 font-semibold tracking-[-0.015em]" : "mt-3 pl-6 text-[18px] leading-[48px] font-semibold tracking-[-0.015em]"}>{h}</h2>
-            <p className={`${pad} ${dense ? "pl-5 text-[12.5px]" : "pl-6 text-[14px]"} pb-1 text-ink3`}>
-              {off(idle)
-                ? `Can't start one: ${unavailableWord(idle, now)}`
-                : <>No agents. <button className="text-accent hover:underline new:font-medium new:underline new:decoration-ink3 new:underline-offset-[3px]" onClick={() => launchFrom([], startOn(h))} aria-label={`Start an agent on ${h}`}>Start one</button></>}
-            </p>
-          </section>
-        );
-      }
-      const hostKey = `h:${h}`;
-      const { groups: gs, loose } = groups(list, order);
+  };
+  const pad = dense ? "px-4" : "px-4";
+  const latest = (list: readonly SessionView[]) => Math.max(0, ...list.map(recent));
+  const machines = [...hosts.entries(), ...empty.map((l) => [hostOf(l.session), [] as SessionView[]] as const)].sort(([a, x], [b, y]) => latest(y) - latest(x) || a.localeCompare(b)).map(([h, list]) => {
+    const idle = list.length === 0 && launcherOf(h);
+    if (idle) {
       return (
         <section key={h}>
-          {fold(hostKey, h, list, true, oneGroup(list) ? plus(list, oneGroup(list)!, startOn(h)) : undefined)}
-          {isOpen(hostKey) && (
-            <>
-              {/* Those in no folder first, straight under the host's name,
-                  so that they read as the host's own rather than the last
-                  folder's. */}
-              {loose.length > 0 && flat(loose)}
-              {gs.map((g) => {
-                const key = `g:${h}/${g.name}`;
-                return (
-                  <div key={g.name}>
-                    {fold(key, g.name, g.sessions, false, plus(g.sessions, g.name), !dense && quiet(g.sessions))}
-                    {isOpen(key, !dense && quiet(g.sessions)) && flat(g.sessions)}
-                  </div>
-                );
-              })}
-            </>
-          )}
+          <h2 className={dense ? "mt-2 pl-5 text-[15px] leading-9 font-semibold tracking-[-0.015em]" : "mt-3 pl-6 text-[18px] leading-[48px] font-semibold tracking-[-0.015em]"}>{h}</h2>
+          <p className={`${pad} ${dense ? "pl-5 text-[12.5px]" : "pl-6 text-[14px]"} pb-1 text-ink3`}>
+            {off(idle)
+              ? `Can't start one: ${unavailableWord(idle, now)}`
+              : <>No agents. <button className="text-accent hover:underline font-medium underline decoration-ink3 underline-offset-[3px]" onClick={() => launchFrom([], startOn(h))} aria-label={`Start an agent on ${h}`}>Start one</button></>}
+          </p>
         </section>
       );
-    });
-    const results = (
-      <>
-        <p className={`${dense ? "px-4 pt-2" : "px-6 pt-1"} pb-1.5 text-[12.5px] text-ink3`}>
-          {found.length === 0 ? `No session matches “${query.trim()}”` : `${found.length} ${found.length === 1 ? "match" : "matches"}, best first`}
-        </p>
-        <ul className={card}>{found.map(({ item: s, match }) => <Row key={s.id} session={s} open={p.open} menu={menuOf} matched={new Set(match.positions)} news={news.has(s.id)} now={now} selected={s.id === p.selected} dense={dense} at={placeOf(s)} />)}</ul>
-      </>
+    }
+    const hostKey = `h:${h}`;
+    const { groups: gs, loose } = groups(list, order);
+    return (
+      <section key={h}>
+        {fold(hostKey, h, list, true, oneGroup(list) ? plus(list, oneGroup(list)!, startOn(h)) : undefined)}
+        {isOpen(hostKey) && (
+          <>
+            {/* Those in no folder first, straight under the host's name,
+                so that they read as the host's own rather than the last
+                folder's. */}
+            {loose.length > 0 && flat(loose)}
+            {gs.map((g) => {
+              const key = `g:${h}/${g.name}`;
+              return (
+                <div key={g.name}>
+                  {fold(key, g.name, g.sessions, false, plus(g.sessions, g.name), !dense && quiet(g.sessions))}
+                  {isOpen(key, !dense && quiet(g.sessions)) && flat(g.sessions)}
+                </div>
+              );
+            })}
+          </>
+        )}
+      </section>
     );
-    const everyone = (
-      <>
-        <p className="px-6 pt-1 pb-1.5 text-[12.5px] text-ink3">Most recent first</p>
-        <ul className={card}>{listedHere.slice().sort((a, b) => recent(b) - recent(a)).map((s) => <Row key={s.id} session={s} open={p.open} menu={menuOf} news={news.has(s.id)} now={now} selected={s.id === p.selected} at={placeOf(s)} />)}</ul>
-      </>
-    );
-    // What asks, the one colour on the list; tapped, only those. While a
-    // filter shows, the same line says which and undoes it.
-    const ask = filter
-      ? (
-        <span className="flex items-baseline gap-1.5">
-          <span className={`font-semibold ${filter === "asking" ? "text-attn" : "text-ink"}`}>{label[filter]}</span>
-          <span className="text-ink3" aria-hidden="true">·</span>
-          <button className="text-ink2 hover:underline" onClick={() => choose(undefined)}>Show all</button>
-        </span>
-      )
-      : asking > 0
-      ? (
-        <button className="flex items-center gap-1.5 font-semibold text-attn hover:underline" onClick={() => choose("asking")} aria-label={`${asking} asking: show only these`}>
-          <span className="size-[7px] rounded-full bg-attn" aria-hidden="true" />{asking} asking
-        </button>
-      )
-      : undefined;
-    const back = up && (
-      <button className={`-ml-1 flex items-center gap-0.5 text-ink2 hover:text-ink ${dense ? "min-h-7 text-[12.5px]" : "min-h-11 text-[15px]"}`} onClick={() => p.go(up)}>
-        <Icon name="back" className={dense ? "size-4" : "size-5"} />{group ? host : "Sessions"}
+  });
+  const results = (
+    <>
+      <p className={`${dense ? "px-4 pt-2" : "px-6 pt-1"} pb-1.5 text-[12.5px] text-ink3`}>
+        {found.length === 0 ? `No session matches “${query.trim()}”` : `${found.length} ${found.length === 1 ? "match" : "matches"}, best first`}
+      </p>
+      <ul className={card}>{found.map(({ item: s, match }) => <Row key={s.id} session={s} open={p.open} menu={menuOf} matched={new Set(match.positions)} news={news.has(s.id)} now={now} selected={s.id === p.selected} dense={dense} at={placeOf(s)} />)}</ul>
+    </>
+  );
+  const everyone = (
+    <>
+      <p className="px-6 pt-1 pb-1.5 text-[12.5px] text-ink3">Most recent first</p>
+      <ul className={card}>{listedHere.slice().sort((a, b) => recent(b) - recent(a)).map((s) => <Row key={s.id} session={s} open={p.open} menu={menuOf} news={news.has(s.id)} now={now} selected={s.id === p.selected} at={placeOf(s)} />)}</ul>
+    </>
+  );
+  // What asks, the one colour on the list; tapped, only those. While a
+  // filter shows, the same line says which and undoes it.
+  const ask = filter
+    ? (
+      <span className="flex items-baseline gap-1.5">
+        <span className={`font-semibold ${filter === "asking" ? "text-attn" : "text-ink"}`}>{label[filter]}</span>
+        <span className="text-ink3" aria-hidden="true">·</span>
+        <button className="text-ink2 hover:underline" onClick={() => choose(undefined)}>Show all</button>
+      </span>
+    )
+    : asking > 0
+    ? (
+      <button className="flex items-center gap-1.5 font-semibold text-attn hover:underline" onClick={() => choose("asking")} aria-label={`${asking} asking: show only these`}>
+        <span className="size-[7px] rounded-full bg-attn" aria-hidden="true" />{asking} asking
       </button>
-    );
-    const field = (
-      <input
-        type="search"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        onKeyDown={searchKeys}
-        placeholder={dense ? "Search" : `Search ${listedHere.length} agent${listedHere.length === 1 ? "" : "s"}`}
-        aria-label="Search sessions"
-        aria-keyshortcuts="/"
-        autoCapitalize="off"
-        autoCorrect="off"
-        spellCheck={false}
-        enterKeyHint="go"
-        className={`min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink3 [&::-webkit-search-cancel-button]:hidden ${dense ? "text-[13px]" : "text-base"}`}
-      />
-    );
-    const counts = { asking, done: fresh, working, all: shown.length };
-    const machinesOf = { word: hostedMode() ? "computer" : "host", list: [...new Set(p.sessions.map(hostOf))].sort((a, b) => a.localeCompare(b)).map((h) => ({ name: h, count: p.sessions.filter((s) => hostOf(s) === h).length })), at: host, pick: (h?: string) => p.go(h ? { host: h } : {}), add: () => {
-      // A hosted account's computers are added from the phone.
-      if (hostedMode()) return setNotice({ text: "Your phone adds computers: in the PiRC app's settings." });
-      addLayer.show();
-      setAdding(true);
-    } };
-    const start = launchable(shown) || liveLaunchers.length > 0 ? () => launchFrom(shown, liveLaunchers) : undefined;
-    if (dense) {
-      return (
-        <div className="flex min-h-0 flex-1 flex-col bg-paper">
-          <div className="flex-none px-3 pt-3 pb-1">
-            {back}
-            <div className="flex items-center gap-1.5">
-              <div ref={search} className="flex min-w-0 flex-1"><label className="flex h-[30px] min-w-0 flex-1 items-center gap-1.5 rounded-[7px] bg-wash px-2 text-ink3 focus-within:ring-2 focus-within:ring-accent/40">
-                <Icon name="search" className="size-3.5 flex-none" />
-                {field}
-                {query
-                  ? <button className="grid size-5 flex-none place-items-center text-ink3 hover:text-ink" onClick={() => setQuery("")} aria-label="Clear the search"><Icon name="close" className="size-3.5" /></button>
-                  : <kbd className="flex-none rounded border border-rule bg-card px-1 font-mono text-[11px] leading-4 text-ink3" aria-hidden="true">/</kbd>}
-              </label></div>
-              {start && (
-                <button className="flex h-[30px] flex-none items-center gap-1 rounded-[7px] bg-brand px-2.5 text-[13px] font-semibold text-on-brand" onClick={start} aria-label="New agent" title="New agent">
-                  <Icon name="plus" className="size-3.5" />New
-                </button>
-              )}
-            </div>
-            {shown.length > 0 && (
-              <div className="flex min-h-8 items-center justify-between px-1 text-[12.5px]">
-                {ask ?? <span />}
-                <FilterMenu counts={counts} filter={filter} choose={choose} machines={machinesOf} below>
-                  {(open, toggleMenu) => (
-                    <button className={`flex min-h-7 items-center gap-1 rounded-md px-1.5 hover:bg-wash ${open || filter ? "text-ink" : "text-ink3"}`} onClick={toggleMenu} aria-haspopup="menu" aria-expanded={open} aria-label={`Show: ${filter ? label[filter] : "all"}`}>
-                      {filter ? label[filter] : "All"}
-                      <svg viewBox="0 0 10 10" className="size-2.5 fill-none stroke-current stroke-[1.4]" aria-hidden="true"><path d="M2 4l3 3 3-3" /></svg>
-                    </button>
-                  )}
-                </FilterMenu>
-              </div>
-            )}
-          </div>
-          <div ref={box} className="min-h-0 flex-1 overflow-y-auto pb-3">
-            {joined}
-            {none}
-            <div ref={lines}>{query.trim() ? results : machines}</div>
-          </div>
-          <div className="flex flex-none items-center gap-2 border-t border-rule px-2 py-1">
-            {p.settings && (
-              <button ref={settingsButton} className="flex min-h-8 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-ink2 hover:bg-wash hover:text-ink aria-pressed:bg-wash aria-pressed:text-ink" onClick={p.settings} aria-pressed={p.inSettings ?? false}>
-                <Icon name="settings" className="size-4" />Settings
+    )
+    : undefined;
+  const back = up && (
+    <button className={`-ml-1 flex items-center gap-0.5 text-ink2 hover:text-ink ${dense ? "min-h-7 text-[12.5px]" : "min-h-11 text-[15px]"}`} onClick={() => p.go(up)}>
+      <Icon name="back" className={dense ? "size-4" : "size-5"} />{group ? host : "Sessions"}
+    </button>
+  );
+  const field = (
+    <input
+      type="search"
+      value={query}
+      onChange={(e) => setQuery(e.target.value)}
+      onKeyDown={searchKeys}
+      placeholder={dense ? "Search" : `Search ${listedHere.length} agent${listedHere.length === 1 ? "" : "s"}`}
+      aria-label="Search sessions"
+      aria-keyshortcuts="/"
+      autoCapitalize="off"
+      autoCorrect="off"
+      spellCheck={false}
+      enterKeyHint="go"
+      className={`min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink3 [&::-webkit-search-cancel-button]:hidden ${dense ? "text-[13px]" : "text-base"}`}
+    />
+  );
+  const counts = { asking, done: fresh, working, all: shown.length };
+  const machinesOf = { word: hostedMode() ? "computer" : "host", list: [...new Set(p.sessions.map(hostOf))].sort((a, b) => a.localeCompare(b)).map((h) => ({ name: h, count: p.sessions.filter((s) => hostOf(s) === h).length })), at: host, pick: (h?: string) => p.go(h ? { host: h } : {}), add: () => {
+    // A hosted account's computers are added from the phone.
+    if (hostedMode()) return setNotice({ text: "Your phone adds computers: in the PiRC app's settings." });
+    addLayer.show();
+    setAdding(true);
+  } };
+  const start = launchable(shown) || liveLaunchers.length > 0 ? () => launchFrom(shown, liveLaunchers) : undefined;
+  if (dense) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col bg-paper">
+        <div className="flex-none px-3 pt-3 pb-1">
+          {back}
+          <div className="flex items-center gap-1.5">
+            <div ref={search} className="flex min-w-0 flex-1"><label className="flex h-[30px] min-w-0 flex-1 items-center gap-1.5 rounded-[7px] bg-wash px-2 text-ink3 focus-within:ring-2 focus-within:ring-accent/40">
+              <Icon name="search" className="size-3.5 flex-none" />
+              {field}
+              {query
+                ? <button className="grid size-5 flex-none place-items-center text-ink3 hover:text-ink" onClick={() => setQuery("")} aria-label="Clear the search"><Icon name="close" className="size-3.5" /></button>
+                : <kbd className="flex-none rounded border border-rule bg-card px-1 font-mono text-[11px] leading-4 text-ink3" aria-hidden="true">/</kbd>}
+            </label></div>
+            {start && (
+              <button className="flex h-[30px] flex-none items-center gap-1 rounded-[7px] bg-brand px-2.5 text-[13px] font-semibold text-on-brand" onClick={start} aria-label="New agent" title="New agent">
+                <Icon name="plus" className="size-3.5" />New
               </button>
             )}
           </div>
-          {overlays}
+          {shown.length > 0 && (
+            <div className="flex min-h-8 items-center justify-between px-1 text-[12.5px]">
+              {ask ?? <span />}
+              <FilterMenu counts={counts} filter={filter} choose={choose} machines={machinesOf} below>
+                {(open, toggleMenu) => (
+                  <button className={`flex min-h-7 items-center gap-1 rounded-md px-1.5 hover:bg-wash ${open || filter ? "text-ink" : "text-ink3"}`} onClick={toggleMenu} aria-haspopup="menu" aria-expanded={open} aria-label={`Show: ${filter ? label[filter] : "all"}`}>
+                    {filter ? label[filter] : "All"}
+                    <svg viewBox="0 0 10 10" className="size-2.5 fill-none stroke-current stroke-[1.4]" aria-hidden="true"><path d="M2 4l3 3 3-3" /></svg>
+                  </button>
+                )}
+              </FilterMenu>
+            </div>
+          )}
         </div>
-      );
-    }
-    return (
-      <div ref={box} className="flex flex-1 flex-col overflow-y-auto bg-paper">
-        <header ref={heading} className="px-4 pt-2">
-          {back}
-          {ask && <div className="flex min-h-9 items-center text-[13px]">{ask}</div>}
-        </header>
-        {joined}
-        {shown.length > 0 && (searching || query) && (
-          <div className="sticky top-0 z-10 flex items-center gap-2 bg-paper px-4 pt-1 pb-2">
-            <div ref={search} className="flex min-w-0 flex-1"><label className="flex h-[42px] min-w-0 flex-1 items-center gap-2 rounded-full bg-card px-3.5 text-ink3">
-              <Icon name="search" className="size-4 flex-none" />
-              {field}
-            </label></div>
-            <button className="min-h-11 text-[15px] text-ink" onClick={closeSearch}>Cancel</button>
-          </div>
-        )}
-        {none}
-        <div ref={lines}>{query.trim() ? results : searching ? everyone : machines}</div>
-        {!searchKeyboard && (
-          <Dock
-            settings={p.settings}
-            inSettings={p.inSettings}
-            search={openSearch}
-            counts={counts}
-            filter={filter}
-            choose={choose}
-            machines={machinesOf}
-            launch={start}
-          />
-        )}
+        <div ref={box} className="min-h-0 flex-1 overflow-y-auto pb-3">
+          {joined}
+          {none}
+          <div ref={lines}>{query.trim() ? results : machines}</div>
+        </div>
+        <div className="flex flex-none items-center gap-2 border-t border-rule px-2 py-1">
+          {p.settings && (
+            <button ref={settingsButton} className="flex min-h-8 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-ink2 hover:bg-wash hover:text-ink aria-pressed:bg-wash aria-pressed:text-ink" onClick={p.settings} aria-pressed={p.inSettings ?? false}>
+              <Icon name="settings" className="size-4" />Settings
+            </button>
+          )}
+        </div>
         {overlays}
       </div>
     );
   }
   return (
-    <div ref={box} className="flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
-      <Bar folded={folded} title={group ?? host ?? "Sessions"} asking={asking} fresh={fresh} working={working} top={() => box.current?.scrollTo({ top: 0, behavior: "smooth" })} />
-      <header ref={heading} className="px-5 pt-3 cards:px-4 cockpit:px-3.5">
-        <div className={`flex min-h-8 items-center text-xs font-semibold tracking-[0.12em] text-ink2 uppercase ${up ? "" : "cards:hidden cockpit:hidden"}`}>
-          {up
-            ? (
-              <button className="-ml-1 flex min-h-11 items-center gap-0.5 text-[15px] font-normal tracking-normal normal-case cards:text-[16px] cards:text-accent cockpit:font-mono cockpit:text-sm" onClick={() => p.go(up)}>
-                <Icon name="back" className="size-5" />{group ? host : "Sessions"}
-              </button>
-            )
-            : new Date(now).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}
-        </div>
-        <div className="flex items-center gap-2">
-          <h1 className={`mt-0.5 mb-1.5 min-w-0 flex-1 truncate font-read text-[34px] leading-tight tracking-[-0.015em] cards:mb-2.5 cards:text-[28px] cards:font-[650] cards:tracking-[-0.03em] native:text-[34px] native:font-bold native:tracking-[0.01em] cockpit:mt-1 cockpit:mb-1 cockpit:font-mono cockpit:text-[22px] cockpit:font-bold cockpit:tracking-[-0.02em] ${host && !group ? "italic cards:not-italic cockpit:not-italic" : ""} ${group ? "cards:font-mono cards:text-[24px] cards:font-medium cards:tracking-normal native:font-ui native:text-[28px] native:font-bold cockpit:text-[20px]" : ""}`}>{group ?? host ?? "Sessions"}</h1>
-          {!host && p.settings && (
-            <button ref={settingsButton} className="-mr-2.5 flex min-h-11 min-w-11 flex-none items-center justify-center rounded-full text-ink2 hover:text-ink aria-pressed:bg-wash aria-pressed:text-ink cards:text-accent cockpit:rounded-md cockpit:text-link" onClick={p.settings} aria-label={p.inSettings ? "Close settings" : "Settings"} title={p.inSettings ? "Close settings" : "Settings"} aria-pressed={p.inSettings ?? false}>
-              <Icon name="settings" className="size-[22px]" />
-            </button>
-          )}
-        </div>
-        {shown.length > 0 && (
-          <p className="flex flex-wrap items-center gap-3 text-sm text-ink2 cards:gap-1.5 cockpit:font-mono cockpit:text-[13px]">
-            {asking > 0 && <button className={`${tone.asking} ${pill} ${chip} native:bg-accent-soft`} aria-pressed={filter === "asking"} title="Show only these" onClick={() => choose("asking")}><Sym>?</Sym><b className="font-mono font-semibold">{asking}</b>{"\u00a0"}asking</button>}
-            {fresh > 0 && <button className={`${tone.done} ${pill} ${chip} native:bg-done-wash`} aria-pressed={filter === "done"} title="Show only these" onClick={() => choose("done")}><Sym>✓</Sym><b className="font-mono font-semibold">{fresh}</b>{"\u00a0"}new</button>}
-            {working > 0 && <button className={`${tone.working} ${pill} ${chip} native:bg-work-wash`} aria-pressed={filter === "working"} title="Show only these" onClick={() => choose("working")}><Sym>◐</Sym><b className="font-mono font-semibold">{working}</b>{"\u00a0"}working</button>}
-            <button className={`${pill} ${chip} native:bg-wash`} aria-pressed={!filter} title="Show every session" onClick={() => choose(undefined)}><b className="font-mono font-semibold cockpit:font-medium">{shown.length}</b>{"\u00a0"}in all</button>
-            {(launchable(shown) || liveLaunchers.length > 0) && (
-              // The counts' size, its wider target a margin of its own
-              // that moves nothing.
-              <button className={`${pill} relative inline-flex items-center gap-1 text-ink before:absolute before:-inset-x-1.5 before:-inset-y-2.5 before:content-[''] cards:text-accent native:bg-wash cockpit:text-link`} onClick={() => launchFrom(shown, liveLaunchers)}>
-                <Icon name="plus" className="size-3.5" />New agent
-              </button>
-            )}
-          </p>
-        )}
+    <div ref={box} className="flex flex-1 flex-col overflow-y-auto bg-paper">
+      <header className="px-4 pt-2">
+        {back}
+        {ask && <div className="flex min-h-9 items-center text-[13px]">{ask}</div>}
       </header>
       {joined}
-      {shown.length > 0 && (
-        <div ref={search} className="sticky top-11 z-10 bg-paper px-5 pt-3 pb-1 cards:px-3 cards:pt-2 cards:pb-1.5 native:px-4 cockpit:px-3.5 cockpit:pt-2.5 cockpit:pb-1.5">
-          <label className="flex h-11 items-center gap-2.5 border-b border-rule text-ink3 focus-within:border-ink focus-within:text-ink cards:h-[46px] cards:gap-2 cards:rounded-full cards:border cards:bg-card cards:px-4 cards:focus-within:border-accent cards:focus-within:text-ink3 cards:focus-within:ring-3 cards:focus-within:ring-accent-soft native:h-[38px] native:rounded-[11px] native:border-0 native:bg-wash native:px-2.5 native:focus-within:ring-0 cockpit:h-10 cockpit:gap-2 cockpit:rounded-lg cockpit:border cockpit:bg-card cockpit:px-3 cockpit:focus-within:border-accent">
-            <Icon name="search" className="size-4" />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={searchKeys}
-              placeholder={`Search ${listedHere.length}${filter ? ` ${filter === "done" ? "new" : filter}` : ""} session${listedHere.length === 1 ? "" : "s"}${group ? ` in ${group}` : host ? ` on ${host}` : ""}`}
-              aria-label="Search sessions"
-              autoCapitalize="off"
-              autoCorrect="off"
-              spellCheck={false}
-              enterKeyHint="go"
-              className="min-w-0 flex-1 bg-transparent text-base text-ink outline-none placeholder:text-ink3 native:text-[17px] cockpit:font-mono cockpit:text-sm cockpit:touch:text-base!"
-            />
-            {query && <button className="min-h-11 text-[15px] text-ink cards:text-accent cockpit:font-mono cockpit:text-[13px] cockpit:text-link" onClick={() => setQuery("")}>Cancel</button>}
-          </label>
+      {shown.length > 0 && (searching || query) && (
+        <div className="sticky top-0 z-10 flex items-center gap-2 bg-paper px-4 pt-1 pb-2">
+          <div ref={search} className="flex min-w-0 flex-1"><label className="flex h-[42px] min-w-0 flex-1 items-center gap-2 rounded-full bg-card px-3.5 text-ink3">
+            <Icon name="search" className="size-4 flex-none" />
+            {field}
+          </label></div>
+          <button className="min-h-11 text-[15px] text-ink" onClick={closeSearch}>Cancel</button>
         </div>
       )}
       {none}
-      {/* One stop of the Tab key, the arrows inside it (roving.ts). */}
-      <div ref={lines}>
-      {query.trim()
-        ? (
-          <>
-            <p className="px-5 pt-3.5 pb-1 text-[11.5px] font-semibold tracking-[0.14em] text-ink2 uppercase">
-              {found.length === 0 ? `No session matches “${query.trim()}”` : `${found.length} ${found.length === 1 ? "match" : "matches"}, best first`}
-            </p>
-            <ul className={rows}>{found.map(({ item: s, match }) => <Row key={s.id} session={s} open={p.open} menu={menuOf} matched={new Set(match.positions)} news={news.has(s.id)} now={now} selected={s.id === p.selected} />)}</ul>
-          </>
-        )
-        : group
-        ? listed(listedHere, "pt-1.5 cards:pt-0")
-        : host
-        ? <div className="pt-1">{body(host, listedHere)}</div>
-        : [...hosts.entries(), ...empty.map((l) => [hostOf(l.session), [] as SessionView[]] as const)].sort(([a], [b]) => a.localeCompare(b)).map(([h, list]) => {
-          const hostKey = `h:${h}`;
-          const none = list.length === 0 && launcherOf(h);
-          if (none) {
-            return (
-              <section key={h} className="pb-1">
-                <div data-line className="flex items-baseline pr-5">
-                  <button className="min-w-0 max-w-[60%] pt-4.5 pb-1 pl-5 text-left native:pl-8 cockpit:pl-3.5" onClick={() => p.go({ host: h })} aria-label={`Open ${h}`}>
-                    <h2 className="truncate font-read text-[21px] font-medium italic underline-offset-4 hover:underline cards:text-[17px] cards:font-[650] cards:tracking-[-0.01em] cards:not-italic native:text-[13px] native:font-normal native:tracking-[0.03em] native:text-ink2 native:uppercase cockpit:font-mono cockpit:text-[13px] cockpit:font-bold cockpit:tracking-[0.06em] cockpit:not-italic cockpit:uppercase">{h}</h2>
-                  </button>
-                </div>
-                <NoAgents host={h} launcher={none} now={now} start={() => launchFrom([], startOn(h))} why={() => why(h, none)} />
-              </section>
-            );
-          }
-          return (
-            <section key={h} className="pb-1">
-              <div data-line className="sticky top-(--held) z-[5] flex items-baseline bg-paper pr-5">
-                <button className="min-w-0 max-w-[60%] pt-4.5 pb-1 pl-5 text-left native:pl-8 cockpit:pl-3.5" onClick={() => p.go({ host: h })} aria-label={`Open ${h}`}>
-                  <h2 className="truncate font-read text-[21px] font-medium italic underline-offset-4 hover:underline cards:text-[17px] cards:font-[650] cards:tracking-[-0.01em] cards:not-italic native:text-[13px] native:font-normal native:tracking-[0.03em] native:text-ink2 native:uppercase cockpit:font-mono cockpit:text-[13px] cockpit:font-bold cockpit:tracking-[0.06em] cockpit:not-italic cockpit:uppercase">{h}</h2>
-                </button>
-                {/* The plus beside the name, so that the chevron is at the end
-                    whether or not there is one. The counts on the name's
-                    baseline; the plus, having no text to line up, padded as the
-                    fold button is and as tall, its icon centred as the chevron. */}
-                <div className="flex flex-1 items-baseline self-baseline">
-                  {oneGroup(list) && newAgent(list, oneGroup(list)!, "self-stretch pt-4.5 pb-1", startOn(h))}
-                  <button className="flex min-h-11 flex-1 items-center justify-end gap-2.5 pt-4.5 pb-1 pl-2.5" onClick={() => toggle(hostKey)} aria-expanded={isOpen(hostKey)} aria-label={foldSaid(h, { ...tally(list, news), sessions: list.length })}>
-                    <Counts sessions={list} news={news} />
-                    <Chevron open={isOpen(hostKey)} />
-                  </button>
-                </div>
-              </div>
-              {isOpen(hostKey) && body(h, list)}
-            </section>
-          );
-        })}
-      </div>
+      <div ref={lines}>{query.trim() ? results : searching ? everyone : machines}</div>
+      {!searchKeyboard && (
+        <Dock
+          settings={p.settings}
+          inSettings={p.inSettings}
+          search={openSearch}
+          counts={counts}
+          filter={filter}
+          choose={choose}
+          machines={machinesOf}
+          launch={start}
+        />
+      )}
       {overlays}
     </div>
   );
 });
 
-// The bar's height: the search is held under it.
-const BAR = 44;
-
-// The list's title in one line, over the top of the list once its large
-// title has scrolled away, with what needs the reader as counts; it takes
-// no room of its own. Tapped, the list goes back to the top. Native's is
-// translucent, as its system's bars are.
-function Bar(p: { folded: boolean; title: string; asking: number; fresh: number; working: number; top: () => void }) {
-  return (
-    <div className={`sticky top-0 z-20 -mb-11 h-11 transition-opacity duration-150 ${p.folded ? "opacity-100" : "pointer-events-none invisible opacity-0"}`}>
-      <button
-        className="flex size-full items-center gap-3 border-b border-rule bg-paper px-5 text-left cards:px-4 native:relative native:justify-center native:border-b-[0.5px] native:bg-paper/80 native:backdrop-blur-xl native:backdrop-saturate-[1.8] cockpit:px-3.5"
-        onClick={p.top}
-        aria-label={`${p.title}${[p.asking && `, ${p.asking} asking`, p.fresh && `, ${p.fresh} new`, p.working && `, ${p.working} working`].filter(Boolean).join("")}: scroll to the top`}
-        tabIndex={p.folded ? 0 : -1}
-      >
-        <span className="min-w-0 truncate font-read text-lg cards:font-ui cards:text-[17px] cards:font-semibold cockpit:font-mono cockpit:text-[15px] cockpit:font-bold" aria-hidden="true">{p.title}</span>
-        <span className="ml-auto flex flex-none gap-2.5 font-mono text-[13px] font-semibold tabular-nums native:absolute native:right-4 cockpit:font-medium" aria-hidden="true">
-          {p.asking > 0 && <span className={tone.asking}>?{p.asking}</span>}
-          {p.fresh > 0 && <span className={tone.done}>✓{p.fresh}</span>}
-          {p.working > 0 && <span className={tone.working}>◐{p.working}</span>}
-        </span>
-      </button>
-    </div>
-  );
-}
-
-function Chevron(p: { open: boolean }) {
-  return (
-    <svg viewBox="0 0 24 24" className={`size-3.5 flex-none self-center fill-none stroke-ink3 stroke-[1.6] transition-transform ${p.open ? "rotate-90" : ""}`} aria-hidden="true">
-      <path d="M9 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-// A count's status symbol, shown in Cockpit in place of its word ("✓3"
-// for "3 new"), and its word, which Cockpit keeps for screen readers only.
-function Sym(p: { children: string }) {
-  return <span className="hidden cockpit:inline" aria-hidden="true">{p.children}</span>;
-}
-
-function Word(p: { children: string }) {
-  return <span className="cockpit:sr-only">{p.children}</span>;
-}
-
-// A host's or group's counts, so that a closed one still says what it
-// holds: how many ask a question, how many finished since last opened,
-// how many working, and how many sessions in all ("2 sessions").
-// Native sets them on pills, Cockpit as symbols, whose words are said and
-// shown on hover; the list's own counts above keep their words in every
-// look, which is where the symbols are learnt.
+// A host's or group's counts: how many ask a question, how many finished
+// since last opened, how many working.
 function tally(sessions: SessionView[], news: Set<string>) {
   const n = (c: string) => sessions.filter((s) => counted(s, news.has(s.id)) === c).length;
   return { asking: n("asking"), fresh: n("done"), working: n("working") };
-}
-
-function Counts(p: { sessions: SessionView[]; news: Set<string> }) {
-  const { asking, fresh, working } = tally(p.sessions, p.news);
-  const pill = "native:rounded-full native:px-[7px] native:py-0.5 native:text-xs";
-  const said = [asking > 0 && `${asking} asking`, fresh > 0 && `${fresh} new`, working > 0 && `${working} working`, `${p.sessions.length} ${p.sessions.length === 1 ? "session" : "sessions"}`].filter(Boolean).join(" · ");
-  return (
-    <span title={said} className="flex flex-none gap-2.5 text-[12.5px] font-normal tracking-normal text-ink2 normal-case not-italic tabular-nums native:gap-1.5 cockpit:font-mono cockpit:text-xs">
-      {asking > 0 && <span className={`font-semibold ${tone.asking} ${pill} native:bg-accent-soft cockpit:font-medium`}><Sym>?</Sym>{asking}<Word> asking</Word></span>}
-      {fresh > 0 && <span className={`font-semibold ${tone.done} ${pill} native:bg-done-wash cockpit:font-medium`}><Sym>✓</Sym>{fresh}<Word> new</Word></span>}
-      {working > 0 && <span className={`font-semibold ${tone.working} ${pill} native:bg-work-wash cockpit:font-medium`}><Sym>◐</Sym>{working}<Word> working</Word></span>}
-      <span className="native:self-center"><Sym>· </Sym>{p.sessions.length}<Word>{p.sessions.length === 1 ? " session" : " sessions"}</Word></span>
-    </span>
-  );
-}
-
-// What a session has cost, its whole total as pi's footer shows it, and a
-// meter of its context (Usage.tsx), which the chat's header explains.
-function Usage(p: { usage: SessionUsageView }) {
-  const said = usageSaid(p.usage);
-  return (
-    <span className="flex items-baseline gap-1.5 text-[12.5px] text-ink3 tabular-nums cards:font-mono cards:text-xs native:font-ui cockpit:font-mono cockpit:text-[11.5px]" title={said} role="img" aria-label={said}>
-      {costText(p.usage.cost)}
-      <Meter usage={p.usage} />
-    </span>
-  );
 }
 
 // A session: its status, pi's name for it and when it last had a
@@ -925,7 +644,7 @@ function Pending() {
   return (
     <div className="flex flex-col" role="status" aria-label="Loading the sessions">
       {[62, 48, 70].map((w) => (
-        <div key={w} className="flex flex-col gap-2 border-b border-rule px-5 py-3.5 cards:mx-3 cards:my-1 cards:rounded-[14px] cards:border-0 cards:bg-card native:mx-0 native:my-0 native:rounded-none">
+        <div key={w} className="flex flex-col gap-2 border-rule px-5 py-3.5 border-0 bg-card mx-0 my-0 rounded-none">
           <div className="h-3.5 rounded-[3px] bg-wash" style={{ width: `${w}%` }} />
           <div className="h-2.5 w-[35%] rounded-[3px] bg-wash" />
         </div>
@@ -948,30 +667,7 @@ const startsWord = (l: Launcher, now: number) => (off(l) ? `Can't start one: ${u
 const off = (l: Launcher) => !!(l.offlineSince || l.session.launcherUnavailable);
 const unavailableWord = (l: Launcher, now: number) => (l.offlineSince ? `offline since ${since(l.offlineSince, now)}` : l.session.launcherUnavailable!);
 
-// A machine with no agents whose launcher starts them: one row the width of
-// the list, its + dimmed but still answering, with why, while the launcher
-// is away (docs/design.md, section 4).
-function NoAgents(p: { host: string; launcher: Launcher; now: number; start: () => void; why: () => void }) {
-  const away = off(p.launcher);
-  return (
-    <button
-      data-line
-      className="flex min-h-12 w-full items-center gap-3 py-2 pr-5 pl-5 text-left active:bg-wash cards:mx-3 cards:w-[calc(100%-1.5rem)] cards:rounded-[14px] cards:border cards:border-rule cards:bg-card cards:pr-3 cards:pl-3.5 native:mx-4 native:w-[calc(100%-2rem)] native:border-0 cockpit:pl-7"
-      aria-label={away ? `Start an agent on ${p.host}, unavailable: ${unavailableWord(p.launcher, p.now)}` : `Start an agent on ${p.host}`}
-      onClick={away ? p.why : p.start}
-    >
-      <span className="min-w-0 flex-1 text-[15px] cards:text-[14.5px] cockpit:font-mono cockpit:text-[13px]">
-        <span className="text-ink">No agents yet</span>
-        <span className={away ? "text-ink3" : "text-ink2"}> · {startsWord(p.launcher, p.now)}</span>
-      </span>
-      <span className={`grid size-8 flex-none place-items-center ${away ? "text-ink3 opacity-60" : "text-ink2 cards:text-accent cockpit:text-link"}`} aria-hidden="true">
-        <Icon name="plus" className="size-[18px]" />
-      </span>
-    </button>
-  );
-}
-
-// New's row: its agent's mark on a tile, a dot on its corner for what needs you
+// A row: its agent's mark on a tile, a dot on its corner for what needs you
 // (orange, it asks; green, something new); the name, and when it last had
 // a message or three pulsing dots while pi works; under them, what pi asks
 // or the latest message, after where it runs in a search. Beside the chat
@@ -1046,13 +742,13 @@ function Hint(p: { sessions: SessionView[]; news: Set<string> }) {
 // When a session last did anything: its latest message, or its start.
 const recent = (s: SessionView) => s.last?.at ?? s.startedAt ?? 0;
 
-// Folded at first, in New, once a folder has had nothing for this long.
+// Folded at first once a folder has had nothing for this long.
 const QUIET_MS = 7 * 24 * 3600 * 1000;
 
 // Where a session runs, for a list with no headings: host · folder.
 const placeOf = (s: SessionView) => [hostOf(s), s.place?.group].filter(Boolean).join(" · ");
 
-// New's filter: All, Asking, New and Working with their counts, the ones
+// The filter: All, Asking, New and Working with their counts, the ones
 // with any; a menu under the button beside the list, over it at the foot.
 // What the filter's menu offers about hosts: each with its sessions, the
 // one shown, and adding one.
@@ -1140,7 +836,7 @@ function FilterMenu(p: { counts: { asking: number; done: number; working: number
   );
 }
 
-// New's buttons at the foot of the list on a phone, floating over it:
+// The buttons at the foot of the list on a phone, floating over it:
 // Settings, Search and Filter (an orange dot while something asks), and
 // New agent.
 function Dock(p: { settings?: () => void; inSettings?: boolean; search: () => void; counts: { asking: number; done: number; working: number; all: number }; filter: Counted | undefined; choose: (c: Counted | undefined) => void; machines?: Machines; launch?: () => void }) {
@@ -1184,20 +880,8 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
     hold.current = undefined;
   };
   const last = s.last;
-  const lines = p.window !== undefined || p.matched !== undefined;
   // Beside the chat, the session open in it is marked.
-  const selected = p.selected ? "bg-wash cards:bg-accent-soft cards:shadow-[inset_3px_0_0_var(--accent)] cockpit:shadow-[inset_2px_0_0_var(--accent)] new:bg-wash new:shadow-none new:before:absolute new:before:inset-y-1.5 new:before:left-0 new:before:w-0.5 new:before:rounded-full new:before:bg-ink" : "";
-  const time = <span className={`text-[13px] tabular-nums cards:font-mono cards:text-[12.5px] native:font-ui native:text-[13px] cockpit:font-mono cockpit:text-xs ${p.news ? `font-bold ${tone.done} cards:font-semibold` : "text-ink2 cards:text-ink3 native:text-ink2 cockpit:text-ink3"}`}>{last ? ago(last.at, p.now) : ""}</span>;
-  // The cost, the context's meter and a mute go on the row's other line,
-  // by the window's name or where it runs, so that only the time shares the
-  // title's line and a phone's width leaves the title its room.
-  const extra = (s.notificationsMuted || s.usage) && (
-    <span className="flex items-center gap-2 text-[13px] leading-[1.4] cards:text-[12.5px] cockpit:text-xs">
-      {s.notificationsMuted && <span className="text-ink3" role="img" aria-label="Notifications muted" title="Notifications muted"><Icon name="muted" className="size-[14px]" /></span>}
-      {s.usage && <Usage usage={s.usage} />}
-    </span>
-  );
-  const right = time;
+  const selected = p.selected ? "bg-wash shadow-none before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-ink" : "";
   const said = rowSaid({
     title: title(s),
     status: { on: s.working, compacting: s.compacting, asks: asks(s), news: p.news },
@@ -1208,12 +892,10 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
     muted: s.notificationsMuted,
     usage: s.usage && usageSaid(s.usage),
   });
-  const plain = useLook() === "new";
-  const name = <span className={`truncate text-base leading-[1.35] cards:text-[15px] native:text-base cockpit:font-mono cockpit:text-sm ${p.news ? "font-bold cards:font-[650] native:font-bold" : "font-medium cards:font-[550] native:font-medium"}`}>{p.matched ? <Marked text={title(s)} offset={0} positions={p.matched} /> : title(s)}</span>;
   return (
     <li data-line className="group relative">
       <button
-        className={`grid min-h-11 select-none [-webkit-touch-callout:none] w-full scroll-mt-28 scroll-mb-2 grid-cols-[22px_minmax(0,1fr)_auto] focus-visible:-outline-offset-2 focus-visible:rounded-none cards:focus-visible:rounded-[inherit] items-baseline gap-x-2.5 py-1.5 pr-5 pl-4.5 text-left active:bg-wash cards:min-h-12 cards:items-center cards:gap-y-px cards:px-3 cards:py-[9px] native:min-h-14 native:grid-cols-[32px_minmax(0,1fr)_auto] native:gap-x-3 native:pr-4 native:pl-3.5 cockpit:pr-3.5 cockpit:pl-7 new:relative new:grid-cols-[14px_minmax(0,1fr)_auto] new:items-baseline new:gap-x-2 new:gap-y-px new:items-center ${p.dense ? "new:min-h-[50px] new:py-[7px] new:pr-3 new:pl-3 new:hover:bg-wash" : "new:min-h-[58px] new:py-2 new:pr-4 new:pl-3.5"} ${selected}`}
+        className={`grid select-none [-webkit-touch-callout:none] w-full scroll-mt-28 scroll-mb-2 focus-visible:-outline-offset-2 text-left active:bg-wash focus-visible:rounded-[inherit] relative grid-cols-[14px_minmax(0,1fr)_auto] gap-x-2 gap-y-px items-center ${p.dense ? "min-h-[50px] py-[7px] pr-3 pl-3 hover:bg-wash" : "min-h-[58px] py-2 pr-4 pl-3.5"} ${selected}`}
         onClick={() => p.open(s.id)}
         // Right-clicked, or the menu key or Shift+F10: its menu, at the
         // pointer or under the row. Held on a touch screen, the timer opens
@@ -1263,27 +945,7 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
         aria-keyshortcuts="Shift+F10"
         data-row={s.id}
       >
-        {plain ? <CardRow session={s} news={p.news} matched={p.matched} time={last ? ago(last.at, p.now) : ""} at={p.at} dense={p.dense} /> : p.window !== undefined
-          ? <>
-            {/* The status and the time go with the name, under the window's. */}
-            <span className="col-span-2 col-start-2 row-start-1 flex min-w-0 items-baseline gap-3">
-              <span className="min-w-0 flex-1 truncate text-[13px] leading-[1.4] text-ink2 cards:font-mono cards:text-[12.5px] cards:text-ink3 native:font-ui native:text-[13px] cockpit:font-mono cockpit:text-xs cockpit:text-ink3">{p.window}</span>
-              {extra}
-            </span>
-            <Status on={s.working} compacting={s.compacting} asks={asks(s)} news={p.news} className="col-start-1 row-start-2 w-[22px] text-[15px] leading-[1.35] native:row-span-2 native:row-start-1" />
-            <span className="col-start-2 row-start-2 flex min-w-0">{name}</span>
-            <span className="col-start-3 row-start-2 justify-self-end">{right}</span>
-          </>
-          : <>
-            <Status on={s.working} compacting={s.compacting} asks={asks(s)} news={p.news} className={`w-[22px] text-[15px] leading-[1.35] ${lines ? "row-span-2" : ""}`} />
-            {name}{p.matched ? right : <span className="flex items-baseline gap-2">{extra}{right}</span>}
-          </>}
-        {p.matched && !plain && (
-          <span className="col-span-2 col-start-2 flex min-w-0 items-baseline gap-3">
-            <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink3 cards:font-mono cards:text-xs native:font-ui native:text-[12.5px] cockpit:font-mono cockpit:text-[11.5px]"><Marked text={where(s)} offset={whereAt(s)} positions={p.matched} /></span>
-            {extra}
-          </span>
-        )}
+        <CardRow session={s} news={p.news} matched={p.matched} time={last ? ago(last.at, p.now) : ""} at={p.at} dense={p.dense} />
       </button>
       {/* With a mouse, over the row or with the focus in it: its menu, so
           that it can be found without knowing to right-click. Out of the tab
@@ -1294,7 +956,7 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
         aria-label={`Actions for ${title(s)}`}
         aria-haspopup="menu"
         title="Actions"
-        className="edge absolute top-1/2 right-3 hidden size-8 -translate-y-1/2 items-center justify-center rounded-full bg-card text-ink2 shadow-[0_1px_4px_rgb(0_0_0/0.12)] ring-1 ring-rule hover:text-ink new:right-2 new:size-6 [@media(hover:hover)]:group-focus-within:flex [@media(hover:hover)]:group-hover:flex"
+        className="edge absolute top-1/2 hidden -translate-y-1/2 items-center justify-center rounded-full bg-card text-ink2 shadow-[0_1px_4px_rgb(0_0_0/0.12)] ring-1 ring-rule hover:text-ink [@media(hover:hover)]:group-focus-within:flex [@media(hover:hover)]:group-hover:flex right-2 size-6"
         onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
           p.menu(s, { x: r.right - 240, y: r.bottom + 4 });

@@ -87,7 +87,7 @@ export function RowMenu(p: { session: SessionView; items: RowItem[]; at: { x: nu
       ref={box}
       role="menu"
       aria-label={title(p.session)}
-      className="edge fixed z-40 w-60 overflow-hidden rounded-xl bg-card py-1 text-left shadow-[0_8px_30px_rgb(0_0_0/0.18)] ring-1 ring-rule cockpit:rounded-[8px]"
+      className="edge fixed z-40 w-60 overflow-hidden rounded-xl bg-card py-1 text-left shadow-[0_8px_30px_rgb(0_0_0/0.18)] ring-1 ring-rule"
       style={place ?? { left: p.at.x, top: p.at.y, visibility: "hidden" }}
     >
       {p.items.map((x) => (
@@ -95,7 +95,7 @@ export function RowMenu(p: { session: SessionView; items: RowItem[]; at: { x: nu
           key={x.act}
           role="menuitem"
           disabled={x.disabled}
-          className={`block min-h-9 w-full px-3.5 py-1.5 text-left text-[14.5px] hover:bg-wash focus-visible:bg-wash focus-visible:outline-none disabled:opacity-40 cockpit:font-mono cockpit:text-[13px] ${x.danger ? "text-block" : "text-ink"}`}
+          className={`block min-h-9 w-full px-3.5 py-1.5 text-left text-[14.5px] hover:bg-wash focus-visible:bg-wash focus-visible:outline-none disabled:opacity-40 ${x.danger ? "text-block" : "text-ink"}`}
           onClick={() => p.pick(x.act)}
         >
           {x.label}

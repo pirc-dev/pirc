@@ -135,7 +135,7 @@ function Task(p: { session: SessionView; child: ChildView }) {
     });
   };
   return (
-    <section className="flex flex-col gap-1 rounded-xl px-3.5 py-3 cards:border cards:border-rule cards:bg-card native:bg-sheet-card" aria-label={name}>
+    <section className="flex flex-col gap-1 rounded-xl px-3.5 py-3 border border-rule bg-sheet-card" aria-label={name}>
       <h3 className="line-clamp-2 text-[15px] font-semibold text-ink [overflow-wrap:anywhere]">{name}</h3>
       <p className={`text-[13px] ${failed(c) ? "font-semibold text-block" : "text-ink2"}`}>{stopping && running(c) ? taskStatus(c, now).replace(/ · (running|waiting).*$/, " · stopping") : taskStatus(c, now)}</p>
       {full !== name && <p className="mt-0.5 line-clamp-3 font-mono text-[12px] leading-snug text-ink3 [overflow-wrap:anywhere]">{full}</p>}

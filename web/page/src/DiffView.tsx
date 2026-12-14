@@ -1,4 +1,4 @@
-// An edit's changes as a diff (New): line numbers from the patch's hunks,
+// An edit's changes as a diff: line numbers from the patch's hunks,
 // the unchanged lines between hunks folded to a count, and in a line
 // changed in place, the part that changed marked.
 import { CopyButton } from "./Copy.tsx";

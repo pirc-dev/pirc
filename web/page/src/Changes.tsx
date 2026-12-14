@@ -1,4 +1,4 @@
-// What pi changed in the files this session (New): every file it edited or
+// What pi changed in the files this session: every file it edited or
 // wrote in the chat as loaded, with its lines added and removed; a file
 // opens to its edits, each a diff with a way back to it in the chat.
 // Beside the chat on a computer, over it on a phone.

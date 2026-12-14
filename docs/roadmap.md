@@ -11,14 +11,10 @@ Nothing at present.
 
 ## Web app
 
-1. **The rest of the Triage design** (the mock-up's, not yet built):
-   swiping a row left for Seen and Reply (gestures need care beside the
-   browser's own back swipe); suggested answers, now that pi's
-   questions reach the app; the time each thinking block took (pi does not send it).
-   Not taken from its build: the inbox of waiting sessions on top, which
-   did not prove useful, and the layouts that differ from Quiet's (a
-   compact centred chat header, the model picker as a tall sheet, a glyph
-   beside each sheet row), so that both looks stay one page.
+1. **Rows and answers**: swiping a row left for Seen and Reply (gestures
+   need care beside the browser's own back swipe); suggested answers, now
+   that pi's questions reach the app; the time each thinking block took
+   (pi does not send it).
 
 2. **Offline sessions readable**: a host that has gone away (a laptop
    asleep) keeps its sessions in the list, marked offline, readable for a

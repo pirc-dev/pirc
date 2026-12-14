@@ -1,7 +1,7 @@
 // Settings, a screen of its own at /settings, where a chat would be: on a
 // phone over the list, on a laptop beside it; leaving goes back to the
 // chat or list it was opened from. This browser's settings (notifications,
-// the look and the keys, each kept in it), then the hosts and the clients
+// light or dark and the keys, each kept in it), then the hosts and the clients
 // registered with the relay (docs/web.md, section 5).
 import type { DeviceView } from "../../core/view.ts";
 import { useEffect, useId, useRef, useState } from "react";
@@ -11,7 +11,7 @@ import { hostedMode } from "./mode.ts";
 import { Icon } from "./icons.tsx";
 import { SideToggle } from "./SideToggle.tsx";
 import { free, setKeys, useKey, useKeyboard, useKeys } from "./keys.ts";
-import { LOOKS, SCHEMES, setLook, setScheme, useChosenLook, useScheme } from "./look.ts";
+import { SCHEMES, setScheme, useScheme } from "./look.ts";
 import { live } from "./live.ts";
 import { unblock, unsubscribe, useNotify } from "./Notify.tsx";
 
@@ -33,25 +33,24 @@ export function Settings(p: { back: () => void; wide: boolean; devices: DeviceVi
       {p.wide && (
         <div className="flex items-center justify-between px-1 pt-1">
           <SideToggle />
-          <button className="min-h-11 px-4 text-[15px] font-semibold text-ink cards:text-accent native:text-[17px] native:text-accent cockpit:font-mono cockpit:text-[13px] cockpit:text-link" onClick={p.back} aria-keyshortcuts="Escape" title="Done (Esc)">
+          <button className="min-h-11 px-4 font-semibold text-[17px] text-accent" onClick={p.back} aria-keyshortcuts="Escape" title="Done (Esc)">
             Done
           </button>
         </div>
       )}
       <div className="mx-auto max-w-[40rem]">
-        <header className={`px-5 cards:px-4 cockpit:px-3.5 ${p.wide ? "" : "pt-3"}`}>
+        <header className={`px-4 ${p.wide ? "" : "pt-3"}`}>
           {!p.wide && (
             <div className="-ml-1 flex min-h-8 items-center">
-              <button className="flex min-h-11 items-center gap-0.5 text-[15px] text-ink2 cards:text-[16px] cards:text-accent native:text-[17px] cockpit:font-mono cockpit:text-sm" onClick={p.back}>
+              <button className="flex min-h-11 items-center gap-0.5 text-accent text-[17px]" onClick={p.back}>
                 <Icon name="back" className="size-5" />Sessions
               </button>
             </div>
           )}
-          <h1 ref={heading} tabIndex={-1} className={`mb-1.5 truncate outline-none font-read text-[34px] leading-tight tracking-[-0.015em] cards:mb-2.5 cards:text-[28px] cards:font-[650] cards:tracking-[-0.03em] native:text-[34px] native:font-bold native:tracking-[0.01em] cockpit:mb-1 cockpit:font-mono cockpit:text-[22px] cockpit:font-bold cockpit:tracking-[-0.02em] ${p.wide ? "mt-0" : "mt-0.5 cockpit:mt-1"}`}>Settings</h1>
+          <h1 ref={heading} tabIndex={-1} className={`truncate outline-none font-read leading-tight mb-2.5 text-[34px] font-bold tracking-[0.01em] ${p.wide ? "mt-0" : "mt-0.5 "}`}>Settings</h1>
         </header>
         {hosted ? (
           <Section title="This browser" sub="Kept here: each browser has its own.">
-            <LookChoice />
             <SchemeChoice />
             <Keys />
             {hosted.note && <Row label="Keep this browser" sub={hosted.note} />}
@@ -60,7 +59,6 @@ export function Settings(p: { back: () => void; wide: boolean; devices: DeviceVi
         ) : (
           <Section title="This browser" sub="Kept here: each browser has its own.">
             <Notifications />
-            <LookChoice />
             <SchemeChoice />
             <Keys />
             <SignOut />
@@ -85,7 +83,7 @@ function Leave(p: { leave: () => void }) {
       label="Leave this account"
       sub="This browser forgets its keys and loses access to your computers."
       end={
-        <button className="edge min-h-11 flex-none rounded-full px-4 text-[15px] font-semibold text-block ring-1 ring-block ring-inset cards:bg-block-wash cards:ring-0 native:rounded-xl cockpit:rounded-[10px] cockpit:bg-block-wash" onClick={p.leave}>
+        <button className="edge min-h-11 flex-none px-4 text-[15px] font-semibold text-block ring-block ring-inset bg-block-wash ring-0 rounded-xl" onClick={p.leave}>
           Leave
         </button>
       }
@@ -114,7 +112,7 @@ function SignOut() {
       label="Sign out"
       sub={problem ? <span className="text-block" role="alert">{problem}</span> : "Ends this browser's sign-in and its notifications. The passkey stays, to sign in again."}
       end={
-        <button className="edge min-h-11 flex-none rounded-full px-4 text-[15px] font-semibold text-block ring-1 ring-block ring-inset disabled:opacity-40 cards:bg-block-wash cards:ring-0 native:rounded-xl cockpit:rounded-[10px] cockpit:bg-block-wash" disabled={busy} onClick={() => void out()}>
+        <button className="edge min-h-11 flex-none px-4 text-[15px] font-semibold text-block ring-block ring-inset disabled:opacity-40 bg-block-wash ring-0 rounded-xl" disabled={busy} onClick={() => void out()}>
           Sign out
         </button>
       }
@@ -126,22 +124,22 @@ function Section(p: { title: string; sub: string; children: React.ReactNode }) {
   const id = useId();
   return (
     <section aria-labelledby={id} className="pt-5">
-      <h2 id={id} className="px-5 text-xs font-semibold tracking-[0.12em] text-ink2 uppercase cards:px-7 native:px-8 native:text-[13px] native:font-normal native:tracking-[0.03em] cockpit:px-3.5 cockpit:font-mono cockpit:tracking-[0.06em]">{p.title}</h2>
-      <p className="px-5 pt-1 pb-2.5 text-[13px] text-ink3 cards:px-7 native:px-8 cockpit:px-3.5 cockpit:font-mono cockpit:text-xs">{p.sub}</p>
-      <div className="border-b border-rule cards:mx-3 cards:overflow-hidden cards:rounded-[14px] cards:border cards:bg-card native:mx-4 native:border-0">{p.children}</div>
+      <h2 id={id} className="text-ink2 uppercase px-8 text-[13px] leading-[calc(1/0.75)] font-normal tracking-[0.03em]">{p.title}</h2>
+      <p className="pt-1 pb-2.5 text-[13px] text-ink3 px-8">{p.sub}</p>
+      <div className="border-rule overflow-hidden rounded-[14px] bg-card mx-4 border-0">{p.children}</div>
     </section>
   );
 }
 
 // A row: a label, a line under it, and its control at the end; or, with
-// below, a control under the label (the looks).
+// below, a control under the label.
 function Row(p: { label: string; labelId?: string; sub?: React.ReactNode; end?: React.ReactNode; below?: React.ReactNode; children?: React.ReactNode }) {
   return (
-    <div className="border-t border-rule px-5 py-3 first:border-t-0 cards:px-3.5 native:px-4 cockpit:px-4">
+    <div className="border-t border-rule py-3 first:border-t-0 px-4">
       <div className="flex min-h-8 items-center gap-3">
         <div className="min-w-0 flex-1">
-          <div id={p.labelId} className="text-base cockpit:text-[15px]">{p.label}</div>
-          {p.sub && <div className="mt-0.5 text-[13px] text-ink2 cockpit:font-mono cockpit:text-xs cockpit:text-ink3">{p.sub}</div>}
+          <div id={p.labelId} className="text-base">{p.label}</div>
+          {p.sub && <div className="mt-0.5 text-[13px] text-ink2">{p.sub}</div>}
         </div>
         {p.end}
       </div>
@@ -163,9 +161,9 @@ function Switch(p: { on: boolean; disabled?: boolean; busy?: boolean; labelledBy
       aria-disabled={p.disabled || undefined}
       aria-busy={p.busy || undefined}
       onClick={() => !p.disabled && p.set(!p.on)}
-      className="edge relative h-[31px] w-[51px] flex-none rounded-full bg-wash2 transition-colors duration-150 aria-disabled:opacity-40 aria-checked:bg-done cards:aria-checked:bg-accent native:aria-checked:bg-[#34c759] cockpit:rounded-md"
+      className="edge relative h-[31px] w-[51px] flex-none rounded-full bg-wash2 transition-colors duration-150 aria-disabled:opacity-40 aria-checked:bg-[#34c759]"
     >
-      <span className={`absolute top-[2px] left-[2px] size-[27px] rounded-full bg-white shadow-[0_1px_3px_rgb(0_0_0/0.25)] transition-transform duration-150 cockpit:rounded-[5px] ${p.on ? "translate-x-5" : ""}`} />
+      <span className={`absolute top-[2px] left-[2px] size-[27px] rounded-full bg-white shadow-[0_1px_3px_rgb(0_0_0/0.25)] transition-transform duration-150 ${p.on ? "translate-x-5" : ""}`} />
     </button>
   );
 }
@@ -194,36 +192,11 @@ function Notifications() {
         below={n.problem && <p className="pt-2 text-[13px] text-block" role="alert">{n.problem}</p>}
       />
       {s.kind === "on" && (
-        <button className="flex min-h-12 w-full items-center border-t border-rule px-5 text-left text-base text-ink active:bg-wash cards:px-3.5 cards:text-accent native:px-4 cockpit:px-4 cockpit:text-[15px] cockpit:text-link" onClick={() => void n.test(s.endpoint)}>
+        <button className="flex min-h-12 w-full items-center border-t border-rule text-left text-base active:bg-wash text-accent px-4" onClick={() => void n.test(s.endpoint)}>
           Send a test notification
         </button>
       )}
     </>
-  );
-}
-
-function LookChoice() {
-  const look = useChosenLook();
-  const label = useId();
-  return (
-    <Row
-      label="Style"
-      labelId={label}
-      below={
-        <div className="mt-2.5 grid grid-cols-5 gap-[3px] rounded-full bg-wash p-[3px] cards:rounded-xl cockpit:rounded-[10px]" role="group" aria-labelledby={label}>
-          {LOOKS.map((l) => (
-            <button
-              key={l}
-              aria-pressed={look === l}
-              className="edge hit relative min-h-9 rounded-full px-1 text-[14px] text-ink2 capitalize aria-pressed:bg-paper aria-pressed:font-semibold aria-pressed:text-ink aria-pressed:shadow-[0_1px_3px_rgb(0_0_0/0.12)] cards:rounded-[10px] cards:aria-pressed:bg-card cockpit:rounded-[7px] cockpit:font-mono cockpit:text-[13px] cockpit:normal-case"
-              onClick={() => setLook(l)}
-            >
-              {l}
-            </button>
-          ))}
-        </div>
-      }
-    />
   );
 }
 
@@ -236,12 +209,12 @@ function SchemeChoice() {
       label="Light or dark"
       labelId={label}
       below={
-        <div className="mt-2.5 grid grid-cols-3 gap-[3px] rounded-full bg-wash p-[3px] cards:rounded-xl cockpit:rounded-[10px]" role="group" aria-labelledby={label}>
+        <div className="mt-2.5 grid grid-cols-3 gap-[3px] bg-wash p-[3px] rounded-xl" role="group" aria-labelledby={label}>
           {SCHEMES.map((x) => (
             <button
               key={x}
               aria-pressed={scheme === x}
-              className="edge hit relative min-h-9 rounded-full px-1 text-[14px] text-ink2 capitalize aria-pressed:bg-paper aria-pressed:font-semibold aria-pressed:text-ink aria-pressed:shadow-[0_1px_3px_rgb(0_0_0/0.12)] cards:rounded-[10px] cards:aria-pressed:bg-card cockpit:rounded-[7px] cockpit:font-mono cockpit:text-[13px] cockpit:normal-case"
+              className="edge hit relative min-h-9 px-1 text-[14px] text-ink2 capitalize aria-pressed:font-semibold aria-pressed:text-ink aria-pressed:shadow-[0_1px_3px_rgb(0_0_0/0.12)] rounded-[10px] aria-pressed:bg-card"
               onClick={() => setScheme(x)}
             >
               {x}
@@ -268,7 +241,7 @@ function Keys() {
       sub={on ? undefined : "Off: letters do nothing outside the message box."}
       end={<Switch on={on} labelledBy={label} set={setKeys} />}
       below={on && (
-        <p className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[13px] text-ink2 cockpit:font-mono">
+        <p className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[13px] text-ink2">
           <span>{k("j")} {k("k")} move</span>
           <span>{k("⏎")} open</span>
           <span>{k("n")} next waiting</span>

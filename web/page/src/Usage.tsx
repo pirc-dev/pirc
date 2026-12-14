@@ -28,7 +28,7 @@ export function Spend(p: { usage: UsageOf; className: string }) {
   return (
     <>
       <button
-        className={`relative flex flex-none items-baseline gap-1.5 text-ink3 tabular-nums underline-offset-2 hover:underline before:absolute before:-inset-x-1 before:-inset-y-3 before:content-[''] cockpit:font-mono ${p.className}`}
+        className={`relative flex flex-none items-baseline gap-1.5 text-ink3 tabular-nums underline-offset-2 hover:underline before:absolute before:-inset-x-1 before:-inset-y-3 before:content-[''] ${p.className}`}
         aria-label={`${usageSaid(p.usage)}: what these mean`}
         aria-haspopup="dialog"
         onClick={() => {
@@ -61,11 +61,11 @@ function Explained(p: { usage: UsageOf; close: () => void }) {
   const u = p.usage;
   const agent = useAgentName();
   const pct = pctText(u);
-  const body = "font-read text-[15.5px] leading-relaxed text-ink2 cards:text-[14.5px] cockpit:text-[14px]";
-  const head = "flex items-baseline gap-2 text-[15px] font-semibold text-ink tabular-nums cockpit:font-mono cockpit:text-sm";
+  const body = "font-read leading-relaxed text-ink2 text-[14.5px] ";
+  const head = "flex items-baseline gap-2 text-[15px] font-semibold text-ink tabular-nums ";
   return (
     <Sheet title={u.cost === undefined ? "Context" : "Context and cost"} done="Done" close={p.close}>
-      <div className="flex flex-col gap-5 px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] cards:px-4 native:px-5">
+      <div className="flex flex-col gap-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] px-5">
         <section className="flex flex-col gap-1.5">
           <h3 className={head}>
             {/* Alone, the sheet's title says it already. */}

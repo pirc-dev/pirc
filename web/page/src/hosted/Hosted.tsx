@@ -17,8 +17,8 @@ import { startJoin, type BrowserJoin } from "./join.ts";
 import { current, forget, onChange, read, type Held } from "./store.ts";
 import { evictable, support } from "./support.ts";
 
-const quiet = "flex h-13 w-full items-center justify-center rounded-full text-base font-semibold text-accent cards:rounded-[14px]";
-const small = "text-center text-[13.5px] leading-snug text-ink3 text-balance cockpit:font-mono cockpit:text-xs";
+const quiet = "flex h-13 w-full items-center justify-center text-base font-semibold text-accent rounded-[14px]";
+const small = "text-center text-[13.5px] leading-snug text-ink3 text-balance ";
 
 type View =
   | { kind: "loading" }

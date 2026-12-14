@@ -44,7 +44,7 @@ function Ask(p: { role: Role; made: (m: Made) => void; close: () => void }) {
   return (
     <Sheet title={role === "host" ? "Add a host" : "Add an app"} sub="With a one-time token, valid for 15 minutes" close={p.close}>
       <form
-        className="flex flex-col gap-3.5 px-5 pb-1 cards:px-4"
+        className="flex flex-col gap-3.5 pb-1 px-4"
         onSubmit={(e) => {
           e.preventDefault();
           void make();
@@ -66,7 +66,7 @@ function Ask(p: { role: Role; made: (m: Made) => void; close: () => void }) {
             autoCapitalize="off"
             autoCorrect="off"
             spellCheck={false}
-            className="border-b-[1.5px] border-ink bg-transparent py-2 font-read text-xl text-ink outline-none placeholder:text-ink3 cockpit:min-h-11 cockpit:rounded-lg cockpit:border cockpit:border-rule cockpit:bg-card cockpit:px-3 cockpit:py-0 cockpit:font-mono cockpit:text-base cockpit:focus:border-accent cards:min-h-12 cards:rounded-xl cards:border cards:border-rule cards:bg-card cards:px-3.5 cards:py-0 cards:text-base cards:focus:border-accent"
+            className="font-read text-ink outline-none placeholder:text-ink3 min-h-12 rounded-xl border border-rule bg-card px-3.5 py-0 text-base focus:border-accent"
           />
         </label>
         {error && <p className="text-[14px] text-block" role="alert">{error}</p>}
@@ -88,7 +88,7 @@ function Token(p: { made: Made; close: () => void }) {
   const text = m.role === "host" ? `/pirc enrol ${m.relay} ${m.token}` : joinLink(m.relay, m.token);
   return (
     <Sheet title={m.role === "host" ? "Add a host" : "Add an app"} sub={expired ? "The token has expired" : `Valid until ${until}, for one ${m.role === "host" ? "host" : "app"}`} close={p.close}>
-      <div className="flex flex-col gap-3.5 px-5 pb-1 cards:px-4">
+      <div className="flex flex-col gap-3.5 pb-1 px-4">
         {expired ? (
           <p className="font-read text-[15.5px] leading-snug text-ink2">Nothing joined with it in time. Make another when it is at hand.</p>
         ) : (
@@ -106,7 +106,7 @@ function Token(p: { made: Made; close: () => void }) {
             <p className="text-[13px] text-ink3">Shown once: closing this forgets it. Anyone with it can join until it is used.</p>
           </>
         )}
-        <button className="h-12 rounded-full bg-ink text-[15.5px] font-semibold text-paper cards:h-13 cards:rounded-[14px] cards:bg-accent cards:text-on-accent cockpit:rounded-[10px] cockpit:bg-accent cockpit:text-on-accent new:bg-brand new:text-on-brand" onClick={p.close}>
+        <button className="text-[15.5px] font-semibold h-13 rounded-[14px] bg-brand text-on-brand" onClick={p.close}>
           Done
         </button>
       </div>

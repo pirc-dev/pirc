@@ -89,7 +89,7 @@ function Shown(p: { wide: boolean; children: React.ReactNode }) {
       {p.wide && (
         <div className="mt-1.5 flex flex-wrap items-center gap-x-5">
           {out.right > 0 && (
-            <button className="hit relative inline-flex min-h-8 items-center gap-1 font-ui text-[13px] font-medium text-ink cards:text-[13.5px] cards:text-accent" onClick={more}>
+            <button className="hit relative inline-flex min-h-8 items-center gap-1 font-ui font-medium text-[13.5px] text-accent" onClick={more}>
               {out.right === 1 ? "1 more column" : `${out.right} more columns`}
               <Icon name="chevron" className="size-3.5" />
             </button>
