@@ -161,8 +161,34 @@ class PircModel extends ChangeNotifier {
 
   @override
   void notifyListeners() {
+    _watchLost();
     super.notifyListeners();
     if (!_chatOnly) lists.notify();
+  }
+
+  // pi idle with a message of this app's still queued or sent: stopped, pi
+  // puts its queue back in its own input box, unsent; after lostMs the
+  // message says so (web/page/src/Chat.tsx).
+  static const lostMs = 5000;
+  final _lostTimers = <String, Object>{};
+
+  void _watchLost() {
+    bool waiting(Pending<StoredImage> p) => p.state == 'queued' || p.state == 'sent';
+    for (final id in {..._pending.keys, ..._lostTimers.keys}) {
+      final s = session(id);
+      final idle = s != null && !s.working && !s.compacting;
+      if (idle && pending(id).any(waiting)) {
+        _lostTimers[id] ??= client.clock.setTimeout(() {
+          _lostTimers.remove(id);
+          final ps = _pending[id];
+          if (ps == null) return;
+          _pending[id] = [for (final p in ps) waiting(p) ? p.copyWith(state: 'lost') : p];
+          notifyListeners();
+        }, lostMs);
+      } else {
+        client.clock.clearTimeout(_lostTimers.remove(id));
+      }
+    }
   }
 
   final _working = <String, bool>{};
@@ -210,6 +236,10 @@ class PircModel extends ChangeNotifier {
   @override
   void dispose() {
     _gone = true;
+    for (final t in _lostTimers.values) {
+      client.clock.clearTimeout(t);
+    }
+    _lostTimers.clear();
     super.dispose();
   }
 

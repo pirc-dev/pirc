@@ -256,6 +256,9 @@ class Client {
         _clock = clock ?? _RealClock(),
         _images = ImageStore(imageBytes ?? imageBytes_);
 
+  /// Its timers: a test's clock in tests.
+  Clock get clock => _clock;
+
   static const imageBytes_ = imageBytes;
 
   // Sends a frame to the relay; false when it could not.

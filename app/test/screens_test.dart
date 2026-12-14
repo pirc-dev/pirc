@@ -3018,6 +3018,9 @@ void main() {
     expect((prompt.text, prompt.images.length, prompt.images.single.mimeType), ('', 1, 'image/png'), reason: 'an image alone is a message');
     expect(find.bySemanticsLabel('Remove image'), findsNothing, reason: 'sent, gone from the box');
     await answer(tester, model, SessionMessage(accepted: Accepted(requestId: prompt.requestId)));
+    // pi, idle, never shows it here: after a moment the chat says it was
+    // not sent.
+    await tester.pump(const Duration(milliseconds: PircModel.lostMs));
   }, skip: !drawsGoldens, variant: ios);
 
   group('an image pasted into the box', () {
@@ -3053,6 +3056,9 @@ void main() {
       final prompt = asked().prompt;
       expect((prompt.images.length, prompt.images.single.mimeType), (1, 'image/png'));
       await answer(tester, model, SessionMessage(accepted: Accepted(requestId: prompt.requestId)));
+      // pi, idle, never shows it here: after a moment the chat says it was
+      // not sent.
+      await tester.pump(const Duration(milliseconds: PircModel.lostMs));
     });
 
     testWidgets("the keyboard's Paste from Screenshots: the phone's paste of images goes in the box", (tester) async {
@@ -3133,6 +3139,9 @@ void main() {
     expect((out.last.prompt.attachments.single.name, out.last.prompt.attachments.single.id), ('notes.pdf', out.first.attachmentChunk.id));
     expect(find.text('notes.pdf'), findsOneWidget, reason: 'in the message as it is sent');
     await answer(tester, model, SessionMessage(accepted: Accepted(requestId: out.last.prompt.requestId)));
+    // pi, idle, never shows it here: after a moment the chat says it was
+    // not sent.
+    await tester.pump(const Duration(milliseconds: PircModel.lostMs));
   });
 
   testWidgets('a photo taken with the camera, made to fit and sent; one refused, said why', (tester) async {
@@ -3166,6 +3175,9 @@ void main() {
     final prompt = asked().prompt;
     expect((prompt.images.length, prompt.images.single.mimeType), (1, 'image/png'));
     await answer(tester, model, SessionMessage(accepted: Accepted(requestId: prompt.requestId)));
+    // pi, idle, never shows it here: after a moment the chat says it was
+    // not sent.
+    await tester.pump(const Duration(milliseconds: PircModel.lostMs));
   }, skip: !drawsGoldens, variant: ios);
 
   group("pi's questions, in the composer's place", () {
@@ -3739,6 +3751,56 @@ void main() {
     await tester.pump(const Duration(seconds: 46));
     expect(find.text('Retry'), findsOneWidget);
   }, skip: !drawsGoldens, variant: ios);
+
+  testWidgets('a queued message, pi stopped: pi puts it back in its own input box, and the chat says it was not sent', (tester) async {
+    await phone(tester);
+    final model = await fixture(tester);
+    const id = '0101010101010101-i1';
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: id), still: true));
+    await tester.pump();
+    Future<void> queue(String text) async {
+      final before = sent.length;
+      unawaited(model.prompt(id, text, delivery: 'followUp'));
+      await tester.pump();
+      final f = sent.skip(before).lastWhere((f) => f.hasRouted() && SessionMessage.fromBuffer(f.routed.payload).hasPrompt());
+      final p = SessionMessage.fromBuffer(f.routed.payload).prompt;
+      model.client.onFrame(Frame(routed: Routed(session: f.routed.session, payload: SessionMessage(accepted: Accepted(requestId: p.requestId)).writeToBuffer())));
+      await tester.pump();
+    }
+
+    void announce({required bool working}) => model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i1', 'laptop', SessionAnnouncement(
+        name: 'release', cwd: '/home/me/src/pirc', hostname: 'laptop.local', working: working, launcher: 'tmux', place: Place(kind: 'tmux', group: 'work', window: 'pirc'))))));
+    const back = 'Not sent: pi stopped first, and put it back in its own input box';
+
+    await queue('and update the changelog');
+    expect(find.textContaining('sends when this turn ends', findRichText: true), findsOneWidget);
+    // Still working: it waits for the turn's end, however long.
+    await tester.pump(const Duration(seconds: 30));
+    expect(find.text(back), findsNothing);
+    // Stopped, pi idle with it still queued: a moment's grace, then not sent.
+    announce(working: false);
+    await tester.pump(const Duration(seconds: 4));
+    expect(find.text(back), findsNothing);
+    expect(find.textContaining('sends when this turn ends', findRichText: true), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text(back), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+    expect(model.pending(id).single.state, 'lost');
+
+    // Idle only for a moment (pi takes the message up as its next turn
+    // starts): nothing is said.
+    model.dismiss(id, model.pending(id).single);
+    announce(working: true);
+    await queue('then tag it');
+    announce(working: false);
+    await tester.pump(const Duration(seconds: 2));
+    announce(working: true);
+    await tester.pump(const Duration(seconds: 10));
+    expect(model.pending(id).single.state, 'queued');
+    expect(find.text(back), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 1));
+  });
 
   testWidgets('joining and the lock', (tester) async {
     await phone(tester);
