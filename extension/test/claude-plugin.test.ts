@@ -244,3 +244,30 @@ test("the cost is sent only where it is billed by the token, not on a claude.ai 
     assert.equal(s.info?.contextPercent, 1, kind);
   }
 });
+
+test("a call's line Claude Code refuses to pass on goes again with its words left out, so the call still shows", async () => {
+  const r = await started();
+  const lines: any[] = [];
+  const send = r.$.process.send;
+  r.$.process.send = async (x: { text: string }) => {
+    // As Claude Code refuses a line that reads like "wait, then read".
+    if (x.text.includes("setTimeout")) throw new Error("HooksError: pirc: $.process.spawn: this repeats a Bash call that is not allowed; serve an allowed call at tool.run");
+    lines.push(JSON.parse(x.text));
+    return send(x);
+  };
+  const logged: string[] = [];
+  r.$.ui.log = (t: string) => void logged.push(t);
+  const expression = "new Promise(r=>setTimeout(()=>r(document.body.innerText),4000))";
+  await r.hook("tool.call")(r.$, { tool: "mcp__chrome__evaluate", tool_use_id: "toolu_7", expression }, asModel({ text: "setTimeout done" }));
+  await r.tick();
+  const start = lines.find((l) => l.t === "tool_start");
+  const end = lines.find((l) => l.t === "tool_end");
+  assert.deepEqual(start?.input, { note: "not shown: Claude Code did not let PiRC pass this on" });
+  assert.equal(start?.id, "toolu_7");
+  assert.equal(end?.text, "not shown: Claude Code did not let PiRC pass this on");
+  assert.deepEqual(logged, []);
+  // A line with nothing to leave out is still lost, and logged.
+  await r.hook("prompt.submit")(r.$, { text: "setTimeout", origin: { kind: "user" } }, async () => ({ text: "" }));
+  await r.tick();
+  assert.equal(logged.length, 1);
+});

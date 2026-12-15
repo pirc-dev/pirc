@@ -38,6 +38,26 @@ function send($: any, o: object) {
   void sent($, o)
 }
 
+// What a line says in place of a call's input or output that Claude Code
+// would not let the plugin pass on.
+const WITHHELD = 'not shown: Claude Code did not let PiRC pass this on'
+
+// A line with the call's words left out: Claude Code refuses to send a
+// line that reads like a command it blocks (sleep, then read), as a call's
+// input or output may. Undefined for a line that carries none.
+function withheld(o: any): object | undefined {
+  switch (o?.t) {
+    case 'tool_start':
+      return { ...o, input: { note: WITHHELD } }
+    case 'tool_end':
+      return { ...o, text: WITHHELD }
+    case 'step_end':
+      return { ...o, answer: typeof o.answer === 'string' && o.answer ? WITHHELD : o.answer, toolUses: (o.toolUses ?? []).map((u: any) => ({ ...u, input: { note: WITHHELD } })) }
+    default:
+      return undefined
+  }
+}
+
 // The same, saying whether the line went.
 async function sent($: any, o: object): Promise<boolean> {
   if (S.token === undefined) return false
@@ -45,6 +65,15 @@ async function sent($: any, o: object): Promise<boolean> {
     await $.process.send({ token: S.token, text: line(o) })
     return true
   } catch (err) {
+    const instead = withheld(o)
+    if (instead !== undefined) {
+      try {
+        await $.process.send({ token: S.token, text: line(instead) })
+        return true
+      } catch {
+        // Lost, as below.
+      }
+    }
     $.ui.log(`pirc: a line to the bridge was lost: ${String(err)}`)
     return false
   }

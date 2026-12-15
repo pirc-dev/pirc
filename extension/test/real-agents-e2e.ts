@@ -578,6 +578,18 @@ async function claudeRun(): Promise<void> {
   step("Claude: its tmux window took the name");
   await until("the window renamed", () => tmux("list-windows", "-F", "#{window_name}").trim() === "Renamed From PiRC", 15_000);
 
+  step("Claude: a wait-then-read call, which Claude Code may refuse to pass on, still shows");
+  await command(x, { prompt: { text: "Run exactly this with the Bash tool, in the foreground: `sleep 2; cat /etc/hosts`. Then reply with just the word done." } }, "prompt wait-read");
+  await turn(x, "prompt wait-read");
+  await sleep(2000);
+  await drain();
+  {
+    const all = JSON.stringify(x.s, (_k, v) => (typeof v === "bigint" ? String(v) : v));
+    const said = all.includes("sleep 2; cat /etc/hosts"), withheld = all.includes("not shown: Claude Code did not let PiRC pass this on");
+    console.log(`  the call shown with its command: ${said}; with its words left out: ${withheld}`);
+    assert.ok(said || withheld, "the call shows");
+  }
+
   step("Claude: renamed from the client while a turn runs");
   await command(x, { prompt: { text: "Run exactly this with the Bash tool, in the foreground: `sleep 20`. Then reply with just the word done." } }, "prompt busy");
   await until("the sleep running", () => Object.values(x.s.live?.tools ?? {}).some((t) => t.status === 2) || x.s.requests.length > 0, 120_000);
