@@ -38,9 +38,10 @@ const productionRelay = 'wss://relay.pirc.dev';
 
 /// PiRC's hosted relay (docs/design.md, step 14, stage 6).
 /// Sessions served on the session protocol v2 are held and shown from its
-/// state (HostedSessions.model): a build of its own until it replaces
-/// today's.
-const modelBuild = bool.fromEnvironment('PIRC_MODEL');
+/// state (HostedSessions.model); a computer that does not serve v2 is
+/// spoken to in v1alpha1. A build with --dart-define=PIRC_MODEL=false
+/// speaks v1alpha1 only.
+const modelBuild = bool.fromEnvironment('PIRC_MODEL', defaultValue: true);
 
 const hostedRelay = String.fromEnvironment('PIRC_HOSTED_ORIGIN', defaultValue: 'wss://relay.pirc.dev');
 
