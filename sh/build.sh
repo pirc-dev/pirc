@@ -150,6 +150,8 @@ $linked"
     (cd claude-code/plugin && tar -cf - --exclude .claude-plugin/types --exclude bridge --exclude tsconfig.json .) | (cd "$out" && tar -xf -)
     mkdir -p "$out/bridge" "$out/third_party"
     claude-code/build.sh "$version" "$out/bridge"
+    # The PiRC version it was built from, which sh/publish-plugin.sh checks.
+    echo "$version" >"$out/.pirc-version"
     # The plugin's own version, its major and minor from plugin.json and the
     # commit count as the patch, so that every build is newer than the last
     # and Claude Code offers it as an update.
@@ -178,6 +180,7 @@ $linked"
     (cd codex/plugin && tar -cf - --exclude bridge .) | (cd "$out" && tar -xf -)
     mkdir -p "$out/bridge" "$out/third_party"
     codex/build.sh "$version" "$out/bridge"
+    echo "$version" >"$out/.pirc-version"
     # The plugin's own version, as the Claude Code plugin's is made.
     node -e '
       const [count, file] = process.argv.slice(1);
