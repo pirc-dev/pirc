@@ -8,6 +8,11 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Extension: with the session model, what @tintinweb/pi-subagents runs
+  beside a pi session shows with its background tasks: each subagent it
+  started, and each SubagentWorkflow run as one task, until it ends. A
+  subagent can be stopped or sent a message from a client; a workflow
+  run is stopped at the computer.
 - Extension, web app and app: with the session model, an agent running in
   Rex, tmux or herdr can be restarted from its actions, stopped and
   started again on the same session in its terminal, or moved to another

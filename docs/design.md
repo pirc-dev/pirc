@@ -1663,6 +1663,34 @@ or none, leaves the question unanswerable from clients, said so on an
 answer. *Run* (pi 1.5.2, rpiv-ask-user-question 2.16.0) in the
 extensions' end-to-end test, which otherwise uses a stand-in for it.
 
+**pi-subagents' agents and workflow runs, as the session's children.**
+@tintinweb/pi-subagents runs subagents and `SubagentWorkflow` scripts
+beside a pi session, and they keep running after the turn that started
+them ends, so the session looks idle while work goes on. It announces
+them on pi's event bus and takes requests there, by a contract it
+documents (its `docs/rpc.md`): `subagents:started`, `:completed`,
+`:failed`, `:workflow_started`, `:workflow_settled`, `:usage`, and the
+`subagents:rpc:*` requests answered on `:reply:<requestId>`. With the
+session model, the extension (`extension/src/pi/subagents.ts`) shows each
+subagent the session started as a child of kind subagent, its
+description as the title and its type as the detail, queued ones as
+starting, until it completes, fails or is stopped. A workflow run is one
+child, a background task, from its start until it settles, between its
+steps too. An agent another agent or a run started is that one's part,
+as pi-subagents shows it: not a child of its own, its spending added to
+its owner's. Stop and messages go back as `subagents:rpc:stop` and
+`:steer`, pi-subagents' refusal the client's; a workflow run has no stop
+on the bus, so it is stopped at the computer. What runs already is asked
+for (`:rpc:list`, `:rpc:workflow_list`) when the extension starts
+listening and whenever pi-subagents says `subagents:ready`; its answer
+comes a moment after the asking, so a child whose events came in
+between is as they say. Without pi-subagents nothing answers and
+nothing is shown. The session's own state is untouched: idle between
+turns, it takes a prompt as ever. *Run* (pi 1.10.0, pi-subagents
+0.27.0) with a background agent, messaged and stopped, and a two-step
+workflow. The other package of the name, the unscoped `pi-subagents`,
+announces its runs under other events and shapes, and is not read.
+
 **Questionnaires drawn by pi-tui-kit, answered by key.** pi-plan-mode's
 `plan_mode_question` asks one to three questions through
 @narumitw/pi-tui-kit's questionnaire dialog, and announces nothing. The

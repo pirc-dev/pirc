@@ -48,6 +48,7 @@ interface ProcessState {
   // process, on the newest load's event bus.
   stopPlace?: () => void;
   stopAsk?: () => void;
+  stopSubagents?: () => void;
   stopLauncher?: () => void;
   // Why clients' photos cannot be shown in pi's chat, once said.
   photosProblem?: string;
@@ -460,6 +461,9 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   // Questionnaires another extension asks (questions.ts).
   proc.stopAsk?.();
   proc.stopAsk = proc.host.dialogs.listen(pi.events);
+  // What pi-subagents runs beside the session (pi/subagents.ts).
+  proc.stopSubagents?.();
+  proc.stopSubagents = proc.host.subagents.listen(pi.events);
   // Another extension can say where pi runs (docs/design.md, section 4):
   // an object with names, an empty one for none, or null for detection.
   proc.stopPlace?.();

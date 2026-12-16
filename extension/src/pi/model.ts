@@ -28,6 +28,7 @@ import { ANSWERED, ANSWERED_OUTSIDE, BUSY, DISMISSED, EXPIRED, WITHDRAWN, CONFLI
 import { BUILTIN_COMMANDS, PROMPT_ECHO_MS } from "../live.ts";
 import { itemImages, modelEntries, tailText } from "./items.ts";
 import { bytesAsked, bytesReply } from "../model/detail.ts";
+import { Gone, type Subagent } from "./subagents.ts";
 
 /** What PiModel needs of Live. */
 export interface LiveLike {
@@ -76,6 +77,12 @@ export interface PiModelOptions {
   now?: () => number;
   /** Saves a client's file (not a photo) where pi can read it. */
   saveFile?: (client: string, name: string, mimeType: string, data: Uint8Array) => Saved;
+  /** What pi-subagents runs beside the session (subagents.ts). */
+  subagents?: {
+    list(): Subagent[];
+    stop(id: string): Promise<void>;
+    message(id: string, text: string): Promise<void>;
+  };
 }
 
 export class PiModel {
@@ -137,6 +144,7 @@ export class PiModel {
     // The info first, so that the session's first Snapshot names it.
     this.announce(this.live.announcement());
     this.sync();
+    this.children();
     await Promise.all([this.loadModels(), this.loadCommands()]);
   }
 
@@ -293,6 +301,19 @@ export class PiModel {
     }
     // Not saved yet: its entry comes once pi has saved it.
     if (c.entryId) this.sync();
+  }
+
+  /** What runs beside the session now, as the session's children. */
+  children(): void {
+    const kids = this.o.subagents?.list() ?? [];
+    const now = new Set(kids.map((k) => k.id));
+    for (const c of [...this.model.state.children]) if (!now.has(c.id)) this.model.childRemoved(c.id);
+    for (const k of kids) {
+      this.model.child({
+        id: k.id, kind: k.kind, title: k.title, detail: k.detail, state: { status: k.status }, model: k.model,
+        canStop: k.canStop, canMessage: k.canMessage, cost: k.cost, startedAt: BigInt(k.startedAt),
+      });
+    }
   }
 
   /** Reads pi's announcement afresh: what changed while no one was told. */
@@ -453,6 +474,23 @@ export class PiModel {
       },
       // pi's tree: each branch by its last entry.
       other: async (c) => {
+        // A task beside the session stopped or sent a message.
+        if (c.body.case === "child") {
+          const { childId, change, text } = c.body.value;
+          const subagents = this.o.subagents;
+          const k = subagents?.list().find((x) => x.id === childId);
+          if (!subagents || !k) throw new Refused(GONE, "that task has ended");
+          if (change === 1 && !k.canStop) throw new Refused(NOT_OFFERED, "a workflow run is stopped at the computer");
+          if (change === 2 && !k.canMessage) throw new Refused(NOT_OFFERED, "a workflow run takes no messages");
+          if (change === 2 && !text.trim()) throw new Refused(INVALID, "an empty message");
+          if (change !== 1 && change !== 2) throw new Refused(NOT_OFFERED, "not offered by this agent");
+          try {
+            await (change === 1 ? subagents.stop(childId) : subagents.message(childId, text));
+          } catch (e) {
+            throw new Refused(e instanceof Gone ? GONE : FAILED, e instanceof Error ? e.message : String(e));
+          }
+          return;
+        }
         if (c.body.case === "detail") {
           // An image's bytes, from the item on the branch that holds it.
           const { ref, offset } = bytesAsked(c);

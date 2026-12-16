@@ -7,6 +7,7 @@ import type { ListPastSessions, PastSessionsSchema } from "@pirc/protocol/v2";
 import { GONE, Refused } from "./model/session.ts";
 import { ModelAdapter } from "./model/adapter.ts";
 import { PiModel } from "./pi/model.ts";
+import { Subagents } from "./pi/subagents.ts";
 import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import type { ExtensionAPI, ExtensionContext, SessionEntry, SessionShutdownEvent, SessionStartEvent } from "@earendil-works/pi-coding-agent";
 import { appendFileSync } from "node:fs";
@@ -145,6 +146,11 @@ export class Host implements Sink {
     this.live?.onQuestionsChanged();
     if (this.state.kind === "ready") this.live?.onAnnouncementChanged();
   }, (message, type) => this.live?.onNotify(message, type));
+  // What pi-subagents runs beside the session, its children on the
+  // session model.
+  readonly subagents = new Subagents(() => {
+    for (const m of this.models.values()) m.model.children();
+  });
   // What other extensions show around pi's input, shown to clients too.
   readonly widgets = new Widgets(() => this.live?.onExtensionUi());
   // Why extensions' messages reach clients only with History, if they do.
@@ -776,6 +782,7 @@ export class Host implements Sink {
         sessionId: live.sessionId,
         emit: (b) => entry.adapter.emitter(live.sessionId)(b),
         saveFile: (client, name, mimeType, data) => this.uploads.saveWhole(live.sessionId, client, name, mimeType, data),
+        subagents: this.subagents,
       }),
       adapter,
       loaded: false,

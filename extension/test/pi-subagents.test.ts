@@ -1,0 +1,246 @@
+// pi-subagents' subagents and workflow runs as a pi session's children: its
+// events on pi's bus, as its docs/rpc.md says it sends them, read into
+// tasks; clients' Stop and messages sent back as its requests.
+import { create } from "@bufbuild/protobuf";
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { emptyState, reduce, SessionCommandSchema, type SessionEvent } from "@pirc/protocol/session";
+
+import { Live } from "../src/live.ts";
+import { GONE } from "../src/model/session.ts";
+import { PiModel } from "../src/pi/model.ts";
+import { Subagents } from "../src/pi/subagents.ts";
+import { FakePi, FakeSink } from "./fake-pi.ts";
+
+// pi's event bus: synchronous, as pi's is.
+class FakeBus {
+  private handlers = new Map<string, Set<(d: unknown) => void>>();
+  sent: { channel: string; data: any }[] = [];
+  on(channel: string, h: (d: unknown) => void) {
+    let set = this.handlers.get(channel);
+    if (!set) this.handlers.set(channel, (set = new Set()));
+    set.add(h);
+    return () => void set.delete(h);
+  }
+  emit(channel: string, data: unknown) {
+    this.sent.push({ channel, data });
+    for (const h of [...(this.handlers.get(channel) ?? [])]) h(data);
+  }
+}
+
+// pi-subagents' requests, answered as it answers them: as things stand
+// when asked, a moment later (its handlers await their answer).
+function piSubagents(bus: FakeBus, o: { agents?: unknown[]; workflows?: unknown[]; stop?: (id: string) => unknown; steer?: (id: string, m: string) => unknown } = {}) {
+  const reply = (ch: string, d: any, r: unknown) => queueMicrotask(() => bus.emit(`${ch}:reply:${d.requestId}`, r));
+  bus.on("subagents:rpc:list", (d) => reply("subagents:rpc:list", d, { success: true, data: { agents: o.agents ?? [] } }));
+  bus.on("subagents:rpc:workflow_list", (d) => reply("subagents:rpc:workflow_list", d, { success: true, data: { workflows: o.workflows ?? [] } }));
+  bus.on("subagents:rpc:stop", (d: any) => reply("subagents:rpc:stop", d, o.stop?.(d.agentId) ?? { success: true, data: { settled: true } }));
+  bus.on("subagents:rpc:steer", (d: any) => reply("subagents:rpc:steer", d, o.steer?.(d.agentId, d.message) ?? { success: true }));
+}
+
+const agent = (id: string, o: Record<string, unknown> = {}) => ({ id, type: "Explore", description: `look at ${id}`, status: "running", depth: 1, startedAt: 1000, durationMs: 5, toolUses: 0, ...o });
+const workflow = (id: string, o: Record<string, unknown> = {}) => ({ id, name: "review", description: "Review the diff", status: "running", startedAt: 2000, durationMs: 0, agentCount: 0, doneCount: 0, failedCount: 0, totalTokens: 0, totalToolCalls: 0, phaseLabel: "", ...o });
+
+function tracker(bus: FakeBus) {
+  let changes = 0;
+  const s = new Subagents(() => changes++);
+  const stop = s.listen(bus);
+  return { s, stop, changes: () => changes };
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+test("a subagent runs from its start to its end; a queued one shows as starting", async () => {
+  const bus = new FakeBus();
+  const { s } = tracker(bus);
+  bus.emit("subagents:started", agent("a1"));
+  bus.emit("subagents:created", agent("a2", { status: "queued", description: "", type: "Plan" }));
+  assert.deepEqual(s.list().map((k) => [k.id, k.kind, k.title, k.detail, k.status, k.canStop, k.canMessage, k.startedAt]), [
+    ["a1", 1, "look at a1", "Explore", 2, true, true, 1000],
+    ["a2", 1, "Plan", "Plan", 5, true, true, 1000],
+  ]);
+  bus.emit("subagents:completed", agent("a1", { status: "completed" }));
+  bus.emit("subagents:failed", agent("a2", { status: "stopped" }));
+  assert.deepEqual(s.list(), []);
+});
+
+test("a workflow run is one task from its start until it settles; its agents and nested ones are not tasks", () => {
+  const bus = new FakeBus();
+  const { s } = tracker(bus);
+  bus.emit("subagents:workflow_started", workflow("wf_1"));
+  bus.emit("subagents:started", agent("c1", { workflowId: "wf_1" }));
+  bus.emit("subagents:completed", agent("c1", { workflowId: "wf_1", status: "completed" }));
+  bus.emit("subagents:started", agent("top"));
+  bus.emit("subagents:started", agent("n1", { parentAgentId: "top", depth: 2 }));
+  assert.deepEqual(s.list().map((k) => [k.id, k.kind, k.title, k.detail, k.canStop, k.canMessage]), [
+    ["wf_1", 4, "Review the diff", "Workflow review", false, false],
+    ["top", 1, "look at top", "Explore", true, true],
+  ]);
+  // Between steps, with no agent of its running, it still runs.
+  bus.emit("subagents:workflow_settled", workflow("wf_1", { status: "completed" }));
+  assert.deepEqual(s.list().map((k) => k.id), ["top"]);
+});
+
+test("spending: each message's cost goes to its task, a nested agent's to its top one, and the model is the task's own", () => {
+  const bus = new FakeBus();
+  const { s } = tracker(bus);
+  bus.emit("subagents:started", agent("top"));
+  bus.emit("subagents:started", agent("n1", { parentAgentId: "top" }));
+  bus.emit("subagents:started", agent("n2", { parentAgentId: "n1" }));
+  bus.emit("subagents:workflow_started", workflow("wf_1"));
+  bus.emit("subagents:started", agent("c1", { workflowId: "wf_1" }));
+  const used = (id: string, cost: number, o: Record<string, unknown> = {}) => bus.emit("subagents:usage", { id, type: "Explore", description: "", depth: 1, usage: { cost: { total: cost } }, ...o });
+  used("top", 0.5, { model: "zai/glm-5.3" });
+  used("n1", 0.25, { parentAgentId: "top", model: "zai/other" });
+  used("n2", 0.125, { parentAgentId: "n1" });
+  used("c1", 1, { workflowId: "wf_1", model: "zai/glm-5.3" });
+  assert.deepEqual(s.list().map((k) => [k.id, k.model, k.cost]), [["top", "zai/glm-5.3", 0.875], ["wf_1", "", 1]]);
+  // A lifecycle event's usage is the whole tree's, from pi-subagents.
+  bus.emit("subagents:steered", agent("top", { usage: { cost: { total: 2 } }, message: "go on" }));
+  assert.equal(s.list()[0].cost, 2);
+});
+
+test("what runs already is asked for at the start and when pi-subagents is ready again; the session's end clears it", async () => {
+  const bus = new FakeBus();
+  piSubagents(bus, {
+    agents: [agent("old"), agent("done", { status: "completed" }), agent("n", { parentAgentId: "old" }), agent("q", { status: "queued" })],
+    workflows: [workflow("wf_run"), workflow("wf_done", { status: "completed" })],
+  });
+  const { s } = tracker(bus);
+  await tick();
+  assert.deepEqual(s.list().map((k) => [k.id, k.status]), [["old", 2], ["q", 5], ["wf_run", 2]]);
+  bus.emit("subagents:disposed", {});
+  assert.deepEqual(s.list(), []);
+  bus.emit("subagents:ready", {});
+  await tick();
+  assert.deepEqual(s.list().map((k) => k.id), ["old", "q", "wf_run"]);
+});
+
+test("an answer to what runs passes over a task whose events came after it was asked", async () => {
+  const bus = new FakeBus();
+  piSubagents(bus, { agents: [agent("old"), agent("kept")], workflows: [workflow("wf_old")] });
+  const { s } = tracker(bus);
+  // Before the answers come: one ends, one starts, a run settles.
+  bus.emit("subagents:completed", agent("old", { status: "completed" }));
+  bus.emit("subagents:started", agent("new"));
+  bus.emit("subagents:workflow_settled", workflow("wf_old", { status: "completed" }));
+  await tick();
+  assert.deepEqual(s.list().map((k) => k.id).sort(), ["kept", "new"]);
+});
+
+test("without pi-subagents nothing answers, and nothing is shown", async () => {
+  const bus = new FakeBus();
+  const { s, changes } = tracker(bus);
+  await tick();
+  assert.deepEqual(s.list(), []);
+  assert.equal(changes(), 0);
+});
+
+test("stopped listening, its events change nothing", () => {
+  const bus = new FakeBus();
+  const { s, stop } = tracker(bus);
+  stop();
+  bus.emit("subagents:started", agent("a1"));
+  assert.deepEqual(s.list(), []);
+});
+
+test("Stop and a message go to pi-subagents as stop and steer; its refusal is the client's", async () => {
+  const bus = new FakeBus();
+  const steered: string[] = [];
+  piSubagents(bus, {
+    stop: (id) => (id === "busy" ? { success: false, error: "Agent is not running" } : undefined),
+    steer: (id, m) => void steered.push(`${id}: ${m}`),
+  });
+  const { s } = tracker(bus);
+  bus.emit("subagents:started", agent("a1"));
+  bus.emit("subagents:started", agent("busy"));
+  bus.emit("subagents:workflow_started", workflow("wf_1"));
+  await s.message("a1", "also check the tests");
+  assert.deepEqual(steered, ["a1: also check the tests"]);
+  await s.stop("a1");
+  assert.equal(bus.sent.find((x) => x.channel === "subagents:rpc:stop")?.data.agentId, "a1");
+  await assert.rejects(s.stop("busy"), /ended/);
+  await assert.rejects(s.stop("wf_1"), /stopped at the computer/);
+  await assert.rejects(s.message("gone", "hi"), /ended/);
+});
+
+// On the session model, through a real Live over a fake pi.
+async function modelSetup(bus: FakeBus) {
+  const pi = new FakePi();
+  const sink = new FakeSink();
+  const sent: SessionEvent[] = [];
+  let model!: PiModel;
+  const out = sink.out;
+  sink.broadcast = (_l, m) => {
+    out.push(m);
+    model?.onLive(m);
+  };
+  const subagents = new Subagents(() => model?.children());
+  subagents.listen(bus);
+  const live = new Live(pi.api(), pi.ctx(), sink, () => new Uint8Array(32), "i1", "startup", "", { pi: "t", extension: "t" });
+  model = new PiModel(live, { sessionId: "s1", emit: (b) => sent.push(...b), subagents });
+  await model.load();
+  const state = () => (model.model.flush(), reduce(emptyState(), sent));
+  const cmd = (body: any) => model.command(create(SessionCommandSchema, { idempotencyKey: "", body }), "phone");
+  return { model, state, cmd };
+}
+
+test("on the session model: tasks are children, there at the start and as they come and go; Stop and messages reach pi-subagents", async () => {
+  const bus = new FakeBus();
+  const stopped: string[] = [];
+  piSubagents(bus, { agents: [agent("early")], stop: (id) => void stopped.push(id) });
+  const { state, cmd } = await modelSetup(bus);
+  await tick();
+  assert.deepEqual(state().children.map((c) => [c.id, c.kind, c.state?.status, c.canStop]), [["early", 1, 2, true]]);
+  bus.emit("subagents:workflow_started", workflow("wf_1"));
+  bus.emit("subagents:completed", agent("early", { status: "completed" }));
+  assert.deepEqual(state().children.map((c) => [c.id, c.kind, c.title, c.canStop, c.canMessage, c.startedAt]), [["wf_1", 4, "Review the diff", false, false, 2000n]]);
+  bus.emit("subagents:started", agent("a1"));
+  const r = await cmd({ case: "child", value: { childId: "a1", change: 1 } });
+  assert.equal(r.body.case, "accepted");
+  assert.deepEqual(stopped, ["a1"]);
+  const wf = await cmd({ case: "child", value: { childId: "wf_1", change: 1 } });
+  assert.equal(wf.body.case, "rejection");
+  const gone = await cmd({ case: "child", value: { childId: "nope", change: 2, text: "hi" } });
+  assert.equal(gone.body.case, "rejection");
+  assert.equal((gone.body.value as any).code, GONE);
+  // The session still takes a prompt while they run: nothing here holds it.
+  assert.equal(state().info?.state?.status, 1);
+});
+
+test("a steer from pi-subagents' own tool carries the id alone: the task keeps its title, type and start", () => {
+  const bus = new FakeBus();
+  const { s } = tracker(bus);
+  bus.emit("subagents:started", agent("a1", { status: "queued" }));
+  bus.emit("subagents:steered", { id: "a1", message: "go on" });
+  assert.deepEqual(s.list().map((k) => [k.title, k.detail, k.status, k.startedAt]), [["look at a1", "Explore", 5, 1000]]);
+});
+
+test("a queued subagent stopped sends no event: it goes once pi-subagents says it stopped; one ended meanwhile is gone", async () => {
+  const bus = new FakeBus();
+  piSubagents(bus, { stop: (id) => (id === "late" ? { success: false, error: "Agent is not running" } : undefined) });
+  const { s } = tracker(bus);
+  await tick();
+  bus.emit("subagents:created", agent("q", { status: "queued" }));
+  bus.emit("subagents:started", agent("late"));
+  await s.stop("q");
+  await assert.rejects(s.stop("late"), (e: Error) => e.constructor.name === "Gone");
+  assert.deepEqual(s.list(), []);
+});
+
+test("asked afresh, a task keeps the spending and model counted so far; a nested agent listed before its owner still counts to its task", async () => {
+  const bus = new FakeBus();
+  // Newest first, as pi-subagents lists them.
+  const agents = [agent("n2", { parentAgentId: "n1", startedAt: 3000 }), agent("n1", { parentAgentId: "top", startedAt: 2000 }), agent("top", { startedAt: 1000 })];
+  piSubagents(bus, { agents, workflows: [workflow("wf_1")] });
+  const { s } = tracker(bus);
+  await tick();
+  const used = (id: string, cost: number, o: Record<string, unknown> = {}) => bus.emit("subagents:usage", { id, type: "Explore", description: "", depth: 1, usage: { cost: { total: cost } }, ...o });
+  used("top", 0.5, { model: "zai/glm-5.3" });
+  used("n2", 0.25, { parentAgentId: "n1" });
+  used("c1", 1, { workflowId: "wf_1" });
+  assert.deepEqual(s.list().map((k) => [k.id, k.model, k.cost]), [["top", "zai/glm-5.3", 0.75], ["wf_1", "", 1]]);
+  bus.emit("subagents:ready", {});
+  await tick();
+  assert.deepEqual(s.list().map((k) => [k.id, k.model, k.cost]), [["top", "zai/glm-5.3", 0.75], ["wf_1", "", 1]]);
+});
