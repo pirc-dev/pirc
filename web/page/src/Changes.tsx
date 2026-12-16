@@ -2,7 +2,6 @@
 // wrote in the chat as loaded, with its lines added and removed; a file
 // opens to its edits, each a diff with a way back to it in the chat.
 // Beside the chat on a computer, over it on a phone.
-import { useState } from "react";
 import type { ChatItem, ToolItem } from "../../core/view.ts";
 import { DiffView, readPatch } from "./DiffView.tsx";
 import { Icon } from "./icons.tsx";
@@ -64,17 +63,17 @@ const base = (p: string) => p.split("/").filter(Boolean).at(-1) ?? p;
 const dir = (p: string) => p.split("/").slice(0, -1).join("/") || ".";
 const changesSaid = (f: Changed) => (f.written && f.changes.length === 1 ? "written" : `${f.changes.length} ${f.changes.length === 1 ? "edit" : "edits"}`);
 
-// show: to the call that made a change, opened (Tools.tsx).
-export function ChangesPanel(p: { files: Changed[]; wide: boolean; close: () => void; show: (id: string) => void }) {
-  const [open, setOpen] = useState<string>();
-  const file = p.files.find((f) => f.path === open);
+// open: the file open, if one is; show: to the call that made a change,
+// in the same panel (Tools.tsx), whose way back is to this file.
+export function ChangesPanel(p: { files: Changed[]; open?: string; setOpen: (path: string | undefined) => void; wide: boolean; close: () => void; show: (id: string, file: string) => void }) {
+  const file = p.files.find((f) => f.path === p.open);
   const adds = p.files.reduce((n, f) => n + f.adds, 0);
   const dels = p.files.reduce((n, f) => n + f.dels, 0);
   const head = (
     <div className="flex min-h-12 flex-none items-center gap-2 border-b border-rule pr-1 pl-2">
       {file || !p.wide
         ? (
-          <button className="grid size-10 flex-none place-items-center text-ink2 hover:text-ink" onClick={() => (file ? setOpen(undefined) : p.close())} aria-label={file ? "All the changed files" : "Back to the chat"}>
+          <button className="grid size-10 flex-none place-items-center text-ink2 hover:text-ink" onClick={() => (file ? p.setOpen(undefined) : p.close())} aria-label={file ? "All the changed files" : "Back to the chat"}>
             <Icon name="back" className="size-5" />
           </button>
         )
@@ -103,7 +102,7 @@ export function ChangesPanel(p: { files: Changed[]; wide: boolean; close: () => 
             <ul>
               {p.files.map((f) => (
                 <li key={f.path}>
-                  <button className="grid w-full grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-px rounded-md px-2.5 py-1.5 text-left hover:bg-wash" onClick={() => setOpen(f.path)} title={f.path}>
+                  <button className="grid w-full grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-px rounded-md px-2.5 py-1.5 text-left hover:bg-wash" onClick={() => p.setOpen(f.path)} title={f.path}>
                     <span className="truncate font-mono text-[12.5px] text-ink">{base(f.path)}</span>
                     <span className="text-right text-[12px] tabular-nums"><span className="text-add">+{f.adds}</span> <span className="text-del">−{f.dels}</span></span>
                     <span className="truncate font-mono text-[11.5px] text-ink3">{dir(f.path)}</span>
@@ -121,7 +120,7 @@ export function ChangesPanel(p: { files: Changed[]; wide: boolean; close: () => 
               <div key={c.id} className="flex flex-col gap-1">
                 <div className="flex items-baseline justify-between px-0.5 text-[12px] text-ink3">
                   <span>{c.written !== undefined ? "Written" : `Edit ${i + 1} of ${file.changes.length}`}</span>
-                  <button className="hit relative font-medium text-accent hover:underline" onClick={() => p.show(c.id)}>Show the call</button>
+                  <button className="hit relative font-medium text-accent hover:underline" onClick={() => p.show(c.id, file.path)}>Show the call</button>
                 </div>
                 {c.diff
                   ? <DiffView diff={c.diff} />

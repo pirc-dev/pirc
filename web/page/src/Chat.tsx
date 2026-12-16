@@ -208,39 +208,39 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
     if (notice) announce(notice.text, notice.bad);
   }, [notice]);
   const spend = useSpend(s, items?.findLast((x) => x.kind === "assistant")?.id);
-  // The files pi changed, from its edits and writes in the chat, a panel
-  // beside the chat or over it (Changes.tsx).
+  // Beside the chat on a computer, over it on a phone: one panel at a
+  // time, a single step in the history, showing either the files pi
+  // changed, from its edits and writes in the chat (Changes.tsx), or a run
+  // of tool calls opened out of the chat (Tools.tsx), by its first call,
+  // and the call shown in it. Going from one to the other changes what the
+  // panel shows, not the history. A call reached from a changed file goes
+  // back to that file.
+  type Side = { changes: true; file?: string } | { changes?: false; first: string; at?: string; from?: string };
   const changed = useMemo(() => changesOf(items), [items]);
-  const [showChanges, setShowChanges] = useState(false);
-  const changesLayer = useLayer(showChanges, () => setShowChanges(false));
-  const toggleChanges = () => {
-    if (showChanges) return changesLayer.close();
-    if (tools) toolsLayer.close();
-    changesLayer.show();
-    setShowChanges(true);
+  const [side, setSide] = useState<Side>();
+  const sideLayer = useLayer(side !== undefined, () => setSide(undefined));
+  const showChanges = side?.changes === true;
+  const tools = side && !side.changes ? side : undefined;
+  const openSide = (next: Side) => {
+    if (!side) sideLayer.show();
+    setSide(next);
   };
+  const toggleChanges = () => (showChanges ? sideLayer.close() : openSide({ changes: true }));
   const filesSaid = `${changed.length} ${changed.length === 1 ? "file" : "files"} changed`;
-  // A run of tool calls opened out of the chat (Tools.tsx), by its
-  // first call, and the call shown in it. The run is found again in the
-  // chat as it grows; gone from it, the view closes.
-  const [tools, setTools] = useState<{ first: string; at?: string }>();
-  const toolsLayer = useLayer(tools !== undefined, () => setTools(undefined));
+  // The run is found again in the chat as it grows; gone from it, the
+  // panel closes.
   const toolRun = useMemo(() => {
     if (!tools) return undefined;
     const found = runs(items ?? []).find((r) => r.length > 0 && partKey(r[0]) === tools.first);
     return found?.flatMap((x) => ("tools" in x ? x.tools : x.item.kind === "tool" ? [x.item] : []));
   }, [tools, items]);
-  const openTools = (first: string, at?: string) => {
-    if (showChanges) changesLayer.close();
-    if (!tools) toolsLayer.show();
-    setTools({ first, at });
-  };
+  const openTools = (first: string, at?: string) => openSide({ first, at });
   // A change's way back to the call that made it: the call in its run.
-  const showTool = (id: string) => {
+  const showTool = (id: string, file: string) => {
     const found = runs(items ?? []).find((r) => r.some((x) => ("tools" in x ? x.tools.some((t) => t.id === id) : x.item.id === id)));
     if (!found) return;
     document.querySelector(`[data-run="${CSS.escape(partKey(found[0]))}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
-    openTools(partKey(found[0]), id);
+    openSide({ first: partKey(found[0]), at: id, from: file });
   };
   // Finding words in the chat (Find.tsx): from the actions, or ⌘F (Ctrl+F)
   // with a keyboard, in place of the browser's, which misses messages not
@@ -303,7 +303,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
                     {changed.length > 0 && (
                       <>
                         <span aria-hidden="true">·</span>
-                        <button className="relative truncate text-ink2 underline-offset-2 before:absolute before:-inset-x-1 before:-inset-y-3 before:content-[''] hover:underline" onClick={toggleChanges}>{filesSaid}</button>
+                        <button className="relative flex-none text-ink2 underline-offset-2 before:absolute before:-inset-x-1 before:-inset-y-3 before:content-[''] hover:underline" onClick={toggleChanges}>{filesSaid}</button>
                       </>
                     )}
                   </div>
@@ -401,16 +401,17 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
       )}
       {!s && !p.loading && <Ended was={seen.current} sessions={p.sessions ?? []} open={p.open} />}
     </div>
-    {showChanges && changed.length > 0 && <ChangesPanel files={changed} wide={Boolean(p.wide)} close={changesLayer.close} show={showTool} />}
+    {side?.changes && changed.length > 0 && <ChangesPanel files={changed} open={side.file} setOpen={(file) => setSide({ changes: true, file })} wide={Boolean(p.wide)} close={sideLayer.close} show={showTool} />}
     {tools && toolRun && toolRun.length > 0 && (
       <ToolsView
         tools={toolRun}
         model={s?.sessionModel?.tools}
         at={tools.at}
-        setAt={(at) => setTools({ ...tools, at })}
+        setAt={(at) => setSide({ ...tools, at })}
+        back={tools.from !== undefined ? () => setSide({ changes: true, file: tools.from }) : undefined}
         waiting={s?.questions?.length && last?.kind === "tool" && !last.result ? last.id : undefined}
         wide={Boolean(p.wide)}
-        close={toolsLayer.close}
+        close={sideLayer.close}
       />
     )}
     </div>

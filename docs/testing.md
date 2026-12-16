@@ -96,8 +96,7 @@ composer's place, `&ask=guard` (pi-automode's, the default), `select`,
 opened by its link before the first snapshot: grey where the list and
 the chat will be), `signin`, `pair`,
 `splash` or `unreachable` (the splash with the server out of reach); add `&banner=reconnecting`, `refused` or `connecting`
-for the connection line, and `&look=quiet`, `triage`, `native` or
-`cockpit` for the look (kept, as the switch in Settings keeps it);
+for the connection line;
 `screen=settings` opens Settings, with made-up devices to rename and
 remove and a made-up token to add one (a name with "refuse" in it is
 refused, renaming to it, removing one under it, or asking a token for

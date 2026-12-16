@@ -28,7 +28,7 @@ export function Spend(p: { usage: UsageOf; className: string }) {
   return (
     <>
       <button
-        className={`relative flex flex-none items-baseline gap-1.5 text-ink3 tabular-nums underline-offset-2 hover:underline before:absolute before:-inset-x-1 before:-inset-y-3 before:content-[''] ${p.className}`}
+        className={`relative flex min-w-0 items-baseline gap-1.5 text-ink3 tabular-nums underline-offset-2 hover:underline before:absolute before:-inset-x-1 before:-inset-y-3 before:content-[''] ${p.className}`}
         aria-label={`${usageSaid(p.usage)}: what these mean`}
         aria-haspopup="dialog"
         onClick={() => {
@@ -37,7 +37,7 @@ export function Spend(p: { usage: UsageOf; className: string }) {
         }}
       >
         {contextPct(p.usage) !== undefined && <Ring pct={contextPct(p.usage)!} />}
-        {spendText(p.usage)}
+        <span className="truncate">{spendText(p.usage)}</span>
       </button>
       {open && <Explained usage={p.usage} close={layer.close} />}
     </>

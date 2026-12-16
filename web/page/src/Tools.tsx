@@ -144,7 +144,7 @@ function Call(p: { t: ToolItem; waiting: boolean; outRef: React.Ref<HTMLElement>
   );
 }
 
-export function ToolsView(p: { tools: ToolItem[]; model?: Record<string, ToolView>; at?: string; setAt: (id: string | undefined) => void; waiting?: string; wide: boolean; close: () => void }) {
+export function ToolsView(p: { tools: ToolItem[]; model?: Record<string, ToolView>; at?: string; setAt: (id: string | undefined) => void; waiting?: string; wide: boolean; back?: () => void; close: () => void }) {
   const i = p.at === undefined ? -1 : p.tools.findIndex((t) => t.id === p.at);
   const t = i >= 0 ? p.tools[i] : undefined;
   const failed = p.tools.filter((x) => rowOf(x, p.model?.[x.id]).failed).length;
@@ -185,7 +185,9 @@ export function ToolsView(p: { tools: ToolItem[]; model?: Record<string, ToolVie
   const head = t && row
     ? (
       <div className="flex flex-none items-center gap-1 px-1.5 pb-2">
-        {p.tools.length > 1
+        {p.back
+          ? <button className={btn} onClick={p.back} aria-label="Back to the changed file"><Icon name="back" className="size-5" /></button>
+          : p.tools.length > 1
           ? <button className={btn} onClick={() => p.setAt(undefined)} aria-label={`All ${p.tools.length} calls`}><Icon name="back" className="size-5" /></button>
           : <span className="w-2" />}
         <div className="flex min-w-0 flex-1 flex-col items-center text-center">

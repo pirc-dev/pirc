@@ -246,8 +246,13 @@ not in `web/`, since they belong to neither client.
   Green and red, for diffs and results, are quieter than the status
   colours. "N files changed" opens Changes: every file pi edited or wrote
   in the loaded chat, its lines added and removed, and each edit as a
-  diff with Show in the chat; beside the chat on a computer, over it on
-  a phone. A widget that is a list of tasks (a to-do list, background
+  diff with Show the call. Changes and a run of tool calls opened out of
+  the chat share one panel, beside the chat on a computer and over it on
+  a phone, and one step back: one shows at a time, the call reached from
+  a file goes back to it, and its close, Escape or Back closes the panel.
+  Reason: a panel each crowds the chat with four columns, and swapping
+  one for the other as two steps in the history can leave both open,
+  neither closing. A widget that is a list of tasks (a to-do list, background
   agents) is a checklist above the box: its name, "2 of 4" and a bar, the
   task under way heavier, those done struck through. On a phone, round
   Back and actions either side of the title in a pill, what pi is doing
