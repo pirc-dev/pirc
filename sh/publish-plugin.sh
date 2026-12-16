@@ -43,14 +43,29 @@ if git -C "$checkout" rev-parse --verify --quiet HEAD >/dev/null; then
   git -C "$checkout" pull --ff-only --quiet
 fi
 
-# Only a newer version replaces the published one: an older commit's build
+# Only a newer version replaces the published one: an older tag's build
 # has a lower number.
 if [ -f "$checkout/$manifest" ] && [ -z "$force" ]; then
   published=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).version' "$checkout/$manifest")
+  # Semantic versioning's order: X.Y.Z-test.N comes before X.Y.Z.
   node -e '
-    const [a, b] = process.argv.slice(1).map((v) => v.split(".").map(Number));
-    const newer = a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
-    process.exit(newer > 0 ? 0 : 1);
+    const parse = (v) => {
+      const [core, pre] = v.split("+")[0].split(/-(.*)/s);
+      return [core.split(".").map(Number), pre === undefined ? [] : pre.split(".")];
+    };
+    const ident = (x, y) => {
+      const [nx, ny] = [/^\d+$/.test(x), /^\d+$/.test(y)];
+      if (nx && ny) return Number(x) - Number(y);
+      if (nx !== ny) return nx ? -1 : 1;
+      return x < y ? -1 : x > y ? 1 : 0;
+    };
+    const [[ca, pa], [cb, pb]] = process.argv.slice(1).map(parse);
+    let d = ca[0] - cb[0] || ca[1] - cb[1] || ca[2] - cb[2];
+    if (!d && (pa.length === 0 || pb.length === 0)) d = pb.length - pa.length;
+    for (let i = 0; !d && i < Math.max(pa.length, pb.length); i++) {
+      d = i >= pa.length ? -1 : i >= pb.length ? 1 : ident(pa[i], pb[i]);
+    }
+    process.exit(d > 0 ? 0 : 1);
   ' "$version" "$published" || die "$name has $published published, and $version is not newer: --force to publish it anyway"
 fi
 

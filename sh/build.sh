@@ -59,6 +59,16 @@ mit() {
     && ! grep -q 'This licence covers' "$1" || die "the MIT licence was not cut from LICENSE"
 }
 
+# Sets a plugin manifest's version to the PiRC version.
+setversion() {
+  node -e '
+    const [version, file] = process.argv.slice(1);
+    const fs = require("fs");
+    const p = JSON.parse(fs.readFileSync(file, "utf8"));
+    fs.writeFileSync(file, JSON.stringify({ ...p, version }, null, 2) + "\n");
+  ' "$version" "$1"
+}
+
 case "$what" in
   relay)
     # The modules the binary links besides its own, as NOTICE and
@@ -152,16 +162,9 @@ $linked"
     claude-code/build.sh "$version" "$out/bridge"
     # The PiRC version it was built from, which sh/publish-plugin.sh checks.
     echo "$version" >"$out/.pirc-version"
-    # The plugin's own version, its major and minor from plugin.json and the
-    # commit count as the patch, so that every build is newer than the last
-    # and Claude Code offers it as an update.
-    node -e '
-      const [count, file] = process.argv.slice(1);
-      const fs = require("fs");
-      const p = JSON.parse(fs.readFileSync(file, "utf8"));
-      const [major, minor] = p.version.split(".");
-      fs.writeFileSync(file, JSON.stringify({ ...p, version: `${major}.${minor}.${count}` }, null, 2) + "\n");
-    ' "$(git rev-list --count HEAD)" "$out/.claude-plugin/plugin.json"
+    # The plugin's own version is the PiRC version: a release or test tag
+    # gives one Claude Code orders after every earlier tag's.
+    setversion "$out/.claude-plugin/plugin.json"
     # Where it is published, for the README's install lines, when given.
     if [ -n "${PIRC_MARKETPLACE_URL:-}" ]; then
       sed -i.bak "s|<marketplace-url>|$PIRC_MARKETPLACE_URL|; s|^At the prompt of a Claude Code session, with the address of the git\$|At the prompt of a Claude Code session:|; /^repository this folder is published in:\$/d" "$out/README.md"
@@ -181,14 +184,7 @@ $linked"
     mkdir -p "$out/bridge" "$out/third_party"
     codex/build.sh "$version" "$out/bridge"
     echo "$version" >"$out/.pirc-version"
-    # The plugin's own version, as the Claude Code plugin's is made.
-    node -e '
-      const [count, file] = process.argv.slice(1);
-      const fs = require("fs");
-      const p = JSON.parse(fs.readFileSync(file, "utf8"));
-      const [major, minor] = p.version.split(".");
-      fs.writeFileSync(file, JSON.stringify({ ...p, version: `${major}.${minor}.${count}` }, null, 2) + "\n");
-    ' "$(git rev-list --count HEAD)" "$out/.codex-plugin/plugin.json"
+    setversion "$out/.codex-plugin/plugin.json"
     if [ -n "${PIRC_MARKETPLACE_URL:-}" ]; then
       sed -i.bak "s|<marketplace-url>|$PIRC_MARKETPLACE_URL|; s|^In a terminal, with the address of the git\$|In a terminal:|; /^repository this folder is published in:\$/d" "$out/README.md"
       rm "$out/README.md.bak"
