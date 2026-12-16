@@ -6,6 +6,13 @@ relay, the web app and the pi extension, built from one commit
 Upgrade the relay first, then the rest (Upgrading, in the guide). A
 release that needs its parts upgraded together says so here.
 
+## Unreleased
+
+- App: the iOS and Android apps speak the session model by default, as
+  the web app does, so a computer that serves it shows its sessions in the
+  agent's own terms; a computer with an older extension or a self-hosted
+  relay is reached as before.
+
 ## 0.7.0 (2026-12-16)
 
 - Extension: with the session model, what @tintinweb/pi-subagents runs
