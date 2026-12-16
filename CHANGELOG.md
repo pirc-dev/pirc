@@ -6,7 +6,7 @@ relay, the web app and the pi extension, built from one commit
 Upgrade the relay first, then the rest (Upgrading, in the guide). A
 release that needs its parts upgraded together says so here.
 
-## Unreleased
+## 0.7.0 (2026-12-16)
 
 - Extension: with the session model, what @tintinweb/pi-subagents runs
   beside a pi session shows with its background tasks: each subagent it
