@@ -538,6 +538,9 @@ try {
   for (let i = 0; i < 100 && state() === "ready"; i++) await sleep(50);
   for (let i = 0; i < 200 && state() !== "ready"; i++) await sleep(100);
   assert.equal(state(), "ready", "client back");
+  // Events sent while the client was away are not its: like the apps, it
+  // numbers on from what it gets after attaching again.
+  lastSeq.clear();
   frames.length = 0;
   assert.ok(client.send(create(FrameSchema, { body: { case: "subscribeSessions", value: {} } })));
   await next("the session to be announced again", (f) => {
