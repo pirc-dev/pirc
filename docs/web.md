@@ -603,8 +603,8 @@ not in `web/`, since they belong to neither client.
   kept in the browser only, and a session first seen there counts as read,
   so that a first visit marks nothing.
 - **A host, or a group, has a page of its own** (`/h/<host>`,
-  `/h/<host>/<group>`): its name in the list opens it, and the rest of its
-  line folds it as before. A host's page keeps its sessions grouped by tmux
+  `/h/<host>/<group>`): its name in the list opens it, and its chevron
+  folds it; beside a chat the page opens in the list and the chat stays. A host's page keeps its sessions grouped by tmux
   session or herdr workspace; a group's lists its sessions alone. Each has
   its own counts and searches only what it shows; back goes up a level, and
   a chat goes back to the list it was opened from.

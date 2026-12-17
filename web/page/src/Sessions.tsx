@@ -414,13 +414,16 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
       <span className={`grid place-items-center rounded-full ring-[1.5px] ring-current ${dense ? "size-[17px]" : "size-[21px]"}`} aria-hidden="true"><Icon name="plus" className={dense ? "size-2.5" : "size-3"} /></span>
     </button>
   );
-  // A host's or group's name, which folds it; folded, how many it hides.
-  // On a phone, as Rex's: the host's name large, a folder's small and
-  // grey, each with its plus and a chevron at the end; folded, a dot for
-  // what needs you inside, and a host's count.
-  const fold = (key: string, name: string, list: SessionView[], host: boolean, add?: React.ReactNode, still = false) => {
+  // A host's or group's line: its name opens its page (to), unless that
+  // is the page shown, and the rest of the line, its chevron, folds it;
+  // folded, how many it hides. As Rex's: the host's name large, a
+  // folder's small and grey, each with its plus and a chevron at the end;
+  // folded, a dot for what needs you inside, and a host's count.
+  const fold = (key: string, name: string, list: SessionView[], to: Scope, add?: React.ReactNode, still = false) => {
+    const host = to.group === undefined;
     const open = isOpen(key, still);
     const flip = () => toggle(key, still);
+    const here = to.host === p.scope.host && to.group === p.scope.group;
     // A host's name stays at the top while its sessions scroll under it,
     // on the page's paper, until the next host's pushes it off. Beside
     // the chat, the same a size smaller.
@@ -428,16 +431,16 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
       <div data-line className={`group/h flex items-center ${dense ? "pr-1.5" : "pr-2"} ${host ? `sticky top-0 z-[5] bg-paper ${dense ? "mt-2 min-h-9 pl-5" : "mt-3 min-h-12 pl-6"}` : dense ? "min-h-8 pl-5" : "min-h-11 pl-6"}`}>
         <button
           className={`flex min-w-0 flex-1 items-center gap-2 self-stretch text-left ${host ? `${dense ? "text-[15px]" : "text-[18px]"} font-semibold tracking-[-0.015em] text-ink` : `${dense ? "text-[13px]" : "text-[14.5px]"} text-ink3`}`}
-          onClick={flip}
-          aria-expanded={open}
-          aria-label={foldSaid(name, { ...tally(list, news), sessions: list.length })}
+          onClick={here ? flip : () => p.go(to)}
+          {...(here ? { "aria-expanded": open } : {})}
+          aria-label={here ? foldSaid(name, { ...tally(list, news), sessions: list.length }) : `Open ${name}: ${foldSaid(name, { ...tally(list, news), sessions: list.length })}`}
         >
-          <span className="truncate">{name}</span>
+          <span className={`truncate ${here ? "" : "underline-offset-4 hover:underline"}`}>{name}</span>
           {!open && <Hint sessions={list} news={news} />}
           {!open && host && <span className={`${dense ? "text-[12px]" : "text-[13px]"} font-normal text-ink3 tabular-nums`}>{list.length}</span>}
         </button>
         {add}
-        <button className={`grid flex-none place-items-center text-ink3 ${dense ? "size-7" : "size-11"}`} onClick={flip} tabIndex={-1} aria-hidden="true">
+        <button className={`grid flex-none place-items-center text-ink3 hover:text-ink ${dense ? "size-7" : "size-11"}`} onClick={flip} {...(here ? { tabIndex: -1, "aria-hidden": true } : { "aria-expanded": open, "aria-label": `${open ? "Fold" : "Unfold"} ${name}` })}>
           <svg viewBox="0 0 24 24" className={`${dense ? "size-[15px]" : "size-[18px]"} fill-none stroke-current stroke-[1.7] transition-transform ${open ? "rotate-90" : ""}`}><path d="M9 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" /></svg>
         </button>
       </div>
@@ -463,7 +466,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     const { groups: gs, loose } = groups(list, order);
     return (
       <section key={h}>
-        {fold(hostKey, h, list, true, oneGroup(list) ? plus(list, oneGroup(list)!, startOn(h)) : undefined)}
+        {fold(hostKey, h, list, { host: h }, oneGroup(list) ? plus(list, oneGroup(list)!, startOn(h)) : undefined)}
         {isOpen(hostKey) && (
           <>
             {/* Those in no folder first, straight under the host's name,
@@ -474,7 +477,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
               const key = `g:${h}/${g.name}`;
               return (
                 <div key={g.name}>
-                  {fold(key, g.name, g.sessions, false, plus(g.sessions, g.name), !dense && quiet(g.sessions))}
+                  {fold(key, g.name, g.sessions, { host: h, group: g.name }, plus(g.sessions, g.name), !dense && quiet(g.sessions))}
                   {isOpen(key, !dense && quiet(g.sessions)) && flat(g.sessions)}
                 </div>
               );

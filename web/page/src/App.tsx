@@ -79,10 +79,16 @@ export function App() {
   const scopeKey = list.current;
   const scope = useMemo(() => scopeOf(scopeKey) ?? {}, [scopeKey]);
   const openChat = useCallback((id: string) => go(`/s/${encodeURIComponent(id)}`), [go]);
-  const goScope = useCallback((s: Scope) => go(scopePath(s)), [go]);
-  // A host or group named in a chat's header, tapped: on a phone, its list
-  // in the chat's place; wide, its list beside the chat, which stays.
+  // A host or group named in a chat's header, tapped, or a page of the
+  // list opened from it: on a phone, its list in the chat's place; wide,
+  // its list beside the chat, which stays.
   const [, shown] = useReducer((n: number) => n + 1, 0);
+  const wideNow = useRef(false);
+  const goScope = useCallback((s: Scope) => {
+    if (!wideNow.current || !chatOf(location.pathname)) return go(scopePath(s));
+    list.current = scopePath(s);
+    shown();
+  }, [go]);
   // Opening the page connects as a matter of course: the banner says so
   // only if the first snapshot is slow to come.
   const [slow, setSlow] = useState(false);
@@ -108,6 +114,7 @@ export function App() {
   }, [pageName]);
   const toggleSettings = useCallback(() => go(settings ? before.current : "/settings"), [go, settings]);
   const wide = useWide();
+  wideNow.current = wide;
 
   useEffect(() => {
     void live.start();
