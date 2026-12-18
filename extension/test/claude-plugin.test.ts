@@ -271,3 +271,39 @@ test("a call's line Claude Code refuses to pass on goes again with its words lef
   await r.tick();
   assert.equal(logged.length, 1);
 });
+
+test("a bridge Claude Code ends is started again and told the session; lines sent meanwhile are dropped quietly", async () => {
+  const r = rig();
+  const opens: number[] = [];
+  const hellos: unknown[] = [];
+  const logs: string[] = [];
+  let token = 0;
+  let cut: ((e: Error) => void) | undefined;
+  r.$.ui.log = (l: string) => void logs.push(l);
+  r.$.clock.sleep = async () => {};
+  r.$.process.open = async () => (opens.push(++token), { token });
+  // The first bridge's read is aborted, as Claude Code ends it; the next waits.
+  r.$.process.read = ({ token: t }: { token: number }) => new Promise((_res, rej) => { if (t === 1) cut = rej; });
+  r.$.process.send = async ({ token: t, text }: { token: number; text: string }) => {
+    if (t !== token) throw new Error("takes a token this hooks module holds open (host check)");
+    const l = JSON.parse(text);
+    if (l.t === "hello") hellos.push(t);
+  };
+  await r.hook("session.start")(r.$, {}, async () => ({}));
+  assert.deepEqual([opens, hellos], [[1], [1]]);
+  cut!(new Error("$.process(/usr/bin/env) aborted"));
+  await r.tick();
+  assert.deepEqual([opens, hellos], [[1, 2], [1, 2]], "a second bridge, told the session");
+  assert.ok(logs.some((l) => /ended \(Error: \$\.process\(\/usr\/bin\/env\) aborted\); starting it again/.test(l)));
+  assert.ok(!logs.some((l) => /was lost/.test(l)));
+  // The session's end: a bridge that stops then is not started again.
+  await r.hook("session.end")(r.$, { reason: "prompt_input_exit" }, async () => ({}));
+  let exit: (() => void) | undefined;
+  r.$.process.read = () => new Promise((res) => (exit = () => res({ exit: { code: 0 } })));
+  token = 3;
+  await r.hook("session.start")(r.$, {}, async () => ({}));
+  await r.hook("session.end")(r.$, { reason: "prompt_input_exit" }, async () => ({}));
+  exit!();
+  await r.tick();
+  assert.deepEqual(opens, [1, 2, 4], "the third started at the next session.start, and none after its end");
+});

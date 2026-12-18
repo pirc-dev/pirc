@@ -24,7 +24,9 @@ const S: {
   dropped: Map<string, string>
   // The effort last told to the bridge.
   told: string | undefined
-} = { token: undefined, turnId: undefined, model: undefined, effort: undefined, planFile: undefined, asks: new Set(), answers: new Map(), replies: new Map(), calls: 0, dropped: new Map(), told: undefined }
+  // The session is ending: a bridge that stops is not started again.
+  ending: boolean
+} = { ending: false, token: undefined, turnId: undefined, model: undefined, effort: undefined, planFile: undefined, asks: new Set(), answers: new Map(), replies: new Map(), calls: 0, dropped: new Map(), told: undefined }
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 
@@ -189,14 +191,33 @@ async function reportUsage($: any) {
   send($, { t: 'usage', usd: billed ? u.cost?.usd : undefined, tokens: u.context?.tokens, window: u.context?.window })
 }
 
-async function loop($: any) {
+// Starts the bridge and tells it the session. Claude Code ends it when the
+// plugin reloads or its worker is lost, and it may stop by itself: a new
+// one then starts, after a wait that doubles while they keep ending soon.
+async function startBridge($: any, wait = 1000) {
+  const opened = await $.process.open({ argv: ['/usr/bin/env', 'node', `${$.plugin.root}/bridge/bridge.mjs`] })
+  const token = (S.token = opened.token)
+  const began = Date.now()
+  void loop($, token)
+    .then(() => 'it stopped', (err: unknown) => String(err))
+    .then(async why => {
+      if (S.token === token) S.token = undefined
+      if (S.ending) return
+      const next = Date.now() - began > 60_000 ? 1000 : wait
+      $.ui.log(`pirc: the PiRC bridge ended (${why}); starting it again in ${next / 1000} s`)
+      $.ui.status('PiRC: reconnecting')
+      await $.clock.sleep(next)
+      if (!S.ending) await startBridge($, Math.min(next * 2, 60_000))
+    })
+    .catch(err => $.ui.log(`pirc: the PiRC bridge could not start again: ${String(err)}`))
+  await hello($)
+}
+
+async function loop($: any, token: any) {
   let buf = ''
   for (;;) {
-    const piece = await $.process.read({ token: S.token })
-    if ('exit' in piece) {
-      $.ui.status('the PiRC bridge stopped')
-      return
-    }
+    const piece = await $.process.read({ token })
+    if ('exit' in piece) return
     if (!('text' in piece)) continue
     if (piece.stream === 'stderr') {
       $.ui.log(`pirc bridge: ${piece.text.trimEnd()}`)
@@ -279,13 +300,10 @@ function summary(r: any): { text: string; isError: boolean } {
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const r = await next(e)
-    const bridge = `${$.plugin.root}/bridge/bridge.mjs`
-    const opened = await $.process.open({ argv: ['/usr/bin/env', 'node', bridge] })
-    S.token = opened.token
-    void loop($).catch(err => $.ui.log(`pirc: ${String(err)}`))
+    S.ending = false
     // Its own command first, so that hello lists it.
     await $.command.register({ name: 'pirc', description: 'PiRC: join this computer to your account', argumentHint: 'join [--replace]' }).catch(() => {})
-    await hello($)
+    await startBridge($)
     void reportUsage($)
     $.ui.status('PiRC: starting')
     return r
@@ -328,6 +346,8 @@ export const register: Register = on => {
   })
 
   on('session.end', async ($, e, next) => {
+    // A /clear or a resume goes on in this process, its bridge with it.
+    if (e.reason !== 'clear' && e.reason !== 'resume') S.ending = true
     send($, { t: 'end', reason: e.reason })
     return next(e)
   })
