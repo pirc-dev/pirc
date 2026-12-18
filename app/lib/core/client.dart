@@ -212,6 +212,8 @@ SessionView _sessionView(String id, SessionEntry e, SessionAnnouncement a) {
     launcherUnavailable: a.launcherUnavailable.isEmpty ? null : a.launcherUnavailable,
     updateAvailable: a.updateAvailable.isEmpty ? null : a.updateAvailable,
     notificationsMuted: a.notificationsMuted ? true : null,
+    pinned: a.pinned > 0 ? a.pinned : null,
+    hidden: a.hidden ? true : null,
     questions: questions.isEmpty ? null : questions,
     notice: _noticeView(a),
     usage: a.hasCost() ? SessionUsageView(cost: a.cost, contextTokens: a.hasContextTokens() ? a.contextTokens.toInt() : null, contextWindow: a.contextWindow.toInt()) : null,

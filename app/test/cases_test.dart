@@ -102,6 +102,10 @@ Object? call(String fn, List<Object?> a) {
       return (sessions(a[0])..sort(compare(title))).map((s) => s.id).toList();
     case 'nextWaiting':
       return nextWaiting(sessions(a[0]), {...(a[1] as List).cast<String>()}, compare(title), a[2] as String?)?.id;
+    case 'pinnedOf':
+      return pinnedOf(sessions(a[0])).map((s) => s.id).toList();
+    case 'pinPlace':
+      return pinPlace([for (final x in a[0] as List) (x as num).toDouble()], a[1] as int);
     case 'userIds':
       return userIds(items(a[0])).toList();
     case 'settle':

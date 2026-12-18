@@ -44,6 +44,10 @@ String _hint(SessionView s, String command) => (s.agent ?? 'pi') == 'pi' ? ' ($c
 // lists set_muted, since one that lists none is older than it.
 bool mutes(SessionView s) => s.requests?.contains('set_muted') ?? false;
 
+// Whether its agent takes pinning and hiding (set_pinned, set_hidden).
+bool pins(SessionView s) => s.requests?.contains('set_pinned') ?? false;
+bool hides(SessionView s) => s.requests?.contains('set_hidden') ?? false;
+
 // Whether the session's extension moves in pi's tree.
 bool movesInTree(SessionView s) => takes(s, 'navigate_tree');
 
@@ -316,6 +320,18 @@ class _ActionsState extends State<SessionActions> {
             label: s.notificationsMuted == true ? 'Unmute notifications' : 'Mute notifications',
             sub: s.notificationsMuted == true ? 'None are shown for this session, on any device' : 'On every device, until unmuted',
             onTap: () => _act((r) => SessionMessage(setMuted: SetMuted(requestId: r, muted: s.notificationsMuted != true))),
+          ),
+        if (pins(s))
+          SheetRow(
+            label: s.pinned != null ? 'Unpin' : 'Pin',
+            sub: s.pinned != null ? null : 'First in the list, on every device',
+            onTap: () => _act((r) => SessionMessage(setPinned: SetPinned(requestId: r, pinned: s.pinned != null ? 0 : DateTime.now().millisecondsSinceEpoch.toDouble()))),
+          ),
+        if (hides(s))
+          SheetRow(
+            label: s.hidden == true ? 'Show in the list' : 'Hide',
+            sub: s.hidden == true ? null : "Folded at the end of its computer's, on every device",
+            onTap: () => _act((r) => SessionMessage(setHidden: SetHidden(requestId: r, hidden: s.hidden != true))),
           ),
         if (takes(s, 'reload'))
           SheetRow(

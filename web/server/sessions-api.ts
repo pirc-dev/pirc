@@ -228,6 +228,20 @@ const COMMANDS: { [K in CommandName]: ServerCommand & { result: Commands[K]["res
     },
     result: "accepted",
   },
+  pin: {
+    build: (b, requestId) => {
+      if (typeof b.pinned !== "number" || !Number.isFinite(b.pinned) || b.pinned < 0) return "pin needs pinned, a place or 0";
+      return { case: "setPinned", value: { requestId, pinned: b.pinned } };
+    },
+    result: "accepted",
+  },
+  hide: {
+    build: (b, requestId) => {
+      if (typeof b.hidden !== "boolean") return "hide needs hidden, true or false";
+      return { case: "setHidden", value: { requestId, hidden: b.hidden } };
+    },
+    result: "accepted",
+  },
   checkFolder: {
     build: (b, requestId) => {
       const path = str(b.path);

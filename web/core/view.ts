@@ -60,6 +60,13 @@ export interface SessionView {
   // The person muted the session's notifications, on every client: none
   // is shown for it (notices.ts).
   notificationsMuted?: true;
+  // The session's place among the pinned ones, on every client: ascending,
+  // a new pin taking the time it was pinned (Unix ms); absent when not
+  // pinned.
+  pinned?: number;
+  // The person hid the session, on every client: lists fold it into its
+  // computer's hidden ones.
+  hidden?: true;
   // The chat's latest message, for the session list; absent before one.
   last?: LastView;
   // What the session has cost, in US dollars, and how full its context is

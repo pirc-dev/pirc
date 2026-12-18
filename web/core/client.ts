@@ -249,6 +249,8 @@ function sessionView(id: string, e: SessionEntry, a: SessionAnnouncement): Sessi
     ...(a.launcherUnavailable && !a.launcher ? { launcherUnavailable: a.launcherUnavailable } : {}),
     ...(a.updateAvailable ? { updateAvailable: a.updateAvailable } : {}),
     ...(a.notificationsMuted ? { notificationsMuted: true as const } : {}),
+    ...(a.pinned > 0 ? { pinned: a.pinned } : {}),
+    ...(a.hidden ? { hidden: true as const } : {}),
     ...(questions.length ? { questions } : {}),
     ...(notice ? { notice } : {}),
     ...(last ? { last } : {}),

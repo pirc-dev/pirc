@@ -471,6 +471,21 @@ not in `web/`, since they belong to neither client.
   shows a crossed-out bell. Reason: a phone's own settings and the app's
   switch silence every session or none, and iOS cannot drop a push once
   it comes, so a mute has to stop it where it starts.
+- **Pinning and hiding a session**: Pin and Hide in a row's menu and in
+  the chat's actions, where the session's agent takes them
+  (`set_pinned` and `set_hidden` among its requests), send `SetPinned`
+  and `SetHidden`; the agent's adapter keeps them with the session, as
+  mute, and every client shows the same. The list of every session shows
+  the pinned ones first under Pinned, each saying where it runs, in the
+  places the person gave them: dragged with a mouse, or Move up and Move
+  down in a row's menu, which give it a place between its new
+  neighbours (core/order.ts, pinPlace). A host's hidden sessions fold
+  into "N hidden" at its end, a dot on it for what needs the reader; a
+  question does not bring one back, but it counts in "asking", and a
+  count tapped lists it with the rest. With a mouse, a row also shows a
+  pin button beside its ⋯. The same in the apps, but for dragging.
+  Reason: the order is fixed, so the person chooses what comes first and
+  what stays out of the way, and the same on every device.
 - **Find in chat**: from the chat's actions, or ⌘F (Ctrl+F) with a
   keyboard in place of the browser's, a bar under the header searches the
   loaded messages and replies as rendered, ignoring case and buttons'

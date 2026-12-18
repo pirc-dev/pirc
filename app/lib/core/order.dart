@@ -57,3 +57,23 @@ SessionView? nextWaiting(List<SessionView> sessions, Set<String> news, int Funct
   final at = waiting.indexWhere((s) => s.id == open);
   return waiting[(at + 1) % waiting.length];
 }
+
+// The pinned ones, in their places (view.dart, pinned).
+List<SessionView> pinnedOf(List<SessionView> sessions) => [for (final s in sessions) if (s.pinned != null) s]
+  ..sort((a, b) {
+    final p = a.pinned!.compareTo(b.pinned!);
+    return p != 0 ? p : a.id.compareTo(b.id);
+  });
+
+// The place that puts a pinned session at index [to] among the others
+// ([places], the other pinned ones' places, ascending): halfway between its
+// new neighbours, half the first's before them all, and a second after the
+// last's after them all. Always above 0, which unpins.
+double pinPlace(List<double> places, int to) {
+  final before = to > 0 && to <= places.length ? places[to - 1] : null;
+  final after = to < places.length ? places[to] : null;
+  if (before == null && after == null) return DateTime.now().millisecondsSinceEpoch.toDouble();
+  if (before == null) return after! / 2;
+  if (after == null) return before + 1000;
+  return (before + after) / 2;
+}

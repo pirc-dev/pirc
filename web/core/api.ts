@@ -39,6 +39,11 @@ export interface Commands {
   checkFolder: { body: { path: string }; result: Of<"accepted"> };
   // Mutes or unmutes the session's notifications, on every client.
   mute: { body: { muted: boolean }; result: Of<"accepted"> };
+  // Pins the session at a place among the pinned ones (view.ts, pinned),
+  // on every client; 0 unpins it.
+  pin: { body: { pinned: number }; result: Of<"accepted"> };
+  // Hides or shows the session in lists, on every client.
+  hide: { body: { hidden: boolean }; result: Of<"accepted"> };
   // Answers one of the session's questions (view.ts, QuestionView): an
   // option's index for a select, yes or no for a confirm, text for an
   // input, a questionnaire's replies, one for each question in order, or

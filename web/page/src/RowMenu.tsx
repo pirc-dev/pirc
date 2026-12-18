@@ -9,12 +9,14 @@ import { title } from "./names.ts";
 import { Sheet, SheetGroup, SheetRow } from "./Sheet.tsx";
 import { takes } from "./SessionSheets.tsx";
 
-export type RowAct = "read" | "unread" | "mute" | "unmute" | "rename" | "launch" | "abort" | "stop";
+export type RowAct = "read" | "unread" | "mute" | "unmute" | "pin" | "unpin" | "up" | "down" | "hide" | "unhide" | "rename" | "launch" | "abort" | "stop";
 export type RowItem = { act: RowAct; label: string; danger?: boolean; disabled?: boolean };
 
-// The menu of a session: its read mark, Rename, a new agent beside it where
-// its machine can open one, and stopping its turn or quitting pi.
-export function rowItems(s: SessionView, news: boolean, launches: boolean): RowItem[] {
+// The menu of a session: its read mark, muting, pinning and hiding,
+// Rename, a new agent beside it where its machine can open one, and
+// stopping its turn or quitting pi. Among the pinned (moves), moving it up
+// or down.
+export function rowItems(s: SessionView, news: boolean, launches: boolean, moves?: { up: boolean; down: boolean }): RowItem[] {
   const busy = s.working || s.compacting;
   const items: RowItem[] = [];
   if (news) items.push({ act: "read", label: "Mark as read" });
@@ -22,6 +24,12 @@ export function rowItems(s: SessionView, news: boolean, launches: boolean): RowI
   else if (s.last && !busy) items.push({ act: "unread", label: "Mark as unread" });
   // Muted on every device (session.proto, SetMuted), where pi takes it.
   if (s.requests?.includes("set_muted")) items.push(s.notificationsMuted ? { act: "unmute", label: "Unmute notifications" } : { act: "mute", label: "Mute notifications" });
+  // Pinned and hidden on every device (session.proto, SetPinned and
+  // SetHidden), where the agent takes them.
+  if (s.requests?.includes("set_pinned")) items.push(s.pinned ? { act: "unpin", label: "Unpin" } : { act: "pin", label: "Pin" });
+  if (moves?.up) items.push({ act: "up", label: "Move up" });
+  if (moves?.down) items.push({ act: "down", label: "Move down" });
+  if (s.requests?.includes("set_hidden")) items.push(s.hidden ? { act: "unhide", label: "Show in the list" } : { act: "hide", label: "Hide" });
   items.push({ act: "rename", label: "Rename…" });
   if (s.launcher && launches) items.push({ act: "launch", label: "New agent beside it…" });
   if (busy) items.push({ act: "abort", label: "Stop turn" });

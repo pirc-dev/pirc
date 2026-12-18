@@ -1,6 +1,8 @@
-// The live sessions, by host, then by the tmux session or herdr workspace
-// they run in, each closed until opened: hosts by name, sessions in a
-// fixed order (core/order.ts), so that nothing moves with activity; or one
+// The live sessions: those pinned first, in the places the person gave
+// them; then by host, then by the tmux session or herdr workspace they run
+// in, each closed until opened: hosts by name, sessions in a fixed order
+// (core/order.ts), so that nothing moves with activity, and those hidden
+// folded at the end of their host's; or one
 // host's, or one group's, on a page of its own; or, searching, every
 // session there, the most recent first, then those that match. Each shows pi's name for it, its window's
 // above it, when it last had a message, and whether it has news: finished
@@ -18,7 +20,7 @@ import { Icon } from "./icons.tsx";
 import { Marked } from "./Marked.tsx";
 import { resubscribe } from "./Notify.tsx";
 import { free, useKey, useKeys } from "./keys.ts";
-import { compare, nextWaiting } from "../../core/order.ts";
+import { compare, nextWaiting, pinnedOf, pinPlace } from "../../core/order.ts";
 import { markSeen, markUnseen, onSeen, withNews } from "./seen.ts";
 import { live } from "./live.ts";
 import type { Run } from "./chat.ts";
@@ -180,6 +182,10 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     if (act === "unread" && s.last) markUnseen(s.id, s.last.at);
     if (act === "abort") void run(s.id)("abort", {});
     if (act === "mute" || act === "unmute") void run(s.id)("mute", { muted: act === "mute" });
+    if (act === "pin") void run(s.id)("pin", { pinned: Date.now() });
+    if (act === "unpin") void run(s.id)("pin", { pinned: 0 });
+    if (act === "up" || act === "down") move(s, pinned.findIndex((x) => x.id === s.id) + (act === "up" ? -1 : 1));
+    if (act === "hide" || act === "unhide") void run(s.id)("hide", { hidden: act === "hide" });
   };
   // From a group's plus, beside its newest pi that can; from the counts,
   // beside one of the list's, chosen in the sheet.
@@ -272,8 +278,18 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     setClosed(next);
     saveFolded(next);
   };
+  // On the list of every session, those pinned come first, in their own
+  // order, and only there; those hidden stay with their host, folded.
+  const pinned = !host && !group ? pinnedOf(listedHere.filter((s) => !s.hidden)) : [];
+  const pinnedIds = new Set(pinned.map((s) => s.id));
+  // A pinned one moved to `to` among the pinned.
+  const move = (s: SessionView, to: number) => {
+    const others = pinned.filter((x) => x.id !== s.id);
+    if (to < 0 || to > others.length) return;
+    void run(s.id)("pin", { pinned: pinPlace(others.map((x) => x.pinned!), to) });
+  };
   const hosts = new Map<string, SessionView[]>();
-  for (const s of listedHere) hosts.set(hostOf(s), [...(hosts.get(hostOf(s)) ?? []), s]);
+  for (const s of listedHere) if (!pinnedIds.has(s.id)) hosts.set(hostOf(s), [...(hosts.get(hostOf(s)) ?? []), s]);
   // The machines with a launcher and no sessions, but for a count shown.
   const empty = filter ? [] : launchers.filter((l) => !hosts.has(hostOf(l.session)));
   const why = (h: string, l: Launcher) => setNotice({ text: l.offlineSince ? `Can't start agents on ${h}: it has been offline since ${since(l.offlineSince, now)}.` : `Can't start agents on ${h}: ${l.session.launcherUnavailable}`, bad: true });
@@ -281,7 +297,8 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     // listedHere is derived from these.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [query, p.sessions, host, group, filter]);
-  const row = (s: SessionView, window?: string) => <Row key={s.id} session={s} window={window} open={p.open} menu={menuOf} news={news.has(s.id)} now={now} selected={s.id === p.selected} dense={p.wide} />;
+  const pin = (s: SessionView) => void run(s.id)("pin", { pinned: s.pinned ? 0 : Date.now() });
+  const row = (s: SessionView, window?: string) => <Row key={s.id} session={s} window={window} open={p.open} menu={menuOf} pin={pin} news={news.has(s.id)} now={now} selected={s.id === p.selected} dense={p.wide} />;
   const box = useRef<HTMLDivElement>(null);
   const lines = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLDivElement>(null);
@@ -372,6 +389,10 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
       )}
     </>
   );
+  const movesOf = (s: SessionView) => {
+    const at = pinned.findIndex((x) => x.id === s.id);
+    return at < 0 ? undefined : { up: at > 0, down: at < pinned.length - 1 };
+  };
   const overlays = (
     <>
       {adding && <Invite role="host" close={addLayer.close} />}
@@ -379,11 +400,11 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
       {rowMenu && rowSession && (rowMenu.mode
         ? <Actions session={rowSession} run={run(rowSession.id)} close={rowLayer.close} say={(text) => setNotice({ text })} open={p.open} start={rowMenu.mode} />
         : rowMenu.at
-        ? <RowMenu session={rowSession} items={rowItems(rowSession, news.has(rowSession.id), true)} at={rowMenu.at} pick={pick} close={(refocus) => {
+        ? <RowMenu session={rowSession} items={rowItems(rowSession, news.has(rowSession.id), true, movesOf(rowSession))} at={rowMenu.at} pick={pick} close={(refocus) => {
           setRowMenu(undefined);
           if (refocus) document.querySelector<HTMLElement>(`[data-row="${CSS.escape(rowSession.id)}"]`)?.focus();
         }} />
-        : <RowSheet session={rowSession} items={rowItems(rowSession, news.has(rowSession.id), true)} pick={pick} close={rowLayer.close} />)}
+        : <RowSheet session={rowSession} items={rowItems(rowSession, news.has(rowSession.id), true, movesOf(rowSession))} pick={pick} close={rowLayer.close} />)}
       {notice && (
         <div role="presentation" className={`edge fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 mx-auto max-w-md rounded-xl px-4 py-2.5 text-[14px] shadow-[0_8px_30px_rgb(0_0_0/0.18)] ring-1 ring-rule ${notice.bad ? "bg-card text-block" : "bg-card text-ink"}`} onClick={() => setNotice(undefined)}>
           {notice.text}
@@ -443,6 +464,69 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
       </div>
     );
   };
+  // Those hidden on a host, folded at its end until opened: how many, and a
+  // dot for what needs you among them. A question does not bring one back.
+  const hiddenFold = (key: string, list: SessionView[]) => {
+    const open = isOpen(key, true);
+    const said = `${list.length} hidden`;
+    return (
+      <div>
+        <div data-line className={`flex items-center ${dense ? "min-h-8 pr-1.5 pl-5" : "min-h-11 pr-2 pl-6"}`}>
+          <button
+            className={`flex min-w-0 flex-1 items-center gap-2 self-stretch text-left ${dense ? "text-[13px]" : "text-[14.5px]"} text-ink3`}
+            onClick={() => toggle(key, true)}
+            aria-expanded={open}
+            aria-label={foldSaid(said, { ...tally(list, news), sessions: list.length })}
+          >
+            <span className="truncate">{said}</span>
+            {!open && <Hint sessions={list} news={news} />}
+          </button>
+          <button className={`grid flex-none place-items-center text-ink3 hover:text-ink ${dense ? "size-7" : "size-11"}`} onClick={() => toggle(key, true)} tabIndex={-1} aria-hidden="true">
+            <svg viewBox="0 0 24 24" className={`${dense ? "size-[15px]" : "size-[18px]"} fill-none stroke-current stroke-[1.7] transition-transform ${open ? "rotate-90" : ""}`}><path d="M9 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          </button>
+        </div>
+        {open && flat(list)}
+      </div>
+    );
+  };
+  // The pinned, under their own heading, each saying where it runs; dragged
+  // with a mouse, or moved from its menu, to another place among them.
+  const [drag, setDrag] = useState<{ id: string; to?: number }>();
+  const pinnedSection = pinned.length > 0 && (
+    <section>
+      <h2 className={`sticky top-0 z-[5] flex items-center bg-paper font-semibold tracking-[-0.015em] text-ink ${dense ? "mt-2 min-h-9 pl-5 text-[15px]" : "mt-3 min-h-12 pl-6 text-[18px]"}`}>Pinned</h2>
+      <ul className={card}>
+        {pinned.map((s, i) => (
+          <Row
+            key={s.id}
+            session={s}
+            open={p.open}
+            menu={menuOf}
+            pin={pin}
+            news={news.has(s.id)}
+            now={now}
+            selected={s.id === p.selected}
+            dense={dense}
+            at={placeOf(s)}
+            drop={!drag || drag.id === s.id ? undefined : drag.to === i ? "before" : drag.to === i + 1 && i === pinned.length - 1 ? "after" : undefined}
+            drag={s.requests?.includes("set_pinned") ? {
+              start: () => setDrag({ id: s.id }),
+              over: (below) => drag && setDrag({ ...drag, to: below ? i + 1 : i }),
+              end: () => {
+                if (drag?.to !== undefined) {
+                  const from = pinned.findIndex((x) => x.id === drag.id);
+                  const to = drag.to > from ? drag.to - 1 : drag.to;
+                  const moved = pinned[from];
+                  if (moved && to !== from) move(moved, to);
+                }
+                setDrag(undefined);
+              },
+            } : undefined}
+          />
+        ))}
+      </ul>
+    </section>
+  );
   const pad = dense ? "px-4" : "px-4";
   const machines = [...hosts.entries(), ...empty.map((l) => [hostOf(l.session), [] as SessionView[]] as const)].sort(([a], [b]) => a.localeCompare(b)).map(([h, list]) => {
     const idle = list.length === 0 && launcherOf(h);
@@ -459,7 +543,10 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
       );
     }
     const hostKey = `h:${h}`;
-    const { groups: gs, loose } = groups(list, order);
+    // While a count shows, those hidden show with the rest.
+    const away = filter ? [] : list.filter((s) => s.hidden);
+    const kept = filter ? list : list.filter((s) => !s.hidden);
+    const { groups: gs, loose } = groups(kept, order);
     return (
       <section key={h}>
         {fold(hostKey, h, list, { host: h }, oneGroup(list) ? plus(list, oneGroup(list)!, startOn(h)) : undefined)}
@@ -478,6 +565,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
                 </div>
               );
             })}
+            {away.length > 0 && hiddenFold(`x:${h}`, away)}
           </>
         )}
       </section>
@@ -579,7 +667,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
         <div ref={box} className="min-h-0 flex-1 overflow-y-auto pb-3">
           {joined}
           {none}
-          <div ref={lines}>{query.trim() ? results : machines}</div>
+          <div ref={lines}>{query.trim() ? results : <>{pinnedSection}{machines}</>}</div>
         </div>
         <div className="flex flex-none items-center gap-2 border-t border-rule px-2 py-1">
           {p.settings && (
@@ -609,7 +697,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
         </div>
       )}
       {none}
-      <div ref={lines}>{query.trim() ? results : searching ? everyone : machines}</div>
+      <div ref={lines}>{query.trim() ? results : searching ? everyone : <>{pinnedSection}{machines}</>}</div>
       {!searchKeyboard && (
         <Dock
           settings={p.settings}
@@ -684,6 +772,7 @@ function CardRow(p: { session: SessionView; news: boolean; matched?: Set<number>
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-2.5">
           <span className={`min-w-0 flex-1 truncate ${p.dense ? "text-[14px]" : "text-base"} tracking-[-0.012em] ${q || bare || p.news ? "font-semibold" : ""}`}>{p.matched ? <Marked text={title(s)} offset={0} positions={p.matched} /> : title(s)}</span>
+          {s.pinned && !p.at && <span className="flex-none text-ink3"><Icon name="pin" className="size-3" /></span>}
           {s.notificationsMuted && <span className="flex-none text-ink3"><Icon name="muted" className="size-3" /></span>}
           {s.working || s.compacting ? <Busy small={p.dense} /> : <span className={`flex-none ${p.dense ? "text-[12px]" : "text-[13px]"} text-ink3 tabular-nums`}>{p.time}</span>}
         </span>
@@ -867,7 +956,15 @@ function Dock(p: { settings?: () => void; inSettings?: boolean; search: () => vo
 // Held this long on a touch screen, a row opens its menu rather than its chat.
 const HOLD_MS = 450;
 
-function Row(p: { session: SessionView; window?: string; open: (id: string) => void; menu: (s: SessionView, at?: { x: number; y: number }) => void; matched?: Set<number>; news: boolean; now: number; selected?: boolean; dense?: boolean; at?: string }) {
+// Among the pinned, dragged with a mouse: where it is dropped, said by the
+// row under the pointer, and the move made when it is let go.
+interface Drag {
+  start: () => void;
+  over: (below: boolean) => void;
+  end: () => void;
+}
+
+function Row(p: { session: SessionView; window?: string; open: (id: string) => void; menu: (s: SessionView, at?: { x: number; y: number }) => void; pin?: (s: SessionView) => void; matched?: Set<number>; news: boolean; now: number; selected?: boolean; dense?: boolean; at?: string; drag?: Drag; drop?: "before" | "after" }) {
   const s = p.session;
   const hold = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number }>(undefined);
   // The click that ends a hold does nothing: not open the chat, nor close
@@ -889,10 +986,30 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
     window: p.window,
     where: p.matched && where(s),
     muted: s.notificationsMuted,
+    pinned: !!s.pinned,
+    hidden: s.hidden,
     usage: s.usage && usageSaid(s.usage),
   });
   return (
-    <li data-line className="group relative">
+    <li
+      data-line
+      className={`group relative ${p.drop === "before" ? "shadow-[inset_0_2px_0_var(--color-ink)]" : p.drop === "after" ? "shadow-[inset_0_-2px_0_var(--color-ink)]" : ""}`}
+      {...(p.drag ? {
+        draggable: true,
+        onDragStart: (e: React.DragEvent) => {
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData("text/plain", title(s));
+          p.drag!.start();
+        },
+        onDragOver: (e: React.DragEvent) => {
+          e.preventDefault();
+          const r = e.currentTarget.getBoundingClientRect();
+          p.drag!.over(e.clientY > r.top + r.height / 2);
+        },
+        onDrop: (e: React.DragEvent) => e.preventDefault(),
+        onDragEnd: () => p.drag!.end(),
+      } : {})}
+    >
       <button
         className={`grid select-none [-webkit-touch-callout:none] w-full scroll-mt-28 scroll-mb-2 focus-visible:-outline-offset-2 text-left active:bg-wash focus-visible:rounded-[inherit] relative grid-cols-[14px_minmax(0,1fr)_auto] gap-x-2 gap-y-px items-center ${p.dense ? "min-h-[50px] py-[7px] pr-3 pl-3 hover:bg-wash" : "min-h-[58px] py-2 pr-4 pl-3.5"} ${selected}`}
         onClick={() => p.open(s.id)}
@@ -949,6 +1066,18 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
       {/* With a mouse, over the row or with the focus in it: its menu, so
           that it can be found without knowing to right-click. Out of the tab
           order, which the menu key and Shift+F10 on the row stand for. */}
+      {p.pin && s.requests?.includes("set_pinned") && (
+        <button
+          tabIndex={-1}
+          data-skip
+          aria-label={s.pinned ? `Unpin ${title(s)}` : `Pin ${title(s)}`}
+          title={s.pinned ? "Unpin" : "Pin"}
+          className={`edge absolute top-1/2 hidden -translate-y-1/2 items-center justify-center rounded-full bg-card shadow-[0_1px_4px_rgb(0_0_0/0.12)] ring-1 ring-rule hover:text-ink [@media(hover:hover)]:group-focus-within:flex [@media(hover:hover)]:group-hover:flex right-9 size-6 ${s.pinned ? "text-ink" : "text-ink2"}`}
+          onClick={() => p.pin!(s)}
+        >
+          <Icon name="pin" className="size-4" />
+        </button>
+      )}
       <button
         tabIndex={-1}
         data-skip

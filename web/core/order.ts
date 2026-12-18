@@ -47,3 +47,21 @@ export function nextWaiting(sessions: SessionView[], news: Set<string>, order: (
   const at = waiting.findIndex((s) => s.id === open);
   return waiting[(at + 1) % waiting.length];
 }
+
+// The pinned ones, in their places (view.ts, pinned).
+export function pinnedOf(sessions: SessionView[]): SessionView[] {
+  return sessions.filter((s) => s.pinned).sort((a, b) => a.pinned! - b.pinned! || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+// The place that puts a pinned session at index `to` among the others
+// (`places`, the other pinned ones' places, ascending): halfway between its
+// new neighbours, half the first's before them all, and a second after the
+// last's after them all. Always above 0, which unpins.
+export function pinPlace(places: number[], to: number): number {
+  const before = places[to - 1];
+  const after = places[to];
+  if (before === undefined && after === undefined) return Date.now();
+  if (before === undefined) return after / 2;
+  if (after === undefined) return before + 1000;
+  return (before + after) / 2;
+}

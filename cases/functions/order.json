@@ -1,5 +1,5 @@
 {
- "about": "the order of sessions in the list, and the next one waiting (core/order.ts); a tie of window and start falls to the titles in the platform's collation, which these cases do not depend on, then the IDs",
+ "about": "the order of sessions in the list, and the next one waiting (core/order.ts); a tie of window and start falls to the titles in the platform's collation, which these cases do not depend on, then the IDs; the pinned ones in their places, and the place a move gives one",
  "cases": [
   {
    "fn": "order",
@@ -1076,6 +1076,139 @@
     null
    ],
    "is": null
+  },
+  {
+   "fn": "pinnedOf",
+   "about": "the pinned ones only, by place, whatever their windows",
+   "args": [
+    [
+     {
+      "id": "a",
+      "sessionId": "a",
+      "hostLabel": "h",
+      "hostname": "h",
+      "name": "a",
+      "cwd": "/",
+      "working": false,
+      "compacting": false,
+      "piVersion": "",
+      "extensionVersion": "",
+      "startedAt": 1,
+      "last": {
+       "who": "assistant",
+       "text": "",
+       "at": 9
+      },
+      "pinned": 300,
+      "place": {
+       "kind": "tmux",
+       "windowNumber": 1
+      }
+     },
+     {
+      "id": "b",
+      "sessionId": "b",
+      "hostLabel": "h",
+      "hostname": "h",
+      "name": "b",
+      "cwd": "/",
+      "working": false,
+      "compacting": false,
+      "piVersion": "",
+      "extensionVersion": "",
+      "startedAt": 1,
+      "last": {
+       "who": "assistant",
+       "text": "",
+       "at": 9
+      }
+     },
+     {
+      "id": "c",
+      "sessionId": "c",
+      "hostLabel": "h",
+      "hostname": "h",
+      "name": "c",
+      "cwd": "/",
+      "working": false,
+      "compacting": false,
+      "piVersion": "",
+      "extensionVersion": "",
+      "startedAt": 1,
+      "last": {
+       "who": "assistant",
+       "text": "",
+       "at": 9
+      },
+      "pinned": 100,
+      "place": {
+       "kind": "tmux",
+       "windowNumber": 2
+      }
+     },
+     {
+      "id": "d",
+      "sessionId": "d",
+      "hostLabel": "h",
+      "hostname": "h",
+      "name": "d",
+      "cwd": "/",
+      "working": false,
+      "compacting": false,
+      "piVersion": "",
+      "extensionVersion": "",
+      "startedAt": 1,
+      "last": {
+       "who": "assistant",
+       "text": "",
+       "at": 9
+      },
+      "pinned": 200.5
+     }
+    ]
+   ],
+   "is": [
+    "c",
+    "d",
+    "a"
+   ]
+  },
+  {
+   "fn": "pinPlace",
+   "about": "between two neighbours, halfway",
+   "args": [
+    [
+     100,
+     200,
+     300
+    ],
+    1
+   ],
+   "is": 150
+  },
+  {
+   "fn": "pinPlace",
+   "about": "before them all, half the first's",
+   "args": [
+    [
+     100,
+     200
+    ],
+    0
+   ],
+   "is": 50
+  },
+  {
+   "fn": "pinPlace",
+   "about": "after them all, a second after the last's",
+   "args": [
+    [
+     100,
+     200
+    ],
+    2
+   ],
+   "is": 1200
   }
  ]
 }

@@ -191,6 +191,10 @@ class ModelRequests {
         return run('quit');
       case v1.SessionMessage_Body.setMuted:
         return run(m.setMuted.muted ? 'mute' : 'unmute');
+      case v1.SessionMessage_Body.setPinned:
+        return m.setPinned.pinned > 0 ? run('pin', RunAction(pinned: m.setPinned.pinned)) : run('unpin');
+      case v1.SessionMessage_Body.setHidden:
+        return run(m.setHidden.hidden ? 'hide' : 'unhide');
       case v1.SessionMessage_Body.listModels:
         final st = _setting(s, 1);
         if (st == null) return _invalid(id, 'this session has no model to choose');

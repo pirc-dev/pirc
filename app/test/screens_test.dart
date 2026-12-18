@@ -3694,6 +3694,64 @@ void main() {
     await tester.pump(const Duration(seconds: 46));
   }, variant: both);
 
+  testWidgets('pinned sessions first, in their places, moved from the menu; hidden ones folded at the end of their host', (tester) async {
+    await phone(tester);
+    final model = await fixture(tester);
+    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {})));
+    await tester.pump();
+    const takes = ['prompt', 'abort', 'rename', 'stop', 'set_pinned', 'set_hidden'];
+    model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i4', 'server', SessionAnnouncement(cwd: '/srv/relay', hostname: 'server', requests: takes, pinned: 200)))));
+    model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i3', 'laptop', SessionAnnouncement(name: 'docs', cwd: '/home/me/src/site', hostname: 'laptop.local', requests: takes, pinned: 100)))));
+    model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i2', 'laptop', SessionAnnouncement(cwd: '/home/me/src/api', firstPrompt: 'fix the flaky tests', hostname: 'laptop.local', requests: takes, hidden: true, questions: [
+      Question(id: 'q1', kind: QuestionKind.QUESTION_KIND_CONFIRM, title: 'Overwrite tests/fixtures.json?', message: 'It has changes not yet committed.', answerable: true, askedAt: ts(now - 2 * 60 * 1000)),
+    ])))));
+    await tester.pump();
+    SessionView session(String instance) => model.sessions.firstWhere((s) => s.id.endsWith('-$instance'));
+    final relay = session('i4'), docs = session('i3'), hidden = session('i2');
+    Future<void> settle() async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+
+    // Pinned, above the hosts, in their places, each once, saying where it runs.
+    final heading = tester.getRect(find.text('Pinned'));
+    expect(tester.getRect(find.text(title(docs))).top, greaterThan(heading.top));
+    expect(tester.getRect(find.text(title(relay))).top, greaterThan(tester.getRect(find.text(title(docs))).top), reason: 'by place, not by host');
+    expect(tester.getRect(find.text(hostLine('laptop'))).top, greaterThan(tester.getRect(find.text(title(relay))).top));
+    expect(find.text(title(docs)), findsOneWidget, reason: 'not under its host as well');
+    // Hidden: folded at the end of its host, with a dot for its question.
+    expect(find.text(title(hidden)), findsNothing);
+    expect(find.text('1 hidden'), findsOneWidget);
+    expect(find.text('1 asking'), findsOneWidget, reason: 'counted, though hidden');
+    if (drawsGoldens) await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('pinned_light.png')));
+    final semantics = tester.ensureSemantics();
+    expect(tester.getSemantics(find.text(title(docs))).label, contains('Pinned'));
+    semantics.dispose();
+    await tester.tap(find.text('1 hidden'));
+    await settle();
+    expect(find.text(title(hidden)), findsOneWidget);
+
+    // From the menu: the first pinned moved down, after the last; the hidden
+    // one shown again.
+    sent.clear();
+    await tester.tapAt(tester.getCenter(find.text(title(docs))), buttons: 2, kind: ui.PointerDeviceKind.mouse);
+    await settle();
+    expect(find.text('Move up'), findsNothing);
+    expect(find.text('Unpin'), findsOneWidget);
+    await tester.tap(find.text('Move down'));
+    await settle();
+    await tester.tapAt(tester.getCenter(find.text(title(hidden))), buttons: 2, kind: ui.PointerDeviceKind.mouse);
+    await settle();
+    expect(find.text('Pin'), findsOneWidget);
+    await tester.tap(find.text('Show in the list'));
+    await settle();
+    final asked = [for (final f in sent) if (f.hasRouted()) (f.routed.session.instanceId, SessionMessage.fromBuffer(f.routed.payload))];
+    expect([for (final (i, m) in asked) if (m.hasSetPinned()) (i, m.setPinned.pinned)], [('i3', 1200.0)]);
+    expect([for (final (i, m) in asked) if (m.hasSetHidden()) (i, m.setHidden.hidden)], [('i2', false)]);
+    // The requests unanswered, until they give up.
+    await tester.pump(const Duration(seconds: 46));
+  }, variant: both);
+
   testWidgets('a hardware keyboard in the list: n opens the next waiting, / searches, ? and ⌘, open Settings; not with a sheet over it', (tester) async {
     await phone(tester);
     final model = await fixture(tester);

@@ -8,7 +8,7 @@ import { diffLines, messageOf, type Part, runs, signature, took } from "../core/
 import { fuzzy, rank } from "../core/fuzzy.ts";
 import { imageKey } from "../core/images.ts";
 import { ago, details, folder, title, where, windowOf } from "../core/names.ts";
-import { compare, nextWaiting, Starts } from "../core/order.ts";
+import { compare, nextWaiting, pinnedOf, pinPlace, Starts } from "../core/order.ts";
 import { answered, type Pending, quiet, settle, userIds } from "../core/pending.ts";
 import { cut, news, notification } from "../core/notices.ts";
 import { outcome } from "../core/results.ts";
@@ -51,6 +51,9 @@ const functions: Record<string, (a: Args) => unknown> = {
   order: ([list]) => sessions(list).slice().sort(order).map((s) => s.id),
   nextWaiting: ([list, news, open]) =>
     nextWaiting(sessions(list), new Set(news as string[]), order, (open as string | null) ?? undefined)?.id,
+  // The pinned sessions' IDs, in their places.
+  pinnedOf: ([list]) => pinnedOf(sessions(list)).map((s) => s.id),
+  pinPlace: ([places, to]) => pinPlace(places as number[], to as number),
   userIds: ([list]) => [...userIds(items(list))],
   // The keys of the pending messages left.
   settle: ([ps, list]) => settle((ps as JsonValue[]).map(pending), items(list)).map((p) => p.key),

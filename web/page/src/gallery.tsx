@@ -51,6 +51,7 @@ const session = (host: string, group: string | undefined, window: string, o: Par
     ...(o.said ? { last: { who: o.you ? "user" : "assistant", text: o.said, at: now - (o.ago ?? 5) * min } } : {}),
     // Spread over cheap and dear, and context from nearly empty to full.
     usage: { cost: ((n * 137) % 900) / 100, contextTokens: ((n * 23) % 97) * 10_000, contextWindow: 1_000_000 },
+    requests: ["prompt", "abort", "rename", "stop", "set_muted", "set_pinned", "set_hidden"],
     ...o,
   };
 };
@@ -100,7 +101,8 @@ const CLAUDE_ACTIONS: SessionModel["actions"] = [
 const sessions: SessionView[] = [
   session("studio", "work", "api", { name: "Migrations for orgs", said: "All 42 tests pass. I left the migration unapplied.", ago: 12 }),
   session("studio", "work", "api", { first: "Why is the users endpoint slow on cold start?", said: "The pool warms on first request; I moved it to boot.", ago: 40, sessionModel: runs("claude-code", "Claude Code", { usage: { contextWindow: 200_000 } }) }),
-  session("studio", "work", "web", { name: "Bundle diet", said: "The bundle is down to 182 kB. Open a PR?", ago: 3 }),
+  // Pinned first in the list, on every device.
+  session("studio", "work", "web", { name: "Bundle diet", said: "The bundle is down to 182 kB. Open a PR?", ago: 3, pinned: 2 }),
   // Its extension takes files as well as images.
   session("studio", "work", "relay", { name: "Reconnect after sleep", working: true, said: "Go with B and add a test for it", you: true, ago: 1, requests: ["prompt", "attachment_chunk"], sessionModel: runs("pi", "pi", { status: 2, agentsHere: AGENTS_HERE, noPerson: ["e7"], children: [
     { id: "m1", parentId: "", kind: 5, title: "live updates for artifact https://claude.ai/artifact/3f2a9c…", detail: "live updates for artifact https://claude.ai/artifact/3f2a9c1e-77b0-4d2e-9a51-0c8e5d1b2f64", status: 2, stopReason: 0, model: "", canStop: true, canMessage: false, hasEntries: false, startedAt: Date.now() - 2 * 3_600_000 - 600_000 },
@@ -110,17 +112,18 @@ const sessions: SessionView[] = [
   ], notices: [{ id: "n1", severity: 2, title: "Context nearly full", text: "It compacts at 90%; 84% used." }] }) }),
   session("studio", "work", "relay", { first: "Review the relay's half-open handling", launcher: "tmux", working: true, said: "Reading the passkey code next.", ago: 2, sessionModel: runs("claude-code", "Claude Code", { status: 2, usage: { contextTokens: 300_000, contextWindow: 1_000_000 }, settings: CLAUDE_SETTINGS, actions: CLAUDE_ACTIONS, children: CLAUDE_CHILDREN, queue: { complete: true, entries: [{ id: "q1", text: "Also check the reconnect backoff", delivery: 1, editable: true, mine: false }] }, closed: [{ requestId: "r0", title: "Bash", outcome: 2, mine: false, reason: "", at: now }], agentsHere: AGENTS_HERE, limits: [{ window: "five_hour", usedPercent: 64, resetsAt: now + 2 * 3600_000, status: 1 }, { window: "seven_day", usedPercent: 91, resetsAt: now + 3 * 86400_000, status: 2 }] }) }),
   session("studio", "work", "docs", { first: "Tidy the README's install section", said: "thanks, that's all for today", you: true, ago: 180 }),
-  session("studio", "work", "billing", { name: "Invoice template", said: "Updated the invoice template and its snapshot.", ago: 60 * 24 * 2 }),
+  // Hidden, folded at the end of its host's.
+  session("studio", "work", "billing", { name: "Invoice template", said: "Updated the invoice template and its snapshot.", ago: 60 * 24 * 2, hidden: true }),
   session("studio", "infra", "backups", { name: "Restic check", said: "Restic snapshot verified: 2.1 GB, 0 errors.", ago: 25, sessionModel: runs("codex", "Codex") }),
   session("studio", "infra", "deploy", { first: "Roll the relay to the new image", said: "Rolling the relay.", ago: 6, sessionModel: runs("claude-code", "Claude Code", { status: 3, waitingFor: 3, waitingText: "five-hour limit, resets at 14:00" }) }),
   session("studio", "infra", "terraform", { first: "Plan the DNS changes for the new relay", compacting: true, usage: { cost: 4.12, contextWindow: 1_000_000 }, said: "Planning 3 changes to dns.tf", ago: 1 }),
   session("studio", "infra", "grafana", { name: "Relay latency panel", said: "Added the relay latency panel.", ago: 300 }),
   session("studio", "notes", "journal", { first: "Add Sunday's entry", said: "Added Sunday's entry.", ago: 60 * 24 }),
-  session("laptop", "main", "pirc", { name: "Deploy pipeline", said: "Pushed to master; the deploy is green.", ago: 60 }),
+  session("laptop", "main", "pirc", { name: "Deploy pipeline", said: "Pushed to master; the deploy is green.", ago: 60, pinned: 1 }),
   session("laptop", "main", "blog", { first: "Draft a post about sleepy sockets", working: true, said: "Writing the post about sleepy sockets.", ago: 0 }),
   // Its notifications muted.
   session("laptop", "main", "photos", { name: "Photo import", said: "keep the originals", you: true, ago: 300, notificationsMuted: true, requests: ["prompt", "abort", "rename", "stop", "set_muted"] }),
-  session("laptop", "main", "scripts", { first: "Add a dry-run flag to sync.sh", said: "Added --dry-run to sync.sh.", ago: 60 * 24 * 10 }),
+  session("laptop", "main", "scripts", { first: "Add a dry-run flag to sync.sh", said: "Added --dry-run to sync.sh.", ago: 60 * 24 * 10, hidden: true }),
   session("build-box", "ci", "runners", { name: "arm64 runners", working: true, said: "Rebuilding the arm64 image.", ago: 4 }),
   session("build-box", "ci", "cache", { first: "Why did the cache hit rate drop?", said: "The cache hit rate is back to 94%.", ago: 90 }),
   session("build-box", "bench", "rel-bench", { name: "Reconnect bench", said: "p95 reconnect is 0.8 s on arm64.", ago: 60 * 24 * 3 }),
@@ -295,6 +298,14 @@ const answers: { [K in CommandName]?: (body: Body<K>) => Answer<K> } = {
 live.command = async <K extends CommandName>(_id: string, name: K, body: Body<K>): Promise<Answer<K>> => {
   console.info("command", name, JSON.stringify(body));
   await new Promise((r) => setTimeout(r, 400));
+  // Pinning and hiding change the list, as the host's next announcement would.
+  const i = sessions.findIndex((s) => s.id === _id);
+  if (i >= 0 && (name === "pin" || name === "hide")) {
+    const b = body as { pinned?: number; hidden?: boolean };
+    const { pinned: _p, hidden: _h, ...rest } = sessions[i];
+    sessions[i] = { ...rest, ...(name === "pin" ? (b.pinned ? { pinned: b.pinned } : {}) : _p ? { pinned: _p } : {}), ...(name === "hide" ? (b.hidden ? { hidden: true as const } : {}) : _h ? { hidden: true as const } : {}) };
+    redraw();
+  }
   const answer = answers[name] as ((body: Body<K>) => Answer<K>) | undefined;
   // Every other command is accepted.
   return answer ? answer(body) : ({ ok: true, result: { kind: "accepted" } } as Answer<K>);
@@ -471,8 +482,12 @@ const waiting: ChatItem[] = [
 
 // As the app lays them out: on a phone the list or a chat, on a laptop
 // both. A session opened from the list shows the made-up chat.
+let redraw = () => {};
+
 function Gallery() {
   const wide = useWide();
+  const [drawn, setDrawn] = useState(0);
+  redraw = () => setDrawn((n) => n + 1);
   const [open, setOpen] = useState<string>();
   const [scope, setScope] = useState<Scope>({});
   const [settings, setSettings] = useState(screen === "settings");
@@ -486,7 +501,7 @@ function Gallery() {
   if (screen === "pair") return <Pair done={() => {}} />;
   if (screen === "splash") return <Splash />;
   if (screen === "unreachable") return <Splash unreachable />;
-  const list = <Sessions key={scopePath(scope)} sessions={screen === "empty" || screen === "cold" ? [] : sessions} launchers={screen === "cold" ? [] : launchers} listing={screen === "cold" ? "loading" : "listed"} pendingHosts={pendingHosts} scope={scope} open={(id) => { setSettings(false); setOpen(id); }} go={setScope} selected={open} settings={() => setSettings(!settings)} inSettings={settings} wide={wide} />;
+  const list = <Sessions key={scopePath(scope)} sessions={screen === "empty" || screen === "cold" ? [] : drawn >= 0 ? [...sessions] : sessions} launchers={screen === "cold" ? [] : launchers} listing={screen === "cold" ? "loading" : "listed"} pendingHosts={pendingHosts} scope={scope} open={(id) => { setSettings(false); setOpen(id); }} go={setScope} selected={open} settings={() => setSettings(!settings)} inSettings={settings} wide={wide} />;
   const back = () => setOpen(undefined);
   let chat: React.ReactNode;
   if (settings) chat = <Settings back={() => setSettings(false)} wide={wide} devices={shownDevices} connected />;

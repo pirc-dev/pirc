@@ -24,6 +24,6 @@ export function foldSaid(name: string, c: { asking: number; fresh: number; worki
 // A row: its title, status and when, then where it is (its window, or
 // where it runs for a search result), a mute, its cost and context; not in
 // the order the row sets them out.
-export function rowSaid(r: { title: string; status: StatusOf; at?: number; now: number; window?: string; where?: string; muted?: boolean; usage?: string }): string {
-  return [r.title, statusSaid(r.status), r.at !== undefined && agoSaid(r.at, r.now), r.window, r.where, r.muted && "Notifications muted", r.usage].filter(Boolean).join(", ");
+export function rowSaid(r: { title: string; status: StatusOf; at?: number; now: number; window?: string; where?: string; muted?: boolean; pinned?: boolean; hidden?: boolean; usage?: string }): string {
+  return [r.title, statusSaid(r.status), r.at !== undefined && agoSaid(r.at, r.now), r.window, r.where, r.pinned && "Pinned", r.hidden && "Hidden", r.muted && "Notifications muted", r.usage].filter(Boolean).join(", ");
 }

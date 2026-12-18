@@ -240,6 +240,12 @@ export function Actions(p: {
             onClick={() => void act("mute", { muted: !s.notificationsMuted })}
           />
         )}
+        {s.requests?.includes("set_pinned") && (
+          <SheetRow label={s.pinned ? "Unpin" : "Pin"} sub={s.pinned ? undefined : "First in the list, on every device"} onClick={() => void act("pin", { pinned: s.pinned ? 0 : Date.now() })} />
+        )}
+        {s.requests?.includes("set_hidden") && (
+          <SheetRow label={s.hidden ? "Show in the list" : "Hide"} sub={s.hidden ? undefined : "Folded at the end of its computer's, on every device"} onClick={() => void act("hide", { hidden: !s.hidden })} />
+        )}
         {takes(s, "reload") && <SheetRow label="Reload" sub={`Asks ${agent} to reload${hint("/reload")}`} disabled={busy} onClick={async () => {
           p.close();
           const r = await p.run("reload", {});
@@ -431,11 +437,14 @@ function ModelMenu(p: { session: SessionView; model: SessionModel; busy: boolean
   const act = async (a: ActionView) => {
     p.close();
     if (a.id === "mute" || a.id === "unmute") return void p.run("mute", { muted: a.id === "mute" });
+    if (a.id === "pin" || a.id === "unpin") return void p.run("pin", { pinned: a.id === "pin" ? Date.now() : 0 });
+    if (a.id === "hide" || a.id === "unhide") return void p.run("hide", { hidden: a.id === "hide" });
     if (a.id === "compact") return void p.run("compact", {});
     const r = await live.model(s.id, { action: { id: a.id } }).catch(() => undefined);
     if (r && !r.ok) p.say(`${a.label}: ${r.message}`);
   };
-  const shown = m.actions.filter((a) => !ELSEWHERE.has(a.id) && !(a.takes.length && !SHEETS[a.id] && a.id !== "compact"));
+  // "pin" on a pinned one moves it, which the list does.
+  const shown = m.actions.filter((a) => !ELSEWHERE.has(a.id) && !(a.takes.length && !SHEETS[a.id] && a.id !== "compact") && !(a.id === "pin" && s.pinned));
   return (
     <>
       <SheetGroup>

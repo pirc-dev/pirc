@@ -6,17 +6,18 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 
 import '../core/view.dart';
-import 'actions.dart' show mutes, takes;
+import 'actions.dart' show hides, mutes, pins, takes;
 import 'look.dart';
 
-enum RowAct { read, unread, mute, unmute, rename, launch, abort, stop }
+enum RowAct { read, unread, mute, unmute, pin, unpin, up, down, hide, unhide, rename, launch, abort, stop }
 
 typedef RowItem = ({RowAct act, String label, bool danger, bool disabled});
 
 // The menu of a session: its read mark, its notifications muted or not,
-// Rename, a new agent beside it where its machine can open one, and
-// stopping its turn or quitting pi.
-List<RowItem> rowItems(SessionView s, {required bool news, required bool launches}) {
+// pinning and hiding, Rename, a new agent beside it where its machine can
+// open one, and stopping its turn or quitting pi. Among the pinned
+// (moves), moving it up or down.
+List<RowItem> rowItems(SessionView s, {required bool news, required bool launches, ({bool up, bool down})? moves}) {
   final busy = s.working || s.compacting;
   return [
     if (news)
@@ -29,6 +30,18 @@ List<RowItem> rowItems(SessionView s, {required bool news, required bool launche
       s.notificationsMuted == true
           ? (act: RowAct.unmute, label: 'Unmute notifications', danger: false, disabled: false)
           : (act: RowAct.mute, label: 'Mute notifications', danger: false, disabled: false),
+    // Pinned and hidden on every device (session.proto, SetPinned and
+    // SetHidden), where the agent takes them.
+    if (pins(s))
+      s.pinned != null
+          ? (act: RowAct.unpin, label: 'Unpin', danger: false, disabled: false)
+          : (act: RowAct.pin, label: 'Pin', danger: false, disabled: false),
+    if (moves?.up ?? false) (act: RowAct.up, label: 'Move up', danger: false, disabled: false),
+    if (moves?.down ?? false) (act: RowAct.down, label: 'Move down', danger: false, disabled: false),
+    if (hides(s))
+      s.hidden == true
+          ? (act: RowAct.unhide, label: 'Show in the list', danger: false, disabled: false)
+          : (act: RowAct.hide, label: 'Hide', danger: false, disabled: false),
     (act: RowAct.rename, label: 'Rename…', danger: false, disabled: false),
     if (s.launcher != null && launches) (act: RowAct.launch, label: 'New agent beside it…', danger: false, disabled: false),
     if (busy) (act: RowAct.abort, label: 'Stop turn', danger: false, disabled: false),

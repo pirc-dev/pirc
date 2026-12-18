@@ -26,8 +26,8 @@ import '../app/model.dart';
 import '../core/fuzzy.dart';
 import '../core/names.dart';
 import 'agent_mark.dart';
-import '../core/order.dart' show nextWaiting;
-import '../core/protocol.dart' show SessionMessage, SetMuted;
+import '../core/order.dart' show nextWaiting, pinnedOf, pinPlace;
+import '../core/protocol.dart' show SessionMessage, SetHidden, SetMuted, SetPinned;
 import '../core/view.dart';
 import 'hosts.dart';
 import 'keys.dart';
@@ -218,6 +218,9 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
   // What is folded while a count shows, starting with nothing.
   Set<String> _shut = {};
   Status? _filter;
+  // The pinned ones in the list of every session, in their places, as last
+  // drawn: what a row's Move up and Move down move among.
+  List<SessionView> _pinned = const [];
 
   void _choose(Status? only) => setState(() {
         _only = only == _filter ? null : only;
@@ -322,9 +325,14 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
         final only = _only;
         _filter = only != null && switch (only) { Status.asking => asking, Status.done => fresh, Status.working => working, Status.idle => 0 } > 0 ? only : null;
         final sessions = _filter == null ? all : [for (final s in all) if (statusOf(s, news) == _filter) s];
+        // On the list of every session, those pinned come first, in their
+        // own order, and only there; those hidden stay with their host,
+        // folded.
+        final pinned = _pinned = host == null && group == null ? pinnedOf([for (final s in sessions) if (s.hidden != true) s]) : const <SessionView>[];
+        final pinnedIds = {for (final s in pinned) s.id};
         final hosts = <String, List<SessionView>>{};
         for (final s in sessions) {
-          hosts.putIfAbsent(_hostOf(s), () => []).add(s);
+          if (!pinnedIds.contains(s.id)) hosts.putIfAbsent(_hostOf(s), () => []).add(s);
         }
         final query = _query.text.trim();
         // The launchers of the machines in view (none on a group's page),
@@ -428,16 +436,19 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                     SliverToBoxAdapter(child: _caption(look, 'Most recent first')),
                     SliverToBoxAdapter(child: _Card([for (final s in [...sessions]..sort((a, b) => _recent(b) - _recent(a))) row(s, at: _placeOf(s))])),
                   ] else if (group != null) ...[
-                    if (sessions.isNotEmpty) SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.only(top: 6), child: _Card([for (final s in sessions) row(s)]))),
+                    if (sessions.isNotEmpty) SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.only(top: 6), child: _Card([for (final s in sessions) if (_filter != null || s.hidden != true) row(s)]))),
+                    if (_hidden(sessions) case final away when away.isNotEmpty) SliverToBoxAdapter(child: _hiddenFold('x:$host/$group', away, news, row)),
                   ] else if (host != null) ...[
                     if (sessions.isNotEmpty) SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.only(top: 4), child: _body(look, host, sessions, news, row))),
-                  ] else
+                  ] else ...[
+                    if (pinned.isNotEmpty) _pinnedSection(look, pinned, row),
                     // The hosts by name.
                     for (final MapEntry(key: host, value: list) in ([...hosts.entries, for (final l in empty) MapEntry(machineOf(l.session), const <SessionView>[])]
                       ..sort((a, b) => a.key.compareTo(b.key))))
                       list.isEmpty
                           ? SliverToBoxAdapter(child: _none(look, host, empty.firstWhere((l) => machineOf(l.session) == host)))
                           : _host(look, host, list, news, row),
+                  ],
                   // The list's end clears the foot's controls, as the web
                   // page's bar sits after the list: their height, however
                   // large the text, where they stand, and 24 between.
@@ -472,7 +483,8 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
   // end, its read mark; towards the start, Quit pi and More.
   Widget _actionable(SessionView s, bool news, Widget Function(Map<CustomSemanticsAction, VoidCallback> actions) row) {
     final look = Look.of(context);
-    final items = rowItems(s, news: news, launches: true);
+    final at = _pinned.indexWhere((x) => x.id == s.id);
+    final items = rowItems(s, news: news, launches: true, moves: at < 0 ? null : (up: at > 0, down: at < _pinned.length - 1));
     final actions = {
       for (final x in items)
         if (!x.disabled) CustomSemanticsAction(label: x.label.replaceAll('…', '')): () => _rowAct(s, x.act),
@@ -563,6 +575,15 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
         _told(await model.stop(s.id));
       case RowAct.mute || RowAct.unmute:
         _told(await model.act(s.id, (r) => SessionMessage(setMuted: SetMuted(requestId: r, muted: act == RowAct.mute))));
+      case RowAct.pin || RowAct.unpin:
+        _told(await model.act(s.id, (r) => SessionMessage(setPinned: SetPinned(requestId: r, pinned: act == RowAct.pin ? DateTime.now().millisecondsSinceEpoch.toDouble() : 0))));
+      case RowAct.up || RowAct.down:
+        final others = [for (final x in _pinned) if (x.id != s.id) x];
+        final to = _pinned.indexWhere((x) => x.id == s.id) + (act == RowAct.up ? -1 : 1);
+        if (to < 0 || to > others.length) return;
+        _told(await model.act(s.id, (r) => SessionMessage(setPinned: SetPinned(requestId: r, pinned: pinPlace([for (final x in others) x.pinned!], to)))));
+      case RowAct.hide || RowAct.unhide:
+        _told(await model.act(s.id, (r) => SessionMessage(setHidden: SetHidden(requestId: r, hidden: act == RowAct.hide))));
       case RowAct.rename || RowAct.stop || RowAct.launch:
         await showSheet<void>(
           context,
@@ -735,9 +756,49 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
     ]);
   }
 
+  // Those pinned, under their own heading, each saying where it runs;
+  // moved from its menu. The heading stays at the top while they scroll
+  // under it, as a host's.
+  Widget _pinnedSection(Look look, List<SessionView> pinned, Widget Function(SessionView, {String? at, Set<int>? matched}) row) => SliverMainAxisGroup(slivers: [
+        PinnedHeaderSliver(
+          child: ColoredBox(
+            color: look.page,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 12, left: 24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Align(alignment: Alignment.centerLeft, child: Semantics(header: true, child: _hostName(look, 'Pinned'))),
+              ),
+            ),
+          ),
+        ),
+        SliverToBoxAdapter(child: _Card([for (final s in pinned) row(s, at: _placeOf(s))])),
+      ]);
+
+  // Those hidden among [list], but for while a count shows, when they show
+  // with the rest.
+  List<SessionView> _hidden(List<SessionView> list) => _filter != null ? const [] : [for (final s in list) if (s.hidden == true) s];
+
+  // Those hidden on a host, folded at its end until opened: how many, and a
+  // dot for what needs you among them. A question does not bring one back.
+  Widget _hiddenFold(String key, List<SessionView> away, Set<String> news, Widget Function(SessionView) row) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _Fold(
+          name: '${away.length} hidden',
+          open: _isOpen(key, true),
+          toggle: () => _toggle(key, true),
+          label: _foldSaid('${away.length} hidden', away, news),
+          sessions: away,
+          news: news,
+        ),
+        if (_isOpen(key, true)) _Card([for (final s in away) row(s)]),
+      ]);
+
   // The sessions in no group, first, as the host's own, then its groups,
-  // each folding: under its line in the whole list, and on its own page.
-  Widget _body(Look look, String host, List<SessionView> list, Set<String> news, Widget Function(SessionView) row) {
+  // each folding, then those hidden: under its line in the whole list, and
+  // on its own page.
+  Widget _body(Look look, String host, List<SessionView> all, Set<String> news, Widget Function(SessionView) row) {
+    final away = _hidden(all);
+    final list = away.isEmpty ? all : [for (final s in all) if (s.hidden != true) s];
     final (:groups, :loose) = _groups(list);
     final now = widget.model.now();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -757,6 +818,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
           if (_isOpen('g:$host/${g.name}', quiet)) _Card([for (final s in g.sessions) row(s)]),
         ],
       ],
+      if (away.isNotEmpty) _hiddenFold('x:$host', away, news, row),
     ]);
   }
 }
@@ -772,12 +834,13 @@ extension on Set<String> {
 // count; then its + and a chevron. Its name opens its page (go), and the
 // chevron folds and unfolds it, as on the web page.
 class _Fold extends StatelessWidget {
-  const _Fold({required this.name, required this.open, required this.toggle, required this.go, required this.label, required this.sessions, required this.news, this.host = false, this.add});
+  const _Fold({required this.name, required this.open, required this.toggle, this.go, required this.label, required this.sessions, required this.news, this.host = false, this.add});
   final String name;
   final bool host;
   final bool open;
   final VoidCallback toggle;
-  final VoidCallback go;
+  // Without a page of its own (the hidden ones), its name folds it too.
+  final VoidCallback? go;
   final String label;
   final List<SessionView> sessions;
   final Set<String> news;
@@ -794,12 +857,13 @@ class _Fold extends StatelessWidget {
         Expanded(
           child: Semantics(
             button: true,
-            label: 'Open $name: $label',
+            label: go == null ? label : 'Open $name: $label',
+            expanded: go == null ? open : null,
             excludeSemantics: true,
-            onTap: go,
+            onTap: go ?? toggle,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: go,
+              onTap: go ?? toggle,
               child: ConstrainedBox(
                 constraints: BoxConstraints(minHeight: host ? 48 : 44),
                 child: Padding(
@@ -830,7 +894,8 @@ class _Fold extends StatelessWidget {
               ),
             ),
           ),
-        Semantics(
+        // Where its name folds it, said once, by the name.
+        ExcludeSemantics(excluding: go == null, child: Semantics(
           button: true,
           expanded: open,
           label: '${open ? 'Fold' : 'Unfold'} $name',
@@ -844,7 +909,7 @@ class _Fold extends StatelessWidget {
               child: Icon(CupertinoIcons.chevron_right, size: 16, color: look.ink3),
             ),
           ),
-        ),
+        )),
       ]),
     );
   }
@@ -992,6 +1057,8 @@ class _RowState extends State<_Row> {
       if (at != null) _agoSaid(shown),
       ?asks,
       if (widget.at case final where?) where else if (s.cwd.isNotEmpty) shortPath(s.cwd),
+      if (s.pinned != null) 'Pinned',
+      if (s.hidden == true) 'Hidden',
       if (s.notificationsMuted == true) 'Notifications muted',
       if (s.usage != null && spendShown.value) Spend.of(s.usage!).said,
     ].join(', ');
@@ -1019,6 +1086,10 @@ class _RowState extends State<_Row> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
                 Row(children: [
                   Expanded(child: name),
+                  if (s.pinned != null && where == null) ...[
+                    const SizedBox(width: 6),
+                    Icon(onAndroid ? Icons.push_pin_outlined : CupertinoIcons.pin, size: 13, color: look.ink3),
+                  ],
                   if (s.notificationsMuted == true) ...[
                     const SizedBox(width: 6),
                     Icon(onAndroid ? Icons.notifications_off_outlined : CupertinoIcons.bell_slash, size: 13, color: look.ink3),
