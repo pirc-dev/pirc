@@ -18,8 +18,7 @@ type Args = JsonValue[];
 
 const sessions = (v: JsonValue) => v as unknown as SessionView[];
 const items = (v: JsonValue) => v as unknown as ChatItem[];
-const starts = (v: JsonValue) => new Map(Object.entries(v as Record<string, number>));
-const order = (v: JsonValue) => compare(starts(v), title);
+const order = compare(title);
 // A pending message with the user messages it was sent after as a list.
 const pending = (v: JsonValue): Pending => {
   const p = v as unknown as Pending & { before: string[] };
@@ -48,10 +47,10 @@ const functions: Record<string, (a: Args) => unknown> = {
     const s = new Starts();
     return (lists as JsonValue[]).map((l) => Object.fromEntries(s.update(sessions(l))));
   },
-  // The sessions' IDs in the list's order, given the working ones' starts.
-  order: ([st, list]) => sessions(list).slice().sort(order(st)).map((s) => s.id),
-  nextWaiting: ([list, news, st, open]) =>
-    nextWaiting(sessions(list), new Set(news as string[]), order(st), (open as string | null) ?? undefined)?.id,
+  // The sessions' IDs in the list's order.
+  order: ([list]) => sessions(list).slice().sort(order).map((s) => s.id),
+  nextWaiting: ([list, news, open]) =>
+    nextWaiting(sessions(list), new Set(news as string[]), order, (open as string | null) ?? undefined)?.id,
   userIds: ([list]) => [...userIds(items(list))],
   // The keys of the pending messages left.
   settle: ([ps, list]) => settle((ps as JsonValue[]).map(pending), items(list)).map((p) => p.key),

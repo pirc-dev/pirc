@@ -1,7 +1,7 @@
-// The order of sessions under a host or group, as Claude's apps order
-// conversations: the most recent first, whatever its status. A working
-// session is as recent as its turn's start, so that its replies do not
-// move it; the others, as their latest message. Among equals, by window.
+// The order of sessions under a host or group: a fixed one, so that a row
+// moves only when its session starts, ends or changes window, never with
+// its activity. By window, as the terminal numbers them; those in none
+// after, oldest first.
 import type { SessionView } from "./view.ts";
 
 // When each working session's turn started, as this client saw it: the
@@ -26,12 +26,15 @@ export class Starts {
   }
 }
 
-export const byWindow = (a: SessionView, b: SessionView, title: (s: SessionView) => string) =>
-  (a.place?.windowNumber ?? Infinity) - (b.place?.windowNumber ?? Infinity) || title(a).localeCompare(title(b));
+// Numbers ascending, none last.
+const up = (x = Infinity, y = Infinity) => (x === y ? 0 : x - y);
 
-export function compare(starts: Map<string, number>, title: (s: SessionView) => string) {
-  const at = (s: SessionView) => starts.get(s.id) ?? s.last?.at ?? s.startedAt ?? 0;
-  return (a: SessionView, b: SessionView): number => at(b) - at(a) || byWindow(a, b, title);
+export function compare(title: (s: SessionView) => string) {
+  return (a: SessionView, b: SessionView): number =>
+    up(a.place?.windowNumber, b.place?.windowNumber) ||
+    up(a.startedAt, b.startedAt) ||
+    title(a).localeCompare(title(b)) ||
+    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
 // The session n opens: the next one waiting for the reader after the one

@@ -26,24 +26,21 @@ class Starts {
   }
 }
 
-// Sessions equal in time by window, then title in Dart's own order, which
-// may differ from a browser's collation for titles equal in all else.
-int byWindow(SessionView a, SessionView b, String Function(SessionView) title) {
-  final wa = a.place?.windowNumber;
-  final wb = b.place?.windowNumber;
-  if (wa != wb) {
-    if (wa == null) return 1;
-    if (wb == null) return -1;
-    return wa - wb;
-  }
-  return title(a).compareTo(title(b));
-}
-
-int Function(SessionView, SessionView) compare(Map<String, int> starts, String Function(SessionView) title) {
-  int at(SessionView s) => starts[s.id] ?? s.last?.at ?? s.startedAt ?? 0;
+// The list's order: a fixed one, so that a row moves only when its session
+// starts, ends or changes window, never with its activity. By window; those
+// in none after, the oldest start first; then title in Dart's own order,
+// which may differ from a browser's collation for titles equal in all else;
+// then ID.
+int Function(SessionView, SessionView) compare(String Function(SessionView) title) {
+  // Numbers ascending, none last.
+  int up(int? x, int? y) => x == y ? 0 : x == null ? 1 : y == null ? -1 : x - y;
   return (a, b) {
-    final d = at(b) - at(a);
-    return d != 0 ? d : byWindow(a, b, title);
+    final w = up(a.place?.windowNumber, b.place?.windowNumber);
+    if (w != 0) return w;
+    final t = up(a.startedAt, b.startedAt);
+    if (t != 0) return t;
+    final n = title(a).compareTo(title(b));
+    return n != 0 ? n : a.id.compareTo(b.id);
   };
 }
 

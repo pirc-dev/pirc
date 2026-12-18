@@ -74,12 +74,12 @@ class PircModel extends ChangeNotifier {
 
   RelayView get relay => client.snapshot().relay;
 
-  // The sessions in the list's order: the most recent first. A machine's
+  // The sessions in the list's order (core/order.dart). A machine's
   // launcher is not one (launchers).
   List<SessionView> get sessions {
     final list = [for (final s in client.snapshot().sessions) if (s.startsAgents != true) s];
-    final starts = _turnStarts = _starts.update(list);
-    return list..sort(compare(starts, title));
+    _turnStarts = _starts.update(list);
+    return list..sort(compare(title));
   }
 
   SessionView? session(String id) => client.snapshot().sessions.where((s) => s.id == id && s.startsAgents != true).firstOrNull;

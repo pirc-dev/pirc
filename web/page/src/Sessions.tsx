@@ -1,7 +1,8 @@
 // The live sessions, by host, then by the tmux session or herdr workspace
-// they run in, each closed until opened, the most recent first; or one
-// host's, or one group's, on a page of its own; or, with a search, every
-// session there that matches. Each shows pi's name for it, its window's
+// they run in, each closed until opened: hosts by name, sessions in a
+// fixed order (core/order.ts), so that nothing moves with activity; or one
+// host's, or one group's, on a page of its own; or, searching, every
+// session there, the most recent first, then those that match. Each shows pi's name for it, its window's
 // above it, when it last had a message, and whether it has news: finished
 // since it was last open here.
 import { memo, useEffect, useMemo, useReducer, useRef, useState } from "react";
@@ -17,7 +18,7 @@ import { Icon } from "./icons.tsx";
 import { Marked } from "./Marked.tsx";
 import { resubscribe } from "./Notify.tsx";
 import { free, useKey, useKeys } from "./keys.ts";
-import { compare, nextWaiting, Starts } from "../../core/order.ts";
+import { compare, nextWaiting } from "../../core/order.ts";
 import { markSeen, markUnseen, onSeen, withNews } from "./seen.ts";
 import { live } from "./live.ts";
 import type { Run } from "./chat.ts";
@@ -98,9 +99,6 @@ function oneGroup(list: SessionView[]): string | undefined {
 // folder and model, and the latest message. A result marks what matched in
 // the two it shows, the title and where it runs.
 const searched = (s: SessionView) => `${title(s)} ${s.first ?? ""} ${where(s)} ${details(s)} ${s.last?.text ?? ""}`;
-
-// Kept while the page is open, across visits to a chat.
-const STARTS = new Starts();
 
 const hostOf = (s: SessionView) => s.hostLabel || s.hostname;
 
@@ -193,8 +191,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     setBeside({ places: launchPlaces(sessions, launchers), unable: unlaunchable(sessions, [...launchers, ...away]), why: unavailable(sessions, away) });
   };
   const news = withNews(p.sessions);
-  const starts = STARTS.update(p.sessions);
-  const order = compare(starts, title);
+  const order = compare(title);
   const shown = p.sessions.filter((s) => (!host || hostOf(s) === host) && (!group || s.place?.group === group));
   // The launchers of the machines in view (none on a group's page), each a
   // way to start agents there; a machine with one and no sessions is
@@ -447,8 +444,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     );
   };
   const pad = dense ? "px-4" : "px-4";
-  const latest = (list: readonly SessionView[]) => Math.max(0, ...list.map(recent));
-  const machines = [...hosts.entries(), ...empty.map((l) => [hostOf(l.session), [] as SessionView[]] as const)].sort(([a, x], [b, y]) => latest(y) - latest(x) || a.localeCompare(b)).map(([h, list]) => {
+  const machines = [...hosts.entries(), ...empty.map((l) => [hostOf(l.session), [] as SessionView[]] as const)].sort(([a], [b]) => a.localeCompare(b)).map(([h, list]) => {
     const idle = list.length === 0 && launcherOf(h);
     if (idle) {
       return (

@@ -1,43 +1,27 @@
 {
- "about": "the order of sessions in the list, and the next one waiting (core/order.ts); a tie of time and window falls to the titles in the platform's collation, which these cases do not depend on",
+ "about": "the order of sessions in the list, and the next one waiting (core/order.ts); a tie of window and start falls to the titles in the platform's collation, which these cases do not depend on, then the IDs",
  "cases": [
   {
    "fn": "order",
-   "about": "the most recent first, whatever the status",
+   "about": "by window, whatever the status or how recent",
    "args": [
-    {
-     "work-old": 2,
-     "work-new": 7
-    },
     [
      {
-      "id": "idle-old",
-      "sessionId": "idle-old",
+      "id": "w3",
+      "sessionId": "w3",
       "hostLabel": "h",
       "hostname": "h",
-      "name": "idle-old",
+      "name": "w3",
       "cwd": "/",
       "working": false,
       "compacting": false,
       "piVersion": "",
       "extensionVersion": "",
-      "last": {
-       "who": "assistant",
-       "text": "",
-       "at": 1
-      }
-     },
-     {
-      "id": "done-new",
-      "sessionId": "done-new",
-      "hostLabel": "h",
-      "hostname": "h",
-      "name": "done-new",
-      "cwd": "/",
-      "working": false,
-      "compacting": false,
-      "piVersion": "",
-      "extensionVersion": "",
+      "place": {
+       "kind": "tmux",
+       "windowNumber": 3
+      },
+      "startedAt": 1,
       "last": {
        "who": "assistant",
        "text": "",
@@ -45,16 +29,21 @@
       }
      },
      {
-      "id": "work-old",
-      "sessionId": "work-old",
+      "id": "w1",
+      "sessionId": "w1",
       "hostLabel": "h",
       "hostname": "h",
-      "name": "work-old",
+      "name": "w1",
       "cwd": "/",
-      "working": true,
+      "working": false,
       "compacting": false,
       "piVersion": "",
       "extensionVersion": "",
+      "place": {
+       "kind": "tmux",
+       "windowNumber": 1
+      },
+      "startedAt": 5,
       "last": {
        "who": "assistant",
        "text": "",
@@ -62,50 +51,21 @@
       }
      },
      {
-      "id": "idle-new",
-      "sessionId": "idle-new",
+      "id": "w2",
+      "sessionId": "w2",
       "hostLabel": "h",
       "hostname": "h",
-      "name": "idle-new",
-      "cwd": "/",
-      "working": false,
-      "compacting": false,
-      "piVersion": "",
-      "extensionVersion": "",
-      "last": {
-       "who": "assistant",
-       "text": "",
-       "at": 8
-      }
-     },
-     {
-      "id": "done-old",
-      "sessionId": "done-old",
-      "hostLabel": "h",
-      "hostname": "h",
-      "name": "done-old",
-      "cwd": "/",
-      "working": false,
-      "compacting": false,
-      "piVersion": "",
-      "extensionVersion": "",
-      "last": {
-       "who": "assistant",
-       "text": "",
-       "at": 3
-      }
-     },
-     {
-      "id": "work-new",
-      "sessionId": "work-new",
-      "hostLabel": "h",
-      "hostname": "h",
-      "name": "work-new",
+      "name": "w2",
       "cwd": "/",
       "working": true,
       "compacting": false,
       "piVersion": "",
       "extensionVersion": "",
+      "place": {
+       "kind": "tmux",
+       "windowNumber": 2
+      },
+      "startedAt": 9,
       "last": {
        "who": "assistant",
        "text": "",
@@ -115,19 +75,142 @@
     ]
    ],
    "is": [
-    "done-new",
-    "idle-new",
-    "work-new",
-    "done-old",
-    "work-old",
-    "idle-old"
+    "w1",
+    "w2",
+    "w3"
    ]
   },
   {
    "fn": "order",
-   "about": "equal times fall back to the window order, a session with none last",
+   "about": "those in no window after, the oldest start first; with no start, last",
    "args": [
-    {},
+    [
+     {
+      "id": "none",
+      "sessionId": "none",
+      "hostLabel": "h",
+      "hostname": "h",
+      "name": "none",
+      "cwd": "/",
+      "working": false,
+      "compacting": false,
+      "piVersion": "",
+      "extensionVersion": ""
+     },
+     {
+      "id": "late",
+      "sessionId": "late",
+      "hostLabel": "h",
+      "hostname": "h",
+      "name": "late",
+      "cwd": "/",
+      "working": false,
+      "compacting": false,
+      "piVersion": "",
+      "extensionVersion": "",
+      "startedAt": 8,
+      "last": {
+       "who": "assistant",
+       "text": "",
+       "at": 9
+      }
+     },
+     {
+      "id": "w",
+      "sessionId": "w",
+      "hostLabel": "h",
+      "hostname": "h",
+      "name": "w",
+      "cwd": "/",
+      "working": false,
+      "compacting": false,
+      "piVersion": "",
+      "extensionVersion": "",
+      "place": {
+       "kind": "tmux",
+       "windowNumber": 4
+      },
+      "startedAt": 9
+     },
+     {
+      "id": "early",
+      "sessionId": "early",
+      "hostLabel": "h",
+      "hostname": "h",
+      "name": "early",
+      "cwd": "/",
+      "working": false,
+      "compacting": false,
+      "piVersion": "",
+      "extensionVersion": "",
+      "startedAt": 1,
+      "last": {
+       "who": "assistant",
+       "text": "",
+       "at": 2
+      }
+     }
+    ]
+   ],
+   "is": [
+    "w",
+    "early",
+    "late",
+    "none"
+   ]
+  },
+  {
+   "fn": "order",
+   "about": "a new message does not move a row",
+   "args": [
+    [
+     {
+      "id": "b",
+      "sessionId": "b",
+      "hostLabel": "h",
+      "hostname": "h",
+      "name": "b",
+      "cwd": "/",
+      "working": false,
+      "compacting": false,
+      "piVersion": "",
+      "extensionVersion": "",
+      "startedAt": 2,
+      "last": {
+       "who": "assistant",
+       "text": "",
+       "at": 99
+      }
+     },
+     {
+      "id": "a",
+      "sessionId": "a",
+      "hostLabel": "h",
+      "hostname": "h",
+      "name": "a",
+      "cwd": "/",
+      "working": false,
+      "compacting": false,
+      "piVersion": "",
+      "extensionVersion": "",
+      "startedAt": 1,
+      "last": {
+       "who": "assistant",
+       "text": "",
+       "at": 3
+      }
+     }
+    ]
+   ],
+   "is": [
+    "a",
+    "b"
+   ]
+  },
+  {
+   "fn": "order",
+   "about": "equal in window and start, by title",
+   "args": [
     [
      {
       "id": "b",
@@ -142,8 +225,9 @@
       "extensionVersion": "",
       "place": {
        "kind": "tmux",
-       "windowNumber": 2
-      }
+       "windowNumber": 1
+      },
+      "startedAt": 5
      },
      {
       "id": "a",
@@ -159,128 +243,14 @@
       "place": {
        "kind": "tmux",
        "windowNumber": 1
-      }
-     },
-     {
-      "id": "c",
-      "sessionId": "c",
-      "hostLabel": "h",
-      "hostname": "h",
-      "name": "c",
-      "cwd": "/",
-      "working": false,
-      "compacting": false,
-      "piVersion": "",
-      "extensionVersion": ""
+      },
+      "startedAt": 5
      }
     ]
    ],
    "is": [
     "a",
-    "b",
-    "c"
-   ]
-  },
-  {
-   "fn": "order",
-   "about": "a working session's turn start orders it, not its latest reply",
-   "args": [
-    {
-     "early": 1,
-     "late": 5
-    },
-    [
-     {
-      "id": "early",
-      "sessionId": "early",
-      "hostLabel": "h",
-      "hostname": "h",
-      "name": "early",
-      "cwd": "/",
-      "working": true,
-      "compacting": false,
-      "piVersion": "",
-      "extensionVersion": "",
-      "last": {
-       "who": "assistant",
-       "text": "",
-       "at": 9
-      }
-     },
-     {
-      "id": "late",
-      "sessionId": "late",
-      "hostLabel": "h",
-      "hostname": "h",
-      "name": "late",
-      "cwd": "/",
-      "working": true,
-      "compacting": false,
-      "piVersion": "",
-      "extensionVersion": "",
-      "last": {
-       "who": "assistant",
-       "text": "",
-       "at": 5
-      }
-     }
-    ]
-   ],
-   "is": [
-    "late",
-    "early"
-   ]
-  },
-  {
-   "fn": "order",
-   "about": "with no message yet, when it started",
-   "args": [
-    {},
-    [
-     {
-      "id": "a",
-      "sessionId": "a",
-      "hostLabel": "h",
-      "hostname": "h",
-      "name": "a",
-      "cwd": "/",
-      "working": false,
-      "compacting": false,
-      "piVersion": "",
-      "extensionVersion": "",
-      "startedAt": 3
-     },
-     {
-      "id": "b",
-      "sessionId": "b",
-      "hostLabel": "h",
-      "hostname": "h",
-      "name": "b",
-      "cwd": "/",
-      "working": false,
-      "compacting": false,
-      "piVersion": "",
-      "extensionVersion": "",
-      "startedAt": 4
-     },
-     {
-      "id": "c",
-      "sessionId": "c",
-      "hostLabel": "h",
-      "hostname": "h",
-      "name": "c",
-      "cwd": "/",
-      "working": false,
-      "compacting": false,
-      "piVersion": "",
-      "extensionVersion": ""
-     }
-    ]
-   ],
-   "is": [
-    "b",
-    "a",
-    "c"
+    "b"
    ]
   },
   {
@@ -560,6 +530,10 @@
       "compacting": false,
       "piVersion": "",
       "extensionVersion": "",
+      "place": {
+       "kind": "tmux",
+       "windowNumber": 1
+      },
       "last": {
        "who": "assistant",
        "text": "",
@@ -567,20 +541,24 @@
       }
      },
      {
-      "id": "done-old",
-      "sessionId": "done-old",
+      "id": "done-new",
+      "sessionId": "done-new",
       "hostLabel": "h",
       "hostname": "h",
-      "name": "done-old",
+      "name": "done-new",
       "cwd": "/",
       "working": false,
       "compacting": false,
       "piVersion": "",
       "extensionVersion": "",
+      "place": {
+       "kind": "tmux",
+       "windowNumber": 3
+      },
       "last": {
        "who": "assistant",
        "text": "",
-       "at": 2
+       "at": 8
       }
      },
      {
@@ -594,6 +572,10 @@
       "compacting": false,
       "piVersion": "",
       "extensionVersion": "",
+      "place": {
+       "kind": "tmux",
+       "windowNumber": 4
+      },
       "last": {
        "who": "assistant",
        "text": "",
@@ -610,20 +592,24 @@
       ]
      },
      {
-      "id": "done-new",
-      "sessionId": "done-new",
+      "id": "done-old",
+      "sessionId": "done-old",
       "hostLabel": "h",
       "hostname": "h",
-      "name": "done-new",
+      "name": "done-old",
       "cwd": "/",
       "working": false,
       "compacting": false,
       "piVersion": "",
       "extensionVersion": "",
+      "place": {
+       "kind": "tmux",
+       "windowNumber": 2
+      },
       "last": {
        "who": "assistant",
        "text": "",
-       "at": 8
+       "at": 2
       }
      }
     ],
@@ -631,14 +617,13 @@
      "done-old",
      "done-new"
     ],
-    {},
     null
    ],
    "is": "ask"
   },
   {
    "fn": "nextWaiting",
-   "about": "after the one asking, those done, the newest first",
+   "about": "after the one asking, those done, in the list's order, not the newest first",
    "args": [
     [
      {
@@ -652,6 +637,10 @@
       "compacting": false,
       "piVersion": "",
       "extensionVersion": "",
+      "place": {
+       "kind": "tmux",
+       "windowNumber": 1
+      },
       "last": {
        "who": "assistant",
        "text": "",
@@ -659,20 +648,24 @@
       }
      },
      {
-      "id": "done-old",
-      "sessionId": "done-old",
+      "id": "done-new",
+      "sessionId": "done-new",
       "hostLabel": "h",
       "hostname": "h",
-      "name": "done-old",
+      "name": "done-new",
       "cwd": "/",
       "working": false,
       "compacting": false,
       "piVersion": "",
       "extensionVersion": "",
+      "place": {
+       "kind": "tmux",
+       "windowNumber": 3
+      },
       "last": {
        "who": "assistant",
        "text": "",
-       "at": 2
+       "at": 8
       }
      },
      {
@@ -686,6 +679,10 @@
       "compacting": false,
       "piVersion": "",
       "extensionVersion": "",
+      "place": {
+       "kind": "tmux",
+       "windowNumber": 4
+      },
       "last": {
        "who": "assistant",
        "text": "",
@@ -702,20 +699,24 @@
       ]
      },
      {
-      "id": "done-new",
-      "sessionId": "done-new",
+      "id": "done-old",
+      "sessionId": "done-old",
       "hostLabel": "h",
       "hostname": "h",
-      "name": "done-new",
+      "name": "done-old",
       "cwd": "/",
       "working": false,
       "compacting": false,
       "piVersion": "",
       "extensionVersion": "",
+      "place": {
+       "kind": "tmux",
+       "windowNumber": 2
+      },
       "last": {
        "who": "assistant",
        "text": "",
-       "at": 8
+       "at": 2
       }
      }
     ],
@@ -723,14 +724,13 @@
      "done-old",
      "done-new"
     ],
-    {},
     "ask"
    ],
-   "is": "done-new"
+   "is": "done-old"
   },
   {
    "fn": "nextWaiting",
-   "about": "then the older",
+   "about": "then the next",
    "args": [
     [
      {
@@ -744,6 +744,10 @@
       "compacting": false,
       "piVersion": "",
       "extensionVersion": "",
+      "place": {
+       "kind": "tmux",
+       "windowNumber": 1
+      },
       "last": {
        "who": "assistant",
        "text": "",
@@ -751,20 +755,24 @@
       }
      },
      {
-      "id": "done-old",
-      "sessionId": "done-old",
+      "id": "done-new",
+      "sessionId": "done-new",
       "hostLabel": "h",
       "hostname": "h",
-      "name": "done-old",
+      "name": "done-new",
       "cwd": "/",
       "working": false,
       "compacting": false,
       "piVersion": "",
       "extensionVersion": "",
+      "place": {
+       "kind": "tmux",
+       "windowNumber": 3
+      },
       "last": {
        "who": "assistant",
        "text": "",
-       "at": 2
+       "at": 8
       }
      },
      {
@@ -778,6 +786,10 @@
       "compacting": false,
       "piVersion": "",
       "extensionVersion": "",
+      "place": {
+       "kind": "tmux",
+       "windowNumber": 4
+      },
       "last": {
        "who": "assistant",
        "text": "",
@@ -794,20 +806,24 @@
       ]
      },
      {
-      "id": "done-new",
-      "sessionId": "done-new",
+      "id": "done-old",
+      "sessionId": "done-old",
       "hostLabel": "h",
       "hostname": "h",
-      "name": "done-new",
+      "name": "done-old",
       "cwd": "/",
       "working": false,
       "compacting": false,
       "piVersion": "",
       "extensionVersion": "",
+      "place": {
+       "kind": "tmux",
+       "windowNumber": 2
+      },
       "last": {
        "who": "assistant",
        "text": "",
-       "at": 8
+       "at": 2
       }
      }
     ],
@@ -815,10 +831,9 @@
      "done-old",
      "done-new"
     ],
-    {},
-    "done-new"
+    "done-old"
    ],
-   "is": "done-old"
+   "is": "done-new"
   },
   {
    "fn": "nextWaiting",
@@ -836,6 +851,10 @@
       "compacting": false,
       "piVersion": "",
       "extensionVersion": "",
+      "place": {
+       "kind": "tmux",
+       "windowNumber": 1
+      },
       "last": {
        "who": "assistant",
        "text": "",
@@ -843,20 +862,24 @@
       }
      },
      {
-      "id": "done-old",
-      "sessionId": "done-old",
+      "id": "done-new",
+      "sessionId": "done-new",
       "hostLabel": "h",
       "hostname": "h",
-      "name": "done-old",
+      "name": "done-new",
       "cwd": "/",
       "working": false,
       "compacting": false,
       "piVersion": "",
       "extensionVersion": "",
+      "place": {
+       "kind": "tmux",
+       "windowNumber": 3
+      },
       "last": {
        "who": "assistant",
        "text": "",
-       "at": 2
+       "at": 8
       }
      },
      {
@@ -870,6 +893,10 @@
       "compacting": false,
       "piVersion": "",
       "extensionVersion": "",
+      "place": {
+       "kind": "tmux",
+       "windowNumber": 4
+      },
       "last": {
        "who": "assistant",
        "text": "",
@@ -886,20 +913,24 @@
       ]
      },
      {
-      "id": "done-new",
-      "sessionId": "done-new",
+      "id": "done-old",
+      "sessionId": "done-old",
       "hostLabel": "h",
       "hostname": "h",
-      "name": "done-new",
+      "name": "done-old",
       "cwd": "/",
       "working": false,
       "compacting": false,
       "piVersion": "",
       "extensionVersion": "",
+      "place": {
+       "kind": "tmux",
+       "windowNumber": 2
+      },
       "last": {
        "who": "assistant",
        "text": "",
-       "at": 8
+       "at": 2
       }
      }
     ],
@@ -907,8 +938,7 @@
      "done-old",
      "done-new"
     ],
-    {},
-    "done-old"
+    "done-new"
    ],
    "is": "ask"
   },
@@ -928,6 +958,10 @@
       "compacting": false,
       "piVersion": "",
       "extensionVersion": "",
+      "place": {
+       "kind": "tmux",
+       "windowNumber": 1
+      },
       "last": {
        "who": "assistant",
        "text": "",
@@ -935,20 +969,24 @@
       }
      },
      {
-      "id": "done-old",
-      "sessionId": "done-old",
+      "id": "done-new",
+      "sessionId": "done-new",
       "hostLabel": "h",
       "hostname": "h",
-      "name": "done-old",
+      "name": "done-new",
       "cwd": "/",
       "working": false,
       "compacting": false,
       "piVersion": "",
       "extensionVersion": "",
+      "place": {
+       "kind": "tmux",
+       "windowNumber": 3
+      },
       "last": {
        "who": "assistant",
        "text": "",
-       "at": 2
+       "at": 8
       }
      },
      {
@@ -962,6 +1000,10 @@
       "compacting": false,
       "piVersion": "",
       "extensionVersion": "",
+      "place": {
+       "kind": "tmux",
+       "windowNumber": 4
+      },
       "last": {
        "who": "assistant",
        "text": "",
@@ -978,20 +1020,24 @@
       ]
      },
      {
-      "id": "done-new",
-      "sessionId": "done-new",
+      "id": "done-old",
+      "sessionId": "done-old",
       "hostLabel": "h",
       "hostname": "h",
-      "name": "done-new",
+      "name": "done-old",
       "cwd": "/",
       "working": false,
       "compacting": false,
       "piVersion": "",
       "extensionVersion": "",
+      "place": {
+       "kind": "tmux",
+       "windowNumber": 2
+      },
       "last": {
        "who": "assistant",
        "text": "",
-       "at": 8
+       "at": 2
       }
      }
     ],
@@ -999,7 +1045,6 @@
      "done-old",
      "done-new"
     ],
-    {},
     "idle"
    ],
    "is": "ask"
@@ -1019,11 +1064,15 @@
       "working": false,
       "compacting": false,
       "piVersion": "",
-      "extensionVersion": ""
+      "extensionVersion": "",
+      "last": {
+       "who": "assistant",
+       "text": "",
+       "at": 9
+      }
      }
     ],
     [],
-    {},
     null
    ],
    "is": null

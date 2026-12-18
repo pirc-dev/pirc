@@ -1,6 +1,7 @@
-// The live sessions as Rex's list: the busiest host first, its name large;
+// The live sessions as Rex's list: hosts by name, each name large;
 // under it each tmux session or herdr workspace, its name small and grey,
-// its sessions on one rounded card. Each row has pi's mark on a tile, a dot
+// its sessions on one rounded card, in a fixed order (core/order.dart), so
+// that nothing moves with activity. Each row has pi's mark on a tile, a dot
 // on its corner (orange, pi asks; green, something new), pi's name for it
 // and when it last had a message, or pulsing dots while pi works, and
 // under them what pi asks or the latest message. Folded, a host or group
@@ -114,9 +115,6 @@ class _Group {
 
 // When a session last did anything: its latest message, or its start.
 int _recent(SessionView s) => s.last?.at ?? s.startedAt ?? 0;
-
-// The latest of these.
-int _latest(List<SessionView> list) => list.fold(0, (m, s) => math.max(m, _recent(s)));
 
 // Folded at first once a group's sessions have had nothing for this long.
 const _quietFor = 7 * 24 * 3600 * 1000;
@@ -434,9 +432,9 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                   ] else if (host != null) ...[
                     if (sessions.isNotEmpty) SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.only(top: 4), child: _body(look, host, sessions, news, row))),
                   ] else
-                    // The busiest host first.
+                    // The hosts by name.
                     for (final MapEntry(key: host, value: list) in ([...hosts.entries, for (final l in empty) MapEntry(machineOf(l.session), const <SessionView>[])]
-                      ..sort((a, b) => _latest(b.value) - _latest(a.value) != 0 ? _latest(b.value) - _latest(a.value) : a.key.compareTo(b.key))))
+                      ..sort((a, b) => a.key.compareTo(b.key))))
                       list.isEmpty
                           ? SliverToBoxAdapter(child: _none(look, host, empty.firstWhere((l) => machineOf(l.session) == host)))
                           : _host(look, host, list, news, row),
@@ -725,6 +723,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
             host: true,
             open: open,
             toggle: () => _toggle(key),
+            go: () => _go(host),
             label: _foldSaid(host, list, news),
             sessions: list,
             news: news,
@@ -749,6 +748,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
             name: g.name,
             open: _isOpen('g:$host/${g.name}', quiet),
             toggle: () => _toggle('g:$host/${g.name}', quiet),
+            go: () => _go(host, g.name),
             label: _foldSaid(g.name, g.sessions, news),
             sessions: g.sessions,
             news: news,
@@ -769,14 +769,15 @@ extension on Set<String> {
 
 // A host's or group's line, as Rex's: the host's name large, a group's
 // small and grey; folded, a dot for what needs you inside and a host's
-// count; then its + and a chevron. The line folds and unfolds; a host's
-// page opens from the filter's menu.
+// count; then its + and a chevron. Its name opens its page (go), and the
+// chevron folds and unfolds it, as on the web page.
 class _Fold extends StatelessWidget {
-  const _Fold({required this.name, required this.open, required this.toggle, required this.label, required this.sessions, required this.news, this.host = false, this.add});
+  const _Fold({required this.name, required this.open, required this.toggle, required this.go, required this.label, required this.sessions, required this.news, this.host = false, this.add});
   final String name;
   final bool host;
   final bool open;
   final VoidCallback toggle;
+  final VoidCallback go;
   final String label;
   final List<SessionView> sessions;
   final Set<String> news;
@@ -793,13 +794,12 @@ class _Fold extends StatelessWidget {
         Expanded(
           child: Semantics(
             button: true,
-            expanded: open,
-            label: label,
+            label: 'Open $name: $label',
             excludeSemantics: true,
-            onTap: toggle,
+            onTap: go,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: toggle,
+              onTap: go,
               child: ConstrainedBox(
                 constraints: BoxConstraints(minHeight: host ? 48 : 44),
                 child: Padding(
@@ -830,7 +830,12 @@ class _Fold extends StatelessWidget {
               ),
             ),
           ),
-        ExcludeSemantics(
+        Semantics(
+          button: true,
+          expanded: open,
+          label: '${open ? 'Fold' : 'Unfold'} $name',
+          excludeSemantics: true,
+          onTap: toggle,
           child: Reach(
             onTap: toggle,
             child: AnimatedRotation(

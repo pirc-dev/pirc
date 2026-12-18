@@ -281,7 +281,7 @@ not in `web/`, since they belong to neither client.
   pointing at it), and a
   question adds what pi asks. Only "N asking" at the top, which filters
   and then reads "Asking · Show all". On a phone, as Rex's list: the
-  busiest host first, its name large; straight under it, with no
+  hosts by name, each name large; straight under it, with no
   heading, its sessions in no folder (no tmux session or herdr
   workspace) on a card of their own, then each folder: its name small and grey
   with + and a chevron, its sessions on one rounded card, each with pi's
@@ -621,16 +621,20 @@ not in `web/`, since they belong to neither client.
   same in the phone apps. Reason: finding the session that waits for the
   reader is what the list is for, and the counts already looked like
   buttons.
-- **The most recent session comes first**, as in
-  Claude's apps, whatever its status: under a host, in a tmux session or
-  herdr workspace, among sessions in neither, and in search results' ties.
-  A working session's time is the message that started its turn, so that
-  its replies do not move it; the others' is their latest message, so a
-  turn that ends moves its session to the top. Hosts, and the groups in
-  a host, keep their order. Rejected: grouping by window in the
-  terminal's order, which names only the first of a window's sessions,
-  and ordering by status (done, then working, then idle), which puts the
-  status before the time.
+- **The list's order is fixed**: hosts by name, the groups in a host by
+  their number, and under a host, in a tmux session or herdr workspace,
+  or among sessions in neither, by window in the terminal's order, then
+  those in no window by when they started, oldest first
+  (core/order.ts). A row moves only when its session starts, ends or
+  changes window, never with what it does; the same in the apps.
+  Searching, before a word, every session is listed flat, the most recent
+  first. Reason: beside the chat, on a laptop or an iPad, the list stays
+  in view, and rows moving under the pointer as turns ended and messages
+  went made it hard to use; what needs the reader is marked, and the
+  next waiting is a key away, so the order need not show it. Rejected:
+  the most recent first, as Claude's apps, which suits a list opened,
+  used and left, as on a phone, but not one always in view; a choice of
+  order, which would leave the default to decide for nearly everyone.
 - **Statuses in herdr's words and symbols**: `◐` working (amber), `✓`
   done, finished since last open (teal), `○` idle (green). The colors are
   darkened in light mode, where herdr's light palette is too faint on

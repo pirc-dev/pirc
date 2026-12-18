@@ -388,9 +388,9 @@ void main() {
       await tester.pump();
       expect(find.bySemanticsLabel('release, Working, 9 minutes ago, ~/src/pirc'), findsOneWidget);
       expect(find.bySemanticsLabel('fix the flaky tests, Asks a question, 3 minutes ago, Overwrite tests/fixtures.json?, ~/src/api'), findsOneWidget);
-      expect(find.bySemanticsLabel('laptop, 1 asking, 1 new, 1 working, 3 sessions'), findsOneWidget);
-      expect(find.bySemanticsLabel('server, 1 session'), findsOneWidget);
-      expect(find.bySemanticsLabel(RegExp('^(Fold|Unfold) ')), findsNothing);
+      expect(find.bySemanticsLabel('Open laptop: laptop, 1 asking, 1 new, 1 working, 3 sessions'), findsOneWidget);
+      expect(find.bySemanticsLabel('Open server: server, 1 session'), findsOneWidget);
+      expect(find.bySemanticsLabel('Fold laptop'), findsOneWidget, reason: 'its chevron');
       semantics.dispose();
     });
 
@@ -452,6 +452,31 @@ void main() {
       expect(find.text(hostLine('server')), findsOneWidget, reason: 'back to every session');
     }, skip: !drawsGoldens, variant: both);
   }
+
+  testWidgets("a host's name opens its page, a group's its own, and the chevron folds", (tester) async {
+    await phone(tester);
+    final model = await fixture(tester);
+    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, settings: () {}), still: true));
+    await tester.pump();
+    await tester.tap(find.bySemanticsLabel('Fold laptop'));
+    await tester.pumpAndSettle();
+    expect(find.text('release'), findsNothing, reason: 'folded, and still the whole list');
+    expect(find.text(hostLine('server')), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Unfold laptop'));
+    await tester.pumpAndSettle();
+    expect(find.text('release'), findsOneWidget);
+    await tester.tap(find.text(hostLine('laptop')));
+    await tester.pumpAndSettle();
+    expect(find.text(hostLine('server')), findsNothing, reason: "the host's page");
+    expect(find.bySemanticsLabel('Settings'), findsNothing, reason: 'only on the whole list');
+    await tester.tap(find.text('work'));
+    await tester.pumpAndSettle();
+    expect(find.text('fix the flaky tests'), findsNothing, reason: "the group's page: in no group");
+    expect(find.text('release'), findsOneWidget);
+    await tester.tap(find.byType(BackLink));
+    await tester.pumpAndSettle();
+    expect(find.text('fix the flaky tests'), findsOneWidget, reason: "back to the host's page");
+  });
 
   testWidgets("a group's page: a new agent from its pill, and its last session gone", (tester) async {
     await phone(tester);
@@ -1433,13 +1458,13 @@ void main() {
     Finder tileDots(Color c) => find.byWidgetPredicate((w) => w is Container && w.constraints?.maxWidth == 11 && (w.decoration as BoxDecoration?)?.color == c);
     final busy = find.byWidgetPredicate((w) => w.runtimeType.toString() == '_Busy');
 
-    testWidgets('the busiest host first, then by when each last did anything', (tester) async {
+    testWidgets('the hosts by name, whoever did something last', (tester) async {
       await phone(tester);
       final model = await withBox(tester);
       await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}), still: true));
       await tester.pump();
-      final y = [for (final h in ['yard', 'laptop', 'server']) tester.getTopLeft(find.text(h)).dy];
-      expect(y, [...y]..sort(), reason: 'yard started a minute ago, laptop asked three minutes ago, server three days ago');
+      final y = [for (final h in ['laptop', 'server', 'yard']) tester.getTopLeft(find.text(h)).dy];
+      expect(y, [...y]..sort(), reason: 'yard started a minute ago, and is still last');
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(minutes: 31));
     });
@@ -1475,31 +1500,33 @@ void main() {
     testWidgets("a host's name stays at the top while its sessions scroll under it, until the next host's pushes it off", (tester) async {
       await phone(tester);
       final model = await withBox(tester);
-      // yard first, with enough sessions to scroll under its name.
+      // acre first, by name, with enough sessions to scroll under its name.
       for (var i = 0; i < 14; i++) {
-        model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('y$i', 'yard', SessionAnnouncement(name: 'job $i', cwd: '/srv', hostname: 'yard', startedAt: ts(now - 120000 - i * 1000))))));
+        model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('y$i', 'acre', SessionAnnouncement(name: 'job $i', cwd: '/srv', hostname: 'acre', startedAt: ts(now - 120000 - i * 1000))))));
       }
       await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}), still: true));
       await tester.pump();
       final top = MediaQuery.paddingOf(tester.element(find.byType(SessionsScreen))).top;
-      final yard = find.text('yard');
-      final start = tester.getTopLeft(yard).dy;
+      final acre = find.text('acre');
+      final start = tester.getTopLeft(acre).dy;
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -500));
       await tester.pump();
-      final held = tester.getTopLeft(yard).dy;
-      expect(find.text('job 0').hitTestable(), findsNothing, reason: 'scrolled away');
+      final held = tester.getTopLeft(acre).dy;
+      expect(find.text('job 13').hitTestable(), findsNothing, reason: 'the oldest, first, scrolled away');
       expect(held, lessThan(start));
       expect(held, greaterThanOrEqualTo(top), reason: 'under the status bar, held at the top');
       expect(held, lessThan(top + 48));
-      expect(yard.hitTestable(), findsOneWidget, reason: 'on top of the rows passing under it');
+      expect(acre.hitTestable(), findsOneWidget, reason: 'on top of the rows passing under it');
       // On to laptop, whose name takes the top.
       await tester.dragUntilVisible(find.text('laptop'), find.byType(CustomScrollView), const Offset(0, -200));
-      await tester.drag(find.byType(CustomScrollView), const Offset(0, -400));
+      await tester.pump();
+      // Its name to the top, and a little of its sessions under it.
+      await tester.drag(find.byType(CustomScrollView), Offset(0, -(tester.getTopLeft(find.text('laptop')).dy - top) - 100));
       await tester.pump();
       final laptop = tester.getTopLeft(find.text('laptop')).dy;
       expect(laptop, greaterThanOrEqualTo(top));
       expect(laptop, lessThan(top + 48));
-      expect(yard.hitTestable(), findsNothing, reason: "pushed off by laptop's");
+      expect(acre.hitTestable(), findsNothing, reason: "pushed off by laptop's");
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(minutes: 31));
     });
@@ -1533,7 +1560,7 @@ void main() {
       await tester.pump();
       expect(find.text('deploy'), findsOneWidget, reason: 'ops is busy');
       expect(find.text('archive'), findsNothing, reason: 'old has been quiet for eight days');
-      await tester.tap(find.bySemanticsLabel('old, 1 session'));
+      await tester.tap(find.bySemanticsLabel('Unfold old'));
       await tester.pump();
       expect(find.text('archive'), findsOneWidget);
       expect(kept, {'+g:yard/old'}, reason: 'opened by choice, kept');
@@ -1542,7 +1569,7 @@ void main() {
       await tester.pump();
       expect(find.text('archive'), findsOneWidget, reason: 'still open');
       // A host folded: its count and an orange dot for its question.
-      await tester.tap(find.bySemanticsLabel('laptop, 1 asking, 1 new, 1 working, 3 sessions'));
+      await tester.tap(find.bySemanticsLabel('Fold laptop'));
       await tester.pump();
       expect(kept, {'+g:yard/old', 'h:laptop'});
       expect(find.text('release'), findsNothing);

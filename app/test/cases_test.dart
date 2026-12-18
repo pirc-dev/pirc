@@ -99,9 +99,9 @@ Object? call(String fn, List<Object?> a) {
       final s = Starts();
       return [for (final l in a[0] as List) s.update(sessions(l))];
     case 'order':
-      return (sessions(a[1])..sort(compare(starts(a[0]), title))).map((s) => s.id).toList();
+      return (sessions(a[0])..sort(compare(title))).map((s) => s.id).toList();
     case 'nextWaiting':
-      return nextWaiting(sessions(a[0]), {...(a[1] as List).cast<String>()}, compare(starts(a[2]), title), a[3] as String?)?.id;
+      return nextWaiting(sessions(a[0]), {...(a[1] as List).cast<String>()}, compare(title), a[2] as String?)?.id;
     case 'userIds':
       return userIds(items(a[0])).toList();
     case 'settle':
