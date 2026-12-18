@@ -198,6 +198,8 @@ export class Derivation {
       contextWindow: usage?.contextWindow ?? 0n,
       updateAvailable: part && (part.status === 2 || part.status === 3) ? c.pircdVersion : "",
       notificationsMuted: info?.muted ?? false,
+      pinned: info?.pinned ?? 0,
+      hidden: info?.hidden ?? false,
       latestMessage: latest?.text ? { fromUser: latest.from !== 0, text: latest.text, at: latest.at ? ms(latest.at) : undefined } : undefined,
       // v2 only where it is offered and its frames fit.
       models: (this.ctx.v2?.() ?? true) && this.ctx.budget() >= V2_FRAME_MIN ? [2] : [],
@@ -218,6 +220,9 @@ export class Derivation {
     if (RELOADS.some(has)) out.push("reload");
     if (has("navigate")) out.push("navigate_tree");
     if (has("quit")) out.push("stop");
+    // Pinning and hiding, from an agent that offers them (either way round).
+    if (action(s, "pin") || action(s, "unpin")) out.push("set_pinned");
+    if (action(s, "hide") || action(s, "unhide")) out.push("set_hidden");
     if (setting(s, 1)) out.push("list_models", "set_model");
     if (setting(s, 2)) out.push("set_thinking_level");
     const agent = this.ctx.computer().agents.find((a) => a.agent?.id === s.info?.agent?.id);
@@ -312,7 +317,7 @@ export class Derivation {
   translate(m: SessionMessage, s: SessionState): Translated {
     const id = m.requestId || requestIdOf(m);
     const cmd = (body: MessageInitShape<typeof SessionCommandSchema>["body"]): Translated => ({ kind: "command", command: create(SessionCommandSchema, { idempotencyKey: `${V1_KEY}${id}`, body }) });
-    const run = (actionId: string, extra: { entryId?: string; text?: string; ref?: string; summarize?: boolean } = {}): Translated => {
+    const run = (actionId: string, extra: { entryId?: string; text?: string; ref?: string; summarize?: boolean; pinned?: number } = {}): Translated => {
       const a = action(s, actionId);
       if (!a) return { kind: "reply", reply: errorReply(id, ErrorCode.INVALID, "this session's agent does not take that request; update it") };
       // Not now, while the agent works: busy, as today's pi says.
@@ -354,6 +359,10 @@ export class Derivation {
         return run("quit");
       case "setMuted":
         return run(b.value.muted ? "mute" : "unmute");
+      case "setPinned":
+        return b.value.pinned > 0 ? run("pin", { pinned: b.value.pinned }) : run("unpin");
+      case "setHidden":
+        return run(b.value.hidden ? "hide" : "unhide");
       case "historyRequest":
         return { kind: "reply", reply: this.history(s, id, b.value.limit, b.value.afterEntryId) };
       case "listModels": {

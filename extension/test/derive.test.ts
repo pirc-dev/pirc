@@ -596,3 +596,28 @@ test("a questionnaire's answer: each question's options, text and note, and the 
   assert.equal(a.note, "keep it small");
   assert.deepEqual(a.fields.map((f) => [f.questionId, f.optionIds, f.text, f.note]), [["c", ["o1"], "", "we run redis"], ["t", ["o0", "o1"], "and e2e", ""]]);
 });
+
+test("pinning and hiding: the session's place and hiding announced, and an old client's set_pinned and set_hidden as the agent's actions", () => {
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
+  const s = state(START);
+  let a = d.announcement(s);
+  assert.deepEqual([a.pinned, a.hidden, a.requests.includes("set_pinned"), a.requests.includes("set_hidden")], [0, false, false, false], "an agent without them offers neither");
+  s.info!.pinned = 1700000000000.5;
+  s.info!.hidden = true;
+  s.actions!.actions.push(...["pin", "unpin", "hide", "unhide"].map((id) => fromJson(ActionSchema, { id, available: true })));
+  a = d.announcement(s);
+  assert.deepEqual([a.pinned, a.hidden, a.requests.includes("set_pinned"), a.requests.includes("set_hidden")], [1700000000000.5, true, true, true]);
+  const run = (m: JsonValue) => {
+    const t = d.translate(fromJson(SessionMessageSchema, m), s);
+    assert.ok(t.kind === "command" && t.command.body.case === "action");
+    return [t.command.body.value.id, t.command.body.value.pinned];
+  };
+  assert.deepEqual(run({ setPinned: { requestId: "p1", pinned: 12.5 } }), ["pin", 12.5]);
+  assert.deepEqual(run({ setPinned: { requestId: "p2" } }), ["unpin", 0], "0 unpins, with no place");
+  assert.deepEqual(run({ setHidden: { requestId: "h1", hidden: true } }), ["hide", 0]);
+  assert.deepEqual(run({ setHidden: { requestId: "h2" } }), ["unhide", 0]);
+  // Only one of each pair offered (as pi words it): the other is refused, as for mute.
+  s.actions!.actions = s.actions!.actions.filter((x) => x.id !== "unhide");
+  const t = d.translate(fromJson(SessionMessageSchema, { setHidden: { requestId: "h3" } }), s);
+  assert.ok(t.kind === "reply" && t.reply.body.case === "error" && t.reply.body.value.code === ErrorCode.INVALID);
+});

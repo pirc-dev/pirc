@@ -35,6 +35,7 @@ the v1alpha1 messages out (and back).
 | starts_agents | only pircd's own launcher session, which it announces to old clients as today |
 | update_available | the computer's parts: the adapter's status 2 or 3, with its version |
 | notifications_muted | `info.muted` |
+| pinned, hidden | `info.pinned`, `info.hidden` |
 | latest_message | `info.latest`: `from_user` when its `from` is not 0, its text and time |
 | models | `[2]` |
 
@@ -129,6 +130,8 @@ numbers what it sends them itself, apart from the model's numbers:
 | launch, check_folder, list_past_sessions | the computer's Launch (the session's agent; under the request's ID as its launch ID, beside the session's pi), CheckFolder, ListPastSessions |
 | answer | Answer, the option by the index among those shown, and the revision from the Question's id: a derived Question's id is the request's id and its revision (`r1#2`), so pircd checks the revision the old client was shown, not the latest. A request changed since is refused (INVALID, "the question changed") rather than answered |
 | set_muted | RunAction `mute` or `unmute`, by `muted` |
+| set_pinned | RunAction `pin` with `pinned` as its place, or `unpin` when `pinned` is 0; offered when the session has either action |
+| set_hidden | RunAction `hide` or `unhide`, by `hidden`; offered when the session has either action |
 
 A request whose action is not listed, or not available, is answered
 INVALID with `unavailable_reason`, as today's "update it". That is the
