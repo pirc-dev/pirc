@@ -80,6 +80,10 @@ import { PHOTO_ENTRY, photosOf, preparePhotos, type PhotoData } from "./photos.t
 // The session's notifications muted or not (SetMuted), as an entry of its
 // file that pi keeps but does not show or send to the model.
 const MUTED_ENTRY = "pirc:muted";
+// Its place among the pinned sessions (SetPinned) and whether it is hidden
+// (SetHidden), kept the same way.
+const PINNED_ENTRY = "pirc:pinned";
+const HIDDEN_ENTRY = "pirc:hidden";
 import { launchEnv, launcherDescription, launchFolder, launchName, type Launcher } from "./launch.ts";
 import { withAttachments, type Saved } from "./attachments.ts";
 import { imageBlocks, shareOf, SHRINK_WAIT_MS, shrinkImages, shrinkingDone, type ImageBlock } from "./toolimages.ts";
@@ -275,6 +279,8 @@ export const REQUESTS: Record<Request, "change" | "question"> = {
   listTree: "question",
   checkFolder: "question",
   setMuted: "change",
+  setPinned: "change",
+  setHidden: "change",
 };
 // All a pi that only starts agents takes: it has no conversation.
 export const LAUNCHER_REQUESTS: readonly Request[] = ["launch", "checkFolder", "listPastSessions"];
@@ -540,6 +546,8 @@ export class Live {
       launcherUnavailable: launcher?.unavailable ?? "",
       updateAvailable: this.sink.updateAvailable(),
       notificationsMuted: this.muted(),
+      pinned: this.pinned(),
+      hidden: this.hidden(),
       launchId: this.sink.launchId,
       questions: this.sink.questions(),
       notice: this.notice.notice,
@@ -550,13 +558,29 @@ export class Live {
   // Whether the person muted the session's notifications: the latest
   // SetMuted kept in its file, so that a reload or a resume keeps it.
   muted(): boolean {
-    if (this.sink.startsAgents) return false;
+    return this.kept(MUTED_ENTRY, "muted") === true;
+  }
+
+  // Its place among the pinned sessions, 0 when not pinned, and whether it
+  // is hidden: the latest SetPinned and SetHidden kept in its file.
+  pinned(): number {
+    const v = this.kept(PINNED_ENTRY, "pinned");
+    return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0;
+  }
+
+  hidden(): boolean {
+    return this.kept(HIDDEN_ENTRY, "hidden") === true;
+  }
+
+  // The value of the latest entry of a type kept in the session's file.
+  private kept(type: string, key: string): unknown {
+    if (this.sink.startsAgents) return undefined;
     const entries = this.ctx.sessionManager.getEntries();
     for (let i = entries.length - 1; i >= 0; i--) {
-      const e = entries[i] as { type: string; customType?: string; data?: { muted?: unknown } };
-      if (e.type === "custom" && e.customType === MUTED_ENTRY) return e.data?.muted === true;
+      const e = entries[i] as { type: string; customType?: string; data?: Record<string, unknown> };
+      if (e.type === "custom" && e.customType === type) return e.data?.[key];
     }
-    return false;
+    return undefined;
   }
 
   /** The session's file, once pi has saved it (pi writes it with the first reply). */
@@ -1284,6 +1308,19 @@ export class Live {
       case "setMuted": {
         const { requestId, muted } = body.value;
         if (muted !== this.muted()) this.pi.appendEntry<{ muted: boolean }>(MUTED_ENTRY, { muted });
+        this.onAnnouncementChanged();
+        return respond(accepted(requestId));
+      }
+      case "setPinned": {
+        const { requestId } = body.value;
+        const pinned = Number.isFinite(body.value.pinned) && body.value.pinned > 0 ? body.value.pinned : 0;
+        if (pinned !== this.pinned()) this.pi.appendEntry<{ pinned: number }>(PINNED_ENTRY, { pinned });
+        this.onAnnouncementChanged();
+        return respond(accepted(requestId));
+      }
+      case "setHidden": {
+        const { requestId, hidden } = body.value;
+        if (hidden !== this.hidden()) this.pi.appendEntry<{ hidden: boolean }>(HIDDEN_ENTRY, { hidden });
         this.onAnnouncementChanged();
         return respond(accepted(requestId));
       }

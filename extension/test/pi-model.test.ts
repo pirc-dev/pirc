@@ -651,3 +651,29 @@ test("an image in pi's chat has a ref its bytes are fetched by, a piece at a tim
   assert.equal(gone.body.case === "rejection" && gone.body.value.code, 4);
   live.dispose();
 });
+
+test("pin and hide: offered as they change something, kept in pi's session file, read again by the next Live", async () => {
+  const { pi, sink, live, state, cmd } = await setup();
+  const offered = async () => {
+    live.onAnnouncementChanged();
+    await new Promise((r) => setTimeout(r, 10));
+    return state().actions?.actions.map((a) => a.id).filter((x) => /pin|hide/.test(x));
+  };
+  assert.deepEqual(await offered(), ["pin", "hide"]);
+  const before = Date.now();
+  assert.equal((await cmd({ case: "action", value: { id: "pin" } })).body.case, "accepted");
+  assert.ok(live.announcement().pinned >= before, "a pin with no place takes now");
+  await cmd({ case: "action", value: { id: "pin", pinned: 7.5 } });
+  await cmd({ case: "action", value: { id: "hide" } });
+  assert.deepEqual([live.announcement().pinned, live.announcement().hidden], [7.5, true]);
+  assert.deepEqual(await offered(), ["pin", "unpin", "unhide"]);
+  assert.deepEqual([state().info?.pinned, state().info?.hidden], [7.5, true]);
+  // A reload or a resume reads them from the file.
+  const again = new Live(pi.api(), pi.ctx(), sink, () => new Uint8Array(32), "i2", "reload", "", { pi: "t", extension: "t" });
+  assert.deepEqual([again.announcement().pinned, again.announcement().hidden], [7.5, true]);
+  await cmd({ case: "action", value: { id: "unpin" } });
+  await cmd({ case: "action", value: { id: "unhide" } });
+  assert.deepEqual([live.announcement().pinned, live.announcement().hidden], [0, false]);
+  again.dispose();
+  live.dispose();
+});

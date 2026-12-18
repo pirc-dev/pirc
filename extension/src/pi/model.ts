@@ -24,7 +24,7 @@ import {
 import type { SessionCommand, SessionReply } from "@pirc/protocol/session";
 import { SessionReplySchema } from "@pirc/protocol/session";
 
-import { ANSWERED, ANSWERED_OUTSIDE, BUSY, DISMISSED, EXPIRED, WITHDRAWN, CONFLICT, FAILED, GONE, INVALID, ModelSession, NOT_OFFERED, RATE_LIMITED, Refused, TIMED_OUT, type Handler } from "../model/session.ts";
+import { ANSWERED, ANSWERED_OUTSIDE, BUSY, DISMISSED, EXPIRED, WITHDRAWN, CONFLICT, FAILED, GONE, INVALID, ModelSession, NOT_OFFERED, pinPlace, RATE_LIMITED, Refused, TIMED_OUT, type Handler } from "../model/session.ts";
 import { BUILTIN_COMMANDS, PROMPT_ECHO_MS } from "../live.ts";
 import { itemImages, modelEntries, tailText } from "./items.ts";
 import { bytesAsked, bytesReply } from "../model/detail.ts";
@@ -338,6 +338,8 @@ export class PiModel {
       contextPercent: a.contextTokens !== undefined && a.contextWindow ? Math.min(100, Math.round((Number(a.contextTokens) / Number(a.contextWindow)) * 100)) : 0,
       latest: a.latestMessage ? { from: a.latestMessage.fromUser ? 1 : 0, text: a.latestMessage.text.slice(0, 300), at: a.latestMessage.at ? BigInt(timestampMs(a.latestMessage.at)) : 0n } : undefined,
       muted: a.notificationsMuted,
+      pinned: a.pinned,
+      hidden: a.hidden,
       launchId: a.launchId,
       pastId: this.live.sessionFile?.() ?? "",
       deliveries: [1, 2, 3],
@@ -386,6 +388,10 @@ export class PiModel {
       { id: "pi/reload", label: "Reload", req: "reload", available: idle, why: busy },
       { id: "quit", label: "Quit", req: "stop", available: true, why: "" },
       { id: a.notificationsMuted ? "unmute" : "mute", label: a.notificationsMuted ? "Unmute" : "Mute", req: "set_muted", available: true, why: "" },
+      // Pin also while pinned, to move it.
+      { id: "pin", label: "Pin", req: "set_pinned", available: true, why: "" },
+      ...(a.pinned ? [{ id: "unpin", label: "Unpin", req: "set_pinned", available: true, why: "" }] : []),
+      { id: a.hidden ? "unhide" : "hide", label: a.hidden ? "Unhide" : "Hide", req: "set_hidden", available: true, why: "" },
     ];
     this.model.actions({
       actions: list.filter((x) => can.has(x.req)).map((x) => ({ id: x.id, label: x.label, available: x.available, unavailableReason: x.available ? "" : x.why, takes: x.takes ?? [] })),
@@ -570,6 +576,12 @@ export class PiModel {
           case "mute":
           case "unmute":
             return void (await this.must({ case: "setMuted", value: { requestId, muted: a.id === "mute" } } as never));
+          case "pin":
+          case "unpin":
+            return void (await this.must({ case: "setPinned", value: { requestId, pinned: a.id === "pin" ? pinPlace(a.pinned, this.o.now) : 0 } } as never));
+          case "hide":
+          case "unhide":
+            return void (await this.must({ case: "setHidden", value: { requestId, hidden: a.id === "hide" } } as never));
         }
       },
       isCommandText: (text) => {

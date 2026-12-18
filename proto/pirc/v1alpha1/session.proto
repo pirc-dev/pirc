@@ -102,6 +102,14 @@ message SessionAnnouncement {
   // (v2alpha1 channel.proto): 2 when pircd hosts it on the model; empty
   // from older extensions, which speak only this protocol.
   repeated uint32 models = 30;
+  // The session's place among the pinned ones, on every client: 0 not
+  // pinned, otherwise ascending order, a new pin taking the time it was
+  // pinned (Unix ms) so that it comes last (SetPinned).
+  double pinned = 31;
+  // The person hid the session, on every client: a list folds it into its
+  // computer's hidden ones, and a question it asks does not bring it back
+  // (SetHidden).
+  bool hidden = 32;
 }
 
 // A message as a list of sessions shows it: its first line with text in
@@ -286,6 +294,8 @@ message SessionMessage {
     AttachmentChunk attachment_chunk = 31;
     CheckFolder check_folder = 32;
     SetMuted set_muted = 33;
+    SetPinned set_pinned = 35;
+    SetHidden set_hidden = 36;
     // Either way, on a self-hosted relay: a session protocol v2 frame
     // (v2alpha1 channel.proto), a ClientFrame from a client, a HostFrame
     // from pircd, which sends it to one client only (Routed.client_key).
@@ -489,6 +499,18 @@ message CheckFolder {
 message SetMuted {
   string request_id = 1;
   bool muted = 2;
+}
+
+// Pins the session at a place in the pinned list (SessionAnnouncement's
+// pinned), or unpins it with 0.
+message SetPinned {
+  string request_id = 1;
+  double pinned = 2;
+}
+
+message SetHidden {
+  string request_id = 1;
+  bool hidden = 2;
 }
 
 message Launch {

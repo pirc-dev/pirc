@@ -6,7 +6,7 @@
 // stand-in for pi (agent/standin.ts) carries the session to the computer's
 // pircd as a pi session is carried.
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,7 +20,7 @@ import { LAUNCH_ENV, onPath } from "../launch.ts";
 import { ModelAdapter } from "../model/adapter.ts";
 import type { PiFrameKind } from "../pircd/wire.ts";
 import { MODEL_MINOR } from "../pircd/wire.ts";
-import { ClaudeSession, photoLine } from "./model.ts";
+import { ClaudeSession, photoLine, type MarkStore } from "./model.ts";
 import { readLines } from "./lines.ts";
 import { HistoryParts } from "./parts.ts";
 import { pastSessions, queuedOf, stampsOf, stepsOf, titleOf } from "./past.ts";
@@ -98,6 +98,31 @@ const adapter = new ModelAdapter(
   async (list) => pastSessions(list, undefined, (id) => id === claude?.model.sessionId),
 );
 let claude: ClaudeSession | undefined;
+// What the person set on each session (mute, pin, hide), a file per
+// session beside host.json, so that a restart or a resume keeps it.
+const MARKS = join(dirname(configPath()), "claude-sessions");
+const marks: MarkStore = {
+  read(id) {
+    if (!/^[\w-]+$/.test(id)) return undefined;
+    try {
+      const m = JSON.parse(readFileSync(join(MARKS, `${id}.json`), "utf8"));
+      return {
+        muted: m.muted === true,
+        pinned: typeof m.pinned === "number" && Number.isFinite(m.pinned) && m.pinned > 0 ? m.pinned : 0,
+        hidden: m.hidden === true,
+      };
+    } catch {
+      return undefined;
+    }
+  },
+  write(id, m) {
+    if (!/^[\w-]+$/.test(id)) throw new Error(`not a session ID: ${id}`);
+    mkdirSync(MARKS, { recursive: true, mode: 0o700 });
+    const path = join(MARKS, `${id}.json`);
+    writeFileSync(`${path}.tmp`, JSON.stringify(m) + "\n", { mode: 0o600 });
+    renameSync(`${path}.tmp`, path);
+  },
+};
 function savePhoto(sessionId: string, data: Uint8Array, mediaType: string): string {
   const dir = join(PHOTOS, sessionId || "session");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -140,7 +165,7 @@ const s = standIn(
     version: VERSION,
     // Claude Code starts the bridge itself (the plugin's process.open).
     pid: process.ppid,
-    requests: ["prompt", "abort", "setModel", "setThinkingLevel", "compact", "rename", "answer", "attachmentChunk", "historyRequest", "listModels", "statsRequest", "listCommands", "setMuted"],
+    requests: ["prompt", "abort", "setModel", "setThinkingLevel", "compact", "rename", "answer", "attachmentChunk", "historyRequest", "listModels", "statsRequest", "listCommands", "setMuted", "setPinned", "setHidden"],
     models: () => MODELS,
     api: "anthropic-messages",
     prompt: (parts, steer) => command({ c: "prompt", text: promptText(parts), wait: steer ? false : undefined }),
@@ -493,6 +518,7 @@ function modelLine(e: Record<string, any>): void {
         // one that took its place.
         launchId: replaces ? undefined : process.env[LAUNCH_ENV],
         place: () => places.current,
+        marks,
       });
       c.onLine(e);
       void places.refresh();

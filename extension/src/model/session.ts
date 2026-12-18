@@ -679,3 +679,9 @@ export function snapshotState(s: SessionState): SessionState {
   for (const childId of ["", ...Object.keys(s.childLeaves)]) out.entries.push(...tail(conversation(s, childId).entries, WINDOW, WINDOW_BYTES).entries.map((e) => clone(EntrySchema, e)));
   return out;
 }
+
+/** Where a "pin" action puts the session: the place asked for, or now in
+ * Unix ms, after every earlier pin. */
+export function pinPlace(asked: number | undefined, now: () => number = Date.now): number {
+  return asked !== undefined && Number.isFinite(asked) && asked > 0 ? asked : now();
+}

@@ -310,6 +310,15 @@ message SessionInfo {
   // file, Claude Code's session ID), for restarting it; empty when the
   // agent cannot say.
   string past_id = 24;
+  // The session's place among the pinned ones, on every client: 0 not
+  // pinned, otherwise ascending order. A new pin takes the time it was
+  // pinned (Unix ms), so that it comes last; a move takes a value between
+  // its new neighbours ("pin" with RunAction.pinned).
+  double pinned = 25;
+  // The person hid the session, on every client: a list folds it into its
+  // computer's hidden ones, and a question it asks does not bring it back
+  // ("hide" and "unhide").
+  bool hidden = 26;
 }
 
 message Latest {
@@ -746,8 +755,9 @@ message Actions {
 }
 
 // Something the session can be asked to do: "stop", "quit", "clear",
-// "compact", "fork", "clone", "resume", "rename", "mute" and "unmute"
-// (each offered only when it changes something), "branches",
+// "compact", "fork", "clone", "resume", "rename", "mute", "unmute",
+// "unpin", "hide" and "unhide" (each offered only when it changes
+// something), "pin" (also while pinned, to move it), "branches",
 // "navigate", "rewind", "undo", "redo", "background" (a running tool),
 // "cancel" (one running tool call, ToolCall.cancellable), "archive",
 // "move", or an agent's own, prefixed with its id
@@ -982,6 +992,9 @@ message RunAction {
   string ref = 4;
   // navigate: summarise the branch left.
   bool summarize = 5;
+  // pin: the session's place among the pinned ones (SessionInfo.pinned);
+  // 0 takes the adapter's clock, now in Unix ms, which pins it last.
+  double pinned = 6;
 }
 
 message EditQueue {

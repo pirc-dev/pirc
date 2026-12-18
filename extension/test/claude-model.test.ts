@@ -1112,3 +1112,58 @@ test("usage: the steps' tokens summed, with the context and cost", () => {
   assert.equal(u.contextTokens, 40n);
   assert.equal(u.cost, 0.5);
 });
+
+test("mute, pin and hide are kept by session ID, read again at the next hello, and carried to a session that takes the place of one", async () => {
+  const kept = new Map<string, object>();
+  const marks = { read: (id: string) => kept.get(id), write: (id: string, m: object) => void kept.set(id, m) };
+  const session = (id: string, replaces?: string) => {
+    const sent: SessionEvent[] = [];
+    const c = new ClaudeSession({
+      version: "1", models: MODELS, command: async () => ({ ok: true, text: "" }), emit: (b) => sent.push(...b),
+      savePhoto: () => "", title: () => undefined, marks, replaces, now: () => 1_800_000_000_000,
+    });
+    c.onLine({ t: "hello", sessionId: id, cwd: "/w", transcript: "/t.jsonl", model: "claude-opus-5-5", history: [] });
+    const cmd = (body: any) => c.model.command(create(SessionCommandSchema, { idempotencyKey: "", body }), "phone");
+    const flush = () => { c.model.flush(); return reduce(emptyState(), sent); };
+    const offered = () => flush().actions?.actions.filter((a) => a.available).map((a) => a.id) ?? [];
+    return { cmd, flush, offered };
+  };
+  const a = session("s1");
+  assert.deepEqual(a.offered().filter((x) => /pin|hide/.test(x)), ["pin", "hide"]);
+  await a.cmd({ case: "action", value: { id: "pin" } });
+  assert.equal(a.flush().info?.pinned, 1_800_000_000_000, "a pin with no place takes now");
+  await a.cmd({ case: "action", value: { id: "pin", pinned: 12.5 } });
+  await a.cmd({ case: "action", value: { id: "hide" } });
+  await a.cmd({ case: "action", value: { id: "mute" } });
+  assert.deepEqual([a.flush().info?.pinned, a.flush().info?.hidden, a.flush().info?.muted], [12.5, true, true]);
+  assert.deepEqual(a.offered().filter((x) => /pin|hide|mute/.test(x)), ["unmute", "pin", "unpin", "unhide"]);
+  assert.deepEqual(kept.get("s1"), { muted: true, pinned: 12.5, hidden: true });
+
+  // The same session again (a restart, a resume of itself).
+  const b = session("s1");
+  assert.deepEqual([b.flush().info?.pinned, b.flush().info?.hidden, b.flush().info?.muted], [12.5, true, true]);
+  // One that takes its place keeps them, under its own ID.
+  const c = session("s2", "s1");
+  assert.deepEqual([c.flush().info?.pinned, c.flush().info?.hidden, c.flush().info?.muted], [12.5, true, true]);
+  await c.cmd({ case: "action", value: { id: "unpin" } });
+  await c.cmd({ case: "action", value: { id: "unhide" } });
+  assert.deepEqual(kept.get("s2"), { muted: true, pinned: 0, hidden: false });
+  assert.deepEqual(kept.get("s1"), { muted: true, pinned: 12.5, hidden: true }, "the first's are its own");
+  // A session never marked starts with none.
+  assert.deepEqual([session("s3").flush().info?.pinned, session("s3").flush().info?.hidden], [0, false]);
+});
+
+test("a mark that cannot be kept is refused and changes nothing", async () => {
+  const sent: SessionEvent[] = [];
+  const c = new ClaudeSession({
+    version: "1", models: MODELS, command: async () => ({ ok: true, text: "" }), emit: (b) => sent.push(...b),
+    savePhoto: () => "", title: () => undefined,
+    marks: { read: () => undefined, write: () => { throw new Error("disk full"); } },
+  });
+  c.onLine({ t: "hello", sessionId: "s1", cwd: "/w", transcript: "/t.jsonl", model: "claude-opus-5-5", history: [] });
+  const r = await c.model.command(create(SessionCommandSchema, { idempotencyKey: "", body: { case: "action", value: { id: "hide" } } }), "phone");
+  assert.equal(r.body.case, "rejection");
+  assert.match(r.body.case === "rejection" ? r.body.value.message : "", /could not keep it: disk full/);
+  c.model.flush();
+  assert.equal(reduce(emptyState(), sent).info?.hidden, false);
+});

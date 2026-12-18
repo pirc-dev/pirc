@@ -12,7 +12,7 @@ import { OptionSchema } from "@pirc/protocol/session";
 import { cutText, fileChange, images } from "../pi/items.ts";
 import { bytesAsked, bytesReply } from "../model/detail.ts";
 import { nextNumber, noticeText, plainText } from "../notice.ts";
-import { ANSWERED, ANSWERED_OUTSIDE, BUSY, CONFLICT, INVALID, DISMISSED, GONE, ModelSession, NOT_OFFERED, Refused, TIMED_OUT, WITHDRAWN, type Handler } from "../model/session.ts";
+import { ANSWERED, ANSWERED_OUTSIDE, BUSY, CONFLICT, FAILED, INVALID, DISMISSED, GONE, ModelSession, NOT_OFFERED, pinPlace, Refused, TIMED_OUT, WITHDRAWN, type Handler } from "../model/session.ts";
 
 // How long an answer waits for the plugin to say whether the ask took it.
 export const ANSWER_WAIT_MS = 30_000;
@@ -41,6 +41,14 @@ type Q = { question: string; header?: string; multiSelect?: boolean; options: { 
 
 /** What the session asks of the plugin: its commands, answered with a reply line. */
 export type PluginCommand = (c: Record<string, unknown>) => Promise<{ ok: boolean; text: string }>;
+
+/** What the person set on a session, which every client shares. */
+export type Marks = { muted?: boolean; pinned?: number; hidden?: boolean };
+
+export interface MarkStore {
+  read(sessionId: string): Marks | undefined;
+  write(sessionId: string, marks: Marks): void;
+}
 
 export interface ClaudeOptions {
   version: string;
@@ -73,6 +81,8 @@ export interface ClaudeOptions {
   queued?: (transcript: string) => { at: number; text: string }[];
   /** Where Claude Code's terminal is (place.ts), if known. */
   place?: () => Place | undefined;
+  /** What the person set on each session, kept across restarts, by session ID. */
+  marks?: MarkStore;
   now?: () => number;
 }
 
@@ -318,6 +328,13 @@ export class ClaudeSession {
     this.transcript = String(h.transcript ?? "");
     this.model = new ModelSession({ sessionId: String(h.sessionId), emit: this.o.emit, handler: this.handler(), now: this.o.now });
     this.name = this.o.title(this.transcript) ?? "";
+    // A session that took another's place in the process (a /clear, a
+    // resume) keeps the marks of the one it replaces until it has its own.
+    let marks = this.o.marks?.read(String(h.sessionId));
+    if (!marks && this.o.replaces) {
+      marks = this.o.marks?.read(this.o.replaces);
+      if (marks) this.o.marks?.write(String(h.sessionId), marks);
+    }
     this.model.info({
       agent: { id: "claude-code", name: "Claude Code", adapterVersion: this.o.version },
       name: this.name,
@@ -336,6 +353,9 @@ export class ClaudeSession {
       // The plugin left the oldest rows out, or all of them.
       historyPartial: h.historyPartial === true,
       place: placeInfo(this.o.place?.()),
+      muted: marks?.muted === true,
+      pinned: marks?.pinned ?? 0,
+      hidden: marks?.hidden === true,
     });
     this.settings();
     this.actions();
@@ -693,6 +713,18 @@ export class ClaudeSession {
     });
   }
 
+  // Sets what the person set on the session, kept for its next run.
+  private mark(change: Marks): void {
+    const i = this.model.state.info;
+    try {
+      this.o.marks?.write(this.model.sessionId, { muted: !!i?.muted, pinned: i?.pinned ?? 0, hidden: !!i?.hidden, ...change });
+    } catch (e) {
+      throw new Refused(FAILED, `could not keep it: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    this.model.infoChange(change);
+    this.actions();
+  }
+
   private actions(): void {
     this.model.actions({
       actions: [
@@ -703,6 +735,11 @@ export class ClaudeSession {
         { id: "claude-code/reload", label: "Reload", available: !this.working, unavailableReason: this.working ? "stop the turn first" : "" },
         { id: "mute", label: "Mute", available: !this.model.state.info?.muted },
         { id: "unmute", label: "Unmute", available: !!this.model.state.info?.muted },
+        // Pin also while pinned, to move it.
+        { id: "pin", label: "Pin", available: true },
+        { id: "unpin", label: "Unpin", available: !!this.model.state.info?.pinned },
+        { id: "hide", label: "Hide", available: !this.model.state.info?.hidden },
+        { id: "unhide", label: "Unhide", available: !!this.model.state.info?.hidden },
       ],
     });
   }
@@ -984,9 +1021,13 @@ export class ClaudeSession {
             return;
           case "mute":
           case "unmute":
-            this.model.infoChange({ muted: a.id === "mute" });
-            this.actions();
-            return;
+            return this.mark({ muted: a.id === "mute" });
+          case "pin":
+          case "unpin":
+            return this.mark({ pinned: a.id === "pin" ? pinPlace(a.pinned, () => this.now()) : 0 });
+          case "hide":
+          case "unhide":
+            return this.mark({ hidden: a.id === "hide" });
         }
       },
       // Only a command Claude Code has: "/tmp is full" is a prompt. A

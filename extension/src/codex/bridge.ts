@@ -124,7 +124,7 @@ async function bridge(thread: string): Promise<void> {
     {
       name: "Codex",
       version: VERSION,
-      requests: ["prompt", "abort", "setModel", "setThinkingLevel", "compact", "rename", "answer", "attachmentChunk", "historyRequest", "listModels", "statsRequest", "setMuted"],
+      requests: ["prompt", "abort", "setModel", "setThinkingLevel", "compact", "rename", "answer", "attachmentChunk", "historyRequest", "listModels", "statsRequest", "setMuted", "setPinned", "setHidden"],
       models: () => models,
       api: "openai-responses",
       prompt: async (parts, steer) => {
