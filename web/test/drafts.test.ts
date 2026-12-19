@@ -28,3 +28,14 @@ test("only the chats written in most recently keep theirs", () => {
   assert.equal(loadDraft("c104", 200), "text 104");
   assert.equal(Object.keys(JSON.parse(store.get("pirc.drafts")!)).length, 100);
 });
+
+test("a draft kept by the chat's ID, from before drafts were kept by conversation, moves to its conversation", async () => {
+  const { takeDraft } = await import("../page/src/drafts.ts");
+  store.clear();
+  saveDraft("h-i1", "the old one", 0);
+  assert.equal(takeDraft("h s-1", "h-i1", 1), "the old one");
+  assert.equal(loadDraft("h-i1", 1), "", "moved, not left to come back");
+  assert.equal(loadDraft("h s-1", 1), "the old one");
+  saveDraft("h s-1", "", 2);
+  assert.equal(takeDraft("h s-1", "h-i1", 3), "", "cleared once sent: nothing comes back");
+});

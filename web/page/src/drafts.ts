@@ -34,3 +34,16 @@ export function saveDraft(id: string, text: string, now = Date.now()): void {
     // Not kept: the draft lasts while the chat is open.
   }
 }
+
+// The draft kept by [key]; else one kept by [old], the chat's ID, from
+// before drafts were kept by conversation, moved to [key].
+export function takeDraft(key: string, old: string, now = Date.now()): string {
+  const text = loadDraft(key, now);
+  if (text || key === old) return text;
+  const was = loadDraft(old, now);
+  if (was) {
+    saveDraft(old, "", now);
+    saveDraft(key, was, now);
+  }
+  return was;
+}

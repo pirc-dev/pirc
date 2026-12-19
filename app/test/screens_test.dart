@@ -2784,24 +2784,28 @@ void main() {
     await phone(tester);
     final model = await fixture(tester);
     final drafts = MemoryDrafts(now: () => now);
+    // Kept by the chat's ID, as before drafts were kept by conversation.
     await drafts.save('0101010101010101-i3', 'and the README');
+    final key = model.markKeyOf('0101010101010101-i3');
+    expect(key, isNot('0101010101010101-i3'));
     await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i3', drafts: drafts)));
     await tester.pump();
     expect(find.text('and the README'), findsOneWidget, reason: 'the draft, back in the box');
+    expect(await drafts.load('0101010101010101-i3'), '', reason: 'moved to its conversation');
     await tester.enterText(find.byType(CupertinoTextField), 'and the README too');
     await tester.pump(const Duration(milliseconds: 500));
-    expect(await drafts.load('0101010101010101-i3'), 'and the README too');
+    expect(await drafts.load(key), 'and the README too');
     // Left before it was kept: kept on leaving.
     await tester.enterText(find.byType(CupertinoTextField), 'and the README, both');
     await tester.pumpWidget(const SizedBox());
-    expect(await drafts.load('0101010101010101-i3'), 'and the README, both');
+    expect(await drafts.load(key), 'and the README, both');
     // Back, and sent: cleared.
     await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i3', drafts: drafts)));
     await tester.pump();
     expect(find.text('and the README, both'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('send')));
     await tester.pump(const Duration(milliseconds: 500));
-    expect(await drafts.load('0101010101010101-i3'), '');
+    expect(await drafts.load(key), '');
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 1));
   }, skip: !drawsGoldens, variant: ios);

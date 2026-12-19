@@ -4,7 +4,7 @@ import Markdown from "react-markdown";
 import type { AssistantItem, ChatItem, ChatView, SessionView, ToolItem, UserItem } from "../../core/view.ts";
 import { live } from "./live.ts";
 import { FILES_MAX, IMAGES_MAX } from "../../core/api.ts";
-import { followed } from "../../core/conversation.ts";
+import { followed, markKey } from "../../core/conversation.ts";
 import { Icon } from "./icons.tsx";
 import { free, useKey, useKeys } from "./keys.ts";
 import { afterLayers, layerOpen, useLayer } from "./layer.ts";
@@ -22,7 +22,7 @@ import { Called, Folded, Messaged, Opened, OpenTools, Tool, ToolViews, Waiting }
 import { ToolsView } from "./Tools.tsx";
 import { Composer } from "./Composer.tsx";
 import { CopyButton } from "./Copy.tsx";
-import { loadDraft, saveDraft } from "./drafts.ts";
+import { saveDraft, takeDraft } from "./drafts.ts";
 import type { Attachment, PickedFile } from "./attach.ts";
 import { Thumbs } from "./Images.tsx";
 import { FileChips } from "./Files.tsx";
@@ -77,9 +77,29 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gone, menuOpen]);
   const [notice, setNotice] = useState<Notice>();
-  // What is being written, kept when the chat is left (drafts.ts).
-  const [text, setText] = useState(() => loadDraft(p.id));
-  useEffect(() => saveDraft(p.id, text), [p.id, text]);
+  const s = p.session;
+  // The session as last seen, for where it ran once it has ended.
+  const seen = useRef(s);
+  if (s) seen.current = s;
+  // What is being written, kept when the chat is left (drafts.ts), by its
+  // conversation (markKey) once its session is known, so that a resumed
+  // one keeps it.
+  const draftKey = seen.current ? markKey(seen.current) : p.id;
+  const [text, setText] = useState(() => takeDraft(draftKey, p.id));
+  const keyed = useRef(draftKey);
+  useEffect(() => {
+    if (keyed.current !== draftKey) {
+      keyed.current = draftKey;
+      const kept = text ? "" : takeDraft(draftKey, p.id);
+      if (kept) {
+        setText(kept);
+        return;
+      }
+    }
+    saveDraft(draftKey, text);
+    // p.id is fixed for the chat (its key in App).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftKey, text]);
   // Images and files to send with it; not kept with the draft.
   const [images, setImages] = useState<Attachment[]>([]);
   const [files, setFiles] = useState<PickedFile[]>([]);
@@ -113,10 +133,6 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
   }, [p.wide]);
   // A reload for a new version would lose both.
   useHold(text !== "" || pending.length > 0);
-  const s = p.session;
-  // The session as last seen, for where it ran once it has ended.
-  const seen = useRef(s);
-  if (s) seen.current = s;
   // Ended, the chat keeps its name, marked so.
   const ended = !s && !p.loading ? seen.current : undefined;
   // Its conversation resumed in a new process, or running in a newer one:
@@ -147,11 +163,12 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
     const loaded = at > 0 ? userIds(items.slice(0, at)) : undefined;
     setPending((ps) => settle(loaded?.size ? ps.map((x) => ({ ...x, before: new Set([...x.before, ...loaded]) })) : ps, items));
   }, [items]);
-  // Open, its latest message has been read.
+  // Open, its latest message has been read: kept by its conversation.
   const lastAt = s?.last?.at;
+  const readKey = s ? markKey(s) : p.id;
   useEffect(() => {
-    if (lastAt !== undefined) markSeen(p.id, lastAt);
-  }, [p.id, lastAt]);
+    if (lastAt !== undefined) markSeen(readKey, lastAt);
+  }, [readKey, lastAt]);
   // pi idle with a message still queued: stopped, pi puts its queue back
   // in its input box, unsent.
   const idle = s && !s.working && !s.compacting;

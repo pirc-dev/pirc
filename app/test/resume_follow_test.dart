@@ -1,7 +1,9 @@
 // A conversation followed by its session ID, not its process: quit and
 // resumed on the computer (claude --resume, pi --session), it comes back
 // in a new process, and a chat open on it, and its row, go with it.
+import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc/app/drafts.dart';
 import 'package:pirc/core/protocol.dart';
 import 'package:pirc/ui/chat_screen.dart';
 import 'screens_test.dart' as t;
@@ -64,6 +66,29 @@ void main() {
     expect(opened, isEmpty);
     expect(find.text('This session has ended'), findsOneWidget);
     // The history asked of the new process: its deadline passes.
+    await tester.pump(const Duration(minutes: 1));
+  });
+
+  testWidgets('resumed in a new process, the session keeps its unread mark and its draft', (tester) async {
+    await t.phone(tester);
+    final model = await t.fixture(tester);
+    final drafts = MemoryDrafts();
+    await tester.pumpWidget(t.frame(ChatScreen(model: model, id: '0101010101010101-i3', drafts: drafts, open: (_) {})));
+    await tester.pump();
+    await tester.enterText(find.byType(CupertinoTextField), 'and the README');
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpWidget(const SizedBox());
+    model.markUnread('0101010101010101-i3');
+    model.client.onFrame(Frame(sessionEnded: SessionEnded(session: SessionRef(hostKey: t.hostKey, sessionId: 's-i3', instanceId: 'i3'))));
+    await tester.pump(const Duration(seconds: 10));
+    model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: _as('i9', 's-i3'))));
+    await tester.pump(const Duration(seconds: 10));
+    expect(model.news, contains('0101010101010101-i9'), reason: 'still unread');
+    await tester.pumpWidget(t.frame(ChatScreen(model: model, id: '0101010101010101-i9', drafts: drafts, open: (_) {})));
+    await tester.pump();
+    expect(find.text('and the README'), findsOneWidget, reason: 'its draft, back in the box');
+    expect(model.news, isNot(contains('0101010101010101-i9')), reason: 'opened: read');
+    await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 1));
   });
 }

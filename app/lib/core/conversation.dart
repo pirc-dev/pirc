@@ -11,6 +11,10 @@ String? conversationOf(SessionView s) {
   return '${at < 0 ? s.id : s.id.substring(0, at)} ${s.sessionId}';
 }
 
+// What a session's read mark and draft are kept by: its conversation, so
+// that a resumed one keeps them; its chat ID where its agent gave no ID.
+String markKey(SessionView s) => conversationOf(s) ?? s.id;
+
 // Of two processes running the same conversation, the one started later;
 // the later in the list where neither says.
 bool _newer(SessionView a, SessionView than) => (a.startedAt ?? 0) >= (than.startedAt ?? 0);

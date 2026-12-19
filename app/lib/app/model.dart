@@ -71,8 +71,23 @@ class PircModel extends ChangeNotifier {
   final _pending = <String, List<Pending<StoredImage>>>{};
   // Each session's files on their way, until their Prompt goes.
   final _uploading = <String, Future<void>>{};
-  // Sessions finished since the reader last opened them.
-  final news = <String>{};
+  // Sessions finished since the reader last opened them, by conversation
+  // (markKey), so that one quit and resumed in a new process keeps its
+  // mark; kept while it is gone, for when it comes back.
+  final _news = <String>{};
+  // Each session's markKey, by chat ID, as last announced.
+  final _keys = <String, String>{};
+
+  // The sessions with news, by chat ID.
+  Set<String> get news => {for (final s in client.snapshot().sessions) if (_news.contains(markKey(s))) s.id};
+
+  // The read mark's and draft's key of a chat: its conversation's, once
+  // its session is known.
+  String markKeyOf(String id) {
+    if (_keys[id] case final k?) return k;
+    final s = session(id);
+    return s == null ? id : markKey(s);
+  }
   var _nextKey = 0;
 
   RelayView get relay => client.snapshot().relay;
@@ -141,7 +156,9 @@ class PircModel extends ChangeNotifier {
         _shownKnown(session.id);
         final was = _working[session.id];
         _working[session.id] = session.working;
-        if (was == true && !session.working && (_onScreen[session.id] ?? 0) == 0) news.add(session.id);
+        final key = _keys[session.id] = markKey(session);
+        // Read while on screen, in this process or another of its conversation.
+        if (was == true && !session.working && !_onScreen.keys.any((id) => markKeyOf(id) == key)) _news.add(key);
         _settle(session.id);
       case ChatReset(:final id) || ChatItemChanged(:final id):
         _settle(id);
@@ -149,7 +166,7 @@ class PircModel extends ChangeNotifier {
       case SessionGone(:final id):
         _openedAt.remove(id);
         _pending.remove(id);
-        news.remove(id);
+        _keys.remove(id);
         _working.remove(id);
       default:
     }
@@ -228,11 +245,11 @@ class PircModel extends ChangeNotifier {
   // Marked read or unread from the list, as a mail app's: unread, it is
   // news again until its chat is next opened.
   void markRead(String id) {
-    if (news.remove(id)) notifyListeners();
+    if (_news.remove(markKeyOf(id))) notifyListeners();
   }
 
   void markUnread(String id) {
-    if (news.add(id)) notifyListeners();
+    if (_news.add(markKeyOf(id))) notifyListeners();
   }
 
   var _gone = false;
@@ -259,7 +276,7 @@ class PircModel extends ChangeNotifier {
     _openedAt[id] = now();
     _keep(id);
     // A chat opens as a screen is built: the list hears of it after.
-    if (news.remove(id)) {
+    if (_news.remove(markKeyOf(id))) {
       scheduleMicrotask(() {
         if (!_gone) notifyListeners();
       });

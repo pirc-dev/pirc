@@ -196,7 +196,17 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
   }
 
   Future<void> _loadDraft() async {
-    final draft = await widget.drafts?.load(widget.id) ?? '';
+    final key = widget.model.markKeyOf(widget.id);
+    var draft = await widget.drafts?.load(key) ?? '';
+    // One kept by the chat's ID, before drafts were kept by conversation:
+    // moved to its conversation.
+    if (draft.isEmpty && key != widget.id) {
+      draft = await widget.drafts?.load(widget.id) ?? '';
+      if (draft.isNotEmpty) {
+        await widget.drafts?.save(widget.id, '');
+        await widget.drafts?.save(key, draft);
+      }
+    }
     if (!mounted) return;
     // Something written meanwhile wins.
     if (draft.isNotEmpty && _text.text.isEmpty) _text.text = draft;
@@ -212,7 +222,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
 
   void _saveDraft() {
     _keepDraft?.cancel();
-    if (_drafted) widget.drafts?.save(widget.id, _text.text);
+    if (_drafted) widget.drafts?.save(widget.model.markKeyOf(widget.id), _text.text);
   }
 
   @override

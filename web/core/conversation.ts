@@ -12,6 +12,12 @@ export function conversationOf(s: Held): string | undefined {
   return `${at < 0 ? s.id : s.id.slice(0, at)} ${s.sessionId}`;
 }
 
+// What a session's read mark and draft are kept by: its conversation, so
+// that a resumed one keeps them; its chat ID where its agent gave no ID.
+export function markKey(s: Held): string {
+  return conversationOf(s) ?? s.id;
+}
+
 // Of two processes running the same conversation, the one started later;
 // the later in the list where neither says.
 const newer = (a: Held, than: Held) => (a.startedAt ?? 0) >= (than.startedAt ?? 0);

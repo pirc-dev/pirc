@@ -1,8 +1,10 @@
-// How far each session's chat has been read, in this browser only: the
+// How far each session's chat has been read, in this browser only, by its
+// conversation (markKey), so that one resumed in a new process keeps it: the
 // time of its latest message when it was last open. A session whose latest
 // message is newer, and which has stopped working, has news. Times are the
 // host's, as the messages', so clocks that disagree do not matter.
 import type { SessionView } from "../../core/view.ts";
+import { markKey } from "../../core/conversation.ts";
 
 const KEY = "pirc.seen";
 // Kept for the most recently read sessions only.
@@ -33,7 +35,9 @@ export function onSeen(f: () => void): () => void {
   return () => listeners.delete(f);
 }
 
-export function markSeen(id: string, at: number): void {
+// [key]: the session's markKey.
+export function markSeen(key: string, at: number): void {
+  const id = key;
   const seen = load();
   if ((seen[id] ?? -1) >= at) return;
   seen[id] = at;
@@ -43,7 +47,8 @@ export function markSeen(id: string, at: number): void {
 
 // Marked unread from the list: read up to just before its latest message,
 // so that it has news again, until it is next opened.
-export function markUnseen(id: string, at: number): void {
+export function markUnseen(key: string, at: number): void {
+  const id = key;
   const seen = load();
   seen[id] = at - 1;
   save(seen);
@@ -59,11 +64,12 @@ export function withNews(sessions: SessionView[]): Set<string> {
   const news = new Set<string>();
   let changed = false;
   for (const s of sessions) {
-    if (!(s.id in seen)) {
+    const key = markKey(s);
+    if (!(key in seen)) {
       if (!s.last) continue;
-      seen[s.id] = s.last.at;
+      seen[key] = s.last.at;
       changed = true;
-    } else if (s.last && s.last.at > seen[s.id] && !s.working && !s.compacting) news.add(s.id);
+    } else if (s.last && s.last.at > seen[key] && !s.working && !s.compacting) news.add(s.id);
   }
   if (changed) save(seen);
   return news;

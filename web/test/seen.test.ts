@@ -20,3 +20,16 @@ test("a turn that ends while its chat is open is read; one that ends after it is
   assert.deepEqual([...withNews([session(300, true)])], [], "not while it works");
   assert.deepEqual([...withNews([session(300, false)])], ["h-i1"]);
 });
+
+test("read marks are kept by conversation: a session resumed in a new process keeps its mark, read or not", async () => {
+  const { markKey } = await import("../core/conversation.ts");
+  store.clear();
+  const at = (id: string, last: number) => ({ id, sessionId: "s-1", working: false, compacting: false, last: { at: last } }) as unknown as S;
+  assert.deepEqual([...withNews([at("h-i1", 100)])], [], "first seen: read");
+  // Read to 100; then a reply at 200 while the chat was closed: news.
+  assert.deepEqual([...withNews([at("h-i1", 200)])], ["h-i1"]);
+  // Quit and resumed: the same conversation in process i9 is still unread.
+  assert.deepEqual([...withNews([at("h-i9", 200)])], ["h-i9"]);
+  markSeen(markKey(at("h-i9", 200)), 200);
+  assert.deepEqual([...withNews([at("h-i1", 200)])], [], "read in the new process: read in the old one too");
+});
