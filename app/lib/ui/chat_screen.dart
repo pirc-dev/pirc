@@ -18,6 +18,7 @@ import 'package:flutter/services.dart';
 import '../app/drafts.dart';
 import '../app/model.dart';
 import '../core/chat.dart';
+import '../core/conversation.dart';
 import '../core/attachments.dart';
 import '../core/images.dart';
 import '../core/names.dart';
@@ -118,6 +119,8 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
   var _wasThere = false;
   // The session as last seen, for where it ran once it has ended.
   SessionView? _seen;
+  // Gone to its conversation in another process (conversation.dart).
+  var _following = false;
   // What an action answered, or why it failed, under the header.
   ({String text, bool bad})? _notice;
   // The header's cost and context, asked of pi when the chat opens, after
@@ -559,6 +562,16 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
         if (s != null) {
           _wasThere = true;
           _seen = s;
+        }
+        // Its conversation resumed in a new process, or running in a newer
+        // one: the chat goes there, however long it was gone.
+        if (_seen case final was? when !_following && widget.open != null) {
+          if (followed(was, model.client.snapshot().sessions) case final next?) {
+            _following = true;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) widget.open!(next.id);
+            });
+          }
         }
         final ended = s == null && _wasThere;
         final live = model.chat(widget.id);

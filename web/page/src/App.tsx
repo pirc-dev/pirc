@@ -19,9 +19,10 @@ import { pageTitle, waiting, waitingList, waitingSaid } from "./title.ts";
 import { asks, Status } from "./Status.tsx";
 import { hostOf } from "./beside.ts";
 import type { SessionView } from "../../core/view.ts";
+import { onePerConversation } from "../../core/conversation.ts";
 import { title } from "./names.ts";
 
-function usePath(): [string, (p: string) => void] {
+function usePath(): [string, (p: string, replace?: boolean) => void] {
   const [path, setPath] = useState(location.pathname);
   useEffect(() => {
     const on = () => setPath(location.pathname);
@@ -31,8 +32,8 @@ function usePath(): [string, (p: string) => void] {
   // The screen follows even when the address is there already (pairing
   // replaces its own address before it is done). The same function each
   // time, so that what is given it is kept (the session list).
-  const go = useCallback((p: string) => {
-    if (p !== location.pathname) history.pushState(null, "", p);
+  const go = useCallback((p: string, replace = false) => {
+    if (p !== location.pathname) history[replace ? "replaceState" : "pushState"](null, "", p);
     setPath(p);
   }, []);
   return [path, go];
@@ -78,6 +79,8 @@ export function App() {
   // session list is not drawn again for each word of a reply.
   const scopeKey = list.current;
   const scope = useMemo(() => scopeOf(scopeKey) ?? {}, [scopeKey]);
+  // One row per conversation: a resumed one in a new process is the same.
+  const listed = useMemo(() => onePerConversation(state.sessions), [state.sessions]);
   const openChat = useCallback((id: string) => go(`/s/${encodeURIComponent(id)}`), [go]);
   // A host or group named in a chat's header, tapped, or a page of the
   // list opened from it: on a phone, its list in the chat's place; wide,
@@ -153,8 +156,8 @@ export function App() {
       waiting={waitingList(state.sessions, withNews(state.sessions))}
       open={openChat}
       banner={(state.loaded || slow) && <Banner relay={state.relay.state} reason={state.relay.reason} stream={state.stream} />}
-      list={<Sessions key={list.current} sessions={state.sessions} launchers={state.launchers} listing={listing} pendingHosts={state.pendingHosts} scope={scope} open={openChat} go={goScope} selected={chatId} settings={toggleSettings} inSettings={settings} wide={wide} />}
-      chat={settings ? <Settings back={() => go(before.current)} wide={wide} devices={state.devices} connected={state.relay.state === "ready"} /> : chatId ? <Chat key={chatId} id={chatId} session={session} chat={state.chat} loading={listing === "loading"} sessions={state.sessions} back={() => go(list.current)} wide={wide} open={(id) => go(`/s/${encodeURIComponent(id)}`)} show={(s) => {
+      list={<Sessions key={list.current} sessions={listed} launchers={state.launchers} listing={listing} pendingHosts={state.pendingHosts} scope={scope} open={openChat} go={goScope} selected={chatId} settings={toggleSettings} inSettings={settings} wide={wide} />}
+      chat={settings ? <Settings back={() => go(before.current)} wide={wide} devices={state.devices} connected={state.relay.state === "ready"} /> : chatId ? <Chat key={chatId} id={chatId} session={session} chat={state.chat} loading={listing === "loading"} sessions={state.sessions} back={() => go(list.current)} wide={wide} open={(id) => go(`/s/${encodeURIComponent(id)}`)} follow={(id) => go(`/s/${encodeURIComponent(id)}`, true)} show={(s) => {
         if (!wide) return goScope(s);
         list.current = scopePath(s);
         setSideHidden(false);

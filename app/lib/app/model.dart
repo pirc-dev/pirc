@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 
 import '../core/attachments.dart';
 import '../core/client.dart';
+import '../core/conversation.dart';
 import '../core/images.dart';
 import '../core/names.dart';
 import '../core/order.dart';
@@ -79,7 +80,8 @@ class PircModel extends ChangeNotifier {
   List<SessionView> get sessions {
     final list = [for (final s in client.snapshot().sessions) if (s.startsAgents != true) s];
     _turnStarts = _starts.update(list);
-    return list..sort(compare(title));
+    // One row per conversation: a resumed one in a new process is the same.
+    return onePerConversation(list)..sort(compare(title));
   }
 
   SessionView? session(String id) => client.snapshot().sessions.where((s) => s.id == id && s.startsAgents != true).firstOrNull;

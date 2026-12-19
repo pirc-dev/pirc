@@ -4,6 +4,7 @@ import Markdown from "react-markdown";
 import type { AssistantItem, ChatItem, ChatView, SessionView, ToolItem, UserItem } from "../../core/view.ts";
 import { live } from "./live.ts";
 import { FILES_MAX, IMAGES_MAX } from "../../core/api.ts";
+import { followed } from "../../core/conversation.ts";
 import { Icon } from "./icons.tsx";
 import { free, useKey, useKeys } from "./keys.ts";
 import { afterLayers, layerOpen, useLayer } from "./layer.ts";
@@ -64,7 +65,7 @@ interface Notice {
 // [loading]: the sessions are not known yet (listing.ts), so a session
 // missing from them has not ended, only not come. [sessions]: those
 // running, one of which may open a new pi in an ended one's place.
-export function Chat(p: { id: string; session: SessionView | undefined; chat: ChatView | undefined; loading?: boolean; sessions?: SessionView[]; back: () => void; wide?: boolean; open?: (id: string) => void; show?: (scope: Scope) => void }) {
+export function Chat(p: { id: string; session: SessionView | undefined; chat: ChatView | undefined; loading?: boolean; sessions?: SessionView[]; back: () => void; wide?: boolean; open?: (id: string) => void; follow?: (id: string) => void; show?: (scope: Scope) => void }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const markdown = useMarkdown();
   const menu = useLayer(menuOpen, () => setMenuOpen(false));
@@ -118,6 +119,14 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
   if (s) seen.current = s;
   // Ended, the chat keeps its name, marked so.
   const ended = !s && !p.loading ? seen.current : undefined;
+  // Its conversation resumed in a new process, or running in a newer one:
+  // the chat goes there, however long it was gone, in this chat's place.
+  const next = seen.current && p.follow ? followed(seen.current, p.sessions ?? []) : undefined;
+  useEffect(() => {
+    if (next) p.follow?.(next.id);
+    // Once for each process it goes to.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [next?.id]);
   const items = p.chat?.items;
   // Sending needs the chat as it is, to tell pi's copy of a message from an
   // earlier one with the same text.
