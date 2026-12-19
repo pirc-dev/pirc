@@ -7,11 +7,11 @@
 // two versions with one counter. It follows the stored record too: another
 // tab's newer list, ending or leaving reaches it at once, and it reads the
 // record again at each login.
-import { fromBinary, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
+import { create, fromBinary, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { ComputerReplySchema, ComputerRequestSchema, SessionCommandSchema, SessionReplySchema, type ComputerRequest, type SessionCommand } from "@pirc/protocol/v2";
 import { ROLE_COMPUTER, type E2e } from "@pirc/e2e";
 import type { Noise, SodiumStaticKey } from "@pirc/e2e/noise";
-import { ListBodySchema, type ListBody } from "@pirc/protocol/v1alpha2";
+import { FrameSchema, ListBodySchema, type ListBody } from "@pirc/protocol/v1alpha2";
 import { browserSocket, HostedConnection, type OpenSocket } from "@pirc/relay-client/hosted";
 
 import { HostedSessions, type HostedList } from "../../../core/hosted/sessions.ts";
@@ -79,6 +79,8 @@ export class BrowserAccount {
       listCounter: () => this.newest.counter,
       open: o.open ?? browserSocket,
       onFrame: (f) => {
+        const l = this.leaving;
+        if (l && (f.body.case === "done" || f.body.case === "error") && f.body.value.requestId === l.id) return l.settle(f.body.case === "done");
         if (!this.over) this.sessions?.onFrame(f);
       },
       onState: (s) => {
@@ -170,6 +172,29 @@ export class BrowserAccount {
   stop(): void {
     this.over = true;
     this.dispose();
+  }
+
+  private leaving: { id: string; settle: (done: boolean) => void } | undefined;
+
+  /**
+   * Tells the relay this browser leaves the account, so that the account's
+   * phone takes it off the list: true once the relay says done. False when
+   * not connected, refused (a relay without LeaveAccount) or unanswered
+   * within `timeoutMs`; the browser forgets its keys all the same.
+   */
+  leave(timeoutMs = 5000): Promise<boolean> {
+    if (this.over || this.conn.current.kind !== "ready") return Promise.resolve(false);
+    const id = `leave${Date.now()}`;
+    return new Promise((resolve) => {
+      const settle = (done: boolean) => {
+        clearTimeout(timer);
+        if (this.leaving?.id === id) this.leaving = undefined;
+        resolve(done);
+      };
+      const timer = setTimeout(() => settle(false), timeoutMs);
+      this.leaving = { id, settle };
+      if (!this.conn.send(create(FrameSchema, { body: { case: "leaveAccount", value: { requestId: id } } }))) settle(false);
+    });
   }
 
   private dispose(): void {

@@ -389,6 +389,14 @@ class HostedRun {
     return sessions.request(id, Frame(deleteAccount: DeleteAccount(requestId: id)));
   }
 
+  /// Tells the relay this device leaves the account, so that the
+  /// account's phone takes it off the list. Done before the relay closes
+  /// this key's connections; a relay without LeaveAccount refuses it.
+  Future<void> leave({Duration timeout = const Duration(seconds: 5)}) {
+    final id = sessions.requestId('l');
+    return sessions.request(id, Frame(leaveAccount: LeaveAccount(requestId: id)), timeout: timeout);
+  }
+
   /// Stops for good; the keys go with it.
   void dispose() {
     conn.stop();

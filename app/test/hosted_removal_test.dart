@@ -15,6 +15,7 @@ import 'package:pirc/app/model.dart';
 import 'package:pirc/core/client.dart' show keyText;
 import 'package:pirc/core/protocol.dart';
 import 'package:pirc/core/view.dart';
+import 'package:pirc/e2e/bytes.dart';
 import 'package:pirc/e2e/list.dart';
 import 'package:pirc/gen/pirc/v1alpha2/relay.pb.dart' as v2;
 import 'package:pirc/app/hosted_devices.dart';
@@ -194,6 +195,55 @@ void main() {
       await computer.until((l) => l == 'status removed');
       // No name kept for a device gone.
       expect(await keptNames(prefs), isEmpty);
+    }, skip: !ready);
+
+    test('a second phone that leaves tells the relay, and the account\'s phone takes it off the list by itself', () async {
+      final store = MemoryKeyStore();
+      final prefs = MemoryPrefs();
+      final open = await signUp(e2e: e2e, store: store, values: prefs, origin: relay.origin, attest: testAttest, protect: false);
+      await prefs.setRelay(hostedRelayKey(relay.origin));
+      final joining = await JoiningPhone.start(e2e: e2e, store: MemoryKeyStore(), values: MemoryPrefs(), origin: relay.origin, attest: testAttest, protect: false);
+      await add(store, prefs, joining.text);
+      final second = await joining.done;
+      final again = (await openAccount(e2e: e2e, store: store, values: prefs, relay: hostedRelayKey(relay.origin)))!;
+      open.dispose();
+      Future<void> ready(HostedRun r) async {
+        for (var i = 0; i < 100 && r.conn.current is! HostedReady; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+      }
+
+      // The account's phone, watching its devices as the app does.
+      final run = HostedRun(e2e: e2e, open: again, toClient: (_) {}, relayState: (_) {}, values: prefs);
+      addTearDown(run.dispose);
+      run.start();
+      await ready(run);
+      AppHostedDevices(e2e: e2e, run: run, values: prefs, counter: MemoryCounter());
+      run.sessions.sendRaw(v2.Frame(watchDevices: v2.WatchDevices()));
+      final a = again.account;
+      final phone2 = second.account.self;
+      final before = a.newest.counter;
+      expect(a.newest.body.devices.where((d) => d.role == roleClient), hasLength(2));
+
+      // The second phone leaves from its Settings.
+      final run2 = HostedRun(e2e: e2e, open: second, toClient: (_) {}, relayState: (_) {}, values: MemoryPrefs());
+      addTearDown(run2.dispose);
+      run2.start();
+      await ready(run2);
+      var gone = false;
+      final leaving = AppHostedAccount(run: run2, store: null, storeName: null, subscriptionsOf: () => const [], proof: () async => null, deleted: () async {}, values: MemoryPrefs(), left: () async => gone = true);
+      expect(await leaving.leave(), isNull);
+      expect(gone, isTrue);
+
+      for (var i = 0; i < 100 && a.newest.counter == before; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      expect(a.newest.counter, before + 1);
+      expect(a.newest.body.devices.any((d) => bytesEqual(d.signingKey, phone2.signingKey)), isFalse);
+      // As the relay has it too.
+      final link = await HostedLink.connect(origin: a.origin, publicKey: again.main.signing.publicKey, sign: (m) async => again.main.sign(m), accountId: a.accountId);
+      await link.close();
+      expect(link.welcome.listCounter, a.newest.counter);
     }, skip: !ready);
 
     testWidgets('a computer removed stops and its session goes; a second phone removed is told so', (tester) async {

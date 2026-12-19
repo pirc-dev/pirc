@@ -558,6 +558,10 @@ func (s *Server) login(ctx context.Context, c *conn) error {
 
 const errRemoved = "removed"
 
+// The refusal of a key whose device left the account by itself
+// (LeaveAccount), until the account's phone takes it off the list.
+const errLeft = "left"
+
 // makeQueueLocked makes c's queue once its login is admitted. A host
 // endpoint's has room for its queue to grow with the sessions it carries,
 // up to maxQueueScale times. Under s.mu.
@@ -610,6 +614,17 @@ func (s *Server) admitByListLocked(c *conn, pub, id, nonce []byte, held uint64, 
 			return a.list.signed, nil
 		}
 		return nil, notMember
+	}
+	if role != pb.DeviceRole_DEVICE_ROLE_READ_ONLY {
+		left, err := s.store.Left(id, pub)
+		if err != nil {
+			s.unloadLocked(a)
+			return nil, unavailable
+		}
+		if left {
+			s.unloadLocked(a)
+			return nil, &frameError{code: pb1.ErrorCode_ERROR_CODE_UNAUTHENTICATED, msg: errLeft}
+		}
 	}
 	if host := role == pb.DeviceRole_DEVICE_ROLE_HOST; host != (instance != "") || len(instance) > MaxIDBytes || hostEndpoint && !host {
 		s.unloadLocked(a)
@@ -825,6 +840,8 @@ func (s *Server) handle(ctx context.Context, c *conn, f *pb.Frame) *frameError {
 			return s.deleteAccount(c, b.DeleteAccount.GetRequestId()).withID(b.DeleteAccount.GetRequestId())
 		case *pb.Frame_PublishList:
 			return s.publishList(c, b.PublishList).withID(b.PublishList.GetRequestId())
+		case *pb.Frame_LeaveAccount:
+			return s.leave(c, b.LeaveAccount.GetRequestId()).withID(b.LeaveAccount.GetRequestId())
 		case *pb.Frame_Error:
 			return nil
 		}
@@ -909,6 +926,9 @@ func (s *Server) handle(ctx context.Context, c *conn, f *pb.Frame) *frameError {
 	case *pb.Frame_DeleteAccount:
 		// Answered by Done before the close, which deleteAccount sends.
 		return s.deleteAccount(c, b.DeleteAccount.GetRequestId()).withID(b.DeleteAccount.GetRequestId())
+	case *pb.Frame_LeaveAccount:
+		// Answered by Done before the close, which leave sends.
+		return s.leave(c, b.LeaveAccount.GetRequestId()).withID(b.LeaveAccount.GetRequestId())
 	case *pb.Frame_Error:
 		return nil
 	}

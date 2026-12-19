@@ -175,8 +175,10 @@ for (const [name, engine] of engines) {
           }),
       );
       assert.equal(stored, 0);
-      // Still on the phone's list until the phone removes it.
-      assert.ok(again.signingKey.length === 32);
+      // The relay was told: the phone hears that it left, and removes it.
+      p.conn.send(create(FrameSchema, { body: { case: "watchDevices", value: {} } }));
+      const leftKey = Buffer.from(again.signingKey);
+      await p.next("Devices with the browser left", (f) => (f.body.case === "devices" && f.body.value.devices.some((d) => d.left && leftKey.equals(d.publicKey)) ? f : undefined));
       await publish(version(nextCounter(), [phone], undefined, latest));
     } finally {
       await browser.close();

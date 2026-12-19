@@ -14,6 +14,10 @@ release that needs its parts upgraded together says so here.
   one row for it, and keeps its read mark and draft.
 - App: a session whose turn ends while its chat is open is no longer
   marked unread when you go back to the list.
+- Relay, web app and apps: a browser or phone that leaves the account
+  tells the relay, which refuses its key from then on, and the account's
+  phone takes it off its list by itself.
+  Upgrade the relay first; until then, leaving works as before.
 - Claude Code plugin: a Claude Code session can be quit from PiRC, as
   /exit does at its terminal, once no turn is running.
 - App: the iOS and Android apps speak the session model by default, as

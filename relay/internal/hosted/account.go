@@ -356,21 +356,64 @@ func (s *Server) takeListLocked(a *account, next *accountList) *frameError {
 			o.device = phone
 			continue
 		}
-		o.removed = true
-		delete(a.subscribers, o)
-		delete(a.watchers, o)
-		for id, se := range a.sessions {
-			if se.owner == o {
-				s.endLocked(a, id, se, false)
-			}
-		}
-		s.closeChannelsLocked(o, pb1.ErrorCode_ERROR_CODE_PERMISSION_DENIED)
-		s.dropHeldOfLocked(a, o)
-		s.joins.dropLocked(s, o)
+		s.dropConnLocked(a, o)
 	}
 	s.dropKeptLocked(a)
 	dropUnlistedLocked(a)
 	s.log.Info("list taken", "account", shortKey(a.id), "counter", next.counter, "removed", len(gone))
+	return nil
+}
+
+// dropConnLocked marks a connection of a removed: it is no longer heard,
+// its sessions end, and its channels, held opens and joins go. Its close
+// is the caller's. Under s.mu.
+func (s *Server) dropConnLocked(a *account, o *conn) {
+	o.removed = true
+	delete(a.subscribers, o)
+	delete(a.watchers, o)
+	for id, se := range a.sessions {
+		if se.owner == o {
+			s.endLocked(a, id, se, false)
+		}
+	}
+	s.closeChannelsLocked(o, pb1.ErrorCode_ERROR_CODE_PERMISSION_DENIED)
+	s.dropHeldOfLocked(a, o)
+	s.joins.dropLocked(s, o)
+}
+
+// leave takes a device other than the account's phone off the account at
+// its own word: its key is refused from now on, Devices tells the
+// watchers it left, Done answers it, and every connection of its key
+// closes. The account's phone then signs a list without it. Under s.mu.
+func (s *Server) leave(c *conn, requestID string) *frameError {
+	a := c.acct
+	if c.device == nil || c.role == pb.DeviceRole_DEVICE_ROLE_READ_ONLY || bytes.Equal(c.device.GetSigningKey(), a.list.phoneKey) {
+		return denied("the account's phone deletes the account instead")
+	}
+	key := c.device.GetSigningKey()
+	if err := s.store.Leave(a.id, key, s.cfg.Now().UnixMilli()); err != nil {
+		s.log.Error("cannot record a leave", "account", shortKey(a.id), "err", err)
+		return internal()
+	}
+	for o := range a.conns {
+		if o.device != nil && !o.removed && bytes.Equal(o.device.GetSigningKey(), key) {
+			s.dropConnLocked(a, o)
+		}
+	}
+	s.done(c, requestID)
+	s.pushDevicesLocked(a)
+	for o := range a.conns {
+		if o.device != nil && o.removed && bytes.Equal(o.device.GetSigningKey(), key) {
+			if o == c {
+				// Once Done has gone out.
+				o.closeAfterFlush(websocket.StatusPolicyViolation, errLeft)
+			} else {
+				o.dropQueue.Store(true)
+				o.close(websocket.StatusPolicyViolation, errLeft)
+			}
+		}
+	}
+	s.log.Info("device left", "account", shortKey(a.id))
 	return nil
 }
 
@@ -425,7 +468,7 @@ func (s *Server) devicesLocked(a *account) ([]*pb.DeviceStatus, map[string][]byt
 	for _, d := range a.list.body.GetDevices() {
 		k := d.GetSigningKey()
 		r := rows[string(k)]
-		st := &pb.DeviceStatus{PublicKey: k, Online: online[string(k)], Push: r.pushHandle != "", HostInstanceIds: endpoints[string(k)]}
+		st := &pb.DeviceStatus{PublicKey: k, Online: online[string(k)], Push: r.pushHandle != "", HostInstanceIds: endpoints[string(k)], Left: r.leftMs > 0}
 		slices.Sort(st.HostInstanceIds)
 		st.HostInstanceIds = slices.Compact(st.HostInstanceIds)
 		if r.lastSeenMs > 0 {

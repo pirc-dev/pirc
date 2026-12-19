@@ -102,6 +102,8 @@ CREATE TABLE IF NOT EXISTS devices (
   device BLOB NOT NULL,
   last_seen_ms INTEGER NOT NULL DEFAULT 0,
   push_handle TEXT NOT NULL DEFAULT '',
+  -- When the device left the account by itself (LeaveAccount); 0 if not.
+  left_ms INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (account, device)
 );
 CREATE TABLE IF NOT EXISTS attestations (
@@ -180,6 +182,7 @@ func OpenStore(dir string) (*Store, error) {
 		// Uses before it was counted are not known.
 		{"invites", "used", "INTEGER NOT NULL DEFAULT 0", ""},
 		// From the traffic kept, the last TrafficRetention.
+		{"devices", "left_ms", "INTEGER NOT NULL DEFAULT 0", ""},
 		{"accounts", "computer_joined", "INTEGER NOT NULL DEFAULT 0", `UPDATE accounts SET computer_joined = 1
 			WHERE EXISTS (SELECT 1 FROM traffic WHERE account = accounts.id AND max_computers > 0)`},
 	} {
@@ -493,11 +496,26 @@ func (s *Store) SetPush(account, device []byte, handle string) error {
 type deviceRow struct {
 	lastSeenMs int64
 	pushHandle string
+	leftMs     int64
+}
+
+// Leave records that a listed device left the account by itself. Its row
+// goes with its removal from the list, as every device row does.
+func (s *Store) Leave(account, device []byte, nowMs int64) error {
+	_, err := s.db.Exec(`INSERT INTO devices (account, device, left_ms) VALUES (?, ?, ?) ON CONFLICT (account, device) DO UPDATE SET left_ms = excluded.left_ms`, account, device, nowMs)
+	return err
+}
+
+// Left says whether a listed device left the account by itself.
+func (s *Store) Left(account, device []byte) (bool, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT count(*) FROM devices WHERE account = ? AND device = ? AND left_ms > 0`, account, device).Scan(&n)
+	return n > 0, err
 }
 
 // Devices is what the store knows of each device, by key.
 func (s *Store) Devices(account []byte) (map[string]deviceRow, error) {
-	rows, err := s.db.Query(`SELECT device, last_seen_ms, push_handle FROM devices WHERE account = ?`, account)
+	rows, err := s.db.Query(`SELECT device, last_seen_ms, push_handle, left_ms FROM devices WHERE account = ?`, account)
 	if err != nil {
 		return nil, err
 	}
@@ -506,7 +524,7 @@ func (s *Store) Devices(account []byte) (map[string]deviceRow, error) {
 	for rows.Next() {
 		var d []byte
 		var r deviceRow
-		if err := rows.Scan(&d, &r.lastSeenMs, &r.pushHandle); err != nil {
+		if err := rows.Scan(&d, &r.lastSeenMs, &r.pushHandle, &r.leftMs); err != nil {
 			return nil, err
 		}
 		out[string(d)] = r

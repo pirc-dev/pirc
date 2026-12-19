@@ -191,6 +191,14 @@ phone shows each computer not yet on its newest version ("removal not yet confir
 box'"). A relay working with a stolen client can keep the new version from a computer for as
 long as no honest client connects to it; that display is the only defence (section 8).
 
+**Leaving.** A device other than the account's phone may leave by itself (Settings, Leave):
+it tells the relay (`LeaveAccount`), which refuses its key from then on and says in `Devices`
+that it left, and then forgets its keys. The account's phone, seeing that, signs a version
+without it, as for any removal, so it drops off the phone's list without a tap there. The relay
+only refuses: it cannot take a device off the list, which stays the phone's to sign. A relay
+that does not know `LeaveAccount`, or a device offline when it leaves, leaves the device listed
+until the phone removes it by hand; its keys are gone either way.
+
 ## 4. Live use: a channel per client and computer or pi process
 
 A client that opens a session starts **Noise `IK`** with that pi process, knowing the computer's

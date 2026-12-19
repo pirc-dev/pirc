@@ -108,7 +108,7 @@ Future<bool> confirmLeave(BuildContext context) async =>
       context,
       title: const Text('Remove this account from this phone?'),
       content: const Text("This phone's keys for the account, and its chats, are deleted here, and it is back at the first screen. "
-          "The account and its other devices stay as they are. The account's phone still lists this phone until it removes it there."),
+          "The account and its other devices stay as they are, and the account's phone takes this phone off the account."),
       actions: [AlertAction('Cancel', false), AlertAction('Remove', true, destructive: true)],
     ) ??
     false;

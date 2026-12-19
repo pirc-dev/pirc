@@ -90,6 +90,26 @@ class AppHostedDevices implements HostedDevices {
     unawaited(keptNames(values).then((n) => _kept = n));
     unawaited(values.get(unansweredListKey).then((v) => _held = _held || v != null));
     run.sessions.welcomes.listen((_) => unawaited(_exclusive(_giveUnanswered)));
+    run.sessions.frames.listen((f) {
+      if (f.whichBody() == v2.Frame_Body.devices) _takeOffLeft(f.devices);
+    });
+  }
+
+  // Devices that left by themselves, being taken off the list now.
+  final _leaving = <String>{};
+
+  // The account's phone takes off the list each device the relay says
+  // left (LeaveAccount): the relay already refuses its key. One that
+  // fails waits for the next Devices.
+  void _takeOffLeft(v2.Devices ds) {
+    if (!isPhone) return;
+    for (final d in ds.devices) {
+      final hex = hexOf(d.publicKey);
+      if (!d.left || !_leaving.add(hex)) continue;
+      unawaited(remove(_keyText(d.publicKey)).then((why) {
+        if (why != null) debugPrint('hosted: a device that left is still listed: $why');
+      }, onError: (Object e) => debugPrint('hosted: a device that left is still listed: $e')).whenComplete(() => _leaving.remove(hex)));
+    }
   }
 
   // A removal kept unanswered: nothing else is signed until it is given.
@@ -332,6 +352,13 @@ class AppHostedAccount implements HostedAccountControls {
 
   @override
   Future<String?> leave() async {
+    // The relay told first, so that the account's phone takes this device
+    // off the list; its keys go all the same, told or not.
+    try {
+      await run.leave();
+    } on Object catch (e) {
+      debugPrint('hosted: the relay was not told of the leave: $e');
+    }
     await left();
     return null;
   }

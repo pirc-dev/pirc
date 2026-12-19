@@ -484,3 +484,82 @@ func openRaw(t *testing.T, dir string) *sql.DB {
 	}
 	return db
 }
+
+func leaveFrame(id string) *pb.Frame {
+	return &pb.Frame{Body: &pb.Frame_LeaveAccount{LeaveAccount: &pb.LeaveAccount{RequestId: id}}}
+}
+
+// A browser leaves at its own word: Done, its connections close, its key
+// is refused, the phone's Devices say it left; the phone's list without
+// it then removes it as any removal does.
+func TestLeave(t *testing.T) {
+	h := newHarness(t, nil)
+	ta, phone, host, browser, p, hc, b, r := listAccount(h)
+	id := ta.id
+	p.send(&pb.Frame{Body: &pb.Frame_WatchDevices{WatchDevices: &pb.WatchDevices{}}})
+	p.until("Devices", func(f *pb.Frame) bool { return f.GetDevices() != nil })
+	// A second connection of the browser's key goes with it.
+	b2, _ := h.login(browser, id)
+
+	// Neither the phone, its read-only key nor (below) a left key may.
+	p.send(leaveFrame("lp"))
+	if e := p.errorFor("lp"); code(e) != pb1.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
+		t.Errorf("the phone's leave: %v", e)
+	}
+	r.send(leaveFrame("lr"))
+	if e := r.errorFor("lr"); code(e) != pb1.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
+		t.Errorf("a read-only key's leave: %v", e)
+	}
+
+	b.send(leaveFrame("l1"))
+	b.done("l1")
+	if st := b.closedWith(); st != websocket.StatusPolicyViolation {
+		t.Errorf("the leaving browser closed with %v", st)
+	}
+	if st := b2.closedWith(); st != websocket.StatusPolicyViolation {
+		t.Errorf("its other connection closed with %v", st)
+	}
+	ds := p.until("Devices with the browser left", func(f *pb.Frame) bool {
+		for _, d := range f.GetDevices().GetDevices() {
+			if bytes.Equal(d.PublicKey, browser.pub) && d.Left {
+				return true
+			}
+		}
+		return false
+	}).GetDevices()
+	for _, d := range ds.Devices {
+		if bytes.Equal(d.PublicKey, browser.pub) && d.Online {
+			t.Errorf("a left browser online: %v", d)
+		}
+		if !bytes.Equal(d.PublicKey, browser.pub) && d.Left {
+			t.Errorf("only the browser left: %v", d)
+		}
+	}
+	// Its key is refused, as left, while the list still has it.
+	if _, f := h.loginAs(browser, id, origin, pb.ProtocolVersion_PROTOCOL_VERSION_V1ALPHA2); code(f.GetError()) != pb1.ErrorCode_ERROR_CODE_UNAUTHENTICATED || f.GetError().GetMessage() != errLeft {
+		t.Errorf("a left key's login: %v", f)
+	}
+	// ...and after a restart.
+	h.restart()
+	if _, f := h.loginAs(browser, id, origin, pb.ProtocolVersion_PROTOCOL_VERSION_V1ALPHA2); code(f.GetError()) != pb1.ErrorCode_ERROR_CODE_UNAUTHENTICATED || f.GetError().GetMessage() != errLeft {
+		t.Errorf("a left key's login after a restart: %v", f)
+	}
+	_ = hc
+
+	// The phone's list without it: an ordinary removal.
+	p, _ = h.login(phone, id)
+	v3 := ta.next(phoneEntry(phone), entry(host, RoleComputer))
+	p.send(publishFrame("p3", v3))
+	p.done("p3")
+	var n int
+	if h.cfg.Store.db.QueryRow(`SELECT count(*) FROM devices WHERE account = ? AND device = ?`, id, browser.pub).Scan(&n); n != 0 {
+		t.Errorf("the left browser's row: %d", n)
+	}
+	b3, f := h.loginAs(browser, id, origin, pb.ProtocolVersion_PROTOCOL_VERSION_V1ALPHA2)
+	if !bytes.Equal(f.GetList().GetList(), v3) {
+		t.Fatalf("a removed key's login: %v", f)
+	}
+	if e := b3.next().GetError(); e.GetMessage() != errRemoved {
+		t.Errorf("then %v", e)
+	}
+}

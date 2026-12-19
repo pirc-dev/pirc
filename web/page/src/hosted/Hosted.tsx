@@ -141,6 +141,8 @@ function Join(p: { libs: { e2e: E2e; noise: Noise }; joined: (h: Held) => void }
 function Joined(p: { held: Held; libs: { e2e: E2e; noise: Noise }; again: () => void; refresh: () => Promise<void> }) {
   const [status, setStatus] = useState<Status>(() => (p.held.ended ? { kind: p.held.ended } : { kind: "connecting" }));
   const [leaving, setLeaving] = useState(false);
+  const [going, setGoing] = useState(false);
+  const account = useRef<BrowserAccount | undefined>(undefined);
   // The account's connection, and with it the page's server: the sessions
   // show once it exists, so that the page's live layer reaches it.
   const [ready, setReady] = useState(false);
@@ -148,6 +150,7 @@ function Joined(p: { held: Held; libs: { e2e: E2e; noise: Noise }; again: () => 
   useEffect(() => {
     if (p.held.ended) return;
     const a = new BrowserAccount({ held: p.held, e2e: p.libs.e2e, noise: p.libs.noise, onStatus: setStatus, log: (m) => console.info(m) });
+    account.current = a;
     setTransport(a.engine.transport());
     setHosted({
       leave: () => setLeaving(true),
@@ -187,12 +190,25 @@ function Joined(p: { held: Held; libs: { e2e: E2e; noise: Noise }; again: () => 
   }
   if (leaving) {
     return (
-      <Screen title="Leave your account?" lead="This browser forgets its keys and loses access to your computers. Your phone keeps listing it until you remove it there.">
-        <button className={button} onClick={() => void forget(p.held.keys.self.signingKey).then(() => location.replace("/"))}>Leave</button>
+      <Screen title="Leave your account?" lead="This browser forgets its keys and loses access to your computers, and your phone takes it off the account.">
+        <button className={button} disabled={going} onClick={() => void leave(account.current, p.held.keys.self.signingKey, setGoing)}>{going ? "Leaving…" : "Leave"}</button>
         <button className={quiet} onClick={() => setLeaving(false)}>Cancel</button>
       </Screen>
     );
   }
   if (!ready || ended) return <div className="h-app bg-paper" />;
   return <App />;
+}
+
+/**
+ * Leaves the account: the relay told first, so that the account's phone
+ * takes this browser off the list, then the keys forgotten, told or not
+ * (offline, or a relay that does not know the request).
+ */
+export async function leave(account: Pick<BrowserAccount, "leave" | "stop"> | undefined, key: Uint8Array, busy: (b: boolean) => void, go: () => void = () => location.replace("/")): Promise<void> {
+  busy(true);
+  await account?.leave().catch(() => false);
+  account?.stop();
+  await forget(key);
+  go();
 }

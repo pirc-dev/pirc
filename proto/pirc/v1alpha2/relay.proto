@@ -84,6 +84,7 @@ message Frame {
     RenewSubscription renew_subscription = 95;
     CheckInvite check_invite = 96;
     InviteChecked invite_checked = 97;
+    LeaveAccount leave_account = 98;
 
     // Either direction, as in v1alpha1. A device is never removed by a
     // close: 1008 means only that the relay refuses its key now.
@@ -314,6 +315,9 @@ message DeviceStatus {
   bool push = 4;
   // A computer's host endpoints connected now, by instance ID, sorted.
   repeated string host_instance_ids = 5;
+  // The device left the account by itself (LeaveAccount): the relay
+  // refuses its key, and the account's phone takes it off the list.
+  bool left = 6;
 }
 
 // One entry per device on the account's newest list, in its order.
@@ -604,6 +608,17 @@ message RenewSubscription {
 // relay holds of it, and close every connection to it. Answered by Done
 // before the close; from any other key, PERMISSION_DENIED.
 message DeleteAccount {
+  string request_id = 1;
+}
+
+// A device other than the account's phone to relay: this device leaves
+// the account. The relay refuses its key from then on, marks it left in
+// Devices, answers Done and closes its connections; the account's phone,
+// seeing it left, signs a list without it. From the account's phone or a
+// read-only key, PERMISSION_DENIED: the phone deletes the account
+// instead. A relay without it answers INVALID, and the device forgets its
+// keys all the same.
+message LeaveAccount {
   string request_id = 1;
 }
 

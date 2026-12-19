@@ -973,8 +973,10 @@ joined.
   Join again, which makes new keys.
 - **This browser stopped, to be safe**, when the phone signed two versions
   of the list with one counter, with Join again.
-- **Leave your account?**: the browser forgets its keys and its account; the
-  phone keeps listing it until it is removed there.
+- **Leave your account?**: the browser tells the relay it leaves
+  (`LeaveAccount`), then forgets its keys and its account, told or not; the
+  phone, told by the relay that it left, takes it off the list by itself
+  (docs/e2e.md, section 3).
 
 **What it keeps**, in IndexedDB, one record, written whole by a join and
 changed only by a newer list, an ending or leaving: the signing key as a
