@@ -3550,6 +3550,26 @@ void main() {
     await tester.pump(const Duration(seconds: 46));
   });
 
+  testWidgets('a turn that ends while its chat is on screen is read, one that ends after it is left is news', (tester) async {
+    await phone(tester);
+    final model = await fixture(tester);
+    const id = '0101010101010101-i1';
+    void ends(bool working) => model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i1', 'laptop', SessionAnnouncement(name: 'release', cwd: '/home/me/src/pirc', hostname: 'laptop.local', working: working)))));
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: id)));
+    await tester.pump();
+    expect(model.news, isNot(contains(id)));
+    ends(false);
+    await tester.pump();
+    expect(model.news, isNot(contains(id)), reason: 'the reader watched it finish');
+    // Left, then another turn ends: news.
+    await tester.pumpWidget(frame(const SizedBox()));
+    ends(true);
+    ends(false);
+    await tester.pump();
+    expect(model.news, contains(id));
+    await tester.pump(const Duration(seconds: 46));
+  });
+
   testWidgets("a row's menu: held, right-clicked or from a screen reader's actions; swiped, its read mark, Quit pi and More", (tester) async {
     await phone(tester);
     final model = await fixture(tester);

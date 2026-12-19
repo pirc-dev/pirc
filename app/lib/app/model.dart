@@ -60,6 +60,8 @@ class PircModel extends ChangeNotifier {
   final ChatCache? cache;
   // When each chat was opened, for those kept.
   final _openedAt = <String, int>{};
+  // Chats on screen, by session: a turn that ends in one is read, not news.
+  final _onScreen = <String, int>{};
   // The sessions whose kept thumbnails were looked for, by pi's session ID.
   final _thumbsSought = <String>{};
   // Milliseconds since the epoch; a test's clock in tests.
@@ -139,7 +141,7 @@ class PircModel extends ChangeNotifier {
         _shownKnown(session.id);
         final was = _working[session.id];
         _working[session.id] = session.working;
-        if (was == true && !session.working) news.add(session.id);
+        if (was == true && !session.working && (_onScreen[session.id] ?? 0) == 0) news.add(session.id);
         _settle(session.id);
       case ChatReset(:final id) || ChatItemChanged(:final id):
         _settle(id);
@@ -248,6 +250,7 @@ class PircModel extends ChangeNotifier {
   // The reader opened the chat: it is no longer news, and it is kept; the
   // thumbnails kept with it shown, for the images the relay sends no more.
   void opened(String id) {
+    _onScreen[id] = (_onScreen[id] ?? 0) + 1;
     if (viewing != null) {
       final ref = client.refOf(id);
       (_shown[id] ??= []).add(ref);
@@ -293,6 +296,12 @@ class PircModel extends ChangeNotifier {
 
   // The reader left the chat.
   void left(String id) {
+    final n = (_onScreen[id] ?? 0) - 1;
+    if (n > 0) {
+      _onScreen[id] = n;
+    } else {
+      _onScreen.remove(id);
+    }
     final refs = _shown[id];
     if (refs == null || refs.isEmpty) return;
     final ref = refs.removeLast();

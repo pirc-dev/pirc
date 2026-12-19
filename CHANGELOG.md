@@ -11,7 +11,9 @@ release that needs its parts upgraded together says so here.
 - App and web app: a session quit and resumed on its computer (claude
   --resume, pi --session) is the same session: a chat open on it follows
   it into the new process, however long it was gone, and the list keeps
-  one row for it.
+  one row for it, and keeps its read mark and draft.
+- App: a session whose turn ends while its chat is open is no longer
+  marked unread when you go back to the list.
 - Claude Code plugin: a Claude Code session can be quit from PiRC, as
   /exit does at its terminal, once no turn is running.
 - App: the iOS and Android apps speak the session model by default, as
