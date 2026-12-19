@@ -817,6 +817,19 @@ test("Reload is offered while the session is idle, and asks the plugin to reload
   assert.deepEqual(plugin.map((x) => x.c), ["reload"]);
 });
 
+test("Quit is offered while the session is idle, and asks the plugin to quit", async () => {
+  const { c, flush, cmd, plugin } = bare(() => ({ ok: true, text: "" }));
+  const quit = () => flush().actions?.actions.find((a) => a.id === "quit");
+  assert.equal(quit()?.available, true);
+  c.onLine({ t: "turn_start" });
+  assert.equal(quit()?.available, false);
+  assert.equal(quit()?.unavailableReason, "stop the turn first");
+  c.onLine({ t: "turn_end", aborted: false });
+  const r = await cmd({ case: "action", value: { id: "quit" } });
+  assert.equal(r.body.case, "accepted");
+  assert.deepEqual(plugin.map((x) => x.c), ["quit"]);
+});
+
 test("a client's photos in the history are shown as photos, read back from their files, a gone one without its bytes", () => {
   const sent: SessionEvent[] = [];
   const read: string[] = [];

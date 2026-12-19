@@ -8,6 +8,8 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Claude Code plugin: a Claude Code session can be quit from PiRC, as
+  /exit does at its terminal, once no turn is running.
 - App: the iOS and Android apps speak the session model by default, as
   the web app does, so a computer that serves it shows its sessions in the
   agent's own terms; a computer with an older extension or a self-hosted

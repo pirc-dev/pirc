@@ -168,6 +168,11 @@ async function handle($: any, c: any) {
         if (c.rid !== undefined) await sent($, { t: 'reply', rid: c.rid, ok: true, text: '' })
         void $.command.run({ command: 'reload-plugins', args: '' }).catch((err: unknown) => $.ui.log(`pirc: reload: ${String(err)}`))
         return
+      // /exit ends Claude Code, this plugin and its bridge: the reply goes first.
+      case 'quit':
+        if (c.rid !== undefined) await sent($, { t: 'reply', rid: c.rid, ok: true, text: '' })
+        void $.command.run({ command: 'exit', args: '' }).catch((err: unknown) => $.ui.log(`pirc: quit: ${String(err)}`))
+        return
       default:
         ok = false
         text = `unknown command ${c.c}`
