@@ -39,6 +39,10 @@ const _errorOf = {
 Setting? _setting(SessionState s, int category) =>
     s.settings.settings.where((x) => x.category == category && x.scope == 1).firstOrNull;
 
+// What the list's menu does to a session: stop its turn, quit, rename,
+// mute, pin, hide.
+const _listActions = {'stop', 'quit', 'rename', 'mute', 'unmute', 'pin', 'unpin', 'hide', 'unhide'};
+
 Action? _action(SessionState s, String id) => s.actions.actions.where((a) => a.id == id).firstOrNull;
 
 v1.Model _model(String id, String label) {
@@ -160,9 +164,13 @@ class ModelRequests {
     final info = (link.state(instance, session) ?? SessionState()).info;
     SessionCommand cmd(SessionCommand c) => c..idempotencyKey = '$v1Key$id';
     Future<v1.SessionMessage> send(SessionCommand c) async => replyOf(id, await link.command(instance, session, cmd(c)));
+    // A session only listed, not subscribed, has no actions here: what the
+    // list's menu does goes as asked, as the list offers it only where
+    // pircd lists it, and the agent refuses one it does not take.
+    final listed = !link.current(instance, session);
     Future<v1.SessionMessage> run(String action, [RunAction? extra]) async {
       final a = _action(s, action);
-      if (a == null || !a.available) return _invalid(id, a?.unavailableReason.isNotEmpty == true ? a!.unavailableReason : "this session's agent does not take that request; update it");
+      if (!(listed && _listActions.contains(action)) && (a == null || !a.available)) return _invalid(id, a?.unavailableReason.isNotEmpty == true ? a!.unavailableReason : "this session's agent does not take that request; update it");
       return send(SessionCommand(action: (extra ?? RunAction())..id = action));
     }
 

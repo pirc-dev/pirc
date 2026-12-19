@@ -181,4 +181,23 @@ void main() {
     host(HostFrame(reply: Reply(clientSeq: ch.sent.last.send.clientSeq, rejected: Rejection(code: 3, message: 'no'))));
     await past;
   });
+
+  test('muting, pinning and hiding a session not opened, known from the list, go as asked', () async {
+    host(HostFrame(session: SessionEntry(ref: SessionRef(instance: 'cc-b', session: 's2'), info: SessionInfo(agent: Agent(id: 'claude-code', name: 'Claude Code'), folder: '/w'))));
+    Future<RunAction> sent(v1.SessionMessage m) async {
+      final got = req.handle('cc-b', 's2', m);
+      await Future<void>.delayed(Duration.zero);
+      final f = ch.sent.lastWhere((f) => f.hasSend() && f.send.hasCommand()).send;
+      expect(f.ref.session, 's2');
+      host(HostFrame(reply: Reply(clientSeq: f.clientSeq, command: SessionReply(accepted: Accepted()))));
+      expect((await got)!.hasError(), false);
+      return f.command.action;
+    }
+
+    final pin = await sent(v1.SessionMessage(setPinned: v1.SetPinned(requestId: 'r1', pinned: 1200)));
+    expect((pin.id, pin.pinned), ('pin', 1200.0));
+    expect((await sent(v1.SessionMessage(setPinned: v1.SetPinned(requestId: 'r2')))).id, 'unpin');
+    expect((await sent(v1.SessionMessage(setHidden: v1.SetHidden(requestId: 'r3', hidden: true)))).id, 'hide');
+    expect((await sent(v1.SessionMessage(setMuted: v1.SetMuted(requestId: 'r4', muted: true)))).id, 'mute');
+  });
 }

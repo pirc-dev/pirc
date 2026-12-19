@@ -113,3 +113,27 @@ test("a page of earlier entries not come in time is not waited for: the history 
   for (let i = 0; i < 5; i++) await Promise.resolve();
   assert.deepEqual(r.histories(), [["e4", "e5"]]);
 });
+
+test("muting, pinning and hiding a session only listed, not opened, go as asked; what the list does not offer is refused", async () => {
+  const r = rig();
+  r.host({ body: { case: "session", value: { ref: { instance: "cc-b", session: "s2" }, info: { title: "two" } } } });
+  const send = (body: Parameters<typeof create<typeof SessionMessageSchema>>[1]) => assert.ok(r.link.sendSession("cc-b", "s2", toBinary(SessionMessageSchema, create(SessionMessageSchema, body))));
+  const action = () => {
+    const s = r.lastSend();
+    assert.equal(s.ref?.session, "s2");
+    return s.body.case === "command" && s.body.value.body.case === "action" ? s.body.value.body.value : assert.fail(`not an action: ${s.body.case}`);
+  };
+  send({ body: { case: "setPinned", value: { requestId: "r1", pinned: 1200 } } });
+  await r.tick();
+  assert.deepEqual([action().id, action().pinned], ["pin", 1200]);
+  send({ body: { case: "setHidden", value: { requestId: "r2", hidden: true } } });
+  await r.tick();
+  assert.equal(action().id, "hide");
+  send({ body: { case: "setMuted", value: { requestId: "r3", muted: true } } });
+  await r.tick();
+  assert.equal(action().id, "mute");
+  const before = r.sent.length;
+  send({ body: { case: "compact", value: { requestId: "r4" } } });
+  await r.tick();
+  assert.equal(r.sent.length, before);
+});

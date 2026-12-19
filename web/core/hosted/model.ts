@@ -409,7 +409,7 @@ export class ModelLink {
       }
       return this.history(h, m, deliver);
     }
-    const state = this.shown(h) ?? emptyState();
+    const state = h.current ? (this.shown(h) ?? emptyState()) : listed(h.info);
     const t = h.d.translate(m, state);
     if (t.kind === "reply") return deliver(t.reply);
     if (t.kind === "none") return;
@@ -566,3 +566,12 @@ export function computerReplyV1(requestId: string, r: ComputerReply | Rejection)
   return accepted(requestId);
 }
 
+// What the list's menu does to a session (stop its turn, quit, rename,
+// mute, pin, hide), as actions taken. A session only listed, not
+// subscribed, has no actions here; the list offers these only where pircd
+// lists them, and the agent refuses one it does not take.
+const LIST_ACTIONS = ["stop", "quit", "rename", "mute", "unmute", "pin", "unpin", "hide", "unhide"];
+
+function listed(info: SessionInfo | undefined): SessionState {
+  return create(SessionStateSchema, { info, actions: { actions: LIST_ACTIONS.map((id) => ({ id, available: true })) } });
+}
