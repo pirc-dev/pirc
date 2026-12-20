@@ -258,13 +258,15 @@ not in `web/`, since they belong to neither client.
   Back and actions either side of the title in a pill, what pi is doing
   under it ("◐ Working · 2m", "● Asking you", "Done · 9:52") and the
   changed files; the working line above the box goes. The box is a pill
-  of two rows: the text, then +, the model and thinking level in one
-  button (a sheet: the thinking level, the last three models used here,
-  All models) and Send, or Stop while pi works. Beside the list, the
-  header is one line (the list's button, the title, the host, the
+  of two rows: the text, then +, the model in one button with its
+  provider and the thinking level under its name (a sheet: the thinking
+  level, the last three models used with this agent that the session
+  offers, All models) and Send, or Stop while pi works. Beside the list,
+  the header is one line (the list's button, the title, the host, the
   changed files, actions) and the box a bordered one with Attach, the
-  model and the thinking level under the text, then Send, or Stop while
-  pi works. Context and cost show in the header only if turned on in
+  model and its provider and the thinking level under the text, then
+  Send, or Stop while pi works. Every list of models names each one's
+  provider: under its name, or as the heading of its group. Context and cost show in the header only if turned on in
   Settings (off by default); they are always in the session's actions.
   pi's tool calls in a row are one grey pill, a wrench and "Called 3
   tools" ("Calling" while one runs, failures counted, "Waiting for you"

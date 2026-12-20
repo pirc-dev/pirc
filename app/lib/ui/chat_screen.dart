@@ -2504,8 +2504,9 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
   }
 }
 
-// The model and thinking level in one button, as the web page's New on a
-// phone: it opens the sheet that changes them.
+// The model, and under it its provider and the thinking level, in one
+// button, as the web page's on a phone: it opens the sheet that changes
+// them.
 class _ModelChip extends StatelessWidget {
   const _ModelChip({required this.session, this.onTap});
   final SessionView session;
@@ -2517,20 +2518,26 @@ class _ModelChip extends StatelessWidget {
     final m = session.model;
     final now = session.thinking;
     final name = m == null ? 'Model' : (m.name.isNotEmpty ? m.name : m.id);
+    final provider = m?.provider ?? '';
+    final under = [if (provider.isNotEmpty) provider, ?now].join(' · ');
     return Semantics(
       button: true,
-      label: 'Model: ${m == null ? 'unknown' : name}${now != null ? ', thinking $now' : ''}. Change them',
+      label: 'Model: ${m == null ? 'unknown' : name}${provider.isNotEmpty ? ', $provider' : ''}${now != null ? ', thinking $now' : ''}. Change them',
       excludeSemantics: true,
       onTap: onTap,
       child: GestureDetector(
         onTap: onTap,
         child: Container(
-          height: 32,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(16)),
+          constraints: const BoxConstraints(minHeight: 32),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(14)),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Flexible(child: Text(name, style: look.text(size: TextSize.footnote, color: look.ink2), maxLines: 1, overflow: TextOverflow.ellipsis)),
-            if (now != null) Text(' · $now', style: look.text(size: TextSize.footnote, color: look.ink3), maxLines: 1),
+            Flexible(
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(name, style: look.text(size: TextSize.footnote, color: look.ink2), maxLines: 1, overflow: TextOverflow.ellipsis),
+                if (under.isNotEmpty) Text(under, style: look.text(size: TextSize.caption, color: look.ink3), maxLines: 1, overflow: TextOverflow.ellipsis),
+              ]),
+            ),
             const SizedBox(width: 4),
             Transform.rotate(angle: math.pi / 2, child: LineIcon('chevron', size: 10, color: look.ink2)),
           ]),

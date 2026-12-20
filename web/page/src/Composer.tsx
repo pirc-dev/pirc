@@ -21,7 +21,7 @@ import { SHORT, useMedia } from "./media.ts";
 import { FILES_BYTES_MAX, FILES_MAX, FILES_REQUEST, IMAGES_MAX } from "../../core/api.ts";
 import { THINKING_NAMES } from "@pirc/protocol";
 import type { ModelChoice } from "../../core/results.ts";
-import { useLayer } from "./layer.ts";
+import { afterLayers, useLayer } from "./layer.ts";
 import { ModelPicker } from "./ModelPicker.tsx";
 import { Sheet, SheetGroup, SheetRow } from "./Sheet.tsx";
 import { noFill } from "./fill.ts";
@@ -519,9 +519,9 @@ function ModelChip(p: { session: SessionView; run: Run }) {
   return (
     <>
       <button
-        className={`${CHIP} order-3 max-w-[14rem]`}
+        className={`${CHIP} order-3 max-w-[18rem]`}
         aria-haspopup="dialog"
-        aria-label={`Model: ${m ? m.name || m.id : "unknown"}. Change it`}
+        aria-label={`Model: ${m ? `${m.name || m.id}${m.provider ? `, ${m.provider}` : ""}` : "unknown"}. Change it`}
         onClick={() => {
           layer.show();
           setOpen(true);
@@ -530,7 +530,9 @@ function ModelChip(p: { session: SessionView; run: Run }) {
           });
         }}
       >
-        <span className="truncate">{m ? m.name || m.id : "Model"}</span><Chevron />
+        <span className="max-w-[12rem] flex-none truncate">{m ? m.name || m.id : "Model"}</span>
+        {m?.provider && <span className="min-w-0 truncate text-ink3">· {m.provider}</span>}
+        <Chevron />
       </button>
       {open && (
         <ModelPicker
@@ -602,31 +604,46 @@ function ThinkingChip(p: { session: SessionView; run: Run }) {
 // On a phone: a round, quiet button in the box (Attach).
 const ROUND = "hit relative grid size-9 flex-none place-items-center rounded-full text-ink2 hover:text-ink";
 
-// The last models used here, newest first, for the phone's sheet.
-const RECENT = "pirc.recentModels";
+// The last models used here with each agent, newest first, for the
+// phone's sheet.
 type Recent = { provider: string; id: string; name?: string };
-function recentModels(): Recent[] {
+const recentKey = (agent: string) => `pirc.recentModels.${agent}`;
+function recentModels(agent: string): Recent[] {
   try {
-    return (JSON.parse(localStorage.getItem(RECENT) ?? "[]") as Recent[]).filter((m) => m && m.provider && m.id);
+    return (JSON.parse(localStorage.getItem(recentKey(agent)) ?? "[]") as Recent[]).filter((m) => m && m.provider && m.id);
   } catch {
     return [];
   }
 }
-function remember(m: Recent): Recent[] {
-  const list = [m, ...recentModels().filter((x) => x.provider !== m.provider || x.id !== m.id)].slice(0, 3);
+function remember(agent: string, m: Recent): Recent[] {
+  const list = [m, ...recentModels(agent).filter((x) => x.provider !== m.provider || x.id !== m.id)].slice(0, 3);
   try {
-    localStorage.setItem(RECENT, JSON.stringify(list));
+    localStorage.setItem(recentKey(agent), JSON.stringify(list));
   } catch {
     // Kept for this visit only.
   }
   return list;
 }
 
+/** A button's two lines: what it is, and under it, smaller, the rest. */
+export function TwoLines(p: { top: string; under: string }) {
+  return (
+    <span className="flex min-w-0 flex-col items-start leading-tight">
+      <span className="max-w-full truncate">{p.top}</span>
+      {p.under && <span className="max-w-full truncate text-[11.5px] text-ink3">{p.under}</span>}
+    </span>
+  );
+}
+
+/** The phone's button in the box that opens the model's sheet. */
+export const SHEET_CHIP = "order-3 flex min-h-8 max-w-[70%] min-w-0 items-center gap-1 rounded-[14px] bg-wash px-3 py-1 text-[13.5px] text-ink2";
+
 const SHORT_LEVEL: Record<string, string> = { minimal: "min", medium: "med" };
 
-// On a phone: the model and thinking level in one button, which opens
-// a sheet: the thinking level first, then the last three models used here,
-// then all of them (the same list as the session's actions).
+// On a phone: the model, and under it its provider and the thinking
+// level, in one button, which opens a sheet: the thinking level first,
+// then the last three models used with this agent that this session
+// offers, then all of them (the same list as the session's actions).
 function ModelSheetChip(p: { session: SessionView; run: Run }) {
   const [open, setOpen] = useState(false);
   const [all, setAll] = useState(false);
@@ -636,24 +653,32 @@ function ModelSheetChip(p: { session: SessionView; run: Run }) {
   const picker = useLayer(all, () => setAll(false));
   const m = p.session.model;
   const now = p.session.thinking;
+  const agent = p.session.sessionModel?.agent?.id || "pi";
+  const load = () =>
+    void p.run("models", {}).then((r) => {
+      if (r?.ok && r.result.kind === "models") setModels(r.result.models);
+    });
+  // The current one, and those the session offers: until its models
+  // come, only the current one.
+  const offered = recent.filter((x) => (m && m.provider === x.provider && m.id === x.id) || models?.some((c) => c.model.provider === x.provider && c.model.id === x.id));
   const pick = (x: Recent) => {
-    setRecent(remember({ provider: x.provider, id: x.id, name: x.name }));
+    setRecent(remember(agent, { provider: x.provider, id: x.id, name: x.name }));
     if (!m || x.provider !== m.provider || x.id !== m.id) void p.run("model", { provider: x.provider, id: x.id });
   };
   return (
     <>
       <button
-        className="order-3 flex h-8 max-w-[70%] min-w-0 items-center gap-1 rounded-full bg-wash px-3 text-[13.5px] text-ink2"
+        className={SHEET_CHIP}
         aria-haspopup="dialog"
-        aria-label={`Model: ${m ? m.name || m.id : "unknown"}${now ? `, thinking ${now}` : ""}. Change them`}
+        aria-label={`Model: ${m ? `${m.name || m.id}${m.provider ? `, ${m.provider}` : ""}` : "unknown"}${now ? `, thinking ${now}` : ""}. Change them`}
         onClick={() => {
-          setRecent(m ? remember({ provider: m.provider, id: m.id, name: m.name }) : recentModels());
+          setRecent(m ? remember(agent, { provider: m.provider, id: m.id, name: m.name }) : recentModels(agent));
           sheet.show();
           setOpen(true);
+          load();
         }}
       >
-        <span className="truncate">{m ? m.name || m.id : "Model"}</span>
-        {now && <span className="flex-none text-ink3">· {now}</span>}
+        <TwoLines top={m ? m.name || m.id : "Model"} under={[m?.provider, now].filter(Boolean).join(" · ")} />
         <svg viewBox="0 0 10 10" className="size-2.5 flex-none fill-none stroke-current stroke-[1.4]" aria-hidden="true"><path d="M2 4l3 3 3-3" /></svg>
       </button>
       {open && (
@@ -679,7 +704,7 @@ function ModelSheetChip(p: { session: SessionView; run: Run }) {
             </div>
           )}
           <SheetGroup>
-            {recent.map((x) => (
+            {offered.map((x) => (
               <SheetRow
                 key={`${x.provider}/${x.id}`}
                 label={x.name || x.id}
@@ -696,10 +721,11 @@ function ModelSheetChip(p: { session: SessionView; run: Run }) {
               value={<Icon name="chevron" />}
               onClick={() => {
                 sheet.close();
-                picker.show();
-                setAll(true);
-                void p.run("models", {}).then((r) => {
-                  if (r?.ok && r.result.kind === "models") setModels(r.result.models);
+                // Once the sheet's step back has landed: one pushed before
+                // it would be taken back with it.
+                afterLayers(() => {
+                  picker.show();
+                  setAll(true);
                 });
               }}
             />

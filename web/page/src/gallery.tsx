@@ -90,6 +90,21 @@ const CLAUDE_SETTINGS: SessionModel["settings"] = [
   { id: "mode", name: "Mode", category: 3, scope: 1, kind: 1, current: "default", known: true, atComputer: true, values: [{ id: "default", label: "Ask before edits", description: "", group: "", forModels: [] }, { id: "acceptEdits", label: "Accept edits", description: "", group: "", forModels: [] }, { id: "plan", label: "Plan", description: "", group: "", forModels: [] }] },
 ];
 
+// pi's settings, with ?pi=settings: its models by provider, the same one
+// through three of them, and the thinking level.
+const piModel = (provider: string, id: string, label: string) => ({ id: `${provider}/${id}`, label, description: "", group: provider, forModels: [] });
+const PI_SETTINGS: SessionModel["settings"] = [
+  { id: "model", name: "Model", category: 1, scope: 1, kind: 1, current: "deepinfra/deepseek-ai/DeepSeek-V4.1-Flash-1214", known: true, atComputer: false, values: [
+    piModel("deepinfra", "deepseek-ai/DeepSeek-V4.1-Flash-1214", "DeepSeek 4.1 Flash 1214"),
+    piModel("fireworks", "accounts/fireworks/models/deepseek-v4p1-flash-1214", "DeepSeek 4.1 Flash 1214"),
+    piModel("fireworks", "accounts/fireworks/models/kimi-k3", "Kimi K3"),
+    piModel("openrouter", "deepseek/deepseek-v4.1-flash-1214", "DeepSeek 4.1 Flash 1214"),
+    piModel("zai", "glm-5.3", "GLM 5.3"),
+    piModel("zai", "glm-5.3-flash", "GLM 5.3 Flash"),
+  ] },
+  { id: "thinking", name: "Thinking", category: 2, scope: 1, kind: 1, current: "medium", known: true, atComputer: false, values: ["off", "minimal", "low", "medium", "high", "xhigh"].map((x) => ({ id: x, label: x, description: "", group: "", forModels: [] })) },
+];
+
 // The agents a v2 computer has: one cannot start there.
 const AGENTS_HERE: SessionModel["agentsHere"] = [{ id: "pi", name: "pi", launch: true, why: "", headless: false }, { id: "claude-code", name: "Claude Code", launch: true, why: "", headless: false }, { id: "codex", name: "Codex", launch: false, why: "codex is not on the PATH", headless: false }];
 
@@ -275,6 +290,11 @@ const models: ModelChoice[] = [
   ["openai", "gpt-6-mini", "GPT-6 mini", 400_000],
   ["google", "gemini-3-pro", "Gemini 3 Pro", 2_000_000],
   ["openrouter", "z-ai/glm-5.3-flash", "", 128_000],
+  // One model through three providers.
+  ["deepinfra", "deepseek-ai/DeepSeek-V4.1-Flash-1214", "DeepSeek 4.1 Flash 1214", 160_000],
+  ["deepinfra", "deepseek-ai/DeepSeek-V4.1-Flash-1214-flex", "DeepSeek 4.1 Flash 1214 (flex)", 160_000],
+  ["fireworks", "accounts/fireworks/models/deepseek-v4p1-flash-1214", "DeepSeek 4.1 Flash 1214", 160_000],
+  ["openrouter", "deepseek/deepseek-v4.1-flash-1214", "DeepSeek 4.1 Flash 1214", 160_000],
 ].map(([provider, id, name, contextWindow]) => ({ model: { provider: provider as string, id: id as string, name: name as string }, reasoning: true, contextWindow: contextWindow as number, images: true }));
 
 // Requests answered from here: a message with "refuse" in it is refused.
@@ -511,6 +531,7 @@ function Gallery() {
   const [scope, setScope] = useState<Scope>({});
   const [settings, setSettings] = useState(screen === "settings");
   const relay = sessions[3];
+  if (new URLSearchParams(location.search).get("pi") === "settings" && relay.sessionModel) relay.sessionModel.settings = PI_SETTINGS;
   const [pendingHosts, setPendingHosts] = useState(screen === "join" ? joining : []);
   setJoining = setPendingHosts;
   const [shownDevices, setShownDevices] = useState(devices);

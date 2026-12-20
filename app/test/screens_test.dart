@@ -41,6 +41,7 @@ import 'package:pirc/app/links.dart';
 import 'package:pirc/keys/key_store.dart';
 import 'package:pirc/push/push.dart';
 import 'package:pirc/ui/waiting.dart';
+import 'package:pirc/ui/actions.dart' show recentModels;
 import 'package:pirc/ui/chat_screen.dart';
 import 'package:pirc/ui/join_screen.dart';
 import 'package:pirc/ui/lock_screen.dart';
@@ -2284,11 +2285,20 @@ void main() {
     // The model and thinking level, one button in the box.
     final chip = find.bySemanticsLabel(RegExp('^Model: A model'));
     expect(chip, findsOneWidget);
-    expect(find.text(' · medium'), findsOneWidget);
+    expect(find.text('openrouter · medium'), findsOneWidget, reason: 'the provider and thinking level under the name');
     expect(tester.getRect(chip).top, greaterThan(tester.getRect(find.byType(CupertinoTextField)).bottom), reason: 'under the message');
+    // Picked before: one this session offers, one it does not, and one
+    // with another agent.
+    addTearDown(recentModels.clear);
+    recentModels['pi'] = [const ModelView(provider: 'openai', id: 'gpt-6', name: 'GPT-6'), const ModelView(provider: 'deepinfra', id: 'gone', name: 'Not offered')];
+    recentModels['claude-code'] = [const ModelView(provider: 'anthropic', id: 'claude-opus-5-5', name: 'Opus 5.5')];
     await tester.tap(chip);
     await tester.pumpAndSettle();
     expect(find.text('Thinking level'), findsOneWidget);
+    expect(find.text('openrouter'), findsOneWidget, reason: 'the current model, with its provider, though the list lacks it');
+    expect(find.text('GPT-6'), findsOneWidget, reason: 'picked with pi, and offered here');
+    expect(find.text('Not offered'), findsNothing, reason: 'not one of this session\'s models');
+    expect(find.text('Opus 5.5'), findsNothing, reason: "picked with another agent");
     expect(find.text('All models'), findsOneWidget);
     await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
@@ -2575,7 +2585,7 @@ void main() {
     await openActions(tester);
     expect(find.text('Quit Claude Code'), findsOneWidget);
     expect(find.text('Ends this Claude Code'), findsOneWidget);
-    expect(find.textContaining('pi'), findsNothing);
+    expect(find.textContaining(RegExp(r'\bpi\b')), findsNothing);
   });
 
   testWidgets('from one of your messages, gone back with a summary and forked, the message back in the box each time', (tester) async {

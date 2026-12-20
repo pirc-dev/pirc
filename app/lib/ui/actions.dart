@@ -72,6 +72,12 @@ String? stats(Outcome r) {
 }
 
 // The menu, and the sheets it leads to.
+
+/// The last models picked here with each agent, by its id, newest first,
+/// for the model sheet: kept while the app runs.
+@visibleForTesting
+final recentModels = <String, List<ModelView>>{};
+
 class SessionActions extends StatefulWidget {
   const SessionActions({super.key, required this.model, required this.id, required this.run, required this.say, this.open, this.start, this.find});
   final PircModel model;
@@ -169,24 +175,30 @@ class _ActionsState extends State<SessionActions> {
         ]),
       );
 
-  // The last models picked here, newest first, for the model sheet: kept
-  // while the app runs.
-  static final _recent = <ModelView>[];
-
-  void _remember(ModelView m) {
-    _recent.removeWhere((x) => x.provider == m.provider && x.id == m.id);
-    _recent.insert(0, m);
-    if (_recent.length > 3) _recent.removeLast();
+  void _remember(String agent, ModelView m) {
+    final list = recentModels.putIfAbsent(agent, () => []);
+    list.removeWhere((x) => x.provider == m.provider && x.id == m.id);
+    list.insert(0, m);
+    if (list.length > 3) list.removeLast();
   }
 
   // From the message box's model button, as the web page's on a phone: the
-  // thinking level, the last three models used here, then all of them.
+  // thinking level, the last three models used with this agent that this
+  // session offers, then all of them.
   Widget _modelSheet(BuildContext context, SessionView s) {
     final look = Look.of(context);
     final m = s.model;
-    if (m != null && !_recent.any((x) => x.provider == m.provider && x.id == m.id)) _remember(m);
+    final agent = s.agent ?? 'pi';
+    if (m != null && !(recentModels[agent] ?? []).any((x) => x.provider == m.provider && x.id == m.id)) _remember(agent, m);
+    bool same(ModelView x, Json c) => (c['model'] as Json)['provider'] == x.provider && (c['model'] as Json)['id'] == x.id;
+    // The current one, and those the session offers: until its models
+    // come, only the current one.
+    final offered = [
+      for (final x in recentModels[agent] ?? <ModelView>[])
+        if ((m != null && x.provider == m.provider && x.id == m.id) || (_models?.any((c) => same(x, c)) ?? false)) x,
+    ];
     void pick(ModelView x) {
-      _remember(x);
+      _remember(agent, x);
       if (x.provider == m?.provider && x.id == m?.id) return _close();
       _act((r) => SessionMessage(setModel: SetModel(requestId: r, model: Model(provider: x.provider, id: x.id))));
     }
@@ -194,8 +206,8 @@ class _ActionsState extends State<SessionActions> {
     return Sheet(title: 'Model', done: 'Done', children: [
       if (s.thinking != null) SheetGroup(children: [_thinking(look, s)]),
       SheetGroup(children: [
-        for (final x in _recent)
-          SheetRow(label: x.name.isNotEmpty ? x.name : x.id, sub: x.provider, checked: m != null && x.provider == m.provider && x.id == m.id, onTap: () => pick(x)),
+        for (final x in offered)
+          SheetRow(label: x.name.isNotEmpty ? x.name : x.id, sub: x.provider.isEmpty ? null : x.provider, checked: m != null && x.provider == m.provider && x.id == m.id, onTap: () => pick(x)),
         SheetRow(
           label: 'All models',
           value: Icon(CupertinoIcons.chevron_forward, size: 14, color: look.ink3),
@@ -793,6 +805,7 @@ class _ModelPickerState extends State<ModelPicker> {
     final m = c['model'] as Json;
     final name = _label(m);
     final key = _key(m);
+    final provider = m['provider'] as String? ?? '';
     final mine = key == current;
     final window = c['contextWindow'] as int? ?? 0;
     final also = [if (c['reasoning'] == true) 'reasoning', if (c['images'] == true) 'images'];
@@ -811,7 +824,11 @@ class _ModelPickerState extends State<ModelPicker> {
               marked(look, name, 0, positions, look.text(size: TextSize.callout)),
               Text.rich(
                 TextSpan(children: [
-                  markedSpan(look, key, name.length + 1, positions, mono),
+                  if (provider.isNotEmpty) ...[
+                    markedSpan(look, provider, name.length + 1, positions, look.text(size: TextSize.footnote, weight: FontWeight.w500, color: look.ink)),
+                    TextSpan(text: ' · ', style: look.text(size: TextSize.footnote, color: look.ink2)),
+                  ],
+                  markedSpan(look, m['id'] as String, name.length + 1 + provider.length + 1, positions, mono),
                   if (also.isNotEmpty) TextSpan(text: ' · ${also.join(' · ')}', style: look.text(size: TextSize.footnote, color: look.ink3)),
                 ]),
                 maxLines: 1,

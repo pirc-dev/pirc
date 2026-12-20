@@ -14,8 +14,9 @@ import { noFill } from "./fill.ts";
 
 const key = (m: ModelView) => `${m.provider}/${m.id}`;
 
-// What the search reads: the name, then provider/ID. The two lines a row
-// shows are this text's two parts, so a match's positions highlight both.
+// What the search reads: the name, then provider/ID. A row shows the name,
+// and under it the provider and the ID, so a match's positions highlight
+// each.
 const label = (m: ModelView) => m.name || m.id;
 const searched = (m: ModelView) => `${label(m)} ${key(m)}`;
 
@@ -130,8 +131,9 @@ export function ModelPicker(p: {
                   <span className="w-4 flex-none text-[15px] font-semibold text-accent" aria-hidden="true">{key(m) === current ? "✓" : ""}</span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-base"><Marked text={name} offset={0} positions={positions} />{key(m) === current && <span className="sr-only">, current</span>}</span>
-                    <span className="block truncate font-mono text-xs text-ink2">
-                      <Marked text={key(m)} offset={name.length + 1} positions={positions} />
+                    <span className="block truncate text-[13px] text-ink2">
+                      {m.provider && <span className="font-medium text-ink"><Marked text={m.provider} offset={name.length + 1} positions={positions} /> · </span>}
+                      <span className="font-mono text-xs"><Marked text={m.id} offset={name.length + 1 + m.provider.length + 1} positions={positions} /></span>
                       {(c.reasoning || c.images) && <span className="font-ui text-ink3"> · {[c.reasoning && "reasoning", c.images && "images"].filter(Boolean).join(" · ")}</span>}
                     </span>
                   </span>
