@@ -647,6 +647,10 @@ message Stats {
 // refused as prompt text.
 message ListCommands {
   string request_id = 1;
+  // Every command the session lists, with the fields below filled. Without
+  // it, only those that run as themselves from here, with name, description
+  // and source alone, as before.
+  bool all = 2;
 }
 
 message Commands {
@@ -659,6 +663,16 @@ message CommandInfo {
   string name = 1;
   string description = 2;
   CommandSource source = 3;
+  // Filled only for ListCommands.all, as the session model's Command has
+  // them: what to type after the name; whether it runs only at the computer;
+  // the action that does the same from here, and what that action takes;
+  // the finer kind (1 built in, 2 the person's own, 3 a skill, 4 a plugin's
+  // or extension's, 5 an MCP prompt, 6 a prompt template).
+  string argument_hint = 4;
+  bool at_computer = 5;
+  string action = 6;
+  repeated uint32 takes = 7;
+  uint32 kind = 8;
 }
 
 enum CommandSource {

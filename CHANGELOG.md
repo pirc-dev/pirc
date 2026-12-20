@@ -8,6 +8,8 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Protocol: an old-protocol client can ask for every command a session
+  lists, with how each runs from afar (ListCommands `all`), for a "/" menu.
 - App and web app: a session quit and resumed on its computer (claude
   --resume, pi --session) is the same session: a chat open on it follows
   it into the new process, however long it was gone, and the list keeps

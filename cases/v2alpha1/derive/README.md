@@ -121,7 +121,7 @@ numbers what it sends them itself, apart from the model's numbers:
 | new_session | RunAction `clear` |
 | rename | RunAction `rename` |
 | stats_request | answered by pircd from `usage` |
-| list_commands | answered by pircd from `commands` |
+| list_commands | answered by pircd from `commands`: those with no `action` and not `at_computer`, name, description and source alone; with `all`, every command, with `argument_hint`, `at_computer`, `action`, the action's `takes` and `kind` |
 | fork, clone, resume | RunAction `fork` (the entry), `clone`, `resume` |
 | reload | RunAction `pi/reload` |
 | navigate_tree | RunAction `navigate` (the entry, summarize) |

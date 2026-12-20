@@ -10,7 +10,7 @@ import { test } from "node:test";
 
 import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { ErrorCode, QuestionKind, SessionMessageSchema, StopReason, ThinkingLevel, type SessionMessage } from "@pirc/protocol";
-import { ActionSchema, applyEvent, ComputerRequestSchema, ComputerSchema, findEntry, path, SessionEventSchema, SessionReplySchema, SessionStateSchema, type Entry, type SessionEvent, type SessionState } from "@pirc/protocol/v2";
+import { ActionSchema, applyEvent, CommandsSchema, ComputerRequestSchema, ComputerSchema, findEntry, path, SessionEventSchema, SessionReplySchema, SessionStateSchema, type Entry, type SessionEvent, type SessionState } from "@pirc/protocol/v2";
 
 import { Derivation, V1_KEY } from "../src/pircd/derive.ts";
 
@@ -620,4 +620,28 @@ test("pinning and hiding: the session's place and hiding announced, and an old c
   s.actions!.actions = s.actions!.actions.filter((x) => x.id !== "unhide");
   const t = d.translate(fromJson(SessionMessageSchema, { setHidden: { requestId: "h3" } }), s);
   assert.ok(t.kind === "reply" && t.reply.body.case === "error" && t.reply.body.value.code === ErrorCode.INVALID);
+});
+
+test("commands: an old app's list holds only what runs as itself; `all` gives every command with how it runs", () => {
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
+  const s = state(START);
+  s.commands = fromJson(CommandsSchema, {
+    commands: [
+      { name: "review", description: "a skill", kind: 3, argumentHint: "<what>" },
+      { name: "compact", description: "compact", kind: 1, action: "compact" },
+      { name: "login", description: "log in", kind: 1, atComputer: true },
+    ],
+  });
+  s.actions!.actions = [...s.actions!.actions.filter((a) => a.id !== "compact"), fromJson(ActionSchema, { id: "compact", available: true, takes: [2] })];
+  const list = (all: boolean) => {
+    const t = d.translate(fromJson(SessionMessageSchema, { listCommands: { requestId: "c1", all } }), s);
+    assert.ok(t.kind === "reply" && t.reply.body.case === "commands");
+    return t.reply.body.value.commands.map((c) => [c.name, c.argumentHint, c.atComputer, c.action, [...c.takes], c.kind]);
+  };
+  assert.deepEqual(list(false), [["review", "", false, "", [], 0]], "no action, nothing at the computer, and no new fields");
+  assert.deepEqual(list(true), [
+    ["review", "<what>", false, "", [], 3],
+    ["compact", "", false, "compact", [2], 1],
+    ["login", "", true, "", [], 1],
+  ]);
 });

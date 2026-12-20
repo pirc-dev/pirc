@@ -389,8 +389,20 @@ export class Derivation {
         const u = s.usage;
         return { kind: "reply", reply: create(SessionMessageSchema, { body: { case: "stats", value: { requestId: id, total: { cost: u?.cost ?? 0, inputTokens: u?.inputTokens ?? 0n, outputTokens: u?.outputTokens ?? 0n, cacheReadTokens: u?.cacheReadTokens ?? 0n, cacheWriteTokens: u?.cacheWriteTokens ?? 0n }, contextTokens: u?.contextTokens, contextWindow: u?.contextWindow ?? 0n } } }) };
       }
-      case "listCommands":
-        return { kind: "reply", reply: create(SessionMessageSchema, { body: { case: "commands", value: { requestId: id, commands: (s.commands?.commands ?? []).filter((c) => !c.atComputer).map((c) => ({ name: c.name, description: c.description, source: c.kind === 2 ? 2 : c.kind === 3 ? 3 : 1 })) } } }) };
+      case "listCommands": {
+        // Without `all`, today's set: what runs as itself from here, as an
+        // old app's picker sends it, and nothing an action or the computer
+        // does (an old picker has no confirmation for /quit or /new).
+        const all = b.value.all;
+        const listed = (s.commands?.commands ?? []).filter((c) => all || (!c.atComputer && !c.action));
+        const commands = listed.map((c) => ({
+          name: c.name,
+          description: c.description,
+          source: c.kind === 2 ? 2 : c.kind === 3 ? 3 : 1,
+          ...(all ? { argumentHint: c.argumentHint, atComputer: c.atComputer, action: c.action, takes: c.action ? (action(s, c.action)?.takes ?? []) : [], kind: c.kind } : {}),
+        }));
+        return { kind: "reply", reply: create(SessionMessageSchema, { body: { case: "commands", value: { requestId: id, commands } } }) };
+      }
       case "listTree":
         return cmd({ case: "listBranches", value: {} });
       case "answer":
