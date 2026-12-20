@@ -673,6 +673,8 @@ message CommandInfo {
   string action = 6;
   repeated uint32 takes = 7;
   uint32 kind = 8;
+  // Also only for `all`: the setting it sets to the value typed after it.
+  string setting = 9;
 }
 
 enum CommandSource {

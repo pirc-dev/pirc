@@ -330,11 +330,8 @@ export class Derivation {
       case "prompt": {
         const attachments = [...b.value.images.map((im, i) => ({ name: `image-${i + 1}`, mediaType: im.mimeType, size: BigInt(im.data.length), inline: im.data })), ...b.value.attachments.map((a) => ({ name: a.name, mediaType: a.mimeType, size: a.size, ref: a.id }))];
         const delivery = b.value.delivery === 1 ? 2 : b.value.delivery === 2 ? 3 : 1;
-        // "/name args" naming one of the session's commands runs it, with
-        // the rest as its arguments, as today's pis take it.
-        const slash = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(b.value.text);
-        const named = slash && (s.commands?.commands ?? []).find((c) => c.name === slash[1] && !c.atComputer);
-        if (named) return cmd({ case: "prompt", value: { command: named.name, text: slash![2] ?? "", attachments, delivery } });
+        // As typed: the session resolves "/name args" against its own
+        // command list, as it does for every client.
         return cmd({ case: "prompt", value: { text: b.value.text, attachments, delivery } });
       }
       case "abort":
@@ -391,15 +388,15 @@ export class Derivation {
       }
       case "listCommands": {
         // Without `all`, today's set: what runs as itself from here, as an
-        // old app's picker sends it, and nothing an action or the computer
-        // does (an old picker has no confirmation for /quit or /new).
+        // old app's picker sends it, and nothing an action, a setting or the
+        // computer does (an old picker has no confirmation for /quit or /new).
         const all = b.value.all;
-        const listed = (s.commands?.commands ?? []).filter((c) => all || (!c.atComputer && !c.action));
+        const listed = (s.commands?.commands ?? []).filter((c) => all || (!c.atComputer && !c.action && !c.setting));
         const commands = listed.map((c) => ({
           name: c.name,
           description: c.description,
           source: c.kind === 2 ? 2 : c.kind === 3 ? 3 : 1,
-          ...(all ? { argumentHint: c.argumentHint, atComputer: c.atComputer, action: c.action, takes: c.action ? (action(s, c.action)?.takes ?? []) : [], kind: c.kind } : {}),
+          ...(all ? { argumentHint: c.argumentHint, atComputer: c.atComputer, action: c.action, setting: c.setting, takes: c.action ? (action(s, c.action)?.takes ?? []) : [], kind: c.kind } : {}),
         }));
         return { kind: "reply", reply: create(SessionMessageSchema, { body: { case: "commands", value: { requestId: id, commands } } }) };
       }

@@ -447,18 +447,15 @@ test("the computer is made once for a while, and afresh when its agents change",
   assert.equal(looked, 3);
 });
 
-test("an old client's '/name args' naming one of the session's commands runs it", () => {
-  const s = state({ ...(START as object), commands: { commands: [{ name: "review", kind: 6 }, { name: "skill:deploy", kind: 3 }, { name: "login", kind: 1, atComputer: true }] } });
+test("an old client's prompt goes as typed, '/name args' included: the session resolves it", () => {
+  const s = state({ ...(START as object), commands: { commands: [{ name: "review", kind: 6 }, { name: "login", kind: 1, atComputer: true }] } });
   const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
   const prompt = (text: string) => {
     const t = d.translate(create(SessionMessageSchema, { body: { case: "prompt", value: { requestId: "r", text } } }), s);
     assert.ok(t.kind === "command" && t.command.body.case === "prompt");
     return [t.command.body.value.command, t.command.body.value.text];
   };
-  assert.deepEqual(prompt("/review the diff\nand the tests"), ["review", "the diff\nand the tests"]);
-  assert.deepEqual(prompt("/skill:deploy"), ["skill:deploy", ""]);
-  assert.deepEqual(prompt("/login"), ["", "/login"], "at the computer: left as text");
-  assert.deepEqual(prompt("/etc/hosts is broken"), ["", "/etc/hosts is broken"]);
+  for (const text of ["/review the diff\nand the tests", "/login", "/etc/hosts is broken", "hello"]) assert.deepEqual(prompt(text), ["", text]);
 });
 
 test("a file edit's patches as today's diff", () => {
@@ -630,18 +627,20 @@ test("commands: an old app's list holds only what runs as itself; `all` gives ev
       { name: "review", description: "a skill", kind: 3, argumentHint: "<what>" },
       { name: "compact", description: "compact", kind: 1, action: "compact" },
       { name: "login", description: "log in", kind: 1, atComputer: true },
+      { name: "model", description: "model", kind: 1, setting: "model" },
     ],
   });
   s.actions!.actions = [...s.actions!.actions.filter((a) => a.id !== "compact"), fromJson(ActionSchema, { id: "compact", available: true, takes: [2] })];
   const list = (all: boolean) => {
     const t = d.translate(fromJson(SessionMessageSchema, { listCommands: { requestId: "c1", all } }), s);
     assert.ok(t.kind === "reply" && t.reply.body.case === "commands");
-    return t.reply.body.value.commands.map((c) => [c.name, c.argumentHint, c.atComputer, c.action, [...c.takes], c.kind]);
+    return t.reply.body.value.commands.map((c) => [c.name, c.argumentHint, c.atComputer, c.action, [...c.takes], c.kind, c.setting]);
   };
-  assert.deepEqual(list(false), [["review", "", false, "", [], 0]], "no action, nothing at the computer, and no new fields");
+  assert.deepEqual(list(false), [["review", "", false, "", [], 0, ""]], "no action, setting or computer, and no new fields");
   assert.deepEqual(list(true), [
-    ["review", "<what>", false, "", [], 3],
-    ["compact", "", false, "compact", [2], 1],
-    ["login", "", true, "", [], 1],
+    ["review", "<what>", false, "", [], 3, ""],
+    ["compact", "", false, "compact", [2], 1, ""],
+    ["login", "", true, "", [], 1, ""],
+    ["model", "", false, "", [], 1, "model"],
   ]);
 });

@@ -112,7 +112,7 @@ numbers what it sends them itself, apart from the model's numbers:
 
 | v1alpha1 request | model command |
 |---|---|
-| prompt | Prompt (delivery 1, or 2 and 3 by today's `deliver_as`); attachments as today's chunks, a client's waiting at most 10 MiB together as today. Text `/name args` naming one of the session's commands not `at_computer` is Prompt `command` `name` with `args` as its text |
+| prompt | Prompt (delivery 1, or 2 and 3 by today's `deliver_as`); attachments as today's chunks, a client's waiting at most 10 MiB together as today. Text as typed, `/name args` included: the session resolves it against its command list |
 | abort | RunAction `stop` |
 | history_request | the session's path, from pircd's copy, after pages of the entries before it from the adapter (Page, up to the entry pircd lacks) when it holds only the latest; the live reply left out. With `after_entry_id`: the items after that entry, `from_entry` set, when it is found among them, no more than `limit` follow, and they fit one frame; else the latest `limit` that fit, `truncated` when any were left out |
 | list_models, set_model | the values of the setting of category 1 and scope 1 (the session's); SetSetting on it. Never a saved default (scope 2): with no session-scope model setting, INVALID |
@@ -121,7 +121,7 @@ numbers what it sends them itself, apart from the model's numbers:
 | new_session | RunAction `clear` |
 | rename | RunAction `rename` |
 | stats_request | answered by pircd from `usage` |
-| list_commands | answered by pircd from `commands`: those with no `action` and not `at_computer`, name, description and source alone; with `all`, every command, with `argument_hint`, `at_computer`, `action`, the action's `takes` and `kind` |
+| list_commands | answered by pircd from `commands`: those with no `action` or `setting` and not `at_computer`, name, description and source alone; with `all`, every command, with `argument_hint`, `at_computer`, `action`, `setting`, the action's `takes` and `kind` |
 | fork, clone, resume | RunAction `fork` (the entry), `clone`, `resume` |
 | reload | RunAction `pi/reload` |
 | navigate_tree | RunAction `navigate` (the entry, summarize) |
