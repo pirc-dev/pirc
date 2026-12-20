@@ -143,7 +143,7 @@ export function outcome(m: SessionMessage): Outcome {
 
 // A command as the menu takes it. An action that takes a message or a past
 // session opens that picker; one that takes text, its arguments in the box.
-function commandView(c: { name: string; description: string; argumentHint: string; atComputer: boolean; action: string; takes: number[] }): CommandView {
+function commandView(c: { name: string; description: string; argumentHint: string; atComputer: boolean; action: string; takes: number[]; setting: string }): CommandView {
   const takes = c.takes.find((t) => t === 1 || t === 3) ?? c.takes.find((t) => t === 2);
   return {
     name: c.name,
@@ -152,5 +152,6 @@ function commandView(c: { name: string; description: string; argumentHint: strin
     ...(c.atComputer ? { atComputer: true } : {}),
     ...(c.action ? { action: c.action } : {}),
     ...(takes ? { takes } : {}),
+    ...(c.setting ? { setting: c.setting } : {}),
   };
 }

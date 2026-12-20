@@ -59,6 +59,7 @@ Outcome outcome(SessionMessage m) {
           if (c.atComputer) 'atComputer': true,
           if (c.action.isNotEmpty) 'action': c.action,
           'takes': ?takes,
+          if (c.setting.isNotEmpty) 'setting': c.setting,
         };
       }
       return Outcome.ok({'kind': 'commands', 'commands': [for (final c in m.commands.commands) command(c)]});

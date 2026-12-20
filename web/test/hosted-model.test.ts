@@ -167,6 +167,21 @@ test("the web app's Client speaks v2 to pircd and shows both pis' sessions", { s
     const listed = await client.ask(a.id, { case: "listModels", value: { requestId: client.id() } });
     assert.equal(listed.body.case, "models", JSON.stringify(listed.body, (_k, v) => (typeof v === "bigint" ? String(v) : v)));
 
+    // The "/" menu's list: every command, each with how it runs from here;
+    // a typed one runs as it says, one only for the terminal is refused.
+    const cmds = await client.ask(a.id, { case: "listCommands", value: { requestId: client.id(), all: true } });
+    assert.equal(cmds.body.case, "commands");
+    const named = (n: string) => cmds.body.case === "commands" ? cmds.body.value.commands.find((c) => c.name === n) : undefined;
+    assert.equal(named("reload")?.action, "pi/reload");
+    assert.equal(named("model")?.setting, "model");
+    assert.equal(named("login")?.atComputer, true);
+    const typed = await client.ask(a.id, { case: "prompt", value: { requestId: client.id(), text: "/name typed name" } });
+    assert.equal(typed.body.case, "accepted", JSON.stringify(typed.body));
+    await until("renamed by /name", () => client.snapshot().sessions.find((x) => x.id === a.id)?.name === "typed name", 30_000);
+    const login = await client.ask(a.id, { case: "prompt", value: { requestId: client.id(), text: "/login" } });
+    assert.equal(login.body.case, "error");
+    assert.match(login.body.case === "error" ? login.body.value.message : "", /only in the terminal/);
+
     // A prompt after the reply, and its answer, through the same link.
     const again = await client.ask(a.id, { case: "prompt", value: { requestId: client.id(), text: "again a" } });
     assert.equal(again.body.case, "accepted", JSON.stringify(again.body));

@@ -282,7 +282,7 @@
   },
   {
    "fn": "outcome",
-   "about": "commands, each with how it runs: an action taking a message opens its picker, one taking text fills the box",
+   "about": "commands, each with how it runs: an action taking a message opens its picker, one taking text fills the box; a setting opens its sheet",
    "args": [
     {
      "requestId": "id-7",
@@ -311,6 +311,12 @@
         "takes": [
          1
         ],
+        "kind": 1
+       },
+       {
+        "name": "model",
+        "argumentHint": "<model>",
+        "setting": "model",
         "kind": 1
        },
        {
@@ -347,6 +353,11 @@
        "name": "fork",
        "action": "fork",
        "takes": 1
+      },
+      {
+       "name": "model",
+       "hint": "<model>",
+       "setting": "model"
       },
       {
        "name": "reload",
