@@ -11,6 +11,7 @@ import { useLayer } from "./layer.ts";
 import { live } from "./live.ts";
 import { hostedMode } from "./mode.ts";
 import { Answers, selected, Sheet, SheetRow } from "./Sheet.tsx";
+import { noFill } from "./fill.ts";
 
 export function Devices(p: { role: "host" | "client"; devices: DeviceView[]; connected: boolean; readOnly?: boolean }) {
   const [key, setKey] = useState<string>();
@@ -144,7 +145,7 @@ function Rename(p: { device: DeviceView; close: () => void }) {
       </p>
       <label className="flex flex-col gap-1 text-[13px] text-ink2">
         Name
-        <input
+        <input {...noFill}
           ref={selected}
           value={label}
           onChange={(e) => setLabel(e.target.value)}

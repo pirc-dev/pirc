@@ -10,6 +10,7 @@ import { Icon } from "./icons.tsx";
 import { useModal } from "./modal.ts";
 import { Marked } from "./Marked.tsx";
 import { useHold } from "./update.ts";
+import { noFill } from "./fill.ts";
 
 const key = (m: ModelView) => `${m.provider}/${m.id}`;
 
@@ -85,7 +86,7 @@ export function ModelPicker(p: {
         </div>
         <label className="flex flex-none items-center border-rule text-ink3 mt-2.5 mb-1 gap-2 focus-within:border-accent focus-within:text-ink3 focus-within:ring-accent-soft mx-4 h-[38px] rounded-[11px] border-0 bg-wash px-2.5 focus-within:ring-0">
           <Icon name="search" />
-          <input
+          <input {...noFill}
             ref={input}
             type="search"
             value={query}

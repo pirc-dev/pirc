@@ -30,6 +30,7 @@ import { typing, useKey, useKeys } from "./keys.ts";
 import { layerOpen } from "./layer.ts";
 import { useMarkdown } from "./Markdown.tsx";
 import { Answers, Sheet } from "./Sheet.tsx";
+import { noFill } from "./fill.ts";
 
 // An answer is tinted with the accent: a grey fill is what a button that
 // cannot be pressed has (Composer.tsx's Send), and an outline what the note
@@ -127,7 +128,7 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
   const body = parts([rest.join("\n"), q.message ?? ""].filter((s) => s.trim()).join("\n\n"));
   const noteField = (
     <>
-      <input
+      <input {...noFill}
         value={note}
         onChange={(e) => setNote(e.target.value)}
         placeholder={own?.options.some((o) => o.takesReply && !o.atComputer) ? `What ${agent} should do instead, with a refusal` : `Add a note for ${agent}`}
@@ -220,7 +221,7 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
               e.preventDefault();
               if (!sending && text.trim()) void answer({ text });
             }}>
-              <input value={text} onChange={(e) => setText(e.target.value)} aria-label={`What ${agent} should change`} placeholder={`Tell ${agent} what to change`} enterKeyHint="send" className={field} />
+              <input {...noFill} value={text} onChange={(e) => setText(e.target.value)} aria-label={`What ${agent} should change`} placeholder={`Tell ${agent} what to change`} enterKeyHint="send" className={field} />
               {text.trim() && <button className={primary} disabled={sending}>Send</button>}
             </form>
           ) : noteField}
@@ -277,7 +278,7 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
           e.preventDefault();
           if (!sending) void answer({ text });
         }}>
-          <input
+          <input {...noFill}
             value={text}
             onChange={(e) => setText(e.target.value)}
             aria-label={first || "Answer"}
@@ -338,7 +339,7 @@ function Questionnaire(p: { n: number; item: QuestionnaireItemView; picked: numb
           );
         })}
       </div>
-      <input
+      <input {...noFill}
         value={p.own}
         onChange={(e) => p.write(e.target.value)}
         aria-label={`${it.header || it.question}: ${multi ? "your own words as well" : "or your own words"}`}
@@ -489,7 +490,7 @@ function ModelForm(p: { session: SessionView; req: RequestView; questions: FormQ
               </button>
             );
           })}
-          {q.kind >= 4 && q.other && <input value={other[q.id] ?? ""} onChange={(e) => setOther((was) => ({ ...was, [q.id]: e.target.value }))} placeholder="Something else" aria-label={`${q.header || q.text}: something else`} className={field} />}
+          {q.kind >= 4 && q.other && <input {...noFill} value={other[q.id] ?? ""} onChange={(e) => setOther((was) => ({ ...was, [q.id]: e.target.value }))} placeholder="Something else" aria-label={`${q.header || q.text}: something else`} className={field} />}
         </fieldset>
       ))}
       {problem && <p className="text-[13.5px] text-block" role="alert">{problem}</p>}

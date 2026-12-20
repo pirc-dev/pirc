@@ -38,6 +38,7 @@ import { asks, counted } from "./Status.tsx";
 import type { Listing } from "./listing.ts";
 import { Invite } from "./Invite.tsx";
 import { hostedMode } from "./mode.ts";
+import { noFill } from "./fill.ts";
 
 // Which hosts and groups are folded, kept in this browser only. Everything
 // starts open.
@@ -609,7 +610,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     </button>
   );
   const field = (
-    <input
+    <input {...noFill}
       type="search"
       value={query}
       onChange={(e) => setQuery(e.target.value)}

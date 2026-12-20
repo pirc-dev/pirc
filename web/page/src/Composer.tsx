@@ -23,6 +23,7 @@ import type { ModelChoice } from "../../core/results.ts";
 import { useLayer } from "./layer.ts";
 import { ModelPicker } from "./ModelPicker.tsx";
 import { Sheet, SheetGroup, SheetRow } from "./Sheet.tsx";
+import { noFill } from "./fill.ts";
 
 // An Apple keyboard, whose Alt key is Option (⌥).
 const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -292,7 +293,7 @@ export function Composer(p: {
             </>
           )}
           <div className="contents">
-          <textarea
+          <textarea {...noFill}
             ref={area}
             rows={1}
             value={text}

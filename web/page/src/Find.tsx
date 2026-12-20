@@ -9,6 +9,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Icon } from "./icons.tsx";
+import { noFill } from "./fill.ts";
 
 // The matches of q in the rendered text of root's [data-find] elements, in
 // the order they read.
@@ -94,7 +95,7 @@ export function FindBar(p: {
     <div className="flex flex-none flex-col border-b border-rule bg-card" role="search" aria-label="Find in chat">
       <div className="mx-auto flex w-full max-w-[40rem] items-center gap-1 py-1 pr-1 pl-4">
         <Icon name="search" className="size-4 flex-none text-ink3" />
-        <input
+        <input {...noFill}
           ref={field}
           type="search"
           value={query}

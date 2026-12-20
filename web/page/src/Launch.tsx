@@ -19,6 +19,7 @@ import { agentName, agentOf } from "./agents.tsx";
 import { Sheet, SheetGroup, SheetRow } from "./Sheet.tsx";
 import { hostOf } from "./beside.ts";
 import { rank } from "../../core/fuzzy.ts";
+import { noFill } from "./fill.ts";
 
 export { besideEnded, launchable } from "./beside.ts";
 
@@ -228,7 +229,7 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
     return (
       <Sheet title="Folder" done="Back" close={() => setView("main")}>
         <div className="pb-1 px-3.5">
-          <input
+          <input {...noFill}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -244,7 +245,6 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
             autoFocus
             autoCapitalize="off"
             autoCorrect="off"
-            autoComplete="off"
             spellCheck={false}
             className={`${field} w-full`}
           />
@@ -317,7 +317,7 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
         {!p.resume && (
           <label className="flex flex-col gap-1 pb-3 px-3.5">
             <span className="text-[13px] text-ink2">Name</span>
-            <input
+            <input {...noFill}
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="What is it for?"

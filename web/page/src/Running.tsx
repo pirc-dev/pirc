@@ -18,6 +18,7 @@ import { useLayer } from "./layer.ts";
 import { live } from "./live.ts";
 import { Sheet } from "./Sheet.tsx";
 import { failed, running, taskName, tasksLine, taskStatus } from "./tasks.ts";
+import { noFill } from "./fill.ts";
 
 
 // Commands on their way, so that a second tap does not send one again
@@ -154,7 +155,7 @@ function Task(p: { session: SessionView; child: ChildView }) {
           setText("");
           setWriting(false);
         }}>
-          <input autoFocus value={text} onChange={(e) => setText(e.target.value)} aria-label={`Message to ${name}`} placeholder={`To ${name}`} className="min-w-0 flex-1 rounded-lg bg-wash px-2.5 py-1.5 text-[13.5px] outline-none" />
+          <input {...noFill} autoFocus value={text} onChange={(e) => setText(e.target.value)} aria-label={`Message to ${name}`} placeholder={`To ${name}`} className="min-w-0 flex-1 rounded-lg bg-wash px-2.5 py-1.5 text-[13.5px] outline-none" />
           <button className="rounded-lg bg-ink px-3 text-[13px] font-semibold text-paper disabled:opacity-40" disabled={!text.trim()}>Send</button>
         </form>
       )}
@@ -180,7 +181,7 @@ function Queue(p: { session: SessionView; model: SessionModel; said: (t: string)
                 void send(p.session, { editQueue: { entryId: e.id, change: 1, text } }, p.said);
                 setEditing(undefined);
               }}>
-                <input autoFocus value={text} onChange={(ev) => setText(ev.target.value)} aria-label="Queued message" className="min-w-0 flex-1 rounded-lg bg-wash px-2.5 py-1.5 text-[13.5px] outline-none" />
+                <input {...noFill} autoFocus value={text} onChange={(ev) => setText(ev.target.value)} aria-label="Queued message" className="min-w-0 flex-1 rounded-lg bg-wash px-2.5 py-1.5 text-[13.5px] outline-none" />
                 <button className="rounded-lg bg-ink px-3 text-[13px] font-semibold text-paper disabled:opacity-40" disabled={!text.trim()}>Save</button>
                 <button type="button" className="px-2 text-[13px] text-ink2" onClick={() => setEditing(undefined)}>Cancel</button>
               </form>

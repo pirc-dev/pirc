@@ -16,6 +16,7 @@ import { useNow } from "./time.ts";
 import { Answers, selected, Sheet, SheetGroup, SheetRow } from "./Sheet.tsx";
 import { type Run } from "./chat.ts";
 import { besideWhere, LaunchSheet } from "./Launch.tsx";
+import { noFill } from "./fill.ts";
 
 // Short enough for all seven to fit one row on a phone.
 const SHORT: Record<string, string> = { minimal: "min", medium: "med" };
@@ -163,7 +164,7 @@ export function Actions(p: {
           e.preventDefault();
           if (name.trim()) void act("rename", { name });
         }}>
-          <input
+          <input {...noFill}
             ref={selected}
             value={name}
             onChange={(e) => setName(e.target.value)}

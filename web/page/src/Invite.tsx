@@ -8,6 +8,7 @@ import { CopyButton } from "./Copy.tsx";
 import { live } from "./live.ts";
 import { Qr } from "./qr.tsx";
 import { Answers, Sheet } from "./Sheet.tsx";
+import { noFill } from "./fill.ts";
 
 type Role = "host" | "client";
 type Made = { role: Role; token: string; expiresAt: number; relay: string };
@@ -57,7 +58,7 @@ function Ask(p: { role: Role; made: (m: Made) => void; close: () => void }) {
         </p>
         <label className="flex flex-col gap-1 text-[13px] text-ink2">
           Name
-          <input
+          <input {...noFill}
             value={label}
             onChange={(e) => setLabel(e.target.value)}
             maxLength={128}

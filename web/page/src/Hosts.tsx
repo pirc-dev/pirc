@@ -9,6 +9,7 @@ import { live } from "./live.ts";
 import { ago } from "./names.ts";
 import { Answers, Sheet } from "./Sheet.tsx";
 import { useNow } from "./time.ts";
+import { noFill } from "./fill.ts";
 
 export function JoinRequests(p: { hosts: PendingHostView[] }) {
   const [key, setKey] = useState<string>();
@@ -77,7 +78,7 @@ function Decide(p: { host: PendingHostView; close: () => void }) {
         {h.software && <p className="text-[13px] text-ink2">It runs {h.software}.</p>}
         <label className="flex flex-col gap-1 text-[13px] text-ink2">
           Name it
-          <input
+          <input {...noFill}
             value={label}
             onChange={(e) => setLabel(e.target.value)}
             placeholder={h.label || "A name for this machine"}
