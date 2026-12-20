@@ -1,5 +1,6 @@
 // One pi session as it is live on the relay: its announcement, its event
 // stream and the requests clients send it (session.proto).
+import { BUILTIN_COMMANDS } from "./pi/commands.ts";
 import type { Ended } from "./questions.ts";
 import { create, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
@@ -338,15 +339,11 @@ export async function resumeProblem(ctx: Pick<ExtensionContext, "sessionManager"
   return undefined;
 }
 
-// pi 1.0.0's built-in commands (dist/core/slash-commands.js), which run
-// only in its terminal; pi does not export the list. Sent as prompt text
-// they would reach the model, so they are refused, naming the action
-// that does the same where there is one.
-export const BUILTIN_COMMANDS = new Set([
-  "settings", "model", "tree", "thinking", "scoped-models", "export", "import", "share", "bug", "copy", "name",
-  "session", "changelog", "hotkeys", "fork", "clone", "trust", "login", "logout", "new", "compact", "resume",
-  "reload", "quit",
-]);
+// pi's built-in commands (pi/commands.ts). Sent as prompt text they would
+// reach the model, so they are refused, naming the action that does the
+// same where there is one. A client on the session model has them run as
+// their actions (model/session.ts); this is for v1alpha1 clients.
+export { BUILTIN_COMMANDS };
 const ACTION_FOR: Record<string, string> = {
   model: "set model",
   thinking: "set thinking level",

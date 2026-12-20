@@ -15,6 +15,8 @@
 //   carried out.
 // - Refusing what is at the computer, not listed or not available, and
 //   prompt text the agent would run as a command.
+// - A command typed as "/name text", or sent as one, run as the session's
+//   list says: as itself, as its action, or setting its setting.
 // - Secret answers taken out of every entry sent after them.
 import { clone, create, equals, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import {
@@ -34,9 +36,12 @@ import {
   PanelsSchema,
   PlanSchema,
   type Prompt,
+  PromptSchema,
   QueueSchema,
   type Request,
   RequestSchema,
+  type RunAction,
+  RunActionSchema,
   type SessionCommand,
   type SessionEvent,
   SessionEventSchema,
@@ -89,6 +94,8 @@ export interface Handler {
   other?(c: SessionCommand, client: string): Promise<SessionReply | void>;
   /** Whether the agent would run this prompt text as a command of its own. */
   isCommandText?(text: string): boolean;
+  /** A command typed as text and run as an action or setting: the person's line, if the adapter keeps one; its entry's id. */
+  typed?(text: string, client: string, idempotencyKey: string): string | void;
 }
 
 export interface Options {
@@ -557,17 +564,36 @@ export class ModelSession {
       const b = c.body;
       switch (b.case) {
         case "prompt": {
-          const p = b.value;
-          if (p.command) {
-            const cmd = this.state.commands?.commands.find((x) => x.name === p.command);
-            if (!cmd || cmd.atComputer) throw new Refused(NOT_OFFERED, `${p.command} is not offered here`);
-          } else if (h.isCommandText?.(p.text)) {
-            // One clients may run is sent as a command; one they may not
-            // is said so, not sent to a refusal.
-            const name = /^\/(\S+)/.exec(p.text.trim())?.[1] ?? "";
-            const cmd = this.state.commands?.commands.find((x) => x.name === name);
-            if (!cmd || cmd.atComputer) throw new Refused(NOT_OFFERED, `that text would run /${name}, which runs only at the computer`);
-            throw new Refused(NOT_OFFERED, "that text would run a command; send it as a command");
+          let p = b.value;
+          // "/name text" typed is the command `name` where the session
+          // lists one; otherwise words, unless the agent would run it.
+          const typed = p.command ? { name: p.command, args: p.text.trim() } : typedCommand(p.text);
+          const cmd = typed && this.state.commands?.commands.find((x) => x.name === typed.name);
+          if (typed && cmd) {
+            if ((cmd.action || cmd.setting) && p.attachments.length) throw new Refused(INVALID, "a command takes text only");
+            if (cmd.action) {
+              const a = this.state.actions?.actions.find((x) => x.id === cmd.action);
+              // Those that take an entry, a past session or a folder are
+              // chosen in a picker.
+              if (a?.takes.some((t) => t !== 2)) throw new Refused(NOT_OFFERED, `choose it in the app: ${a.label}`);
+              if (typed.args && a && !a.takes.includes(2)) throw new Refused(INVALID, `/${cmd.name} takes nothing after it`);
+              await this.runAction(create(RunActionSchema, { id: cmd.action, text: typed.args }));
+              return accepted(this.typedLine(p, client, c.idempotencyKey));
+            }
+            if (cmd.setting) {
+              const s = this.state.settings?.settings.find((x) => x.id === cmd.setting);
+              if (!typed.args) throw new Refused(NOT_OFFERED, `choose it in the app: ${s?.name ?? cmd.setting}`);
+              const v = s && valueNamed(s.values, typed.args);
+              if (s && !v) throw new Refused(INVALID, `no ${s.name.toLowerCase()} "${typed.args}"`);
+              await this.setSetting(cmd.setting, v?.id ?? typed.args);
+              return accepted(this.typedLine(p, client, c.idempotencyKey));
+            }
+            if (cmd.atComputer) throw new Refused(NOT_OFFERED, `/${cmd.name} runs only in the terminal`);
+            if (!p.command) p = create(PromptSchema, { ...p, command: cmd.name, text: typed.args });
+          } else if (p.command) {
+            throw new Refused(NOT_OFFERED, `${p.command} is not offered here`);
+          } else if (typed && h.isCommandText?.(p.text)) {
+            throw new Refused(NOT_OFFERED, `/${typed.name} runs only in the terminal`);
           }
           if (p.attachments.some((a) => a.ref && !a.inline.length)) throw new Refused(INVALID, "an attachment did not arrive whole: send it again");
           const id = await h.prompt(p, client, c.idempotencyKey);
@@ -594,18 +620,11 @@ export class ModelSession {
           return accepted("");
         }
         case "setSetting": {
-          const { id, value } = b.value;
-          const s = this.state.settings?.settings.find((x) => x.id === id);
-          if (!s || s.atComputer) throw new Refused(NOT_OFFERED, "that setting is not changed here");
-          if (s.kind === 1 && !s.values.some((v) => v.id === value)) throw new Refused(NOT_OFFERED, "that value is not offered");
-          await h.setSetting(id, value);
+          await this.setSetting(b.value.id, b.value.value);
           return accepted("");
         }
         case "action": {
-          const a = this.state.actions?.actions.find((x) => x.id === b.value.id);
-          if (!a || a.atComputer) throw new Refused(NOT_OFFERED, "that is not offered here");
-          if (!a.available) throw new Refused(NOT_OFFERED, a.unavailableReason || "not now");
-          await h.action(b.value);
+          await this.runAction(b.value);
           return accepted("");
         }
         default: {
@@ -620,6 +639,26 @@ export class ModelSession {
     }
   }
 
+  // A setting or an action as a client asks it, by a command or typed.
+  private async setSetting(id: string, value: string): Promise<void> {
+    const s = this.state.settings?.settings.find((x) => x.id === id);
+    if (!s || s.atComputer) throw new Refused(NOT_OFFERED, "that setting is not changed here");
+    if (s.kind === 1 && !s.values.some((v) => v.id === value)) throw new Refused(NOT_OFFERED, "that value is not offered");
+    await this.o.handler.setSetting(id, value);
+  }
+
+  private async runAction(r: RunAction): Promise<void> {
+    const a = this.state.actions?.actions.find((x) => x.id === r.id);
+    if (!a || a.atComputer) throw new Refused(NOT_OFFERED, "that is not offered here");
+    if (!a.available) throw new Refused(NOT_OFFERED, a.unavailableReason || "not now");
+    await this.o.handler.action(r);
+  }
+
+  private typedLine(p: Prompt, client: string, key: string): string {
+    const text = p.command ? `/${p.command}${p.text.trim() ? ` ${p.text.trim()}` : ""}` : p.text.trim();
+    return this.o.handler.typed?.(text, client, key) || "";
+  }
+
   private keepSecrets(r: Request, a: Answer): void {
     if (r.kind.case !== "form") return;
     for (const q of r.kind.value.questions) {
@@ -631,6 +670,20 @@ export class ModelSession {
       }
     }
   }
+}
+
+/** The command "/name text" names, or undefined for other text ("/tmp/x is full" names none). */
+export function typedCommand(text: string): { name: string; args: string } | undefined {
+  const m = /^\/([^\s/]+)(?:\s+([\s\S]*))?$/.exec(text.trim());
+  return m ? { name: m[1]!, args: (m[2] ?? "").trim() } : undefined;
+}
+
+// A setting's value as a person names it: its id, else its label, else
+// the one id that ends "/<it>" (a model without its provider); any case.
+function valueNamed<V extends { id: string; label: string }>(values: V[], named: string): V | undefined {
+  const n = named.toLowerCase();
+  const tail = values.filter((v) => v.id.toLowerCase().endsWith(`/${n}`));
+  return values.find((v) => v.id.toLowerCase() === n) ?? values.find((v) => v.label.toLowerCase() === n) ?? (tail.length === 1 ? tail[0] : undefined);
 }
 
 function optionsOf(r: Request) {

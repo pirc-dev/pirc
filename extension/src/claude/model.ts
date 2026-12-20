@@ -789,22 +789,30 @@ export class ClaudeSession {
   }
 
   // Claude Code's slash commands, for clients: its own built-in ones run
-  // at the computer (most are interactive), but for what an action does;
-  // skills, the person's own, plugins' and MCP prompts run from here.
+  // at the computer (most are interactive), but those an action or a
+  // setting does; skills, the person's own, plugins' and MCP prompts run
+  // from here.
   private listCommands(list: unknown[]): void {
     const all = list.map((c) => (typeof c === "string" ? { name: c, description: "", source: "builtin" } : (c as { name: string; description?: string; source?: string })));
     this.commandNames = new Set(all.map((c) => String(c.name)));
     const KIND: Record<string, number> = { builtin: 1, user: 2, plugin: 4, mcp: 5 };
-    const ACTION: Record<string, string> = { compact: "compact", rename: "rename", model: "", effort: "" };
+    const builtin = (c: { source?: string }) => (c.source ?? "builtin") === "builtin";
     this.model.commands({
-      commands: all.map((c) => ({
-        name: String(c.name),
-        description: String(c.description ?? ""),
-        kind: KIND[c.source ?? ""] ?? 4,
-        // PiRC's own /pirc joins the computer: there only.
-        atComputer: (c.source ?? "builtin") === "builtin" || c.name === "pirc",
-        action: ACTION[c.name] ?? "",
-      })),
+      commands: all.map((c) => {
+        const name = String(c.name);
+        const action = builtin(c) ? (BUILTIN_ACTION[name] ?? "") : "";
+        const setting = builtin(c) ? (BUILTIN_SETTING[name] ?? "") : "";
+        return {
+          name,
+          description: String(c.description ?? ""),
+          kind: KIND[c.source ?? ""] ?? 4,
+          argumentHint: action === "compact" ? "<instructions>" : action === "rename" ? "<name>" : setting ? `<${setting}>` : "",
+          action,
+          setting,
+          // PiRC's own /pirc joins the computer: there only.
+          atComputer: (builtin(c) && !action && !setting) || name === "pirc",
+        };
+      }),
     });
   }
 
@@ -1037,6 +1045,8 @@ export class ClaudeSession {
       },
       // Only a command Claude Code has: "/tmp is full" is a prompt. A
       // plugin that does not say which it has: anything shaped like one.
+      // A command typed and run as an action or setting shows as typed.
+      typed: (text, client, key) => this.user(text, 2, client, key),
       isCommandText: (text) => {
         const name = /^\/([a-z][\w:-]*)(\s|$)/i.exec(text.trim())?.[1];
         return !!name && (!this.commandNames || this.commandNames.has(name));
@@ -1044,6 +1054,11 @@ export class ClaudeSession {
     };
   }
 }
+
+// Claude Code's built-in commands a client runs as an action, or as a
+// setting, from here.
+const BUILTIN_ACTION: Record<string, string> = { compact: "compact", rename: "rename", "reload-plugins": "claude-code/reload", exit: "quit", quit: "quit" };
+const BUILTIN_SETTING: Record<string, string> = { model: "model", effort: "effort" };
 
 function opt(id: string, label: string, kind: number, more: Partial<Omit<Option, "$typeName">> = {}): Option {
   return create(OptionSchema, { id, label, kind, ...more });

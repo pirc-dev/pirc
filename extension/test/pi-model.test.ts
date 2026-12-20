@@ -69,7 +69,10 @@ test("settings, actions and commands come from pi; a model and thinking level se
   assert.deepEqual(model?.values.map((v) => v.id), ["p/m", "q/n"]);
   assert.equal(model?.current, "p/m");
   assert.ok(s.actions?.actions.some((a) => a.id === "compact"));
-  assert.deepEqual(s.commands?.commands.map((c) => [c.name, c.kind]), [["review", 6]]);
+  assert.deepEqual(s.commands?.commands.filter((c) => c.kind !== 1).map((c) => [c.name, c.kind]), [["review", 6]]);
+  // pi's built-ins, each run as an action, a setting, or at the computer.
+  const how = (n: string) => { const c = s.commands?.commands.find((x) => x.name === n); return c && [c.action, c.setting, c.atComputer]; };
+  assert.deepEqual([how("reload"), how("thinking"), how("login")], [["pi/reload", "", false], ["", "effort", false], ["", "", true]]);
   const r = await cmd({ case: "setSetting", value: { id: "model", value: "q/n" } });
   assert.equal(r.body.case, "accepted");
   assert.deepEqual(pi.model, { provider: "q", id: "n" });
@@ -82,13 +85,16 @@ test("settings, actions and commands come from pi; a model and thinking level se
   live.dispose();
 });
 
-test("a prompt goes to pi; slash text is refused, a listed command is sent as one", async () => {
+test("a prompt goes to pi; a listed command typed or sent runs as one; a built-in at the computer is refused", async () => {
   const { pi, live, cmd } = await setup();
   void cmd({ case: "prompt", value: { text: "fix it" } });
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(pi.sent.at(-1)?.content, "fix it");
-  const slash = await cmd({ case: "prompt", value: { text: "/review now" } });
-  assert.equal(slash.body.case === "rejection" && slash.body.value.code, 8);
+  void cmd({ case: "prompt", value: { text: "/review  now" } });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(pi.sent.at(-1)?.content, "/review now");
+  const login = await cmd({ case: "prompt", value: { text: "/login" } });
+  assert.deepEqual(login.body.case === "rejection" && [login.body.value.code, login.body.value.message], [8, "/login runs only in the terminal"]);
   void cmd({ case: "prompt", value: { command: "review", text: "now" } });
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(pi.sent.at(-1)?.content, "/review now");

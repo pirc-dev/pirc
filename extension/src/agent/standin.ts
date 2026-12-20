@@ -12,6 +12,7 @@
 // A bridge only ever joins a running pircd's account; it never joins or
 // leaves an account, enrols, starts a launcher or connects to a relay by
 // itself.
+import type { Builtin } from "../pi/commands.ts";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { userInfo } from "node:os";
@@ -44,6 +45,8 @@ export interface Agent {
   pid?: number;
   /** The requests the agent answers; clients offer nothing else. */
   requests: string[];
+  /** The agent's built-in slash commands, as clients run them (pi/commands.ts); none when unset. */
+  builtins?: readonly Builtin[];
   /** The models offered, the session's own first. */
   models(): Model[];
   /** The model API name assistant messages carry ("anthropic-messages"). */
@@ -82,6 +85,8 @@ export type StandIn = ReturnType<typeof standIn>;
 export function standIn(agent: Agent, first: Model) {
   const SUPPORTED = new Set(agent.requests.map(requestName));
   const host = Host.succeeding(undefined, randomBytes(8).toString("hex"), { pi: agent.name, extension: `${agent.version} (${agent.name} bridge)` });
+  // Not pi: none of pi's built-in commands.
+  host.builtins = agent.builtins ?? [];
   const log = (s: string) => host.log(`${agent.name}: ${s}`);
 
   const entries: Record<string, unknown>[] = [];

@@ -849,10 +849,15 @@ message Command {
   // extension's, 5 an MCP prompt, 6 a prompt template.
   uint32 kind = 3;
   string argument_hint = 4;
-  // Runs only at the computer; `action` names the Action that does the same
-  // from here, when there is one.
+  // How a client runs it. With `action`, it is that Action: typed with
+  // text, the text is the action's where it takes text. With `setting`, it
+  // sets that Setting (its id): typed with text, to the value whose id, or
+  // else label, is the text. With `at_computer`, it runs only at the
+  // computer. With none, it runs as itself (Prompt.command). Typed as
+  // "/name text", it is resolved the same way, by the adapter.
   bool at_computer = 5;
   string action = 6;
+  string setting = 7;
 }
 
 // --- Usage ---------------------------------------------------------------

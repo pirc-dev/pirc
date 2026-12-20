@@ -25,7 +25,8 @@ import type { SessionCommand, SessionReply } from "@pirc/protocol/session";
 import { SessionReplySchema } from "@pirc/protocol/session";
 
 import { ANSWERED, ANSWERED_OUTSIDE, BUSY, DISMISSED, EXPIRED, WITHDRAWN, CONFLICT, FAILED, GONE, INVALID, ModelSession, NOT_OFFERED, pinPlace, RATE_LIMITED, Refused, TIMED_OUT, type Handler } from "../model/session.ts";
-import { BUILTIN_COMMANDS, PROMPT_ECHO_MS } from "../live.ts";
+import { PROMPT_ECHO_MS } from "../live.ts";
+import { BUILTINS, type Builtin } from "./commands.ts";
 import { itemImages, modelEntries, tailText } from "./items.ts";
 import { bytesAsked, bytesReply } from "../model/detail.ts";
 import { Gone, type Subagent } from "./subagents.ts";
@@ -83,6 +84,8 @@ export interface PiModelOptions {
     stop(id: string): Promise<void>;
     message(id: string, text: string): Promise<void>;
   };
+  /** The agent's own built-in commands; pi's by default (a stand-in's agent has others). */
+  builtins?: readonly Builtin[];
 }
 
 export class PiModel {
@@ -199,8 +202,14 @@ export class PiModel {
     const r = await this.ask({ case: "listCommands", value: { requestId: this.rid() } } as never);
     if (r.body.case !== "commands") return;
     this.commandNames = new Set(r.body.value.commands.map((c) => c.name));
+    // The built-ins first; pi runs a built-in before a command of the same name.
+    const builtins = this.o.builtins ?? BUILTINS;
+    const own = new Set(builtins.map((b) => b.name));
     this.model.commands({
-      commands: r.body.value.commands.map((c) => ({ name: c.name, description: c.description, kind: COMMAND_KIND[c.source] ?? 1, atComputer: AT_COMPUTER.has(c.name) })),
+      commands: [
+        ...builtins.map((b) => ({ name: b.name, description: b.description, kind: 1, argumentHint: b.argumentHint ?? "", action: b.action ?? "", setting: b.setting ?? "", atComputer: !b.action && !b.setting })),
+        ...r.body.value.commands.filter((c) => !own.has(c.name)).map((c) => ({ name: c.name, description: c.description, kind: COMMAND_KIND[c.source] ?? 1, atComputer: AT_COMPUTER.has(c.name) })),
+      ],
     });
   }
 
@@ -586,7 +595,7 @@ export class PiModel {
       },
       isCommandText: (text) => {
         const m = /^\/(\S+)/.exec(text.trim());
-        return !!m && ((this.live.commandNames?.() ?? this.commandNames).has(m[1]) || BUILTIN_COMMANDS.has(m[1]));
+        return !!m && ((this.live.commandNames?.() ?? this.commandNames).has(m[1]) || (this.o.builtins ?? BUILTINS).some((b) => b.name === m[1]));
       },
     };
   }

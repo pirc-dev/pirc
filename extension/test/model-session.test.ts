@@ -159,6 +159,67 @@ test("command text, unlisted actions, settings and values are refused before the
   assert.deepEqual(did, ["set model=sonnet", "action stop"]);
 });
 
+test("a typed command runs as the session's list says: itself, its action, its setting, or not at all", async () => {
+  const lines: string[] = [];
+  const { s, did } = make({
+    async prompt(p) { did.push(p.command ? `command ${p.command} [${p.text}]` : `prompt ${p.text}`); return "u9"; },
+    async action(a) { did.push(`action ${a.id} [${a.text}]`); },
+    typed: (text, _client, key) => (lines.push(`${text} ${key}`), "t1"),
+    isCommandText: (t) => /^\/(login|secret)\b/.test(t),
+  });
+  s.actions({ actions: [
+    { id: "compact", label: "Compact", available: true, takes: [2] },
+    { id: "pi/reload", label: "Reload", available: true },
+    { id: "fork", label: "Fork", available: true, takes: [1] },
+    { id: "quit", label: "Quit", available: false, unavailableReason: "stop the turn first" },
+  ] });
+  s.settings({ settings: [{ id: "model", name: "Model", kind: 1, values: [{ id: "anthropic/claude-sonnet", label: "Sonnet" }, { id: "openai/gpt-x", label: "GPT X" }], current: "openai/gpt-x" }] });
+  s.commands({ commands: [
+    { name: "compact", kind: 1, action: "compact" },
+    { name: "reload", kind: 1, action: "pi/reload" },
+    { name: "fork", kind: 1, action: "fork" },
+    { name: "quit", kind: 1, action: "quit" },
+    { name: "model", kind: 1, setting: "model" },
+    { name: "login", kind: 1, atComputer: true },
+    { name: "review", kind: 6 },
+  ] });
+  const run = async (text: string, more: object = {}, key = "") => {
+    const r = await s.command(cmd({ case: "prompt", value: { text, ...more } }, key), "phone");
+    return r.body.case === "rejection" ? `refused ${r.body.value.code}: ${r.body.value.message}` : r.body.case === "accepted" ? `ok ${r.body.value.entryId}` : r.body.case;
+  };
+  assert.equal(await run("/compact  keep the plan ", {}, "k1"), "ok t1");
+  assert.equal(await run("/compact  keep the plan ", {}, "k1"), "ok t1");
+  assert.equal(await run("/reload"), "ok t1");
+  assert.equal(await run("/reload now"), "refused 1: /reload takes nothing after it");
+  assert.equal(await run("/fork"), "refused 8: choose it in the app: Fork");
+  assert.equal(await run("/quit"), "refused 8: stop the turn first");
+  assert.equal(await run("/model sonnet"), "ok t1");
+  assert.equal(await run("/model claude-sonnet"), "ok t1");
+  assert.equal(await run("/model gpt-y"), "refused 1: no model \"gpt-y\"");
+  assert.equal(await run("/model"), "refused 8: choose it in the app: Model");
+  assert.equal(await run("/login"), "refused 8: /login runs only in the terminal");
+  assert.equal(await run("/secret"), "refused 8: /secret runs only in the terminal");
+  assert.equal(await run("/review the diff"), "ok u9");
+  assert.equal(await run("/reload", { attachments: [{ name: "a.png", mediaType: "image/png", inline: new Uint8Array([1]) }] }), "refused 1: a command takes text only");
+  // Sent as a command, the same.
+  assert.equal(await run("", { command: "reload" }), "ok t1");
+  assert.equal(await run("", { command: "login" }), "refused 8: /login runs only in the terminal");
+  // Not a listed command: words.
+  assert.equal(await run("/tmp is full"), "ok u9");
+  assert.equal(await run("/tmp/x is full"), "ok u9");
+  assert.deepEqual(did, [
+    "action compact [keep the plan]",
+    "action pi/reload []",
+    "set model=anthropic/claude-sonnet",
+    "set model=anthropic/claude-sonnet",
+    "command review [the diff]",
+    "action pi/reload []",
+    "prompt /tmp is full",
+    "prompt /tmp/x is full",
+  ]);
+  assert.deepEqual(lines, ["/compact  keep the plan k1", "/reload ", "/model sonnet ", "/model claude-sonnet ", "/reload "]);
+});
+
 test("a secret answer is taken out of every entry, live reply, live tool and plan sent after it", async () => {
   const { s, sent } = make();
   s.request({ id: "f", kind: { case: "form", value: { questions: [{ id: "pw", kind: 1, secret: true }] } } });

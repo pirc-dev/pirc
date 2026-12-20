@@ -7,6 +7,7 @@ import type { ListPastSessions, PastSessionsSchema } from "@pirc/protocol/v2";
 import { GONE, Refused } from "./model/session.ts";
 import { ModelAdapter } from "./model/adapter.ts";
 import { PiModel } from "./pi/model.ts";
+import type { Builtin } from "./pi/commands.ts";
 import { Subagents } from "./pi/subagents.ts";
 import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import type { ExtensionAPI, ExtensionContext, SessionEntry, SessionShutdownEvent, SessionStartEvent } from "@earendil-works/pi-coding-agent";
@@ -174,6 +175,9 @@ export class Host implements Sink {
     readonly instanceId: string,
     readonly versions: { pi: string; extension: string },
   ) {}
+
+  /** The agent's own built-in commands, for a stand-in's agent; pi's when unset. */
+  builtins?: readonly Builtin[];
 
   // A host for this process, taking over from the one another version of
   // the extension made, if any: the same instance, with sequence numbers
@@ -783,6 +787,7 @@ export class Host implements Sink {
         emit: (b) => entry.adapter.emitter(live.sessionId)(b),
         saveFile: (client, name, mimeType, data) => this.uploads.saveWhole(live.sessionId, client, name, mimeType, data),
         subagents: this.subagents,
+        builtins: this.builtins,
       }),
       adapter,
       loaded: false,

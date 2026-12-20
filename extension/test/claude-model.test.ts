@@ -432,6 +432,25 @@ test("Fable review round 2: Claude Code's commands are listed; a skill runs from
   assert.equal(clear.body.case === "rejection" && clear.body.value.code, 8);
 });
 
+test("Claude Code's built-ins typed run as their actions and settings, and show as typed", async () => {
+  const { c, cmd, plugin, flush } = rig();
+  c.onLine({ t: "hello", sessionId: "s1", cwd: "/w", transcript: "/t.jsonl", model: "claude-sonnet-5-5", history: [], commands: [
+    { name: "compact", description: "Compact", source: "builtin" },
+    { name: "model", description: "Model", source: "builtin" },
+    { name: "reload-plugins", description: "Reload", source: "builtin" },
+    { name: "exit", description: "Exit", source: "builtin" },
+    { name: "login", description: "Log in", source: "builtin" },
+  ] });
+  const listed = flush().commands?.commands.map((x) => [x.name, x.action, x.setting, x.atComputer]);
+  assert.deepEqual(listed, [["compact", "compact", "", false], ["model", "", "model", false], ["reload-plugins", "claude-code/reload", "", false], ["exit", "quit", "", false], ["login", "", "", true]]);
+  const r = await cmd({ case: "prompt", value: { text: "/compact keep the plan" } });
+  assert.equal(r.body.case, "accepted");
+  assert.deepEqual(plugin.at(-1), { c: "compact", instructions: "keep the plan" });
+  assert.equal(users(flush()).at(-1)?.text, "/compact keep the plan");
+  const login = await cmd({ case: "prompt", value: { text: "/login" } });
+  assert.deepEqual(login.body.case === "rejection" && login.body.value.message, "/login runs only in the terminal");
+});
+
 test("a call says what the agent says it is for; an edit and a write carry their files with a patch, a write made or updated as its result says", () => {
   const { c, flush } = rig();
   c.onLine({ t: "turn_start" });

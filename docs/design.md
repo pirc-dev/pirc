@@ -1303,6 +1303,23 @@ adapter: no change to the clients, the relay or pircd.
   saved default without saying so. What only the person at the computer
   can do (Claude Code's plan approval, its permission mode outside a
   prompt) is marked `at_computer`: shown, not offered.
+- **Slash commands.** The session's command list (`Commands`) is the one
+  source of how a command runs from a client, built-ins included: as
+  itself (`Prompt.command`), as an action (`action`), by setting a setting
+  (`setting`), or only at the computer (`at_computer`). Text typed as
+  `/name text` is resolved against the list as it is at that moment, in
+  the adapter's `ModelSession`, for every client and agent: a listed
+  command runs as the list says, an action with the text where it takes
+  text and refused as its button would be, a setting set to the value
+  whose id, or else label, is the text. An action that takes an entry or a
+  past session (fork, tree, resume), and a setting with no value, are
+  chosen in the client's picker instead; a command with photos or files is
+  refused. A name the session does not list reaches the agent as words, as
+  its terminal would send it (`/tmp is full`). Clients offer the list
+  behind a "/" in the composer, and run a typed `/quit` or `/new` without
+  asking, as typing it is deliberate. pi does not export its built-ins,
+  so they are kept in the extension (`extension/src/pi/commands.ts`), with
+  how each runs.
 - **Open values.** Kinds, states and outcomes that may grow are numbers,
   not enums, as in `account.proto`; an item or request of a kind a client
   does not know carries a title and text to show instead.
@@ -1536,13 +1553,14 @@ once pi had finished. *Run* (pi 1.0.0) in the extension's end-to-end test.
 tree thinking scoped-models export import share bug copy name session changelog
 hotkeys fork clone trust login logout new compact resume reload quit`; its docs
 add `/llama` when the llama.cpp router is configured), and they run only in its
-terminal interface; no API dispatches them. PiRC maps the useful ones to the
-calls above as typed actions. Some have no remote meaning (`hotkeys`, `login`,
-`settings`). The rest are refused when a client sends them as prompt text
-(`INVALID`, naming the action to use where there is one), since pi would
-otherwise send them to the model; the list is copied into the extension,
-because pi does not export it. A text such as `/cost`, which is no pi
-command, reaches the model as pi's own terminal would send it.
+terminal interface; no API dispatches them. PiRC lists them, with the action
+or setting that does the same from a client (above, "Slash commands"); those
+with no remote meaning (`hotkeys`, `login`, `settings`) run only at the
+computer. The list is copied into the extension, because pi does not export
+it. A `v1alpha1` client's prompt text naming one is refused (`INVALID`,
+naming the action to use where there is one), since pi would otherwise send
+it to the model. A text such as `/cost`, which is no pi command, reaches the
+model as pi's own terminal would send it.
 
 **Answering another extension's dialogs, through pi's internals.** `ctx.ui.select`, `confirm`, `input` and `editor` are blocking
 calls answered by pi's own interface, and pi's API gives another extension
