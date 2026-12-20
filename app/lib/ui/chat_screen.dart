@@ -18,6 +18,7 @@ import 'package:flutter/services.dart';
 import '../app/drafts.dart';
 import '../app/model.dart';
 import '../core/chat.dart';
+import '../core/commands.dart';
 import '../core/conversation.dart';
 import '../core/attachments.dart';
 import '../core/images.dart';
@@ -463,6 +464,27 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
   void _actions() => showSheet<void>(context, (_) => SessionActions(model: widget.model, id: widget.id, run: _run, say: _say, open: widget.open, find: _find));
   void _pickModel() => showSheet<void>(context, (_) => SessionActions(model: widget.model, id: widget.id, run: _run, say: _say, start: ActionStart.model));
 
+  // A command chosen from the composer's "/" menu: its arguments to write,
+  // sent as it is, or the sheet that picks what it takes.
+  void _command(CommandView c) {
+    switch (choiceOf(c)) {
+      case Terminal():
+        _say('/${c.name} runs only in the terminal');
+      case Fill():
+        _text.value = TextEditingValue(text: '/${c.name} ', selection: TextSelection.collapsed(offset: c.name.length + 2));
+      case SendIt():
+        _text.clear();
+        widget.model.prompt(widget.id, '/${c.name}');
+      case Pick(:final takes):
+        _text.clear();
+        if (c.action == 'fork') return _say('Tap one of your messages to fork from it');
+        showSheet<void>(context, (_) => SessionActions(model: widget.model, id: widget.id, run: _run, say: _say, start: takes == 3 ? ActionStart.resume : ActionStart.branches));
+      case OpenSetting(:final id):
+        _text.clear();
+        showSheet<void>(context, (_) => SessionActions(model: widget.model, id: widget.id, run: _run, say: _say, open: widget.open, find: _find, start: id == 'model' ? ActionStart.model : null));
+    }
+  }
+
   static const _done = {
     FromMessage.back: 'Went back to before the message; it is back in the box below',
     FromMessage.summary: 'Went back to before the message, with a summary of what came after; the message is back in the box below',
@@ -752,7 +774,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
                       if (!_atEnd) Positioned(right: 16 + MediaQuery.paddingOf(context).right, bottom: 12, child: _ToEnd(more: _more, onTap: _toEnd)),
                     ]),
                   ),
-                  if (s != null) _KeyboardAway(child: _Composer(model: model, session: s, text: _text, images: _images, files: _files, wide: widget.wide, room: room, ui: chat?.ui, running: chat?.children ?? const [], pickModel: _pickModel)),
+                  if (s != null) _KeyboardAway(child: _Composer(model: model, session: s, text: _text, images: _images, files: _files, wide: widget.wide, room: room, ui: chat?.ui, running: chat?.children ?? const [], pickModel: _pickModel, command: _command)),
                   if (ended) _Ended(model: model, was: _seen, wide: widget.wide, open: widget.open),
                 ],
               ),
@@ -2015,7 +2037,9 @@ class _TurnTimeState extends State<_TurnTime> {
 // whole task is done (Queue, as Alt+Enter in pi), and Stop, the only one
 // that interrupts pi; the send button says which.
 class _Composer extends StatefulWidget {
-  const _Composer({required this.model, required this.session, required this.text, required this.images, required this.files, this.wide = false, this.room, this.ui, this.running = const [], this.pickModel});
+  const _Composer({required this.model, required this.session, required this.text, required this.images, required this.files, this.wide = false, this.room, this.ui, this.running = const [], this.pickModel, this.command});
+  // A command chosen from the "/" menu.
+  final void Function(CommandView)? command;
   // Opens the sheet of the model and thinking level.
   final VoidCallback? pickModel;
   // Other extensions' widgets, around the box as pi's terminal has them
@@ -2049,6 +2073,32 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
   // as the box is focused, as the app comes back, and as the clipboard
   // changes, since the menu itself cannot wait for an answer.
   late final _focus = FocusNode(onKeyEvent: _key);
+  // The "/" menu: while a slash starts the box and no space follows, the
+  // session's commands matching what follows it, asked for each time it
+  // opens, as an agent's list grows while it runs. Esc closes it until the
+  // name typed changes.
+  List<CommandView>? _commands;
+  String? _shut;
+  var _at = 0;
+  String? _was;
+  List<CommandView> get _found {
+    final q = slashQuery(widget.text.text);
+    if (q == null || q == _shut || widget.command == null) return const [];
+    return commandMenu(_commands ?? const [], q);
+  }
+
+  void _askCommands() {
+    final id = widget.session.id;
+    widget.model.act(id, (r) => SessionMessage(listCommands: ListCommands(requestId: r, all: true))).then((o) {
+      if (!mounted || !o.ok || o.result?['kind'] != 'commands') return;
+      setState(() => _commands = [for (final c in (o.result!['commands'] as List).cast<Json>()) CommandView.fromJson(c)]);
+    });
+  }
+
+  void _choose(CommandView c) {
+    _shut = null;
+    widget.command?.call(c);
+  }
   var _clipImages = false;
   StreamSubscription<void>? _clip;
   StreamSubscription<List<Uint8List>>? _pasted;
@@ -2094,6 +2144,23 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
   // (Alt)+Return queues, as in pi. Esc leaves the box. Not while an input
   // method is composing: its Return picks the word.
   KeyEventResult _key(FocusNode node, KeyEvent e) {
+    if (e is! KeyDownEvent && e is! KeyRepeatEvent) return KeyEventResult.ignored;
+    final found = _found;
+    if (found.isNotEmpty) {
+      final k = e.logicalKey;
+      if (k == LogicalKeyboardKey.arrowDown || k == LogicalKeyboardKey.arrowUp) {
+        setState(() => _at = (_at + (k == LogicalKeyboardKey.arrowDown ? 1 : found.length - 1)) % found.length);
+        return KeyEventResult.handled;
+      }
+      if (k == LogicalKeyboardKey.tab || (isReturn(e) && !HardwareKeyboard.instance.isShiftPressed)) {
+        _choose(found[math.min(_at, found.length - 1)]);
+        return KeyEventResult.handled;
+      }
+      if (k == LogicalKeyboardKey.escape) {
+        setState(() => _shut = slashQuery(widget.text.text));
+        return KeyEventResult.handled;
+      }
+    }
     if (e is! KeyDownEvent) return KeyEventResult.ignored;
     if (e.logicalKey == LogicalKeyboardKey.escape) {
       _focus.unfocus();
@@ -2192,7 +2259,13 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
     return menuOf(state.contextMenuAnchors, items);
   }
 
-  void _changed() => setState(() {});
+  void _changed() {
+    final q = slashQuery(widget.text.text);
+    if (q != null && _was == null) _askCommands();
+    if (q != _was) _at = 0;
+    _was = q;
+    setState(() {});
+  }
 
   // The bytes of files still free in the message.
   int get _fileRoom => attachmentsMax - widget.files.value.fold(0, (n, f) => n + f.data.length);
@@ -2303,6 +2376,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
                 // something to send while it works, how to queue it.
                 if (busy && widget.text.text.trim().isNotEmpty)
                   Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Text('Hold Send to queue it for when the whole task is done', style: look.text(size: TextSize.footnote, color: look.ink3))),
+                if (_found case final found when found.isNotEmpty) _SlashMenu(commands: found, at: math.min(_at, found.length - 1), choose: _choose),
                 if (images.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 8, right: 8),
@@ -2527,3 +2601,51 @@ bool _fits(BuildContext context, String text, TextStyle style, double width) {
 // do, so that they leave the message itself its room.
 Widget _compact(Widget child) => MediaQuery.withClampedTextScaling(maxScaleFactor: 1.3, child: child);
 
+// The commands matching what follows the "/", over the box: name, what it
+// takes and what it does; those only for the terminal greyed, with why.
+class _SlashMenu extends StatelessWidget {
+  const _SlashMenu({required this.commands, required this.at, required this.choose});
+  final List<CommandView> commands;
+  final int at;
+  final void Function(CommandView) choose;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return Container(
+      constraints: const BoxConstraints(maxHeight: 264),
+      decoration: BoxDecoration(color: look.card, borderRadius: BorderRadius.circular(16), boxShadow: const [BoxShadow(color: Color(0x1A141428), blurRadius: 18, offset: Offset(0, 4))]),
+      clipBehavior: Clip.antiAlias,
+      child: ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        children: [
+          for (final (i, c) in commands.indexed)
+            Semantics(
+              button: true,
+              selected: i == at,
+              enabled: !c.atComputer,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => choose(c),
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 44),
+                  color: i == at ? look.wash : null,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  child: Text.rich(
+                    TextSpan(children: [
+                      TextSpan(text: '/${c.name}', style: look.mono(size: TextSize.callout, color: c.atComputer ? look.ink3 : look.ink)),
+                      if (c.hint != null && !c.atComputer) TextSpan(text: '  ${c.hint}', style: look.mono(size: TextSize.footnote, color: look.ink3)),
+                      TextSpan(text: '  ${c.atComputer ? 'Runs only in the terminal' : c.description ?? ''}', style: look.text(size: TextSize.footnote, color: look.ink3)),
+                    ]),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

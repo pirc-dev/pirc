@@ -64,15 +64,16 @@ export function Actions(p: {
   open?: (id: string) => void;
   // Straight to one of its sheets, from the list's menu of the session's
   // row: Cancel there closes it, rather than going back to this menu.
-  start?: "rename" | "stop" | "launch";
+  start?: "rename" | "stop" | "launch" | "resume" | "branches" | "model";
   // Finding words in the chat, once the sheet has closed.
   find?: () => void;
 }) {
   const [models, setModels] = useState<ModelChoice[]>();
   const [cost, setCost] = useState<string>();
-  const [picking, setPicking] = useState(false);
-  const picker = useLayer(picking, () => setPicking(false));
-  const [mode, setMode] = useState<"menu" | "new" | "rename" | "resume" | "branches" | "stop" | "launch" | "restart" | "move">(p.start ?? "menu");
+  // From the composer's /model: the model picker alone.
+  const [picking, setPicking] = useState(p.start === "model");
+  const picker = useLayer(picking, () => (p.start === "model" ? p.close() : setPicking(false)));
+  const [mode, setMode] = useState<"menu" | "new" | "rename" | "resume" | "branches" | "stop" | "launch" | "restart" | "move">(p.start === "model" ? "menu" : p.start ?? "menu");
   const back = () => (p.start ? p.close() : setMode("menu"));
   const [name, setName] = useState(p.session.name || title(p.session));
   const s = p.session;
@@ -80,6 +81,12 @@ export function Actions(p: {
   const hint = hintOf(s);
   useEffect(() => {
     // From the list, none of the menu is shown.
+    if (p.start === "model") {
+      void p.run("models", {}).then((r) => {
+        if (r?.ok && r.result.kind === "models") setModels(r.result.models);
+      });
+      return;
+    }
     if (p.start) return;
     void p.run("models", {}).then((r) => {
       if (r?.ok && r.result.kind === "models") setModels(r.result.models);

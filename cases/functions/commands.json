@@ -1,0 +1,339 @@
+{
+ "about": "the composer's \"/\" menu (core/commands.ts): what is looked up, what matches, what choosing does",
+ "cases": [
+  {
+   "fn": "slashQuery",
+   "about": "a slash starting the box, no space yet",
+   "args": [
+    "/rel"
+   ],
+   "is": "rel"
+  },
+  {
+   "fn": "slashQuery",
+   "about": "a slash alone lists everything",
+   "args": [
+    "/"
+   ],
+   "is": ""
+  },
+  {
+   "fn": "slashQuery",
+   "about": "once a space follows, the name is chosen",
+   "args": [
+    "/compact keep the plan"
+   ],
+   "is": null
+  },
+  {
+   "fn": "slashQuery",
+   "about": "not at the start",
+   "args": [
+    "see /tmp"
+   ],
+   "is": null
+  },
+  {
+   "fn": "commandMenu",
+   "about": "no query: by name, terminal-only last",
+   "args": [
+    [
+     {
+      "name": "reload",
+      "description": "Reload extensions",
+      "action": "pi/reload"
+     },
+     {
+      "name": "compact",
+      "hint": "<instructions>",
+      "action": "compact",
+      "takes": 2
+     },
+     {
+      "name": "fork",
+      "action": "fork",
+      "takes": 1
+     },
+     {
+      "name": "resume",
+      "action": "resume",
+      "takes": 3
+     },
+     {
+      "name": "model",
+      "setting": "model"
+     },
+     {
+      "name": "login",
+      "atComputer": true
+     },
+     {
+      "name": "review",
+      "description": "Review the diff"
+     },
+     {
+      "name": "release-notes"
+     }
+    ],
+    ""
+   ],
+   "is": [
+    "compact",
+    "fork",
+    "model",
+    "release-notes",
+    "reload",
+    "resume",
+    "review",
+    "login"
+   ]
+  },
+  {
+   "fn": "commandMenu",
+   "about": "a prefix: matches at the word's start first",
+   "args": [
+    [
+     {
+      "name": "reload",
+      "description": "Reload extensions",
+      "action": "pi/reload"
+     },
+     {
+      "name": "compact",
+      "hint": "<instructions>",
+      "action": "compact",
+      "takes": 2
+     },
+     {
+      "name": "fork",
+      "action": "fork",
+      "takes": 1
+     },
+     {
+      "name": "resume",
+      "action": "resume",
+      "takes": 3
+     },
+     {
+      "name": "model",
+      "setting": "model"
+     },
+     {
+      "name": "login",
+      "atComputer": true
+     },
+     {
+      "name": "review",
+      "description": "Review the diff"
+     },
+     {
+      "name": "release-notes"
+     }
+    ],
+    "re"
+   ],
+   "is": [
+    "release-notes",
+    "reload",
+    "resume",
+    "review"
+   ]
+  },
+  {
+   "fn": "commandMenu",
+   "about": "letters at the starts of its words",
+   "args": [
+    [
+     {
+      "name": "reload",
+      "description": "Reload extensions",
+      "action": "pi/reload"
+     },
+     {
+      "name": "compact",
+      "hint": "<instructions>",
+      "action": "compact",
+      "takes": 2
+     },
+     {
+      "name": "fork",
+      "action": "fork",
+      "takes": 1
+     },
+     {
+      "name": "resume",
+      "action": "resume",
+      "takes": 3
+     },
+     {
+      "name": "model",
+      "setting": "model"
+     },
+     {
+      "name": "login",
+      "atComputer": true
+     },
+     {
+      "name": "review",
+      "description": "Review the diff"
+     },
+     {
+      "name": "release-notes"
+     }
+    ],
+    "rn"
+   ],
+   "is": [
+    "release-notes"
+   ]
+  },
+  {
+   "fn": "commandMenu",
+   "about": "terminal-only still found, after the rest",
+   "args": [
+    [
+     {
+      "name": "reload",
+      "description": "Reload extensions",
+      "action": "pi/reload"
+     },
+     {
+      "name": "compact",
+      "hint": "<instructions>",
+      "action": "compact",
+      "takes": 2
+     },
+     {
+      "name": "fork",
+      "action": "fork",
+      "takes": 1
+     },
+     {
+      "name": "resume",
+      "action": "resume",
+      "takes": 3
+     },
+     {
+      "name": "model",
+      "setting": "model"
+     },
+     {
+      "name": "login",
+      "atComputer": true
+     },
+     {
+      "name": "review",
+      "description": "Review the diff"
+     },
+     {
+      "name": "release-notes"
+     }
+    ],
+    "lo"
+   ],
+   "is": [
+    "reload",
+    "login"
+   ]
+  },
+  {
+   "fn": "choiceOf",
+   "about": "an action with nothing to take is sent",
+   "args": [
+    {
+     "name": "reload",
+     "description": "Reload extensions",
+     "action": "pi/reload"
+    }
+   ],
+   "is": {
+    "kind": "send"
+   }
+  },
+  {
+   "fn": "choiceOf",
+   "about": "an action taking text fills the box",
+   "args": [
+    {
+     "name": "compact",
+     "hint": "<instructions>",
+     "action": "compact",
+     "takes": 2
+    }
+   ],
+   "is": {
+    "kind": "fill"
+   }
+  },
+  {
+   "fn": "choiceOf",
+   "about": "an action taking a message opens its picker",
+   "args": [
+    {
+     "name": "fork",
+     "action": "fork",
+     "takes": 1
+    }
+   ],
+   "is": {
+    "kind": "pick",
+    "takes": 1
+   }
+  },
+  {
+   "fn": "choiceOf",
+   "about": "an action taking a past session opens its picker",
+   "args": [
+    {
+     "name": "resume",
+     "action": "resume",
+     "takes": 3
+    }
+   ],
+   "is": {
+    "kind": "pick",
+    "takes": 3
+   }
+  },
+  {
+   "fn": "choiceOf",
+   "about": "a setting opens its sheet",
+   "args": [
+    {
+     "name": "model",
+     "setting": "model"
+    }
+   ],
+   "is": {
+    "kind": "setting",
+    "id": "model"
+   }
+  },
+  {
+   "fn": "choiceOf",
+   "about": "terminal-only does nothing",
+   "args": [
+    {
+     "name": "login",
+     "atComputer": true
+    }
+   ],
+   "is": {
+    "kind": "terminal"
+   }
+  },
+  {
+   "fn": "choiceOf",
+   "about": "a command run as itself fills the box for its arguments",
+   "args": [
+    {
+     "name": "review",
+     "description": "Review the diff"
+    }
+   ],
+   "is": {
+    "kind": "fill"
+   }
+  }
+ ]
+}

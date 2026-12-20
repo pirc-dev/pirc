@@ -56,6 +56,24 @@ const session = (host: string, group: string | undefined, window: string, o: Par
   };
 };
 
+// pi's commands as its list gives them: its own, a skill, built-ins run
+// as actions or settings, and some only in the terminal.
+const COMMANDS = [
+  { name: "review", description: "Review the changes since the last commit", hint: "<focus>" },
+  { name: "skill:release-notes", description: "Write release notes from the log" },
+  { name: "reload", description: "Reload extensions, skills and prompts", action: "pi/reload" },
+  { name: "compact", description: "Compact the conversation", hint: "<instructions>", action: "compact", takes: 2 },
+  { name: "name", description: "Name the session", hint: "<name>", action: "rename", takes: 2 },
+  { name: "new", description: "Start a new session", action: "clear" },
+  { name: "fork", description: "Fork from one of your messages", action: "fork", takes: 1 },
+  { name: "tree", description: "Go back to an earlier point", action: "navigate", takes: 1 },
+  { name: "resume", description: "Resume a saved session", action: "resume", takes: 3 },
+  { name: "model", description: "Choose the model", setting: "model" },
+  { name: "login", description: "Sign in to a provider", atComputer: true },
+  { name: "settings", description: "pi's settings", atComputer: true },
+  { name: "hotkeys", description: "Show the keys", atComputer: true },
+];
+
 // A session on the session model, run by another agent than pi.
 const runs = (id: string, name: string, o: Partial<SessionModel> = {}): SessionModel => ({
   agent: { id, name, version: "" },
@@ -306,6 +324,7 @@ live.command = async <K extends CommandName>(_id: string, name: K, body: Body<K>
     sessions[i] = { ...rest, ...(name === "pin" ? (b.pinned ? { pinned: b.pinned } : {}) : _p ? { pinned: _p } : {}), ...(name === "hide" ? (b.hidden ? { hidden: true as const } : {}) : _h ? { hidden: true as const } : {}) };
     redraw();
   }
+  if (name === "commands") return { ok: true, result: { kind: "commands", commands: COMMANDS } } as Answer<K>;
   const answer = answers[name] as ((body: Body<K>) => Answer<K>) | undefined;
   // Every other command is accepted.
   return answer ? answer(body) : ({ ok: true, result: { kind: "accepted" } } as Answer<K>);

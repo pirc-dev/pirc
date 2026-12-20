@@ -3,6 +3,7 @@
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { ErrorCode, type SessionMessage } from "@pirc/protocol";
 
+import type { CommandView } from "./commands.ts";
 import type { ModelView } from "./view.ts";
 
 export interface ModelChoice {
@@ -16,6 +17,7 @@ export interface ModelChoice {
 export type Result =
   | { kind: "accepted" }
   | { kind: "models"; models: ModelChoice[]; current?: ModelChoice }
+  | { kind: "commands"; commands: CommandView[] }
   | {
     kind: "stats";
     // Absent when the agent counts none.
@@ -82,6 +84,8 @@ export function outcome(m: SessionMessage): Outcome {
         result: { kind: "models", models: b.value.models.flatMap((i) => choice(i) ?? []), ...(current ? { current } : {}) },
       };
     }
+    case "commands":
+      return { ok: true, result: { kind: "commands", commands: b.value.commands.map(commandView) } };
     case "stats": {
       const t = b.value.total;
       return {
@@ -135,4 +139,18 @@ export function outcome(m: SessionMessage): Outcome {
     default:
       return { ok: false, code: "INVALID", message: `unexpected answer: ${b.case ?? "empty"}` };
   }
+}
+
+// A command as the menu takes it. An action that takes a message or a past
+// session opens that picker; one that takes text, its arguments in the box.
+function commandView(c: { name: string; description: string; argumentHint: string; atComputer: boolean; action: string; takes: number[] }): CommandView {
+  const takes = c.takes.find((t) => t === 1 || t === 3) ?? c.takes.find((t) => t === 2);
+  return {
+    name: c.name,
+    ...(c.description ? { description: c.description } : {}),
+    ...(c.argumentHint ? { hint: c.argumentHint } : {}),
+    ...(c.atComputer ? { atComputer: true } : {}),
+    ...(c.action ? { action: c.action } : {}),
+    ...(takes ? { takes } : {}),
+  };
 }

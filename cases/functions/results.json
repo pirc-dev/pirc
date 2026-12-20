@@ -282,11 +282,91 @@
   },
   {
    "fn": "outcome",
+   "about": "commands, each with how it runs: an action taking a message opens its picker, one taking text fills the box",
+   "args": [
+    {
+     "requestId": "id-7",
+     "commands": {
+      "requestId": "id-7",
+      "commands": [
+       {
+        "name": "review",
+        "description": "Review the diff",
+        "source": "COMMAND_SOURCE_PROMPT",
+        "argumentHint": "<focus>",
+        "kind": 6
+       },
+       {
+        "name": "compact",
+        "argumentHint": "<instructions>",
+        "action": "compact",
+        "takes": [
+         2
+        ],
+        "kind": 1
+       },
+       {
+        "name": "fork",
+        "action": "fork",
+        "takes": [
+         1
+        ],
+        "kind": 1
+       },
+       {
+        "name": "reload",
+        "action": "pi/reload",
+        "kind": 1
+       },
+       {
+        "name": "login",
+        "atComputer": true,
+        "kind": 1
+       }
+      ]
+     }
+    }
+   ],
+   "is": {
+    "ok": true,
+    "result": {
+     "kind": "commands",
+     "commands": [
+      {
+       "name": "review",
+       "description": "Review the diff",
+       "hint": "<focus>"
+      },
+      {
+       "name": "compact",
+       "hint": "<instructions>",
+       "action": "compact",
+       "takes": 2
+      },
+      {
+       "name": "fork",
+       "action": "fork",
+       "takes": 1
+      },
+      {
+       "name": "reload",
+       "action": "pi/reload"
+      },
+      {
+       "name": "login",
+       "atComputer": true
+      }
+     ]
+    }
+   }
+  },
+  {
+   "fn": "outcome",
    "about": "anything else is unexpected",
    "args": [
     {
      "requestId": "id-6",
-     "commands": {
+     "history": {
       "requestId": "id-6"
      }
     }
@@ -294,7 +374,7 @@
    "is": {
     "ok": false,
     "code": "INVALID",
-    "message": "unexpected answer: commands"
+    "message": "unexpected answer: history"
    }
   }
  ]

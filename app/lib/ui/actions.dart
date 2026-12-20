@@ -90,7 +90,7 @@ class SessionActions extends StatefulWidget {
   State<SessionActions> createState() => _ActionsState();
 }
 
-enum ActionStart { rename, stop, launch, model }
+enum ActionStart { rename, stop, launch, model, resume, branches }
 
 enum _Mode { menu, rename, resume, branches, fresh, launch, stop, model, restart, move }
 
@@ -101,6 +101,8 @@ class _ActionsState extends State<SessionActions> {
     ActionStart.stop => _Mode.stop,
     ActionStart.launch => _Mode.launch,
     ActionStart.model => _Mode.model,
+    ActionStart.resume => _Mode.resume,
+    ActionStart.branches => _Mode.branches,
   };
 
   void _back() => widget.start != null ? _close() : setState(() => _mode = _Mode.menu);

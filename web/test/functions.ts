@@ -5,6 +5,7 @@ import { fromJson, type JsonObject, type JsonValue } from "@bufbuild/protobuf";
 import { SessionMessageSchema } from "@pirc/protocol";
 
 import { diffLines, messageOf, type Part, runs, signature, took } from "../core/chat.ts";
+import { choiceOf, commandMenu, type CommandView, slashQuery } from "../core/commands.ts";
 import { fuzzy, rank } from "../core/fuzzy.ts";
 import { imageKey } from "../core/images.ts";
 import { ago, details, folder, title, where, windowOf } from "../core/names.ts";
@@ -54,6 +55,9 @@ const functions: Record<string, (a: Args) => unknown> = {
   // The pinned sessions' IDs, in their places.
   pinnedOf: ([list]) => pinnedOf(sessions(list)).map((s) => s.id),
   pinPlace: ([places, to]) => pinPlace(places as number[], to as number),
+  slashQuery: ([text]) => slashQuery(text as string),
+  commandMenu: ([cs, q]) => commandMenu(cs as unknown as CommandView[], q as string).map((c) => c.name),
+  choiceOf: ([c]) => choiceOf(c as unknown as CommandView),
   userIds: ([list]) => [...userIds(items(list))],
   // The keys of the pending messages left.
   settle: ([ps, list]) => settle((ps as JsonValue[]).map(pending), items(list)).map((p) => p.key),

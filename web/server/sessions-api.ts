@@ -268,6 +268,7 @@ const COMMANDS: { [K in CommandName]: ServerCommand & { result: Commands[K]["res
   },
   stats: { build: (_b, requestId) => ({ case: "statsRequest", value: { requestId } }), result: "stats" },
   models: { build: (_b, requestId) => ({ case: "listModels", value: { requestId } }), result: "models" },
+  commands: { build: (_b, requestId) => ({ case: "listCommands", value: { requestId, all: true } }), result: "commands" },
 };
 
 // A questionnaire's replies as the request carries them; undefined when

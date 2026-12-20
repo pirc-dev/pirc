@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:pirc/core/chat.dart';
 import 'package:pirc/core/client.dart';
+import 'package:pirc/core/commands.dart';
 import 'package:pirc/core/fuzzy.dart';
 import 'package:pirc/core/images.dart';
 import 'package:pirc/core/names.dart';
@@ -104,6 +105,12 @@ Object? call(String fn, List<Object?> a) {
       return nextWaiting(sessions(a[0]), {...(a[1] as List).cast<String>()}, compare(title), a[2] as String?)?.id;
     case 'pinnedOf':
       return pinnedOf(sessions(a[0])).map((s) => s.id).toList();
+    case 'slashQuery':
+      return slashQuery(a[0] as String);
+    case 'commandMenu':
+      return [for (final c in commandMenu([for (final x in a[0] as List) CommandView.fromJson(x as Map<String, dynamic>)], a[1] as String)) c.name];
+    case 'choiceOf':
+      return choiceOf(CommandView.fromJson(a[0] as Map<String, dynamic>)).toJson();
     case 'pinPlace':
       return pinPlace([for (final x in a[0] as List) (x as num).toDouble()], a[1] as int);
     case 'userIds':

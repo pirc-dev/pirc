@@ -52,6 +52,9 @@ export interface Commands {
   answer: { body: { questionId: string; option?: number; confirmed?: boolean; text?: string; questionnaire?: { replies: QuestionnaireReplyBody[] }; dismissed?: boolean; note?: string }; result: Of<"accepted"> };
   stats: { body: object; result: Of<"stats"> };
   models: { body: object; result: Of<"models"> };
+  // The session's commands, every one with how it runs from here, for the
+  // composer's "/" menu.
+  commands: { body: object; result: Of<"commands"> };
 }
 
 export type CommandName = keyof Commands;

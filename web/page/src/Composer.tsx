@@ -2,6 +2,7 @@
 // has taken.
 import { useEffect, useRef, useState } from "react";
 import type { ExtensionUiView, SessionView } from "../../core/view.ts";
+import { commandMenu, type CommandView, slashQuery } from "../../core/commands.ts";
 import { useAgentName } from "./agents.tsx";
 import { Running } from "./Running.tsx";
 import { boxSettings, SettingChips, SettingsSheetChip } from "./AgentSettings.tsx";
@@ -102,6 +103,8 @@ export function Composer(p: {
   // Beside the list: the box is a computer's.
   wide?: boolean;
   send: (delivery?: "steer" | "followUp") => void;
+  // A command chosen from the "/" menu.
+  choose?: (c: CommandView) => void;
 }) {
   const agent = useAgentName();
   const { text, setText } = p;
@@ -111,6 +114,34 @@ export function Composer(p: {
   const short = useMedia(SHORT);
   const busy = p.session.working || p.session.compacting;
   const [problem, setProblem] = useState<string>();
+  // The "/" menu: while a slash starts the box and no space follows,
+  // the session's commands matching what follows it. Esc closes it until
+  // the name typed changes.
+  const query = slashQuery(text);
+  const [shut, setShut] = useState<string>();
+  const [at, setAt] = useState(0);
+  // Asked for each time the menu opens, as an agent's list grows while it
+  // runs (skills, MCP prompts).
+  const [commands, setCommands] = useState<CommandView[]>();
+  const opened = query !== undefined;
+  useEffect(() => {
+    if (!opened || !p.choose) return;
+    let live = true;
+    void p.run("commands", {}).then((r) => {
+      if (live && r?.ok && r.result.kind === "commands") setCommands(r.result.commands);
+    }, () => {});
+    return () => {
+      live = false;
+    };
+    // Once per opening.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opened, p.session.id]);
+  const found = query === undefined || query === shut || !p.choose ? [] : commandMenu(commands ?? [], query);
+  useEffect(() => setAt(0), [query]);
+  const choose = (c: CommandView) => {
+    setShut(undefined);
+    p.choose?.(c);
+  };
   // What was refused is not said again once the message goes.
   const sendAs = (delivery?: "steer" | "followUp") => {
     if (empty) return;
@@ -245,6 +276,7 @@ export function Composer(p: {
             {text.trim() && <span className="min-w-0 truncate text-[12.5px] text-ink3">{keyboard ? `Right-click Send or ${mac ? "⌥↩" : "Alt+Enter"} to queue` : "Hold Send to queue"}</span>}
           </div>
         )}
+        {found.length > 0 && <SlashMenu commands={found} at={Math.min(at, found.length - 1)} choose={choose} />}
         {p.images.length > 0 && (
           <div className="pt-2">
             <Thumbs images={p.images} onRemove={(i) => p.setImages((was) => was.filter((_, j) => j !== i))} />
@@ -308,6 +340,23 @@ export function Composer(p: {
             onKeyDown={(e) => {
               // Not while an input method is composing: its Enter picks the word.
               if (e.nativeEvent.isComposing) return;
+              if (found.length) {
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setAt((i) => (i + (e.key === "ArrowDown" ? 1 : found.length - 1)) % found.length);
+                  return;
+                }
+                if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+                  e.preventDefault();
+                  choose(found[Math.min(at, found.length - 1)]);
+                  return;
+                }
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  setShut(query);
+                  return;
+                }
+              }
               if (e.key === "Escape" && keys) {
                 e.preventDefault();
                 e.currentTarget.blur();
@@ -329,6 +378,10 @@ export function Composer(p: {
             enterKeyHint={keyboard ? "send" : "enter"}
             placeholder={desk ? (busy ? `Message ${agent}: it reads it after the step it is on` : `Message ${agent}`) : busy ? `Message ${agent} now` : "Message"}
             aria-label="Message"
+            role={found.length ? "combobox" : undefined}
+            aria-expanded={found.length ? true : undefined}
+            aria-controls={found.length ? "slash-menu" : undefined}
+            aria-activedescendant={found.length ? `slash-${Math.min(at, found.length - 1)}` : undefined}
             className={pocket ? "order-first min-h-10 min-w-0 basis-full resize-none bg-transparent px-2.5 pt-1.5 pb-1 text-base leading-[1.4] outline-none placeholder:text-ink3" : "order-first min-h-10 min-w-0 basis-full resize-none bg-transparent px-2 pt-1 pb-0.5 text-[15px] leading-[1.4] outline-none placeholder:text-ink3"}
           />
           <div className="order-5 flex items-center">
@@ -665,5 +718,35 @@ function ModelSheetChip(p: { session: SessionView; run: Run }) {
         />
       )}
     </>
+  );
+}
+
+// The commands matching what follows the "/", over the box: name, what it
+// takes and what it does; those only for the terminal greyed, with why.
+function SlashMenu(p: { commands: CommandView[]; at: number; choose: (c: CommandView) => void }) {
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    list.current?.querySelector(`#slash-${p.at}`)?.scrollIntoView({ block: "nearest" });
+  }, [p.at]);
+  return (
+    <ul ref={list} id="slash-menu" role="listbox" aria-label="Commands" className="mb-1.5 max-h-72 overflow-y-auto rounded-xl border border-rule bg-card py-1 shadow-[0_4px_18px_rgb(20_20_40/0.10)]">
+      {p.commands.map((c, i) => (
+        <li
+          key={c.name}
+          id={`slash-${i}`}
+          role="option"
+          aria-selected={i === p.at}
+          aria-disabled={c.atComputer || undefined}
+          className={`flex cursor-pointer items-baseline gap-2 px-3 py-1.5 text-[14.5px] ${i === p.at ? "bg-wash" : ""} ${c.atComputer ? "text-ink3" : "text-ink"}`}
+          // Keeps the box's focus, and its keyboard on a phone.
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => p.choose(c)}
+        >
+          <span className="flex-none font-mono text-[13.5px]">/{c.name}</span>
+          {c.hint && !c.atComputer && <span className="flex-none font-mono text-[12.5px] text-ink3">{c.hint}</span>}
+          <span className="min-w-0 truncate text-[13px] text-ink3">{c.atComputer ? "Runs only in the terminal" : c.description}</span>
+        </li>
+      ))}
+    </ul>
   );
 }

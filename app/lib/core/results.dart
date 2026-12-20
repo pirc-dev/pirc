@@ -13,8 +13,8 @@ class Outcome {
         result = null;
 
   final bool ok;
-  // The result, with its "kind": accepted, models, stats, pastSessions or
-  // tree.
+  // The result, with its "kind": accepted, models, commands, stats,
+  // pastSessions or tree.
   final Json? result;
   // ErrorCode's name without its prefix, e.g. "BUSY", "TIMEOUT".
   final String code;
@@ -47,6 +47,21 @@ Outcome outcome(SessionMessage m) {
         'models': [for (final i in v.models) ?choice(i)],
         'current': ?current,
       });
+    case SessionMessage_Body.commands:
+      // An action that takes a message or a past session opens that
+      // picker; one that takes text, its arguments in the box.
+      Json command(CommandInfo c) {
+        final takes = c.takes.where((t) => t == 1 || t == 3).firstOrNull ?? c.takes.where((t) => t == 2).firstOrNull;
+        return {
+          'name': c.name,
+          if (c.description.isNotEmpty) 'description': c.description,
+          if (c.argumentHint.isNotEmpty) 'hint': c.argumentHint,
+          if (c.atComputer) 'atComputer': true,
+          if (c.action.isNotEmpty) 'action': c.action,
+          'takes': ?takes,
+        };
+      }
+      return Outcome.ok({'kind': 'commands', 'commands': [for (final c in m.commands.commands) command(c)]});
     case SessionMessage_Body.stats:
       final v = m.stats;
       final t = v.total;

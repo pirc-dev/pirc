@@ -197,6 +197,17 @@ Future<PircModel> fixture(WidgetTester tester) async {
         scheduleMicrotask(() => model.client.onFrame(Frame(routed: Routed(session: f.routed.session, payload: answer.writeToBuffer()))));
         return true;
       }
+      if (req != null && req.hasListCommands()) {
+        final answer = SessionMessage(commands: Commands(requestId: req.listCommands.requestId, commands: [
+          CommandInfo(name: 'review', description: 'Review the changes', argumentHint: '<focus>'),
+          CommandInfo(name: 'reload', description: 'Reload extensions', action: 'pi/reload'),
+          CommandInfo(name: 'compact', description: 'Compact the conversation', argumentHint: '<instructions>', action: 'compact', takes: [2]),
+          CommandInfo(name: 'resume', description: 'Resume a saved session', action: 'resume', takes: [3]),
+          CommandInfo(name: 'login', description: 'Sign in', atComputer: true),
+        ]));
+        scheduleMicrotask(() => model.client.onFrame(Frame(routed: Routed(session: f.routed.session, payload: answer.writeToBuffer()))));
+        return true;
+      }
       if (req != null && req.hasListModels()) {
         ModelInfo info(String provider, String id, String name, int window, {bool reasoning = true, bool images = false}) =>
             ModelInfo(model: Model(provider: provider, id: id, name: name), reasoning: reasoning, contextWindow: Int64(window), images: images);
@@ -3859,6 +3870,50 @@ void main() {
     // Unanswered, it fails at its deadline, to be retried.
     await tester.pump(const Duration(seconds: 46));
     expect(find.text('Retry'), findsOneWidget);
+  }, skip: !drawsGoldens, variant: ios);
+
+  testWidgets('the "/" menu: the session\'s commands as typed, one taking text filling the box, one with none sent, a terminal one said so', (tester) async {
+    await phone(tester);
+    final model = await fixture(tester);
+    const id = '0101010101010101-i3';
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: id), still: true));
+    await tester.pump();
+    final box = find.byType(CupertinoTextField).last;
+    await tester.enterText(box, '/');
+    await tester.pump();
+    await tester.pump();
+    for (final name in ['/compact', '/reload', '/resume', '/review', '/login']) {
+      expect(find.textContaining(name, findRichText: true), findsOneWidget, reason: name);
+    }
+    await expectLater(find.byType(ChatScreen), matchesGoldenFile(golden('slash_menu_light.png')));
+    await tester.enterText(box, '/co');
+    await tester.pump();
+    expect(find.textContaining('/reload', findRichText: true), findsNothing);
+    await tester.tap(find.textContaining('/compact', findRichText: true));
+    await tester.pump();
+    expect(tester.widget<CupertinoTextField>(box).controller!.text, '/compact ');
+    // A space ends the lookup: the menu goes.
+    expect(find.textContaining('Compact the conversation', findRichText: true), findsNothing);
+
+    await tester.enterText(box, '/rel');
+    await tester.pump();
+    await tester.pump();
+    final before = sent.length;
+    await tester.tap(find.textContaining('/reload', findRichText: true));
+    await tester.pump();
+    final f = sent.skip(before).lastWhere((f) => f.hasRouted() && SessionMessage.fromBuffer(f.routed.payload).hasPrompt());
+    expect(SessionMessage.fromBuffer(f.routed.payload).prompt.text, '/reload');
+    expect(tester.widget<CupertinoTextField>(box).controller!.text, '');
+
+    await tester.enterText(box, '/log');
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('Runs only in the terminal', findRichText: true), findsOneWidget);
+    await tester.tap(find.textContaining('/login', findRichText: true));
+    await tester.pump();
+    expect(find.text('/login runs only in the terminal'), findsOneWidget);
+    // The /reload sent, unanswered, runs out.
+    await tester.pump(const Duration(seconds: 46));
   }, skip: !drawsGoldens, variant: ios);
 
   testWidgets('a queued message, pi stopped: pi puts it back in its own input box, and the chat says it was not sent', (tester) async {

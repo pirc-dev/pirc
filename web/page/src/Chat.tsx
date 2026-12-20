@@ -27,6 +27,7 @@ import type { Attachment, PickedFile } from "./attach.ts";
 import { Thumbs } from "./Images.tsx";
 import { FileChips } from "./Files.tsx";
 import { Actions, type FromMessage, MessageSheet } from "./SessionSheets.tsx";
+import { choiceOf } from "../../core/commands.ts";
 import { SideToggle } from "./SideToggle.tsx";
 import { announce } from "./announce.ts";
 import { Room } from "./Wide.tsx";
@@ -67,6 +68,8 @@ interface Notice {
 // running, one of which may open a new pi in an ended one's place.
 export function Chat(p: { id: string; session: SessionView | undefined; chat: ChatView | undefined; loading?: boolean; sessions?: SessionView[]; back: () => void; wide?: boolean; open?: (id: string) => void; follow?: (id: string) => void; show?: (scope: Scope) => void }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  // Straight to one of the session's sheets, from the composer's "/" menu.
+  const [start, setStart] = useState<"resume" | "branches" | "model">();
   const markdown = useMarkdown();
   const menu = useLayer(menuOpen, () => setMenuOpen(false));
   // The session gone (pi quit, its host dropped): its menu goes too.
@@ -279,6 +282,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
   });
   const actions = s && (
     <button className="grid size-11 flex-none place-items-center text-xl" aria-label="Session actions" onClick={() => {
+      setStart(undefined);
       menu.show();
       setMenuOpen(true);
     }}>
@@ -337,6 +341,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
               </div>
               {s && (
                 <button className="grid size-11 flex-none place-items-center rounded-full bg-card text-xl text-ink shadow-[0_2px_12px_rgb(20_20_40/0.12)]" aria-label="Session actions" onClick={() => {
+                  setStart(undefined);
                   menu.show();
                   setMenuOpen(true);
                 }}>
@@ -356,7 +361,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
           <FindBar asked={finding} root={() => document.querySelector<HTMLElement>("[data-chat-scroll]")} version={items} earlier={p.chat?.earlier ? () => void live.older() : undefined} close={() => setFinding(0)} />
         )}
       </div>
-      {menuOpen && s && <Actions session={s} run={run} close={menu.close} say={(text) => setNotice({ text })} open={p.open} find={() => afterLayers(() => setFinding((n) => n + 1))} />}
+      {menuOpen && s && <Actions session={s} run={run} start={start} close={menu.close} say={(text) => setNotice({ text })} open={p.open} find={() => afterLayers(() => setFinding((n) => n + 1))} />}
       {from && s && (
         <MessageSheet
           session={s}
@@ -416,6 +421,21 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
           since={since}
           ui={p.chat?.ui}
           wide={p.wide}
+          choose={(c) => {
+            const how = choiceOf(c);
+            if (how.kind === "terminal") return setNotice({ text: `/${c.name} runs only in the terminal` });
+            if (how.kind === "fill") return setText(`/${c.name} `);
+            if (how.kind === "send") {
+              void send(`/${c.name}`, [], [], undefined);
+              return setText("");
+            }
+            setText("");
+            if (how.kind === "pick" && c.action === "fork") return setNotice({ text: "Tap one of your messages to fork from it" });
+            const sheet = how.kind === "setting" ? (how.id === "model" ? "model" : undefined) : how.takes === 3 ? "resume" : "branches";
+            setStart(sheet);
+            menu.show();
+            setMenuOpen(true);
+          }}
           send={(delivery) => {
             if ((!text.trim() && images.length === 0 && files.length === 0) || !ready) return;
             void send(text, images, files, delivery);
