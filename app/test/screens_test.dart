@@ -2567,6 +2567,17 @@ void main() {
     expect(find.textContaining('(/fork)'), findsNothing);
   });
 
+  testWidgets("Claude Code's session: its actions name Claude Code, never pi", (tester) async {
+    final model = await docs(tester);
+    final id = model.sessions.firstWhere((x) => model.client.chat(x.id)?.items.any((i) => i is UserItem && i.text == 'update the docs for 0.2') ?? false).id;
+    model.client.modelAgent(model.client.refOf(id)!, 'claude-code', 'Claude Code');
+    await tester.pump();
+    await openActions(tester);
+    expect(find.text('Quit Claude Code'), findsOneWidget);
+    expect(find.text('Ends this Claude Code'), findsOneWidget);
+    expect(find.textContaining('pi'), findsNothing);
+  });
+
   testWidgets('from one of your messages, gone back with a summary and forked, the message back in the box each time', (tester) async {
     final model = await docs(tester);
     String box() => tester.widget<CupertinoTextField>(find.byType(CupertinoTextField).last).controller!.text;
@@ -3585,7 +3596,7 @@ void main() {
     await tester.pump(const Duration(seconds: 46));
   });
 
-  testWidgets("a row's menu: held, right-clicked or from a screen reader's actions; swiped, its read mark, Quit pi and More", (tester) async {
+  testWidgets("a row's menu: held, right-clicked or from a screen reader's actions; swiped, its read mark, Quit and More", (tester) async {
     await phone(tester);
     final model = await fixture(tester);
     await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {})));
@@ -3626,10 +3637,10 @@ void main() {
     await tester.tap(rowOf(idle), warnIfMissed: false);
     await settle();
     expect(find.text('Unread'), findsNothing);
-    // Towards the start: Quit pi and More.
+    // Towards the start: Quit and More.
     await tester.drag(rowOf(idle), const Offset(-120, 0));
     await settle();
-    expect(find.text('Quit pi'), findsOneWidget);
+    expect(find.text('Quit'), findsOneWidget);
     if (drawsGoldens) await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('row_swiped_light.png')));
     // More: the menu, and Rename from it.
     await tester.tap(find.text('More'));

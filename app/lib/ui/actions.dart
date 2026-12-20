@@ -248,11 +248,11 @@ class _ActionsState extends State<SessionActions> {
             // What PiRC does, and pi's command for it; what pi does then is
             // pi's to say (docs/design.md).
             _Mode.fresh => _confirm(context, s, 'Clear the conversation?', [
-                const TextSpan(text: "PiRC asks this pi for a new session, the action of pi's /new command. The chat here then starts empty."),
+                TextSpan(text: "PiRC asks this ${_agent(s)} for a new session${_agent(s) == 'pi' ? ", the action of pi's /new command" : ''}. The chat here then starts empty."),
               ], 'Clear', () => _act((r) => SessionMessage(newSession: NewSession(requestId: r)))),
-            _Mode.stop => _confirm(context, s, 'Quit pi?', [
-                const TextSpan(text: "PiRC asks this pi to quit, the action of pi's /quit command. The session then leaves PiRC's list."),
-              ], 'Quit pi', () async {
+            _Mode.stop => _confirm(context, s, 'Quit ${_agent(s)}?', [
+                TextSpan(text: "PiRC asks this ${_agent(s)} to quit${_agent(s) == 'pi' ? ", the action of pi's /quit command" : ''}. The session then leaves PiRC's list."),
+              ], 'Quit ${_agent(s)}', () async {
                 _close();
                 final r = await widget.model.act(widget.id, (r) => SessionMessage(stop: Stop(requestId: r)));
                 // An answer lost as pi exits is still a stop.
@@ -351,8 +351,8 @@ class _ActionsState extends State<SessionActions> {
             disabled: busy,
             onTap: () => _act((r) => SessionMessage(clone_20: Clone(requestId: r)), done: '${_agent(s)} cloned the session'),
           ),
-        if (movesInTree(s)) SheetRow(label: 'Branches', sub: 'The branches pi lists for /tree', disabled: busy, onTap: () => setState(() => _mode = _Mode.branches)),
-        if (takes(s, 'list_past_sessions')) SheetRow(label: 'Resume', sub: 'The sessions pi lists for /resume', disabled: busy, onTap: () => setState(() => _mode = _Mode.resume)),
+        if (movesInTree(s)) SheetRow(label: 'Branches', sub: 'The branches ${_agent(s)} lists for /tree', disabled: busy, onTap: () => setState(() => _mode = _Mode.branches)),
+        if (takes(s, 'list_past_sessions')) SheetRow(label: 'Resume', sub: 'The sessions ${_agent(s)} lists for /resume', disabled: busy, onTap: () => setState(() => _mode = _Mode.resume)),
         if (takes(s, 'new_session')) SheetRow(label: 'Clear conversation', sub: 'Asks ${_agent(s)} for a new session${_hint(s, '/new')}', danger: true, disabled: busy, onTap: () => setState(() => _mode = _Mode.fresh)),
       ]),
       if (widget.model.client.relocates(s.id))
@@ -363,8 +363,8 @@ class _ActionsState extends State<SessionActions> {
       if (takes(s, 'stop') || (s.launcher != null && widget.open != null))
         SheetGroup(children: [
           if (s.launcher != null && widget.open != null)
-            SheetRow(label: 'New agent', sub: 'Another pi beside this one, in ${besideWhere(s)}', onTap: () => setState(() => _mode = _Mode.launch)),
-          if (takes(s, 'stop')) SheetRow(label: 'Quit pi', sub: busy ? 'Stop the turn first' : 'Ends this pi, as /quit does', danger: true, disabled: busy, onTap: () => setState(() => _mode = _Mode.stop)),
+            SheetRow(label: 'New agent', sub: 'Another ${_agent(s)} beside this one, in ${besideWhere(s)}', onTap: () => setState(() => _mode = _Mode.launch)),
+          if (takes(s, 'stop')) SheetRow(label: 'Quit ${_agent(s)}', sub: busy ? 'Stop the turn first' : _agent(s) == 'pi' ? 'Ends this pi, as /quit does' : 'Ends this ${_agent(s)}', danger: true, disabled: busy, onTap: () => setState(() => _mode = _Mode.stop)),
         ]),
     ]);
   }
@@ -391,7 +391,7 @@ class _ActionsState extends State<SessionActions> {
       if (name.isNotEmpty) _act((r) => SessionMessage(rename: Rename(requestId: r, name: name)));
     }
 
-    return Sheet(title: 'Rename', sub: "pi's name for the session, which the list shows", children: [
+    return Sheet(title: 'Rename', sub: "${_agent(s)}'s name for the session, which the list shows", children: [
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 14, children: [
@@ -482,7 +482,7 @@ class _ResumeState extends State<_Resume> {
             ),
           ),
         );
-    return Sheet(title: 'Resume', sub: _all ? 'The sessions pi lists for /resume, in every folder' : s.cwd, done: 'Done', children: [
+    return Sheet(title: 'Resume', sub: _all ? 'The sessions ${_agent(s)} lists for /resume, in every folder' : s.cwd, done: 'Done', children: [
       Container(
         margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
         padding: const EdgeInsets.all(3),
@@ -493,9 +493,9 @@ class _ResumeState extends State<_Resume> {
       if (shown == null)
         say('Loading…')
       else if (shown.error != null)
-        say('pi could not list its sessions: ${shown.error}')
+        say('${_agent(s)} could not list its sessions: ${shown.error}')
       else if (shown.sessions!.isEmpty)
-        say(_all ? 'pi has no other saved sessions.' : 'pi has no other saved sessions in this folder.')
+        say(_all ? '${_agent(s)} has no other saved sessions.' : '${_agent(s)} has no other saved sessions in this folder.')
       else
         SheetGroup(children: [
           for (final x in shown.sessions!)
@@ -580,7 +580,7 @@ class _BranchesState extends State<_Branches> {
       if (listed == null)
         say('Loading…')
       else if (listed.error != null)
-        say('pi could not list the branches: ${listed.error}')
+        say('${_agent(s)} could not list the branches: ${listed.error}')
       else ...[
         if (current != null)
           SheetGroup(children: [

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import '../core/view.dart';
 import 'actions.dart' show hides, mutes, pins, takes;
+import 'agent_mark.dart';
 import 'look.dart';
 
 enum RowAct { read, unread, mute, unmute, pin, unpin, up, down, hide, unhide, rename, launch, abort, stop }
@@ -45,7 +46,7 @@ List<RowItem> rowItems(SessionView s, {required bool news, required bool launche
     (act: RowAct.rename, label: 'Rename…', danger: false, disabled: false),
     if (s.launcher != null && launches) (act: RowAct.launch, label: 'New agent beside it…', danger: false, disabled: false),
     if (busy) (act: RowAct.abort, label: 'Stop turn', danger: false, disabled: false),
-    if (takes(s, 'stop')) (act: RowAct.stop, label: busy ? 'Quit pi: stop the turn first' : 'Quit pi…', danger: true, disabled: busy),
+    if (takes(s, 'stop')) (act: RowAct.stop, label: busy ? 'Quit ${agentNameOf(s.agent, s.agentName)}: stop the turn first' : 'Quit ${agentNameOf(s.agent, s.agentName)}…', danger: true, disabled: busy),
   ];
 }
 

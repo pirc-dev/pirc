@@ -530,7 +530,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
       key: ValueKey('swipe ${s.id}'),
       leading: mark == null ? null : (label: mark.act == RowAct.read ? 'Read' : 'Unread', color: look.ink, ink: look.page, go: () => _rowAct(s, mark.act)),
       trailing: [
-        if (stop != null) (label: 'Quit pi', color: look.block, ink: const Color(0xFFFFFFFF), go: () => _rowAct(s, RowAct.stop)),
+        if (stop != null) (label: 'Quit', color: look.block, ink: const Color(0xFFFFFFFF), go: () => _rowAct(s, RowAct.stop)),
         (label: 'More', color: look.ink3, ink: const Color(0xFFFFFFFF), go: () => _menuSheet(s, items)),
       ],
       child: child,
@@ -608,10 +608,10 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
   void _alert(String text) => showAlert<void>(context, title: const Text('Not done'), content: Text(text), actions: const [AlertAction('OK', null, primary: true)]);
 
   // What was done shows in the list (a name, a row gone); a screen reader
-  // hears it too. Quit pi says only how it went.
+  // hears it too. Quitting says only how it went.
   void _say(String text) {
     if (!mounted) return;
-    if (text != 'pi has quit') return _alert(text);
+    if (!text.endsWith(' has quit')) return _alert(text);
     SemanticsService.sendAnnouncement(View.of(context), text, Directionality.of(context));
   }
 

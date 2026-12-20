@@ -507,8 +507,10 @@ not in `web/`, since they belong to neither client.
   the tool. Reason: a reading measure suits words, not a log line or a
   table, and the room beside the column was empty on a big screen.
 - **A row's menu**: Mark as read or unread, Rename…, New agent beside
-  it… (where its machine can open one), Stop turn (while pi works)
-  and Quit pi… (greyed while pi works, "Quit pi: stop the turn first"), each as in the chat's menu, the read mark aside. With a
+  it… (where its machine can open one), Stop turn (while the agent works)
+  and Quit, named for the session's agent ("Quit Claude Code…"; greyed
+  while it works, "Quit pi: stop the turn first"), each as in the chat's
+  menu, the read mark aside. With a
   mouse, right-click the row or its ⋯, shown while the pointer is over it
   or the focus in it (out of the tab order: the menu key and Shift+F10 on
   the row open it); arrows move in the menu and Escape gives the focus
@@ -517,7 +519,7 @@ not in `web/`, since they belong to neither client.
   lifted on a card) or a menu at the finger on Android; right-clicked
   with a pointer, the menu; a screen reader's custom actions; and swipes,
   as a mail app's, right for the read mark (past half the row, done) and
-  left for Quit pi and More, never done by the swipe alone. Reason: every
+  left for Quit and More, never done by the swipe alone. Reason: every
   action a session has needed its chat opened first, and these are the
   ones done to a session rather than said to it; each is a shortcut, so
   none hides anything.
@@ -539,10 +541,12 @@ not in `web/`, since they belong to neither client.
   header's open, + and fold, Home and End (page/src/roving.ts). Reason:
   each group's three stops and each session's one put fifty stops before
   the message box, and nothing jumped past them.
-- **Stopping, in words**: "Stop turn" wherever pi's turn is stopped (the
-  composer's button, a row's menu, Esc), "Quit pi" where pi itself is
-  ended (/quit), and an item that waits for the turn says so ("Quit pi:
-  stop the turn first") rather than only greyed. Reason: "Stop" meant four
+- **Stopping, in words**: "Stop turn" wherever the agent's turn is
+  stopped (the composer's button, a row's menu, Esc), "Quit" and the
+  agent's name where the agent itself is ended ("Quit pi", pi's /quit;
+  "Quit Claude Code"), and an item that waits for the turn says so ("Quit
+  pi: stop the turn first") rather than only greyed. Every label names the
+  session's own agent, never pi for another. Reason: "Stop" meant four
   things, and a greyed item gave no reason.
 - **Keys on a computer**: j and k
   move through the rows of the list and Enter opens one; n opens the next
@@ -767,7 +771,8 @@ HTTPS). On iOS, push works only for an app added to the home screen (iOS
   opens has Change only when there is a choice: the places by computer,
   each group by its name and what it opens as, a launcher's as "On its
   own", and the computers where none can start one, saying why. Start
-  agent opens the pi, then its chat; Quit pi in the actions. Reason: the
+  agent opens the agent, then its chat; Quit, with the agent's name, in
+  the actions. Reason: the
   old sheet listed every folder a computer had ever used, which grew
   without end, and asked the name last, as the window's only; what the
   agent is for is what one has in mind, and what the list shows. A session that has ended keeps
