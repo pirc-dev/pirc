@@ -393,11 +393,11 @@ test("Fable review: a turn stopped with a call still going cancels it; a questio
 
 test("Fable review: slash text is refused only when it names a command Claude Code has", async () => {
   const { c, cmd } = rig();
-  c.onLine({ t: "hello", sessionId: "s1", cwd: "/w", transcript: "/t.jsonl", model: "claude-sonnet-5-5", history: [], commands: ["clear", "compact"] });
+  c.onLine({ t: "hello", sessionId: "s1", cwd: "/w", transcript: "/t.jsonl", model: "claude-sonnet-5-5", history: [], commands: ["login", "compact"] });
   const path = await cmd({ case: "prompt", value: { text: "/tmp is full, clean it up" } });
   assert.equal(path.body.case, "accepted");
-  const clear = await cmd({ case: "prompt", value: { text: "/clear" } });
-  assert.equal(clear.body.case === "rejection" && clear.body.value.code, 8);
+  const login = await cmd({ case: "prompt", value: { text: "/login" } });
+  assert.equal(login.body.case === "rejection" && login.body.value.code, 8);
 });
 
 test("Fable review: a compaction is an entry, with its summary and sizes", () => {
@@ -422,14 +422,14 @@ test("Fable review round 2: a failed turn raises a failed notice; a turn that sa
 
 test("Fable review round 2: Claude Code's commands are listed; a skill runs from here through the plugin, a built-in one only at the computer", async () => {
   const { c, cmd, plugin, flush } = rig();
-  c.onLine({ t: "hello", sessionId: "s1", cwd: "/w", transcript: "/t.jsonl", model: "claude-sonnet-5-5", history: [], commands: [{ name: "clear", description: "Clear", source: "builtin" }, { name: "deploy", description: "Ship it", source: "user" }] });
+  c.onLine({ t: "hello", sessionId: "s1", cwd: "/w", transcript: "/t.jsonl", model: "claude-sonnet-5-5", history: [], commands: [{ name: "login", description: "Log in", source: "builtin" }, { name: "deploy", description: "Ship it", source: "user" }] });
   const listed = flush().commands?.commands.map((x) => [x.name, x.atComputer]);
-  assert.deepEqual(listed, [["clear", true], ["deploy", false]]);
+  assert.deepEqual(listed, [["login", true], ["deploy", false]]);
   const ran = await cmd({ case: "prompt", value: { command: "deploy", text: "to staging" } });
   assert.equal(ran.body.case, "accepted");
   assert.deepEqual(plugin.at(-1), { c: "run", command: "deploy", args: "to staging" });
-  const clear = await cmd({ case: "prompt", value: { command: "clear" } });
-  assert.equal(clear.body.case === "rejection" && clear.body.value.code, 8);
+  const login = await cmd({ case: "prompt", value: { command: "login" } });
+  assert.equal(login.body.case === "rejection" && login.body.value.code, 8);
 });
 
 test("Claude Code's built-ins typed run as their actions and settings, and show as typed", async () => {
@@ -439,10 +439,13 @@ test("Claude Code's built-ins typed run as their actions and settings, and show 
     { name: "model", description: "Model", source: "builtin" },
     { name: "reload-plugins", description: "Reload", source: "builtin" },
     { name: "exit", description: "Exit", source: "builtin" },
+    { name: "clear", description: "Clear", source: "builtin" },
     { name: "login", description: "Log in", source: "builtin" },
   ] });
   const listed = flush().commands?.commands.map((x) => [x.name, x.action, x.setting, x.atComputer]);
-  assert.deepEqual(listed, [["compact", "compact", "", false], ["model", "", "model", false], ["reload-plugins", "claude-code/reload", "", false], ["exit", "quit", "", false], ["login", "", "", true]]);
+  assert.deepEqual(listed, [["compact", "compact", "", false], ["model", "", "model", false], ["reload-plugins", "claude-code/reload", "", false], ["exit", "quit", "", false], ["clear", "clear", "", false], ["login", "", "", true]]);
+  assert.equal((await cmd({ case: "prompt", value: { text: "/clear" } })).body.case, "accepted");
+  assert.deepEqual(plugin.at(-1), { c: "clear" });
   const r = await cmd({ case: "prompt", value: { text: "/compact keep the plan" } });
   assert.equal(r.body.case, "accepted");
   assert.deepEqual(plugin.at(-1), { c: "compact", instructions: "keep the plan" });

@@ -733,6 +733,8 @@ export class ClaudeSession {
         { id: "rename", label: "Rename", available: true, takes: [2] },
         // Claude Code's /reload-plugins: the plugin and its bridge, as installed now.
         { id: "claude-code/reload", label: "Reload", available: !this.working, unavailableReason: this.working ? "stop the turn first" : "" },
+        // Claude Code's /clear: a new conversation, which takes this one's place.
+        { id: "clear", label: "New session", available: !this.working, unavailableReason: this.working ? "stop the turn first" : "" },
         // Claude Code's /exit, once no turn runs: it would wait for the turn.
         { id: "quit", label: "Quit", available: !this.working, unavailableReason: this.working ? "stop the turn first" : "" },
         { id: "mute", label: "Mute", available: !this.model.state.info?.muted },
@@ -1029,6 +1031,9 @@ export class ClaudeSession {
           case "claude-code/reload":
             await must({ c: "reload" });
             return;
+          case "clear":
+            await must({ c: "clear" });
+            return;
           case "quit":
             await must({ c: "quit" });
             return;
@@ -1057,7 +1062,7 @@ export class ClaudeSession {
 
 // Claude Code's built-in commands a client runs as an action, or as a
 // setting, from here.
-const BUILTIN_ACTION: Record<string, string> = { compact: "compact", rename: "rename", "reload-plugins": "claude-code/reload", exit: "quit", quit: "quit" };
+const BUILTIN_ACTION: Record<string, string> = { compact: "compact", rename: "rename", "reload-plugins": "claude-code/reload", clear: "clear", exit: "quit", quit: "quit" };
 const BUILTIN_SETTING: Record<string, string> = { model: "model", effort: "effort" };
 
 function opt(id: string, label: string, kind: number, more: Partial<Omit<Option, "$typeName">> = {}): Option {

@@ -168,6 +168,12 @@ async function handle($: any, c: any) {
         if (c.rid !== undefined) await sent($, { t: 'reply', rid: c.rid, ok: true, text: '' })
         void $.command.run({ command: 'reload-plugins', args: '' }).catch((err: unknown) => $.ui.log(`pirc: reload: ${String(err)}`))
         return
+      // /clear: a new conversation takes this one's place, as when typed
+      // here (session.end 'clear'); the reply goes first.
+      case 'clear':
+        if (c.rid !== undefined) await sent($, { t: 'reply', rid: c.rid, ok: true, text: '' })
+        void $.command.run({ command: 'clear', args: '' }).catch((err: unknown) => $.ui.log(`pirc: clear: ${String(err)}`))
+        return
       // /exit ends Claude Code, this plugin and its bridge: the reply goes first.
       case 'quit':
         if (c.rid !== undefined) await sent($, { t: 'reply', rid: c.rid, ok: true, text: '' })
