@@ -665,6 +665,14 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
     }
   }
 
+  // A host's or group's line's menu: its page, a new agent there as its +
+  // starts, and folding it.
+  List<_LineItem> _lineItems(String name, {required VoidCallback go, _NewAgent? add, required bool open, required VoidCallback toggle}) => [
+        (label: 'Show only $name', act: go),
+        if (add != null) (label: add.label, act: add.onTap),
+        (label: open ? 'Fold' : 'Unfold', act: toggle),
+      ];
+
   // A new agent beside one of these: from a group's +, its newest that
   // can open one; from the counts, one of the list's, chosen in the sheet.
   // With launchers, also through those machines' launchers, after their
@@ -735,6 +743,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
   Widget _host(Look look, String host, List<SessionView> list, Set<String> news, Widget Function(SessionView) row) {
     final key = 'h:$host';
     final open = _isOpen(key);
+    final add = _oneGroup(list) == null ? null : _newAgent(list, _oneGroup(list)!, _startOn(host));
     return SliverMainAxisGroup(slivers: [
       PinnedHeaderSliver(
         child: ColoredBox(
@@ -744,11 +753,11 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
             host: true,
             open: open,
             toggle: () => _toggle(key),
-            go: () => _go(host),
             label: _foldSaid(host, list, news),
             sessions: list,
             news: news,
-            add: _oneGroup(list) == null ? null : _newAgent(list, _oneGroup(list)!, _startOn(host)),
+            add: add,
+            menu: _lineItems(host, go: () => _go(host), add: add, open: open, toggle: () => _toggle(key)),
           ),
         ),
       ),
@@ -809,11 +818,11 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
             name: g.name,
             open: _isOpen('g:$host/${g.name}', quiet),
             toggle: () => _toggle('g:$host/${g.name}', quiet),
-            go: () => _go(host, g.name),
             label: _foldSaid(g.name, g.sessions, news),
             sessions: g.sessions,
             news: news,
             add: _newAgent(g.sessions, g.name),
+            menu: _lineItems(g.name, go: () => _go(host, g.name), add: _newAgent(g.sessions, g.name), open: _isOpen('g:$host/${g.name}', quiet), toggle: () => _toggle('g:$host/${g.name}', quiet)),
           ),
           if (_isOpen('g:$host/${g.name}', quiet)) _Card([for (final s in g.sessions) row(s)]),
         ],
@@ -831,86 +840,114 @@ extension on Set<String> {
 
 // A host's or group's line, as Rex's: the host's name large, a group's
 // small and grey; folded, a dot for what needs you inside and a host's
-// count; then its + and a chevron. Its name opens its page (go), and the
-// chevron folds and unfolds it, as on the web page.
+// count; then its + and a chevron, which says whether it is open. Tapped
+// anywhere, it folds and unfolds, as on the web page. Held or
+// right-clicked, its menu (menu): at the finger on Android, elsewhere a
+// sheet; to a screen reader, its actions.
 class _Fold extends StatelessWidget {
-  const _Fold({required this.name, required this.open, required this.toggle, this.go, required this.label, required this.sessions, required this.news, this.host = false, this.add});
+  const _Fold({required this.name, required this.open, required this.toggle, required this.label, required this.sessions, required this.news, this.host = false, this.add, this.menu});
   final String name;
   final bool host;
   final bool open;
   final VoidCallback toggle;
-  // Without a page of its own (the hidden ones), its name folds it too.
-  final VoidCallback? go;
   final String label;
   final List<SessionView> sessions;
   final Set<String> news;
   final _NewAgent? add;
+  // Its menu's items; none for those hidden.
+  final List<_LineItem>? menu;
+
+  Future<void> _open(BuildContext context, List<_LineItem> items, Offset? at) async {
+    final int? picked;
+    if (onAndroid && at != null) {
+      final over = Overlay.of(context).context.findRenderObject()! as RenderBox;
+      picked = await showMenu<int>(
+        context: context,
+        position: RelativeRect.fromRect(at & Size.zero, Offset.zero & over.size),
+        items: [for (final (i, x) in items.indexed) PopupMenuItem(value: i, child: Text(x.label))],
+      );
+    } else {
+      picked = await showSheet<int>(
+        context,
+        (context) => Sheet(title: name, done: 'Cancel', children: [
+          SheetGroup(children: [for (final (i, x) in items.indexed) SheetRow(label: x.label, onTap: () => Navigator.of(context).pop(i))]),
+        ]),
+      );
+    }
+    if (picked != null && context.mounted) items[picked].act();
+  }
 
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
     final add = this.add;
+    final items = menu;
     final hint = open ? null : _Hint(sessions, news);
-    return Padding(
-      padding: EdgeInsets.only(top: host ? 12 : 0, right: 8),
-      child: Row(children: [
-        Expanded(
-          child: Semantics(
-            button: true,
-            label: go == null ? label : 'Open $name: $label',
-            expanded: go == null ? open : null,
-            excludeSemantics: true,
-            onTap: go ?? toggle,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: go ?? toggle,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: host ? 48 : 44),
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 24),
-                  child: Row(spacing: 8, children: [
-                    Flexible(child: host ? _hostName(look, name) : Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.callout, color: look.ink3))),
-                    ?hint,
-                    if (!open && host) Text('${sessions.length}', style: look.text(size: TextSize.footnote, color: look.ink3).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
-                  ]),
+    return GestureDetector(
+      onSecondaryTapUp: items == null ? null : (d) => _open(context, items, d.globalPosition),
+      onLongPressStart: items == null
+          ? null
+          : (d) {
+              HapticFeedback.mediumImpact();
+              _open(context, items, d.globalPosition);
+            },
+      child: Padding(
+        padding: EdgeInsets.only(top: host ? 12 : 0, right: 8),
+        child: Row(children: [
+          Expanded(
+            child: Semantics(
+              button: true,
+              label: label,
+              expanded: open,
+              excludeSemantics: true,
+              onTap: toggle,
+              customSemanticsActions: items == null ? null : {for (final x in items) CustomSemanticsAction(label: x.label): x.act},
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: toggle,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: host ? 48 : 44),
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 24),
+                    child: Row(spacing: 8, children: [
+                      Flexible(child: host ? _hostName(look, name) : Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.callout, color: look.ink3))),
+                      ?hint,
+                      if (!open && host) Text('${sessions.length}', style: look.text(size: TextSize.footnote, color: look.ink3).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+                    ]),
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-        if (add != null)
-          Semantics(
-            button: true,
-            label: add.label,
-            excludeSemantics: true,
-            onTap: add.onTap,
-            child: Reach(
+          if (add != null)
+            Semantics(
+              button: true,
+              label: add.label,
+              excludeSemantics: true,
               onTap: add.onTap,
-              child: Container(
-                width: 21,
-                height: 21,
-                decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: look.ink3, width: 1.5)),
-                child: Icon(CupertinoIcons.plus, size: 12, color: look.ink3),
+              child: Reach(
+                onTap: add.onTap,
+                child: Container(
+                  width: 21,
+                  height: 21,
+                  decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: look.ink3, width: 1.5)),
+                  child: Icon(CupertinoIcons.plus, size: 12, color: look.ink3),
+                ),
+              ),
+            ),
+          // Its fold is said once, by the name.
+          ExcludeSemantics(
+            child: Reach(
+              onTap: toggle,
+              child: AnimatedRotation(
+                turns: open ? 0.25 : 0,
+                duration: const Duration(milliseconds: 150),
+                child: Icon(CupertinoIcons.chevron_right, size: 16, color: look.ink3),
               ),
             ),
           ),
-        // Where its name folds it, said once, by the name.
-        ExcludeSemantics(excluding: go == null, child: Semantics(
-          button: true,
-          expanded: open,
-          label: '${open ? 'Fold' : 'Unfold'} $name',
-          excludeSemantics: true,
-          onTap: toggle,
-          child: Reach(
-            onTap: toggle,
-            child: AnimatedRotation(
-              turns: open ? 0.25 : 0,
-              duration: const Duration(milliseconds: 150),
-              child: Icon(CupertinoIcons.chevron_right, size: 16, color: look.ink3),
-            ),
-          ),
-        )),
-      ]),
+        ]),
+      ),
     );
   }
 }
@@ -957,6 +994,9 @@ class _Pick {
 
 // A host's or group's +: what it says, and the sheet it opens.
 typedef _NewAgent = ({String label, VoidCallback onTap});
+
+// An item of a host's or group's line's menu.
+typedef _LineItem = ({String label, VoidCallback act});
 
 // A host's or group's fold, to a screen reader: its name, then its counts
 // in words (whether it is open, its expanded state says), as the web

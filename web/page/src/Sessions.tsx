@@ -11,7 +11,7 @@ import { memo, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { rank } from "../../core/fuzzy.ts";
 import type { PendingHostView, SessionView } from "../../core/view.ts";
 import { JoinRequests } from "./Hosts.tsx";
-import { useLayer } from "./layer.ts";
+import { afterLayers, useLayer } from "./layer.ts";
 import { screenKeyboard } from "./viewport.ts";
 import { launchable, LaunchSheet } from "./Launch.tsx";
 import { connected, type Launcher, launchPlaces, unavailable, unlaunchable } from "./beside.ts";
@@ -27,7 +27,7 @@ import { live } from "./live.ts";
 import type { Run } from "./chat.ts";
 import { announce } from "./announce.ts";
 import { Actions } from "./SessionSheets.tsx";
-import { type RowAct, RowMenu, RowSheet, rowItems } from "./RowMenu.tsx";
+import { type RowAct, type RowItem, RowMenu, RowSheet, rowItems, useMenuPress } from "./RowMenu.tsx";
 import { useHold } from "./update.ts";
 import { ago, details, title, where } from "./names.ts";
 import { useNow } from "./time.ts";
@@ -159,6 +159,21 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     setRowMenu({ id: s.id, at });
   };
   const rowSession = rowMenu && p.sessions.find((s) => s.id === rowMenu.id);
+  // A host's or group's line's menu, the same way: its page, a new agent
+  // there, folding it.
+  const [lineMenu, setLineMenu] = useState<{ name: string; items: RowItem<LineAct>[]; act: (a: LineAct) => void; at?: { x: number; y: number }; back?: HTMLElement }>();
+  const lineLayer = useLayer(lineMenu !== undefined && lineMenu.at === undefined, () => setLineMenu(undefined));
+  const pickLine = (a: LineAct) => {
+    if (!lineMenu) return;
+    if (lineMenu.at) {
+      setLineMenu(undefined);
+      lineMenu.act(a);
+    } else {
+      // The sheet's step back lands first, then the page or sheet picked.
+      lineLayer.close();
+      afterLayers(() => lineMenu.act(a));
+    }
+  };
   const run = (id: string): Run => async (name, body) => {
     try {
       const r = await live.command(id, name, body);
@@ -402,11 +417,17 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
       {rowMenu && rowSession && (rowMenu.mode
         ? <Actions session={rowSession} run={run(rowSession.id)} close={rowLayer.close} say={(text) => setNotice({ text })} open={p.open} start={rowMenu.mode} />
         : rowMenu.at
-        ? <RowMenu session={rowSession} items={rowItems(rowSession, news.has(rowSession.id), true, movesOf(rowSession))} at={rowMenu.at} pick={pick} close={(refocus) => {
+        ? <RowMenu label={title(rowSession)} items={rowItems(rowSession, news.has(rowSession.id), true, movesOf(rowSession))} at={rowMenu.at} pick={pick} close={(refocus) => {
           setRowMenu(undefined);
           if (refocus) document.querySelector<HTMLElement>(`[data-row="${CSS.escape(rowSession.id)}"]`)?.focus();
         }} />
-        : <RowSheet session={rowSession} items={rowItems(rowSession, news.has(rowSession.id), true, movesOf(rowSession))} pick={pick} close={rowLayer.close} />)}
+        : <RowSheet label={title(rowSession)} items={rowItems(rowSession, news.has(rowSession.id), true, movesOf(rowSession))} pick={pick} close={rowLayer.close} />)}
+      {lineMenu && (lineMenu.at
+        ? <RowMenu label={lineMenu.name} items={lineMenu.items} at={lineMenu.at} pick={pickLine} close={(refocus) => {
+          setLineMenu(undefined);
+          if (refocus) lineMenu.back?.focus();
+        }} />
+        : <RowSheet label={lineMenu.name} items={lineMenu.items} pick={pickLine} close={lineLayer.close} />)}
       {notice && (
         <div role="presentation" className={`edge fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 mx-auto max-w-md rounded-xl px-4 py-2.5 text-[14px] shadow-[0_8px_30px_rgb(0_0_0/0.18)] ring-1 ring-rule ${notice.bad ? "bg-card text-block" : "bg-card text-ink"}`} onClick={() => setNotice(undefined)}>
           {notice.text}
@@ -434,36 +455,36 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
       <span className={`grid place-items-center rounded-full ring-[1.5px] ring-current ${dense ? "size-[17px]" : "size-[21px]"}`} aria-hidden="true"><Icon name="plus" className={dense ? "size-2.5" : "size-3"} /></span>
     </button>
   );
-  // A host's or group's line: its name opens its page (to), unless that
-  // is the page shown, and the rest of the line, its chevron, folds it;
-  // folded, how many it hides. As Rex's: the host's name large, a
-  // folder's small and grey, each with its plus and a chevron at the end;
-  // folded, a dot for what needs you inside, and a host's count.
-  const fold = (key: string, name: string, list: SessionView[], to: Scope, add?: React.ReactNode, still = false) => {
-    const host = to.group === undefined;
+  // A host's or group's line: tapped anywhere, it folds; folded, how many
+  // it hides. Its menu (FoldLine) opens its page (to), unless that is the
+  // page shown, and starts an agent there as its plus does.
+  const fold = (key: string, name: string, list: SessionView[], to: Scope, launch?: { sessions: SessionView[]; at: string; from?: SessionView[] }, still = false) => {
     const open = isOpen(key, still);
     const flip = () => toggle(key, still);
     const here = to.host === p.scope.host && to.group === p.scope.group;
-    // A host's name stays at the top while its sessions scroll under it,
-    // on the page's paper, until the next host's pushes it off. Beside
-    // the chat, the same a size smaller.
+    const launches = launch && (launchable(launch.sessions) ?? launch.from?.[0]);
+    const items: RowItem<LineAct>[] = [
+      ...(here ? [] : [{ act: "only" as const, label: `Show only ${name}` }]),
+      ...(launch && launches ? [{ act: "launch" as const, label: `New agent in ${launch.at}` }] : []),
+      { act: "fold", label: open ? "Fold" : "Unfold" },
+    ];
+    const act = (a: LineAct) => (a === "only" ? p.go(to) : a === "launch" ? launch && launchFrom(launch.sessions, launch.from) : flip());
     return (
-      <div data-line className={`group/h flex items-center ${dense ? "pr-1.5" : "pr-2"} ${host ? `sticky top-0 z-[5] bg-paper ${dense ? "mt-2 min-h-9 pl-5" : "mt-3 min-h-12 pl-6"}` : dense ? "min-h-8 pl-5" : "min-h-11 pl-6"}`}>
-        <button
-          className={`flex min-w-0 flex-1 items-center gap-2 self-stretch text-left ${host ? `${dense ? "text-[15px]" : "text-[18px]"} font-semibold tracking-[-0.015em] text-ink` : `${dense ? "text-[13px]" : "text-[14.5px]"} text-ink3`}`}
-          onClick={here ? flip : () => p.go(to)}
-          {...(here ? { "aria-expanded": open } : {})}
-          aria-label={here ? foldSaid(name, { ...tally(list, news), sessions: list.length }) : `Open ${name}: ${foldSaid(name, { ...tally(list, news), sessions: list.length })}`}
-        >
-          <span className={`truncate ${here ? "" : "underline-offset-4 hover:underline"}`}>{name}</span>
-          {!open && <Hint sessions={list} news={news} />}
-          {!open && host && <span className={`${dense ? "text-[12px]" : "text-[13px]"} font-normal text-ink3 tabular-nums`}>{list.length}</span>}
-        </button>
-        {add}
-        <button className={`grid flex-none place-items-center text-ink3 hover:text-ink ${dense ? "size-7" : "size-11"}`} onClick={flip} {...(here ? { tabIndex: -1, "aria-hidden": true } : { "aria-expanded": open, "aria-label": `${open ? "Fold" : "Unfold"} ${name}` })}>
-          <svg viewBox="0 0 24 24" className={`${dense ? "size-[15px]" : "size-[18px]"} fill-none stroke-current stroke-[1.7] transition-transform ${open ? "rotate-90" : ""}`}><path d="M9 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" /></svg>
-        </button>
-      </div>
+      <FoldLine
+        name={name}
+        host={to.group === undefined}
+        open={open}
+        dense={dense}
+        said={foldSaid(name, { ...tally(list, news), sessions: list.length })}
+        hint={<Hint sessions={list} news={news} />}
+        count={list.length}
+        add={launch && plus(launch.sessions, launch.at, launch.from)}
+        flip={flip}
+        menu={(at) => {
+          if (!at) lineLayer.show();
+          setLineMenu({ name, items, act, at, back: document.activeElement instanceof HTMLElement ? document.activeElement : undefined });
+        }}
+      />
     );
   };
   // Those hidden on a host, folded at its end until opened: how many, and a
@@ -551,7 +572,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     const { groups: gs, loose } = groups(kept, order);
     return (
       <section key={h}>
-        {fold(hostKey, h, list, { host: h }, oneGroup(list) ? plus(list, oneGroup(list)!, startOn(h)) : undefined)}
+        {fold(hostKey, h, list, { host: h }, oneGroup(list) ? { sessions: list, at: oneGroup(list)!, from: startOn(h) } : undefined)}
         {isOpen(hostKey) && (
           <>
             {/* Those in no folder first, straight under the host's name,
@@ -562,7 +583,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
               const key = `g:${h}/${g.name}`;
               return (
                 <div key={g.name}>
-                  {fold(key, g.name, g.sessions, { host: h, group: g.name }, plus(g.sessions, g.name), !dense && quiet(g.sessions))}
+                  {fold(key, g.name, g.sessions, { host: h, group: g.name }, { sessions: g.sessions, at: g.name }, !dense && quiet(g.sessions))}
                   {isOpen(key, !dense && quiet(g.sessions)) && flat(g.sessions)}
                 </div>
               );
@@ -955,8 +976,39 @@ function Dock(p: { settings?: () => void; inSettings?: boolean; search: () => vo
   );
 }
 
-// Held this long on a touch screen, a row opens its menu rather than its chat.
-const HOLD_MS = 450;
+// What a host's or group's line's menu does.
+type LineAct = "only" | "launch" | "fold";
+
+// A host's or group's line. As Rex's: the host's name large, a folder's
+// small and grey, each with its plus and a chevron at the end, which says
+// whether it is open; folded, a dot for what needs you inside (hint), and
+// a host's count. A host's name stays at the top while its sessions scroll
+// under it, on the page's paper, until the next host's pushes it off.
+// Beside the chat, the same a size smaller. Right-clicked or held, its
+// menu.
+function FoldLine(p: { name: string; host: boolean; open: boolean; dense: boolean; said: string; hint: React.ReactNode; count: number; add?: React.ReactNode; flip: () => void; menu: (at?: { x: number; y: number }) => void }) {
+  const press = useMenuPress(p.menu);
+  const { dense, host, open } = p;
+  return (
+    <div data-line {...press} className={`group/h flex select-none [-webkit-touch-callout:none] items-center ${dense ? "pr-1.5" : "pr-2"} ${host ? `sticky top-0 z-[5] bg-paper ${dense ? "mt-2 min-h-9 pl-5" : "mt-3 min-h-12 pl-6"}` : dense ? "min-h-8 pl-5" : "min-h-11 pl-6"}`}>
+      <button
+        className={`flex min-w-0 flex-1 items-center gap-2 self-stretch text-left ${host ? `${dense ? "text-[15px]" : "text-[18px]"} font-semibold tracking-[-0.015em] text-ink` : `${dense ? "text-[13px]" : "text-[14.5px]"} text-ink3`}`}
+        onClick={p.flip}
+        aria-expanded={open}
+        aria-label={p.said}
+        aria-keyshortcuts="Shift+F10"
+      >
+        <span className="truncate">{p.name}</span>
+        {!open && p.hint}
+        {!open && host && <span className={`${dense ? "text-[12px]" : "text-[13px]"} font-normal text-ink3 tabular-nums`}>{p.count}</span>}
+      </button>
+      {p.add}
+      <button className={`grid flex-none place-items-center text-ink3 hover:text-ink ${dense ? "size-7" : "size-11"}`} onClick={p.flip} tabIndex={-1} aria-hidden="true">
+        <svg viewBox="0 0 24 24" className={`${dense ? "size-[15px]" : "size-[18px]"} fill-none stroke-current stroke-[1.7] transition-transform ${open ? "rotate-90" : ""}`}><path d="M9 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      </button>
+    </div>
+  );
+}
 
 // Among the pinned, dragged with a mouse: where it is dropped, said by the
 // row under the pointer, and the move made when it is let go.
@@ -968,15 +1020,7 @@ interface Drag {
 
 function Row(p: { session: SessionView; window?: string; open: (id: string) => void; menu: (s: SessionView, at?: { x: number; y: number }) => void; pin?: (s: SessionView) => void; matched?: Set<number>; news: boolean; now: number; selected?: boolean; dense?: boolean; at?: string; drag?: Drag; drop?: "before" | "after" }) {
   const s = p.session;
-  const hold = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number }>(undefined);
-  // The click that ends a hold does nothing: not open the chat, nor close
-  // the sheet the hold opened, now under the finger.
-  const held = useRef(false);
-  const touch = useRef(false);
-  const stopHold = () => {
-    clearTimeout(hold.current?.timer);
-    hold.current = undefined;
-  };
+  const press = useMenuPress((at) => p.menu(s, at));
   const last = s.last;
   // Beside the chat, the session open in it is marked.
   const selected = p.selected ? "bg-wash shadow-none before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-ink" : "";
@@ -1015,49 +1059,7 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
       <button
         className={`grid select-none [-webkit-touch-callout:none] w-full scroll-mt-28 scroll-mb-2 focus-visible:-outline-offset-2 text-left active:bg-wash focus-visible:rounded-[inherit] relative grid-cols-[14px_minmax(0,1fr)_auto] gap-x-2 gap-y-px items-center ${p.dense ? "min-h-[50px] py-[7px] pr-3 pl-3 hover:bg-wash" : "min-h-[58px] py-2 pr-4 pl-3.5"} ${selected}`}
         onClick={() => p.open(s.id)}
-        // Right-clicked, or the menu key or Shift+F10: its menu, at the
-        // pointer or under the row. Held on a touch screen, the timer opens
-        // it, as a browser that has no such event for a hold needs.
-        onContextMenu={(e) => {
-          e.preventDefault();
-          if (touch.current) return;
-          const r = e.currentTarget.getBoundingClientRect();
-          const keyed = e.clientX === 0 && e.clientY === 0;
-          p.menu(s, keyed ? { x: r.left + 16, y: r.bottom } : { x: e.clientX, y: e.clientY });
-        }}
-        onPointerDown={(e) => {
-          held.current = false;
-          touch.current = e.pointerType !== "mouse";
-          if (!touch.current) return;
-          stopHold();
-          hold.current = {
-            x: e.clientX,
-            y: e.clientY,
-            timer: setTimeout(() => {
-              hold.current = undefined;
-              held.current = true;
-              navigator.vibrate?.(10);
-              p.menu(s);
-            }, HOLD_MS),
-          };
-        }}
-        onPointerMove={(e) => {
-          if (hold.current && Math.hypot(e.clientX - hold.current.x, e.clientY - hold.current.y) > 10) stopHold();
-        }}
-        onPointerUp={() => {
-          stopHold();
-          if (!held.current) return;
-          held.current = false;
-          const swallow = (e: Event) => {
-            e.preventDefault();
-            e.stopPropagation();
-          };
-          document.addEventListener("click", swallow, { capture: true, once: true });
-          // A browser that sends no click after a hold: the next tap is the
-          // reader's own.
-          setTimeout(() => document.removeEventListener("click", swallow, true), 400);
-        }}
-        onPointerCancel={stopHold}
+        {...press}
         aria-label={said}
         aria-current={p.selected || undefined}
         aria-keyshortcuts="Shift+F10"

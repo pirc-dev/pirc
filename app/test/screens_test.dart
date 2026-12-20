@@ -400,9 +400,9 @@ void main() {
       await tester.pump();
       expect(find.bySemanticsLabel('release, Working, 9 minutes ago, ~/src/pirc'), findsOneWidget);
       expect(find.bySemanticsLabel('fix the flaky tests, Asks a question, 3 minutes ago, Overwrite tests/fixtures.json?, ~/src/api'), findsOneWidget);
-      expect(find.bySemanticsLabel('Open laptop: laptop, 1 asking, 1 new, 1 working, 3 sessions'), findsOneWidget);
-      expect(find.bySemanticsLabel('Open server: server, 1 session'), findsOneWidget);
-      expect(find.bySemanticsLabel('Fold laptop'), findsOneWidget, reason: 'its chevron');
+      expect(find.bySemanticsLabel('laptop, 1 asking, 1 new, 1 working, 3 sessions'), findsOneWidget);
+      expect(find.bySemanticsLabel('server, 1 session'), findsOneWidget);
+      expect(find.bySemanticsLabel('Fold laptop'), findsNothing, reason: 'its chevron: the line says it once');
       semantics.dispose();
     });
 
@@ -465,30 +465,44 @@ void main() {
     }, skip: !drawsGoldens, variant: both);
   }
 
-  testWidgets("a host's name opens its page, a group's its own, and the chevron folds", (tester) async {
+  testWidgets("a host's line folds where tapped; held, its menu opens its page, and a group's its own", (tester) async {
     await phone(tester);
     final model = await fixture(tester);
+    final semantics = tester.ensureSemantics();
     await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, settings: () {}), still: true));
     await tester.pump();
-    await tester.tap(find.bySemanticsLabel('Fold laptop'));
+    await tester.tap(find.text(hostLine('laptop')));
     await tester.pumpAndSettle();
     expect(find.text('release'), findsNothing, reason: 'folded, and still the whole list');
     expect(find.text(hostLine('server')), findsOneWidget);
-    await tester.tap(find.bySemanticsLabel('Unfold laptop'));
+    await tester.tap(find.text(hostLine('laptop')));
     await tester.pumpAndSettle();
     expect(find.text('release'), findsOneWidget);
-    await tester.tap(find.text(hostLine('laptop')));
+    // To a screen reader, the menu's items are the line's actions.
+    final actions = tester.getSemantics(find.bySemanticsLabel(RegExp(r'^laptop, '))).getSemanticsData().customSemanticsActionIds!.map((id) => CustomSemanticsAction.getAction(id)!.label);
+    expect(actions, containsAll(['Show only laptop', 'Fold']));
+    await tester.longPress(find.text(hostLine('laptop')));
+    await tester.pumpAndSettle();
+    expect(find.text('Unfold'), findsNothing);
+    await tester.tap(find.text('Show only laptop'));
     await tester.pumpAndSettle();
     expect(find.text(hostLine('server')), findsNothing, reason: "the host's page");
     expect(find.bySemanticsLabel('Settings'), findsNothing, reason: 'only on the whole list');
     await tester.tap(find.text('work'));
+    await tester.pumpAndSettle();
+    expect(find.text('release'), findsNothing, reason: "a group's line folds too");
+    await tester.longPress(find.text('work'));
+    await tester.pumpAndSettle();
+    expect(find.text('Unfold'), findsOneWidget);
+    await tester.tap(find.text('Show only work'));
     await tester.pumpAndSettle();
     expect(find.text('fix the flaky tests'), findsNothing, reason: "the group's page: in no group");
     expect(find.text('release'), findsOneWidget);
     await tester.tap(find.byType(BackLink));
     await tester.pumpAndSettle();
     expect(find.text('fix the flaky tests'), findsOneWidget, reason: "back to the host's page");
-  });
+    semantics.dispose();
+  }, variant: TargetPlatformVariant({TargetPlatform.iOS, TargetPlatform.android}));
 
   testWidgets("a group's page: a new agent from its pill, and its last session gone", (tester) async {
     await phone(tester);
@@ -1572,7 +1586,7 @@ void main() {
       await tester.pump();
       expect(find.text('deploy'), findsOneWidget, reason: 'ops is busy');
       expect(find.text('archive'), findsNothing, reason: 'old has been quiet for eight days');
-      await tester.tap(find.bySemanticsLabel('Unfold old'));
+      await tester.tap(find.text('old'));
       await tester.pump();
       expect(find.text('archive'), findsOneWidget);
       expect(kept, {'+g:yard/old'}, reason: 'opened by choice, kept');
@@ -1581,7 +1595,7 @@ void main() {
       await tester.pump();
       expect(find.text('archive'), findsOneWidget, reason: 'still open');
       // A host folded: its count and an orange dot for its question.
-      await tester.tap(find.bySemanticsLabel('Fold laptop'));
+      await tester.tap(find.text(hostLine('laptop')));
       await tester.pump();
       expect(kept, {'+g:yard/old', 'h:laptop'});
       expect(find.text('release'), findsNothing);

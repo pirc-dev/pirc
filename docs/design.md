@@ -2492,9 +2492,9 @@ built; steps 14 and 15 are not finished.
         cannot go out unlisted (a library added as a file would need its
         notice added by hand; there are none). Written from the build, not
         kept as a list, so that it cannot fall behind the dependencies.
-      - **A host's page and a group's**, as the web app's scopes: the name
-        in a host's or group's line opens it, over the list, the rest of
-        the line still folding; on it, only that host's or group's
+      - **A host's page and a group's**, as the web app's scopes: "Show
+        only" in a host's or group's line's menu (held) opens it, over the
+        list, a tap on the line folding it; on it, only that host's or group's
         sessions, their counts and search, a way back to the level above,
         and New agent where they are all in one group; a chat opened from
         it goes back to it.
