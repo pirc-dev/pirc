@@ -8,6 +8,12 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- App: a session's thinking levels are its own on today's model, so a
+  Claude Code session's model sheet offers its efforts (low to max), not
+  pi's levels, which it refused.
+- App: asks for a rating with the system's own prompt, after a turn that
+  ends well with its chat open, from the third day of use, at most once
+  a version; the App Store and Play decide whether it shows.
 - App: the "/" menu on a session of today's model lists every command
   with how it runs (an action such as /reload runs when picked, a
   command only the computer runs says so), as the web app's does, and a

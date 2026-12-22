@@ -1,5 +1,5 @@
 // The key store, the prefs, the private folder, the clipboard, the file
-// picker, the screen's secure flag, the app's version, notifications, join links and the
+// picker, the screen's secure flag, the app's version, a rating's request, notifications, join links and the
 // subscription on every Flutter engine: the app's, and the one WakeService
 // starts for a push, which has no activity, so that a protected key cannot be
 // asked for there (nor a purchase made).
@@ -36,6 +36,7 @@ class PircPlatformPlugin : FlutterPlugin, ActivityAware {
         picker = pk
         channels += MethodChannel(binding.binaryMessenger, "dev.pirc.app/pick").apply { setMethodCallHandler(pk) }
         channels += MethodChannel(binding.binaryMessenger, "dev.pirc.app/about").apply { setMethodCallHandler(About(context)) }
+        channels += MethodChannel(binding.binaryMessenger, "dev.pirc.app/review").apply { setMethodCallHandler(Review(context) { activity }) }
         channels += MethodChannel(binding.binaryMessenger, "dev.pirc.app/attest").apply { setMethodCallHandler(Attest(context)) }
         val sc = Screen { activity }
         screen = sc

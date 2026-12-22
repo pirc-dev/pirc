@@ -53,6 +53,7 @@ import 'drafts.dart';
 import 'hosted_devices.dart';
 import 'links.dart';
 import 'model.dart';
+import 'rating.dart';
 import 'outside.dart';
 import 'settings.dart';
 import 'store.dart';
@@ -317,6 +318,8 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
   String? _leaveId;
   Completer<LeaveFailed?>? _leaving;
   Future<void>? _removing;
+  // When to ask for a rating (rating.dart).
+  late final RatingAsk _rating = RatingAsk(prefs: widget.prefs);
   late final Notifications? _notes = widget.push == null ? null : Notifications(platform: widget.push!, prefs: widget.prefs, open: _openChat);
 
   @override
@@ -324,6 +327,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     awake.addListener(_awakeChanged);
+    _rating.used();
     widget.prefs.side().then((side) {
       if (!mounted) return;
       _side.value = side;
@@ -586,6 +590,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      _rating.used();
       final back = _backFromStore;
       if (back != null && !back.isCompleted) back.complete();
       _refresh();
@@ -716,6 +721,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
       },
     );
     model = PircModel(send: conn.send, cache: widget.cache, publicKey: key.publicKey);
+    model.onGoodTurn = _rating.goodTurn;
     _notes?.attach(model, conn.send);
     _settings!
       ..relay = relay
@@ -845,6 +851,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
       onResync: (ref) => model.client.resync(ref),
     );
     model = PircModel(send: run.send, cache: widget.cache, publicKey: open.main.signing.publicKey, backlog: run.backlog, viewing: run.sessions.view, agentsKept: widget.prefs, unsaidAgent: widget.model ? null : 'pi');
+    model.onGoodTurn = _rating.goodTurn;
     chats = ModelChats(model.client);
     _chats?.dispose();
     _chats = chats;

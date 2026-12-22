@@ -3630,18 +3630,23 @@ void main() {
     final model = await fixture(tester);
     const id = '0101010101010101-i1';
     void ends(bool working) => model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i1', 'laptop', SessionAnnouncement(name: 'release', cwd: '/home/me/src/pirc', hostname: 'laptop.local', working: working)))));
+    var good = 0;
+    model.onGoodTurn = () => good++;
     await tester.pumpWidget(frame(ChatScreen(model: model, id: id)));
     await tester.pump();
     expect(model.news, isNot(contains(id)));
+    expect(model.endedWell(id), isTrue, reason: 'its latest reply has no error');
     ends(false);
     await tester.pump();
     expect(model.news, isNot(contains(id)), reason: 'the reader watched it finish');
+    expect(good, 1, reason: 'a good moment to ask for a rating (rating.dart)');
     // Left, then another turn ends: news.
     await tester.pumpWidget(frame(const SizedBox()));
     ends(true);
     ends(false);
     await tester.pump();
     expect(model.news, contains(id));
+    expect(good, 1, reason: 'not watched: no rating asked');
     await tester.pump(const Duration(seconds: 46));
   });
 

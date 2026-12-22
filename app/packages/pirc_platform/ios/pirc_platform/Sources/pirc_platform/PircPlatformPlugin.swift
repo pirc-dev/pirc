@@ -1,5 +1,5 @@
 // The key store, the prefs, the private folder, the clipboard, the file
-// picker, the screen's cover, the app's version, notifications, join links and the
+// picker, the screen's cover, the app's version, a rating's request, notifications, join links and the
 // subscription, registered on the app's Flutter engine; told of the APNs
 // token as the app's delegate, and of links opened as the scene's.
 import Flutter
@@ -20,6 +20,7 @@ public final class PircPlatformPlugin: NSObject, FlutterPlugin, FlutterSceneLife
     Files.register(with: registrar.messenger())
     Clipboard.register(with: registrar.messenger())
     About.register(with: registrar.messenger())
+    Review.register(with: registrar.messenger())
     Attest.register(with: registrar.messenger())
     Awake.register(with: registrar.messenger())
     let plugin = PircPlatformPlugin()

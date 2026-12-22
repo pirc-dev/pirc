@@ -43,6 +43,15 @@ class PircModel extends ChangeNotifier {
 
   static int _now() => DateTime.now().millisecondsSinceEpoch;
 
+  // A turn ended well while its chat was on screen (rating.dart).
+  void Function()? onGoodTurn;
+
+  // Whether the chat's latest reply ended without an error.
+  bool endedWell(String id) {
+    final a = chat(id)?.items.whereType<AssistantItem>().lastOrNull;
+    return a != null && !a.streaming && a.error == null && a.stop != 'error' && a.stop != 'aborted';
+  }
+
   late final Client client;
   // Where each session's agent is kept between starts, so that its row shows
   // its mark before its computer says it again.
@@ -158,7 +167,9 @@ class PircModel extends ChangeNotifier {
         _working[session.id] = session.working;
         final key = _keys[session.id] = markKey(session);
         // Read while on screen, in this process or another of its conversation.
-        if (was == true && !session.working && !_onScreen.keys.any((id) => markKeyOf(id) == key)) _news.add(key);
+        final seen = _onScreen.keys.any((id) => markKeyOf(id) == key);
+        if (was == true && !session.working && !seen) _news.add(key);
+        if (was == true && !session.working && seen && endedWell(session.id)) onGoodTurn?.call();
         _settle(session.id);
       case ChatReset(:final id) || ChatItemChanged(:final id):
         _settle(id);
