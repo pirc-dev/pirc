@@ -43,7 +43,15 @@ export function useLayer(open: boolean, closed: () => void): { show: () => void;
   const depth = useRef(0);
   const onClosed = useRef(closed);
   onClosed.current = closed;
-  const close = () => backTo(depth.current);
+  const isOpen = useRef(open);
+  isOpen.current = open;
+  // A navigation pushed while it was open (a chat opened beside a search)
+  // buries its step under a page of its own: going back would leave that
+  // page, and no step back will come to close it. It closes there and then.
+  const close = () => {
+    if (isOpen.current && going === undefined && depthNow() < depth.current) onClosed.current();
+    else backTo(depth.current);
+  };
   useEffect(() => {
     if (!open) return;
     const popped = () => {
