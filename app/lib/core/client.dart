@@ -624,6 +624,19 @@ class Client {
     return stop(ref, childId);
   }
 
+  /// A session's own thinking levels on the session model (its thinking
+  /// Setting's values the current model takes), each by its ID and label,
+  /// given by its v2 link (model_chat.dart); null where it says none.
+  List<ThinkingLevel2>? Function(SessionRef ref)? thinkingLevels;
+
+  /// The thinking levels of the session with this view ID; null where its
+  /// link says none: today's whole row.
+  List<ThinkingLevel2>? thinkingLevelsOf(String id) {
+    final ref = refOf(id);
+    final f = thinkingLevels;
+    return ref == null || f == null ? null : f(ref);
+  }
+
   /// Each computer's agents, by its key, as its v2 link says
   /// (Computer.agents): which it can start, and why not those it cannot.
   final _agentsHere = <String, List<AgentHere>>{};

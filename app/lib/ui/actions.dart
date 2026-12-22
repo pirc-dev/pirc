@@ -140,6 +140,11 @@ class _ActionsState extends State<SessionActions> {
   }
 
 
+  // The levels the session takes, by ID and label: its own on the session
+  // model, else every one of today's.
+  List<(String, String)> _levels(SessionView s) =>
+      [for (final l in widget.model.client.thinkingLevelsOf(s.id) ?? [for (final n in thinkingNames) (id: n, label: n)]) (l.id, l.label)];
+
   // The thinking levels, one tapped to set it.
   Widget _thinking(Look look, SessionView s) =>
     Padding(
@@ -150,21 +155,21 @@ class _ActionsState extends State<SessionActions> {
             padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(10)),
             child: Row(spacing: 2, children: [
-              for (final (i, l) in thinkingNames.indexed)
+              for (final (l, label) in _levels(s))
                 Expanded(
                   child: Semantics(
                     button: true,
                     selected: s.thinking == l,
                     label: l,
                     excludeSemantics: true,
-                    onTap: () => _think(s, l, i),
+                    onTap: () => _think(s, l),
                     child: GestureDetector(
-                      onTap: () => _think(s, l, i),
+                      onTap: () => _think(s, l),
                       child: Container(
                         height: 36,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(color: s.thinking == l ? look.ink : null, borderRadius: BorderRadius.circular(7)),
-                        child: Text(_short[l] ?? l,
+                        child: Text(_short[label] ?? label,
                             style: look.text(size: TextSize.footnote, weight: s.thinking == l ? FontWeight.w600 : FontWeight.w400, color: s.thinking == l ? look.page : look.ink2)),
                       ),
                     ),
@@ -276,8 +281,9 @@ class _ActionsState extends State<SessionActions> {
 
   // A thinking level picked, with the selection's tick: the one it has
   // closes the menu.
-  void _think(SessionView s, String l, int i) {
-    if (s.thinking == l) return _close();
+  void _think(SessionView s, String l) {
+    final i = thinkingNames.indexOf(l);
+    if (s.thinking == l || i < 0) return _close();
     HapticFeedback.selectionClick();
     _act((r) => SessionMessage(setThinkingLevel: SetThinkingLevel(requestId: r, level: ThinkingLevel.valueOf(ThinkingLevel.THINKING_LEVEL_OFF.value + i))));
   }

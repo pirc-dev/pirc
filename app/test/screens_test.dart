@@ -2025,6 +2025,31 @@ void main() {
     return model;
   }
 
+  testWidgets("a Claude Code session's thinking levels are its own, not pi's", (tester) async {
+    final model = await docs(tester);
+    final ref = model.client.refOf('0101010101010101-i3')!;
+    model.client.modelAgent(ref, 'claude-code', 'Claude Code');
+    // Its effort setting, as its v2 link says (model_chat.dart).
+    model.client.thinkingLevels = (r) => r == ref ? [for (final l in ['low', 'medium', 'high', 'max']) (id: l, label: l)] : null;
+    await tester.pump();
+    await tester.tap(find.bySemanticsLabel(RegExp('^Model: ')));
+    await tester.pumpAndSettle();
+    expect(find.text('Thinking level'), findsOneWidget);
+    for (final l in ['low', 'med', 'high', 'max']) {
+      expect(find.text(l), findsOneWidget, reason: 'one of its levels');
+    }
+    for (final l in ['off', 'min', 'xhigh']) {
+      expect(find.text(l), findsNothing, reason: "pi's, not Claude Code's");
+    }
+    // Without its link's levels, today's whole row.
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    model.client.thinkingLevels = null;
+    await tester.tap(find.bySemanticsLabel(RegExp('^Model: ')));
+    await tester.pumpAndSettle();
+    expect(find.text('xhigh'), findsOneWidget);
+  });
+
   testWidgets('a phone on its side: the header on one line, the box at three, everything clear of the notch', (tester) async {
     showSpend();
     final model = await docs(tester);

@@ -24,6 +24,9 @@ typedef AgentHere = ({String id, String name, bool launch, String why});
 /// (computer.proto, Group).
 typedef GroupHere = ({String id, String kind, String name});
 
+/// A thinking level a session takes: its ID ("low", "max") and label.
+typedef ThinkingLevel2 = ({String id, String label});
+
 class SessionView {
   const SessionView({
     required this.id,

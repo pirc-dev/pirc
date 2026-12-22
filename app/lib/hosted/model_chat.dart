@@ -11,7 +11,7 @@ import 'dart:typed_data';
 import 'package:fixnum/fixnum.dart';
 
 import '../core/client.dart';
-import '../core/protocol.dart' show hex;
+import '../core/protocol.dart' show hex, thinkingNames;
 import '../core/session_state.dart';
 import '../core/view.dart';
 import '../gen/pirc/v1alpha1/common.pb.dart' as common;
@@ -192,6 +192,7 @@ class ModelChats {
     client.restartAgent = (ref) => _launched(ref, ComputerRequest(restart: Restart(instance: ref.instanceId, session: ref.sessionId)));
     client.moveAgent = (ref, group) => _launched(ref, ComputerRequest(move: Move(instance: ref.instanceId, session: ref.sessionId, group: group)));
     client.listGroups = _groups;
+    client.thinkingLevels = _thinkingLevels;
   }
 
   final Client client;
@@ -206,6 +207,22 @@ class ModelChats {
   final _fetching = <String>{};
   final _refused = <String>{};
   static const photoMax = 32 << 20;
+
+  // A session's thinking Setting (category 2), the values the current
+  // model takes, as the web page's AgentSettings: those today's request
+  // can name.
+  List<ThinkingLevel2>? _thinkingLevels(common.SessionRef ref) {
+    final s = _links[hex(ref.hostKey)]?.state(ref.instanceId, ref.sessionId);
+    if (s == null) return null;
+    final all = s.settings.settings.where((x) => x.scope == 1);
+    final st = all.where((x) => x.category == 2).firstOrNull;
+    if (st == null || st.values.isEmpty) return null;
+    final model = all.where((x) => x.category == 1).firstOrNull?.current ?? '';
+    return [
+      for (final v in st.values)
+        if (thinkingNames.contains(v.id) && (v.forModels.isEmpty || model.isEmpty || v.forModels.contains(model))) (id: v.id, label: v.label.isEmpty ? v.id : v.label),
+    ];
+  }
 
   /// HostedSessions.onModel: a session's state changed (a computer's
   /// change, with no session, says nothing of a chat).
