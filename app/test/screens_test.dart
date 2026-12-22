@@ -1653,8 +1653,9 @@ void main() {
       expect(find.descendant(of: sheet, matching: find.text('laptop')), findsOneWidget);
       expect(find.descendant(of: sheet, matching: find.text('server')), findsOneWidget);
       expect(find.descendant(of: sheet, matching: find.textContaining('Online')), findsNothing);
-      final order = [for (final t in ['Add a host', 'All hosts', 'laptop', 'Asking']) tester.getTopLeft(find.descendant(of: sheet, matching: find.text(t))).dy];
+      final order = [for (final t in ['All hosts', 'laptop', 'Asking', 'Add a host']) tester.getTopLeft(find.descendant(of: sheet, matching: find.text(t))).dy];
       expect(order, [...order]..sort());
+      await tester.ensureVisible(find.descendant(of: sheet, matching: find.text('Add a host')));
       await tester.tap(find.descendant(of: sheet, matching: find.text('Add a host')));
       await tester.pumpAndSettle();
       expect(added, 1);
@@ -2034,7 +2035,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.bySemanticsLabel(RegExp('^Model: ')));
     await tester.pumpAndSettle();
-    expect(find.text('Thinking level'), findsOneWidget);
+    expect(find.text('Thinking'), findsOneWidget);
     for (final l in ['low', 'med', 'high', 'max']) {
       expect(find.text(l), findsOneWidget, reason: 'one of its levels');
     }
@@ -2333,7 +2334,7 @@ void main() {
     recentModels['claude-code'] = [const ModelView(provider: 'anthropic', id: 'claude-opus-5-5', name: 'Opus 5.5')];
     await tester.tap(chip);
     await tester.pumpAndSettle();
-    expect(find.text('Thinking level'), findsOneWidget);
+    expect(find.text('Thinking'), findsOneWidget);
     expect(find.text('openrouter'), findsOneWidget, reason: 'the current model, with its provider, though the list lacks it');
     expect(find.text('GPT-6'), findsOneWidget, reason: 'picked with pi, and offered here');
     expect(find.text('Not offered'), findsNothing, reason: 'not one of this session\'s models');
@@ -2421,7 +2422,7 @@ void main() {
     final model = await docs(tester);
     expect(find.text('61% context · \$1.84'), findsOneWidget, reason: "the header's figures");
     await openActions(tester);
-    expect(find.text('Sonnet 5.5'), findsNWidgets(2), reason: 'in the actions, and the box behind them');
+    expect(find.textContaining('Sonnet 5.5'), findsNWidgets(2), reason: 'in the actions, with its provider, and the box behind them');
     expect(find.text('61% context · \$1.84'), findsNWidgets(2), reason: 'in the actions, and the header behind them');
     expect(find.text('Quit pi'), findsOneWidget);
     await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('actions_light.png')));
@@ -3102,7 +3103,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(picker.asked?.imageOptions.maxWidth, 2000, reason: "made to fit pi's side as picked");
     expect(find.bySemanticsLabel('Remove image'), findsNWidgets(2));
-    expect(find.textContaining('a kind pi does not take'), findsOneWidget, reason: 'the third, said why');
+    expect(find.textContaining("format can't be sent"), findsOneWidget, reason: 'the third, said why');
     await tester.runAsync(() => precacheImage(ResizeImage(MemoryImage(picture), height: (96 * MediaQuery.devicePixelRatioOf(tester.element(find.byType(ChatScreen)))).ceil()), tester.element(find.byType(ChatScreen))));
     await tester.pump();
     await expectLater(find.byType(ChatScreen), matchesGoldenFile(golden('attached_light.png')));
@@ -5617,7 +5618,7 @@ void main() {
       testWidgets('this phone, ${b.name}', (tester) async {
         await phone(tester);
         await open(tester, MemoryKeyStore(), brightness: b);
-        expect(find.text('Lock with Face ID'), findsOneWidget);
+        expect(find.text(defaultTargetPlatform == TargetPlatform.android ? 'Lock with face unlock' : 'Lock with Face ID'), findsOneWidget, reason: "each platform's name for it");
         expect(find.text('Ask again after'), findsOneWidget);
         expect(find.text('30 min'), findsOneWidget);
         expect(tester.widget<Toggle>(switchOf('Notifications')).value, isTrue);
@@ -5628,7 +5629,7 @@ void main() {
     testWidgets('the lock turned off asks once and keeps the key unprotected; on again protects it', (tester) async {
       final store = MemoryKeyStore();
       final s = await open(tester, store);
-      await tester.tap(switchOf('Lock with Face ID'));
+      await tester.tap(switchOf('Lock with face unlock'));
       await tester.pumpAndSettle();
       expect(store.asked, 1);
       expect(store.protected(relay), isFalse);
@@ -5636,7 +5637,7 @@ void main() {
       expect(s.lock, isFalse);
       expect(find.text('Off: PiRC opens without asking.'), findsOneWidget);
       expect(find.text('Ask again after'), findsNothing, reason: 'nothing to ask again');
-      await tester.tap(switchOf('Lock with Face ID'));
+      await tester.tap(switchOf('Lock with face unlock'));
       await tester.pumpAndSettle();
       expect(store.asked, 1, reason: 'locking asks no one on iOS');
       expect(store.protected(relay), isTrue);
@@ -5648,18 +5649,18 @@ void main() {
       final store = MemoryKeyStore();
       await open(tester, store);
       store.decline = true;
-      await tester.tap(switchOf('Lock with Face ID'));
+      await tester.tap(switchOf('Lock with face unlock'));
       await tester.pumpAndSettle();
       expect(store.protected(relay), isTrue);
       expect(await prefs.locks(), isTrue);
-      expect(tester.widget<Toggle>(switchOf('Lock with Face ID')).value, isTrue);
+      expect(tester.widget<Toggle>(switchOf('Lock with face unlock')).value, isTrue);
     });
 
     testWidgets('turning the lock on with no passcode: it stays off, the key kept, saying why', (tester) async {
       await prefs.setLocks(false);
       final store = _NoPasscode();
       await open(tester, store, protect: false);
-      await tester.tap(switchOf('Lock with Face ID'));
+      await tester.tap(switchOf('Lock with face unlock'));
       await tester.pumpAndSettle();
       expect(find.text('Set a passcode on this phone to lock PiRC'), findsOneWidget);
       expect(store.protected(relay), isFalse, reason: 'kept again as it was');
@@ -5712,7 +5713,7 @@ void main() {
       permission = 'undetermined';
       await open(tester, MemoryKeyStore());
       expect(tester.widget<Toggle>(switchOf('Notifications')).value, isFalse);
-      expect(find.text('When a turn ends or pi asks.'), findsOneWidget, reason: 'not refused, only not yet asked');
+      expect(find.text('When a turn ends or an agent asks.'), findsOneWidget, reason: 'not refused, only not yet asked');
       expect(find.text("Open the phone's Settings"), findsNothing);
       await tester.tap(switchOf('Notifications'));
       await tester.pumpAndSettle();

@@ -60,7 +60,8 @@ class PhoneSettings extends ChangeNotifier {
 
   // The lock's name, after "Lock with".
   String get lockWith => switch (biometry) {
-        'face' => 'Face ID',
+        // Apple's names on an iPhone; Android's own, face unlock.
+        'face' => defaultTargetPlatform == TargetPlatform.android ? 'face unlock' : 'Face ID',
         'touch' => 'Touch ID',
         'fingerprint' => 'a fingerprint',
         _ => 'the passcode',

@@ -150,7 +150,7 @@ class _ActionsState extends State<SessionActions> {
     Padding(
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 8, children: [
-          Text('Thinking level', style: look.text(size: TextSize.callout)),
+          Text('Thinking', style: look.text(size: TextSize.callout)),
           Container(
             padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(10)),
@@ -310,7 +310,7 @@ class _ActionsState extends State<SessionActions> {
           value: Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 180),
-              child: Text(model == null ? '—' : (model.name.isNotEmpty ? model.name : model.id), style: look.mono(size: TextSize.footnote), maxLines: 1, overflow: TextOverflow.ellipsis),
+              child: Text(model == null ? '—' : [model.name.isNotEmpty ? model.name : model.id, if (model.provider.isNotEmpty) model.provider].join(' · '), style: look.text(size: TextSize.callout, color: look.ink2), maxLines: 1, overflow: TextOverflow.ellipsis),
             ),
             Icon(CupertinoIcons.chevron_forward, size: 14, color: look.ink3),
           ]),

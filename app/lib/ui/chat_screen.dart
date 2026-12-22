@@ -11,6 +11,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart' show Icons;
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kTouchSlop;
 import 'package:flutter/rendering.dart' show RenderAbstractViewport, RenderParagraph, RenderViewport;
 import 'package:flutter/services.dart';
@@ -649,7 +650,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
               (run.first.key, _part(run.first)),
           if (working && quiet(items)) ('dots', InColumn(child: _Dots(s.compacting ? 'Compacting' : null))),
           for (final p in model.pending(widget.id))
-            ('unsent ${p.key}', InColumn(child: _Unsent(p, asking: (s?.questions ?? const []).isNotEmpty, compacting: s?.compacting ?? false, model: model, id: widget.id, edit: () {
+            ('unsent ${p.key}', InColumn(child: _Unsent(p, asking: (s?.questions ?? const []).isNotEmpty, compacting: s?.compacting ?? false, agent: agentNameOf(s?.agent, s?.agentName), model: model, id: widget.id, edit: () {
               model.dismiss(widget.id, p);
               if (p.images != null) _images.value = [...p.images!, ..._images.value].take(imagesMax).toList();
               if (p.files != null) _files.value = fitTogether([...p.files!, ..._files.value]);
@@ -1036,7 +1037,7 @@ class _Header extends StatelessWidget {
       color: look.page,
       padding: EdgeInsets.fromLTRB(pad.left + 12, pad.top + 4, pad.right + 12, 8),
       child: Row(children: [
-        button('Sessions', LineIcon('back', size: 20, color: look.ink), () => Navigator.of(context).maybePop()),
+        button('Sessions', onAndroid ? Icon(Icons.arrow_back, size: 22, color: look.ink) : LineIcon('back', size: 20, color: look.ink), () => Navigator.of(context).maybePop()),
         const SizedBox(width: 10),
         Expanded(
           child: Center(
@@ -1434,7 +1435,9 @@ class _DotsState extends State<_Dots> with SingleTickerProviderStateMixin {
 // A message sent from here that pi's chat does not show yet; one sent while
 // pi asks a question waits for the answer.
 class _Unsent extends StatelessWidget {
-  const _Unsent(this.p, {required this.asking, required this.compacting, required this.model, required this.id, required this.edit});
+  const _Unsent(this.p, {required this.asking, required this.compacting, required this.agent, required this.model, required this.id, required this.edit});
+  // Its name, for what the line says.
+  final String agent;
   final Pending<StoredImage> p;
   final bool asking;
   final bool compacting;
@@ -1447,15 +1450,15 @@ class _Unsent extends StatelessWidget {
     final look = Look.of(context);
     final trouble = p.state == 'failed' || p.state == 'lost';
     final (state, why) = switch (p.state) {
-      'sending' => asking ? ('Waiting', 'pi asks something first') : ('Sending', ''),
+      'sending' => asking ? ('Waiting', '$agent asks something first') : ('Sending', ''),
       'sent' => ('Sent', ''),
       'queued' => compacting
-          ? ('Queued', 'sends when pi finishes compacting')
+          ? ('Queued', 'sends when $agent finishes compacting')
           : p.delivery == 'steer'
-              ? ('Steering', 'pi sends it after the current step')
+              ? ('Steering', '$agent reads it after the current step')
               : ('Queued', 'sends when this turn ends'),
       'failed' => ('', 'Not sent: ${p.error ?? 'no answer'}'),
-      _ => ('', 'Not sent: pi stopped first, and put it back in its own input box'),
+      _ => ('', 'Not sent: $agent stopped first, and put it back in its own input box'),
     };
     Widget link(String label, VoidCallback f, {bool quiet = false}) => Press(
           padding: const EdgeInsets.symmetric(horizontal: 10),

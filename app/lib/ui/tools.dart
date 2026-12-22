@@ -153,13 +153,15 @@ class _ToolsViewState extends State<ToolsView> {
   }
 
   // A round button of the header's.
-  Widget _button(Look look, String icon, String label, VoidCallback? onTap, {double size = 16}) => Semantics(
+  // [turns]: the icon turned, in quarter turns (the calls before and after
+  // as up and down, apart from the way back to the list).
+  Widget _button(Look look, String icon, String label, VoidCallback? onTap, {double size = 16, int turns = 0}) => Semantics(
         button: true,
         enabled: onTap != null,
         label: label,
         excludeSemantics: true,
         onTap: onTap,
-        child: Opacity(opacity: onTap == null ? 0.3 : 1, child: Reach(onTap: onTap, child: LineIcon(icon, size: size, color: look.ink2))),
+        child: Opacity(opacity: onTap == null ? 0.3 : 1, child: Reach(onTap: onTap, child: RotatedBox(quarterTurns: turns, child: LineIcon(icon, size: size, color: look.ink2)))),
       );
 
   Widget _listHead(Look look) {
@@ -202,8 +204,8 @@ class _ToolsViewState extends State<ToolsView> {
           ]),
         ),
         if (many) ...[
-          _button(look, 'back', 'The call before', i == 0 ? null : () => widget.setAt(tools[i - 1].id)),
-          _button(look, 'chevron', 'The call after', i == tools.length - 1 ? null : () => widget.setAt(tools[i + 1].id)),
+          _button(look, 'chevron', 'The call before', i == 0 ? null : () => widget.setAt(tools[i - 1].id), turns: 3),
+          _button(look, 'chevron', 'The call after', i == tools.length - 1 ? null : () => widget.setAt(tools[i + 1].id), turns: 1),
         ],
         _button(look, 'close', 'Close', widget.close),
       ]),

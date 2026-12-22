@@ -130,7 +130,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                   if (s.push != null) ...[
                     _Row(
                       label: 'Notifications',
-                      sub: s.permission == Permission.denied ? "Off for PiRC in the phone's Settings." : 'When a turn ends or pi asks.',
+                      sub: s.permission == Permission.denied ? "Off for PiRC in the phone's Settings." : 'When a turn ends or an agent asks.',
                       // Refused by the phone: turned on only in its Settings.
                       end: _Switch(on: s.notifying, disabled: s.busy || s.permission == null || s.permission == Permission.denied, set: s.setNotify),
                     ),
@@ -179,7 +179,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     HostedDeviceList(model: widget.model!, role: 'client', devices: widget.hosted!),
                   ]),
                 ] else if (widget.model != null) ...[
-                  _Section(title: 'Hosts', sub: 'Computers running pi, whose sessions show here.', rows: [DeviceList(model: widget.model!, role: 'host', relay: s.relay)]),
+                  _Section(title: 'Hosts', sub: 'Computers running PiRC, whose sessions show here.', rows: [DeviceList(model: widget.model!, role: 'host', relay: s.relay)]),
                   _Section(title: 'Clients', sub: 'This phone, the web app and the other phones, each reaching every host.', rows: [DeviceList(model: widget.model!, role: 'client', relay: s.relay)]),
                 ],
                 if (hostedBuild)

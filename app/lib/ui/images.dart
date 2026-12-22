@@ -45,7 +45,7 @@ class NotSendable implements Exception {
 // An image as it is sent; throws NotSendable when it cannot be.
 StoredImage sendable(Uint8List data) {
   final type = imageType(data);
-  if (type == null) throw const NotSendable('That picture is in a kind pi does not take; a PNG or JPEG will do.');
+  if (type == null) throw const NotSendable("That picture's format can't be sent; a PNG or JPEG will do.");
   if (data.length > imageBytesMax) throw const NotSendable('That image is too large to send, even made smaller.');
   return StoredImage(type, data);
 }

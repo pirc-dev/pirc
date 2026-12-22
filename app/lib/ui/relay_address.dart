@@ -86,7 +86,11 @@ class _RelayAddressScreenState extends State<RelayAddressScreen> {
               const SizedBox(height: 10),
               Press(
                 onPressed: _busy ? null : _go,
-                child: _busy ? const Spinner() : Text('Connect', style: look.text(color: look.ink)),
+                // A button, as the field's own action; Scan, where there is one, is the main.
+                color: look.wash,
+                borderRadius: BorderRadius.circular(12),
+                minimumSize: const Size.fromHeight(50),
+                child: _busy ? const Spinner() : Text('Connect', style: look.text(color: look.ink, weight: FontWeight.w600)),
               ),
               if (_error != null) Semantics(liveRegion: true, child: Text(_error!, textAlign: TextAlign.center, style: look.text(size: TextSize.callout, color: look.failed))),
             ],

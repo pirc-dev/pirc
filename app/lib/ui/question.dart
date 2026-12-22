@@ -22,6 +22,7 @@ import '../core/view.dart';
 import 'look.dart';
 import 'selectable.dart';
 import 'adaptive.dart';
+import 'agent_mark.dart' show agentNameOf;
 import 'keys.dart';
 
 class QuestionDock extends StatefulWidget {
@@ -206,7 +207,7 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
             widthFactor: lead != null ? null : 1,
             child: Row(mainAxisSize: lead != null ? MainAxisSize.max : MainAxisSize.min, children: [
               ?lead,
-              Flexible(child: Text(label, style: look.text(size: TextSize.callout, weight: lead != null ? FontWeight.w400 : FontWeight.w600, color: primary ? look.onAccent : look.ink))),
+              Flexible(child: Text(label, style: look.text(size: TextSize.callout, weight: lead != null ? FontWeight.w400 : FontWeight.w600, color: primary && enabled ? look.onAccent : enabled ? look.ink : look.ink3))),
             ]),
           ),
         );
@@ -235,7 +236,7 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
     // answers stay in view.
     final question = Selectable(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [
-        Text(lines.first.isNotEmpty ? lines.first : 'pi asks', style: look.text(size: TextSize.body, weight: FontWeight.w600)),
+        Text(lines.first.isNotEmpty ? lines.first : '${agentNameOf(widget.session.agent, widget.session.agentName)} asks', style: look.text(size: TextSize.body, weight: FontWeight.w600)),
         for (final b in blocks)
           switch (b) {
             QuestionText(:final text) => Text(text, style: look.text(size: TextSize.callout, color: look.ink2)),
@@ -272,7 +273,7 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
     final questionMax = math.min(media.size.height * 0.38, budget * 0.6);
 
     return Semantics(
-      label: 'pi asks',
+      label: '${agentNameOf(widget.session.agent, widget.session.agentName)} asks',
       container: true,
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           // The eyebrow, with Dismiss at its end as a whole 44 points.
@@ -376,7 +377,7 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
           ]),
         // A questionnaire's note is for the whole: on its last step.
         if (answerable && q.kind != 'input' && (items.isEmpty || _at == items.length - 1)) ...[
-          field(_note, 'Add a note for pi', prose: true),
+          field(_note, 'Add a note for ${agentNameOf(widget.session.agent, widget.session.agentName)}', prose: true),
           if (_note.text.isNotEmpty) Text('pi gets the note with your answer.', style: look.text(size: TextSize.footnote, color: look.ink3)),
         ],
         if (answerable && q.kind == 'confirm')

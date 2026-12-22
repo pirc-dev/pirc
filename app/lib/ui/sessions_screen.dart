@@ -632,7 +632,6 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
     final picked = await showSheet<_Pick>(
       context,
       (context) => Sheet(title: 'Show', done: 'Cancel', children: [
-        if (add != null || hosted) SheetGroup(children: [SheetRow(label: 'Add a $word', onTap: () => Navigator.of(context).pop(const _Pick.add()))]),
         head(hosted ? 'Computers' : 'Hosts'),
         SheetGroup(children: [
           SheetRow(label: 'All ${word}s', value: Text('${widget.model.sessions.length}'), checked: widget.host == null, onTap: () => Navigator.of(context).pop(const _Pick.host(null))),
@@ -645,6 +644,8 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
           SheetRow(label: 'New', value: Text('$fresh'), checked: _filter == Status.done, onTap: () => Navigator.of(context).pop(const _Pick.only(Status.done))),
           SheetRow(label: 'Working', value: Text('$working'), checked: _filter == Status.working, onTap: () => Navigator.of(context).pop(const _Pick.only(Status.working))),
         ]),
+        // Adding one last: an action, after what the list shows.
+        if (add != null || hosted) SheetGroup(children: [SheetRow(label: 'Add a $word', onTap: () => Navigator.of(context).pop(const _Pick.add()))]),
       ]),
     );
     if (!mounted || picked == null) return;
