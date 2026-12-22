@@ -320,6 +320,19 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
   const lines = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLDivElement>(null);
   useRoving(lines);
+  // Beside the chat, searching with nothing typed ends at a click away
+  // from the box and the list (the chat, the counts), as Escape ends it.
+  const away = useRef(closeSearch);
+  away.current = closeSearch;
+  useEffect(() => {
+    if (!p.wide || !searching || query.trim()) return;
+    const down = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (!search.current?.contains(t) && !box.current?.contains(t)) away.current();
+    };
+    document.addEventListener("pointerdown", down, true);
+    return () => document.removeEventListener("pointerdown", down, true);
+  }, [p.wide, searching, query]);
   // j and k move through the rows shown, Enter opening one as a click
   // would; n opens the next session waiting. Not while the list is hidden
   // behind a chat.
@@ -359,6 +372,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
   // Enter opens the best match; Escape clears the search, then hides it.
   const searchKeys = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && found[0]) p.open(found[0].item.id);
+    else if (e.key === "Enter" && !query.trim() && searching && latest[0]) pickLatest(latest[0].id);
     if (e.key !== "Escape") return;
     // The search's own step answers Escape once nothing is typed.
     if (query) e.stopPropagation();
@@ -602,10 +616,18 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
       <ul className={card}>{found.map(({ item: s, match }) => <Row key={s.id} session={s} open={p.open} menu={menuOf} matched={new Set(match.positions)} news={news.has(s.id)} now={now} selected={s.id === p.selected} dense={dense} at={placeOf(s)} />)}</ul>
     </>
   );
+  // Searching, before a word: every session, the most recent first. Beside
+  // the chat, one picked closes it, and the list is back as it was.
+  const latest = listedHere.slice().sort((a, b) => recent(b) - recent(a));
+  const pickLatest = (id: string) => {
+    if (!dense) return p.open(id);
+    closeSearch();
+    afterLayers(() => p.open(id));
+  };
   const everyone = (
     <>
-      <p className="px-6 pt-1 pb-1.5 text-[12.5px] text-ink3">Most recent first</p>
-      <ul className={card}>{listedHere.slice().sort((a, b) => recent(b) - recent(a)).map((s) => <Row key={s.id} session={s} open={p.open} menu={menuOf} news={news.has(s.id)} now={now} selected={s.id === p.selected} at={placeOf(s)} />)}</ul>
+      <p className={`${dense ? "px-4 pt-2" : "px-6 pt-1"} pb-1.5 text-[12.5px] text-ink3`}>Most recent first</p>
+      <ul className={card}>{latest.map((s) => <Row key={s.id} session={s} open={pickLatest} menu={menuOf} news={news.has(s.id)} now={now} selected={s.id === p.selected} dense={dense} at={placeOf(s)} />)}</ul>
     </>
   );
   // What asks, the one colour on the list; tapped, only those. While a
@@ -636,6 +658,10 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
       value={query}
       onChange={(e) => setQuery(e.target.value)}
       onKeyDown={searchKeys}
+      // Beside the chat, the box is always there: going into it is
+      // searching, as the phone's magnifying glass is.
+      onFocus={() => dense && !searching && openSearch()}
+      onClick={() => dense && !searching && openSearch()}
       placeholder={dense ? "Search" : `Search ${listedHere.length} agent${listedHere.length === 1 ? "" : "s"}`}
       aria-label="Search sessions"
       aria-keyshortcuts="/"
@@ -690,7 +716,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
         <div ref={box} className="min-h-0 flex-1 overflow-y-auto pb-3">
           {joined}
           {none}
-          <div ref={lines}>{query.trim() ? results : <>{pinnedSection}{machines}</>}</div>
+          <div ref={lines}>{query.trim() ? results : searching ? everyone : <>{pinnedSection}{machines}</>}</div>
         </div>
         <div className="flex flex-none items-center gap-2 border-t border-rule px-2 py-1">
           {p.settings && (

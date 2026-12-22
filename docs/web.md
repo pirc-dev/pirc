@@ -652,7 +652,9 @@ not in `web/`, since they belong to neither client.
   (core/order.ts). A row moves only when its session starts, ends or
   changes window, never with what it does; the same in the apps.
   Searching, before a word, every session is listed flat, the most recent
-  first. Reason: beside the chat, on a laptop or an iPad, the list stays
+  first: on a phone from the magnifying glass; beside the chat, from going
+  into the search field (a click, or "/"), until Escape, a click away or
+  a session picked from it, which closes it. Reason: beside the chat, on a laptop or an iPad, the list stays
   in view, and rows moving under the pointer as turns ended and messages
   went made it hard to use; what needs the reader is marked, and the
   next waiting is a key away, so the order need not show it. Rejected:
