@@ -36,7 +36,7 @@ test("read marks are kept by conversation: a session resumed in a new process ke
 test("where the computer keeps marks, they are read from it, and what is read here is sent to it", () => {
   store.clear();
   const sent: [string, number][] = [];
-  sendReadsWith((id, at) => void sent.push([id, at]));
+  sendReadsWith((id, at) => (sent.push([id, at]), Promise.resolve(true)));
   const kept = (last: number, readAt: number) => ({ id: "h-i1", sessionId: "s-1", working: false, compacting: false, requests: ["set_read"], readAt, last: { at: last } }) as unknown as S;
   // Read on another device: no news here, though this browser never opened it.
   assert.deepEqual([...withNews([kept(200, 200)])], []);
@@ -61,8 +61,33 @@ test("where the computer keeps marks, they are read from it, and what is read he
 test("a computer that keeps no marks is sent none", () => {
   store.clear();
   const sent: [string, number][] = [];
-  sendReadsWith((id, at) => void sent.push([id, at]));
+  sendReadsWith((id, at) => (sent.push([id, at]), Promise.resolve(true)));
   markSeen(session(100, false), 100);
   assert.deepEqual(sent, []);
+  sendReadsWith(undefined);
+});
+
+test("marked unread, then opened before the computer answers: read again, and sent", () => {
+  store.clear();
+  const sent: [string, number][] = [];
+  sendReadsWith((id, at) => (sent.push([id, at]), Promise.resolve(true)));
+  const kept = (last: number, readAt: number) => ({ id: "h-i1", sessionId: "s-2", working: false, compacting: false, requests: ["set_read"], readAt, last: { at: last } }) as unknown as S;
+  markUnseen(kept(300, 300), 300);
+  markSeen(kept(300, 300), 300);
+  assert.deepEqual(sent, [["h-i1", 299], ["h-i1", 300]]);
+  // A mark older than the one held is not sent: only unread goes back.
+  markSeen(kept(300, 300), 250);
+  assert.equal(sent.length, 2);
+  sendReadsWith(undefined);
+});
+
+test("a mark the computer did not take is dropped: the session shows as it stands", async () => {
+  store.clear();
+  sendReadsWith(() => Promise.resolve(false));
+  const kept = (last: number, readAt: number) => ({ id: "h-i1", sessionId: "s-3", working: false, compacting: false, requests: ["set_read"], readAt, last: { at: last } }) as unknown as S;
+  markSeen(kept(300, 200), 300);
+  assert.deepEqual([...withNews([kept(300, 200)])], [], "while on its way");
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual([...withNews([kept(300, 200)])], ["h-i1"]);
   sendReadsWith(undefined);
 });

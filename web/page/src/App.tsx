@@ -22,6 +22,10 @@ import type { SessionView } from "../../core/view.ts";
 import { onePerConversation } from "../../core/conversation.ts";
 import { title } from "./names.ts";
 
+// What is read here goes to the computer, which tells the person's other
+// devices; set before any chat renders, so its first mark goes too.
+sendReadsWith((id, at) => live.command(id, "read", { at }).then((r) => r.ok, () => false));
+
 function usePath(): [string, (p: string, replace?: boolean) => void] {
   const [path, setPath] = useState(location.pathname);
   useEffect(() => {
@@ -103,11 +107,6 @@ export function App() {
   // again as a chat is read.
   const [, read] = useReducer((n: number) => n + 1, 0);
   useEffect(() => onSeen(read), []);
-  // What is read here goes to the computer, which tells the person's other devices.
-  useEffect(() => {
-    sendReadsWith((id, at) => void live.command(id, "read", { at }).catch(() => {}));
-    return () => sendReadsWith(undefined);
-  }, []);
   const scoped = scopeOf(path);
   const shownChat = chatId ? state.sessions.find((s) => s.id === chatId) : undefined;
   const open = path === "/pair" ? "Pair"

@@ -123,13 +123,20 @@ class PircModel extends ChangeNotifier {
     return last != null && last.at > _readOf(s) && !s.working && !s.compacting;
   }
 
-  // Read up to `at`, told to the session's computer.
-  void _read(SessionView s, int at) {
+  // Read up to `at`, told to the session's computer: never back, but to
+  // mark it unread. One the computer did not take is dropped, so that the
+  // session shows as it stands.
+  void _read(SessionView s, int at, {bool back = false}) {
     if (!_shared(s)) return;
     final key = markKey(s);
-    if (_readOf(s) == at) return;
+    final read = _readOf(s);
+    if (back ? read == at : read >= at) return;
     _sentReads[key] = (at: at, until: now() + sentReadMs);
-    unawaited(act(s.id, (r) => SessionMessage(setRead: SetRead(requestId: r, at: Timestamp.fromDateTime(DateTime.fromMillisecondsSinceEpoch(at, isUtc: true))))));
+    unawaited(act(s.id, (r) => SessionMessage(setRead: SetRead(requestId: r, at: Timestamp.fromDateTime(DateTime.fromMillisecondsSinceEpoch(at, isUtc: true))))).then((o) {
+      if (o.ok || _sentReads[key]?.at != at) return;
+      _sentReads.remove(key);
+      if (!_gone) notifyListeners();
+    }));
   }
 
   // The app came to the front or went away: the chats on screen are read
@@ -330,7 +337,7 @@ class PircModel extends ChangeNotifier {
     final s = session(id);
     final last = s?.last;
     if (s != null && last != null && _shared(s)) {
-      _read(s, last.at - 1);
+      _read(s, last.at - 1, back: true);
       return notifyListeners();
     }
     if (_news.add(markKeyOf(id))) notifyListeners();

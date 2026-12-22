@@ -3,6 +3,7 @@
 // opening a chat, a reply arriving in a chat on screen while the app is in
 // front, marking read or unread from the list. A computer that keeps none
 // gets nothing, and the app keeps its own marks as before.
+import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc/app/model.dart';
 import 'package:pirc/core/protocol.dart';
@@ -118,5 +119,33 @@ void main() {
     m.opened(id);
     expect(m.news, isEmpty);
     expect(reads(sent), isEmpty);
+  });
+
+  test("a reply timed from its start in the chat does not take the list back from the announcement's later time", () async {
+    final (m, sent) = model(entry(last: 500, readAt: 400));
+    final id = idOf(m);
+    m.opened(id);
+    expect(reads(sent), [500]);
+    // The chat's history comes: the same reply, its entry timed from its start.
+    update(m, entry(last: 500, readAt: 500));
+    final asked = sent.where((s) => s.hasHistoryRequest()).single.historyRequest.requestId;
+    m.client.onFrame(Frame(routed: Routed(session: ref, payload: SessionMessage(history: History(requestId: asked, seq: Int64(1), items: [
+      ConversationItem(entryId: 'a', at: ts(300), assistantMessage: AssistantMessage(messageId: 'a', content: [ContentBlock(text: 'done')], stopReason: StopReason.STOP_REASON_STOP)),
+    ])).writeToBuffer())));
+    await pumpEventQueue();
+    expect(m.chat(id)?.items, isNotEmpty);
+    expect(m.sessions.single.last?.at, 500);
+    expect(reads(sent), [500], reason: 'no mark sent back to the start of the reply');
+  });
+
+  test('a mark the computer refuses is dropped: the session shows as it stands', () async {
+    final (m, sent) = model(entry(last: 300, readAt: 200));
+    final id = idOf(m);
+    m.markRead(id);
+    expect(m.news, isEmpty, reason: 'while on its way');
+    final r = sent.lastWhere((s) => s.hasSetRead()).setRead.requestId;
+    m.client.onFrame(Frame(routed: Routed(session: ref, payload: SessionMessage(error: Error(requestId: r, code: ErrorCode.ERROR_CODE_INVALID, message: 'no')).writeToBuffer())));
+    await pumpEventQueue();
+    expect(m.news, {id});
   });
 }

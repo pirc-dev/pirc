@@ -76,6 +76,10 @@ class _Live {
   // again once its v2 link no longer says them (modelAsks).
   bool announcedWorking = false;
   List<QuestionView>? announcedQuestions;
+  // The latest message its announcement said: the list keeps it over the
+  // chat's own while it is newer (a reply's entry is timed from its start,
+  // the announcement's from its end).
+  LastView? said;
 }
 
 class _Pending {
@@ -502,11 +506,13 @@ class Client {
     if (s != null) {
       s.announcedWorking = announced.working;
       s.announcedQuestions = announced.questions;
+      s.said = said;
     }
     if (s == null) {
       final live = _Live(view, ref, _seeded(ref.sessionId))
         ..announcedWorking = announced.working
-        ..announcedQuestions = announced.questions;
+        ..announcedQuestions = announced.questions
+        ..said = said;
       _sessions[id] = live;
       onEvent(SessionChanged(view));
       if (live.chat.items.isNotEmpty) onEvent(ChatReset(id, live.chat));
@@ -1008,7 +1014,9 @@ class Client {
 
   // The session's latest message, for the list, when it changed.
   void _updateLast(_Live s) {
-    final last = lastOf(s.chat.items);
+    final chat = lastOf(s.chat.items);
+    final said = s.said;
+    final last = said != null && (chat == null || said.at > chat.at) ? said : chat;
     if (last == s.view.last) return;
     s.view = s.view.withLast(last);
     onEvent(SessionChanged(s.view));

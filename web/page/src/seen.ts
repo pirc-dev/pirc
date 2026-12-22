@@ -44,8 +44,9 @@ export function onSeen(f: () => void): () => void {
   return () => listeners.delete(f);
 }
 
-// What sends a mark to a session's computer: the page's live layer.
-type Send = (id: string, at: number) => void;
+// What sends a mark to a session's computer, the page's live layer:
+// whether the computer took it.
+type Send = (id: string, at: number) => Promise<boolean>;
 let send: Send | undefined;
 export function sendReadsWith(f: Send | undefined): void {
   send = f;
@@ -57,39 +58,47 @@ const sent = new Map<string, { at: number; until: number }>();
 // Whether the computer keeps the session's marks.
 const shared = (s: SessionView) => s.readAt !== undefined && (s.requests?.includes(READ_REQUEST) ?? false);
 
-function share(s: SessionView, key: string, at: number): void {
-  if (!shared(s) || s.readAt === at || sent.get(key)?.at === at) return;
+// Told to the computer: never back, but to mark it unread. One the
+// computer did not take is dropped, so that the session shows as it stands.
+function share(s: SessionView, key: string, at: number, back: boolean, seen: Record<string, number>): void {
+  if (!shared(s) || !send) return;
+  const read = readOf(s, key, seen);
+  if (read !== undefined && (back ? read === at : read >= at)) return;
   sent.set(key, { at, until: Date.now() + SENT_MS });
-  send?.(s.id, at);
+  void send(s.id, at).then((ok) => {
+    if (ok || sent.get(key)?.at !== at) return;
+    sent.delete(key);
+    for (const f of listeners) f();
+  });
 }
 
-function mark(s: SessionView, at: number, keep: (was: number | undefined) => boolean): void {
+function mark(s: SessionView, at: number, back: boolean): void {
   const key = markKey(s);
   const seen = load();
-  if (keep(seen[key])) {
+  share(s, key, at, back, seen);
+  if (back || (seen[key] ?? -1) < at) {
     seen[key] = at;
     save(seen);
   }
-  share(s, key, at);
   for (const f of listeners) f();
 }
 
 // Read up to `at`, its latest message's time.
 export function markSeen(s: SessionView, at: number): void {
-  mark(s, at, (was) => (was ?? -1) < at);
+  mark(s, at, false);
 }
 
 // Marked unread from the list: read up to just before its latest message,
 // so that it has news again, until it is next opened.
 export function markUnseen(s: SessionView, at: number): void {
-  mark(s, at - 1, () => true);
+  mark(s, at - 1, true);
 }
 
 // How far a session has been read: the computer's mark, or the one this
 // page sent it while that is on its way; this browser's own where the
 // computer keeps none.
 function readOf(s: SessionView, key: string, seen: Record<string, number>): number | undefined {
-  if (s.readAt === undefined) return seen[key];
+  if (!shared(s)) return seen[key];
   const x = sent.get(key);
   if (x && (x.at === s.readAt || x.until < Date.now())) sent.delete(key);
   else if (x) return x.at;
