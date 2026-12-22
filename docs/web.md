@@ -861,8 +861,15 @@ HTTPS). On iOS, push works only for an app added to the home screen (iOS
 - **Code**: highlighted, with Copy on each block and on each finished
   reply (below).
 - **Drafts**: what is being written in a chat is kept in the browser, per
-  device as read marks are, for a week and for the hundred chats written
-  in most recently; sending clears it.
+  device, for a week and for the hundred chats written in most recently;
+  sending clears it.
+- **Read marks**: one per conversation, on every device, where its
+  computer keeps them (SessionInfo.read_at): opening a chat, or a reply
+  coming while it is shown, reads it to its latest message, and Mark as
+  read or unread sets it, for the computer to tell every device. A page
+  or app in the background reads nothing. A computer that keeps none
+  leaves each browser and app its own marks. Reason: a session read on
+  the phone still showed as unread in the browser.
 - **Images and files in prompts** (below).
 
 **Code in replies**: highlighted by highlight.js's

@@ -26,6 +26,7 @@ import { Carry } from "./pircd/carry.ts";
 import { buildsDir, newerInstalled, pruneBuilds, publishBuild, sameFile, vouched } from "./pircd/builds.ts";
 import { INSTANCE_FILE, pircdPaths, privateDir } from "./pircd/files.ts";
 import { LAUNCHES_FILE, Machine } from "./pircd/machine.ts";
+import { READS_FILE } from "./pircd/reads.ts";
 import { SelfHosted } from "./pircd/selfhosted.ts";
 import { fileLog, keptInstance, Pircd } from "./pircd/server.ts";
 import { EXIT_RESTART, SERVICE_ENV } from "./service.ts";
@@ -146,7 +147,7 @@ function main(): void {
       service,
       launcher: () => pircdSettings(config).launcher,
       everyCheck,
-      carry: (instanceId, ended) => new Carry({ accountDir: dir, instanceId, computerName: host.label, log: stamp, ended, machine: machineFor(instanceId), version: VERSION, selfHosted: host, removed: (at) => saveRemoved(at) }),
+      carry: (instanceId, ended) => new Carry({ accountDir: dir, instanceId, computerName: host.label, log: stamp, ended, machine: machineFor(instanceId), version: VERSION, selfHosted: host, removed: (at) => saveRemoved(at), readsFile: `${paths.stateDir}/${READS_FILE}` }),
     });
     void pircd.start().catch(fail);
     return;
@@ -176,7 +177,7 @@ function main(): void {
     service,
     launcher: () => pircdSettings(config).launcher,
     everyCheck,
-    carry: (instanceId, ended) => new Carry({ accountDir: dir, instanceId, computerName: loadConfig().label, log: stamp, ended, machine: machineFor(instanceId), version: VERSION, model: settings.model }),
+    carry: (instanceId, ended) => new Carry({ accountDir: dir, instanceId, computerName: loadConfig().label, log: stamp, ended, machine: machineFor(instanceId), version: VERSION, model: settings.model, readsFile: `${paths.stateDir}/${READS_FILE}` }),
   });
   void pircd.start().catch(fail);
 }

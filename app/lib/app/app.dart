@@ -589,6 +589,8 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    // What is on screen is read only while the person can see it.
+    _model?.inFront = state == AppLifecycleState.resumed;
     if (state == AppLifecycleState.resumed) {
       _rating.used();
       final back = _backFromStore;

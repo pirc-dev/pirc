@@ -221,4 +221,14 @@ void main() {
     expect((await sent(v1.SessionMessage(setHidden: v1.SetHidden(requestId: 'r3', hidden: true)))).id, 'hide');
     expect((await sent(v1.SessionMessage(setMuted: v1.SetMuted(requestId: 'r4', muted: true)))).id, 'mute');
   });
+
+  test('a read mark goes to the computer as Read, at the message time given', () async {
+    host(HostFrame(session: SessionEntry(ref: SessionRef(instance: 'cc-b', session: 's2'), info: SessionInfo(agent: Agent(id: 'claude-code', name: 'Claude Code'), folder: '/w', readAt: Int64(100)))));
+    final got = req.handle('cc-b', 's2', v1.SessionMessage(setRead: v1.SetRead(requestId: 'r1', at: v1.Timestamp.fromDateTime(DateTime.fromMillisecondsSinceEpoch(5250, isUtc: true)))));
+    await Future<void>.delayed(Duration.zero);
+    final f = ch.sent.lastWhere((f) => f.hasSend() && f.send.hasCommand()).send;
+    expect((f.ref.session, f.command.hasRead(), f.command.read.at), ('s2', true, Int64(5250)));
+    host(HostFrame(reply: Reply(clientSeq: f.clientSeq, command: SessionReply(accepted: Accepted()))));
+    expect((await got)!.hasError(), false);
+  });
 }

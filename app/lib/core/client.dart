@@ -214,6 +214,7 @@ SessionView _sessionView(String id, SessionEntry e, SessionAnnouncement a) {
     notificationsMuted: a.notificationsMuted ? true : null,
     pinned: a.pinned > 0 ? a.pinned : null,
     hidden: a.hidden ? true : null,
+    readAt: a.hasReadAt() && _ms(a.readAt) != 0 ? _ms(a.readAt) : null,
     questions: questions.isEmpty ? null : questions,
     notice: _noticeView(a),
     usage: a.hasCost() ? SessionUsageView(cost: a.cost, contextTokens: a.hasContextTokens() ? a.contextTokens.toInt() : null, contextWindow: a.contextWindow.toInt()) : null,

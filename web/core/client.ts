@@ -251,6 +251,7 @@ function sessionView(id: string, e: SessionEntry, a: SessionAnnouncement): Sessi
     ...(a.notificationsMuted ? { notificationsMuted: true as const } : {}),
     ...(a.pinned > 0 ? { pinned: a.pinned } : {}),
     ...(a.hidden ? { hidden: true as const } : {}),
+    ...(a.readAt ? { readAt: ms(a.readAt) } : {}),
     ...(questions.length ? { questions } : {}),
     ...(notice ? { notice } : {}),
     ...(last ? { last } : {}),

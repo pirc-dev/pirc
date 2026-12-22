@@ -8,6 +8,13 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- pircd, app and web app: a session read on one device is read on all of
+  them. The computer keeps one read mark per conversation (pircd's
+  `read.json`), across a resume and its own restarts, and every device
+  shows it; opening a chat, a reply coming while it is shown, and Mark as
+  read or unread set it. A page or app in the background no longer marks
+  what arrives as read. Older apps and computers keep their own marks as
+  before.
 - App: a session's thinking levels are its own on today's model, so a
   Claude Code session's model sheet offers its efforts (low to max), not
   pi's levels, which it refused.

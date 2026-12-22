@@ -6,6 +6,7 @@
 // (docs/web.md, section 7).
 import type { Context, Hono, MiddlewareHandler } from "hono";
 
+import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { Delivery, thinkingLevel } from "@pirc/protocol";
 
 import type { Client, FileBytes, RequestBody } from "../core/client.ts";
@@ -239,6 +240,13 @@ const COMMANDS: { [K in CommandName]: ServerCommand & { result: Commands[K]["res
     build: (b, requestId) => {
       if (typeof b.hidden !== "boolean") return "hide needs hidden, true or false";
       return { case: "setHidden", value: { requestId, hidden: b.hidden } };
+    },
+    result: "accepted",
+  },
+  read: {
+    build: (b, requestId) => {
+      if (typeof b.at !== "number" || !Number.isSafeInteger(b.at) || b.at < 1) return "read needs at, a message's time";
+      return { case: "setRead", value: { requestId, at: timestampFromMs(b.at) } };
     },
     result: "accepted",
   },

@@ -55,6 +55,7 @@ class SessionView {
     this.notificationsMuted,
     this.pinned,
     this.hidden,
+    this.readAt,
     this.last,
     this.questions,
     this.notice,
@@ -114,6 +115,10 @@ class SessionView {
   // The person hid the session, on every client: lists fold it into its
   // computer's hidden ones. True or absent.
   final bool? hidden;
+  // How far the person has read it, on any device: the time of the latest
+  // message they read (LastView.at). Absent where the computer keeps no
+  // read marks: the app keeps its own (app/model.dart).
+  final int? readAt;
   // The chat's latest message, for the session list; absent before one.
   final LastView? last;
   // The dialogs pi shows in its terminal, oldest first; absent when none.
@@ -133,7 +138,7 @@ class SessionView {
         model: model, thinking: thinking, working: working, compacting: compacting, startedAt: startedAt,
         piVersion: piVersion, extensionVersion: extensionVersion, requests: requests, place: place,
         launcher: launcher, launchId: launchId, startsAgents: startsAgents, launcherLabel: launcherLabel,
-        launcherDescription: launcherDescription, launcherUnavailable: launcherUnavailable, updateAvailable: updateAvailable, notificationsMuted: notificationsMuted, pinned: pinned, hidden: hidden, last: last, questions: questions, notice: notice, usage: usage,
+        launcherDescription: launcherDescription, launcherUnavailable: launcherUnavailable, updateAvailable: updateAvailable, notificationsMuted: notificationsMuted, pinned: pinned, hidden: hidden, readAt: readAt, last: last, questions: questions, notice: notice, usage: usage,
         agent: agent, agentName: agentName,
       );
 
@@ -142,7 +147,7 @@ class SessionView {
         model: model, thinking: thinking, working: working, compacting: compacting, startedAt: startedAt,
         piVersion: piVersion, extensionVersion: extensionVersion, requests: requests, place: place,
         launcher: launcher, launchId: launchId, startsAgents: startsAgents, launcherLabel: launcherLabel,
-        launcherDescription: launcherDescription, launcherUnavailable: launcherUnavailable, updateAvailable: updateAvailable, notificationsMuted: notificationsMuted, pinned: pinned, hidden: hidden, last: last, questions: questions, notice: notice, usage: usage,
+        launcherDescription: launcherDescription, launcherUnavailable: launcherUnavailable, updateAvailable: updateAvailable, notificationsMuted: notificationsMuted, pinned: pinned, hidden: hidden, readAt: readAt, last: last, questions: questions, notice: notice, usage: usage,
         agent: agent, agentName: agentName,
       );
 
@@ -151,7 +156,7 @@ class SessionView {
         model: model, thinking: thinking, working: working, compacting: compacting, startedAt: startedAt,
         piVersion: piVersion, extensionVersion: extensionVersion, requests: requests, place: place,
         launcher: launcher, launchId: launchId, startsAgents: startsAgents, launcherLabel: launcherLabel,
-        launcherDescription: launcherDescription, launcherUnavailable: launcherUnavailable, updateAvailable: updateAvailable, notificationsMuted: notificationsMuted, pinned: pinned, hidden: hidden, last: last, questions: questions, notice: notice, usage: usage,
+        launcherDescription: launcherDescription, launcherUnavailable: launcherUnavailable, updateAvailable: updateAvailable, notificationsMuted: notificationsMuted, pinned: pinned, hidden: hidden, readAt: readAt, last: last, questions: questions, notice: notice, usage: usage,
         agent: agent, agentName: agentName,
       );
 
@@ -182,6 +187,7 @@ class SessionView {
         notificationsMuted: j['notificationsMuted'] == true ? true : null,
         pinned: (j['pinned'] as num?)?.toDouble(),
         hidden: j['hidden'] == true ? true : null,
+        readAt: _int(j['readAt']),
         last: j['last'] == null ? null : LastView.fromJson(j['last'] as Json),
         questions: _list(j['questions'], QuestionView.fromJson),
         notice: j['notice'] == null ? null : NoticeView.fromJson(j['notice'] as Json),
@@ -217,6 +223,7 @@ class SessionView {
         'notificationsMuted': notificationsMuted,
         'pinned': pinned,
         'hidden': hidden,
+        'readAt': readAt,
         'last': last?.toJson(),
         'questions': questions?.map((q) => q.toJson()).toList(),
         'notice': notice?.toJson(),

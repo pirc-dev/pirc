@@ -44,6 +44,10 @@ export interface Commands {
   pin: { body: { pinned: number }; result: Of<"accepted"> };
   // Hides or shows the session in lists, on every client.
   hide: { body: { hidden: boolean }; result: Of<"accepted"> };
+  // Read up to a message's time (view.ts, readAt), on every client; one
+  // before the latest message marks it unread. Only to a session whose
+  // requests include "set_read".
+  read: { body: { at: number }; result: Of<"accepted"> };
   // Answers one of the session's questions (view.ts, QuestionView): an
   // option's index for a select, yes or no for a confirm, text for an
   // input, a questionnaire's replies, one for each question in order, or

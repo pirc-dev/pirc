@@ -319,6 +319,14 @@ message SessionInfo {
   // computer's hidden ones, and a question it asks does not bring it back
   // ("hide" and "unhide").
   bool hidden = 26;
+  // How far the person has read the session, on every client: the `at` of
+  // the latest message (Latest.at) when they last read it, on any device
+  // (Read). The session has news while Latest.at is later and it is not
+  // working. pircd keeps it, by the agent's session ID, across a resume
+  // and its own restarts; a session it first sees counts as read up to
+  // its latest message. 0 from a pircd that keeps none: a client then keeps
+  // its own.
+  int64 read_at = 27;
 }
 
 message Latest {
@@ -916,7 +924,18 @@ message SessionCommand {
     ListBranches list_branches = 8;
     // A part of an attachment, before the Prompt that names it.
     Upload upload = 9;
+    // The person read the session up to here (SessionInfo.read_at): pircd
+    // takes it itself, never the adapter, and answers Accepted. Sent only
+    // where read_at is set.
+    Read read = 10;
   }
+}
+
+// Read up to `at`, a message's Latest.at: the time of the latest message
+// shown when the person opened or left the chat, or one before it to mark
+// the session unread. It may go back.
+message Read {
+  int64 at = 1;
 }
 
 // An attachment sent in parts of at most 256 KiB, in order, each answered

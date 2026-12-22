@@ -19,6 +19,7 @@ import type { Machine, Reporter } from "./machine.ts";
 import { LAUNCH_ENV, launchName } from "../launch.ts";
 import { checkFolder, ComputerService, type AgentLaunch } from "./computer.ts";
 import { clientName, DEDUPE_MS, ModelHost, type SessionChange } from "./model.ts";
+import { ReadMarks } from "./reads.ts";
 import { Derivation } from "./derive.ts";
 import { Moves, quitCommand } from "./moves.ts";
 import { Relocator } from "../relocate.ts";
@@ -86,6 +87,9 @@ export interface CarryOptions {
   removed?: (at: Date) => void;
   // The session model off: clients are offered none. On when unset.
   model?: boolean;
+  // Where the person's read marks are kept (reads.ts); in memory alone
+  // when unset.
+  readsFile?: string;
 }
 
 /**
@@ -122,6 +126,7 @@ export class Carry {
 
   /** The session model the adapters at local version 4 send, served to v2 clients. */
   readonly model: ModelHost;
+  private readonly reads: ReadMarks;
   private readonly service: ComputerService;
   // Each model session as today's clients see it (derive.ts), with the
   // newest notice pushed; why a session took another's place; and old
@@ -151,7 +156,9 @@ export class Carry {
     const version = o.version ?? "dev";
     const path = () => process.env.PATH ?? "";
     let service!: ComputerService;
+    this.reads = new ReadMarks(o.readsFile, o.log);
     this.model = new ModelHost({
+      reads: this.reads,
       pircdVersion: version,
       computer: () => service.computer(),
       computerRequest: (r, client) => service.request(r, client),
@@ -239,6 +246,7 @@ export class Carry {
   stop(logout: boolean): void {
     if (this.stopped) return;
     this.stopped = true;
+    this.reads.flush();
     for (const t of this.gone.values()) clearTimeout(t);
     if (logout) this.hosted?.logout();
     else this.hosted?.stop();

@@ -67,6 +67,10 @@ export interface SessionView {
   // The person hid the session, on every client: lists fold it into its
   // computer's hidden ones.
   hidden?: true;
+  // How far the person has read it, on any device: the time of the latest
+  // message they read (LastView.at). Absent where the computer keeps no
+  // read marks: the page keeps its own (page/src/seen.ts).
+  readAt?: number;
   // The chat's latest message, for the session list; absent before one.
   last?: LastView;
   // What the session has cost, in US dollars, and how full its context is

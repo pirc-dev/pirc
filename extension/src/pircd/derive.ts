@@ -4,7 +4,7 @@
 // the model's, numbered here, its history from pircd's copy, and old
 // clients' requests as model commands, computer requests, or answered here.
 import { clone, create, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
-import { timestampFromMs } from "@bufbuild/protobuf/wkt";
+import { timestampFromMs, timestampMs } from "@bufbuild/protobuf/wkt";
 import {
   accepted,
   ErrorCode,
@@ -200,6 +200,7 @@ export class Derivation {
       notificationsMuted: info?.muted ?? false,
       pinned: info?.pinned ?? 0,
       hidden: info?.hidden ?? false,
+      readAt: info?.readAt ? ms(info.readAt) : undefined,
       latestMessage: latest?.text ? { fromUser: latest.from !== 0, text: latest.text, at: latest.at ? ms(latest.at) : undefined } : undefined,
       // v2 only where it is offered and its frames fit.
       models: (this.ctx.v2?.() ?? true) && this.ctx.budget() >= V2_FRAME_MIN ? [2] : [],
@@ -223,6 +224,8 @@ export class Derivation {
     // Pinning and hiding, from an agent that offers them (either way round).
     if (action(s, "pin") || action(s, "unpin")) out.push("set_pinned");
     if (action(s, "hide") || action(s, "unhide")) out.push("set_hidden");
+    // Read marks, where pircd keeps them.
+    if (s.info?.readAt) out.push("set_read");
     if (setting(s, 1)) out.push("list_models", "set_model");
     if (setting(s, 2)) out.push("set_thinking_level");
     const agent = this.ctx.computer().agents.find((a) => a.agent?.id === s.info?.agent?.id);
@@ -360,6 +363,8 @@ export class Derivation {
         return b.value.pinned > 0 ? run("pin", { pinned: b.value.pinned }) : run("unpin");
       case "setHidden":
         return run(b.value.hidden ? "hide" : "unhide");
+      case "setRead":
+        return cmd({ case: "read", value: { at: BigInt(b.value.at ? timestampMs(b.value.at) : 0) } });
       case "historyRequest":
         return { kind: "reply", reply: this.history(s, id, b.value.limit, b.value.afterEntryId) };
       case "listModels": {

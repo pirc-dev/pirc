@@ -22,7 +22,6 @@ import { resubscribe } from "./Notify.tsx";
 import { free, useKey, useKeys } from "./keys.ts";
 import { compare, nextWaiting, pinnedOf, pinPlace } from "../../core/order.ts";
 import { markSeen, markUnseen, onSeen, withNews } from "./seen.ts";
-import { markKey } from "../../core/conversation.ts";
 import { live } from "./live.ts";
 import type { Run } from "./chat.ts";
 import { announce } from "./announce.ts";
@@ -195,8 +194,8 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     }
     if (sheet) rowLayer.close();
     else setRowMenu(undefined);
-    if (act === "read" && s.last) markSeen(markKey(s), s.last.at);
-    if (act === "unread" && s.last) markUnseen(markKey(s), s.last.at);
+    if (act === "read" && s.last) markSeen(s, s.last.at);
+    if (act === "unread" && s.last) markUnseen(s, s.last.at);
     if (act === "abort") void run(s.id)("abort", {});
     if (act === "mute" || act === "unmute") void run(s.id)("mute", { muted: act === "mute" });
     if (act === "pin") void run(s.id)("pin", { pinned: Date.now() });

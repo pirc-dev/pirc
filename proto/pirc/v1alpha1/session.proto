@@ -110,6 +110,12 @@ message SessionAnnouncement {
   // computer's hidden ones, and a question it asks does not bring it back
   // (SetHidden).
   bool hidden = 32;
+  // How far the person has read the session, on every client: the time of
+  // its latest message (LatestMessage.at) when they last read it, on any
+  // device (SetRead). The session has news while its latest message is
+  // later and it is not working. Unset where the computer keeps none: a
+  // client then keeps its own.
+  google.protobuf.Timestamp read_at = 33;
 }
 
 // A message as a list of sessions shows it: its first line with text in
@@ -296,6 +302,7 @@ message SessionMessage {
     SetMuted set_muted = 33;
     SetPinned set_pinned = 35;
     SetHidden set_hidden = 36;
+    SetRead set_read = 37;
     // Either way, on a self-hosted relay: a session protocol v2 frame
     // (v2alpha1 channel.proto), a ClientFrame from a client, a HostFrame
     // from pircd, which sends it to one client only (Routed.client_key).
@@ -511,6 +518,14 @@ message SetPinned {
 message SetHidden {
   string request_id = 1;
   bool hidden = 2;
+}
+
+// The person read the session up to `at` (SessionAnnouncement.read_at),
+// on whichever device: the time of the latest message shown, or one
+// before it to mark the session unread.
+message SetRead {
+  string request_id = 1;
+  google.protobuf.Timestamp at = 2;
 }
 
 message Launch {

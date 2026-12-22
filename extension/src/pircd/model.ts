@@ -43,10 +43,12 @@ import {
   type Send,
   type SessionCommand,
   type SessionEvent,
+  type SessionInfo,
   type SessionReply,
   type SessionState,
 } from "@pirc/protocol/v2";
 
+import type { ReadMarks } from "./reads.ts";
 import type { PircdFrameKind } from "./wire.ts";
 import { MODEL_MINOR } from "./wire.ts";
 
@@ -218,6 +220,9 @@ export interface ModelOptions {
   now?: () => number;
   // The ErrorCode a channel is closed with for a frame out of place.
   invalidCode: number;
+  // How far the person has read each session (SessionInfo.read_at); unset,
+  // pircd keeps no read marks and refuses Read, 8.
+  reads?: ReadMarks;
 }
 
 interface Window {
@@ -508,6 +513,7 @@ export class ModelHost {
 
   private snapshot(a: AdapterLink, sessionId: string, state: SessionState, pushed = 0n): void {
     const key = keyOf(a.instance, sessionId);
+    this.stamp(sessionId, state.info);
     let h = this.sessions.get(key);
     if (!h) {
       const from = (this.ended.get(key) ?? -1n) + 1n;
@@ -571,6 +577,7 @@ export class ModelHost {
     let repeated: Set<Entry> | undefined;
     for (const e of events) {
       const b = e.body;
+      if (b.case === "info") this.stamp(h.session, b.value);
       h.seq++;
       if (b.case === "appended") {
         for (const x of b.value.entries) {
@@ -1081,6 +1088,7 @@ export class ModelHost {
       if (e) return from.done(create(SessionReplySchema, { body: { case: "accepted", value: { entryId: e.id } } }));
     }
     if (b.case === "upload") return this.upload(keyHex, dedupe, b.value, from.done);
+    if (b.case === "read") return this.read(h, b.value.at, from.done);
     // Its link closed and none took it over yet (a reload's grace): the
     // client sends it again, not kept under its key.
     if (!this.linked(h)) return no(BUSY, "the session's agent is reconnecting: send it again in a moment");
@@ -1120,6 +1128,46 @@ export class ModelHost {
     if (dedupe) this.waiting.set(dedupe, p);
     if (answer) h.answering.set(answer, id);
     h.adapter.send({ case: "command", value: { id, sessionId: h.session, clientKey: from.key, client: from.name, command: cmd } });
+  }
+
+  // --- Read marks -------------------------------------------------------------
+
+  // A session's read mark is its conversation's: the agent's session ID,
+  // which a resume keeps, else its ID here.
+  private static readKey(session: string, info: SessionInfo | undefined): string {
+    return info?.sessionId || session;
+  }
+
+  // The info as clients get it: with the session's read mark, one seeded
+  // at its latest message (or 1, before one) the first time it is seen.
+  private stamp(session: string, info: SessionInfo | undefined): void {
+    const reads = this.o.reads;
+    if (!reads || !info) return;
+    const key = ModelHost.readKey(session, info);
+    let at = reads.get(key);
+    if (at === undefined) {
+      at = info.latest?.at || 1n;
+      reads.set(key, at);
+    }
+    info.readAt = at;
+  }
+
+  // Read up to `at`: every session of the conversation told, as an info
+  // event, so that each client's list and every channel's copy have it.
+  private read(h: Held, at: bigint, done: Waiter): void {
+    const reads = this.o.reads;
+    if (!reads) return done(rejection(NOT_OFFERED, "this computer keeps no read marks"));
+    if (at < 1n) return done(rejection(INVALID, "a read mark is a message's time"));
+    const key = ModelHost.readKey(h.session, h.state.info);
+    if (reads.set(key, at)) {
+      for (const x of [...this.sessions.values()]) {
+        if (!x.state.info || ModelHost.readKey(x.session, x.state.info) !== key) continue;
+        const info = clone(SessionInfoSchema, x.state.info);
+        info.readAt = at;
+        this.events(x, [create(SessionEventSchema, { body: { case: "info", value: info } })]);
+      }
+    }
+    done(create(SessionReplySchema, { body: { case: "accepted", value: {} } }));
   }
 
   // A command's reply, to every send that waits on it; kept for a resend

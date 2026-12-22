@@ -88,7 +88,63 @@ class PircModel extends ChangeNotifier {
   final _keys = <String, String>{};
 
   // The sessions with news, by chat ID.
-  Set<String> get news => {for (final s in client.snapshot().sessions) if (_news.contains(markKey(s))) s.id};
+  Set<String> get news => {for (final s in client.snapshot().sessions) if (_hasNews(s)) s.id};
+
+  // Where the computer keeps read marks (SessionView.readAt), they are the
+  // person's on every device: a session has news while its latest message
+  // is later than its mark and it has stopped working, and what is read
+  // here goes to the computer (SetRead). Until its answer comes back, the
+  // mark sent stands, for sentReadMs at most. Elsewhere the marks are the
+  // app's own (_news).
+  static const sentReadMs = 15000;
+  final _sentReads = <String, ({int at, int until})>{};
+  // Each session's latest message's time as last seen, by chat ID: a chat
+  // on screen reads what is new, not a mark another device moved.
+  final _lastAt = <String, int?>{};
+  // Whether the app is in front of the person (app.dart's lifecycle).
+  bool _inFront = true;
+
+  static bool _shared(SessionView s) => s.readAt != null && (s.requests?.contains('set_read') ?? false);
+
+  int _readOf(SessionView s) {
+    final key = markKey(s);
+    final x = _sentReads[key];
+    if (x == null) return s.readAt!;
+    if (x.at == s.readAt || x.until < now()) {
+      _sentReads.remove(key);
+      return s.readAt!;
+    }
+    return x.at;
+  }
+
+  bool _hasNews(SessionView s) {
+    if (!_shared(s)) return _news.contains(markKey(s));
+    final last = s.last;
+    return last != null && last.at > _readOf(s) && !s.working && !s.compacting;
+  }
+
+  // Read up to `at`, told to the session's computer.
+  void _read(SessionView s, int at) {
+    if (!_shared(s)) return;
+    final key = markKey(s);
+    if (_readOf(s) == at) return;
+    _sentReads[key] = (at: at, until: now() + sentReadMs);
+    unawaited(act(s.id, (r) => SessionMessage(setRead: SetRead(requestId: r, at: Timestamp.fromDateTime(DateTime.fromMillisecondsSinceEpoch(at, isUtc: true))))));
+  }
+
+  // The app came to the front or went away: the chats on screen are read
+  // once the person sees them again.
+  set inFront(bool v) {
+    if (_inFront == v) return;
+    _inFront = v;
+    if (!v) return;
+    for (final id in _onScreen.keys) {
+      final s = session(id);
+      final last = s?.last;
+      if (s != null && last != null) _read(s, last.at);
+    }
+    notifyListeners();
+  }
 
   // The read mark's and draft's key of a chat: its conversation's, once
   // its session is known.
@@ -169,6 +225,10 @@ class PircModel extends ChangeNotifier {
         // Read while on screen, in this process or another of its conversation.
         final seen = _onScreen.keys.any((id) => markKeyOf(id) == key);
         if (was == true && !session.working && !seen) _news.add(key);
+        final lastAt = session.last?.at;
+        final newLast = _lastAt[session.id] != lastAt;
+        _lastAt[session.id] = lastAt;
+        if (seen && _inFront && newLast && lastAt != null) _read(session, lastAt);
         if (was == true && !session.working && seen && endedWell(session.id)) onGoodTurn?.call();
         _settle(session.id);
       case ChatReset(:final id) || ChatItemChanged(:final id):
@@ -179,6 +239,7 @@ class PircModel extends ChangeNotifier {
         _pending.remove(id);
         _keys.remove(id);
         _working.remove(id);
+        _lastAt.remove(id);
       default:
     }
     _chatOnly = e is ChatReset || e is ChatItemChanged || e is ChatDelta || e is ToolProgressChanged || e is ExtensionUiChanged;
@@ -256,10 +317,22 @@ class PircModel extends ChangeNotifier {
   // Marked read or unread from the list, as a mail app's: unread, it is
   // news again until its chat is next opened.
   void markRead(String id) {
+    final s = session(id);
+    final last = s?.last;
+    if (s != null && last != null && _shared(s)) {
+      _read(s, last.at);
+      return notifyListeners();
+    }
     if (_news.remove(markKeyOf(id))) notifyListeners();
   }
 
   void markUnread(String id) {
+    final s = session(id);
+    final last = s?.last;
+    if (s != null && last != null && _shared(s)) {
+      _read(s, last.at - 1);
+      return notifyListeners();
+    }
     if (_news.add(markKeyOf(id))) notifyListeners();
   }
 
@@ -286,8 +359,11 @@ class PircModel extends ChangeNotifier {
     }
     _openedAt[id] = now();
     _keep(id);
+    final here = session(id);
+    final last = here?.last;
+    if (here != null && last != null && _inFront) _read(here, last.at);
     // A chat opens as a screen is built: the list hears of it after.
-    if (_news.remove(markKeyOf(id))) {
+    if (_news.remove(markKeyOf(id)) || (here != null && _shared(here))) {
       scheduleMicrotask(() {
         if (!_gone) notifyListeners();
       });

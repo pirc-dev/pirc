@@ -14,7 +14,7 @@ import { Settings } from "./Settings.tsx";
 import { SideEdge, SideToggle } from "./SideToggle.tsx";
 import { setSideHidden, useSide } from "./side.ts";
 import { check } from "./update.ts";
-import { onSeen, withNews } from "./seen.ts";
+import { onSeen, sendReadsWith, withNews } from "./seen.ts";
 import { pageTitle, waiting, waitingList, waitingSaid } from "./title.ts";
 import { asks, Status } from "./Status.tsx";
 import { hostOf } from "./beside.ts";
@@ -103,6 +103,11 @@ export function App() {
   // again as a chat is read.
   const [, read] = useReducer((n: number) => n + 1, 0);
   useEffect(() => onSeen(read), []);
+  // What is read here goes to the computer, which tells the person's other devices.
+  useEffect(() => {
+    sendReadsWith((id, at) => void live.command(id, "read", { at }).catch(() => {}));
+    return () => sendReadsWith(undefined);
+  }, []);
   const scoped = scopeOf(path);
   const shownChat = chatId ? state.sessions.find((s) => s.id === chatId) : undefined;
   const open = path === "/pair" ? "Pair"

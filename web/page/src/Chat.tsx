@@ -166,12 +166,17 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
     const loaded = at > 0 ? userIds(items.slice(0, at)) : undefined;
     setPending((ps) => settle(loaded?.size ? ps.map((x) => ({ ...x, before: new Set([...x.before, ...loaded]) })) : ps, items));
   }, [items]);
-  // Open, its latest message has been read: kept by its conversation.
+  // Open and shown, its latest message has been read: kept by its
+  // conversation. Not while the page is in the background, where nobody
+  // reads it, nor again when another device marks it unread meanwhile.
   const lastAt = s?.last?.at;
   const readKey = s ? markKey(s) : p.id;
+  const looking = useLooking();
+  const shown = useRef(s);
+  shown.current = s;
   useEffect(() => {
-    if (lastAt !== undefined) markSeen(readKey, lastAt);
-  }, [readKey, lastAt]);
+    if (lastAt !== undefined && looking && shown.current) markSeen(shown.current, lastAt);
+  }, [readKey, lastAt, looking]);
   // pi idle with a message still queued: stopped, pi puts its queue back
   // in its input box, unsent.
   const idle = s && !s.working && !s.compacting;
@@ -1085,3 +1090,15 @@ function HeaderState(p: { session: SessionView; since: number | undefined }) {
   return <span className="tabular-nums">{at ? `Done · ${clockOf(at, now)}` : hostOf(s) ?? "Idle"}</span>;
 }
 
+
+// Whether the page is shown: not a tab behind others, a minimised window
+// or an installed app in the background.
+function useLooking(): boolean {
+  const [looking, setLooking] = useState(() => document.visibilityState === "visible");
+  useEffect(() => {
+    const check = () => setLooking(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", check);
+    return () => document.removeEventListener("visibilitychange", check);
+  }, []);
+  return looking;
+}

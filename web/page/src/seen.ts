@@ -1,14 +1,23 @@
-// How far each session's chat has been read, in this browser only, by its
-// conversation (markKey), so that one resumed in a new process keeps it: the
-// time of its latest message when it was last open. A session whose latest
-// message is newer, and which has stopped working, has news. Times are the
-// host's, as the messages', so clocks that disagree do not matter.
+// How far each session's chat has been read, by its conversation
+// (markKey), so that one resumed in a new process keeps it: the time of its
+// latest message when it was last open. A session whose latest message is
+// newer, and which has stopped working, has news. Times are the host's, as
+// the messages', so clocks that disagree do not matter.
+//
+// Where the computer keeps read marks (view.ts, readAt), they are the
+// person's on every device: the page reads them, and tells the computer
+// what it reads ("read"); until the computer's answer comes back, the
+// page's own mark stands. Elsewhere the marks are this browser's alone.
 import type { SessionView } from "../../core/view.ts";
 import { markKey } from "../../core/conversation.ts";
 
 const KEY = "pirc.seen";
 // Kept for the most recently read sessions only.
 const KEEP = 500;
+// How long a mark sent to the computer stands without its answer.
+export const SENT_MS = 15_000;
+// The request that sets the computer's mark.
+export const READ_REQUEST = "set_read";
 
 function load(): Record<string, number> {
   try {
@@ -35,24 +44,56 @@ export function onSeen(f: () => void): () => void {
   return () => listeners.delete(f);
 }
 
-// [key]: the session's markKey.
-export function markSeen(key: string, at: number): void {
-  const id = key;
+// What sends a mark to a session's computer: the page's live layer.
+type Send = (id: string, at: number) => void;
+let send: Send | undefined;
+export function sendReadsWith(f: Send | undefined): void {
+  send = f;
+}
+
+// Marks sent to computers and not yet back in readAt, by markKey.
+const sent = new Map<string, { at: number; until: number }>();
+
+// Whether the computer keeps the session's marks.
+const shared = (s: SessionView) => s.readAt !== undefined && (s.requests?.includes(READ_REQUEST) ?? false);
+
+function share(s: SessionView, key: string, at: number): void {
+  if (!shared(s) || s.readAt === at || sent.get(key)?.at === at) return;
+  sent.set(key, { at, until: Date.now() + SENT_MS });
+  send?.(s.id, at);
+}
+
+function mark(s: SessionView, at: number, keep: (was: number | undefined) => boolean): void {
+  const key = markKey(s);
   const seen = load();
-  if ((seen[id] ?? -1) >= at) return;
-  seen[id] = at;
-  save(seen);
+  if (keep(seen[key])) {
+    seen[key] = at;
+    save(seen);
+  }
+  share(s, key, at);
   for (const f of listeners) f();
+}
+
+// Read up to `at`, its latest message's time.
+export function markSeen(s: SessionView, at: number): void {
+  mark(s, at, (was) => (was ?? -1) < at);
 }
 
 // Marked unread from the list: read up to just before its latest message,
 // so that it has news again, until it is next opened.
-export function markUnseen(key: string, at: number): void {
-  const id = key;
-  const seen = load();
-  seen[id] = at - 1;
-  save(seen);
-  for (const f of listeners) f();
+export function markUnseen(s: SessionView, at: number): void {
+  mark(s, at - 1, () => true);
+}
+
+// How far a session has been read: the computer's mark, or the one this
+// page sent it while that is on its way; this browser's own where the
+// computer keeps none.
+function readOf(s: SessionView, key: string, seen: Record<string, number>): number | undefined {
+  if (s.readAt === undefined) return seen[key];
+  const x = sent.get(key);
+  if (x && (x.at === s.readAt || x.until < Date.now())) sent.delete(key);
+  else if (x) return x.at;
+  return s.readAt;
 }
 
 // The sessions with news. One not seen here before counts as read up to
@@ -65,11 +106,12 @@ export function withNews(sessions: SessionView[]): Set<string> {
   let changed = false;
   for (const s of sessions) {
     const key = markKey(s);
-    if (!(key in seen)) {
+    const read = readOf(s, key, seen);
+    if (read === undefined) {
       if (!s.last) continue;
       seen[key] = s.last.at;
       changed = true;
-    } else if (s.last && s.last.at > seen[key] && !s.working && !s.compacting) news.add(s.id);
+    } else if (s.last && s.last.at > read && !s.working && !s.compacting) news.add(s.id);
   }
   if (changed) save(seen);
   return news;
