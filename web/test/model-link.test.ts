@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SessionMessageSchema, type SessionMessage } from "@pirc/protocol";
 import { ClientFrameSchema, HostFrameSchema, type ClientFrame } from "@pirc/protocol/v2";
-import type { ClientChannel } from "@pirc/relay-client/channel";
+import { FRAME_MAX, type ClientChannel } from "@pirc/relay-client/channel";
 import { SessionFrameSchema, type SessionFrame } from "@pirc/protocol/v1alpha2";
 
 import { HISTORY_MS, ModelLink } from "../core/hosted/model.ts";
@@ -136,4 +136,41 @@ test("muting, pinning and hiding a session only listed, not opened, go as asked;
   send({ body: { case: "compact", value: { requestId: "r4" } } });
   await r.tick();
   assert.equal(r.sent.length, before);
+});
+
+test("pictures sent inline go ahead as uploads, so a prompt with pictures past a frame still goes; a Send past a frame is refused, not sent", async () => {
+  const r = rig();
+  const accept = () => r.host({ body: { case: "reply", value: { clientSeq: r.lastSend().clientSeq, result: { case: "command", value: { body: { case: "accepted", value: {} } } } } } });
+  // Two pictures at pi's cap, 2 MiB each: inline, twice a frame.
+  const a = new Uint8Array(2 << 20);
+  const b = new Uint8Array(2 << 20);
+  b[0] = 7;
+  const m = create(SessionMessageSchema, { body: { case: "prompt", value: { requestId: "p1", text: "what is this", images: [{ mimeType: "image/jpeg", data: a }, { mimeType: "image/jpeg", data: b }] } } });
+  assert.ok(r.link.sendSession("pi-a", "s1", toBinary(SessionMessageSchema, m)));
+  const refs = new Set<string>();
+  const got: number[] = [];
+  for (let i = 0; i < 8; i++) {
+    await r.tick();
+    const s = r.lastSend();
+    const up = s.body.case === "command" && s.body.value.body.case === "upload" ? s.body.value.body.value : assert.fail("not an upload");
+    assert.ok(toBinary(ClientFrameSchema, r.sent.at(-1)!).length <= FRAME_MAX - 4096);
+    refs.add(up.ref);
+    got.push(...up.data.subarray(0, 1), up.data.length);
+    accept();
+  }
+  assert.equal(refs.size, 2);
+  assert.equal(got.filter((_, i) => i % 2 === 1).reduce((x, y) => x + y, 0), a.length + b.length);
+  assert.equal(got[8], 7, "the second picture after the first, whole");
+  await r.tick();
+  const s = r.lastSend();
+  const p = s.body.case === "command" && s.body.value.body.case === "prompt" ? s.body.value.body.value : assert.fail("not the prompt");
+  assert.deepEqual(p.attachments.map((x) => x.ref), [...refs]);
+  assert.ok(p.attachments.every((x) => x.inline.length === 0 && x.mediaType === "image/jpeg"));
+
+  const n = r.sent.length;
+  const big = create(SessionMessageSchema, { body: { case: "prompt", value: { requestId: "p2", text: "x".repeat(FRAME_MAX) } } });
+  assert.ok(r.link.sendSession("pi-a", "s1", toBinary(SessionMessageSchema, big)));
+  await r.tick();
+  await r.tick();
+  assert.equal(r.sent.length, n, "nothing the computer would end the channel for");
 });

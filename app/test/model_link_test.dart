@@ -216,6 +216,41 @@ void main() {
     expect((await p).hasAccepted(), isTrue);
   });
 
+  test('images given inline go ahead as uploads too, so a prompt with pictures past a frame still goes; a Send past a frame is refused, not sent', () async {
+    // Two pictures at pi's cap, 2 MiB each: inline, twice a frame.
+    final a = Uint8List(2 << 20), b = Uint8List(2 << 20)..[0] = 7;
+    final p = link.prompt('pi-a', 's1', Prompt(text: 'what is this', attachments: [
+      Attachment(name: 'image-1', mediaType: 'image/jpeg', size: Int64(a.length), inline: a),
+      Attachment(name: 'image-2', mediaType: 'image/jpeg', size: Int64(b.length), inline: b),
+    ]), const []);
+    final refs = <String>{};
+    final got = <int>[];
+    for (var i = 0; i < 8; i++) {
+      await Future<void>.delayed(Duration.zero);
+      final up = ch.lastSend.command.upload;
+      expect(ch.sent.last.writeToBuffer().length, lessThanOrEqualTo(sendMax));
+      refs.add(up.ref);
+      got.addAll(up.data);
+      reply(Reply(clientSeq: ch.lastSend.clientSeq, command: SessionReply(accepted: Accepted())));
+    }
+    expect(refs, hasLength(2));
+    expect(got.length, a.length + b.length);
+    expect(got[a.length], 7, reason: 'the second picture after the first, whole');
+    await Future<void>.delayed(Duration.zero);
+    final sent = ch.lastSend.command.prompt;
+    expect([for (final x in sent.attachments) x.name], ['image-1', 'image-2']);
+    expect([for (final x in sent.attachments) x.ref], refs.toList());
+    expect(sent.attachments.every((x) => x.inline.isEmpty), isTrue);
+    expect(sent.attachments.first.mediaType, 'image/jpeg');
+    reply(Reply(clientSeq: ch.lastSend.clientSeq, command: SessionReply(accepted: Accepted())));
+    expect((await p).hasAccepted(), isTrue);
+
+    final n = ch.sent.length;
+    final big = await link.command('pi-a', 's1', SessionCommand(prompt: Prompt(text: 'x' * (sendMax + 1))));
+    expect(big.rejection.message, tooLarge);
+    expect(ch.sent, hasLength(n), reason: 'nothing the computer would end the channel for');
+  });
+
   test('a refused subscribe leaves the session unwatched; a closed channel fails what waits; a frame that does not parse faults it', () async {
     link.watch('pi-a', 's1');
     reply(Reply(clientSeq: ch.lastSend.clientSeq, rejected: Rejection(code: 8, message: 'too many')));
@@ -225,7 +260,7 @@ void main() {
 
     final r = link.command('pi-a', 's1', SessionCommand(prompt: Prompt(text: 'hi')));
     link.close();
-    expect((await r).rejection.message, 'the channel closed');
+    expect((await r).rejection.message, dropped);
     expect(link.state('pi-a', 's1'), isNull);
 
     link.receive(Uint8List.fromList([0xff, 0xff, 0xff]));

@@ -37,7 +37,7 @@ import {
   type SessionState,
 } from "@pirc/protocol/v2";
 import { SendSchema } from "@pirc/protocol/v2";
-import type { ClientChannel } from "@pirc/relay-client/channel";
+import { FRAME_MAX, type ClientChannel } from "@pirc/relay-client/channel";
 
 import { Derivation } from "../../../extension/src/pircd/derive.ts";
 
@@ -53,6 +53,13 @@ export const MINOR = 0;
 export const BUDGET = 64 << 20;
 /** An Upload command's data, at most: well inside a frame. */
 export const UPLOAD_PART = 512 * 1024;
+
+/** Why a request got no reply: the channel to the computer ended first. */
+export const DROPPED = "the connection to the computer dropped before it answered";
+/** Why a request was not sent: one frame cannot carry it (the computer would end the channel). */
+export const TOO_LARGE = "too large to send in one message";
+// What a Send may come to, less room for the channel frame around it.
+const SEND_MAX = FRAME_MAX - 4096;
 /** Pages of earlier entries fetched for one history, at most, and their size. */
 export const HISTORY_PAGES = 8;
 export const HISTORY_PAGE = 200;
@@ -149,7 +156,7 @@ export class ModelLink {
   /** The channel ended: every reply waiting fails, and nothing more is sent. */
   close(): void {
     this.closed = true;
-    for (const w of this.replies.values()) w({ case: "rejected", value: { $typeName: "pirc.v2alpha1.Rejection", code: 4, message: "the channel closed" } as Rejection });
+    for (const w of this.replies.values()) w({ case: "rejected", value: { $typeName: "pirc.v2alpha1.Rejection", code: 4, message: DROPPED } as Rejection });
     this.replies.clear();
   }
 
@@ -369,7 +376,7 @@ export class ModelLink {
     if (!cmd.idempotencyKey) cmd.idempotencyKey = randomKey();
     const r = await this.ask(instance, session, { case: "command", value: cmd });
     if (r?.case === "command") return r.value;
-    return create(SessionReplySchema, { body: { case: "rejection", value: r?.case === "rejected" ? r.value : rejection(4, "the channel closed") } });
+    return create(SessionReplySchema, { body: { case: "rejection", value: r?.case === "rejected" ? r.value : rejection(4, DROPPED) } });
   }
 
   /** A request to the computer itself (computer.proto): a launch of any of its agents; its reply, or why not. */
@@ -377,7 +384,7 @@ export class ModelLink {
     if (!req.idempotencyKey) req.idempotencyKey = randomKey();
     const r = await this.ask(undefined, undefined, { case: "computer", value: req });
     if (r?.case === "computer") return { ok: true, reply: r.value };
-    return { ok: false, rejection: r?.case === "rejected" ? r.value : rejection(4, "the channel closed") };
+    return { ok: false, rejection: r?.case === "rejected" ? r.value : rejection(4, DROPPED) };
   }
 
   /** Today's request to a session, as the Client sends it: carried out on v2, answered in today's protocol. */
@@ -415,7 +422,7 @@ export class ModelLink {
     if (t.kind === "none") return;
     if (t.kind === "computer") {
       const r = await this.ask(undefined, undefined, { case: "computer", value: t.request });
-      return deliver(computerReplyV1(id, r?.case === "computer" ? r.value : r?.case === "rejected" ? r.value : rejection(4, "the channel closed")));
+      return deliver(computerReplyV1(id, r?.case === "computer" ? r.value : r?.case === "rejected" ? r.value : rejection(4, DROPPED)));
     }
     const cmd = t.command;
     if (cmd.body.case === "prompt") {
@@ -423,7 +430,7 @@ export class ModelLink {
       if (why) return deliver(errorReply(id, ErrorCode.INVALID, why));
     }
     const r = await this.ask(instance, session, { case: "command", value: cmd });
-    const reply = r?.case === "command" ? r.value : create(SessionReplySchema, { body: { case: "rejection", value: r?.case === "rejected" ? r.value : rejection(4, "the channel closed") } });
+    const reply = r?.case === "command" ? r.value : create(SessionReplySchema, { body: { case: "rejection", value: r?.case === "rejected" ? r.value : rejection(4, DROPPED) } });
     deliver(h.d.replyOf(m, reply));
   }
 
@@ -477,19 +484,25 @@ export class ModelLink {
     had.at = now;
   }
 
-  // A prompt's files sent ahead of it as Upload commands, each under a ref
-  // of its own; why not, when one is missing or refused.
+  // A prompt's files and images sent ahead of it as Upload commands, each
+  // under a ref of its own: the prompt itself then fits in one frame, which
+  // images inline would not. Why not, when one is missing or refused.
   private async upload(instance: string, session: string, k: string, cmd: SessionCommand): Promise<string | undefined> {
     if (cmd.body.case !== "prompt") return undefined;
     for (const a of cmd.body.value.attachments) {
-      if (!a.ref || a.inline.length) continue;
-      const pk = `${k}\n${a.ref}`;
-      const p = this.pieces.get(pk);
-      if (!p) return `no file came for ${a.name}`;
-      if (p.failed) return p.failed;
-      if (p.size !== Number(a.size)) return `${a.name} came incomplete`;
-      this.pieces.delete(pk);
-      const data = join(p.parts);
+      let data: Uint8Array;
+      if (a.inline.length) {
+        data = a.inline;
+        a.inline = new Uint8Array(0);
+      } else if (a.ref) {
+        const pk = `${k}\n${a.ref}`;
+        const p = this.pieces.get(pk);
+        if (!p) return `no file came for ${a.name}`;
+        if (p.failed) return p.failed;
+        if (p.size !== Number(a.size)) return `${a.name} came incomplete`;
+        this.pieces.delete(pk);
+        data = join(p.parts);
+      } else continue;
       const ref = randomKey();
       for (let at = 0; at === 0 || at < data.length; at += UPLOAD_PART) {
         const part = data.subarray(at, at + UPLOAD_PART);
@@ -499,7 +512,7 @@ export class ModelLink {
         const r = await this.ask(instance, session, { case: "command", value: { idempotencyKey: randomKey(), body: { case: "upload", value: up } } });
         if (r?.case === "rejected") return r.value.message || `${a.name} was refused`;
         if (r?.case === "command" && r.value.body.case === "rejection") return r.value.body.value.message || `${a.name} was refused`;
-        if (!r) return "the channel closed";
+        if (!r) return DROPPED;
       }
       a.ref = ref;
     }
@@ -516,12 +529,18 @@ export class ModelLink {
     }
     const clientSeq = ++this.seq;
     const ref = instance !== undefined && session !== undefined ? { instance, session } : undefined;
+    const frame = toBinary(ClientFrameSchema, create(ClientFrameSchema, { body: { case: "send", value: { clientSeq, ref, body } } }));
+    if (frame.length > SEND_MAX) {
+      const r: Reply["result"] = { case: "rejected", value: rejection(1, TOO_LARGE) };
+      settled?.(r);
+      return Promise.resolve(r);
+    }
     return new Promise((resolve) => {
       this.replies.set(clientSeq, (r) => {
         settled?.(r);
         resolve(r);
       });
-      if (!this.sendFrame({ case: "send", value: { clientSeq, ref, body } })) {
+      if (this.closed || !this.o.channel.sendV2(frame)) {
         this.replies.delete(clientSeq);
         settled?.(undefined);
         resolve(undefined);

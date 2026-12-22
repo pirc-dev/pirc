@@ -8,6 +8,11 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- App and web app: pictures in a message go to the computer ahead of it,
+  as files do, so a message with pictures over 1 MB in all is no longer
+  refused with "the channel closed". A message still too large for one
+  frame is refused as such, without ending the connection, and a reply
+  lost to a dropped connection says so.
 - Protocol: an old-protocol client can ask for every command a session
   lists, with how each runs from afar (ListCommands `all`), for a "/" menu.
 - App and web app: a session quit and resumed on its computer (claude

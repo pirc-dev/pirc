@@ -133,7 +133,7 @@ void main() {
     expect(r.models.current.model.name, 'One');
   });
 
-  test('a prompt: its file\'s pieces sent ahead, its pictures inline, a slash command as the command, today\'s request ID in its key', () async {
+  test('a prompt: its file\'s pieces and its pictures sent ahead, a slash command as the command, today\'s request ID in its key', () async {
     final data = Uint8List.fromList(List.generate(10, (i) => i));
     expect(await req.handle('pi-a', 's1', v1.SessionMessage(attachmentChunk: v1.AttachmentChunk(id: 'f1', offset: Int64.ZERO, data: data.sublist(0, 6)))), isNull);
     expect(await req.handle('pi-a', 's1', v1.SessionMessage(attachmentChunk: v1.AttachmentChunk(id: 'f1', offset: Int64(6), data: data.sublist(6)))), isNull);
@@ -152,8 +152,9 @@ void main() {
     expect(p.text, 'the diff');
     expect(p.delivery, 3);
     expect([for (final a in p.attachments) a.name], ['image-1', 'a.txt']);
-    expect(p.attachments.first.inline, [9, 9]);
-    expect(p.attachments.last.ref, isNotEmpty, reason: 'uploaded ahead');
+    expect(p.attachments.first.inline, isEmpty);
+    expect([for (final a in p.attachments) a.ref], everyElement(isNotEmpty), reason: 'uploaded ahead, the picture too');
+    expect(p.attachments.first.mediaType, 'image/png');
     expect(r!.hasAccepted(), isTrue);
 
     // A file whose pieces did not all come: refused, nothing sent.

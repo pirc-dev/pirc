@@ -27,6 +27,16 @@ const olderPage = 200;
 /// An Upload command's data, at most: well inside a frame.
 const uploadPart = 512 * 1024;
 
+/// What a Send may come to: a channel frame's cap (channel.dart, frameMax)
+/// less room for the frame around it. The computer ends a channel sent more.
+const sendMax = 1 << 20;
+
+/// Why a request got no reply: the channel to the computer ended first.
+const dropped = 'the connection to the computer dropped before it answered';
+
+/// Why a request was not sent: one frame cannot carry it.
+const tooLarge = 'too large to send in one message';
+
 /// Requests closed lately, kept per session.
 const closedKept = 5;
 
@@ -365,33 +375,49 @@ class ModelLink {
     if (cmd.idempotencyKey.isEmpty) cmd.idempotencyKey = randomKey();
     final r = await _ask(instance, session, Send(command: cmd));
     if (r != null && r.whichResult() == Reply_Result.command) return r.command;
-    return SessionReply(rejection: r != null && r.whichResult() == Reply_Result.rejected ? r.rejected : _rejection(4, 'the channel closed'));
+    return SessionReply(rejection: r != null && r.whichResult() == Reply_Result.rejected ? r.rejected : _rejection(4, dropped));
   }
 
-  /// A prompt with files: each file sent ahead as Upload commands in parts,
-  /// then the prompt naming them by ref, under [idempotencyKey] when given.
-  /// Its reply, or why not.
+  /// A prompt with files: each file, and each image given inline, sent
+  /// ahead as Upload commands in parts, then the prompt naming them by ref,
+  /// under [idempotencyKey] when given: the prompt then fits in one frame,
+  /// which images inline would not. Its reply, or why not.
   Future<SessionReply> prompt(String instance, String session, Prompt p, List<({String name, String mediaType, Uint8List data})> files, {String? idempotencyKey}) async {
+    for (final a in p.attachments) {
+      if (a.inline.isEmpty) continue;
+      final r = await _upload(instance, session, a.name, a.mediaType, Uint8List.fromList(a.inline));
+      if (r.rejection != null) return SessionReply(rejection: r.rejection);
+      a.clearInline();
+      a.ref = r.ref!;
+    }
     for (final f in files) {
-      final ref = randomKey();
-      for (var at = 0; at == 0 || at < f.data.length; at += uploadPart) {
-        final end = min(at + uploadPart, f.data.length);
-        final first = at == 0;
-        final up = Upload(
-          ref: ref,
-          offset: Int64(at),
-          data: Uint8List.sublistView(f.data, at, end),
-          last: end == f.data.length,
-          size: first ? Int64(f.data.length) : null,
-          name: first ? f.name : null,
-          mediaType: first ? f.mediaType : null,
-        );
-        final r = await command(instance, session, SessionCommand(upload: up));
-        if (r.hasRejection()) return r;
-      }
-      p.attachments.add(Attachment(ref: ref, name: f.name, mediaType: f.mediaType, size: Int64(f.data.length)));
+      final r = await _upload(instance, session, f.name, f.mediaType, f.data);
+      if (r.rejection != null) return SessionReply(rejection: r.rejection);
+      p.attachments.add(Attachment(ref: r.ref!, name: f.name, mediaType: f.mediaType, size: Int64(f.data.length)));
     }
     return command(instance, session, SessionCommand(prompt: p, idempotencyKey: idempotencyKey));
+  }
+
+  // A file's bytes as Upload commands in parts, under a new ref: the ref,
+  // or why not.
+  Future<({String? ref, Rejection? rejection})> _upload(String instance, String session, String name, String mediaType, Uint8List data) async {
+    final ref = randomKey();
+    for (var at = 0; at == 0 || at < data.length; at += uploadPart) {
+      final end = min(at + uploadPart, data.length);
+      final first = at == 0;
+      final up = Upload(
+        ref: ref,
+        offset: Int64(at),
+        data: Uint8List.sublistView(data, at, end),
+        last: end == data.length,
+        size: first ? Int64(data.length) : null,
+        name: first ? name : null,
+        mediaType: first ? mediaType : null,
+      );
+      final r = await command(instance, session, SessionCommand(upload: up));
+      if (r.hasRejection()) return (ref: null, rejection: r.rejection);
+    }
+    return (ref: ref, rejection: null);
   }
 
   /// A request to the computer itself (computer.proto), as a launch: its
@@ -400,7 +426,7 @@ class ModelLink {
     if (req.idempotencyKey.isEmpty) req.idempotencyKey = randomKey();
     final r = await _ask(null, null, Send(computer: req));
     if (r != null && r.whichResult() == Reply_Result.computer) return (reply: r.computer, rejection: null);
-    return (reply: null, rejection: r != null && r.whichResult() == Reply_Result.rejected ? r.rejected : _rejection(4, 'the channel closed'));
+    return (reply: null, rejection: r != null && r.whichResult() == Reply_Result.rejected ? r.rejected : _rejection(4, dropped));
   }
 
   // One Send, and its reply; null when the channel closed first.
@@ -413,10 +439,16 @@ class ModelLink {
     final seq = _seq;
     send.clientSeq = seq;
     if (instance != null && session != null) send.ref = SessionRef(instance: instance, session: session);
+    final frame = ClientFrame(send: send);
+    if (frame.writeToBuffer().length > sendMax) {
+      final r = Reply(clientSeq: seq, rejected: _rejection(1, tooLarge));
+      settled?.call(r);
+      return Future.value(r);
+    }
     final c = Completer<Reply?>();
     _replies[seq] = c;
     if (settled != null) _settle[seq] = settled;
-    if (!_sendFrame(ClientFrame(send: send))) {
+    if (!_sendFrame(frame)) {
       _replies.remove(seq);
       _settle.remove(seq)?.call(null);
       c.complete(null);
