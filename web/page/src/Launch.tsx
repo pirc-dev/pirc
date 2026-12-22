@@ -181,7 +181,7 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
   }, [started]);
   useEffect(() => {
     if (state.kind !== "starting") return;
-    const t = setTimeout(() => setState({ kind: "failed", message: `${chosenAgent?.name || agentName(s)} opened in ${state.cwd} but has not connected yet; it shows in the list once it does.` }), CONNECT_MS);
+    const t = setTimeout(() => setState({ kind: "failed", message: `${chosenAgent?.name || (agents.length ? agentName(s) : "pi")} opened in ${state.cwd} but has not connected yet; it shows in the list once it does.` }), CONNECT_MS);
     return () => clearTimeout(t);
   }, [state]);
 
@@ -307,7 +307,7 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
   return (
     <Sheet title={p.resume ? "Resume in a new agent" : "New agent"} sub={p.resume ? `In ${besideWhere(s)}` : undefined} done="Cancel" close={p.close}>
       {p.resume && !starting && state.kind !== "failed" && say(`A new pi opens in ${p.resume.cwd} and picks up this conversation.`)}
-      {state.kind === "starting" && say(`Opening ${chosenAgent?.name || agentName(s)} in ${state.cwd}…`)}
+      {state.kind === "starting" && say(`Opening ${chosenAgent?.name || (agents.length ? agentName(s) : "pi")} in ${state.cwd}…`)}
       {state.kind === "resuming" && say("Resuming the conversation…")}
       {state.kind === "failed" && say(state.message, true)}
       <form className="flex flex-col" onSubmit={(e) => {
@@ -349,6 +349,16 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
             </SheetGroup>
           </>
         )}
+        {/* A computer whose PiRC predates the session model lists no
+            agents: it starts pi alone, through pi's launcher. */}
+        {!p.resume && agents.length === 0 && (
+          <>
+            <p className={label}>Agent</p>
+            <SheetGroup>
+              <p className="py-2 text-base px-4">pi<small className="mt-px block text-[13px] text-ink2">{`The only agent PiRC on ${hostOf(s)} starts: updated, it offers every agent there.`}</small></p>
+            </SheetGroup>
+          </>
+        )}
         {!p.resume && (
           <SheetGroup>
             <SheetRow
@@ -365,7 +375,7 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
         )}
         {!choosing && unable.map((u) => <p key={u.host} className={note}>{`${u.host} cannot start one: ${u.why}.`}</p>)}
         <div className="pt-4 px-3.5">
-          <button className="w-full text-[15.5px] font-semibold disabled:opacity-40 h-13 rounded-[14px] bg-brand text-on-brand" disabled={!cwd || starting || (agents.length > 0 && !chosenAgent?.launch)}>{p.resume ? "Resume" : chosenAgent ? `Start ${chosenAgent.name || chosenAgent.id}` : "Start agent"}</button>
+          <button className="w-full text-[15.5px] font-semibold disabled:opacity-40 h-13 rounded-[14px] bg-brand text-on-brand" disabled={!cwd || starting || (agents.length > 0 && !chosenAgent?.launch)}>{p.resume ? "Resume" : chosenAgent ? `Start ${chosenAgent.name || chosenAgent.id}` : agents.length === 0 ? "Start pi" : "Start agent"}</button>
         </div>
       </form>
     </Sheet>

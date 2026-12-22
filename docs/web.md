@@ -777,8 +777,12 @@ HTTPS). On iOS, push works only for an app added to the home screen (iOS
   after the last key, "Use this folder" off until it answers yes. Where it
   opens has Change only when there is a choice: the places by computer,
   each group by its name and what it opens as, a launcher's as "On its
-  own", and the computers where none can start one, saying why. Start
-  agent opens the agent, then its chat; Quit, with the agent's name, in
+  own", and the computers where none can start one, saying why. Between
+  the name and the folder, Agent: a choice of the agents the computer
+  lists, where it lists more than one; where its PiRC predates listing
+  them, pi alone, saying that the update offers every agent there, so
+  that the sheet always says what starts. Start, with the agent's name,
+  opens the agent, then its chat; Quit, with the agent's name, in
   the actions. Reason: the
   old sheet listed every folder a computer had ever used, which grew
   without end, and asked the name last, as the window's only; what the
