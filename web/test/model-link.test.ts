@@ -11,7 +11,8 @@ import { ClientFrameSchema, HostFrameSchema, type ClientFrame } from "@pirc/prot
 import { FRAME_MAX, type ClientChannel } from "@pirc/relay-client/channel";
 import { SessionFrameSchema, type SessionFrame } from "@pirc/protocol/v1alpha2";
 
-import { HISTORY_MS, ModelLink } from "../core/hosted/model.ts";
+import { HISTORY_MS, ModelLink, UPLOAD_PART } from "../core/hosted/model.ts";
+import { UPLOAD_PART_MAX } from "../../extension/src/pircd/model.ts";
 
 type Init = Parameters<typeof create<typeof HostFrameSchema>>[1];
 const entry = (id: string, parent: string) => ({ id, parent, kind: { case: "agent" as const, value: { blocks: [{ kind: 1, text: id }], stopReason: 1 } } });
@@ -149,18 +150,21 @@ test("pictures sent inline go ahead as uploads, so a prompt with pictures past a
   assert.ok(r.link.sendSession("pi-a", "s1", toBinary(SessionMessageSchema, m)));
   const refs = new Set<string>();
   const got: number[] = [];
-  for (let i = 0; i < 8; i++) {
+  const parts = 2 * ((2 << 20) / UPLOAD_PART);
+  for (let i = 0; i < parts; i++) {
+    // Each part within what pircd takes.
     await r.tick();
     const s = r.lastSend();
     const up = s.body.case === "command" && s.body.value.body.case === "upload" ? s.body.value.body.value : assert.fail("not an upload");
     assert.ok(toBinary(ClientFrameSchema, r.sent.at(-1)!).length <= FRAME_MAX - 4096);
+    assert.ok(up.data.length <= UPLOAD_PART_MAX, `a part of ${up.data.length} bytes, past pircd's cap`);
     refs.add(up.ref);
     got.push(...up.data.subarray(0, 1), up.data.length);
     accept();
   }
   assert.equal(refs.size, 2);
   assert.equal(got.filter((_, i) => i % 2 === 1).reduce((x, y) => x + y, 0), a.length + b.length);
-  assert.equal(got[8], 7, "the second picture after the first, whole");
+  assert.equal(got[parts], 7, "the second picture after the first, whole");
   await r.tick();
   const s = r.lastSend();
   const p = s.body.case === "command" && s.body.value.body.case === "prompt" ? s.body.value.body.value : assert.fail("not the prompt");

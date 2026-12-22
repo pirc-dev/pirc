@@ -225,7 +225,9 @@ void main() {
     ]), const []);
     final refs = <String>{};
     final got = <int>[];
-    for (var i = 0; i < 8; i++) {
+    final parts = 2 * ((2 << 20) ~/ uploadPart);
+    expect(uploadPart, 256 * 1024, reason: "session.proto's cap on a part, which pircd refuses past");
+    for (var i = 0; i < parts; i++) {
       await Future<void>.delayed(Duration.zero);
       final up = ch.lastSend.command.upload;
       expect(ch.sent.last.writeToBuffer().length, lessThanOrEqualTo(sendMax));

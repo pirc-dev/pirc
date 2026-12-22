@@ -14,6 +14,10 @@ release that needs its parts upgraded together says so here.
 - App: asks for a rating with the system's own prompt, after a turn that
   ends well with its chat open, from the third day of use, at most once
   a version; the App Store and Play decide whether it shows.
+- App and web app: files and pictures go in parts of 256 KiB, as
+  session.proto says and pircd takes; parts of 512 KiB were refused, so
+  any file or picture over 256 KiB failed with "an upload's parts are
+  256 KiB at most".
 - App: the "/" menu on a session of today's model lists every command
   with how it runs (an action such as /reload runs when picked, a
   command only the computer runs says so), as the web app's does, and a

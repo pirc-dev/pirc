@@ -24,8 +24,9 @@ const minor = 0;
 /// Older entries asked for at once.
 const olderPage = 200;
 
-/// An Upload command's data, at most: well inside a frame.
-const uploadPart = 512 * 1024;
+/// An Upload command's data, at most: session.proto's cap on a part, which
+/// pircd refuses past (extension/src/pircd/model.ts, UPLOAD_PART_MAX).
+const uploadPart = 256 * 1024;
 
 /// What a Send may come to: a channel frame's cap (channel.dart, frameMax)
 /// less room for the frame around it. The computer ends a channel sent more.

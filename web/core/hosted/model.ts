@@ -51,8 +51,8 @@ export const MINOR = 0;
  * items, and the Client has no way to ask for those before it.
  */
 export const BUDGET = 64 << 20;
-/** An Upload command's data, at most: well inside a frame. */
-export const UPLOAD_PART = 512 * 1024;
+/** An Upload command's data, at most: session.proto's cap on a part, which pircd refuses past (UPLOAD_PART_MAX). */
+export const UPLOAD_PART = 256 * 1024;
 
 /** Why a request got no reply: the channel to the computer ended first. */
 export const DROPPED = "the connection to the computer dropped before it answered";
