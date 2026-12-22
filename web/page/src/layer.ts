@@ -11,7 +11,17 @@ const depthNow = (): number => (history.state as { layer?: number } | null)?.lay
 // the history is, so that a second close (a second Escape or tap, or two
 // layers unmounting together) does not go back again, out of the chat.
 let going: number | undefined;
-window.addEventListener("popstate", () => (going = undefined));
+
+// The depths of the layers open now. A step the history lands on that no
+// open layer owns (Back onto a layer a chat opened over and that closed
+// since, or Forward onto one that Back closed) is cleared, or the page's
+// keys would stay with a layer that is not there.
+const opened: number[] = [];
+window.addEventListener("popstate", () => {
+  going = undefined;
+  const now = depthNow();
+  if (now > 0 && !opened.includes(now)) history.replaceState(null, "");
+});
 
 // Whether something is over the page, which then has the keys.
 export const layerOpen = (): boolean => (going ?? depthNow()) > 0;
@@ -54,6 +64,8 @@ export function useLayer(open: boolean, closed: () => void): { show: () => void;
   };
   useEffect(() => {
     if (!open) return;
+    const at = depth.current;
+    opened.push(at);
     const popped = () => {
       if (depthNow() < depth.current) onClosed.current();
     };
@@ -69,6 +81,7 @@ export function useLayer(open: boolean, closed: () => void): { show: () => void;
     return () => {
       window.removeEventListener("popstate", popped);
       window.removeEventListener("keydown", key);
+      opened.splice(opened.indexOf(at), 1);
       // Gone while open (the chat trimmed, signed out): its step goes too.
       backTo(depth.current);
     };
