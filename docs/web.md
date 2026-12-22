@@ -265,7 +265,10 @@ not in `web/`, since they belong to neither client.
   the header is one line (the list's button, the title, the host, the
   changed files, actions) and the box a bordered one with Attach, the
   model and its provider and the thinking level under the text, then
-  Send, or Stop while pi works. Every list of models names each one's
+  Send, or Stop while pi works. The model opens the model picker, searched,
+  on every session, the agent's own settings (the session model) as much
+  as pi's older list: a menu of every model a provider offers would run
+  past the screen. Every list of models names each one's
   provider: under its name, or as the heading of its group. Context and cost show in the header only if turned on in
   Settings (off by default); they are always in the session's actions.
   pi's tool calls in a row are one grey pill, a wrench and "Called 3

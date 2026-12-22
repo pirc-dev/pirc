@@ -8,10 +8,13 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { SettingView } from "../../core/model.ts";
-import type { SessionView } from "../../core/view.ts";
-import { useLayer } from "./layer.ts";
+import type { ModelChoice } from "../../core/results.ts";
+import type { ModelView, SessionView } from "../../core/view.ts";
+import { Icon } from "./icons.tsx";
+import { afterLayers, useLayer } from "./layer.ts";
 import { live } from "./live.ts";
 import { SHEET_CHIP, TwoLines } from "./Composer.tsx";
+import { ModelPicker } from "./ModelPicker.tsx";
 import { Sheet, SheetGroup, SheetRow } from "./Sheet.tsx";
 
 /** The settings the box offers: the session's, of a value from a list or on and off. */
@@ -37,6 +40,43 @@ function grouped(values: Value[]): [string, Value[]][] {
   const out = new Map<string, Value[]>();
   for (const v of values) out.set(v.group, [...(out.get(v.group) ?? []), v]);
   return [...out];
+}
+
+// The model setting's values as the model picker lists them, by provider
+// (the value's group), and the value each stands for.
+const isModel = (x: SettingView) => x.category === 1 && x.kind === 1;
+const modelKey = (m: ModelView) => `${m.provider}/${m.id}`;
+function asModels(x: SettingView, values: Value[]): { models: ModelChoice[]; value: Map<string, string>; current?: ModelView } {
+  const value = new Map<string, string>();
+  let current: ModelView | undefined;
+  const models = values.map((v) => {
+    // An ID that starts with its provider (pi's "provider/id") is shown
+    // without it, as the provider is beside it.
+    const id = v.group && v.id.startsWith(`${v.group}/`) ? v.id.slice(v.group.length + 1) : v.id;
+    const model = { provider: v.group, id, name: v.label };
+    value.set(modelKey(model), v.id);
+    if (v.id === x.current) current = model;
+    return { model, reasoning: false, contextWindow: 0, images: false };
+  });
+  return { models, value, current };
+}
+
+// The model picker over a model setting's values; `after` runs once one
+// is picked, before it is set.
+function SettingModelPicker(p: { session: SessionView; setting: SettingView; all: SettingView[]; close: () => void; said: (t: string | undefined) => void }) {
+  const { models, value, current } = asModels(p.setting, valuesOf(p.setting, p.all));
+  return (
+    <ModelPicker
+      models={models}
+      current={current}
+      close={p.close}
+      pick={(m) => {
+        p.close();
+        const v = value.get(modelKey(m));
+        if (v !== undefined) set(p.session, p.setting, v, p.said);
+      }}
+    />
+  );
 }
 
 const ON_OFF: Value[] = [{ id: "true", label: "on", description: "", group: "", forModels: [] }, { id: "false", label: "off", description: "", group: "", forModels: [] }];
@@ -65,6 +105,39 @@ export function SettingChips(p: { session: SessionView; className: string }) {
 }
 
 function Chip(p: { session: SessionView; setting: SettingView; all: SettingView[]; className: string; said: (t: string | undefined) => void }) {
+  return isModel(p.setting) ? <ModelChip {...p} /> : <MenuChip {...p} />;
+}
+
+// The model: the model picker, searched, as on a computer without the
+// session model.
+function ModelChip(p: { session: SessionView; setting: SettingView; all: SettingView[]; className: string; said: (t: string | undefined) => void }) {
+  const [open, setOpen] = useState(false);
+  const layer = useLayer(open, () => setOpen(false));
+  const x = p.setting;
+  const group = groupOf(x);
+  return (
+    <>
+      <button
+        className={`${p.className} order-3 max-w-[18rem] disabled:opacity-60`}
+        aria-haspopup="dialog"
+        aria-label={`${x.name}: ${labelOf(x)}${group ? `, ${group}` : ""}${x.atComputer ? ", only at the computer" : ". Change it"}`}
+        disabled={x.atComputer}
+        title={x.atComputer ? `${x.name}: only at the computer` : undefined}
+        onClick={() => {
+          layer.show();
+          setOpen(true);
+        }}
+      >
+        <span className={group ? "max-w-[12rem] flex-none truncate" : "truncate"}>{labelOf(x)}</span>
+        {group && <span className="min-w-0 truncate text-ink3">· {group}</span>}
+        {!x.atComputer && <svg viewBox="0 0 10 10" className="size-2.5 flex-none fill-none stroke-current stroke-[1.4]" aria-hidden="true"><path d="M2 4l3 3 3-3" /></svg>}
+      </button>
+      {open && <SettingModelPicker session={p.session} setting={x} all={p.all} close={layer.close} said={p.said} />}
+    </>
+  );
+}
+
+function MenuChip(p: { session: SessionView; setting: SettingView; all: SettingView[]; className: string; said: (t: string | undefined) => void }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const x = p.setting;
@@ -141,6 +214,9 @@ export function SettingsSheetChip(p: { session: SessionView }) {
   const [open, setOpen] = useState(false);
   const [problem, said] = useState<string>();
   const sheet = useLayer(open, () => setOpen(false));
+  // The model picker, over every model, opened from the sheet.
+  const [picking, setPicking] = useState(false);
+  const picker = useLayer(picking, () => setPicking(false));
   const all = boxSettings(p.session);
   // The model on top; under it, its provider and the others.
   const model = all.find((x) => x.category === 1);
@@ -161,22 +237,38 @@ export function SettingsSheetChip(p: { session: SessionView }) {
       </button>
       {open && (
         <Sheet title="Session settings" done="Done" close={sheet.close}>
-          <SettingsGroups session={p.session} after={sheet.close} said={said} />
+          <SettingsGroups session={p.session} after={sheet.close} said={said} allModels={() => {
+            sheet.close();
+            // Once the sheet's step back has landed: one pushed before it
+            // would be taken back with it.
+            afterLayers(() => {
+              picker.show();
+              setPicking(true);
+            });
+          }} />
         </Sheet>
       )}
+      {picking && model && <SettingModelPicker session={p.session} setting={model} all={all} close={picker.close} said={said} />}
       <Problem text={problem} />
     </>
   );
 }
 
 /** Each setting with its values to pick from, in a sheet; `after` runs once one is picked. */
-export function SettingsGroups(p: { session: SessionView; after: () => void; said: (t: string | undefined) => void }) {
+export function SettingsGroups(p: { session: SessionView; after: () => void; said: (t: string | undefined) => void; allModels?: () => void }) {
   const all = boxSettings(p.session);
   return (
     <>
       {all.map((x) => (
         <div key={x.id}>
           <p className="pt-3 pb-1.5 text-[13px] font-semibold text-ink3 px-6">{x.name}{x.atComputer ? " · only at the computer" : ""}</p>
+          {/* The model: the one now, and every one in the model picker. */}
+          {isModel(x) && p.allModels ? (
+            <SheetGroup>
+              <SheetRow label={labelOf(x)} sub={groupOf(x) || undefined} checked disabled={x.atComputer} onClick={p.after} />
+              {!x.atComputer && <SheetRow label="All models" value={<Icon name="chevron" />} onClick={p.allModels} />}
+            </SheetGroup>
+          ) : <>
           {grouped(x.kind === 2 ? ON_OFF : valuesOf(x, all)).map(([g, vs]) => (
           <div key={g}>
           {g && <p className="px-6 pt-1 pb-1 text-[12px] tracking-[0.03em] text-ink3 uppercase">{g}</p>}
@@ -197,6 +289,7 @@ export function SettingsGroups(p: { session: SessionView; after: () => void; sai
           </SheetGroup>
           </div>
           ))}
+          </>}
           {unknownNote(x) && <p className="px-5 pt-1 text-[12px] text-ink3">{unknownNote(x)}</p>}
         </div>
       ))}
