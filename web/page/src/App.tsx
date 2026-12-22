@@ -154,6 +154,7 @@ export function App() {
       wide={wide}
       skip={settings ? "Skip to Settings" : chatId ? "Skip to the chat" : undefined}
       waiting={waitingList(state.sessions, withNews(state.sessions))}
+      none={state.sessions.length === 0}
       open={openChat}
       banner={(state.loaded || slow) && <Banner relay={state.relay.state} reason={state.relay.reason} stream={state.stream} />}
       list={<Sessions key={list.current} sessions={listed} launchers={state.launchers} listing={listing} pendingHosts={state.pendingHosts} scope={scope} open={openChat} go={goScope} selected={chatId} settings={toggleSettings} inSettings={settings} wide={wide} />}
@@ -188,7 +189,7 @@ export function useWide(): boolean {
 // tablet turned, a window resized) or hiding the list keeps the chat's
 // draft and the list's search; on a phone the list is only hidden while a
 // chat is open.
-export function Layout(p: { wide: boolean; banner: React.ReactNode; list: React.ReactNode; chat: React.ReactNode | undefined; skip?: string; waiting?: SessionView[]; open?: (id: string) => void }) {
+export function Layout(p: { wide: boolean; banner: React.ReactNode; list: React.ReactNode; chat: React.ReactNode | undefined; skip?: string; waiting?: SessionView[]; none?: boolean; open?: (id: string) => void }) {
   const side = useSide();
   const shown = p.wide && !side.hidden;
   const main = useRef<HTMLElement>(null);
@@ -222,7 +223,7 @@ export function Layout(p: { wide: boolean; banner: React.ReactNode; list: React.
         </nav>
         {(p.wide || p.chat) && (
           <main ref={main} id="main" tabIndex={-1} className={`flex min-h-0 min-w-0 flex-col outline-none ${p.wide ? "bg-card" : ""}`}>
-            {p.chat ?? <Choose waiting={p.waiting ?? []} open={p.open} />}
+            {p.chat ?? <Choose waiting={p.waiting ?? []} none={p.none} open={p.open} />}
           </main>
         )}
       </div>
@@ -234,15 +235,17 @@ export function Layout(p: { wide: boolean; banner: React.ReactNode; list: React.
 // show it: the sessions waiting for the reader, asking first, each opening
 // its chat (title.ts), or, with none, a word on what to do.
 const SHOWN = 6;
-function Choose(p: { waiting: SessionView[]; open?: (id: string) => void }) {
+// With no sessions at all (none), what starts one.
+function Choose(p: { waiting: SessionView[]; none?: boolean; open?: (id: string) => void }) {
   const list = p.open ? p.waiting : [];
   return (
     <>
-      <div className="flex-none px-2 pt-2">
+      {/* Where the chat's header has it, so that it stays put. */}
+      <div className="flex min-h-12 flex-none items-center pl-1">
         <SideToggle />
       </div>
       {list.length === 0
-        ? <p className="m-auto font-read text-base text-ink2 not-italic">Choose a session to see its chat.</p>
+        ? <p className="m-auto font-read text-base text-ink2 not-italic">{p.none ? "No sessions yet: New, at the top of the list, starts one." : "Choose a session to see its chat."}</p>
         : (
           <section className="m-auto flex w-full max-w-md flex-col gap-3 px-8" aria-labelledby="waiting">
             <h2 id="waiting" className="text-ink font-ui text-[17px] leading-[calc(1.75/1.25)] font-semibold">{waitingSaid(list.length)}</h2>
@@ -273,7 +276,10 @@ export function Splash(p: { unreachable?: boolean }) {
     <div className="flex h-app items-center justify-center bg-paper">
       <div className="relative">
         <Mark />
-        <p className="absolute top-full left-1/2 mt-6 w-72 -translate-x-1/2 text-center text-[15px] text-ink2" role="status">{p.unreachable && "Can't reach PiRC's server. Trying again…"}</p>
+        <div className="absolute top-full left-1/2 mt-6 w-72 -translate-x-1/2 text-center">
+          <p className="text-[15px] text-ink2" role="status">{p.unreachable && "Can't reach PiRC's server. Trying again…"}</p>
+          {p.unreachable && <button className="mt-3 min-h-11 rounded-full bg-wash px-5 text-[15px] font-semibold text-ink hover:bg-wash2" onClick={() => location.reload()}>Try now</button>}
+        </div>
       </div>
     </div>
   );

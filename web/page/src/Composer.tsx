@@ -276,7 +276,8 @@ export function Composer(p: {
             {text.trim() && <span className="min-w-0 truncate text-[12.5px] text-ink3">{keyboard ? `Right-click Send or ${mac ? "⌥↩" : "Alt+Enter"} to queue` : "Hold Send to queue"}</span>}
           </div>
         )}
-        {found.length > 0 && <SlashMenu commands={found} at={Math.min(at, found.length - 1)} choose={choose} />}
+        {/* Over the chat, from the box up, rather than pushing it away. */}
+        {found.length > 0 && <div className="relative"><SlashMenu commands={found} at={Math.min(at, found.length - 1)} choose={choose} /></div>}
         {p.images.length > 0 && (
           <div className="pt-2">
             <Thumbs images={p.images} onRemove={(i) => p.setImages((was) => was.filter((_, j) => j !== i))} />
@@ -320,8 +321,9 @@ export function Composer(p: {
                     {p.session.thinking && <ThinkingChip session={p.session} run={p.run} />}
                   </>
                 )}
-              <span className="order-4 flex-1" />
-              {keys && !busy && <span className="order-4 mr-1.5 text-[11.5px] text-ink3">↵ send · ⇧↵ new line</span>}
+              {/* The keys' hint takes only the room left on the line, from
+                  nothing, so that it never pushes Send onto a line of its own. */}
+              <span className="order-4 mr-1.5 min-w-0 flex-1 truncate text-right text-[11.5px] text-ink3">{keys && !busy && "↵ send · ⇧↵ new line"}</span>
             </>
           )}
           <div className="contents">
@@ -755,7 +757,7 @@ function SlashMenu(p: { commands: CommandView[]; at: number; choose: (c: Command
     list.current?.querySelector(`#slash-${p.at}`)?.scrollIntoView({ block: "nearest" });
   }, [p.at]);
   return (
-    <ul ref={list} id="slash-menu" role="listbox" aria-label="Commands" className="mb-1.5 max-h-72 overflow-y-auto rounded-xl border border-rule bg-card py-1 shadow-[0_4px_18px_rgb(20_20_40/0.10)]">
+    <ul ref={list} id="slash-menu" role="listbox" aria-label="Commands" className="absolute inset-x-0 bottom-full z-20 mb-1.5 max-h-[min(18rem,50dvh)] overflow-y-auto rounded-xl border border-rule bg-card py-1 shadow-[0_8px_30px_rgb(20_20_40/0.16)]">
       {p.commands.map((c, i) => (
         <li
           key={c.name}

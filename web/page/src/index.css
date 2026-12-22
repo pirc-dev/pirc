@@ -9,6 +9,8 @@
    under 16px as it takes focus, and leaves it zoomed: on touch screens a
    field is 16px or more, "touch:text-base!" where it would be less. */
 @custom-variant touch (@media (pointer: coarse));
+/* The list beside the chat (App.tsx, WIDE). */
+@custom-variant wide (@media (min-width: 700px) and (min-height: 500px));
 /* A screen's own height and place, held to what shows above a phone's
    keyboard while it is up (viewport.ts); else the whole screen. Not the
    large viewport (lvh) in an app on the home screen: there it is taller
@@ -292,4 +294,9 @@
   [role="switch"][aria-checked="true"] { forced-color-adjust: none; background-color: Highlight; color: HighlightText; }
   [role="switch"] > span { forced-color-adjust: none; background-color: ButtonText; box-shadow: none; }
   [role="switch"][aria-checked="true"] > span { background-color: HighlightText; }
+}
+
+/* A block that scrolls sideways, with more past its right edge (Wide.tsx). */
+[data-more] {
+  mask-image: linear-gradient(to right, black calc(100% - 2.5rem), transparent);
 }

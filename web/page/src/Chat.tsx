@@ -329,14 +329,13 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
                   <h1 className="flex max-w-full min-w-0 items-center gap-1.5 text-[15px] font-semibold tracking-[-0.015em]">{s && <span className={`flex-none ${agentText(agentOf(s), "text-ink2")}`} title={agentName(s)}><AgentMark agent={markOf(s)} className={agentOf(s) === "pi" ? "size-[11px]" : "size-[13px]"} /></span>}<span className="truncate">{s ? title(s) : p.loading ? <Unknown /> : ended ? title(ended) : "Session ended"}</span>{ended && <EndedMark />}</h1>
                   <div className="flex max-w-full min-w-0 items-baseline gap-1.5 text-[11.5px] whitespace-nowrap text-ink3">
                     {s && <HeaderState session={s} since={since} />}
-                    {spend && <><span aria-hidden="true">·</span><Spend usage={spend} className="text-[11.5px] text-ink3" /></>}
-                    {changed.length > 0 && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <button className="relative flex-none text-ink2 underline-offset-2 before:absolute before:-inset-x-1 before:-inset-y-3 before:content-[''] hover:underline" onClick={toggleChanges}>{filesSaid}</button>
-                      </>
-                    )}
+                    {spend && <><span aria-hidden="true">·</span><Spend usage={spend} short className="text-[11.5px] text-ink3" /></>}
                   </div>
+                  {/* The files changed, a way to them, on a line of their
+                      own: beside the rest, on a phone, they left no room. */}
+                  {changed.length > 0 && (
+                    <button className="relative flex-none text-[11.5px] text-ink2 underline-offset-2 before:absolute before:-inset-x-1 before:-inset-y-1.5 before:content-[''] hover:underline" onClick={toggleChanges}>{filesSaid}</button>
+                  )}
                 </div>
               </div>
               {s && (

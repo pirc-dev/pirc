@@ -64,7 +64,14 @@ export function Wide(p: { scrollers: (el: HTMLElement) => HTMLElement[]; classNa
       }
       // Still too wide once grown: full screen is offered.
       setWide(over - (left + right - l0 - r0) > 1);
+      ends();
     };
+    // What scrolls sideways and has more past its right edge fades there,
+    // so that a cut line reads as one that goes on.
+    const ends = () => {
+      for (const s of scrollers.current(el)) s.toggleAttribute("data-more", s.scrollLeft + s.clientWidth < s.scrollWidth - 1);
+    };
+    el.addEventListener("scroll", ends, { capture: true, passive: true });
     fit();
     const watch = new ResizeObserver(fit);
     watch.observe(parent);
@@ -79,6 +86,7 @@ export function Wide(p: { scrollers: (el: HTMLElement) => HTMLElement[]; classNa
     return () => {
       watch.disconnect();
       changed.disconnect();
+      el.removeEventListener("scroll", ends, { capture: true });
     };
   }, [room]);
   return (

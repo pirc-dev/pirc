@@ -160,7 +160,7 @@ export function SettingsSheetChip(p: { session: SessionView }) {
         <svg viewBox="0 0 10 10" className="size-2.5 flex-none fill-none stroke-current stroke-[1.4]" aria-hidden="true"><path d="M2 4l3 3 3-3" /></svg>
       </button>
       {open && (
-        <Sheet title="Settings" sub="This session's, as its agent has them" close={sheet.close}>
+        <Sheet title="Session settings" done="Done" close={sheet.close}>
           <SettingsGroups session={p.session} after={sheet.close} said={said} />
         </Sheet>
       )}

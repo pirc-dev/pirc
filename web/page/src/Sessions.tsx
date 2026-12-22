@@ -574,7 +574,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
           <p className={`${pad} ${dense ? "pl-5 text-[12.5px]" : "pl-6 text-[14px]"} pb-1 text-ink3`}>
             {off(idle)
               ? `Can't start one: ${unavailableWord(idle, now)}`
-              : <>No agents. <button className="text-accent hover:underline font-medium underline decoration-ink3 underline-offset-[3px]" onClick={() => launchFrom([], startOn(h))} aria-label={`Start an agent on ${h}`}>Start one</button></>}
+              : <>No agents. <button className="hit relative text-accent hover:underline font-medium underline decoration-ink3 underline-offset-[3px]" onClick={() => launchFrom([], startOn(h))} aria-label={`Start an agent on ${h}`}>Start one</button></>}
           </p>
         </section>
       );
@@ -689,8 +689,8 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
             <div ref={search} className="flex min-w-0 flex-1"><label className="flex h-[30px] min-w-0 flex-1 items-center gap-1.5 rounded-[7px] bg-wash px-2 text-ink3 focus-within:ring-2 focus-within:ring-accent/40">
               <Icon name="search" className="size-3.5 flex-none" />
               {field}
-              {query
-                ? <button className="grid size-5 flex-none place-items-center text-ink3 hover:text-ink" onClick={() => setQuery("")} aria-label="Clear the search"><Icon name="close" className="size-3.5" /></button>
+              {query || searching
+                ? <button className="grid size-5 flex-none place-items-center text-ink3 hover:text-ink" onClick={() => (query ? setQuery("") : closeSearch())} aria-label={query ? "Clear the search" : "Close the search"} title={query ? "Clear (Esc)" : "Close (Esc)"}><Icon name="close" className="size-3.5" /></button>
                 : <kbd className="flex-none rounded border border-rule bg-card px-1 font-mono text-[11px] leading-4 text-ink3" aria-hidden="true">/</kbd>}
             </label></div>
             {start && (
@@ -808,6 +808,9 @@ const unavailableWord = (l: Launcher, now: number) => (l.offlineSince ? `offline
 // a message or three pulsing dots while pi works; under them, what pi asks
 // or the latest message, after where it runs in a search. Beside the chat
 // (dense), the same a size smaller.
+// What gives way to a row's buttons shown with a mouse over it.
+const HOVER_HIDES = "[@media(hover:hover)]:group-focus-within:invisible [@media(hover:hover)]:group-hover:invisible";
+
 function CardRow(p: { session: SessionView; news: boolean; matched?: Set<number>; time: string; at?: string; dense?: boolean }) {
   const s = p.session;
   const q = s.questions?.[0];
@@ -821,12 +824,16 @@ function CardRow(p: { session: SessionView; news: boolean; matched?: Set<number>
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-2.5">
           <span className={`min-w-0 flex-1 truncate ${p.dense ? "text-[14px]" : "text-base"} tracking-[-0.012em] ${q || bare || p.news ? "font-semibold" : ""}`}>{p.matched ? <Marked text={title(s)} offset={0} positions={p.matched} /> : title(s)}</span>
-          {s.pinned && !p.at && <span className="flex-none text-ink3"><Icon name="pin" className="size-3" /></span>}
-          {s.notificationsMuted && <span className="flex-none text-ink3"><Icon name="muted" className="size-3" /></span>}
-          {s.working || s.compacting ? <Busy small={p.dense} /> : <span className={`flex-none ${p.dense ? "text-[12px]" : "text-[13px]"} text-ink3 tabular-nums`}>{p.time}</span>}
+          {/* With a mouse over the row, or the focus in it, its pin and
+              menu buttons (Row) take this place. */}
+          <span className={`flex flex-none items-center gap-2.5 ${HOVER_HIDES}`}>
+            {s.pinned && !p.at && <span className="flex-none text-ink3"><Icon name="pin" className="size-3" /></span>}
+            {s.notificationsMuted && <span className="flex-none text-ink3"><Icon name="muted" className="size-3" /></span>}
+            {s.working || s.compacting ? <Busy small={p.dense} /> : <span className={`flex-none ${p.dense ? "text-[12px]" : "text-[13px]"} text-ink3 tabular-nums`}>{p.time}</span>}
+          </span>
         </span>
         {(p.at || said) && (
-          <span className={`mt-px block truncate ${p.dense ? "text-[12.5px]" : "text-[13.5px]"} leading-snug ${q || bare || waits ? "text-ink2" : "text-ink3"}`}>
+          <span className={`mt-px block truncate [@media(hover:hover)]:group-focus-within:pr-14 [@media(hover:hover)]:group-hover:pr-14 ${p.dense ? "text-[12.5px]" : "text-[13.5px]"} leading-snug ${q || bare || waits ? "text-ink2" : "text-ink3"}`}>
             {p.at && <span className="font-medium text-ink2">{p.at}</span>}{p.at && said && " · "}{said}
           </span>
         )}
@@ -852,7 +859,7 @@ function waitsFor(s: SessionView): { text: string; you: boolean } | undefined {
 function AgentTile(p: { agent: string; dot?: "asking" | "done"; small?: boolean }) {
   return (
     <span className={`relative grid flex-none place-items-center ${agentTile(p.agent)} ${p.small ? "size-[30px] rounded-[9px]" : "size-[34px] rounded-[10px]"}`}>
-      <AgentMark agent={p.agent} className={p.agent === "pi" ? "size-3.5" : "size-[17px]"} />
+      <AgentMark agent={p.agent || "?"} className={p.agent === "pi" ? "size-3.5" : "size-[17px]"} />
       {p.dot && <span className={`absolute -top-[3px] -right-[3px] size-[11px] rounded-full ring-2 ring-card ${p.dot === "asking" ? "bg-attn" : "bg-brand"}`} aria-hidden="true" />}
     </span>
   );
@@ -927,14 +934,6 @@ function FilterMenu(p: { counts: { asking: number; done: number; working: number
         <div className={`absolute z-30 max-h-[70vh] w-56 overflow-y-auto rounded-xl bg-card p-1 shadow-[0_8px_30px_rgb(20_20_40/0.18)] ring-[0.5px] ring-rule ${p.below ? "top-full right-0 mt-1" : "bottom-full left-1/2 mb-2 -translate-x-1/2"}`} role="menu" aria-label="Show">
           {m && (
             <>
-              <button role="menuitem" className={`${item} justify-between`} onClick={() => {
-                setOpen(false);
-                m.add();
-              }}>
-                <span className="pl-6">Add a {m.word}</span>
-                <span className="grid size-[19px] place-items-center rounded-full text-ink3 ring-[1.5px] ring-current" aria-hidden="true"><Icon name="plus" className="size-3" /></span>
-              </button>
-              <hr className="mx-2.5 my-1 border-rule" />
               <p className={head}>{m.word === "host" ? "Hosts" : "Computers"}</p>
               {[{ name: undefined, label: `All ${m.word}s`, count: m.list.reduce((n, h) => n + h.count, 0) }, ...m.list.map((h) => ({ name: h.name as string | undefined, label: h.name, count: h.count }))].map((h) => (
                 <button key={h.label} role="menuitemradio" aria-checked={m.at === h.name} className={item} onClick={() => {
@@ -966,6 +965,19 @@ function FilterMenu(p: { counts: { asking: number; done: number; working: number
               <span className="text-[12px] text-ink3 tabular-nums">{n}</span>
             </button>
           ))}
+          {/* Adding one last: an action, after what the list shows. */}
+          {m && (
+            <>
+              <hr className="mx-2.5 my-1 border-rule" />
+              <button role="menuitem" className={`${item} justify-between`} onClick={() => {
+                setOpen(false);
+                m.add();
+              }}>
+                <span className="pl-6">Add a {m.word}</span>
+                <span className="grid size-[19px] place-items-center rounded-full text-ink3 ring-[1.5px] ring-current" aria-hidden="true"><Icon name="plus" className="size-3" /></span>
+              </button>
+            </>
+          )}
         </div>
       )}
       {p.children(open, () => setOpen(!open))}

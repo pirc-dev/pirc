@@ -31,7 +31,7 @@ export function Settings(p: { back: () => void; wide: boolean; devices: DeviceVi
       {/* Beside the list, at the start of the pane as in a chat; at its
           end Done, the way back that the phone's "Sessions" is (Esc too). */}
       {p.wide && (
-        <div className="flex items-center justify-between px-1 pt-1">
+        <div className="flex min-h-12 items-center justify-between pr-1 pl-1">
           <SideToggle />
           <button className="min-h-11 px-4 font-semibold text-[17px] text-accent" onClick={p.back} aria-keyshortcuts="Escape" title="Done (Esc)">
             Done
@@ -64,7 +64,7 @@ export function Settings(p: { back: () => void; wide: boolean; devices: DeviceVi
             <SignOut />
           </Section>
         )}
-        <Section title={hosted ? "Computers" : "Hosts"} sub={hosted ? "Computers running pi, whose sessions show here. Your phone adds and removes them." : "Computers running pi, whose sessions show here."}>
+        <Section title={hosted ? "Computers" : "Hosts"} sub={hosted ? "Computers running PiRC, whose sessions show here. Your phone adds and removes them." : "Computers running PiRC, whose sessions show here."}>
           <Devices role="host" devices={p.devices} connected={p.connected} readOnly={!!hosted} />
         </Section>
         <Section title={hosted ? "Phones and browsers" : "Clients"} sub={hosted ? "Each reaches every computer. Your phone adds and removes them." : "This web app and the phone apps, each reaching every host."}>
@@ -178,8 +178,8 @@ function Notifications() {
     : s.kind === "unsupported" ? s.why
     : s.kind === "blocked" ? unblock()
     : s.kind === "busy" ? (s.was === "off" ? "Turning on…" : "Turning off…")
-    : s.kind === "on" ? "On in this browser: when a turn ends or pi asks."
-    : "When a turn ends or pi asks.";
+    : s.kind === "on" ? "On in this browser: when a turn ends or an agent asks."
+    : "When a turn ends or an agent asks.";
   // While turning on or off, it shows what was, until the browser answers.
   const on = s.kind === "on" || (s.kind === "busy" && s.was === "on");
   return (

@@ -200,14 +200,14 @@ export function Actions(p: {
       <SheetGroup>
         <SheetRow
           label="Model"
-          value={<span className="flex items-center gap-1.5 text-[15px] text-ink2"><code className="font-mono text-[13.5px] text-ink">{s.model ? s.model.name || s.model.id : "—"}</code><Icon name="chevron" /></span>}
+          value={<span className="flex items-center gap-1.5 text-[15px] text-ink2"><span className="max-w-[12rem] truncate">{s.model ? s.model.name || s.model.id : "—"}</span>{s.model?.provider && <span className="text-ink3">· {s.model.provider}</span>}<Icon name="chevron" /></span>}
           onClick={() => {
             picker.show();
             setPicking(true);
           }}
         />
         <div className="flex flex-col gap-2 border-t border-rule py-3 px-3.5">
-          <span className="text-base">Thinking level</span>
+          <span className="text-base">Thinking</span>
           <div className="grid grid-cols-7 gap-0.5 mx-0 rounded-[10px] bg-wash p-[3px]" role="group" aria-label="Thinking level">
             {THINKING_NAMES.map((l) => (
               <button

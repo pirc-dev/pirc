@@ -28,9 +28,10 @@ export function costText(cost: number): string {
 }
 
 // The header's: "61% context · $1.84", or either alone.
-export function spendText(u: UsageOf): string {
+// Short, beside the ring that says it is the context: "61% · $1.84".
+export function spendText(u: UsageOf, short = false): string {
   const pct = pctText(u);
-  return [pct && `${pct} context`, u.cost !== undefined && costText(u.cost)].filter(Boolean).join(" · ");
+  return [pct && (short ? pct : `${pct} context`), u.cost !== undefined && costText(u.cost)].filter(Boolean).join(" · ");
 }
 
 // Said, and the list's row: "Context 61% used · $1.84 so far".

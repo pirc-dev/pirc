@@ -187,7 +187,7 @@ function Queue(p: { session: SessionView; model: SessionModel; said: (t: string)
               </form>
             )
             : (
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-4">
                 <span className="min-w-0 flex-1 truncate text-[13.5px] text-ink">{e.text}</span>
                 {e.editable && (
                   <>

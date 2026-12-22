@@ -4,7 +4,7 @@
 // One centred column: the mark, a title, a sentence and the action under
 // them, with what went wrong just above it; on a phone the action sits low
 // enough for a thumb.
-export function Screen(p: { title: string; lead?: React.ReactNode; error?: string; children: React.ReactNode }) {
+export function Screen(p: { title: string; lead?: React.ReactNode; error?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className="flex h-app flex-col items-center bg-paper px-7 pt-[max(3rem,env(safe-area-inset-top))] pb-[max(4rem,calc(env(safe-area-inset-bottom)+2rem))] sm:justify-center">
       <div className="flex w-full max-w-sm flex-1 flex-col items-center justify-center gap-3.5 text-center sm:flex-none">
@@ -13,7 +13,7 @@ export function Screen(p: { title: string; lead?: React.ReactNode; error?: strin
         {p.lead && <p className="max-w-[30ch] font-ui text-base leading-[1.55] text-ink2">{p.lead}</p>}
       </div>
       <div className="flex w-full max-w-sm flex-col gap-3.5 sm:mt-10">
-        {p.error && <p className="flex gap-2 rounded-xl bg-block-wash px-3 py-2.5 text-[14.5px] leading-snug text-block" role="alert"><span className="font-mono font-semibold">×</span>{p.error}</p>}
+        {p.error && <p className="flex gap-2 rounded-xl bg-block-wash px-3 py-2.5 text-[14.5px] leading-snug text-block" role="alert"><span className="font-mono font-semibold">×</span><span>{p.error}</span></p>}
         {p.children}
       </div>
     </div>

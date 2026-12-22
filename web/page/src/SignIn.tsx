@@ -66,7 +66,7 @@ export function Pair(p: { done: () => void }) {
     }
   };
   const lead = "Make a passkey for PiRC in this browser. You will sign in with it from now on.";
-  const missing = "This link has no token. Open the whole link again, or make a new one with pirc-web pair.";
+  const missing = <>This link has no token. Open the whole link again, or make a new one with <code className="font-mono">pirc-web pair</code>.</>;
   return (
     <Screen title="Add this browser" lead={lead} error={token ? error : missing}>
       <button className={button} disabled={busy || !token} onClick={go}>Make a passkey</button>

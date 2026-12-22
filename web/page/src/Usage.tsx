@@ -22,7 +22,7 @@ export function Meter(p: { usage: UsageOf; className?: string }) {
 }
 
 // The header's context and cost, a button that explains them.
-export function Spend(p: { usage: UsageOf; className: string }) {
+export function Spend(p: { usage: UsageOf; className: string; short?: boolean }) {
   const [open, setOpen] = useState(false);
   const layer = useLayer(open, () => setOpen(false));
   return (
@@ -37,7 +37,7 @@ export function Spend(p: { usage: UsageOf; className: string }) {
         }}
       >
         {contextPct(p.usage) !== undefined && <Ring pct={contextPct(p.usage)!} />}
-        <span className="truncate">{spendText(p.usage)}</span>
+        <span className="truncate">{spendText(p.usage, p.short)}</span>
       </button>
       {open && <Explained usage={p.usage} close={layer.close} />}
     </>

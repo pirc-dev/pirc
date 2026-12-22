@@ -1,6 +1,6 @@
 // A sheet over the page, from the bottom (or from the top, where the
-// keyboard would cover it): a title, plain rows, and a scrim that closes
-// it. Its owner opens and closes it through useLayer (layer.ts), so that
+// keyboard would cover it), or beside the list a dialog: a title, plain
+// rows, and a scrim that closes it. Its owner opens and closes it through useLayer (layer.ts), so that
 // going back closes it. From the bottom, a finger can drag it down to close
 // it (drag.ts).
 import { Children, useEffect, useRef } from "react";
@@ -75,9 +75,11 @@ export function Sheet(p: { title: string; sub?: string; done?: string; top?: boo
           p.top
             ? "top-0 rounded-b-[14px] pt-[max(0.75rem,env(safe-area-inset-top))] pb-5"
             : "bottom-0 max-h-[85dvh] overflow-y-auto overscroll-none rounded-t-[14px] pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
-        }`}
+        } wide:top-[12dvh] wide:bottom-auto wide:max-h-[76dvh] wide:max-w-md wide:overflow-y-auto wide:rounded-[14px] wide:pt-4 wide:pb-2 wide:shadow-[0_12px_40px_rgb(0_0_0/0.22)]`}
       >
-        {!p.top && <div className="mx-auto mb-2.5 h-1 w-9 rounded-full bg-wash2" />}
+        {/* Beside the list, a dialog in the window, as a desktop app's;
+            on a phone, a sheet a finger can drag by its handle. */}
+        {!p.top && <div className="mx-auto mb-2.5 h-1 w-9 rounded-full bg-wash2 wide:hidden" />}
         {/* Done on the title's line, its tap target around it. */}
         <div className="flex items-baseline justify-between gap-3 px-5 pt-1 pb-3">
           <div className="min-w-0">

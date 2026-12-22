@@ -567,6 +567,7 @@ function Gallery() {
       chat={chat}
       skip={screen === "settings" ? "Skip to Settings" : "Skip to the chat"}
       waiting={screen === "empty" || screen === "cold" ? [] : waitingList(sessions, withNews(sessions))}
+      none={screen === "empty"}
       open={(id) => {
         setSettings(false);
         setOpen(id);
