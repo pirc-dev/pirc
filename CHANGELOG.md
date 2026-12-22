@@ -8,6 +8,10 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- App: the "/" menu on a session of today's model lists every command
+  with how it runs (an action such as /reload runs when picked, a
+  command only the computer runs says so), as the web app's does, and a
+  typed "/name args" goes as typed, for the session to resolve.
 - App and web app: pictures in a message go to the computer ahead of it,
   as files do, so a message with pictures over 1 MB in all is no longer
   refused with "the channel closed". A message still too large for one

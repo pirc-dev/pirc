@@ -75,8 +75,13 @@ void main() {
             Setting(id: 'model', category: 1, scope: 1, current: 'a/one', values: [SettingValue(id: 'a/one', label: 'One'), SettingValue(id: 'a/two', label: 'Two')]),
             Setting(id: 'effort', category: 2, scope: 1, current: 'low', values: [SettingValue(id: 'low'), SettingValue(id: 'high')]),
           ]),
-          actions: Actions(actions: [Action(id: 'stop', available: true), Action(id: 'compact', available: false, unavailableReason: 'nothing to compact')]),
-          commands: Commands(commands: [Command(name: 'review', kind: 2)]),
+          actions: Actions(actions: [Action(id: 'stop', available: true), Action(id: 'compact', available: false, unavailableReason: 'nothing to compact'), Action(id: 'reload', available: true, takes: [2])]),
+          commands: Commands(commands: [
+            Command(name: 'review', kind: 2),
+            Command(name: 'reload', description: 'Reload', action: 'reload', kind: 1),
+            Command(name: 'login', atComputer: true, kind: 1),
+            Command(name: 'model', setting: 'model', argumentHint: '<model>', kind: 1),
+          ]),
         ),
       ),
     ));
@@ -133,7 +138,7 @@ void main() {
     expect(r.models.current.model.name, 'One');
   });
 
-  test('a prompt: its file\'s pieces and its pictures sent ahead, a slash command as the command, today\'s request ID in its key', () async {
+  test('a prompt: its file\'s pieces and its pictures sent ahead, its text as typed, "/name args" too (the session resolves it), today\'s request ID in its key', () async {
     final data = Uint8List.fromList(List.generate(10, (i) => i));
     expect(await req.handle('pi-a', 's1', v1.SessionMessage(attachmentChunk: v1.AttachmentChunk(id: 'f1', offset: Int64.ZERO, data: data.sublist(0, 6)))), isNull);
     expect(await req.handle('pi-a', 's1', v1.SessionMessage(attachmentChunk: v1.AttachmentChunk(id: 'f1', offset: Int64(6), data: data.sublist(6)))), isNull);
@@ -148,8 +153,8 @@ void main() {
     ));
     final p = cmd!.prompt;
     expect(cmd.idempotencyKey, 'v1:p1');
-    expect(p.command, 'review');
-    expect(p.text, 'the diff');
+    expect(p.command, isEmpty);
+    expect(p.text, '/review the diff');
     expect(p.delivery, 3);
     expect([for (final a in p.attachments) a.name], ['image-1', 'a.txt']);
     expect(p.attachments.first.inline, isEmpty);
@@ -161,6 +166,21 @@ void main() {
     final (none, bad) = await ask(v1.SessionMessage(prompt: v1.Prompt(requestId: 'p2', text: 'x', attachments: [v1.Attachment(id: 'f9', name: 'b.txt', size: Int64(3))])));
     expect(none, isNull);
     expect(bad!.error.message, 'the file b.txt did not arrive whole');
+  });
+
+  test('commands as derive.ts lists them: without `all` only what runs as itself; with it every one, with how each runs', () async {
+    final (_, today) = await ask(v1.SessionMessage(listCommands: v1.ListCommands(requestId: 'c1')));
+    expect([for (final c in today!.commands.commands) c.name], ['review']);
+    final (_, every) = await ask(v1.SessionMessage(listCommands: v1.ListCommands(requestId: 'c2', all: true)));
+    final c = {for (final x in every!.commands.commands) x.name: x};
+    expect(c.keys, ['review', 'reload', 'login', 'model']);
+    expect(c['reload']!.action, 'reload');
+    expect(c['reload']!.takes, [2]);
+    expect(c['login']!.atComputer, isTrue);
+    expect(c['model']!.setting, 'model');
+    expect(c['model']!.argumentHint, '<model>');
+    expect(c['review']!.kind, 2);
+    expect(c['review']!.source, v1.CommandSource.COMMAND_SOURCE_PROMPT);
   });
 
   test('a new agent beside a session not opened, known from the list, is of that session\'s agent, in its folder', () async {

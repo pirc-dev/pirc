@@ -225,10 +225,14 @@ class ModelRequests {
         return v1.SessionMessage(
             stats: v1.Stats(requestId: id, total: u.hasCost() ? v1.Usage(cost: u.cost) : null, contextTokens: u.hasContextTokens() ? u.contextTokens : null, contextWindow: u.contextWindow));
       case v1.SessionMessage_Body.listCommands:
+        // As derive.ts has it. Without `all`, today's set: what runs as
+        // itself from here, and nothing an action, a setting or the
+        // computer does. With it, every command, with how each runs.
+        final all = m.listCommands.all;
         return v1.SessionMessage(
           commands: v1.Commands(requestId: id, commands: [
             for (final c in s.commands.commands)
-              if (!c.atComputer)
+              if (all || (!c.atComputer && c.action.isEmpty && c.setting.isEmpty))
                 v1.CommandInfo(
                   name: c.name,
                   description: c.description,
@@ -237,6 +241,12 @@ class ModelRequests {
                       : c.kind == 3
                           ? v1.CommandSource.COMMAND_SOURCE_SKILL
                           : v1.CommandSource.COMMAND_SOURCE_EXTENSION,
+                  argumentHint: all ? c.argumentHint : null,
+                  atComputer: all ? c.atComputer : null,
+                  action: all ? c.action : null,
+                  setting: all ? c.setting : null,
+                  takes: all && c.action.isNotEmpty ? (s.actions.actions.where((a) => a.id == c.action).firstOrNull?.takes ?? const <int>[]) : null,
+                  kind: all ? c.kind : null,
                 ),
           ]),
         );
@@ -286,13 +296,9 @@ class ModelRequests {
       for (final (i, im) in p.images.indexed) Attachment(name: 'image-${i + 1}', mediaType: im.mimeType, size: Int64(im.data.length), inline: im.data),
     ];
     final delivery = switch (p.delivery) { v1.Delivery.DELIVERY_STEER => 2, v1.Delivery.DELIVERY_FOLLOW_UP => 3, _ => 1 };
-    // "/name args" naming one of the session's commands runs it, with the
-    // rest as its arguments, as today's pis take it.
-    final slash = RegExp(r'^/(\S+)(?:\s+([\s\S]*))?$').firstMatch(p.text);
-    final named = slash == null ? null : s.commands.commands.where((c) => c.name == slash[1] && !c.atComputer).firstOrNull;
-    final prompt = named != null
-        ? Prompt(command: named.name, text: slash![2] ?? '', attachments: images, delivery: delivery)
-        : Prompt(text: p.text, attachments: images, delivery: delivery);
+    // As typed, as derive.ts sends it: the session resolves "/name args"
+    // against its own command list, as it does for every client.
+    final prompt = Prompt(text: p.text, attachments: images, delivery: delivery);
     // The key carries today's request ID, so the chat matches the message
     // to the one the screen shows as sending.
     return replyOf(id, await link.prompt(instance, session, prompt, files, idempotencyKey: '$v1Key$id'));
