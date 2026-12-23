@@ -13,7 +13,7 @@ import { create, fromJson, toBinary, type JsonValue } from "@bufbuild/protobuf";
 import { PiFrameSchema } from "@pirc/protocol/local";
 import { ClientFrameSchema, ComputerSchema, EntrySchema, HostFrameSchema, path, SessionCommandSchema, type HostFrame } from "@pirc/protocol/v2";
 
-import { ADAPTER, HELD_BYTES, ModelHost } from "../src/pircd/model.ts";
+import { ADAPTER, HELD_BYTES, ModelHost, UPLOAD_PART_MAX } from "../src/pircd/model.ts";
 
 const pi = (j: JsonValue) => fromJson(PiFrameSchema, j);
 const FRAME = 1 << 20;
@@ -142,6 +142,18 @@ test("a device's unfinished uploads are held by their declared size", () => {
   for (let i = 0; i < 4; i++) m.sessionCommand("i", "s", part(`u${i}`, 1, 1024), from as never);
   // Each start made room by evicting the one before: only the newest is held.
   assert.deepEqual(log.slice(4), ["up: rejected 1", "up: rejected 1", "up: rejected 1", "up: accepted"]);
+});
+
+test("an upload's part of 512 KiB is taken, one past UPLOAD_PART_MAX refused", () => {
+  const { m } = setup();
+  const log: string[] = [];
+  const from = sender(8, log, "up");
+  const part = (ref: string, n: number) => fromJson(SessionCommandSchema, { upload: { ref, offset: "0", size: String(2 << 20), data: Buffer.alloc(n).toString("base64"), last: false, name: "f", mediaType: "x/y" } });
+  m.sessionCommand("i", "s", part("a", 512 * 1024), from as never);
+  m.sessionCommand("i", "s", part("b", UPLOAD_PART_MAX), from as never);
+  m.sessionCommand("i", "s", part("c", UPLOAD_PART_MAX + 1), from as never);
+  assert.deepEqual(log, ["up: accepted", "up: accepted", "up: rejected 1"]);
+  assert.ok(toBinary(SessionCommandSchema, part("b", UPLOAD_PART_MAX)).length < (1 << 20) - 64 * 1024, "a whole part, in its command, fits a frame with room for its framing");
 });
 
 test("an answer refused clears no later answer's hold", () => {

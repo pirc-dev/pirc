@@ -1,5 +1,5 @@
 {
-  "about": "A photo sent with a prompt: its parts go first as upload commands, each answered when taken; then the prompt names the upload's ref, and pircd passes the prompt to the adapter with the bytes inline in the attachment. Parts are at most 256 KiB, 20 MiB in all, kept ten minutes until a prompt names them.",
+  "about": "A photo sent with a prompt: its parts go first as upload commands, each answered when taken; then the prompt names the upload's ref, and pircd passes the prompt to the adapter with the bytes inline in the attachment. Parts are at most 896 KiB, 20 MiB in all, kept ten minutes until a prompt names them.",
   "steps": [
     {"adapter": {"instance": "pi-a", "snapshot": {"session": "s1", "state": {"info": {"sessionId": "s1", "title": "fix the tests"}}}}},
     {"computer": [{"listState": {"counter": "2", "models": [2], "countsApart": true}}]},

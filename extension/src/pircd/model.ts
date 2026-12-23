@@ -106,13 +106,14 @@ const WINDOW_EVENTS_MAX = 64 * 1024;
 export const WINDOW_BYTES_MAX = 16 << 20;
 /** How long a command's reply is kept for a resend under its idempotency key, and an upload for its prompt. */
 export const DEDUPE_MS = 10 * 60_000;
-export const UPLOAD_PART_MAX = 256 * 1024;
 export const UPLOAD_MAX = 20 << 20;
 /** How long an instance's sessions stay after its adapter's connection closes: a reload connects again. */
 export const ADAPTER_GRACE_MS = 2_000;
 // What one HostFrame may hold, below the channel's frame cap with room for
 // its framing.
 const FRAME_ROOM = (1 << 20) - 64 * 1024;
+/** An Upload command's data, at most: what a frame holds less room for the command's other fields. */
+export const UPLOAD_PART_MAX = FRAME_ROOM - 64 * 1024;
 const FRAME_SPARE = 64 * 1024;
 const CLOSED_KEPT = 256;
 // How long a page of older entries for today's clients is waited for.
