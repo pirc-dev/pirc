@@ -1,6 +1,6 @@
 // Where a message is written and sent, with Stop and how long the turn
 // has taken.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ExtensionUiView, SessionView } from "../../core/view.ts";
 import { commandMenu, type CommandView, slashQuery } from "../../core/commands.ts";
 import { useAgentName } from "./agents.tsx";
@@ -307,8 +307,7 @@ export function Composer(p: {
             )}
           {pocket && (
             <>
-              {boxSettings(p.session).length ? <SettingsSheetChip session={p.session} /> : <ModelSheetChip session={p.session} run={p.run} />}
-              <span className="order-4 flex-1" />
+              <span className={SHEET_SLOT}>{boxSettings(p.session).length ? <SettingsSheetChip session={p.session} /> : <ModelSheetChip session={p.session} run={p.run} />}</span>
             </>
           )}
           {desk && (
@@ -628,22 +627,49 @@ function remember(agent: string, m: Recent): Recent[] {
 }
 
 /** A button's two lines: what it is, and under it, smaller, the rest. */
+/**
+ * The model, then the rest, smaller: on one line where it fits, else the
+ * rest on a second. The dot between them is drawn in the gap, so it takes
+ * no room, and shows only while they share the line.
+ */
 export function TwoLines(p: { top: string; under: string }) {
+  const box = useRef<HTMLSpanElement>(null);
+  const [apart, setApart] = useState(false);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || !p.under) return;
+    const check = () => {
+      const [a, b] = [el.children[0] as HTMLElement, el.children[1] as HTMLElement];
+      // On their baseline the smaller sits lower: apart is below the first.
+      setApart(b.offsetTop >= a.offsetTop + a.offsetHeight);
+    };
+    check();
+    const watch = new ResizeObserver(check);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [p.top, p.under]);
   return (
-    <span className="flex min-w-0 flex-col items-start leading-tight">
+    <span ref={box} className="flex min-w-0 flex-wrap items-baseline gap-x-[0.8em] leading-tight">
       <span className="max-w-full truncate">{p.top}</span>
-      {p.under && <span className="max-w-full truncate text-[11.5px] text-ink3">{p.under}</span>}
+      {p.under && (
+        <span className="relative flex min-w-0 max-w-full text-[11.5px] text-ink3">
+          {!apart && <span className="absolute -left-[5px] -translate-x-1/2" aria-hidden="true">·</span>}
+          <span className="truncate">{p.under}</span>
+        </span>
+      )}
     </span>
   );
 }
 
 /** The phone's button in the box that opens the model's sheet. */
-export const SHEET_CHIP = "order-3 flex min-h-8 max-w-[70%] min-w-0 items-center gap-1 rounded-[14px] bg-wash px-3 py-1 text-[13.5px] text-ink2";
+export const SHEET_CHIP = "flex min-h-8 max-w-full min-w-0 items-center gap-1 rounded-[14px] bg-wash px-3 py-1 text-left text-[13.5px] text-ink2";
+
+/** Its place: all the width between + and Send, from none, so that it never pushes Send onto a line of its own. */
+export const SHEET_SLOT = "order-3 flex min-w-0 flex-1 basis-0";
 
 const SHORT_LEVEL: Record<string, string> = { minimal: "min", medium: "med" };
 
-// On a phone: the model, and under it its provider and the thinking
-// level, in one button, which opens a sheet: the thinking level first,
+// On a phone: the model, its provider and the thinking level, in one button, which opens a sheet: the thinking level first,
 // then the last three models used with this agent that this session
 // offers, then all of them (the same list as the session's actions).
 function ModelSheetChip(p: { session: SessionView; run: Run }) {

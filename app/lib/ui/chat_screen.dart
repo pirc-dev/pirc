@@ -2507,9 +2507,10 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
   }
 }
 
-// The model, and under it its provider and the thinking level, in one
+// The model, then its provider and the thinking level, smaller, in one
 // button, as the web page's on a phone: it opens the sheet that changes
-// them.
+// them. It takes the width between + and Send, on one line, or on two,
+// the model above the rest, where one does not fit.
 class _ModelChip extends StatelessWidget {
   const _ModelChip({required this.session, this.onTap});
   final SessionView session;
@@ -2530,21 +2531,32 @@ class _ModelChip extends StatelessWidget {
       onTap: onTap,
       child: GestureDetector(
         onTap: onTap,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 32),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(14)),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Flexible(
-              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(name, style: look.text(size: TextSize.footnote, color: look.ink2), maxLines: 1, overflow: TextOverflow.ellipsis),
-                if (under.isNotEmpty) Text(under, style: look.text(size: TextSize.caption, color: look.ink3), maxLines: 1, overflow: TextOverflow.ellipsis),
-              ]),
-            ),
-            const SizedBox(width: 4),
-            Transform.rotate(angle: math.pi / 2, child: LineIcon('chevron', size: 10, color: look.ink2)),
-          ]),
-        ),
+        child: LayoutBuilder(builder: (context, room) {
+          final top = look.text(size: TextSize.footnote, color: look.ink2);
+          // The padding and the chevron take 40 of the width.
+          final rest = look.text(size: TextSize.caption, color: look.ink3);
+          final line = TextSpan(text: name, style: top, children: [if (under.isNotEmpty) TextSpan(text: ' · $under', style: rest)]);
+          final painter = TextPainter(text: line, textDirection: TextDirection.ltr, textScaler: MediaQuery.textScalerOf(context), maxLines: 1)..layout();
+          final one = under.isEmpty || painter.width <= room.maxWidth - 40;
+          painter.dispose();
+          return Container(
+            constraints: const BoxConstraints(minHeight: 32),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(14)),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Flexible(
+                child: one
+                    ? Text.rich(line, maxLines: 1, overflow: TextOverflow.ellipsis)
+                    : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(name, style: top, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        Text(under, style: rest, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      ]),
+              ),
+              const SizedBox(width: 4),
+              Transform.rotate(angle: math.pi / 2, child: LineIcon('chevron', size: 10, color: look.ink2)),
+            ]),
+          );
+        }),
       ),
     );
   }
