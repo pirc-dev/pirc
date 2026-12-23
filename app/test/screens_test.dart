@@ -3511,6 +3511,17 @@ void main() {
       expect(SessionMessage.fromBuffer(sent.last.routed.payload).hasAbort(), isTrue);
       await tester.pump(const Duration(seconds: 46));
     }, skip: !drawsGoldens, variant: ios);
+
+    testWidgets("Claude Code's question says Claude Code, in its terminal too", (tester) async {
+      final model = await asked(tester, Question(id: 'q6', kind: QuestionKind.QUESTION_KIND_EDITOR, title: 'Commit message', answerable: false, askedAt: ts(now)));
+      model.client.modelAgent(model.client.refOf('0101010101010101-i1')!, 'claude-code', 'Claude Code');
+      await tester.pump();
+      expect(find.text('CLAUDE CODE ASKS IN ITS TERMINAL'), findsOneWidget);
+      expect(find.text("Only Claude Code's terminal can answer this. Once it does, the box to write in comes back here."), findsOneWidget);
+      expect(find.text("Stop turn ends Claude Code's turn; the dialog stays in the terminal until it is answered there."), findsOneWidget);
+      expect(find.textContaining(RegExp(r'\bpi\b')), findsNothing);
+      await tester.pump(const Duration(seconds: 46));
+    }, skip: !drawsGoldens, variant: ios);
   });
 
   testWidgets("pi's notifications, in the chat where they were shown: info quiet, a warning and an error in their colours", (tester) async {

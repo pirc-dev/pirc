@@ -98,7 +98,7 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
     final sure = await showAlert<bool>(
       context,
       title: const Text("Stop the turn?"),
-      content: const Padding(padding: EdgeInsets.only(top: 6), child: Text('The question is dismissed, unanswered, and pi stops what it is doing.')),
+      content: Padding(padding: const EdgeInsets.only(top: 6), child: Text('The question is dismissed, unanswered, and ${agentNameOf(widget.session.agent, widget.session.agentName)} stops what it is doing.')),
       actions: const [AlertAction('Cancel', false, primary: true), AlertAction('Dismiss and stop turn', true, destructive: true)],
     );
     if (sure == true && mounted) await _answer(dismissed: true);
@@ -227,9 +227,10 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
           decoration: BoxDecoration(color: look.card, borderRadius: BorderRadius.circular(14), border: Border.all(color: c.text.isNotEmpty ? look.ink : look.rule)),
         );
 
+    final agent = agentNameOf(widget.session.agent, widget.session.agentName);
     final eyebrow = Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
       Container(width: 7, height: 7, decoration: BoxDecoration(color: look.asks, shape: BoxShape.circle)),
-      Text(answerable ? 'PI ASKS' : 'PI ASKS IN ITS TERMINAL', style: look.text(size: TextSize.caption, weight: FontWeight.w600, color: look.asks, spacing: 0.5)),
+      Text((answerable ? '$agent asks' : '$agent asks in its terminal').toUpperCase(), style: look.text(size: TextSize.caption, weight: FontWeight.w600, color: look.asks, spacing: 0.5)),
     ]);
 
     // The question, scrolled within the dock when it is long, so that its
@@ -304,7 +305,7 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
           Text('${widget.more} more after this one', style: look.text(size: TextSize.footnote, color: look.ink3)),
         if (!answerable) ...[
           Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 4, children: [
-            Text("Only pi's terminal can answer this. Once it does, the box to write in comes back here.", style: look.text(size: TextSize.callout, color: look.ink2)),
+            Text("Only $agent's terminal can answer this. Once it does, the box to write in comes back here.", style: look.text(size: TextSize.callout, color: look.ink2)),
             Text([where(widget.session), widget.session.cwd].where((x) => x.isNotEmpty).join(' · '), style: look.text(size: TextSize.footnote, color: look.ink3)),
           ]),
           Align(
@@ -323,7 +324,7 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
               ),
             ),
           ),
-          Text("Stop turn ends pi's turn; the dialog stays in the terminal until it is answered there.", style: look.text(size: TextSize.footnote, color: look.ink3)),
+          Text("Stop turn ends $agent's turn; the dialog stays in the terminal until it is answered there.", style: look.text(size: TextSize.footnote, color: look.ink3)),
         ],
         if (answerable && q.kind == 'select')
           Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 8, children: [
@@ -378,7 +379,7 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
         // A questionnaire's note is for the whole: on its last step.
         if (answerable && q.kind != 'input' && (items.isEmpty || _at == items.length - 1)) ...[
           field(_note, 'Add a note for ${agentNameOf(widget.session.agent, widget.session.agentName)}', prose: true),
-          if (_note.text.isNotEmpty) Text('pi gets the note with your answer.', style: look.text(size: TextSize.footnote, color: look.ink3)),
+          if (_note.text.isNotEmpty) Text('$agent gets the note with your answer.', style: look.text(size: TextSize.footnote, color: look.ink3)),
         ],
         if (answerable && q.kind == 'confirm')
           Row(spacing: 8, children: [
