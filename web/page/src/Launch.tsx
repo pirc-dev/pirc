@@ -349,13 +349,13 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
             </SheetGroup>
           </>
         )}
-        {/* A computer whose PiRC predates the session model lists no
-            agents: it starts pi alone, through pi's launcher. */}
-        {!p.resume && agents.length === 0 && (
+        {/* One agent or none listed: pircd lists only the agents with an
+            adapter connected, and an old one lists none and starts pi. */}
+        {!p.resume && agents.length <= 1 && (
           <>
             <p className={label}>Agent</p>
             <SheetGroup>
-              <p className="py-2 text-base px-4">pi<small className="mt-px block text-[13px] text-ink2">{`The only agent PiRC on ${hostOf(s)} starts: updated, it offers every agent there.`}</small></p>
+              <p className="py-2 text-base px-4">{agents[0]?.name || "pi"}<small className="mt-px block text-[13px] text-ink2">{`The only agent ${hostOf(s)} offers now: it offers an agent while one of its sessions runs there.`}</small></p>
             </SheetGroup>
           </>
         )}
