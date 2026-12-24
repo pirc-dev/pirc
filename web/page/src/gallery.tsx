@@ -126,8 +126,8 @@ const CLAUDE_ACTIONS: SessionModel["actions"] = [
   action("mute", "Mute notifications"),
   action("rewind", "Rewind", { atComputer: true, takes: [1] }),
   action("resume", "Resume", { available: false, unavailableReason: "stop the turn first", takes: [3] }),
-  action("clear", "Clear conversation", { available: false, unavailableReason: "stop the turn first" }),
-  action("quit", "Quit Claude Code", { available: false, unavailableReason: "stop the turn first" }),
+  action("clear", "New session", { available: false, unavailableReason: "stop the turn first" }),
+  action("quit", "Quit", { available: false, unavailableReason: "stop the turn first" }),
 ];
 
 // Named by pi's /name, or else by the first message; two windows hold

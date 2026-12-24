@@ -438,7 +438,8 @@ const ELSEWHERE = new Set(["stop", "fork", "rewind", "navigate", "undo", "redo",
 
 // A session on the session model (its settings are the box's): what it has used of its
 // limits, and its actions as the agent lists them, each unavailable one
-// saying why and one only the computer takes shown, not offered.
+// saying why and one only the computer takes shown, not offered; clear
+// and quit in the words the app uses for them.
 function ModelMenu(p: { session: SessionView; model: SessionModel; busy: boolean; cost?: string; close: () => void; say: (s: string) => void; run: Run; go: (m: "rename" | "resume" | "branches" | "new" | "stop") => void }) {
   const s = p.session;
   const m = p.model;
@@ -465,8 +466,8 @@ function ModelMenu(p: { session: SessionView; model: SessionModel; busy: boolean
         {shown.map((a) => (
           <SheetRow
             key={a.id}
-            label={a.label}
-            sub={a.atComputer ? "Only at the computer" : !a.available ? capital(a.unavailableReason) || "Not now" : undefined}
+            label={a.id === "clear" ? "Clear conversation" : a.id === "quit" ? `Quit ${agentName(s)}` : a.label}
+            sub={a.atComputer ? "Only at the computer" : !a.available ? capital(a.unavailableReason) || "Not now" : a.id === "clear" ? `Asks ${agentName(s)} for a new session` : a.id === "quit" ? `Ends this ${agentName(s)}` : undefined}
             danger={a.id === "quit" || a.id === "clear"}
             disabled={a.atComputer || !a.available}
             onClick={() => (SHEETS[a.id] ? p.go(SHEETS[a.id]) : void act(a))}
