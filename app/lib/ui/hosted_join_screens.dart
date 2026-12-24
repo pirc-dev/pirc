@@ -165,7 +165,7 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
     final children = switch (_step) {
       _Step.code || _Step.checking => [
           if (widget.role == 'host')
-            _title(look, 'Add a computer', 'On the computer, in pi, run /pirc join. Then scan the code it shows, or paste its text below.')
+            _title(look, 'Add a computer', 'On the computer, in pi or Claude Code, run /pirc join. Then scan the code it shows, or paste its text below.')
           else
             _title(look, 'Add a phone or browser',
                 'On the other phone, open PiRC and tap Add this phone to my account; in a browser, open app.pirc.dev and choose to join an account. '
@@ -219,7 +219,7 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
           Press(onPressed: _decline, child: Text('Cancel', style: look.text(color: look.ink))),
         ],
       _Step.added => [
-          _title(look, 'Added', _offered!.isComputer ? 'The computer is on your account. Its sessions show here once pi runs there.' : 'The device is on your account.'),
+          _title(look, 'Added', _offered!.isComputer ? 'The computer is on your account. Its sessions show here once pi or Claude Code runs there.' : 'The device is on your account.'),
           Press(onPressed: () => Navigator.of(context).maybePop(), child: Text('Done', style: look.text(color: look.ink))),
         ],
       _Step.failed => [

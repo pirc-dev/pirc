@@ -2,6 +2,7 @@
 // on a screen as wide as a tablet's, the list and the chat side by side.
 // Routing is the address bar's path: /, /h/<host>, /h/<host>/<group>,
 // /s/<session ID>, /settings and /pair.
+import { hostedMode } from "./mode.ts";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 
 import { Chat } from "./Chat.tsx";
@@ -249,7 +250,7 @@ function Choose(p: { waiting: SessionView[]; none?: boolean; open?: (id: string)
         <SideToggle />
       </div>
       {list.length === 0
-        ? <p className="m-auto font-read text-base text-ink2 not-italic">{p.none ? "No sessions yet: New, at the top of the list, starts one." : "Choose a session to see its chat."}</p>
+        ? <p className="m-auto font-read text-base text-ink2 not-italic">{p.none ? (hostedMode() ? "A session's chat shows here once a computer runs one." : "No sessions yet: New, at the top of the list, starts one.") : "Choose a session to see its chat."}</p>
         : (
           <section className="m-auto flex w-full max-w-md flex-col gap-3 px-8" aria-labelledby="waiting">
             <h2 id="waiting" className="text-ink font-ui text-[17px] leading-[calc(1.75/1.25)] font-semibold">{waitingSaid(list.length)}</h2>

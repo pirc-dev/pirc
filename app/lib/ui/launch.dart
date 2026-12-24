@@ -423,7 +423,7 @@ class _LaunchSheetState extends State<LaunchSheet> {
           decoration: BoxDecoration(color: look.sheetCard, borderRadius: BorderRadius.circular(12), border: Border.all(color: look.rule)),
         );
     // Those that cannot start one, and why.
-    final unable = [for (final h in widget.unable) (host: h, why: widget.why[h] ?? 'no pi there runs in Rex, herdr or tmux; running /pirc launcher there lets it start agents with none running')];
+    final unable = [for (final h in widget.unable) (host: h, why: widget.why[h] ?? 'nothing there can start one: pi starts agents while it runs in Rex, herdr or tmux, or with none running once /pirc launcher has run there; Claude Code, only while one of its sessions is open there')];
     // Back, in Change's views: the sheet's own way out goes back to it.
     Widget back(Widget sheet) => PopScope(canPop: false, onPopInvokedWithResult: (popped, _) {
           if (!popped) setState(() => _view = 'main');

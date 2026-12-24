@@ -422,7 +422,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                           Text(host == null ? 'No sessions are running.' : 'No sessions ${group != null ? 'in $group' : 'on $host'} now.', style: look.text(size: TextSize.title)),
                           if (host == null) ...[
                             const SizedBox(height: 10),
-                            Text('Start pi with the PiRC extension on any of your machines and it appears here.', style: look.text(size: TextSize.body, color: look.ink2, height: 1.5)),
+                            Text('Start pi or Claude Code with PiRC on any of your machines and its sessions appear here.', style: look.text(size: TextSize.body, color: look.ink2, height: 1.5)),
                           ],
                         ]),
                       ),
@@ -1506,8 +1506,15 @@ class _AddFirstComputer extends StatelessWidget {
       Text('Add your first computer', style: look.text(size: TextSize.title)),
       const SizedBox(height: 10),
       Text('PiRC shows the pi and Claude Code sessions on your computers. On each one, macOS or Linux:', style: body),
-      step(1, [const TextSpan(text: "Install PiRC's extension: "), code('pi install npm:pirc-extension')]),
-      step(2, [const TextSpan(text: 'In pi, run '), code('/pirc join'), const TextSpan(text: '. It shows a code.')]),
+      step(1, [
+        const TextSpan(text: 'Add PiRC to your agent. For pi:\n'),
+        code('pi install npm:pirc-extension'),
+        const TextSpan(text: '\nFor Claude Code, at its prompt:\n'),
+        code('/plugin marketplace add https://github.com/pirc-dev/pirc-claude'),
+        const TextSpan(text: '\n'),
+        code('/plugin install pirc@pirc-claude'),
+      ]),
+      step(2, [const TextSpan(text: 'In pi or Claude Code, run '), code('/pirc join'), const TextSpan(text: '. It shows a code.')]),
       step(3, [
         TextSpan(text: add != null ? 'Tap Add a computer, and scan the code.' : "On the account's phone, open Settings, tap Add a computer, and scan the code."),
       ]),

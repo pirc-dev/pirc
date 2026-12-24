@@ -217,7 +217,7 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
   const label = "pt-3 pb-1.5 text-[12.5px] font-medium tracking-[0.03em] text-ink2 uppercase px-3.5 ";
   const note = "pt-2 text-[13px] text-ink2 px-3.5";
   // Those that cannot start one, and why.
-  const unable = (p.unable ?? []).map((h) => ({ host: h, why: p.why?.[h] ?? "no pi there runs in Rex, herdr or tmux; running /pirc launcher there lets it start agents with none running" }));
+  const unable = (p.unable ?? []).map((h) => ({ host: h, why: p.why?.[h] ?? "nothing there can start one: pi starts agents while it runs in Rex, herdr or tmux, or with none running once /pirc launcher has run there; Claude Code, only while one of its sessions is open there" }));
 
   if (view === "folder") {
     const ok = typed && (!checks || (check?.path === typed && check.ok === true));

@@ -413,8 +413,8 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
       )}
       {shown.length === 0 && (p.listing ?? "listed") === "listed" && !(host && launcherOf(host)) && empty.length === 0 && (
         <div className="flex flex-col gap-2.5 px-8 py-20">
-          <h2 className="font-read text-2xl">{host ? `No sessions ${group ? `in ${group}` : `on ${host}`} now.` : "No sessions are running."}</h2>
-          {!host && <p className="max-w-[30ch] font-read leading-relaxed text-ink2">Start pi with the PiRC extension on any of your machines and it appears here.</p>}
+          <h2 className="font-read text-2xl">{host ? `No sessions ${group ? `in ${group}` : `on ${host}`} now.` : hostedMode() ? "Add your first computer" : "No sessions are running."}</h2>
+          {!host && (hostedMode() ? <FirstComputer /> : <p className="max-w-[30ch] font-read leading-relaxed text-ink2">Start pi or Claude Code with PiRC on any of your machines and its sessions appear here.</p>)}
         </div>
       )}
     </>
@@ -1134,5 +1134,18 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
         <Icon name="more" className="size-5" />
       </button>
     </li>
+  );
+}
+
+/** With no computer yet: how to add one, for pi and for Claude Code, as the app says it. */
+function FirstComputer() {
+  const code = (t: string) => <code className="font-mono text-[14px] break-all text-ink select-all">{t}</code>;
+  return (
+    <ol className="flex max-w-[44ch] list-none flex-col gap-3 font-read leading-relaxed text-ink2">
+      <li>PiRC shows the pi and Claude Code sessions on your computers. On each one, macOS or Linux:</li>
+      <li className="flex gap-2"><span className="w-5 flex-none">1.</span><span>Add PiRC to your agent. For pi:<br />{code("pi install npm:pirc-extension")}<br />For Claude Code, at its prompt:<br />{code("/plugin marketplace add https://github.com/pirc-dev/pirc-claude")}<br />{code("/plugin install pirc@pirc-claude")}</span></li>
+      <li className="flex gap-2"><span className="w-5 flex-none">2.</span><span>In pi or Claude Code, run {code("/pirc join")}. It shows a code.</span></li>
+      <li className="flex gap-2"><span className="w-5 flex-none">3.</span><span>On the account's phone, open Settings, tap Add a computer, and scan the code.</span></li>
+    </ol>
   );
 }
