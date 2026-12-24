@@ -22,7 +22,10 @@ function rig() {
   let rid = 1;
   const c = new ClaudeSession({
     version: "1",
-    models: [{ provider: "anthropic", id: "claude-sonnet-5-5", name: "Sonnet 5.5", reasoning: true, contextWindow: 1e6, input: ["text"] }],
+    models: [
+      { provider: "anthropic", id: "claude-sonnet-5-5", name: "Sonnet 5.5", reasoning: true, contextWindow: 1e6, input: ["text"] },
+      { provider: "anthropic", id: "claude-fable-5-2", name: "Fable 5.2", reasoning: true, contextWindow: 1e6, input: ["text"] },
+    ],
     command: (cmd) =>
       new Promise((res) => {
         const r = rid++;
@@ -266,6 +269,38 @@ test("the effort is the person's setting at the start, then the one each step ru
   for await (const _ of step({ effort: "medium" }));
   await r.tick();
   assert.equal(effort(), "low");
+});
+
+test("a client's model is the one the model is told it is: the system prompt is composed for it, and the note naming the model names it", async () => {
+  const r = await started();
+  const composed: any[] = [];
+  r.$.prompt.compose = async (facts: any) => (composed.push(facts), { sections: [{ id: "intro", text: `prompt for ${facts.model}`, scope: "shared" }] });
+  const compose = (model: string) => r.hook("prompt.compose")(r.$, { model, promptModel: model, surfaces: [], tools: [], outputStyle: null, traits: [] }, async () => ({ sections: [{ id: "intro", text: `prompt for ${model}`, scope: "shared" }] }));
+  const note = () => r.hook("prompt.attachment")(r.$, { type: "model", text: "", origin: { kind: "engine" } }, async () => ({ text: "You are powered by the model named Sonnet 5.5. The exact model ID is claude-sonnet-5-5. Assistant knowledge cutoff is June 2026." }));
+  // No choice of a client's: as Claude Code has it.
+  assert.deepEqual((await compose("claude-sonnet-5-5")).sections.map((x: any) => x.text), ["prompt for claude-sonnet-5-5"]);
+  assert.match((await note()).text, /Sonnet 5\.5/);
+  let asked = 0;
+  r.$.ui.invalidate = (event: string) => void (event === "prompt.attachment" && asked++);
+  const reply = await r.cmd({ case: "setSetting", value: { id: "model", value: "claude-fable-5-2" } });
+  assert.equal(reply.body.case, "accepted");
+  // The note already stored is answered again.
+  assert.equal(asked, 1);
+  const sections = (await compose("claude-sonnet-5-5")).sections;
+  assert.equal(composed.length, 1);
+  assert.equal(composed[0].model, "claude-fable-5-2");
+  assert.equal(composed[0].promptModel, undefined);
+  assert.equal(sections[0].text, "prompt for claude-fable-5-2");
+  assert.deepEqual(sections.at(-1), { id: "pirc:model", scope: "session", text: "This session's model was chosen in PiRC: you are Fable 5.2, model ID claude-fable-5-2. A note earlier in the conversation that names another model is out of date." });
+  assert.equal((await note()).text, "You are powered by the model named Fable 5.2. The exact model ID is claude-fable-5-2.");
+  // A subagent on a model of its own keeps its prompt.
+  assert.deepEqual((await compose("claude-haiku-5-5")).sections.map((x: any) => x.text), ["prompt for claude-haiku-5-5"]);
+  assert.equal(composed.length, 1);
+  // The model chosen at the terminal ends the client's choice.
+  await r.hook("command.run")(r.$, { command: "model", args: "opus", origin: { kind: "user" } }, async () => ({}));
+  assert.equal(asked, 2);
+  assert.match((await note()).text, /Sonnet 5\.5/);
+  assert.deepEqual((await compose("claude-sonnet-5-5")).sections.map((x: any) => x.text), ["prompt for claude-sonnet-5-5"]);
 });
 
 test("the cost is sent only where it is billed by the token, not on a claude.ai subscription", async () => {

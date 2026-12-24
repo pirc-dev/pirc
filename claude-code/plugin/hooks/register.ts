@@ -30,6 +30,12 @@ const S: {
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 
+// A model's name as Claude Code gives it: claude-fable-5-2 is Fable 5.2.
+function modelName(id: string): string {
+  const m = /^claude-([a-z]+)-(\d+)-(\d+)(?!\d)/.exec(id)
+  return m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}.${m[3]}` : id
+}
+
 // One line to the bridge. U+2028 and U+2029 are escaped, as JSON leaves them
 // bare and a line reader may end a line at either.
 function line(o: object): string {
@@ -57,6 +63,17 @@ function withheld(o: any): object | undefined {
       return { ...o, answer: typeof o.answer === 'string' && o.answer ? WITHHELD : o.answer, toolUses: (o.toolUses ?? []).map((u: any) => ({ ...u, input: { note: WITHHELD } })) }
     default:
       return undefined
+  }
+}
+
+// The note naming the session's model, stored with the conversation's
+// first message, is answered again for the model now chosen (the
+// prompt.attachment hook): the model reads one name throughout.
+function remodel($: any) {
+  try {
+    $.ui.invalidate?.('prompt.attachment')
+  } catch (err) {
+    $.ui.log(`pirc: the model's note was not updated: ${String(err)}`)
   }
 }
 
@@ -106,7 +123,10 @@ async function handle($: any, c: any) {
       case 'model':
         // For this session only: each step of the main loop is sent to it
         // (turn.step below); the person's settings are left alone.
-        S.model = c.id
+        if (S.model !== c.id) {
+          S.model = c.id
+          remodel($)
+        }
         break
       case 'effort':
         S.effort = EFFORTS.includes(c.level) ? c.level : undefined
@@ -332,7 +352,10 @@ export const register: Register = on => {
   // was made.
   on('command.run', async ($, e, next) => {
     if (e.origin?.kind !== 'plugin') {
-      if (e.command === 'model') S.model = undefined
+      if (e.command === 'model' && S.model !== undefined) {
+        S.model = undefined
+        remodel($)
+      }
       if (e.command === 'effort') {
         S.effort = undefined
         // What clients show as the current level: the one typed, if any.
@@ -342,10 +365,30 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // Where the main loop's plan is written, for a plan's approval.
-  on('prompt.attachment', ($, e: any, next) => {
+  // Where the main loop's plan is written, for a plan's approval; and the
+  // note naming the model a conversation starts with, which names a client's
+  // choice, not the session's own.
+  on('prompt.attachment', async ($, e: any, next) => {
     if (!e.agentId && typeof e.detail?.planFilePath === 'string') S.planFile = e.detail.planFilePath
-    return next(e)
+    const r: any = await next(e)
+    if (e.type !== 'model' || e.agentId || !S.model || typeof r?.text !== 'string' || !/^You are powered by /.test(r.text)) return r
+    return { ...r, text: `You are powered by the model named ${modelName(S.model)}. The exact model ID is ${S.model}.` }
+  })
+
+  // The system prompt of a client's model, as the main loop's steps run on it
+  // (turn.step below): Claude Code composes it for the session's own. A
+  // subagent on a model of its own is left alone.
+  on('prompt.compose', async ($, e: any, next) => {
+    const chosen = S.model
+    if (!chosen || e.model === chosen || e.model !== (await $.session.model())) return next(e)
+    const { promptModel: _, ...facts } = e
+    const r: any = await $.prompt.compose({ ...facts, model: chosen })
+    return {
+      sections: [
+        ...r.sections,
+        { id: 'pirc:model', scope: 'session', text: `This session's model was chosen in PiRC: you are ${modelName(chosen)}, model ID ${chosen}. A note earlier in the conversation that names another model is out of date.` },
+      ],
+    }
   })
 
   // A /clear, a resume or a fork goes on in this process under another
