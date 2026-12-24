@@ -32,8 +32,8 @@ const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 
 // A model's name as Claude Code gives it: claude-fable-5-2 is Fable 5.2.
 function modelName(id: string): string {
-  const m = /^claude-([a-z]+)-(\d+)-(\d+)(?!\d)/.exec(id)
-  return m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}.${m[3]}` : id
+  const m = /^claude-([a-z])([a-z]*)-(\d+)-(\d+)(?!\d)/.exec(id)
+  return m ? `${m[1]!.toUpperCase()}${m[2]} ${m[3]}.${m[4]}` : id
 }
 
 // One line to the bridge. U+2028 and U+2029 are escaped, as JSON leaves them
@@ -71,7 +71,7 @@ function withheld(o: any): object | undefined {
 // prompt.attachment hook): the model reads one name throughout.
 function remodel($: any) {
   try {
-    $.ui.invalidate?.('prompt.attachment')
+    $.ui.invalidate('prompt.attachment')
   } catch (err) {
     $.ui.log(`pirc: the model's note was not updated: ${String(err)}`)
   }

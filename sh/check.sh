@@ -50,6 +50,13 @@ step "tsc"
 node_modules/.bin/tsc -p .
 node_modules/.bin/tsc -p web/page
 
+# Claude Code refuses a whole hooks module for one line it does not accept,
+# which no test sees; its validator runs where Claude Code is installed.
+if command -v claude >/dev/null; then
+  step "Claude Code plugin: Claude Code's validator accepts it"
+  claude plugin validate claude-code/plugin >/dev/null || claude plugin validate claude-code/plugin
+fi
+
 step "web app: build the page"
 (cd web/page && ../node_modules/.bin/vite build --logLevel warn)
 
