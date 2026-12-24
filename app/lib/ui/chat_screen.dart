@@ -846,7 +846,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
           )),
         // A reply is the same object until it changes: its widget too, so
         // that it is not built again for each word of another.
-        ItemPart(item: AssistantItem item) => _replies[item] ??= _Reply(item),
+        ItemPart(item: AssistantItem item) => _replies[item] ??= _Reply(item, agent: agentNameOf(widget.model.session(widget.id)?.agent, widget.model.session(widget.id)?.agentName)),
         ItemPart(item: ToolItem item) when isPlan(item) => _Plan(item),
         ItemPart(item: ToolItem item) when messageOf(item) != null => _Messaged(item, messageOf(item)!),
         ItemPart(item: ToolItem item) => _Called([item], waiting: _waiting, open: _openTools),
@@ -1497,8 +1497,9 @@ class _Unsent extends StatelessWidget {
 // cursor while it streams (after its last word, or under its thoughts),
 // and Copy once it ends its turn.
 class _Reply extends StatelessWidget {
-  const _Reply(this.item);
+  const _Reply(this.item, {required this.agent});
   final AssistantItem item;
+  final String agent;
 
   @override
   Widget build(BuildContext context) {
@@ -1515,10 +1516,10 @@ class _Reply extends StatelessWidget {
       if (item.stop == 'aborted') const InColumn(child: _Note('Stopped')),
     ];
     if (parts.isEmpty) return const SizedBox.shrink();
-    // To a screen reader, said as pi's.
+    // To a screen reader, said as the agent's.
     return Semantics(
       container: true,
-      label: 'pi',
+      label: agent,
       child: Selectable(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 12, children: [
           ...parts,
@@ -2208,13 +2209,14 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
   // Send held while pi works: to steer, or to queue for when the whole task
   // is done, as a messaging app offers other ways to send.
   Future<void> _sendHow() async {
+    final agent = agentNameOf(widget.session.agent, widget.session.agentName);
     HapticFeedback.mediumImpact();
     final queue = await showSheet<bool>(
       context,
       (context) => Sheet(title: 'Send', done: 'Cancel', children: [
         SheetGroup(children: [
-          SheetRow(label: 'Send now', sub: 'pi reads it after the step it is on', onTap: () => Navigator.of(context).pop(false)),
-          SheetRow(label: 'Queue', sub: 'pi reads it when the whole task is done', onTap: () => Navigator.of(context).pop(true)),
+          SheetRow(label: 'Send now', sub: '$agent reads it after the step it is on', onTap: () => Navigator.of(context).pop(false)),
+          SheetRow(label: 'Queue', sub: '$agent reads it when the whole task is done', onTap: () => Navigator.of(context).pop(true)),
         ]),
       ]),
     );
@@ -2393,7 +2395,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
                 if (_problem != null || (images.isNotEmpty && _blind))
                   Semantics(
                     liveRegion: true,
-                    child: Text(_problem ?? 'The current model does not take images; pi will leave them out or the model will refuse them.', style: look.text(size: TextSize.footnote, color: look.block)),
+                    child: Text(_problem ?? 'The current model does not take images; ${agentNameOf(widget.session.agent, widget.session.agentName)} will leave them out or the model will refuse them.', style: look.text(size: TextSize.footnote, color: look.block)),
                   ),
                 // As the web page's New on a phone: one rounded box of two
                 // rows, the message, then Attach, the model and thinking
@@ -2478,7 +2480,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
                           key: const ValueKey('send'),
                           button: true,
                           label: 'Send',
-                          hint: busy && !empty ? 'pi reads it after the step it is on' : null,
+                          hint: busy && !empty ? '${agentNameOf(widget.session.agent, widget.session.agentName)} reads it after the step it is on' : null,
                           onLongPressHint: busy && !empty ? 'Queue it instead' : null,
                           enabled: !empty,
                           excludeSemantics: true,

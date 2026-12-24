@@ -17,7 +17,7 @@ String keysSaid({required bool apple}) => [
       'n the next waiting',
       '/ search',
       'Esc stops the turn',
-      '1–9 answer pi',
+      '1–9 answer a question',
       '${apple ? '⌘' : 'Ctrl-'}, Settings',
     ].join(' · ');
 

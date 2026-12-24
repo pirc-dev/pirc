@@ -4043,6 +4043,23 @@ void main() {
     await tester.pump(const Duration(minutes: 1));
   });
 
+  testWidgets("Send held in a Claude Code session says Claude Code reads it", (tester) async {
+    await phone(tester);
+    final model = await fixture(tester);
+    model.client.modelAgent(model.client.refOf('0101010101010101-i1')!, 'claude-code', 'Claude Code');
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1'), still: true));
+    await tester.pump();
+    await tester.enterText(find.byType(CupertinoTextField), 'and update the changelog');
+    await tester.pump();
+    await tester.longPress(find.byKey(const ValueKey('send')));
+    await tester.pumpAndSettle();
+    expect(find.text('Claude Code reads it after the step it is on'), findsOneWidget);
+    expect(find.text('Claude Code reads it when the whole task is done'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'\bpi\b')), findsNothing);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('joining and the lock', (tester) async {
     await phone(tester);
     await tester.pumpWidget(frame(JoinScreen(join: (_) async {}, scan: () async => null)));
