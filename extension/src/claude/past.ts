@@ -59,6 +59,43 @@ export function stampsOf(transcript: string): Map<string, number> {
   return out;
 }
 
+/** A compaction, as its marker in the transcript gives it. */
+export type Compaction = { tokensBefore: number; tokensAfter: number; auto: boolean };
+
+/**
+ * From a transcript: the summaries compactions left, which Claude Code keeps
+ * as user messages no person sent, by uuid; each with its compaction's sizes,
+ * from the marker it follows.
+ */
+export function summariesOf(transcript: string): Map<string, Compaction> {
+  const out = new Map<string, Compaction>();
+  let text = "";
+  try {
+    text = read(transcript, true, STAMPS);
+  } catch {
+    return out;
+  }
+  const marks = new Map<string, Compaction>();
+  for (const line of text.split("\n")) {
+    if (!line.startsWith("{")) continue;
+    const mark = line.includes('"compact_boundary"');
+    if (!mark && !line.includes('"isCompactSummary":true')) continue;
+    try {
+      const j = JSON.parse(line) as { uuid?: unknown; parentUuid?: unknown; subtype?: unknown; isCompactSummary?: unknown; compactMetadata?: { trigger?: unknown; preTokens?: unknown; postTokens?: unknown } };
+      if (typeof j.uuid !== "string") continue;
+      if (mark && j.subtype === "compact_boundary") {
+        const m = j.compactMetadata ?? {};
+        marks.set(j.uuid, { tokensBefore: Number(m.preTokens) || 0, tokensAfter: Number(m.postTokens) || 0, auto: m.trigger === "auto" });
+      } else if (j.isCompactSummary === true) {
+        out.set(j.uuid, (typeof j.parentUuid === "string" && marks.get(j.parentUuid)) || { tokensBefore: 0, tokensAfter: 0, auto: false });
+      }
+    } catch {
+      // A line cut by the read's start, or one still being written.
+    }
+  }
+  return out;
+}
+
 /**
  * From a transcript: the model's message each assistant line is a part of,
  * by its uuid (Claude Code writes a line per block, and parallel calls are

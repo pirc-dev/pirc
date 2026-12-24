@@ -23,7 +23,7 @@ import { MODEL_MINOR } from "../pircd/wire.ts";
 import { ClaudeSession, photoLine, type MarkStore } from "./model.ts";
 import { readLines } from "./lines.ts";
 import { HistoryParts } from "./parts.ts";
-import { pastSessions, queuedOf, stampsOf, stepsOf, titleOf } from "./past.ts";
+import { pastSessions, queuedOf, stampsOf, stepsOf, summariesOf, titleOf } from "./past.ts";
 
 declare const PIRC_VERSION: string;
 const VERSION = typeof PIRC_VERSION === "string" ? PIRC_VERSION : "dev";
@@ -504,6 +504,7 @@ function modelLine(e: Record<string, any>): void {
         keepSent,
         title: titleOf,
         stamps: stampsOf,
+        summaries: summariesOf,
         steps: stepsOf,
         queued: queuedOf,
         readPlan: (path) => {

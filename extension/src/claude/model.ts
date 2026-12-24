@@ -75,6 +75,8 @@ export interface ClaudeOptions {
   launchId?: string;
   /** When each message of the transcript was written, by uuid. */
   stamps?: (transcript: string) => Map<string, number>;
+  /** The uuids of the summaries compactions left in the transcript. */
+  summaries?: (transcript: string) => Map<string, { tokensBefore: number; tokensAfter: number; auto: boolean }>;
   /** The model's message each assistant row is a part of, by uuid (stepsOf). */
   steps?: (transcript: string) => { steps: Map<string, string>; results: Map<string, number> };
   /** The messages sent while a turn ran, oldest first, from the transcript. */
@@ -389,6 +391,9 @@ export class ClaudeSession {
     // it came into; one from before the rows begin is not shown.
     const queued = rows.length && this.o.queued ? this.o.queued(this.transcript) : [];
     let q = 0;
+    // A compaction's summary, which Claude Code keeps as a user message:
+    // shown as the compaction, as it was live.
+    const summaries = rows.length && this.o.summaries ? this.o.summaries(this.transcript) : new Map<string, { tokensBefore: number; tokensAfter: number; auto: boolean }>();
     const user = (raw: string, startsTurn: boolean) => {
       // What no person sent says so, in a line, not as Claude Code's tags.
       const told = noPerson(raw);
@@ -413,6 +418,14 @@ export class ClaudeSession {
           user(queued[q].text, false);
         }
         at = BigInt(t);
+      }
+      const k = r.role === "user" && r.uuid ? summaries.get(r.uuid) : undefined;
+      if (k) {
+        settle();
+        turnId = "";
+        const [summary] = cutText(r.text ?? "");
+        out.push({ id: this.id(`h${n++}`), at, title: "Compacted", kind: { case: "compacted", value: { summary, tokensBefore: BigInt(k.tokensBefore), tokensAfter: BigInt(k.tokensAfter), trigger: k.auto ? 2 : 1 } } });
+        continue;
       }
       if (r.role === "user") {
         // Each prompt typed starts a turn of the history.

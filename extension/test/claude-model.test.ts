@@ -956,6 +956,42 @@ test("a message sent while a turn ran is in the history, by its time, in that tu
   ]);
 });
 
+test("a compaction's summary in the history is the compaction, not a message the person sent", async () => {
+  const sent: SessionEvent[] = [];
+  const c = new ClaudeSession({
+    version: "1", models: MODELS, emit: (b) => sent.push(...b), savePhoto: () => "/p", title: () => undefined, command: async () => ({ ok: true, text: "" }),
+    stamps: () => new Map([["u1", 1000], ["a1", 2000], ["k1", 3000], ["u2", 4000]]),
+    summaries: () => new Map([["k1", { tokensBefore: 261445, tokensAfter: 24164, auto: true }]]),
+  });
+  c.onLine({ t: "hello", sessionId: "s1", cwd: "/w", transcript: "/t.jsonl", model: "claude-sonnet-5-5", history: [
+    { role: "user", uuid: "u1", text: "do it" },
+    { role: "assistant", uuid: "a1", text: "Doing." },
+    { role: "user", uuid: "k1", text: "This session is being continued from a previous conversation that ran out of context." },
+    { role: "user", uuid: "u2", text: "and now" },
+  ] });
+  c.model.flush();
+  const s = reduce(emptyState(), sent);
+  assert.deepEqual(s.entries.map((e) => [e.kind.case, e.kind.case === "user" ? e.kind.value.text : e.kind.case === "compacted" ? `${e.kind.value.summary.slice(0, 12)} ${e.kind.value.tokensBefore}` : "", e.turnId, Number(e.at)]), [
+    ["user", "do it", "h1", 1000],
+    ["agent", "", "h1", 2000],
+    ["compacted", "This session 261445", "", 3000],
+    ["user", "and now", "h2", 4000],
+  ]);
+
+  const { summariesOf } = await import("../src/claude/past.ts");
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const f = join(mkdtempSync(join(tmpdir(), "pirc-summaries-")), "t.jsonl");
+  writeFileSync(f, [
+    JSON.stringify({ type: "user", uuid: "u1", message: { content: "hi" } }),
+    JSON.stringify({ type: "system", subtype: "compact_boundary", uuid: "b1", compactMetadata: { trigger: "auto", preTokens: 261445, postTokens: 24164 } }),
+    JSON.stringify({ type: "user", uuid: "k1", parentUuid: "b1", isCompactSummary: true, isVisibleInTranscriptOnly: true, message: { content: "This session is being continued" } }),
+    '{"type":"user","uuid":"cut","isCompactSummary":true',
+  ].join("\n") + "\n");
+  assert.deepEqual([...summariesOf(f)], [["k1", { tokensBefore: 261445, tokensAfter: 24164, auto: true }]]);
+});
+
 test("a message's parallel calls in the history: its calls, then their results as they finished, as they came live; the next message's after", () => {
   const sent: SessionEvent[] = [];
   const c = new ClaudeSession({
