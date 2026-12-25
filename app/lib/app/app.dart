@@ -254,6 +254,8 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
   // one: a session's chat, or Settings; kept across the width changing, as
   // a tablet turns or a window is resized.
   final _chat = ValueNotifier<String?>(null);
+  // The chat just left on a phone, for the list to show its row.
+  final _back = ValueNotifier<String?>(null);
   var _inSettings = false;
   // Whether the list and what is open are side by side.
   var _wide = false;
@@ -578,6 +580,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
     _sideKept?.cancel();
     _side.dispose();
     _reveal.dispose();
+    _back.dispose();
     super.dispose();
   }
 
@@ -1184,8 +1187,11 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
       if (!identical(_detail, route)) return;
       _detail = null;
       if (_wide) return;
+      final left = _chat.value;
       _chat.value = null;
       _inSettings = false;
+      _back.value = null;
+      _back.value = left;
     });
   }
 
@@ -1508,6 +1514,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
         openHere: (id) => _openChat(id, here: true),
         settings: _openSettings,
         selected: wide ? _chat : null,
+        back: _back,
         reveal: _reveal,
         noComputers: _hosted == null ? null : () => !_hosted!.open.account.newest.body.devices.any((d) => d.role == roleComputer),
         addComputer: _hostedDevices?.isPhone == true ? (context) => _hostedDevices!.addDevice(context) : null,

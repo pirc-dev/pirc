@@ -405,6 +405,22 @@ class PircModel extends ChangeNotifier {
     }
   }
 
+  // A chat held up from the list, its last exchange shown: its channel
+  // open while it shows, as an opened chat's, but neither read nor kept.
+  void peek(String id) {
+    final ref = client.refOf(id);
+    (_shown[id] ??= []).add(ref);
+    if (ref != null) viewing?.call(ref, true);
+  }
+
+  void unpeek(String id) {
+    final refs = _shown[id];
+    if (refs == null || refs.isEmpty) return;
+    final ref = refs.removeLast();
+    if (refs.isEmpty) _shown.remove(id);
+    if (ref != null) viewing?.call(ref, false);
+  }
+
   // The reader left the chat.
   void left(String id) {
     final n = (_onScreen[id] ?? 0) - 1;

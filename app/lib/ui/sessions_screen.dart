@@ -13,6 +13,7 @@
 // list's, chosen in its sheet. A machine with no sessions whose launcher
 // starts agents is listed as having none. As the web page's New look on a
 // phone (web/page/src/Sessions.tsx).
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
@@ -28,6 +29,7 @@ import '../core/names.dart';
 import 'agent_mark.dart';
 import '../core/order.dart' show nextWaiting, pinnedOf, pinPlace;
 import '../core/protocol.dart' show SessionMessage, SetHidden, SetMuted, SetPinned;
+import '../core/tools.dart' show mainArg;
 import '../core/view.dart';
 import 'hosts.dart';
 import 'keys.dart';
@@ -129,7 +131,7 @@ String _placeOf(SessionView s) => [_hostOf(s), s.place?.group].whereType<String>
 const scopeRoute = 'pirc.scope';
 
 class SessionsScreen extends StatefulWidget {
-  const SessionsScreen({super.key, required this.model, required this.open, this.folded = const {}, this.onFold, this.settings, this.host, this.group, this.openHere, this.selected, this.reveal, this.noComputers, this.addComputer, this.addHost});
+  const SessionsScreen({super.key, required this.model, required this.open, this.folded = const {}, this.onFold, this.settings, this.host, this.group, this.openHere, this.selected, this.back, this.reveal, this.noComputers, this.addComputer, this.addHost});
 
   final PircModel model;
   final void Function(String id) open;
@@ -144,6 +146,9 @@ class SessionsScreen extends StatefulWidget {
   // The session whose chat is beside the list, on a wide screen: its row
   // marked, on every page of the list.
   final ValueListenable<String?>? selected;
+  // The session whose chat was just left, on a phone: its row brought
+  // into view and lit for a moment, so that the eye finds its place.
+  final ValueListenable<String?>? back;
   // The hosts ("h:<host>") and groups ("g:<host>/<group>") folded, and
   // where to keep them when one opens or closes.
   final Set<String> folded;
@@ -167,6 +172,32 @@ class SessionsScreen extends StatefulWidget {
 }
 
 class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
+  // The row lit on coming back from its chat, and for how long.
+  String? _flash;
+  Timer? _flashEnd;
+  final _flashKey = GlobalKey();
+
+  void _cameBack() {
+    final id = widget.back?.value;
+    if (id == null || !mounted) return;
+    _flashEnd?.cancel();
+    setState(() => _flash = id);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final at = _flashKey.currentContext;
+      if (at == null || !at.mounted) return;
+      Scrollable.ensureVisible(at, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+      Scrollable.ensureVisible(at, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart);
+    });
+    _flashEnd = Timer(const Duration(milliseconds: 1100), () {
+      if (mounted) setState(() => _flash = null);
+    });
+  }
+
+  // A question answered from its row: its chat stays closed.
+  Future<void> _answerFromRow(SessionView s, QuestionView q, {int? option, bool? confirmed}) async {
+    _told(await widget.model.answer(s.id, q.id, option: option, confirmed: confirmed));
+  }
+
   late Set<String> _folded = {...widget.folded};
   final _query = TextEditingController();
   final _search = FocusNode();
@@ -239,11 +270,16 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
   void initState() {
     super.initState();
     widget.reveal?.addListener(_revealed);
+    widget.back?.addListener(_cameBack);
   }
 
   @override
   void didUpdateWidget(SessionsScreen old) {
     super.didUpdateWidget(old);
+    if (!identical(old.back, widget.back)) {
+      old.back?.removeListener(_cameBack);
+      widget.back?.addListener(_cameBack);
+    }
     if (identical(old.reveal, widget.reveal)) return;
     old.reveal?.removeListener(_revealed);
     widget.reveal?.addListener(_revealed);
@@ -263,6 +299,8 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
   @override
   void dispose() {
     widget.reveal?.removeListener(_revealed);
+    widget.back?.removeListener(_cameBack);
+    _flashEnd?.cancel();
     _query.dispose();
     _search.dispose();
     super.dispose();
@@ -293,6 +331,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
           model: widget.model,
           open: widget.open,
           openHere: widget.openHere,
+          back: widget.back,
           selected: widget.selected,
           folded: _folded,
           onFold: (keys) {
@@ -344,7 +383,17 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
         final empty = _filter != null || query.isNotEmpty ? const <Launcher>[] : [for (final l in launchers) if (!hosts.containsKey(machineOf(l.session))) l];
         final found = query.isEmpty ? const <({SessionView item, FuzzyMatch match})>[] : rank(query, sessions, _searched);
         Widget row(SessionView s, {String? at, Set<int>? matched}) =>
-            _actionable(s, news.contains(s.id), (actions) => _Row(s, news: news.contains(s.id), now: model.now(), at: at, matched: matched, open: _openChat, selected: widget.selected?.value == s.id, actions: actions));
+            _actionable(s, news.contains(s.id), (actions) => _Row(s,
+                key: s.id == _flash ? _flashKey : null,
+                news: news.contains(s.id),
+                now: model.now(),
+                at: at,
+                matched: matched,
+                open: _openChat,
+                answer: _answerFromRow,
+                lit: s.id == _flash,
+                selected: widget.selected?.value == s.id,
+                actions: actions));
         final list = CupertinoPageScaffold(
           backgroundColor: look.page,
           // Clear of a phone's notch, on its side.
@@ -496,20 +545,21 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
       onLongPressStart: onAndroid
           ? (d) {
               HapticFeedback.mediumImpact();
-              _menuAt(s, items, d.globalPosition);
+              _menuSheet(s, items, peek: news);
             }
           : null,
       child: row(actions),
     );
     if (!onAndroid) {
       final row = child;
-      // Lifted, the row keeps the list's width, on a card of its own.
+      // Lifted, the row becomes a peek at its chat, the list's width, on a
+      // card of its own.
       child = LayoutBuilder(builder: (context, box) => CupertinoContextMenu.builder(
         builder: (context, lift) => SizedBox(
           width: box.maxWidth,
           child: lift.value < CupertinoContextMenu.animationOpensAt
               ? row
-              : ClipRRect(borderRadius: BorderRadius.circular(12), child: ColoredBox(color: look.card, child: row)),
+              : ClipRRect(borderRadius: BorderRadius.circular(12), child: ColoredBox(color: look.card, child: _Peek(model: widget.model, s: s, news: news))),
         ),
         actions: [
           for (final x in items)
@@ -552,10 +602,17 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
     if (act != null && mounted) _rowAct(s, act);
   }
 
-  Future<void> _menuSheet(SessionView s, List<RowItem> items) async {
+  // From a row held on Android, a peek at its chat above the menu, as
+  // iOS's lifted row.
+  Future<void> _menuSheet(SessionView s, List<RowItem> items, {bool? peek}) async {
     final act = await showSheet<RowAct>(
       context,
-      (context) => Sheet(title: title(s), done: 'Cancel', children: [
+      (context) => Sheet(title: title(s), sub: peek == null ? null : statusLook(Look.of(context), statusOf(s, peek ? {s.id} : const {}), compacting: s.compacting).$4, done: 'Cancel', children: [
+        if (peek != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: ClipRRect(borderRadius: BorderRadius.circular(12), child: ColoredBox(color: Look.of(context).card, child: _Peek(model: widget.model, s: s, news: peek, named: false))),
+          ),
         SheetGroup(children: [
           for (final x in items) SheetRow(label: x.label, danger: x.danger, disabled: x.disabled, onTap: () => Navigator.of(context).pop(x.act)),
         ]),
@@ -1039,10 +1096,15 @@ class _Card extends StatelessWidget {
 // (orange) or it finished since last opened (green); its name, heavier
 // then, and when it last had a message, or pulsing dots while pi works;
 // under them what pi asks, or the latest message. In a flat list it says
-// first where it runs; a search marks what matched in its name.
+// first where it runs; a search marks what matched in its name. A question
+// a tap can answer, a confirm's or a short select's, has its answers under
+// it, as buttons.
 class _Row extends StatefulWidget {
-  const _Row(this.s, {required this.news, required this.now, required this.open, this.at, this.matched, this.selected = false, this.actions = const {}});
+  const _Row(this.s, {super.key, required this.news, required this.now, required this.open, this.answer, this.at, this.matched, this.selected = false, this.lit = false, this.actions = const {}});
   final SessionView s;
+  final Future<void> Function(SessionView s, QuestionView q, {int? option, bool? confirmed})? answer;
+  // Lit a moment, on coming back from its chat.
+  final bool lit;
   // Its menu's actions, for a screen reader (row_menu.dart).
   final Map<CustomSemanticsAction, VoidCallback> actions;
   // Its chat beside the list: on a wash, as the web page's.
@@ -1060,6 +1122,18 @@ class _Row extends StatefulWidget {
 
 class _RowState extends State<_Row> {
   var _down = false;
+  // An answer on its way: the buttons wait.
+  var _sending = false;
+
+  Future<void> _answer(QuestionView q, {int? option, bool? confirmed}) async {
+    if (_sending) return;
+    setState(() => _sending = true);
+    try {
+      await widget.answer!(widget.s, q, option: option, confirmed: confirmed);
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
 
   // A screen reader hears the cost too while it shows (spend_shown.dart).
   @override
@@ -1082,7 +1156,18 @@ class _RowState extends State<_Row> {
     final s = widget.s;
     final status = statusOf(s, widget.news ? {s.id} : const {});
     final at = s.last?.at;
-    final asks = status == Status.asking ? (s.questions ?? const []).firstOrNull?.title.split('\n').first : null;
+    final q = status == Status.asking ? (s.questions ?? const []).firstOrNull : null;
+    final asks = q?.title.split('\n').first;
+    // The answers a tap gives: a confirm's, or a select's of four at most.
+    const none = <({String label, int? option, bool? confirmed})>[];
+    final options = q?.options ?? const <String>[];
+    final choices = q == null || !q.answerable || widget.answer == null
+        ? none
+        : q.kind == 'confirm'
+            ? [(label: 'No', option: null, confirmed: false), (label: 'Yes', option: null, confirmed: true)]
+            : q.kind == 'select' && options.isNotEmpty && options.length <= 4
+                ? [for (final (i, o) in options.indexed) (label: o, option: i, confirmed: null)]
+                : none;
     final heavy = status == Status.asking || widget.news;
     final name = marked(look, title(s), 0, widget.matched, look.text(size: TextSize.body, weight: heavy ? FontWeight.w600 : FontWeight.w400, height: 1.3));
     final last = s.last;
@@ -1109,18 +1194,22 @@ class _RowState extends State<_Row> {
       selected: widget.selected,
       label: label,
       excludeSemantics: true,
-      customSemanticsActions: widget.actions,
+      customSemanticsActions: {
+        for (final c in choices) CustomSemanticsAction(label: 'Answer ${c.label}'): () => _answer(q!, option: c.option, confirmed: c.confirmed),
+        ...widget.actions,
+      },
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTapDown: (_) => setState(() => _down = true),
         onTapCancel: () => setState(() => _down = false),
         onTapUp: (_) => setState(() => _down = false),
         onTap: () => widget.open(s.id),
-        child: Container(
-          color: _down || widget.selected ? look.wash : null,
+        child: AnimatedContainer(
+          duration: Duration(milliseconds: widget.lit ? 120 : 600),
+          color: _down || widget.selected || widget.lit ? look.wash : look.wash.withValues(alpha: 0),
           constraints: const BoxConstraints(minHeight: 44),
           padding: const EdgeInsets.fromLTRB(14, 11, 16, 11),
-          child: Row(children: [
+          child: Row(crossAxisAlignment: choices.isEmpty ? CrossAxisAlignment.center : CrossAxisAlignment.start, children: [
             _PiTile(agent: s.agent, dot: status == Status.asking ? look.asks : widget.news ? look.fresh : null),
             const SizedBox(width: 12),
             Expanded(
@@ -1147,14 +1236,163 @@ class _RowState extends State<_Row> {
                         if (where != null && said.isNotEmpty) const TextSpan(text: ' · '),
                         TextSpan(text: said),
                       ]),
-                      maxLines: 1,
+                      maxLines: choices.isEmpty ? 1 : 3,
                       overflow: TextOverflow.ellipsis,
                       style: look.text(size: TextSize.footnote, color: asks != null ? look.ink2 : look.ink3),
                     )),
                   ),
+                if (choices.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Wrap(spacing: 8, runSpacing: 8, children: [
+                      for (final (i, c) in choices.indexed)
+                        _Choice(
+                          lead: c.option == null ? null : '${i + 1}',
+                          label: c.label,
+                          enabled: !_sending,
+                          onTap: () => _answer(q!, option: c.option, confirmed: c.confirmed),
+                        ),
+                    ]),
+                  ),
               ]),
             ),
           ]),
+        ),
+      ),
+    );
+  }
+}
+
+// A chat held up from the list: its session's mark, name and status, then
+// its last exchange, the reader's message and what came after it, the
+// latest reply and the step running, cut short; what it asks, at the end.
+// Its channel is open while it shows (PircModel.peek), so that a chat not
+// opened lately comes.
+class _Peek extends StatefulWidget {
+  const _Peek({required this.model, required this.s, required this.news, this.named = true});
+  final PircModel model;
+  final SessionView s;
+  final bool news;
+  // With its mark, name and status at the top; not under a sheet's title.
+  final bool named;
+
+  @override
+  State<_Peek> createState() => _PeekState();
+}
+
+class _PeekState extends State<_Peek> {
+  @override
+  void initState() {
+    super.initState();
+    widget.model.peek(widget.s.id);
+  }
+
+  @override
+  void dispose() {
+    widget.model.unpeek(widget.s.id);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return ListenableBuilder(
+      listenable: widget.model,
+      builder: (context, _) {
+        final s = widget.model.session(widget.s.id) ?? widget.s;
+        final status = statusOf(s, widget.news ? {s.id} : const {});
+        final (colour, _, _, said) = statusLook(look, status, compacting: s.compacting);
+        final items = widget.model.chat(s.id)?.items ?? const <ChatItem>[];
+        final from = items.lastIndexWhere((i) => i is UserItem);
+        final user = from < 0 ? null : (items[from] as UserItem).text;
+        final after = from < 0 ? items : items.sublist(from + 1);
+        final reply = after.whereType<AssistantItem>().map((a) => a.blocks.where((b) => b.kind == 'text').map((b) => b.text.trim()).where((t) => t.isNotEmpty).join('\n\n')).where((t) => t.isNotEmpty).lastOrNull;
+        final step = switch (after.lastOrNull) { final ToolItem t when t.result == null => mainArg(t), _ => null };
+        final asks = (s.questions ?? const []).firstOrNull?.title;
+        final fallback = items.isEmpty ? s.last : null;
+        return ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 380),
+          child: SingleChildScrollView(
+            physics: const NeverScrollableScrollPhysics(),
+            reverse: true,
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+              if (widget.named) Row(children: [
+                _PiTile(agent: s.agent),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(title(s), maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.callout, weight: FontWeight.w600)),
+                    Text(said, style: look.text(size: TextSize.footnote, color: colour)),
+                  ]),
+                ),
+              ]),
+              if (user != null && user.trim().isNotEmpty)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Container(
+                    margin: EdgeInsets.only(top: widget.named ? 10 : 0, left: 40),
+                    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                    decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(14)),
+                    child: Text(user.trim(), maxLines: 3, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.footnote)),
+                  ),
+                ),
+              if (reply != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text(reply, maxLines: 7, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.footnote, color: look.ink2)),
+                ),
+              if (fallback != null && fallback.text.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text('${fallback.who == 'user' ? 'You: ' : ''}${fallback.text}', maxLines: 4, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.footnote, color: look.ink2)),
+                ),
+              if (step != null && step.isNotEmpty)
+                Container(
+                  margin: const EdgeInsets.only(top: 10),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                  decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(10)),
+                  child: Text(step, maxLines: 2, overflow: TextOverflow.ellipsis, style: look.mono(size: TextSize.caption, color: look.ink2)),
+                ),
+              if (asks != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text(asks, maxLines: 4, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.footnote, weight: FontWeight.w500, color: look.asks)),
+                ),
+            ]),
+          ),
+        );
+      },
+    );
+  }
+}
+
+// One of a question's answers, on its row: a select's with its number.
+class _Choice extends StatelessWidget {
+  const _Choice({this.lead, required this.label, required this.enabled, required this.onTap});
+  final String? lead;
+  final String label;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: enabled ? onTap : null,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 34),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(color: look.card, border: Border.all(color: look.rule, width: 1.5), borderRadius: BorderRadius.circular(10)),
+        child: Text.rich(
+          TextSpan(children: [
+            if (lead != null) TextSpan(text: '$lead  ', style: look.mono(size: TextSize.footnote, weight: FontWeight.w600, color: look.ink3)),
+            TextSpan(text: label),
+          ]),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: look.text(size: TextSize.footnote, weight: FontWeight.w500, color: enabled ? look.ink : look.ink3),
         ),
       ),
     );

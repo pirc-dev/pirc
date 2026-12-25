@@ -3662,6 +3662,65 @@ void main() {
     await tester.pump(const Duration(seconds: 46));
   });
 
+  testWidgets("a question a tap answers has its answers on its row: Yes answers it there, the chat stays closed, and a screen reader has them too", (tester) async {
+    await phone(tester);
+    final model = await fixture(tester);
+    final opened = <String>[];
+    await tester.pumpWidget(frame(SessionsScreen(model: model, open: opened.add), still: true));
+    await tester.pump();
+    final asking = model.sessions.firstWhere((s) => (s.questions ?? const []).isNotEmpty);
+    final semantics = tester.ensureSemantics();
+    final ids = tester.getSemantics(find.text(title(asking)).first).getSemanticsData().customSemanticsActionIds ?? const [];
+    expect({for (final id in ids) CustomSemanticsAction.getAction(id)!.label!}, containsAll(['Answer No', 'Answer Yes']));
+    semantics.dispose();
+    sent.clear();
+    await tester.tap(find.text('Yes', findRichText: true));
+    await tester.pump();
+    final answers = [for (final f in sent) if (f.hasRouted()) SessionMessage.fromBuffer(f.routed.payload)].where((m) => m.hasAnswer()).toList();
+    expect(answers, hasLength(1));
+    expect(answers.single.answer.questionId, 'q1');
+    expect(answers.single.answer.confirmed, isTrue);
+    expect(opened, isEmpty, reason: 'answered from the list');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 31));
+  });
+
+  testWidgets("a row held: its chat's last exchange above the menu", (tester) async {
+    await phone(tester);
+    final model = await fixture(tester);
+    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {})));
+    await tester.pump();
+    final s = model.sessions.firstWhere((s) => (model.chat(s.id)?.items ?? const []).whereType<UserItem>().isNotEmpty && (s.questions ?? const []).isEmpty);
+    final user = model.chat(s.id)!.items.whereType<UserItem>().last.text.trim();
+    expect(find.text(user), findsNothing);
+    final hold = await tester.startGesture(tester.getCenter(find.text(title(s)).first));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(seconds: 1));
+    await hold.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text(user), findsWidgets, reason: 'the message the reply answers');
+    expect(find.text('Rename…'), findsOneWidget, reason: 'the menu, under it');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 31));
+  }, variant: both);
+
+  testWidgets("back from a chat on a phone: its row lit a moment", (tester) async {
+    await phone(tester);
+    final model = await fixture(tester);
+    final back = ValueNotifier<String?>(null);
+    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, back: back), still: true));
+    await tester.pump();
+    final s = model.sessions.firstWhere((s) => (s.questions ?? const []).isEmpty);
+    Color? wash() => (tester.widget<AnimatedContainer>(find.ancestor(of: find.text(title(s)).first, matching: find.byType(AnimatedContainer)).first).decoration as BoxDecoration?)?.color;
+    expect(wash()?.a ?? 0, 0);
+    back.value = s.id;
+    await tester.pump();
+    expect(wash(), Look.light.wash);
+    await tester.pump(const Duration(milliseconds: 1200));
+    expect(wash()?.a ?? 0, 0, reason: 'only a moment');
+  });
+
   testWidgets("a row's menu: held, right-clicked or from a screen reader's actions; swiped, its read mark, Quit and More", (tester) async {
     await phone(tester);
     final model = await fixture(tester);
