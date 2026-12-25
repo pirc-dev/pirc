@@ -327,6 +327,18 @@ message SessionInfo {
   // its latest message. 0 from a pircd that keeps none: a client then keeps
   // its own.
   int64 read_at = 27;
+  // What the session is doing now, for a list: the newest tool call of its
+  // own log still running (a child's are its own). Unset when none runs.
+  // pircd sets it from Live and the call's entry, changing it at most every
+  // two seconds; an adapter leaves it unset.
+  Doing doing = 28;
+}
+
+message Doing {
+  // The call's ToolCall.kind.
+  uint32 kind = 1;
+  // Its ToolCall.summary, else its name; at most 200 characters.
+  string summary = 2;
 }
 
 message Latest {

@@ -71,6 +71,10 @@ export interface SessionView {
   // message they read (LastView.at). Absent where the computer keeps no
   // read marks: the page keeps its own (page/src/seen.ts).
   readAt?: number;
+  // What it is doing now: its newest tool call still running, by kind
+  // (ToolCall.kind: 1 read, 2 edit, 6 execute...) and in a line. Absent
+  // when none runs, or the computer does not say.
+  doing?: { kind: number; summary: string };
   // The chat's latest message, for the session list; absent before one.
   last?: LastView;
   // What the session has cost, in US dollars, and how full its context is

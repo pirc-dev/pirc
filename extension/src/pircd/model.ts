@@ -16,6 +16,7 @@ import { clone, create, equals, toBinary, type MessageInitShape } from "@bufbuil
 import type { Manifest, PiFrame } from "@pirc/protocol/local";
 import {
   applyEvent,
+  DoingSchema,
   EntrySchema,
   findEntry,
   pageFrom,
@@ -33,6 +34,7 @@ import {
   type Computer,
   type ComputerReply,
   type ComputerRequest,
+  type Doing,
   type ListPastSessions,
   type PastSessions,
   PastSessionsSchema,
@@ -107,6 +109,9 @@ export const WINDOW_BYTES_MAX = 16 << 20;
 /** How long a command's reply is kept for a resend under its idempotency key, and an upload for its prompt. */
 export const DEDUPE_MS = 10 * 60_000;
 export const UPLOAD_MAX = 20 << 20;
+/** How often a session's info may change for what it is doing (SessionInfo.doing), at most. */
+export const DOING_MS = 2_000;
+const DOING_CHARS = 200;
 /** How long an instance's sessions stay after its adapter's connection closes: a reload connects again. */
 export const ADAPTER_GRACE_MS = 2_000;
 // What one HostFrame may hold, below the channel's frame cap with room for
@@ -252,6 +257,11 @@ interface Held {
   // Requests closed lately, and answers with the agent by request.
   closed: Set<string>;
   answering: Map<string, bigint>;
+  // What its info says it is doing, when that last changed, and the change
+  // waiting for DOING_MS to pass.
+  doing?: Doing;
+  doingAt?: number;
+  doingTimer?: NodeJS.Timeout;
 }
 
 interface Sub {
@@ -514,11 +524,12 @@ export class ModelHost {
 
   private snapshot(a: AdapterLink, sessionId: string, state: SessionState, pushed = 0n): void {
     const key = keyOf(a.instance, sessionId);
-    this.stamp(sessionId, state.info);
+    const doing = doingOf(state);
+    this.stamp(sessionId, state.info, doing);
     let h = this.sessions.get(key);
     if (!h) {
       const from = (this.ended.get(key) ?? -1n) + 1n;
-      h = { key, instance: a.instance, session: sessionId, adapter: a, state, seq: from, base: from, reset: from, window: [], windowBytes: 0, heldBytes: 0, closed: new Set(), answering: new Map() };
+      h = { key, instance: a.instance, session: sessionId, adapter: a, state, seq: from, base: from, reset: from, window: [], windowBytes: 0, heldBytes: 0, closed: new Set(), answering: new Map(), doing, doingAt: this.now() };
       this.sessions.set(key, h);
       this.ended.delete(key);
       this.trim(h, true);
@@ -542,6 +553,10 @@ export class ModelHost {
       }
     }
     h.adapter = a;
+    h.doing = doing;
+    h.doingAt = this.now();
+    clearTimeout(h.doingTimer);
+    h.doingTimer = undefined;
     const infoChanged = !equals(SessionInfoSchema, h.state.info ?? create(SessionInfoSchema), state.info ?? create(SessionInfoSchema));
     h.state = state;
     h.seq++;
@@ -578,7 +593,7 @@ export class ModelHost {
     let repeated: Set<Entry> | undefined;
     for (const e of events) {
       const b = e.body;
-      if (b.case === "info") this.stamp(h.session, b.value);
+      if (b.case === "info") this.stamp(h.session, b.value, this.doingNow(h, b.value));
       h.seq++;
       if (b.case === "appended") {
         for (const x of b.value.entries) {
@@ -624,11 +639,55 @@ export class ModelHost {
     }
     this.o.onSession?.({ kind: "events", instance: h.instance, session: h.session, state: h.state, events, repeated });
     if (ended?.case === "ended") this.end(h, ended.value.reason, ended.value.replacedBy);
+    else this.doingCheck(h);
+  }
+
+  // What the session is doing, told in its info when it changes, at most
+  // every DOING_MS: a change sooner waits, and the latest goes then.
+  private doingCheck(h: Held): void {
+    if (h.doingTimer) return;
+    const doing = doingOf(h.state);
+    if (sameDoing(doing, h.doing)) return;
+    const wait = this.doingWait(h, doing, h.state.info);
+    if (wait <= 0) return this.doingSend(h);
+    h.doingTimer = setTimeout(() => {
+      h.doingTimer = undefined;
+      if (this.sessions.get(h.key) === h) this.doingSend(h);
+    }, wait);
+    h.doingTimer.unref?.();
+  }
+
+  // How long a change to `doing` waits: none once DOING_MS has passed, nor
+  // for a session no longer working to say it does nothing.
+  private doingWait(h: Held, doing: Doing | undefined, info: SessionInfo | undefined): number {
+    if (!doing && info?.state?.status !== 2) return 0;
+    return (h.doingAt ?? 0) + DOING_MS - this.now();
+  }
+
+  // What an info from the adapter says the session is doing: the change
+  // waiting, when it may go now, else what was told before.
+  private doingNow(h: Held, info: SessionInfo): Doing | undefined {
+    const doing = doingOf(h.state);
+    if (sameDoing(doing, h.doing) || this.doingWait(h, doing, info) > 0) return h.doing;
+    h.doing = doing;
+    h.doingAt = this.now();
+    return doing;
+  }
+
+  private doingSend(h: Held): void {
+    const doing = doingOf(h.state);
+    if (!h.state.info || sameDoing(doing, h.doing)) return;
+    h.doing = doing;
+    h.doingAt = this.now();
+    const info = clone(SessionInfoSchema, h.state.info);
+    info.doing = doing;
+    this.events(h, [create(SessionEventSchema, { body: { case: "info", value: info } })]);
   }
 
   // A session ends: every client is told, and sends to it are refused.
   private end(h: Held, reason: number, replacedBy: string): void {
     this.sessions.delete(h.key);
+    clearTimeout(h.doingTimer);
     this.o.onSession?.({ kind: "ended", instance: h.instance, session: h.session, state: h.state, reason, replacedBy });
     this.ended.set(h.key, h.seq);
     if (this.ended.size > ENDED_KEPT) this.ended.delete(this.ended.keys().next().value!);
@@ -1139,11 +1198,14 @@ export class ModelHost {
     return info?.sessionId || session;
   }
 
-  // The info as clients get it: with the session's read mark, one seeded
-  // at its latest message (or 1, before one) the first time it is seen.
-  private stamp(session: string, info: SessionInfo | undefined): void {
+  // The info as clients get it: with what the session is doing, and its
+  // read mark, one seeded at its latest message (or 1, before one) the
+  // first time it is seen.
+  private stamp(session: string, info: SessionInfo | undefined, doing: Doing | undefined): void {
+    if (!info) return;
+    info.doing = doing;
     const reads = this.o.reads;
-    if (!reads || !info) return;
+    if (!reads) return;
     const key = ModelHost.readKey(session, info);
     let at = reads.get(key);
     if (at === undefined) {
@@ -1248,4 +1310,20 @@ export class ModelHost {
       (e) => this.reject(c, clientSeq, "", INVALID, (e as Error).message),
     );
   }
+}
+
+/** What a session is doing: the newest tool call of its own log still running. */
+export function doingOf(s: SessionState): Doing | undefined {
+  let call: Entry | undefined;
+  for (const id of Object.keys(s.live?.tools ?? {})) {
+    const e = findEntry(s, id);
+    if (e && !e.childId && e.kind.case === "call" && (!call || e.at > call.at)) call = e;
+  }
+  if (call?.kind.case !== "call") return undefined;
+  const c = call.kind.value;
+  return create(DoingSchema, { kind: c.kind, summary: [...(c.summary || c.name)].slice(0, DOING_CHARS).join("") });
+}
+
+function sameDoing(a: Doing | undefined, b: Doing | undefined): boolean {
+  return a === b || (!!a && !!b && equals(DoingSchema, a, b));
 }

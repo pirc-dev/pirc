@@ -201,6 +201,7 @@ export class Derivation {
       pinned: info?.pinned ?? 0,
       hidden: info?.hidden ?? false,
       readAt: info?.readAt ? ms(info.readAt) : undefined,
+      doing: info?.doing ? { kind: info.doing.kind, summary: info.doing.summary } : undefined,
       latestMessage: latest?.text ? { fromUser: latest.from !== 0, text: latest.text, at: latest.at ? ms(latest.at) : undefined } : undefined,
       // v2 only where it is offered and its frames fit.
       models: (this.ctx.v2?.() ?? true) && this.ctx.budget() >= V2_FRAME_MIN ? [2] : [],

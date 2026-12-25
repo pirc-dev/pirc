@@ -8,6 +8,10 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- pircd: a session's info says what it is doing now, for a list: its
+  newest tool call still running, by kind and in a line (SessionInfo
+  `doing`, and `doing` on today's announcements), changing at most every
+  two seconds. Nothing to change in an agent's adapter.
 - Android app: the lock in Settings is named for what the phone asks
   with: "face unlock" or "a fingerprint" when it has only that one, and
   "the phone's unlock" when it has both or no strong biometric. It said

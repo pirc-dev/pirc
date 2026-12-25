@@ -116,6 +116,9 @@ message SessionAnnouncement {
   // later and it is not working. Unset where the computer keeps none: a
   // client then keeps its own.
   google.protobuf.Timestamp read_at = 33;
+  // What the session is doing now: its newest tool call still running
+  // (v2alpha1 SessionInfo.doing). Unset when none runs.
+  Doing doing = 34;
 }
 
 // A message as a list of sessions shows it: its first line with text in
@@ -131,6 +134,14 @@ message LatestMessage {
   string text = 2;
   // When pi recorded it.
   google.protobuf.Timestamp at = 3;
+}
+
+message Doing {
+  // 1 read, 2 edit, 3 delete, 4 move, 5 search, 6 execute, 7 think,
+  // 8 fetch, 9 switch mode, 10 other, 11 ask, 12 start an agent.
+  uint32 kind = 1;
+  // The call in a line: the command, the path. At most 200 characters.
+  string summary = 2;
 }
 
 // Something a session did worth telling the person of: a client that shows

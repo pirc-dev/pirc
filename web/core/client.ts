@@ -252,6 +252,7 @@ function sessionView(id: string, e: SessionEntry, a: SessionAnnouncement): Sessi
     ...(a.pinned > 0 ? { pinned: a.pinned } : {}),
     ...(a.hidden ? { hidden: true as const } : {}),
     ...(a.readAt ? { readAt: ms(a.readAt) } : {}),
+    ...(a.doing?.summary ? { doing: { kind: a.doing.kind, summary: a.doing.summary } } : {}),
     ...(questions.length ? { questions } : {}),
     ...(notice ? { notice } : {}),
     ...(last ? { last } : {}),
