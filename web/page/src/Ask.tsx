@@ -4,7 +4,8 @@
 // written (asked.ts), then the answer. A confirm's No and Yes and a
 // select's options go with a note for pi, if one is written, which pi
 // reads with what follows from the answer; an input's own text is the
-// answer. "Dismiss and stop turn", in red and asked first, closes the question and stops the turn. The terminal can
+// answer. "Dismiss and stop turn", in red and asked first, closes the question and stops the turn; with no
+// turn running, "Dismiss" closes it alone, as Escape would. The terminal can
 // still answer it; whichever answers first wins, and the composer comes
 // back once it is gone. An editor or a custom dialog can be answered only
 // in pi's terminal: it says so, with where pi runs, and Stop, which ends
@@ -175,11 +176,17 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
           {answerable ? `${agent} asks` : `${agent} asks in its terminal`}
         </span>
         {p.more > 0 && <span className="text-[12.5px] text-ink3 min-w-0 truncate">{p.more} more after this one</span>}
-        {answerable && (
+        {/* With no turn running (a command's dialog, such as /mcp's) there
+            is nothing to stop: Dismiss alone, as the terminal's Escape. */}
+        {answerable && (p.session.working ? (
           <button className="-my-1.5 ml-auto min-h-11 px-1 font-medium text-block hover:underline disabled:opacity-40 flex-none text-[13px] whitespace-nowrap" disabled={sending} aria-haspopup="dialog" onClick={() => setStopping(true)}>
             Dismiss and stop turn
           </button>
-        )}
+        ) : (
+          <button className="-my-1.5 ml-auto min-h-11 px-1 font-medium text-ink2 hover:underline disabled:opacity-40 flex-none text-[13px] whitespace-nowrap" disabled={sending} onClick={() => form ? void live.model(p.session.id, { answer: { requestId: form.req.id, revision: form.req.revision, dismiss: true } }).catch(() => {}) : void answer({ dismissed: true })}>
+            Dismiss
+          </button>
+        ))}
       </div>
       {/* A questionnaire's questions are its title, each in its step. */}
       {items.length === 0 && (

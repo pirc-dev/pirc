@@ -455,7 +455,7 @@ export class Questions {
   private answerMcp(p: Pending, a: Answer): string | undefined {
     const h = p.mcp!.view.inputHandler;
     if (!listed(h) || h.items.map((i) => i.value).join("\n") !== (p.options ?? []).join("\n")) return "pi's MCP manager shows something else now; answer what it shows";
-    if (a.note.trim()) return "a note cannot go with this menu's choice";
+    // A note goes after the choice, as with any command's dialog (live.ts).
     const v = a.value;
     if (v.case === "dismissed") {
       p.mcp!.chosen = true;

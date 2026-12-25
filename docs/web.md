@@ -820,7 +820,9 @@ HTTPS). On iOS, push works only for an app added to the home screen (iOS
   select's options (tinted with the accent: a grey fill is a button that
   cannot be pressed) go with an optional note for pi, "Dismiss and stop turn"
   (in red, and asked first: "Stop the turn?", since a stray tap by the
-  header would end the turn) closes the question and stops pi's turn,
+  header would end the turn) closes the question and stops pi's turn;
+  with no turn running (a command's dialog, such as /mcp's), "Dismiss"
+  alone closes it as Escape would,
   an input's text is the answer, a questionnaire (the model's
   ask_user_question, `design.md`, section 8) is asked a question at a
   time, as its own dialog asks it: a step for each by its label, marked

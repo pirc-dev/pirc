@@ -582,7 +582,8 @@ function Gallery() {
   else if (screen === "chat" || screen === "working" || screen === "asks" || open !== undefined) {
     const picked = sessions.find((s) => s.id === open) ?? relay;
     const done = screen === "chat" || (open !== undefined && !picked.working);
-    chat = <Chat key={open ?? screen} id={picked.id} session={{ ...picked, working: !done }} chat={chatOf(done ? finished : screen === "asks" && open === undefined ? waiting : working)} back={back} wide={wide} show={(s) => {
+    // &idle: no turn running, as with a command's dialog (/mcp's).
+    chat = <Chat key={open ?? screen} id={picked.id} session={{ ...picked, working: !done && !new URLSearchParams(location.search).has("idle") }} chat={chatOf(done ? finished : screen === "asks" && open === undefined ? waiting : working)} back={back} wide={wide} show={(s) => {
       setScope(s);
       if (!wide) setOpen(undefined);
     }} />;
