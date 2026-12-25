@@ -175,9 +175,10 @@ export function RowMenu<A extends string>(p: { label: string; items: RowItem<A>[
 }
 
 // On a touch screen, held: the same menu as a sheet from the bottom.
-export function RowSheet<A extends string>(p: { label: string; items: RowItem<A>[]; pick: (act: A) => void; close: () => void }) {
+export function RowSheet<A extends string>(p: { label: string; items: RowItem<A>[]; pick: (act: A) => void; close: () => void; peek?: React.ReactNode }) {
   return (
     <Sheet title={p.label} done="Cancel" close={p.close}>
+      {p.peek}
       <SheetGroup>
         {p.items.map((x) => <SheetRow key={x.act} label={x.label} danger={x.danger} disabled={x.disabled} onClick={() => p.pick(x.act)} />)}
       </SheetGroup>

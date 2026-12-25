@@ -447,6 +447,8 @@ const notify = new URLSearchParams(location.search).get("notify") ?? "off";
   const real = api.call;
   api.call = (async (path: string, body?: unknown) => {
     if (path === "/api/push") return { publicKey: "AA" };
+    // A row held: the chat it peeks at.
+    if (path.startsWith("/api/chat/") && !path.endsWith("/older")) return { chat: { items: working, truncated: true, loading: false } };
     if (path.startsWith("/api/push/")) {
       console.info("push", path);
       return { ok: true };
@@ -509,7 +511,8 @@ const REQUESTS: Record<string, RequestView> = {
     ] },
   },
 };
-if (screen === "asks") sessions[3] = {
+// screen=rows: the same session asking, seen from the list.
+if (screen === "asks" || screen === "rows") sessions[3] = {
   ...sessions[3],
   working: true,
   questions: [asking, ...(asked === "guard" ? [] : [QUESTIONS.confirm])],

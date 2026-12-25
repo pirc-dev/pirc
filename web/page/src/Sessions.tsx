@@ -9,7 +9,8 @@
 // since it was last open here.
 import { memo, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { rank } from "../../core/fuzzy.ts";
-import type { PendingHostView, SessionView } from "../../core/view.ts";
+import type { ChatView, PendingHostView, SessionView } from "../../core/view.ts";
+import { mainArg } from "../../core/tools.ts";
 import { JoinRequests } from "./Hosts.tsx";
 import { afterLayers, useLayer } from "./layer.ts";
 import { screenKeyboard } from "./viewport.ts";
@@ -22,7 +23,7 @@ import { resubscribe } from "./Notify.tsx";
 import { free, useKey, useKeys } from "./keys.ts";
 import { compare, nextWaiting, pinnedOf, pinPlace } from "../../core/order.ts";
 import { markSeen, markUnseen, onSeen, withNews } from "./seen.ts";
-import { live } from "./live.ts";
+import { api, live } from "./live.ts";
 import type { Run } from "./chat.ts";
 import { announce } from "./announce.ts";
 import { Actions } from "./SessionSheets.tsx";
@@ -158,6 +159,19 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     setRowMenu({ id: s.id, at });
   };
   const rowSession = rowMenu && p.sessions.find((s) => s.id === rowMenu.id);
+  // On a phone, back from a chat: its row brought into view and lit a
+  // moment, so that the eye finds its place.
+  const [lit, setLit] = useState<string>();
+  const was = useRef(p.selected);
+  useEffect(() => {
+    const left = was.current;
+    was.current = p.selected;
+    if (p.wide || !left || p.selected) return;
+    setLit(left);
+    requestAnimationFrame(() => document.querySelector(`[data-row="${CSS.escape(left)}"]`)?.scrollIntoView({ block: "nearest" }));
+    const t = setTimeout(() => setLit(undefined), 1100);
+    return () => clearTimeout(t);
+  }, [p.selected, p.wide]);
   // A host's or group's line's menu, the same way: its page, a new agent
   // there, folding it.
   const [lineMenu, setLineMenu] = useState<{ name: string; items: RowItem<LineAct>[]; act: (a: LineAct) => void; at?: { x: number; y: number }; back?: HTMLElement }>();
@@ -182,6 +196,11 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
       setNotice({ text: (e as Error).message, bad: true });
       return undefined;
     }
+  };
+  // A question answered from its row: its chat stays closed.
+  const answer = async (s: SessionView, body: { option?: number; confirmed?: boolean }) => {
+    const q = s.questions?.[0];
+    if (q) await run(s.id)("answer", { questionId: q.id, ...body });
   };
   const pick = (act: RowAct) => {
     const s = rowSession;
@@ -314,7 +333,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [query, p.sessions, host, group, filter]);
   const pin = (s: SessionView) => void run(s.id)("pin", { pinned: s.pinned ? 0 : Date.now() });
-  const row = (s: SessionView, window?: string) => <Row key={s.id} session={s} window={window} open={p.open} menu={menuOf} pin={pin} news={news.has(s.id)} now={now} selected={s.id === p.selected} dense={p.wide} />;
+  const row = (s: SessionView, window?: string) => <Row key={s.id} session={s} window={window} open={p.open} menu={menuOf} pin={pin} answer={answer} lit={s.id === lit} news={news.has(s.id)} now={now} selected={s.id === p.selected} dense={p.wide} />;
   const box = useRef<HTMLDivElement>(null);
   const lines = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLDivElement>(null);
@@ -434,7 +453,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
           setRowMenu(undefined);
           if (refocus) document.querySelector<HTMLElement>(`[data-row="${CSS.escape(rowSession.id)}"]`)?.focus();
         }} />
-        : <RowSheet label={title(rowSession)} items={rowItems(rowSession, news.has(rowSession.id), true, movesOf(rowSession))} pick={pick} close={rowLayer.close} />)}
+        : <RowSheet label={title(rowSession)} items={rowItems(rowSession, news.has(rowSession.id), true, movesOf(rowSession))} pick={pick} close={rowLayer.close} peek={<Peek session={rowSession} />} />)}
       {lineMenu && (lineMenu.at
         ? <RowMenu label={lineMenu.name} items={lineMenu.items} at={lineMenu.at} pick={pickLine} close={(refocus) => {
           setLineMenu(undefined);
@@ -539,6 +558,8 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
             open={p.open}
             menu={menuOf}
             pin={pin}
+            answer={answer}
+            lit={s.id === lit}
             news={news.has(s.id)}
             now={now}
             selected={s.id === p.selected}
@@ -612,7 +633,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
       <p className={`${dense ? "px-4 pt-2" : "px-6 pt-1"} pb-1.5 text-[12.5px] text-ink3`}>
         {found.length === 0 ? `No session matches “${query.trim()}”` : `${found.length} ${found.length === 1 ? "match" : "matches"}, best first`}
       </p>
-      <ul className={card}>{found.map(({ item: s, match }) => <Row key={s.id} session={s} open={p.open} menu={menuOf} matched={new Set(match.positions)} news={news.has(s.id)} now={now} selected={s.id === p.selected} dense={dense} at={placeOf(s)} />)}</ul>
+      <ul className={card}>{found.map(({ item: s, match }) => <Row key={s.id} session={s} open={p.open} menu={menuOf} answer={answer} matched={new Set(match.positions)} news={news.has(s.id)} now={now} selected={s.id === p.selected} dense={dense} at={placeOf(s)} />)}</ul>
     </>
   );
   // Searching, before a word: every session, the most recent first. Beside
@@ -810,7 +831,7 @@ const unavailableWord = (l: Launcher, now: number) => (l.offlineSince ? `offline
 // What gives way to a row's buttons shown with a mouse over it.
 const HOVER_HIDES = "[@media(hover:hover)]:group-focus-within:invisible [@media(hover:hover)]:group-hover:invisible";
 
-function CardRow(p: { session: SessionView; news: boolean; matched?: Set<number>; time: string; at?: string; dense?: boolean }) {
+function CardRow(p: { session: SessionView; news: boolean; matched?: Set<number>; time: string; at?: string; dense?: boolean; wrap?: boolean }) {
   const s = p.session;
   const q = s.questions?.[0];
   // Asking, without the question held (not watched): its title from the state.
@@ -832,7 +853,7 @@ function CardRow(p: { session: SessionView; news: boolean; matched?: Set<number>
           </span>
         </span>
         {(p.at || said) && (
-          <span className={`mt-px block truncate [@media(hover:hover)]:group-focus-within:pr-14 [@media(hover:hover)]:group-hover:pr-14 ${p.dense ? "text-[12.5px]" : "text-[13.5px]"} leading-snug ${q || bare || waits ? "text-ink2" : "text-ink3"}`}>
+          <span className={`mt-px block ${p.wrap ? "line-clamp-3" : "truncate"} [@media(hover:hover)]:group-focus-within:pr-14 [@media(hover:hover)]:group-hover:pr-14 ${p.dense ? "text-[12.5px]" : "text-[13.5px]"} leading-snug ${q || bare || waits ? "text-ink2" : "text-ink3"}`}>
             {p.at && <span className="font-medium text-ink2">{p.at}</span>}{p.at && said && " · "}{said}
           </span>
         )}
@@ -1055,10 +1076,21 @@ interface Drag {
   end: () => void;
 }
 
-function Row(p: { session: SessionView; window?: string; open: (id: string) => void; menu: (s: SessionView, at?: { x: number; y: number }) => void; pin?: (s: SessionView) => void; matched?: Set<number>; news: boolean; now: number; selected?: boolean; dense?: boolean; at?: string; drag?: Drag; drop?: "before" | "after" }) {
+function Row(p: { session: SessionView; window?: string; open: (id: string) => void; menu: (s: SessionView, at?: { x: number; y: number }) => void; pin?: (s: SessionView) => void; answer?: (s: SessionView, body: { option?: number; confirmed?: boolean }) => Promise<void>; lit?: boolean; matched?: Set<number>; news: boolean; now: number; selected?: boolean; dense?: boolean; at?: string; drag?: Drag; drop?: "before" | "after" }) {
   const s = p.session;
   const press = useMenuPress((at) => p.menu(s, at));
   const last = s.last;
+  const choices = choicesOf(s, !!p.answer);
+  const [sending, setSending] = useState(false);
+  const reply = async (body: { option?: number; confirmed?: boolean }) => {
+    if (sending) return;
+    setSending(true);
+    try {
+      await p.answer!(s, body);
+    } finally {
+      setSending(false);
+    }
+  };
   // Beside the chat, the session open in it is marked.
   const selected = p.selected ? "bg-wash shadow-none before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-ink" : "";
   const said = rowSaid({
@@ -1076,7 +1108,7 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
   return (
     <li
       data-line
-      className={`group relative ${p.drop === "before" ? "shadow-[inset_0_2px_0_var(--color-ink)]" : p.drop === "after" ? "shadow-[inset_0_-2px_0_var(--color-ink)]" : ""}`}
+      className={`group relative transition-colors ${p.lit ? "bg-wash duration-100" : "duration-700"} ${p.drop === "before" ? "shadow-[inset_0_2px_0_var(--color-ink)]" : p.drop === "after" ? "shadow-[inset_0_-2px_0_var(--color-ink)]" : ""}`}
       {...(p.drag ? {
         draggable: true,
         onDragStart: (e: React.DragEvent) => {
@@ -1102,8 +1134,25 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
         aria-keyshortcuts="Shift+F10"
         data-row={s.id}
       >
-        <CardRow session={s} news={p.news} matched={p.matched} time={last ? ago(last.at, p.now) : ""} at={p.at} dense={p.dense} />
+        <CardRow session={s} news={p.news} matched={p.matched} time={last ? ago(last.at, p.now) : ""} at={p.at} dense={p.dense} wrap={choices.length > 0} />
       </button>
+      {choices.length > 0 && (
+        <div className={`flex flex-wrap gap-2 ${p.dense ? "pb-2 pl-[54px] pr-3" : "pb-2.5 pl-[60px] pr-4"}`}>
+          {choices.map((c) => (
+            <button
+              key={c.label}
+              data-skip
+              disabled={sending}
+              aria-label={`Answer ${c.label}`}
+              className="min-h-[34px] max-w-full rounded-[10px] border-[1.5px] border-rule bg-card px-3 text-left text-[13.5px] font-medium text-ink active:bg-wash disabled:text-ink3"
+              onClick={() => void reply(c.body)}
+            >
+              {c.lead && <span className="mr-2 font-mono text-[12px] font-semibold text-ink3">{c.lead}</span>}
+              {c.label}
+            </button>
+          ))}
+        </div>
+      )}
       {/* With a mouse, over the row or with the focus in it: its menu, so
           that it can be found without knowing to right-click. Out of the tab
           order, which the menu key and Shift+F10 on the row stand for. */}
@@ -1134,6 +1183,52 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
         <Icon name="more" className="size-5" />
       </button>
     </li>
+  );
+}
+
+// The answers a tap gives a session's question from its row: a confirm's,
+// or a select's of four at most; none for any other.
+function choicesOf(s: SessionView, can: boolean): { label: string; lead?: string; body: { option?: number; confirmed?: boolean } }[] {
+  const q = s.questions?.[0];
+  if (!can || !q?.answerable) return [];
+  if (q.kind === "confirm") return [{ label: "No", body: { confirmed: false } }, { label: "Yes", body: { confirmed: true } }];
+  const o = q.options ?? [];
+  if (q.kind === "select" && o.length > 0 && o.length <= 4) return o.map((label, i) => ({ label, lead: String(i + 1), body: { option: i } }));
+  return [];
+}
+
+// A row held on a touch screen: its chat's last exchange above the menu,
+// as the apps' lifted row: the reader's message, the latest reply and the
+// step running, cut short; what it asks, at the end. Read as held now,
+// nothing watched for it; the row's own line when none is.
+function Peek(p: { session: SessionView }) {
+  const s = p.session;
+  const [chat, setChat] = useState<ChatView | null>();
+  useEffect(() => {
+    let on = true;
+    api.call<{ chat: ChatView | null }>(`/api/chat/${encodeURIComponent(s.id)}`).then((r) => on && setChat(r.chat), () => on && setChat(null));
+    return () => {
+      on = false;
+    };
+  }, [s.id]);
+  const items = chat?.items ?? [];
+  const from = items.findLastIndex((i) => i.kind === "user");
+  const user = from < 0 ? undefined : (items[from] as { text: string }).text.trim();
+  const after = from < 0 ? items : items.slice(from + 1);
+  const reply = after.flatMap((i) => (i.kind === "assistant" ? [i.blocks.filter((b) => b.kind === "text").map((b) => b.text.trim()).filter(Boolean).join("\n\n")] : [])).filter(Boolean).at(-1);
+  const end = after.at(-1);
+  const step = end?.kind === "tool" && !end.result ? mainArg(end) : undefined;
+  const asked = s.questions?.[0]?.title;
+  const fallback = chat !== undefined && items.length === 0 && s.last ? `${s.last.who === "user" ? "You: " : ""}${s.last.text}` : undefined;
+  return (
+    <div className="mx-4 mb-3 flex max-h-[45vh] flex-col justify-end gap-2.5 overflow-hidden rounded-[14px] bg-sheet-card p-3.5 text-[13.5px] leading-snug">
+      {user && <p className="ml-10 line-clamp-3 self-end rounded-[14px] bg-wash px-3 py-2 text-ink">{user}</p>}
+      {reply && <p className="line-clamp-6 whitespace-pre-line text-ink2">{reply}</p>}
+      {fallback && <p className="line-clamp-4 text-ink2">{fallback}</p>}
+      {step && <p className="line-clamp-2 rounded-[10px] bg-wash px-2.5 py-1.5 font-mono text-[12px] text-ink2">{step}</p>}
+      {asked && <p className="line-clamp-4 font-medium text-attn">{asked}</p>}
+      {chat === undefined && <p className="text-ink3">Loading…</p>}
+    </div>
   );
 }
 

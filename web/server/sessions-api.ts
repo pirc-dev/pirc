@@ -314,6 +314,13 @@ export function sessionApi(app: Hono, o: SessionApiOptions): void {
     });
   });
 
+  // A chat's latest items as held now, for a peek from the list: nothing
+  // watched or opened for it; null when none is held.
+  app.get("/api/chat/:id", o.guard(false), (c) => {
+    const chat = o.client.chat(c.req.param("id"));
+    return c.json({ chat: chat ? tailOf(chat, 12) : null });
+  });
+
   // A chat's items before the one with ID before, as the page asks for
   // them when its reader scrolls up (stream.ts, tailOf); id is the stream's
   // position they are as of. 409 when the chat no longer has that item: it
