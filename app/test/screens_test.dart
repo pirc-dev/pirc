@@ -3371,6 +3371,76 @@ void main() {
       }
     });
 
+    Question lone() => Question(id: 'q10', kind: QuestionKind.QUESTION_KIND_QUESTIONNAIRE, title: 'Which devices should still reach the endpoint?', answerable: true, askedAt: ts(now), items: [
+          QuestionnaireItem(header: 'Devices', question: 'Which devices should still reach the endpoint?', options: [
+            QuestionnaireOption(label: 'Only the phones', description: 'The laptops go through the other one.'),
+            QuestionnaireOption(label: 'Phones and laptops', description: 'Every personal device keeps its access.'),
+            QuestionnaireOption(label: 'Every peer', description: 'Nothing changes for now; I only add the logging.'),
+            QuestionnaireOption(label: 'Not sure', description: 'I check which devices stay connected, then come back with what I find.'),
+          ]),
+        ]);
+
+    testWidgets('a question asked alone, typed into with the keyboard up: the question above, Send below, in view', (tester) async {
+      for (final (size, keyboard) in [(const Size(390, 844), 336.0), (const Size(375, 667), 260.0)]) {
+        await tester.pumpWidget(const SizedBox());
+        final model = await asked(tester, lone(), size: size);
+        tester.view.physicalSize = size * 3;
+        await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1'), size: size, keyboard: keyboard));
+        await tester.enterText(find.byType(CupertinoTextField), 'What would the endpoint expose, and to whom?');
+        await tester.pump();
+        expect(tester.takeException(), isNull, reason: 'nothing overflows at $size');
+        final above = size.height - keyboard;
+        for (final t in ['Which devices should still reach the endpoint?', 'Send your answer']) {
+          final r = tester.getRect(find.text(t));
+          expect(r.top, greaterThanOrEqualTo(0), reason: '$t on the screen at $size');
+          expect(r.bottom, lessThanOrEqualTo(above), reason: '$t above the keyboard at $size');
+        }
+        await tester.pump(const Duration(seconds: 46));
+      }
+    });
+
+    testWidgets("a question asked alone: one box, own words or a note on the option picked; Send says what goes", (tester) async {
+      await asked(tester, lone());
+      Future<void> tap(String text) async {
+        await tester.ensureVisible(find.text(text).last);
+        await tester.pump();
+        await tester.tap(find.text(text).last);
+        await tester.pump();
+      }
+
+      expect(find.byType(CupertinoTextField), findsOneWidget, reason: 'no second box for a note');
+      expect(find.text('Pick one, or answer in your own words'), findsOneWidget);
+      expect(find.text('Pick one or write an answer'), findsOneWidget);
+      // Picked: the box is for a note, and Send names the option.
+      await tap('Not sure');
+      expect(find.text('Send “Not sure”'), findsOneWidget);
+      expect(find.widgetWithText(CupertinoTextField, 'Add a note for pi (optional)'), findsOneWidget);
+      await tester.enterText(find.byType(CupertinoTextField), 'Check the hub first');
+      await tester.pump();
+      expect(find.text('Send “Not sure” with your note'), findsOneWidget, reason: 'typing keeps the pick');
+      sent.clear();
+      await tap('Send “Not sure” with your note');
+      var a = answered();
+      expect([for (final r in a.questionnaire.replies) '${r.options} ${r.text}'], ['[3] ']);
+      expect(a.note, 'Check the hub first');
+      await tester.pump(const Duration(seconds: 46));
+
+      // Tapped again, the option lets go: the words are the answer.
+      await tester.pumpWidget(const SizedBox());
+      await asked(tester, lone());
+      await tap('Only the phones');
+      await tap('Only the phones');
+      expect(find.text('Pick one or write an answer'), findsOneWidget);
+      await tester.enterText(find.byType(CupertinoTextField), 'Only mine');
+      await tester.pump();
+      sent.clear();
+      await tap('Send your answer');
+      a = answered();
+      expect([for (final r in a.questionnaire.replies) '${r.options} ${r.text}'], ['[] Only mine']);
+      expect(a.note, '');
+      await tester.pump(const Duration(seconds: 46));
+    });
+
     for (final b in [Brightness.light, Brightness.dark]) {
       testWidgets('a confirm: its text as written, the tool waiting on it, Yes with a note, ${b.name}', (tester) async {
         await asked(tester, confirm(), brightness: b);
@@ -3612,8 +3682,8 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
     expect(sent.where((f) => f.hasRouted() && SessionMessage.fromBuffer(f.routed.payload).hasAbort()), hasLength(1));
-    // The chat dragged puts the screen's keyboard away: an iPhone's has no
-    // key for it.
+    // The chat dragged puts the screen's keyboard away at once, on Android;
+    // on an iPhone, the keyboard follows the finger (below).
     await tester.showKeyboard(find.byType(CupertinoTextField));
     expect(inBox(), isTrue);
     await tester.drag(find.byType(CustomScrollView).first, const Offset(0, 120));
@@ -3636,6 +3706,51 @@ void main() {
     expect(inBox(), isFalse, reason: 'a click, as on a computer');
     await tester.pump(const Duration(seconds: 46));
   });
+
+  testWidgets('on an iPhone the chat dragged into the keyboard takes it down with the finger; up again, it stays', (tester) async {
+    await phone(tester);
+    final model = await fixture(tester);
+    const id = '0101010101010101-i3';
+    const keyboard = 336.0;
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: id), keyboard: keyboard));
+    await tester.pump();
+    await tester.showKeyboard(find.byType(CupertinoTextField));
+    await tester.pump();
+    bool inBox() => FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<CupertinoTextField>() != null;
+    double box() => tester.getRect(find.byType(CupertinoTextField)).bottom;
+    final resting = box();
+    expect(resting, lessThan(844 - keyboard));
+    tester.testTextInput.log.clear();
+    List<String> told() => [for (final c in tester.testTextInput.log) c.method].where((m) => m.contains('InteractiveKeyboard')).toList();
+    // A finger in the chat, down past the box into the keyboard: the
+    // engine told where it is, and the box with the finger.
+    final g = await tester.startGesture(const Offset(200, 250));
+    for (var y = 270.0; y <= 760; y += 20) {
+      await g.moveTo(Offset(200, y));
+      await tester.pump();
+    }
+    expect(inBox(), isTrue, reason: 'a drag alone does not put it away');
+    expect(told(), contains('TextInput.onPointerMoveForInteractiveKeyboard'));
+    expect(box(), greaterThan(resting + 150), reason: 'the box follows the finger down');
+    // Back up and let go: the keyboard's room comes back.
+    for (var y = 740.0; y >= 300; y -= 20) {
+      await g.moveTo(Offset(200, y));
+      await tester.pump();
+    }
+    await g.up();
+    await tester.pump();
+    expect(told().last, 'TextInput.onPointerUpForInteractiveKeyboard');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(box(), closeTo(resting, 1));
+    expect(inBox(), isTrue);
+    // A drag that starts in the box selects its words: nothing is told.
+    tester.testTextInput.log.clear();
+    await tester.dragFrom(tester.getCenter(find.byType(CupertinoTextField)), const Offset(0, 300));
+    await tester.pump();
+    expect(told(), isEmpty);
+    await tester.pump(const Duration(seconds: 46));
+  }, variant: ios);
 
   testWidgets('a turn that ends while its chat is on screen is read, one that ends after it is left is news', (tester) async {
     await phone(tester);

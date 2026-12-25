@@ -52,6 +52,7 @@ import 'usage.dart';
 import 'side.dart';
 import 'wide.dart';
 import 'keys.dart';
+import 'keyboard_drag.dart';
 import 'launch.dart';
 import 'adaptive.dart';
 
@@ -588,7 +589,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
   Widget build(BuildContext context) {
     final look = Look.of(context);
     final model = widget.model;
-    return ListenableBuilder(
+    return KeyboardDrag(child: ListenableBuilder(
       listenable: model,
       builder: (context, _) {
         final s = model.session(widget.id);
@@ -742,10 +743,10 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
                             child: CustomScrollView(
                               controller: _scroll,
                               physics: _PinnedEnd(() => _atEnd),
-                              // Dragged, the chat puts the keyboard away, as in
-                              // Messages: an iPhone's has no key for it, and its
-                              // return key makes a line.
-                              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                              // Dragged, the chat puts the keyboard away: on an
+                              // iPhone, as in Messages, by taking it down with
+                              // the finger (KeyboardDrag); elsewhere, at once.
+                              keyboardDismissBehavior: dragDismisses,
                               // Each split laid out anew: a row that changes list
                               // would keep where it was in the other.
                               center: ValueKey('newer $split'),
@@ -784,7 +785,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
           ),
         );
       },
-    );
+    ));
   }
 
   // The chat, and the run of tool calls opened out of it: beside it on a

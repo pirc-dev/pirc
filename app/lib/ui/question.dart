@@ -24,6 +24,7 @@ import 'selectable.dart';
 import 'adaptive.dart';
 import 'agent_mark.dart' show agentNameOf;
 import 'keys.dart';
+import 'keyboard_drag.dart';
 
 class QuestionDock extends StatefulWidget {
   const QuestionDock({super.key, required this.q, required this.more, required this.model, required this.session, this.room});
@@ -107,12 +108,17 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
   TextEditingController _ownOf(int i) => _own.putIfAbsent(i, () {
         final c = TextEditingController();
         c.addListener(() {
-          // A single choice is an option or the person's words, not both.
-          if (c.text.trim().isNotEmpty && widget.q.items?[i].multiSelect == false) _picked.remove(i);
+          // A single choice is an option or the person's words, not both;
+          // asked alone, its words go with a picked option as a note.
+          if (c.text.trim().isNotEmpty && widget.q.items?[i].multiSelect == false && !_single) _picked.remove(i);
           _changed();
         });
         return c;
       });
+
+  // One question taking one choice: a single box, the answer itself with no
+  // option picked, the note with one.
+  bool get _single => (widget.q.items?.length ?? 0) == 1 && widget.q.items!.single.multiSelect == false;
 
   bool _answered(int i) => (_picked[i]?.isNotEmpty ?? false) || (_own[i]?.text.trim().isNotEmpty ?? false);
 
@@ -123,11 +129,15 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
       final p = _picked.putIfAbsent(i, () => {});
       if (multi) {
         if (!p.remove(option)) p.add(option);
+      } else if (_single && p.contains(option)) {
+        // Asked alone, a choice picked again is let go, the box the
+        // answer again.
+        p.clear();
       } else {
         p
           ..clear()
           ..add(option);
-        _own[i]?.clear();
+        if (!_single) _own[i]?.clear();
       }
     });
     HapticFeedback.selectionClick();
@@ -141,6 +151,17 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
         });
       }
     }
+  }
+
+  // What Send sends, for a question asked alone: the choice, with a note
+  // or not, or the person's own words.
+  String _sendLabel(List<QuestionnaireItemView> items) {
+    if (!_single) return 'Send';
+    final picked = _picked[0]?.firstOrNull;
+    final words = _own[0]?.text.trim() ?? '';
+    if (picked == null) return words.isEmpty ? 'Pick one or write an answer' : 'Send your answer';
+    final label = items.single.options[picked].label.replaceFirst(_recommended, '');
+    return words.isEmpty ? 'Send “$label”' : 'Send “$label” with your note';
   }
 
   // What Send waits for, in words.
@@ -157,7 +178,8 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
       final picked = (_picked[i] ?? const <int>{}).toList()..sort();
       final text = _own[i]?.text.trim() ?? '';
       if (picked.isEmpty && text.isEmpty) return null;
-      out.add(QuestionnaireReply(options: picked, text: text));
+      // Asked alone with a choice picked, the words are its note (_answer).
+      out.add(QuestionnaireReply(options: picked, text: _single && picked.isNotEmpty ? '' : text));
     }
     return out;
   }
@@ -165,7 +187,8 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
   Future<void> _answer({int? option, bool? confirmed, String? text, List<QuestionnaireReply>? replies, bool dismissed = false}) async {
     HapticFeedback.lightImpact();
     setState(() => _sending = true);
-    final note = dismissed || text != null ? '' : _note.text.trim();
+    final single = _single && (_picked[0]?.isNotEmpty ?? false) ? _own[0]?.text.trim() ?? '' : null;
+    final note = dismissed || text != null ? '' : single ?? _note.text.trim();
     final o = await widget.model.answer(widget.session.id, widget.q.id, option: option, confirmed: confirmed, text: text, replies: replies, dismissed: dismissed, note: note);
     if (mounted) {
       setState(() {
@@ -269,8 +292,27 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
     final media = MediaQuery.of(context);
     final full = media.size.height - media.padding.top;
     final left = widget.room ?? full;
-    // Less of it with the keyboard up, so that the chat keeps a little.
-    final budget = math.max(120.0, left * (left < full - 1 ? 0.38 : 0.7));
+    // With the keyboard up the card is what is being answered: all that is
+    // left but the eyebrow, and 156 for the chat's bar and a strip of the
+    // chat above the card.
+    final up = left < full - 1;
+    final budget = up ? math.max(120.0, left - 200) : math.max(160.0, left * 0.7);
+    final last = items.isNotEmpty && _at == items.length - 1;
+    final footer = <Widget>[
+      if (answerable && q.kind == 'confirm') ...[
+        Expanded(child: button('No', () => _answer(confirmed: false))),
+        Expanded(child: button('Yes', () => _answer(confirmed: true), primary: true)),
+      ],
+      if (answerable && items.isNotEmpty) ...[
+        if (_at > 0) button('Back', () => setState(() => _at--)),
+        Expanded(
+          child: !last
+              ? button('Next', () => setState(() => _at++), primary: _answered(_at))
+              : button(_sendLabel(items), () => _answer(replies: _replies), primary: true, enabled: _replies != null),
+        ),
+      ],
+      if (answerable && q.kind == 'input') Expanded(child: button('Send', () => _answer(text: _text.text), primary: true)),
+    ];
     final questionMax = math.min(media.size.height * 0.38, budget * 0.6);
 
     return Semantics(
@@ -294,7 +336,20 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
           ),
           ConstrainedBox(
             constraints: BoxConstraints(maxHeight: budget),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            // A question asked alone stays at the top as its options scroll,
+            // so that what is asked is in view while answering.
+            if (answerable && items.length == 1)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 2, children: [
+                  Text(items.single.question, maxLines: up ? 2 : 5, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.body, weight: FontWeight.w600)),
+                  Text(items.single.multiSelect ? 'Pick any' : 'Pick one, or answer in your own words', style: look.text(size: TextSize.footnote, color: look.ink3)),
+                ]),
+              ),
+            Flexible(
             child: SingleChildScrollView(
+              keyboardDismissBehavior: dragDismisses,
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 10, children: [
         if (items.isEmpty)
           ConstrainedBox(
@@ -364,8 +419,10 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
           ),
         if (answerable && items.isNotEmpty && _at < items.length)
           Column(key: ValueKey('step $_at'), crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 8, children: [
-            Text(items[_at].question, style: look.text(size: TextSize.body, weight: FontWeight.w600)),
-            Transform.translate(offset: const Offset(0, -4), child: Text(items[_at].multiSelect ? 'Pick any' : 'Pick one', style: look.text(size: TextSize.footnote, color: look.ink3))),
+            if (items.length > 1) ...[
+              Text(items[_at].question, style: look.text(size: TextSize.body, weight: FontWeight.w600)),
+              Transform.translate(offset: const Offset(0, -4), child: Text(items[_at].multiSelect ? 'Pick any' : 'Pick one', style: look.text(size: TextSize.footnote, color: look.ink3))),
+            ],
             for (final (j, o) in items[_at].options.indexed)
               _Option(
                 label: o.label,
@@ -374,36 +431,27 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
                 multi: items[_at].multiSelect,
                 onTap: _sending ? null : () => _pick(_at, j),
               ),
-            field(_ownOf(_at), items[_at].multiSelect ? 'Add your own words' : 'Or answer in your own words', prose: true),
+            field(_ownOf(_at), items[_at].multiSelect ? 'Add your own words' : _single && (_picked[0]?.isNotEmpty ?? false) ? 'Add a note for $agent (optional)' : 'Or answer in your own words', prose: true),
           ]),
         // A questionnaire's note is for the whole: on its last step.
-        if (answerable && q.kind != 'input' && (items.isEmpty || _at == items.length - 1)) ...[
+        if (answerable && q.kind != 'input' && !_single && (items.isEmpty || _at == items.length - 1)) ...[
           field(_note, 'Add a note for ${agentNameOf(widget.session.agent, widget.session.agentName)}', prose: true),
           if (_note.text.isNotEmpty) Text('$agent gets the note with your answer.', style: look.text(size: TextSize.footnote, color: look.ink3)),
         ],
-        if (answerable && q.kind == 'confirm')
-          Row(spacing: 8, children: [
-            Expanded(child: button('No', () => _answer(confirmed: false))),
-            Expanded(child: button('Yes', () => _answer(confirmed: true), primary: true)),
-          ]),
-        if (answerable && items.isNotEmpty) ...[
-          Row(spacing: 8, children: [
-            if (_at > 0) button('Back', () => setState(() => _at--)),
-            Expanded(
-              child: _at < items.length - 1
-                  ? button('Next', () => setState(() => _at++), primary: _answered(_at))
-                  : button('Send', () => _answer(replies: _replies), primary: true, enabled: _replies != null),
-            ),
-          ]),
-          if (_at == items.length - 1 && _replies == null) Text(_unanswered(items), style: look.text(size: TextSize.footnote, color: look.ink3)),
-        ],
-        if (answerable && q.kind == 'input') ...[
-          field(_text, q.placeholder ?? 'Your answer', submit: (v) => _answer(text: v)),
-          button('Send', () => _answer(text: _text.text), primary: true),
-        ],
+        if (answerable && q.kind == 'input') field(_text, q.placeholder ?? 'Your answer', submit: (v) => _answer(text: v)),
+        if (answerable && items.length > 1 && _at == items.length - 1 && _replies == null) Text(_unanswered(items), style: look.text(size: TextSize.footnote, color: look.ink3)),
         if (_error != null) Text(_error!, style: look.text(size: TextSize.footnote, color: look.block)),
               ]),
             ),
+            ),
+            // What answers the question, at the card's foot, in view however
+            // the rest scrolls, the keyboard up or not.
+            if (footer.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Row(spacing: 8, children: footer),
+              ),
+            ]),
           ),
       ]),
     );
