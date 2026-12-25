@@ -650,7 +650,8 @@ not in `web/`, since they belong to neither client.
   quiet sessions too, which computer, mark all as read, add a computer.
   Its choices are kept in the browser until changed; an orange dot on
   the button while it is off and something asks. Pinned sessions take
-  their places under it. Reason: the filter it replaced showed one count
+  their places under it. The same in the phone apps, its options a sheet
+  from the button held. Reason: the filter it replaced showed one count
   at a time and kept the list's headings, so three sessions asking on
   three computers stayed three screens apart.
 - **The list's order is fixed**: hosts by name, the groups in a host by

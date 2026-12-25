@@ -18,6 +18,7 @@ import '../gen/pirc/v1alpha2/relay.pb.dart' as v2 show Welcome;
 import '../gen/pirc/v1alpha2/relay.pbenum.dart' show SignUpMode;
 import '../hosted/attest.dart';
 import '../hosted/names.dart' show forgetNames;
+import '../ui/activity.dart';
 import '../ui/connection.dart';
 import '../ui/hosted_account_screens.dart';
 import '../hosted/model_chat.dart' show ModelChats;
@@ -84,6 +85,10 @@ abstract class AppPrefs implements KeyValues {
   }
 
   Future<void> setFolded(Set<String> keys) => set('folded', jsonEncode([...keys]));
+
+  // Activity's choices in the session list (activity.dart); off at first.
+  Future<ActivityChoice> activity() async => ActivityChoice.fromJson(await get('activity'));
+  Future<void> setActivity(ActivityChoice c) => set('activity', c.toJson());
 
   // The list's column on a wide screen: its width, and whether hidden.
   Future<Side> side() async {
@@ -236,6 +241,8 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
   String? _relay;
   var _loaded = false;
   var _folded = <String>{};
+  // Activity's choices, shared by every page of the list and kept.
+  final _activity = ValueNotifier(const ActivityChoice());
   // The list's column on a wide screen; kept a moment after it last moves.
   final _side = ValueNotifier(const Side());
   // A host's or group's page asked for by a chat's header (SessionsScreen).
@@ -337,6 +344,11 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
         _sideKept?.cancel();
         _sideKept = Timer(const Duration(milliseconds: 400), () => widget.prefs.setSide(_side.value));
       });
+    });
+    widget.prefs.activity().then((a) {
+      if (!mounted) return;
+      _activity.value = a;
+      _activity.addListener(() => widget.prefs.setActivity(_activity.value));
     });
     widget.prefs.scheme().then((s) {
       if (mounted && _settings == null) setState(() => _scheme = s);
@@ -1510,6 +1522,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
           _folded = keys;
           widget.prefs.setFolded(keys);
         },
+        activity: _activity,
         open: _openChat,
         openHere: (id) => _openChat(id, here: true),
         settings: _openSettings,

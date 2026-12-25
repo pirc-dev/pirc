@@ -34,6 +34,7 @@ import 'package:pirc/gen/pirc/v1alpha1/session.pb.dart' as pb show Status, Widge
 import 'package:pirc/gen/pirc/v1alpha1/session.pb.dart' as pb show Notification;
 import 'package:pirc/core/images.dart' show StoredImage;
 import 'package:pirc/core/view.dart';
+import 'package:pirc/ui/activity.dart';
 import 'package:pirc/ui/running.dart';
 import 'package:pirc/join.dart';
 import 'package:pirc/keys/key_holder.dart';
@@ -437,10 +438,10 @@ void main() {
       final reveal = ValueNotifier<(String, String?)?>(null);
       await tester.pumpWidget(frame(SessionsScreen(model: model, open: top.add, openHere: here.add, folded: const {'h:server'}, settings: () {}, reveal: reveal), brightness: b, still: true));
       await tester.pump();
-      // A host's page from the filter's menu.
-      await tester.tap(find.bySemanticsLabel('Filter'));
+      // A host's page from Activity's options.
+      await tester.longPress(find.bySemanticsLabel(RegExp('^Activity')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('laptop').last);
+      await tester.tap(find.descendant(of: find.byType(Sheet), matching: find.text('laptop')));
       await tester.pumpAndSettle();
       expect(find.text('laptop'), findsOneWidget, reason: 'its title');
       expect(find.bySemanticsLabel('Settings'), findsNothing, reason: 'only on the whole list');
@@ -645,7 +646,7 @@ void main() {
         brightness: b,
       ));
       await tester.pump();
-      expect(find.text('1 asking'), findsOneWidget, reason: 'the list beside the chat');
+      expect(find.bySemanticsLabel('Activity, 1 asking'), findsOneWidget, reason: 'the list beside the chat');
       final marked = <String>[];
       void visit(SemanticsNode n) {
         final d = n.getSemanticsData();
@@ -1209,7 +1210,7 @@ void main() {
     expect(model.launchers.single.session.hostLabel, 'nas');
     await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, folded: const {'h:server'}), still: true));
     await tester.pump();
-    expect(find.bySemanticsLabel('1 asking: show only these'), findsOneWidget, reason: 'not counted');
+    expect(find.bySemanticsLabel('Activity, 1 asking'), findsOneWidget, reason: 'not counted');
     expect(find.text(hostLine('nas')), findsOneWidget);
     final row = find.bySemanticsLabel('Start an agent on nas');
     expect(row, findsOneWidget);
@@ -1539,7 +1540,7 @@ void main() {
       await tester.pump();
       final held = tester.getTopLeft(acre).dy;
       expect(find.text('job 13').hitTestable(), findsNothing, reason: 'the oldest, first, scrolled away');
-      expect(held, lessThan(start));
+      expect(held, lessThanOrEqualTo(start), reason: 'first on the list, already at the top');
       expect(held, greaterThanOrEqualTo(top), reason: 'under the status bar, held at the top');
       expect(held, lessThan(top + 48));
       expect(acre.hitTestable(), findsOneWidget, reason: 'on top of the rows passing under it');
@@ -1638,29 +1639,37 @@ void main() {
       await tester.pump(const Duration(minutes: 31));
     });
 
-    testWidgets("the filter's menu: adding a host, every host or one's page, and which sessions show", (tester) async {
+    testWidgets("Activity's options, the button held: how it groups, quiet ones, every host or one's page, add a host", (tester) async {
       await phone(tester);
       final model = await fixture(tester);
       var added = 0;
       await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, addHost: (_) => added++), still: true));
       await tester.pump();
-      await tester.tap(find.bySemanticsLabel('Filter'));
+      await tester.longPress(find.bySemanticsLabel(RegExp('^Activity')));
       await tester.pumpAndSettle();
       final sheet = find.byType(Sheet);
-      for (final t in ['Add a host', 'Hosts', 'All hosts', 'Sessions', 'All', 'Asking', 'New', 'Working']) {
+      for (final t in ['Activity', 'Group', 'By what needs you', 'By host and group', 'Quiet sessions too', 'Hosts', 'All', 'Add a host']) {
         expect(find.descendant(of: sheet, matching: find.text(t)), findsOneWidget, reason: t);
       }
       expect(find.descendant(of: sheet, matching: find.text('laptop')), findsOneWidget);
       expect(find.descendant(of: sheet, matching: find.text('server')), findsOneWidget);
-      expect(find.descendant(of: sheet, matching: find.textContaining('Online')), findsNothing);
-      final order = [for (final t in ['All hosts', 'laptop', 'Asking', 'Add a host']) tester.getTopLeft(find.descendant(of: sheet, matching: find.text(t))).dy];
+      final order = [for (final t in ['By what needs you', 'Quiet sessions too', 'All', 'laptop', 'Add a host']) tester.getTopLeft(find.descendant(of: sheet, matching: find.text(t))).dy];
       expect(order, [...order]..sort());
       await tester.ensureVisible(find.descendant(of: sheet, matching: find.text('Add a host')));
       await tester.tap(find.descendant(of: sheet, matching: find.text('Add a host')));
       await tester.pumpAndSettle();
       expect(added, 1);
+      // A grouping chosen turns it on.
+      await tester.longPress(find.bySemanticsLabel(RegExp('^Activity')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(of: find.byType(Sheet), matching: find.text('By host and group')));
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('Activity, on'), findsOneWidget);
+      expect(find.text(hostLine('laptop')), findsOneWidget, reason: 'under its host');
+      expect(find.text(hostLine('server')), findsNothing, reason: 'a host with nothing for you');
+      expect(find.text('1 quiet session'), findsOneWidget);
       // One host's: its page.
-      await tester.tap(find.bySemanticsLabel('Filter'));
+      await tester.longPress(find.bySemanticsLabel(RegExp('^Activity')));
       await tester.pumpAndSettle();
       await tester.tap(find.descendant(of: find.byType(Sheet), matching: find.text('server')));
       await tester.pumpAndSettle();
@@ -1669,9 +1678,9 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, noComputers: () => false, addComputer: (_) => added++), still: true));
       await tester.pump();
-      await tester.tap(find.bySemanticsLabel('Filter'));
+      await tester.longPress(find.bySemanticsLabel(RegExp('^Activity')));
       await tester.pumpAndSettle();
-      for (final t in ['Add a computer', 'Computers', 'All computers']) {
+      for (final t in ['Add a computer', 'Computers', 'By computer and group']) {
         expect(find.descendant(of: find.byType(Sheet), matching: find.text(t)), findsOneWidget, reason: t);
       }
       await tester.pumpWidget(const SizedBox());
@@ -1679,34 +1688,69 @@ void main() {
     });
   });
 
-  testWidgets('what asks, tapped, shows only those, unfolded; tapped again, every one as it was; the filter shows the rest', (tester) async {
+  testWidgets('Activity tapped: what needs you across every host, by need, each row saying where; a failed turn its error in red; tapped again, the list as it was', (tester) async {
     await phone(tester);
     final model = await fixture(tester);
+    // A turn on the server failed, and is not yet read.
+    model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i4', 'server', SessionAnnouncement(cwd: '/srv/relay', hostname: 'server', startedAt: ts(now - 3 * 24 * 60 * 60000),
+        latestMessage: LatestMessage(text: 'Checking the repository.', at: ts(now - 60000)), notice: Notice(number: Int64(now - 60000), kind: NoticeKind.NOTICE_KIND_FAILED, text: 'Repository is locked by another process'))))));
+    final failed = model.sessions.firstWhere((s) => s.hostLabel == 'server');
+    model.markUnread(failed.id);
+    final activity = ValueNotifier(const ActivityChoice());
     // Everything folded.
-    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, folded: const {'h:laptop', 'h:server'}, settings: () {})));
+    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, folded: const {'h:laptop', 'h:server'}, settings: () {}, activity: activity)));
     await tester.pump();
     expect(find.text('fix the flaky tests'), findsNothing);
-    await tester.tap(find.bySemanticsLabel('1 asking: show only these'));
+    await tester.tap(find.bySemanticsLabel('Activity, 1 asking'));
     await tester.pump();
-    expect(find.text('fix the flaky tests'), findsOneWidget, reason: 'its host and group unfolded');
-    expect(find.text('release'), findsNothing, reason: 'a working one, not shown');
-    expect(find.text('docs'), findsNothing);
-    expect(find.text(hostLine('server')), findsNothing, reason: 'a host with none of them');
-    // The same line undoes it: the folding as before.
-    await tester.tap(find.bySemanticsLabel('Showing only Asking: show all'));
+    expect(activity.value.on, isTrue, reason: 'kept by the app');
+    final heads = [for (final h in ['Asking you', 'Failed', 'Working']) tester.getTopLeft(find.textContaining(h, findRichText: true)).dy];
+    expect(heads, [...heads]..sort(), reason: 'asking, failed, then working');
+    expect(find.text('fix the flaky tests'), findsOneWidget);
+    expect(find.text('laptop · work'), findsOneWidget, reason: 'where it runs, a line of its own');
+    expect(find.bySemanticsLabel(RegExp(r'^laptop, .*sessions?$')), findsNothing, reason: 'no host headings');
+    final error = find.textContaining('Repository is locked by another process', findRichText: true);
+    expect(error, findsOneWidget);
+    expect(tester.widget<Text>(find.ancestor(of: error, matching: find.byType(Text)).first).style?.color, Look.light.block, reason: 'in red');
+    expect(find.text('release'), findsOneWidget);
+    expect(find.text('docs'), findsOneWidget);
+    if (drawsGoldens) await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('activity_light.png')));
+    // Tapped again, the folding as before.
+    await tester.tap(find.bySemanticsLabel('Activity, on'));
     await tester.pump();
     expect(find.text('fix the flaky tests'), findsNothing);
     expect(find.text(hostLine('server')), findsOneWidget);
-    // The finished ones, from the filter.
-    await tester.tap(find.bySemanticsLabel('Filter'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('New'));
-    await tester.pumpAndSettle();
-    expect(find.text('docs'), findsOneWidget);
-    expect(find.text('release'), findsNothing);
-    expect(find.bySemanticsLabel('Showing only New: show all'), findsOneWidget);
   });
 
+  testWidgets('Activity with nothing to say: says so, and the quiet ones a line until shown', (tester) async {
+    await phone(tester);
+    final model = await fixture(tester);
+    final activity = ValueNotifier(const ActivityChoice(on: true));
+    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, host: 'server', activity: activity)));
+    await tester.pump();
+    expect(find.text('Nothing needs you on server now.'), findsOneWidget);
+    expect(find.text('1 quiet session'), findsOneWidget);
+    await tester.tap(find.text('Show'));
+    await tester.pump();
+    expect(activity.value.quiet, isTrue, reason: 'kept');
+    expect(find.text('Hide'), findsOneWidget);
+    expect(find.text('server'), findsWidgets, reason: 'the quiet one, saying where');
+  });
+
+  test('where Activity puts a session: a question first, working, then failed or finished only while unread', () {
+    SessionView v({bool working = false, List<QuestionView>? questions, NoticeView? notice}) => SessionView(id: 's', sessionId: 's', hostLabel: 'h', hostname: 'h', name: '', cwd: '/', working: working, compacting: false, piVersion: '', extensionVersion: '', questions: questions, notice: notice);
+    final asked = QuestionView(id: 'q', kind: 'confirm', title: 'Go?', answerable: true, askedAt: 1);
+    expect(needOf(v(working: true, questions: [asked]), false), Need.asking);
+    expect(needOf(v(working: true), false), Need.working);
+    const failed = NoticeView(number: 1, kind: 'failed', text: 'No API key');
+    expect(needOf(v(notice: failed), true), Need.failed);
+    expect(needOf(v(notice: failed), false), isNull);
+    expect(needOf(v(notice: const NoticeView(number: 2, kind: 'finished', text: '')), true), Need.done);
+    expect(failureOf(v(notice: failed)), 'No API key');
+    expect(failureOf(v(working: true, notice: failed)), isNull);
+    expect(ActivityChoice.fromJson(const ActivityChoice(on: true, byPlace: true).toJson()), const ActivityChoice(on: true, byPlace: true));
+    expect(ActivityChoice.fromJson('{'), const ActivityChoice());
+  });
   testWidgets("larger text: a host's and a group's counts fit their line", (tester) async {
     await phone(tester);
     final model = await fixture(tester);
@@ -2083,7 +2127,7 @@ void main() {
     // The list, as clear of it.
     await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, settings: () {}), size: size, padding: padding));
     await tester.pump();
-    expect(tester.getRect(find.text('1 asking')).left, greaterThanOrEqualTo(59));
+    expect(tester.getRect(find.bySemanticsLabel('Activity, 1 asking')).left, greaterThanOrEqualTo(59));
     expect(tester.getRect(find.bySemanticsLabel('Settings')).right, lessThanOrEqualTo(932 - 59));
     // Upright again, the header in full.
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
@@ -4021,7 +4065,7 @@ void main() {
     // Hidden: folded at the end of its host, with a dot for its question.
     expect(find.text(title(hidden)), findsNothing);
     expect(find.text('1 hidden'), findsOneWidget);
-    expect(find.text('1 asking'), findsOneWidget, reason: 'counted, though hidden');
+    expect(find.bySemanticsLabel('Activity, 1 asking'), findsOneWidget, reason: 'counted, though hidden');
     if (drawsGoldens) await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('pinned_light.png')));
     final semantics = tester.ensureSemantics();
     expect(tester.getSemantics(find.text(title(docs))).label, contains('Pinned'));

@@ -13,6 +13,7 @@
 // list's, chosen in its sheet. A machine with no sessions whose launcher
 // starts agents is listed as having none. As the web page's New look on a
 // phone (web/page/src/Sessions.tsx).
+import 'activity.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -131,7 +132,7 @@ String _placeOf(SessionView s) => [_hostOf(s), s.place?.group].whereType<String>
 const scopeRoute = 'pirc.scope';
 
 class SessionsScreen extends StatefulWidget {
-  const SessionsScreen({super.key, required this.model, required this.open, this.folded = const {}, this.onFold, this.settings, this.host, this.group, this.openHere, this.selected, this.back, this.reveal, this.noComputers, this.addComputer, this.addHost});
+  const SessionsScreen({super.key, required this.model, required this.open, this.folded = const {}, this.onFold, this.settings, this.host, this.group, this.openHere, this.selected, this.back, this.reveal, this.noComputers, this.addComputer, this.addHost, this.activity});
 
   final PircModel model;
   final void Function(String id) open;
@@ -153,6 +154,9 @@ class SessionsScreen extends StatefulWidget {
   // where to keep them when one opens or closes.
   final Set<String> folded;
   final void Function(Set<String>)? onFold;
+  // Activity's choices (activity.dart), the same on every page of the list
+  // and kept by the app.
+  final ValueNotifier<ActivityChoice>? activity;
   // Opens Settings, from the button beside the title.
   final VoidCallback? settings;
 
@@ -242,25 +246,25 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
     if (next != null) widget.open(next.id);
     return true;
   }
-  // A count tapped shows only its sessions (asking, done or working), under
-  // their hosts and groups, all unfolded; tapped again, or "in all", every
-  // one, as the web page's. Gone when its count is down to none.
-  Status? _only;
-  // What is folded while a count shows, starting with nothing.
+  // Activity, as the web page's: on, the list is what needs the person, by
+  // need or under hosts and groups, all unfolded.
+  late final ValueNotifier<ActivityChoice> _activity = widget.activity ?? ValueNotifier(const ActivityChoice());
+  // What is folded while Activity shows, starting with nothing.
   Set<String> _shut = {};
-  Status? _filter;
+  // Under hosts and groups, only those that need the person.
+  bool _filter = false;
   // The pinned ones in the list of every session, in their places, as last
   // drawn: what a row's Move up and Move down move among.
   List<SessionView> _pinned = const [];
 
-  void _choose(Status? only) => setState(() {
-        _only = only == _filter ? null : only;
-        _shut = {};
-      });
+  void _setActivity(ActivityChoice c) {
+    _shut = {};
+    _activity.value = c;
+  }
 
   // A fold chosen is kept: folded (its key) or opened ("+" and its key).
   // Otherwise all start open but a quiet group.
-  bool _isOpen(String key, [bool quiet = false]) => _filter != null
+  bool _isOpen(String key, [bool quiet = false]) => _filter
       ? !_shut.contains(key)
       : _folded.contains(key)
           ? false
@@ -307,7 +311,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
   }
 
   void _toggle(String key, [bool quiet = false]) {
-    if (_filter != null) return setState(() => _shut = {..._shut}..toggle(key));
+    if (_filter) return setState(() => _shut = {..._shut}..toggle(key));
     final open = _isOpen(key, quiet);
     final next = {..._folded}
       ..remove(key)
@@ -338,6 +342,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
             _folded = keys;
             widget.onFold?.call(keys);
           },
+          activity: _activity,
           host: host,
           group: group,
           noComputers: widget.noComputers,
@@ -355,19 +360,25 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
     return ListenableBuilder(
       // Not the model itself, which changes with each word of a reply: the
       // list is drawn again only when what it shows changes.
-      listenable: Listenable.merge([model.lists, _query, ?widget.selected]),
+      listenable: Listenable.merge([model.lists, _query, _activity, ?widget.selected]),
       builder: (context, _) {
         final host = widget.host, group = widget.group;
         final all = [for (final s in model.sessions) if ((host == null || _hostOf(s) == host) && (group == null || s.place?.group == group)) s];
         final news = model.news;
-        final (:asking, :working, :fresh) = counts(all, news);
-        final only = _only;
-        _filter = only != null && switch (only) { Status.asking => asking, Status.done => fresh, Status.working => working, Status.idle => 0 } > 0 ? only : null;
-        final sessions = _filter == null ? all : [for (final s in all) if (statusOf(s, news) == _filter) s];
+        final (:asking, working: _, fresh: _) = counts(all, news);
+        final act = _activity.value;
+        Need? need(SessionView s) => needOf(s, news.contains(s.id));
+        _filter = act.on && act.byPlace && !act.quiet;
+        final sessions = _filter ? [for (final s in all) if (need(s) != null) s] : all;
+        // The rest: quiet, and those hidden, which a question does not
+        // bring back.
+        final quiet = [for (final s in all) if (s.hidden == true || need(s) == null) s]..sort((a, b) => _recent(b) - _recent(a));
+        final byNeed = {for (final n in Need.values) n: [for (final s in all) if (s.hidden != true && need(s) == n) s]..sort((a, b) => _recent(b) - _recent(a))};
+        final nothing = act.on && byNeed.values.every((l) => l.isEmpty) && all.isNotEmpty;
         // On the list of every session, those pinned come first, in their
         // own order, and only there; those hidden stay with their host,
         // folded.
-        final pinned = _pinned = host == null && group == null ? pinnedOf([for (final s in sessions) if (s.hidden != true) s]) : const <SessionView>[];
+        final pinned = _pinned = host == null && group == null && !act.on ? pinnedOf([for (final s in sessions) if (s.hidden != true) s]) : const <SessionView>[];
         final pinnedIds = {for (final s in pinned) s.id};
         final hosts = <String, List<SessionView>>{};
         for (final s in sessions) {
@@ -380,14 +391,17 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
         final launchers = group != null ? const <Launcher>[] : [for (final l in model.launchers) if (host == null || machineOf(l.session) == host) l];
         final liveLaunchers = connected(launchers);
         final mine = host == null ? null : launchers.where((l) => machineOf(l.session) == host).firstOrNull;
-        final empty = _filter != null || query.isNotEmpty ? const <Launcher>[] : [for (final l in launchers) if (!hosts.containsKey(machineOf(l.session))) l];
+        final empty = _filter || query.isNotEmpty ? const <Launcher>[] : [for (final l in launchers) if (!hosts.containsKey(machineOf(l.session))) l];
         final found = query.isEmpty ? const <({SessionView item, FuzzyMatch match})>[] : rank(query, sessions, _searched);
-        Widget row(SessionView s, {String? at, Set<int>? matched}) =>
+        // With Activity on, a failed turn's row says its error, in red.
+        Widget row(SessionView s, {String? at, Set<int>? matched, bool stack = false}) =>
             _actionable(s, news.contains(s.id), (actions) => _Row(s,
                 key: s.id == _flash ? _flashKey : null,
                 news: news.contains(s.id),
                 now: model.now(),
                 at: at,
+                stack: stack,
+                failed: act.on && need(s) == Need.failed ? (failureOf(s)!.isEmpty ? 'The turn failed' : failureOf(s)) : null,
                 matched: matched,
                 open: _openChat,
                 answer: _answerFromRow,
@@ -428,14 +442,10 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                         ),
                       ),
                     ),
-                  // What needs the person, the one coloured line, which
-                  // shows only those and, tapped again, every one.
-                  if (asking > 0 || _filter != null)
-                    SliverToBoxAdapter(child: _Asking(count: asking, filter: _filter, onTap: () => _choose(_filter == null ? Status.asking : null))),
                   SliverToBoxAdapter(child: JoinRequests(model: model, day: day)),
                   if (mine?.session.updateAvailable case final v?) SliverToBoxAdapter(child: _UpdateNote(host: host!, version: v)),
                   if (all.isNotEmpty && _searching)
-                    PinnedHeaderSliver(child: _SearchBar(look, _query, _search, sessions.length, kind: switch (_filter) { Status.asking => ' asking', Status.done => ' new', Status.working => ' working', _ => '' }, where: group != null ? ' in $group' : host != null ? ' on $host' : '', cancel: _closeSearch)),
+                    PinnedHeaderSliver(child: _SearchBar(look, _query, _search, sessions.length, kind: _filter ? ' needing you' : '', where: group != null ? ' in $group' : host != null ? ' on $host' : '', cancel: _closeSearch)),
                   if (all.isEmpty && mine != null)
                     SliverFillRemaining(
                       hasScrollBody: false,
@@ -484,12 +494,27 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                     // Searching, before a word: every session, flat.
                     SliverToBoxAdapter(child: _caption(look, 'Most recent first')),
                     SliverToBoxAdapter(child: _Card([for (final s in [...sessions]..sort((a, b) => _recent(b) - _recent(a))) row(s, at: _placeOf(s))])),
+                  ] else if (act.on && !act.byPlace && all.isNotEmpty) ...[
+                    // Activity by need: a heading for each, most recent
+                    // first under it, each row saying where it runs.
+                    if (nothing) SliverToBoxAdapter(child: _nothing(look, host)),
+                    for (final MapEntry(key: n, value: list) in byNeed.entries)
+                      if (list.isNotEmpty)
+                        SliverMainAxisGroup(slivers: [
+                          PinnedHeaderSliver(child: _needHead(look, n, list.length)),
+                          SliverToBoxAdapter(child: _Card([for (final s in list) row(s, at: _placeOf(s), stack: true)])),
+                        ]),
+                    if (quiet.isNotEmpty) SliverToBoxAdapter(child: _quietLine(look, act, quiet.length)),
+                    if (act.quiet && quiet.isNotEmpty) SliverToBoxAdapter(child: _Card([for (final s in quiet) row(s, at: _placeOf(s), stack: true)])),
                   ] else if (group != null) ...[
-                    if (sessions.isNotEmpty) SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.only(top: 6), child: _Card([for (final s in sessions) if (_filter != null || s.hidden != true) row(s)]))),
+                    if (nothing && _filter) SliverToBoxAdapter(child: _nothing(look, host)),
+                    if (sessions.isNotEmpty) SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.only(top: 6), child: _Card([for (final s in sessions) if (_filter || s.hidden != true) row(s)]))),
                     if (_hidden(sessions) case final away when away.isNotEmpty) SliverToBoxAdapter(child: _hiddenFold('x:$host/$group', away, news, row)),
                   ] else if (host != null) ...[
+                    if (nothing && _filter) SliverToBoxAdapter(child: _nothing(look, host)),
                     if (sessions.isNotEmpty) SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.only(top: 4), child: _body(look, host, sessions, news, row))),
                   ] else ...[
+                    if (nothing && _filter) SliverToBoxAdapter(child: _nothing(look, host)),
                     if (pinned.isNotEmpty) _pinnedSection(look, pinned, row),
                     // The hosts by name.
                     for (final MapEntry(key: host, value: list) in ([...hosts.entries, for (final l in empty) MapEntry(machineOf(l.session), const <SessionView>[])]
@@ -498,6 +523,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                           ? SliverToBoxAdapter(child: _none(look, host, empty.firstWhere((l) => machineOf(l.session) == host)))
                           : _host(look, host, list, news, row),
                   ],
+                  if (act.on && act.byPlace && quiet.isNotEmpty && query.isEmpty && !_searching) SliverToBoxAdapter(child: _quietLine(look, act, quiet.length)),
                   // The list's end clears the foot's controls, as the web
                   // page's bar sits after the list: their height, however
                   // large the text, where they stand, and 24 between.
@@ -515,9 +541,10 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
             child: _Foot(
               settings: host == null ? widget.settings : null,
               search: all.isEmpty ? null : _openSearch,
-              filter: all.isEmpty ? null : () => _filterSheet(all.length, asking, fresh, working),
-              asking: asking > 0,
-              filtered: _filter != null,
+              activity: all.isEmpty ? null : () => _setActivity(act.copyWith(on: !act.on)),
+              options: () => _activitySheet(quiet.length, [for (final s in all) if (news.contains(s.id)) s.id]),
+              asking: asking,
+              on: act.on,
               newAgent: launchable(sessions) != null || liveLaunchers.isNotEmpty ? () => _launchFrom(sessions, liveLaunchers) : null,
             ),
           ),
@@ -672,10 +699,10 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
     SemanticsService.sendAnnouncement(View.of(context), text, Directionality.of(context));
   }
 
-  // The list's filter, from the foot: adding a host; every host's sessions
-  // or one host's, on its page; and every session, or only those that ask,
-  // finished since last opened, or work, with how many of each.
-  Future<void> _filterSheet(int all, int asking, int fresh, int working) async {
+  // Activity's options, Activity held at the foot: how it groups, whether
+  // quiet sessions show, which host (its page, or every host's), marking
+  // all read, and adding a host.
+  Future<void> _activitySheet(int quiet, List<String> unread) async {
     final look = Look.of(context);
     final hosted = widget.noComputers != null;
     final word = hosted ? 'computer' : 'host';
@@ -685,24 +712,29 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
       machines[_hostOf(s)] = (machines[_hostOf(s)] ?? 0) + 1;
     }
     final names = machines.keys.toList()..sort();
+    final act = _activity.value;
     Widget head(String t) => Padding(padding: const EdgeInsets.fromLTRB(32, 2, 32, 6), child: Text(t, style: look.text(size: TextSize.footnote, weight: FontWeight.w600, color: look.ink3)));
     final picked = await showSheet<_Pick>(
       context,
-      (context) => Sheet(title: 'Show', done: 'Cancel', children: [
+      (context) => Sheet(title: 'Activity', done: 'Cancel', children: [
+        head('Group'),
+        SheetGroup(children: [
+          SheetRow(label: 'By what needs you', checked: !act.byPlace, onTap: () => Navigator.of(context).pop(const _Pick.group(false))),
+          SheetRow(label: 'By $word and group', checked: act.byPlace, onTap: () => Navigator.of(context).pop(const _Pick.group(true))),
+        ]),
+        SheetGroup(children: [
+          SheetRow(label: 'Quiet sessions too', value: Text('$quiet'), checked: act.quiet, onTap: () => Navigator.of(context).pop(const _Pick.quiet())),
+        ]),
         head(hosted ? 'Computers' : 'Hosts'),
         SheetGroup(children: [
-          SheetRow(label: 'All ${word}s', value: Text('${widget.model.sessions.length}'), checked: widget.host == null, onTap: () => Navigator.of(context).pop(const _Pick.host(null))),
+          SheetRow(label: 'All', value: Text('${widget.model.sessions.length}'), checked: widget.host == null, onTap: () => Navigator.of(context).pop(const _Pick.host(null))),
           for (final h in names) SheetRow(label: h, value: Text('${machines[h]}'), checked: widget.host == h, onTap: () => Navigator.of(context).pop(_Pick.host(h))),
         ]),
-        head('Sessions'),
         SheetGroup(children: [
-          SheetRow(label: 'All', value: Text('$all'), checked: _filter == null, onTap: () => Navigator.of(context).pop(const _Pick.only(null))),
-          SheetRow(label: 'Asking', value: Text('$asking'), checked: _filter == Status.asking, onTap: () => Navigator.of(context).pop(const _Pick.only(Status.asking))),
-          SheetRow(label: 'New', value: Text('$fresh'), checked: _filter == Status.done, onTap: () => Navigator.of(context).pop(const _Pick.only(Status.done))),
-          SheetRow(label: 'Working', value: Text('$working'), checked: _filter == Status.working, onTap: () => Navigator.of(context).pop(const _Pick.only(Status.working))),
+          if (unread.isNotEmpty) SheetRow(label: 'Mark all as read', onTap: () => Navigator.of(context).pop(const _Pick.read())),
+          // Adding one last: an action, after what the list shows.
+          if (add != null || hosted) SheetRow(label: 'Add a $word', onTap: () => Navigator.of(context).pop(const _Pick.add())),
         ]),
-        // Adding one last: an action, after what the list shows.
-        if (add != null || hosted) SheetGroup(children: [SheetRow(label: 'Add a $word', onTap: () => Navigator.of(context).pop(const _Pick.add()))]),
       ]),
     );
     if (!mounted || picked == null) return;
@@ -715,13 +747,59 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
         if (host == null) return Navigator.of(context).popUntil((r) => r.isFirst);
         if (widget.host == null) return _go(host);
         Navigator.of(context).pushReplacement(_page(host));
-      case _Pick(kind: _PickKind.only, :final only):
-        setState(() {
-          _only = only;
-          _shut = {};
-        });
+      case _Pick(kind: _PickKind.group, :final byPlace):
+        _setActivity(act.copyWith(on: true, byPlace: byPlace));
+      case _Pick(kind: _PickKind.quiet):
+        _setActivity(act.copyWith(quiet: !act.quiet));
+      case _Pick(kind: _PickKind.read):
+        for (final id in unread) {
+          widget.model.markRead(id);
+        }
     }
   }
+
+  // Nothing needs the person, with Activity on.
+  Widget _nothing(Look look, String? host) => Padding(
+        padding: const EdgeInsets.fromLTRB(24, 20, 24, 4),
+        child: Text('Nothing needs you${host == null ? '' : ' on $host'} now.', style: look.text(size: TextSize.callout, color: look.ink2)),
+      );
+
+  // Activity's heading for a need, with how many, held as the list scrolls.
+  Widget _needHead(Look look, Need n, int count) {
+    final (label, color) = switch (n) {
+      Need.asking => ('Asking you', look.asks),
+      Need.failed => ('Failed', look.block),
+      Need.working => ('Working', look.ink),
+      Need.done => ('New', look.ink),
+    };
+    return Container(
+      color: look.page,
+      padding: const EdgeInsets.fromLTRB(24, 14, 24, 8),
+      child: Semantics(
+        header: true,
+        label: '$label, $count',
+        excludeSemantics: true,
+        child: Text.rich(TextSpan(children: [
+          TextSpan(text: label, style: look.text(size: TextSize.body, weight: FontWeight.w600, color: color, spacing: -0.3)),
+          TextSpan(text: '  $count', style: look.text(size: TextSize.footnote, color: look.ink3)),
+        ])),
+      ),
+    );
+  }
+
+  // The quiet sessions, one line until shown.
+  Widget _quietLine(Look look, ActivityChoice act, int count) => Padding(
+        padding: const EdgeInsets.fromLTRB(24, 4, 12, 4),
+        child: Row(children: [
+          Expanded(child: Text('$count quiet ${count == 1 ? 'session' : 'sessions'}', style: look.text(size: TextSize.callout, color: look.ink3))),
+          Press(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            minimumSize: const Size(44, 44),
+            onPressed: () => _setActivity(act.copyWith(quiet: !act.quiet)),
+            child: Text(act.quiet ? 'Hide' : 'Show', style: look.text(size: TextSize.callout, weight: FontWeight.w600, color: look.accent)),
+          ),
+        ]),
+      );
 
   // A host's or group's line's menu: its page, a new agent there as its +
   // starts, and folding it.
@@ -844,7 +922,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
 
   // Those hidden among [list], but for while a count shows, when they show
   // with the rest.
-  List<SessionView> _hidden(List<SessionView> list) => _filter != null ? const [] : [for (final s in list) if (s.hidden == true) s];
+  List<SessionView> _hidden(List<SessionView> list) => _filter ? const [] : [for (final s in list) if (s.hidden == true) s];
 
   // Those hidden on a host, folded at its end until opened: how many, and a
   // dot for what needs you among them. A question does not bring one back.
@@ -1037,17 +1115,19 @@ Widget _caption(Look look, String text) => Padding(
       child: Text(text, style: look.text(size: TextSize.footnote, color: look.ink3)),
     );
 
-// What the filter's menu picked: adding a host, a host's page (or every
-// host's), or which sessions show.
-enum _PickKind { add, host, only }
+// What Activity's options picked: adding a host, a host's page (or every
+// host's), how it groups, quiet sessions, or marking all read.
+enum _PickKind { add, host, group, quiet, read }
 
 class _Pick {
-  const _Pick.add() : kind = _PickKind.add, host = null, only = null;
-  const _Pick.host(this.host) : kind = _PickKind.host, only = null;
-  const _Pick.only(this.only) : kind = _PickKind.only, host = null;
+  const _Pick.add() : kind = _PickKind.add, host = null, byPlace = false;
+  const _Pick.host(this.host) : kind = _PickKind.host, byPlace = false;
+  const _Pick.group(this.byPlace) : kind = _PickKind.group, host = null;
+  const _Pick.quiet() : kind = _PickKind.quiet, host = null, byPlace = false;
+  const _Pick.read() : kind = _PickKind.read, host = null, byPlace = false;
   final _PickKind kind;
   final String? host;
-  final Status? only;
+  final bool byPlace;
 }
 
 // A host's or group's +: what it says, and the sheet it opens.
@@ -1100,7 +1180,7 @@ class _Card extends StatelessWidget {
 // a tap can answer, a confirm's or a short select's, has its answers under
 // it, as buttons.
 class _Row extends StatefulWidget {
-  const _Row(this.s, {super.key, required this.news, required this.now, required this.open, this.answer, this.at, this.matched, this.selected = false, this.lit = false, this.actions = const {}});
+  const _Row(this.s, {super.key, required this.news, required this.now, required this.open, this.answer, this.at, this.stack = false, this.failed, this.matched, this.selected = false, this.lit = false, this.actions = const {}});
   final SessionView s;
   final Future<void> Function(SessionView s, QuestionView q, {int? option, bool? confirmed})? answer;
   // Lit a moment, on coming back from its chat.
@@ -1112,8 +1192,12 @@ class _Row extends StatefulWidget {
   final bool news;
   final int now;
   final void Function(String id) open;
-  // Where it runs, host · group, in a list with no headings.
+  // Where it runs, host · group, in a list with no headings; with stack, a
+  // line of its own above what it says.
   final String? at;
+  final bool stack;
+  // A failed turn's error, said in red in place of the latest message.
+  final String? failed;
   final Set<int>? matched;
 
   @override
@@ -1171,7 +1255,7 @@ class _RowState extends State<_Row> {
     final heavy = status == Status.asking || widget.news;
     final name = marked(look, title(s), 0, widget.matched, look.text(size: TextSize.body, weight: heavy ? FontWeight.w600 : FontWeight.w400, height: 1.3));
     final last = s.last;
-    final said = asks ?? (last == null ? '' : '${last.who == 'user' ? 'You: ' : ''}${last.text.split('\n').first}');
+    final said = widget.failed ?? asks ?? (last == null ? '' : '${last.who == 'user' ? 'You: ' : ''}${last.text.split('\n').first}');
     final shown = at == null ? '' : ago(at, widget.now, day);
     final busy = s.working || s.compacting;
     // To a screen reader, in the order that matters, not the row's: the
@@ -1182,13 +1266,15 @@ class _RowState extends State<_Row> {
       statusLook(look, status, compacting: s.compacting).$4,
       if (at != null) _agoSaid(shown),
       ?asks,
+      if (widget.failed case final f?) 'Failed: $f',
       if (widget.at case final where?) where else if (s.cwd.isNotEmpty) shortPath(s.cwd),
       if (s.pinned != null) 'Pinned',
       if (s.hidden == true) 'Hidden',
       if (s.notificationsMuted == true) 'Notifications muted',
       if (s.usage != null && spendShown.value) Spend.of(s.usage!).said,
     ].join(', ');
-    final where = widget.at;
+    final where = widget.stack ? null : widget.at;
+    final above = widget.stack ? widget.at : null;
     return Semantics(
       button: true,
       selected: widget.selected,
@@ -1227,6 +1313,7 @@ class _RowState extends State<_Row> {
                   const SizedBox(width: 10),
                   if (busy) const _Busy() else Text(shown, style: look.text(size: TextSize.footnote, color: look.ink3).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
                 ]),
+                if (above != null) Text(above, maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.footnote, color: look.ink3)),
                 if (where != null || said.isNotEmpty || s.usage != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 1),
@@ -1236,9 +1323,9 @@ class _RowState extends State<_Row> {
                         if (where != null && said.isNotEmpty) const TextSpan(text: ' · '),
                         TextSpan(text: said),
                       ]),
-                      maxLines: choices.isEmpty ? 1 : 3,
+                      maxLines: choices.isEmpty && !widget.stack ? 1 : 3,
                       overflow: TextOverflow.ellipsis,
-                      style: look.text(size: TextSize.footnote, color: asks != null ? look.ink2 : look.ink3),
+                      style: look.text(size: TextSize.footnote, color: widget.failed != null ? look.block : asks != null ? look.ink2 : look.ink3),
                     )),
                   ),
                 if (choices.isNotEmpty)
@@ -1514,47 +1601,9 @@ class _BusyState extends State<_Busy> with SingleTickerProviderStateMixin {
 
 // The list's one coloured line: how many ask, which shows only those; while
 // a filter is on, what it shows and the way back to every one.
-class _Asking extends StatelessWidget {
-  const _Asking({required this.count, required this.filter, required this.onTap});
-  final int count;
-  final Status? filter;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final look = Look.of(context);
-    final shown = switch (filter) { Status.asking => 'Asking', Status.done => 'New', Status.working => 'Working', _ => null };
-    final marked = shown == null || shown == 'Asking';
-    return Semantics(
-      button: true,
-      label: shown != null ? 'Showing only $shown: show all' : '$count asking: show only these',
-      excludeSemantics: true,
-      onTap: onTap,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 36),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
-            child: Row(children: [
-              if (marked) ...[
-                Container(width: 7, height: 7, decoration: BoxDecoration(color: look.asks, shape: BoxShape.circle)),
-                const SizedBox(width: 7),
-              ],
-              Flexible(child: Text(shown ?? '$count asking', maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.footnote, weight: FontWeight.w600, color: marked ? look.asks : look.ink))),
-              if (shown != null) Text('  ·  Show all', style: look.text(size: TextSize.footnote, color: look.ink3)),
-            ]),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// The controls over the list's end: Settings, Search and Filter, and New
-// agent, the one in the accent. Filter has an orange dot while a
-// session asks.
+// The controls over the list's end: Settings, Search and Activity, and
+// New agent, the one in the accent. Activity has an orange dot while a
+// session asks and it is off; held, its options.
 // How much the list's end leaves for the foot's controls: where they
 // stand over the bottom, their height (46, or the New agent button's as
 // its text grows), and 24 between.
@@ -1565,13 +1614,14 @@ double footRoom(BuildContext context) {
 }
 
 class _Foot extends StatelessWidget {
-  const _Foot({this.settings, this.search, this.filter, this.newAgent, this.asking = false, this.filtered = false});
+  const _Foot({this.settings, this.search, this.activity, this.options, this.newAgent, this.asking = 0, this.on = false});
   final VoidCallback? settings;
   final VoidCallback? search;
-  final VoidCallback? filter;
+  final VoidCallback? activity;
+  final VoidCallback? options;
   final VoidCallback? newAgent;
-  final bool asking;
-  final bool filtered;
+  final int asking;
+  final bool on;
 
   @override
   Widget build(BuildContext context) {
@@ -1582,37 +1632,47 @@ class _Foot extends StatelessWidget {
           border: Border.all(color: look.rule, width: 0.5),
           boxShadow: const [BoxShadow(color: Color(0x1F000000), blurRadius: 12, offset: Offset(0, 2))],
         );
-    Widget icon(String label, IconData i, VoidCallback f, {bool dot = false}) => Semantics(
+    Widget icon(String label, IconData i, VoidCallback f, {bool dot = false, bool on = false, VoidCallback? hold, String? holdSaid}) => Semantics(
           button: true,
           label: label,
           excludeSemantics: true,
           onTap: f,
+          onLongPress: hold,
+          onLongPressHint: holdSaid,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: f,
+            onLongPress: hold == null
+                ? null
+                : () {
+                    HapticFeedback.selectionClick();
+                    hold();
+                  },
+            onSecondaryTap: hold,
             child: SizedBox(
               width: 46,
               height: 46,
               child: Stack(alignment: Alignment.center, children: [
-                Icon(i, size: 20, color: look.ink),
+                if (on) Container(width: 38, height: 38, decoration: BoxDecoration(color: look.ink, shape: BoxShape.circle)),
+                Icon(i, size: 20, color: on ? look.page : look.ink),
                 if (dot) Positioned(top: 11, right: 10, child: Container(width: 7, height: 7, decoration: BoxDecoration(color: look.asks, shape: BoxShape.circle))),
               ]),
             ),
           ),
         );
-    final settings = this.settings, search = this.search, filter = this.filter, newAgent = this.newAgent;
+    final settings = this.settings, search = this.search, activity = this.activity, newAgent = this.newAgent;
     // Spread across the line, New agent shrinking only when larger text
     // leaves it no room.
     return Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
       if (settings != null) DecoratedBox(decoration: glass(look.card), child: icon('Settings', onAndroid ? Icons.settings_outlined : CupertinoIcons.gear_alt, settings)),
-      if (search != null || filter != null)
+      if (search != null || activity != null)
         DecoratedBox(
           decoration: glass(look.card),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               if (search != null) icon('Search', CupertinoIcons.search, search),
-              if (filter != null) icon(filtered ? 'Filter, on' : 'Filter', CupertinoIcons.line_horizontal_3_decrease, filter, dot: asking),
+              if (activity != null) icon(on ? 'Activity, on' : asking > 0 ? 'Activity, $asking asking' : 'Activity', CupertinoIcons.smallcircle_fill_circle, activity, dot: asking > 0 && !on, on: on, hold: options, holdSaid: 'Activity options'),
             ]),
           ),
         ),
