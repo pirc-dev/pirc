@@ -349,13 +349,14 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
             </SheetGroup>
           </>
         )}
-        {/* One agent or none listed: pircd lists only the agents with an
-            adapter connected, and an old one lists none and starts pi. */}
+        {/* One agent or none listed: pircd lists the agents that have run
+            there and are still installed, and an old one lists none and
+            starts pi. */}
         {!p.resume && agents.length <= 1 && (
           <>
             <p className={label}>Agent</p>
             <SheetGroup>
-              <p className="py-2 text-base px-4">{agents[0]?.name || "pi"}<small className="mt-px block text-[13px] text-ink2">{`The only agent ${hostOf(s)} offers now: it offers an agent while one of its sessions runs there.`}</small></p>
+              <p className="py-2 text-base px-4">{agents[0]?.name || "pi"}<small className="mt-px block text-[13px] text-ink2">{`The only agent ${hostOf(s)} offers: it offers each agent that has run there with PiRC and is still installed.`}</small></p>
             </SheetGroup>
           </>
         )}

@@ -783,7 +783,7 @@ HTTPS). On iOS, push works only for an app added to the home screen (iOS
   own", and the computers where none can start one, saying why. Between
   the name and the folder, Agent: a choice of the agents the computer
   lists, where it lists more than one; where it lists one or none (it
-  lists an agent while one of that agent's sessions runs there, and a
+  lists each agent that has run there and is still installed, and a
   PiRC from before the list lists none and starts pi), that agent,
   saying so, so that the sheet always says what starts. Start, with the agent's name,
   opens the agent, then its chat; Quit, with the agent's name, in

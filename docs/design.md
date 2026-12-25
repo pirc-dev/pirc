@@ -1329,7 +1329,12 @@ adapter: no change to the clients, the relay or pircd.
 - **Adapters.** Version 4 of the local link (`local.proto`) carries the
   model: a manifest naming the agent and how to launch it, each session
   whole when the adapter connects, then its events, and clients' commands
-  with their replies.
+  with their replies. pircd keeps each agent's newest manifest in its
+  state folder, so a client can start an agent while none of its sessions
+  runs; it offers one only while every full path in its launch command is
+  still there to run. Reason: an agent installed and used on the computer
+  is wanted from the phone without first starting it at the computer, and
+  one removed since cannot be started, so it is not offered.
 - **The web client.** On a channel whose computer serves the model, the
   web app holds each session's state itself (`web/core/hosted/model.ts`)
   and runs pircd's derivation in the browser, so today's views and

@@ -19,6 +19,7 @@ import type { Machine, Reporter } from "./machine.ts";
 import { LAUNCH_ENV, launchName } from "../launch.ts";
 import { checkFolder, ComputerService, type AgentLaunch } from "./computer.ts";
 import { clientName, DEDUPE_MS, ModelHost, type SessionChange } from "./model.ts";
+import { KnownAgents } from "./known.ts";
 import { ReadMarks } from "./reads.ts";
 import { Derivation } from "./derive.ts";
 import { Moves, quitCommand } from "./moves.ts";
@@ -90,6 +91,9 @@ export interface CarryOptions {
   // Where the person's read marks are kept (reads.ts); in memory alone
   // when unset.
   readsFile?: string;
+  // The agents that have connected here (known.ts); in memory alone when
+  // unset.
+  knownFile?: string;
 }
 
 /**
@@ -127,6 +131,7 @@ export class Carry {
   /** The session model the adapters at local version 4 send, served to v2 clients. */
   readonly model: ModelHost;
   private readonly reads: ReadMarks;
+  private readonly known: KnownAgents;
   private readonly service: ComputerService;
   // Each model session as today's clients see it (derive.ts), with the
   // newest notice pushed; why a session took another's place; and old
@@ -157,12 +162,14 @@ export class Carry {
     const path = () => process.env.PATH ?? "";
     let service!: ComputerService;
     this.reads = new ReadMarks(o.readsFile, o.log);
+    this.known = new KnownAgents(o.knownFile, o.log);
     this.model = new ModelHost({
       reads: this.reads,
       pircdVersion: version,
       computer: () => service.computer(),
       computerRequest: (r, client) => service.request(r, client),
       agentsChanged: () => {
+        this.known.remember(this.model.agents());
         service.changed();
         this.model.computerChanged();
       },
@@ -201,6 +208,7 @@ export class Carry {
       folder: (g) => checkFolder(g),
       launch: (l) => this.launchAgent(l),
       newLaunchId: () => randomBytes(8).toString("hex"),
+      known: () => this.known.list(),
     });
   }
 
@@ -480,7 +488,7 @@ export class Carry {
   // Runs an agent's catalogue to list its past sessions: false if no
   // adapter of it said how.
   private catalogue(agent: string): boolean {
-    const m = this.model.agents().find((x) => x.agent?.id === agent && x.catalogueCommand.length);
+    const m = [...this.model.agents(), ...this.known.list()].find((x) => x.agent?.id === agent && x.catalogueCommand.length);
     if (!m) return false;
     const c = m.catalogueCommand;
     const child = spawn(c[0]!, c.slice(1), { env: { ...process.env, ...m.launchEnv }, detached: true, stdio: "ignore" });

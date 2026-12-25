@@ -62,6 +62,9 @@ export interface ComputerOptions {
   // Starts an agent; rejects saying why it could not.
   launch: (l: AgentLaunch) => Promise<void>;
   newLaunchId: () => string;
+  // The agents known here from before that can still be started
+  // (known.ts), offered while none of their adapters is connected.
+  known?: () => Manifest[];
   // The computer as clients see it, instead of one made from the
   // manifests (the shared cases give it whole).
   describe?: () => Computer;
@@ -83,7 +86,7 @@ const COMPUTER_KEPT_MS = 2000;
 const reject = (code: number, message: string): Rejection => create(RejectionSchema, { code, message });
 
 /** The computer from what its adapters said, its launchers and versions. */
-export function computerOf(o: Pick<ComputerOptions, "name" | "hostname" | "pircdVersion" | "launchers" | "launcher" | "moves">, manifests: Manifest[]): Computer {
+export function computerOf(o: Pick<ComputerOptions, "name" | "hostname" | "pircdVersion" | "launchers" | "launcher" | "moves">, manifests: Manifest[], known: Manifest[] = []): Computer {
   // Each agent once: the manifest of its newest adapter.
   const by = new Map<string, Manifest>();
   for (const m of manifests) {
@@ -99,6 +102,12 @@ export function computerOf(o: Pick<ComputerOptions, "name" | "hostname" | "pircd
     pastSessions: m.catalogueCommand.length > 0 || manifests.some((x) => x.agent?.id === m.agent!.id),
     headless: m.headless,
   }));
+  // An agent with none of its adapters connected, known from before and
+  // still installed: offered to start, its past sessions by its catalogue.
+  for (const m of known) {
+    if (by.has(m.agent?.id ?? "") || !m.agent?.id) continue;
+    agents.push({ agent: m.agent, launch: true, why: "", pastSessions: m.catalogueCommand.length > 0, headless: m.headless });
+  }
   const parts = [{ name: "pircd", version: o.pircdVersion, status: 1, why: "" }];
   for (const m of by.values()) {
     const v = m.agent!.adapterVersion;
@@ -135,7 +144,7 @@ export class ComputerService {
     if (this.o.describe) return this.o.describe();
     const now = this.now();
     if (this.made && now - this.made.at < COMPUTER_KEPT_MS) return this.made.computer;
-    const computer = computerOf(this.o, this.o.model.agents());
+    const computer = computerOf(this.o, this.o.model.agents(), this.o.known?.() ?? []);
     this.made = { at: now, computer };
     return computer;
   }
@@ -205,7 +214,7 @@ export class ComputerService {
     const by = launcher || c.launcher;
     if (!known.headless && !c.launchers.some((l) => l.id === by)) return reject(INVALID, `no launcher ${by} on this computer`);
     const launchId = as?.launchId || this.o.newLaunchId();
-    const manifest = this.o.model.agents().find((m) => m.agent?.id === agent);
+    const manifest = this.o.model.agents().find((m) => m.agent?.id === agent) ?? this.o.known?.().find((m) => m.agent?.id === agent);
     try {
       await this.o.launch({ agent, folder, path: f.path, launcher: known.headless ? "" : by, name, resume, launchId, manifest, beside: as?.beside });
     } catch (e) {
