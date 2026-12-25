@@ -424,9 +424,13 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   });
   // And its menus PiRC knows, where the tools that use it load a kit
   // checked.
+  // pi's /mcp manager is answered from clients on the pi versions it was
+  // checked against (questions.ts, mcpScreens).
+  const MCP_TESTED = /^1\.10\./;
   const menusTested = () => {
     try {
       proc.host.dialogs.menusTested = Object.keys(KIT_TOOLS).some(kitTested);
+      proc.host.dialogs.mcpTested = MCP_TESTED.test(piVersion());
     } catch (err) {
       proc.host.fail("pi-tui-kit", err);
     }

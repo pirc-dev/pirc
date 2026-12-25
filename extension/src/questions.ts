@@ -22,7 +22,10 @@
 // pi-plan-mode's plan_mode_question (tuikit.ts): their questions come from
 // the tool call, and a client's answers are keys to the kit's own dialog.
 // And the kit's menus PiRC knows by what they draw, such as pi-plan-mode's
-// "Proposed plan ready", asked as a select of their choices.
+// "Proposed plan ready", asked as a select of their choices. So is pi's
+// own /mcp manager (its extensions/mcp/ui.js, McpManagerView), on the pi
+// versions checked: one dialog showing menus in turn, each a SelectList
+// asked as a select, its other screens shown.
 import { create } from "@bufbuild/protobuf";
 import type { ExtensionUIContext, ExtensionUIDialogOptions } from "@earendil-works/pi-coding-agent";
 import { randomBytes } from "node:crypto";
@@ -65,7 +68,32 @@ interface Pending {
   // A kit's menu known by what it draws: its dialog, and the items its
   // options choose.
   menu?: { dialog: Kit; choices: number[] };
+  // pi's /mcp manager: its view, the values its current menu's options
+  // choose, and whether a client chose last.
+  mcp?: { view: McpView; chosen?: boolean };
 }
+
+// pi's /mcp manager view, by what PiRC uses of it: the frame it shows
+// (a border, the title, the body, a footer when it takes keys, a border)
+// and what takes its keys, a SelectList on a menu.
+interface McpView {
+  content?: { children?: unknown[] };
+  inputHandler?: unknown;
+  setContent(...a: unknown[]): void;
+}
+interface Listed {
+  items: { value: string; label?: string; description?: string }[];
+  onSelect(item: unknown): void;
+  onCancel?(): void;
+}
+
+/** Whether a dialog drawn is pi's /mcp manager. */
+export function isMcpManager(d: unknown): d is McpView {
+  if (!isRecord(d)) return false;
+  return ["menu", "status", "redirectUrl", "setContent", "render"].every((k) => typeof d[k] === "function");
+}
+
+const listed = (h: unknown): h is Listed => isRecord(h) && Array.isArray(h.items) && typeof h.onSelect === "function";
 
 interface Kit {
   tool?: KitTool;
@@ -324,7 +352,7 @@ export class Questions {
   private whenDone<T>(p: Pending, done: Promise<T>): Promise<T> {
     return done.then(
       (v) => {
-        this.remove(p, dialogEnded(v));
+        this.remove(p, p.mcp?.chosen ? "client" : dialogEnded(v));
         return v;
       },
       (e) => {
@@ -346,8 +374,13 @@ export class Questions {
         dialog.finished = true;
         done(r);
       });
-      if (!this.menusTested) return made;
+      const mcp = (d: unknown) => {
+        if (this.mcpTested && isMcpManager(d)) this.mcpScreens(p, d);
+        return d;
+      };
+      if (!this.menusTested) return made instanceof Promise ? made.then(mcp) : mcp(made);
       return Promise.resolve(made).then((d) => {
+        if (this.mcpTested && isMcpManager(d)) return mcp(d);
         dialog.dialog = d as Kit["dialog"];
         this.knownMenu(p, dialog);
         return watched(d, dialog);
@@ -359,6 +392,81 @@ export class Questions {
   // Whether the kit's menus are a version checked, as the tools known to
   // use it load it (index.ts).
   menusTested = false;
+  // Whether pi is a version whose /mcp manager is checked (index.ts).
+  mcpTested = false;
+
+  // pi's /mcp manager: each screen it shows, as it shows it, asked of
+  // clients. A menu is a select of its items, kept under one question
+  // while its items stay the same (it rebuilds as servers connect); the
+  // others are shown.
+  private mcpScreens(p: Pending, view: McpView): void {
+    p.mcp = { view };
+    const show = () => {
+      try {
+        if (!this.pending.includes(p)) return;
+        const h = view.inputHandler;
+        const kids = Array.isArray(view.content?.children) ? view.content!.children! : [];
+        const at = kids.indexOf(h);
+        let texts = (at >= 0 ? kids.slice(0, at) : kids).flatMap((c) => (isRecord(c) && typeof c.text === "string" ? [plain(c.text, TEXT_MAX)] : [])).filter((t) => t.trim());
+        // A screen that takes keys ends with the keys' hint.
+        if (at < 0 && h) texts = texts.slice(0, -1);
+        const [title = "", ...rest] = texts;
+        const message = rest.join("\n");
+        const menu = listed(h);
+        const options = menu ? h.items.map((i) => (i.description ? `${i.label || i.value}: ${plain(i.description, OPTION_MAX)}` : i.label || i.value)) : [];
+        const kind = menu ? QuestionKind.SELECT : QuestionKind.CUSTOM;
+        const q = p.question;
+        const values = menu ? h.items.map((i) => i.value) : undefined;
+        // The same screen, its items' words changed: the same question.
+        const same = q.kind === kind && q.title === clip(title, TEXT_MAX) && (values ?? []).join("\n") === (p.options ?? []).join("\n");
+        const fits = options.length <= OPTIONS_MAX;
+        const shown = { kind, title: clip(title, TEXT_MAX), message: clip(message, TEXT_MAX), options: fits ? options.map((o) => clip(o, OPTION_MAX)) : [], answerable: menu && fits };
+        if (same) {
+          if (q.message === shown.message && q.options.join("\n") === shown.options.join("\n")) return;
+          p.question = create(QuestionSchema, { ...q, ...shown });
+          this.changed();
+          return;
+        }
+        // Another screen: the last one's question ends, as chosen.
+        const was = q.id;
+        p.question = create(QuestionSchema, {
+          id: randomBytes(8).toString("hex"),
+          ...shown,
+          askedAt: atMs(Date.now()),
+        });
+        p.options = values;
+        this.ends.set(was, p.mcp!.chosen ? "client" : "answered");
+        p.mcp!.chosen = false;
+        this.changed();
+      } catch {
+        // Shown as it was.
+      }
+    };
+    const set = view.setContent;
+    view.setContent = (...a: unknown[]) => {
+      set.apply(view, a);
+      show();
+    };
+    show();
+  }
+
+  // A client's choice in pi's /mcp manager, given to its menu as the
+  // terminal's Enter or Escape would.
+  private answerMcp(p: Pending, a: Answer): string | undefined {
+    const h = p.mcp!.view.inputHandler;
+    if (!listed(h) || h.items.map((i) => i.value).join("\n") !== (p.options ?? []).join("\n")) return "pi's MCP manager shows something else now; answer what it shows";
+    if (a.note.trim()) return "a note cannot go with this menu's choice";
+    const v = a.value;
+    if (v.case === "dismissed") {
+      p.mcp!.chosen = true;
+      h.onCancel?.();
+      return undefined;
+    }
+    if (v.case !== "option" || v.value >= h.items.length) return "a select is answered with one of its options";
+    p.mcp!.chosen = true;
+    h.onSelect(h.items[v.value]);
+    return undefined;
+  }
 
   private knownMenu(p: Pending, dialog: Kit): void {
     try {
@@ -587,6 +695,7 @@ export class Questions {
       return p.kit ? this.answerKit(p, a) : this.answerQuestionnaire(p, a);
     }
     if (p.menu && p.question.answerable) return this.answerMenu(p, a);
+    if (p.mcp && p.question.answerable) return this.answerMcp(p, a);
     if (!p.question.answerable || !p.answer) return "that question can be answered only in pi's terminal";
     if (noted && (v.case === "dismissed" || v.case === "text")) return "a note goes with an option or a yes or no";
     let value: unknown;

@@ -1746,6 +1746,24 @@ pi-plan-mode 0.63.4, pi-tui-kit 0.75.1) in the extensions' end-to-end
 test, when given pi-plan-mode: questions, the plan, and Implement here
 chosen from a client.
 
+**pi's /mcp manager, asked screen by screen.** `/mcp` alone opens pi's
+own manager in the terminal (its `extensions/mcp/ui.js`,
+`McpManagerView`): one `custom()` that shows menus in turn, the servers,
+then what to do with one, each a `SelectList`, and status and sign-in
+screens between them. The extension knows the view by its methods
+(`menu`, `status`, `redirectUrl`, `setContent`) and reads each screen as
+it is set: a menu is asked as a `SELECT` of its items (label and
+description), under the same question while its items stay the same,
+as the list rebuilds while servers connect; the other screens are shown
+with their title and words. A client's choice is given to the menu's
+list as its Enter or Escape would (`onSelect`, `onCancel`), so the
+terminal and the clients stay on the same screen, and a choice made for
+a screen no longer shown is refused. The sign-in screen's pasted URL is
+the terminal's; `/mcp login <server>` asks it through `input()`. This
+is pi's internals: only the pi versions checked (1.10) are answered,
+any other shown as waiting. *Run* against pi 1.10.0's own view: the
+servers, a server's actions, Reconnect and Escape chosen from a client.
+
 **What a tool's result says beyond its output** (`ToolResult`):
 how long it ran, from pi's `durationMs` on the result where pi records it
 (its agent core from 1.4), else timed by the extension from
