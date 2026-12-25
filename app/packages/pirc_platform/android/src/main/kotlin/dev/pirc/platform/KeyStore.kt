@@ -8,10 +8,12 @@
 package dev.pirc.platform
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
@@ -30,11 +32,12 @@ import javax.crypto.spec.GCMParameterSpec
 
 // activity: the app's, to ask the person in; none in the background, where
 // only the read-only key, which asks no one, can be had.
-class KeyStore(context: Context, private val activity: () -> FragmentActivity?) : MethodChannel.MethodCallHandler {
+class KeyStore(private val context: Context, private val activity: () -> FragmentActivity?) : MethodChannel.MethodCallHandler {
     private val dir = File(context.noBackupFilesDir, "keys").apply { mkdirs() }
     private val keystore = JavaKeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        if (call.method == "biometry") return result.success(biometry())
         val relay = call.argument<String>("relay") ?: return result.error("args", "no relay", null)
         when (call.method) {
             "store" -> {
@@ -52,6 +55,22 @@ class KeyStore(context: Context, private val activity: () -> FragmentActivity?) 
                 result.success(null)
             }
             else -> result.notImplemented()
+        }
+    }
+
+    // What the phone asks with, as the lock names it: "face" or
+    // "fingerprint" when it has only that one, "any" when it has both, and
+    // "none" when no strong biometric is set up, so that only the screen
+    // lock's PIN, pattern or password can open the key.
+    private fun biometry(): String {
+        if (BiometricManager.from(context).canAuthenticate(BIOMETRIC_STRONG) != BiometricManager.BIOMETRIC_SUCCESS) return "none"
+        val pm = context.packageManager
+        val face = pm.hasSystemFeature(PackageManager.FEATURE_FACE)
+        val finger = pm.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
+        return when {
+            face && !finger -> "face"
+            finger && !face -> "fingerprint"
+            else -> "any"
         }
     }
 

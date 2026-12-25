@@ -64,8 +64,12 @@ class PhoneSettings extends ChangeNotifier {
         'face' => defaultTargetPlatform == TargetPlatform.android ? 'face unlock' : 'Face ID',
         'touch' => 'Touch ID',
         'fingerprint' => 'a fingerprint',
-        _ => 'the passcode',
+        // An Android phone with both, or with no strong biometric: its own
+        // unlock, whichever it asks for.
+        'any' => "the phone's unlock",
+        _ => defaultTargetPlatform == TargetPlatform.android ? "the phone's unlock" : 'the passcode',
       };
+
 
   bool get notifying => notify && permission == Permission.granted;
 

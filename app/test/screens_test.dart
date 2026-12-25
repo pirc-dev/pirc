@@ -5654,6 +5654,18 @@ void main() {
       }, skip: !drawsGoldens, variant: both);
     }
 
+    testWidgets("the lock is named for what the phone asks with: one biometric by its name, both or none as the phone's own unlock", (tester) async {
+      final android = defaultTargetPlatform == TargetPlatform.android;
+      for (final (kind, name) in [
+        ('fingerprint', 'Lock with a fingerprint'),
+        ('any', "Lock with the phone's unlock"),
+        ('none', android ? "Lock with the phone's unlock" : 'Lock with the passcode'),
+      ]) {
+        await open(tester, MemoryKeyStore()..biometryKind = kind);
+        expect(find.text(name), findsOneWidget, reason: kind);
+      }
+    }, variant: both);
+
     testWidgets('the lock turned off asks once and keeps the key unprotected; on again protects it', (tester) async {
       final store = MemoryKeyStore();
       final s = await open(tester, store);

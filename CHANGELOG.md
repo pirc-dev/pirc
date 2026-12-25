@@ -8,6 +8,11 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Android app: the lock in Settings is named for what the phone asks
+  with: "face unlock" or "a fingerprint" when it has only that one, and
+  "the phone's unlock" when it has both or no strong biometric. It said
+  "a fingerprint" on every Android phone.
+
 - pircd, app and web app: a session read on one device is read on all of
   them. The computer keeps one read mark per conversation (pircd's
   `read.json`), across a resume and its own restarts, and every device

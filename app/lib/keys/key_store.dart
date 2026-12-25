@@ -4,7 +4,6 @@
 // with, readable from the first unlock. Seeds are made here; the platform
 // only keeps them: on iOS in the Keychain, on Android in a file encrypted
 // with a Keystore key (ios/Runner, android/app, over the channel below).
-import 'dart:io';
 
 import 'package:flutter/services.dart';
 
@@ -69,7 +68,7 @@ class ChannelKeyStore implements KeyStore {
   Future<void> delete(String relay) => channel.invokeMethod('delete', {'relay': relay});
 
   @override
-  Future<String> biometry() async => Platform.isIOS ? await channel.invokeMethod<String>('biometry') ?? 'none' : 'fingerprint';
+  Future<String> biometry() async => await channel.invokeMethod<String>('biometry') ?? 'none';
 }
 
 // A stand-in store in memory, for tests and for screens before the
@@ -100,8 +99,11 @@ class MemoryKeyStore implements KeyStore {
   @override
   Future<void> delete(String relay) async => _seeds.removeWhere((k, _) => k.$1 == relay);
 
+  // What the phone asks with, as KeyStore.biometry gives it.
+  var biometryKind = 'face';
+
   @override
-  Future<String> biometry() async => 'face';
+  Future<String> biometry() async => biometryKind;
 
   // Whether the relay's main key is kept protected; null when there is none.
   bool? protected(String relay) => _seeds[(relay, KeyKind.main)]?.$2;
