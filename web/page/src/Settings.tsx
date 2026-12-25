@@ -245,6 +245,7 @@ function Keys() {
           <span>{k("j")} {k("k")} move</span>
           <span>{k("⏎")} open</span>
           <span>{k("n")} next waiting</span>
+          <span>{k(/Mac|iP/.test(navigator.platform) ? "⌘." : "Ctrl+.")} Activity</span>
           <span>{k("esc")} stop turn</span>
           <span>{k("1")}–{k("9")} answer a question</span>
           <span>{k("?")} settings</span>

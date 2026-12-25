@@ -22,6 +22,7 @@ import { type Scope, scopePath, Sessions } from "./Sessions.tsx";
 import { Settings } from "./Settings.tsx";
 import { Pair, SignIn } from "./SignIn.tsx";
 import { withNews } from "./seen.ts";
+import { markKey } from "../../core/conversation.ts";
 import { waitingList } from "./title.ts";
 import { fitViewport } from "./viewport.ts";
 
@@ -148,7 +149,8 @@ const sessions: SessionView[] = [
   session("studio", "work", "docs", { first: "Tidy the README's install section", said: "thanks, that's all for today", you: true, ago: 180 }),
   // Hidden, folded at the end of its host's.
   session("studio", "work", "billing", { name: "Invoice template", said: "Updated the invoice template and its snapshot.", ago: 60 * 24 * 2, hidden: true }),
-  session("studio", "infra", "backups", { name: "Restic check", said: "Restic snapshot verified: 2.1 GB, 0 errors.", ago: 25, sessionModel: runs("codex", "Codex") }),
+  // Its last turn failed.
+  session("studio", "infra", "backups", { name: "Restic check", said: "Checking the repository.", ago: 25, sessionModel: runs("codex", "Codex", { stopReason: 3, error: "Repository is locked by another process" }) }),
   session("studio", "infra", "deploy", { first: "Roll the relay to the new image", said: "Rolling the relay.", ago: 6, sessionModel: runs("claude-code", "Claude Code", { status: 3, waitingFor: 3, waitingText: "five-hour limit, resets at 14:00" }) }),
   session("studio", "infra", "terraform", { first: "Plan the DNS changes for the new relay", compacting: true, usage: { cost: 4.12, contextWindow: 1_000_000 }, said: "Planning 3 changes to dns.tf", ago: 1 }),
   session("studio", "infra", "grafana", { name: "Relay latency panel", said: "Added the relay latency panel.", ago: 300 }),
@@ -168,8 +170,11 @@ const sessions: SessionView[] = [
 const fresh = new Set(["Migrations for orgs", "Bundle diet", "Restic check", "Deploy pipeline"]);
 try {
   const seen: Record<string, number> = {};
-  for (const s of sessions) if (s.last) seen[s.id] = fresh.has(s.name) ? s.last.at - 1 : s.last.at;
+  for (const s of sessions) if (s.last) seen[markKey(s)] = fresh.has(s.name) ? s.last.at - 1 : s.last.at;
   localStorage.setItem("pirc.seen", JSON.stringify(seen));
+  // &activity=need or place: the list with Activity on, so grouped.
+  const activity = new URLSearchParams(location.search).get("activity");
+  localStorage.setItem("pirc.sessions.activity", JSON.stringify({ on: !!activity, by: activity === "place" ? "place" : "need", quiet: false }));
   localStorage.setItem("pirc.sessions.folded", JSON.stringify(["g:laptop/main", "g:studio/notes", "g:build-box/bench"]));
 } catch {
   // Shown without.

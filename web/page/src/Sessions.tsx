@@ -6,7 +6,8 @@
 // host's, or one group's, on a page of its own; or, searching, every
 // session there, the most recent first, then those that match. Each shows pi's name for it, its window's
 // above it, when it last had a message, and whether it has news: finished
-// since it was last open here.
+// since it was last open here. With Activity on (activity.ts), only what
+// needs the person, by need or under hosts and groups.
 import { memo, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { rank } from "../../core/fuzzy.ts";
 import type { ChatView, PendingHostView, SessionView } from "../../core/view.ts";
@@ -39,6 +40,7 @@ import type { Listing } from "./listing.ts";
 import { Invite } from "./Invite.tsx";
 import { hostedMode } from "./mode.ts";
 import { noFill } from "./fill.ts";
+import { type ActivityChoice, failure, loadActivity, type Need, need, NEEDS, saveActivity } from "./activity.ts";
 
 // Which hosts and groups are folded, kept in this browser only. Everything
 // starts open.
@@ -117,9 +119,6 @@ export function scopePath(scope: Scope): string {
   if (!scope.host) return "/";
   return `/h/${encodeURIComponent(scope.host)}${scope.group ? `/${encodeURIComponent(scope.group)}` : ""}`;
 }
-
-// The counts a list can be narrowed to (counted).
-type Counted = "asking" | "working" | "done";
 
 // Drawn again only when what it is given changes: not for each word of a
 // reply in the chat beside it.
@@ -244,14 +243,10 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
   const launcherOf = (h: string) => launchers.find((l) => hostOf(l.session) === h);
   const startOn = (h: string) => connected(launchers.filter((l) => hostOf(l.session) === h));
   // Each session once (counted), so that they add up.
-  const working = shown.filter((s) => counted(s, news.has(s.id)) === "working").length;
   const asking = shown.filter((s) => counted(s, news.has(s.id)) === "asking").length;
-  const fresh = shown.filter((s) => counted(s, news.has(s.id)) === "done").length;
-  // A count tapped shows only its sessions, under their hosts and groups,
-  // all unfolded; tapped again, or "in all", shows every one. Kept while
-  // the list is, and dropped when its count is down to none, so that the
-  // list is never empty for it.
-  const [only, setOnly] = useState<Counted>();
+  // Activity (activity.ts): on, the list is what needs the person, by need
+  // or under computers and groups, all unfolded; its choices kept here.
+  const [act, setAct] = useState(loadActivity);
   // Adding a host, from the filter's menu.
   const [adding, setAdding] = useState(false);
   const addLayer = useLayer(adding, () => setAdding(false));
@@ -286,14 +281,23 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     setQuery("");
     if (searching) searchLayer.close();
   };
-  const filter = only && { asking, done: fresh, working }[only] > 0 ? only : undefined;
-  const listedHere = filter ? shown.filter((s) => counted(s, news.has(s.id)) === filter) : shown;
-  // What is folded while a count shows, starting with nothing.
+  const needOf = (s: SessionView) => need(s, news.has(s.id));
+  // Under computers and groups, only those that need the person, unless
+  // quiet ones show too.
+  const filter = act.on && act.by === "place" && !act.quiet;
+  const listedHere = filter ? shown.filter((s) => needOf(s)) : shown;
+  // What is folded while Activity shows, starting with nothing.
   const [shut, setShut] = useState<Set<string>>(new Set());
-  const choose = (c: Counted | undefined) => {
-    setOnly(c === filter ? undefined : c);
+  const setActivity = (c: ActivityChoice) => {
+    setAct(c);
+    saveActivity(c);
     setShut(new Set());
   };
+  const flipActivity = () => setActivity({ ...act, on: !act.on });
+  // The rest: quiet, and those hidden, which a question does not bring back.
+  const quietOnes = shown.filter((s) => s.hidden || !needOf(s)).sort((a, b) => recent(b) - recent(a));
+  const unread = shown.filter((s) => news.has(s.id) && s.last);
+  const markAll = () => unread.forEach((s) => markSeen(s, s.last!.at));
   // A fold chosen here is kept: closed (its key) or opened ("+" and its
   // key). Otherwise everything starts open but a group whose
   // sessions have all been quiet for a week.
@@ -315,7 +319,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
   };
   // On the list of every session, those pinned come first, in their own
   // order, and only there; those hidden stay with their host, folded.
-  const pinned = !host && !group ? pinnedOf(listedHere.filter((s) => !s.hidden)) : [];
+  const pinned = !host && !group && !act.on ? pinnedOf(listedHere.filter((s) => !s.hidden)) : [];
   const pinnedIds = new Set(pinned.map((s) => s.id));
   // A pinned one moved to `to` among the pinned.
   const move = (s: SessionView, to: number) => {
@@ -333,7 +337,8 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [query, p.sessions, host, group, filter]);
   const pin = (s: SessionView) => void run(s.id)("pin", { pinned: s.pinned ? 0 : Date.now() });
-  const row = (s: SessionView, window?: string) => <Row key={s.id} session={s} window={window} open={p.open} menu={menuOf} pin={pin} answer={answer} lit={s.id === lit} news={news.has(s.id)} now={now} selected={s.id === p.selected} dense={p.wide} />;
+  // With Activity on, a failed turn's row says its error.
+  const row = (s: SessionView, window?: string) => <Row key={s.id} session={s} window={window} open={p.open} menu={menuOf} pin={pin} answer={answer} lit={s.id === lit} news={news.has(s.id)} now={now} selected={s.id === p.selected} dense={p.wide} line={act.on && needOf(s) === "failed" ? { text: failure(s) || "The turn failed", bad: true } : undefined} />;
   const box = useRef<HTMLDivElement>(null);
   const lines = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLDivElement>(null);
@@ -371,6 +376,14 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     const from = at >= 0 ? at : rows.findIndex((r) => r.getAttribute("aria-current"));
     const to = from < 0 ? (e.key === "j" ? 0 : rows.length - 1) : Math.min(rows.length - 1, Math.max(0, from + (e.key === "j" ? 1 : -1)));
     rows[to].focus();
+  });
+  // ⌘. (Ctrl+. elsewhere) turns Activity on or off, as in Rex.
+  useKey(keys, (e) => {
+    if (e.key !== "." || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+    const root = box.current;
+    if (!root || root.offsetParent === null) return;
+    e.preventDefault();
+    flipActivity();
   });
   // / goes to the search, shown first where it hides.
   useKey(keys, (e) => {
@@ -468,7 +481,6 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     </>
   );
   const dense = p.wide ?? false;
-  const label = { asking: "Asking", done: "New", working: "Working" };
   // On a phone, a folder's sessions on a card of their own, a rule
   // between each, as Settings' lists are.
   // Beside the chat, the same a size smaller.
@@ -628,6 +640,39 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
       </section>
     );
   });
+  // Activity by need: a heading for each, most recent first under it, each
+  // row saying where it runs and what it has to say; then the quiet ones,
+  // a line until shown.
+  const heads: Record<Need, [string, string]> = { asking: ["Asking you", "text-attn"], failed: ["Failed", "text-block"], working: ["Working", "text-ink"], done: ["New", "text-ink"] };
+  const head = `sticky top-0 z-[5] flex items-baseline gap-1.5 bg-paper font-semibold tracking-[-0.015em] ${dense ? "mt-2 min-h-9 pl-5 text-[15px] leading-9" : "mt-3 min-h-12 pl-6 text-[18px] leading-[48px]"}`;
+  const activityRow = (s: SessionView, n?: Need) => {
+    const why = n === "failed" ? failure(s) : undefined;
+    return <Row key={s.id} session={s} open={p.open} menu={menuOf} pin={pin} answer={answer} lit={s.id === lit} news={news.has(s.id)} now={now} selected={s.id === p.selected} dense={dense} at={placeOf(s)} stack line={n === "failed" ? { text: why || "The turn failed", bad: true } : undefined} />;
+  };
+  const needing = NEEDS.map((n) => [n, shown.filter((s) => !s.hidden && needOf(s) === n).sort((a, b) => recent(b) - recent(a))] as const);
+  const quietLine = act.on && quietOnes.length > 0 && (
+    <div className={`flex items-center justify-between ${dense ? "min-h-9 px-5 text-[12.5px]" : "min-h-12 px-6 text-[14.5px]"} text-ink3`}>
+      <span>{quietOnes.length} quiet {quietOnes.length === 1 ? "session" : "sessions"}</span>
+      <button className="hit relative font-medium text-brand hover:underline" onClick={() => setActivity({ ...act, quiet: !act.quiet })}>{act.quiet ? "Hide" : "Show"}</button>
+    </div>
+  );
+  const nothing = act.on && needing.every(([, list]) => list.length === 0) && shown.length > 0 && (
+    <p className={`${dense ? "px-5 pt-4 text-[13px]" : "px-6 pt-6 text-[15px]"} text-ink2`}>Nothing needs you{host ? ` on ${host}` : ""} now.</p>
+  );
+  const activityList = (
+    <>
+      {nothing}
+      {needing.map(([n, list]) => list.length > 0 && (
+        <section key={n}>
+          <h2 className={head}><span className={heads[n][1]}>{heads[n][0]}</span><span className={`${dense ? "text-[12px]" : "text-[13px]"} font-normal text-ink3`}>{list.length}</span></h2>
+          <ul className={card}>{list.map((s) => activityRow(s, n))}</ul>
+        </section>
+      ))}
+      {quietLine}
+      {act.quiet && quietOnes.length > 0 && <ul className={card}>{quietOnes.map((s) => activityRow(s))}</ul>}
+    </>
+  );
+  const listed = act.on && act.by === "need" ? activityList : <>{pinnedSection}{filter && nothing}{machines}{filter && quietLine}</>;
   const results = (
     <>
       <p className={`${dense ? "px-4 pt-2" : "px-6 pt-1"} pb-1.5 text-[12.5px] text-ink3`}>
@@ -650,23 +695,6 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
       <ul className={card}>{latest.map((s) => <Row key={s.id} session={s} open={pickLatest} menu={menuOf} news={news.has(s.id)} now={now} selected={s.id === p.selected} dense={dense} at={placeOf(s)} />)}</ul>
     </>
   );
-  // What asks, the one colour on the list; tapped, only those. While a
-  // filter shows, the same line says which and undoes it.
-  const ask = filter
-    ? (
-      <span className="flex items-baseline gap-1.5">
-        <span className={`font-semibold ${filter === "asking" ? "text-attn" : "text-ink"}`}>{label[filter]}</span>
-        <span className="text-ink3" aria-hidden="true">·</span>
-        <button className="text-ink2 hover:underline" onClick={() => choose(undefined)}>Show all</button>
-      </span>
-    )
-    : asking > 0
-    ? (
-      <button className="flex items-center gap-1.5 font-semibold text-attn hover:underline" onClick={() => choose("asking")} aria-label={`${asking} asking: show only these`}>
-        <span className="size-[7px] rounded-full bg-attn" aria-hidden="true" />{asking} asking
-      </button>
-    )
-    : undefined;
   const back = up && (
     <button className={`-ml-1 flex items-center gap-0.5 text-ink2 hover:text-ink ${dense ? "min-h-7 text-[12.5px]" : "min-h-11 text-[15px]"}`} onClick={() => p.go(up)}>
       <Icon name="back" className={dense ? "size-4" : "size-5"} />{group ? host : "Sessions"}
@@ -692,13 +720,14 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
       className={`min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink3 [&::-webkit-search-cancel-button]:hidden ${dense ? "text-[13px]" : "text-base"}`}
     />
   );
-  const counts = { asking, done: fresh, working, all: shown.length };
+  const options = { choice: act, set: setActivity, quiet: quietOnes.length, unread: unread.length, markAll, machines: undefined as Machines | undefined };
   const machinesOf = { word: hostedMode() ? "computer" : "host", list: [...new Set(p.sessions.map(hostOf))].sort((a, b) => a.localeCompare(b)).map((h) => ({ name: h, count: p.sessions.filter((s) => hostOf(s) === h).length })), at: host, pick: (h?: string) => p.go(h ? { host: h } : {}), add: () => {
     // A hosted account's computers are added from the phone.
     if (hostedMode()) return setNotice({ text: "Your phone adds computers: in the PiRC app's settings." });
     addLayer.show();
     setAdding(true);
   } };
+  options.machines = machinesOf;
   const start = launchable(shown) || liveLaunchers.length > 0 ? () => launchFrom(shown, liveLaunchers) : undefined;
   if (dense) {
     return (
@@ -720,23 +749,23 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
             )}
           </div>
           {shown.length > 0 && (
-            <div className="flex min-h-8 items-center justify-between px-1 text-[12.5px]">
-              {ask ?? <span />}
-              <FilterMenu counts={counts} filter={filter} choose={choose} machines={machinesOf} below>
-                {(open, toggleMenu) => (
-                  <button className={`flex min-h-7 items-center gap-1 rounded-md px-1.5 hover:bg-wash ${open || filter ? "text-ink" : "text-ink3"}`} onClick={toggleMenu} aria-haspopup="menu" aria-expanded={open} aria-label={`Show: ${filter ? label[filter] : "all"}`}>
-                    {filter ? label[filter] : "All"}
-                    <svg viewBox="0 0 10 10" className="size-2.5 fill-none stroke-current stroke-[1.4]" aria-hidden="true"><path d="M2 4l3 3 3-3" /></svg>
-                  </button>
+            <div className="flex min-h-8 items-center px-1 text-[12.5px]">
+              <ActivityMenu {...options} below>
+                {(open, setOpen) => (
+                  <ActivityToggle on={act.on} asking={asking} flip={flipActivity} menu={() => setOpen(true)} dense>
+                    <button className={`flex min-h-7 items-center rounded-md px-1 hover:bg-wash ${open ? "text-ink" : "text-ink3"}`} onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} aria-label="Activity options" title="Activity options">
+                      <svg viewBox="0 0 10 10" className="size-2.5 fill-none stroke-current stroke-[1.4]" aria-hidden="true"><path d="M2 4l3 3 3-3" /></svg>
+                    </button>
+                  </ActivityToggle>
                 )}
-              </FilterMenu>
+              </ActivityMenu>
             </div>
           )}
         </div>
         <div ref={box} className="min-h-0 flex-1 overflow-y-auto pb-3">
           {joined}
           {none}
-          <div ref={lines}>{query.trim() ? results : searching ? everyone : <>{pinnedSection}{machines}</>}</div>
+          <div ref={lines}>{query.trim() ? results : searching ? everyone : listed}</div>
         </div>
         <div className="flex flex-none items-center gap-2 border-t border-rule px-2 py-1">
           {p.settings && (
@@ -753,7 +782,6 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     <div ref={box} className="flex flex-1 flex-col overflow-y-auto bg-paper">
       <header className="px-4 pt-2">
         {back}
-        {ask && <div className="flex min-h-9 items-center text-[13px]">{ask}</div>}
       </header>
       {joined}
       {shown.length > 0 && (searching || query) && (
@@ -766,16 +794,15 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
         </div>
       )}
       {none}
-      <div ref={lines}>{query.trim() ? results : searching ? everyone : <>{pinnedSection}{machines}</>}</div>
+      <div ref={lines}>{query.trim() ? results : searching ? everyone : listed}</div>
       {!searchKeyboard && (
         <Dock
           settings={p.settings}
           inSettings={p.inSettings}
           search={openSearch}
-          counts={counts}
-          filter={filter}
-          choose={choose}
-          machines={machinesOf}
+          asking={asking}
+          flip={flipActivity}
+          options={options}
           launch={start}
         />
       )}
@@ -831,13 +858,18 @@ const unavailableWord = (l: Launcher, now: number) => (l.offlineSince ? `offline
 // What gives way to a row's buttons shown with a mouse over it.
 const HOVER_HIDES = "[@media(hover:hover)]:group-focus-within:invisible [@media(hover:hover)]:group-hover:invisible";
 
-function CardRow(p: { session: SessionView; news: boolean; matched?: Set<number>; time: string; at?: string; dense?: boolean; wrap?: boolean }) {
+// A row's own second line in place of the latest message: a failed turn's
+// error, in red.
+type Line = { text: string; bad?: boolean };
+
+// With stack, where it runs is a line of its own above what it says.
+function CardRow(p: { session: SessionView; news: boolean; matched?: Set<number>; time: string; at?: string; dense?: boolean; wrap?: boolean; stack?: boolean; line?: Line }) {
   const s = p.session;
   const q = s.questions?.[0];
   // Asking, without the question held (not watched): its title from the state.
   const bare = !q && asks(s);
   const waits = q ? undefined : waitsFor(s);
-  const said = q ? q.title : bare ? s.sessionModel?.waitingText || "Asks you something" : waits ? waits.text : s.last ? `${s.last.who === "user" ? "You: " : ""}${s.last.text}` : "";
+  const said = p.line ? p.line.text : q ? q.title : bare ? s.sessionModel?.waitingText || "Asks you something" : waits ? waits.text : s.last ? `${s.last.who === "user" ? "You: " : ""}${s.last.text}` : "";
   return (
     <span className="col-span-full flex min-w-0 items-center gap-3">
       <AgentTile agent={markOf(s)} dot={q || bare || waits?.you ? "asking" : p.news ? "done" : undefined} small={p.dense} />
@@ -852,9 +884,10 @@ function CardRow(p: { session: SessionView; news: boolean; matched?: Set<number>
             {s.working || s.compacting ? <Busy small={p.dense} /> : <span className={`flex-none ${p.dense ? "text-[12px]" : "text-[13px]"} text-ink3 tabular-nums`}>{p.time}</span>}
           </span>
         </span>
-        {(p.at || said) && (
-          <span className={`mt-px block ${p.wrap ? "line-clamp-3" : "truncate"} [@media(hover:hover)]:group-focus-within:pr-14 [@media(hover:hover)]:group-hover:pr-14 ${p.dense ? "text-[12.5px]" : "text-[13.5px]"} leading-snug ${q || bare || waits ? "text-ink2" : "text-ink3"}`}>
-            {p.at && <span className="font-medium text-ink2">{p.at}</span>}{p.at && said && " · "}{said}
+        {p.stack && p.at && <span className={`block truncate ${p.dense ? "text-[12px]" : "text-[13px]"} leading-snug text-ink3`}>{p.at}</span>}
+        {((p.at && !p.stack) || said) && (
+          <span className={`mt-px block ${p.wrap || p.stack ? "line-clamp-3" : "truncate"} [@media(hover:hover)]:group-focus-within:pr-14 [@media(hover:hover)]:group-hover:pr-14 ${p.dense ? "text-[12.5px]" : "text-[13.5px]"} leading-snug ${p.line?.bad ? "text-block" : q || bare || waits ? "text-ink2" : "text-ink3"}`}>
+            {p.at && !p.stack && <span className="font-medium text-ink2">{p.at}</span>}{p.at && !p.stack && said && " · "}{said}
           </span>
         )}
       </span>
@@ -912,10 +945,8 @@ const QUIET_MS = 7 * 24 * 3600 * 1000;
 // Where a session runs, for a list with no headings: host · folder.
 const placeOf = (s: SessionView) => [hostOf(s), s.place?.group].filter(Boolean).join(" · ");
 
-// The filter: All, Asking, New and Working with their counts, the ones
-// with any; a menu under the button beside the list, over it at the foot.
-// What the filter's menu offers about hosts: each with its sessions, the
-// one shown, and adding one.
+// What Activity's options offer about computers: each with its sessions,
+// the one shown, and adding one.
 interface Machines {
   word: string;
   list: { name: string; count: number }[];
@@ -924,7 +955,19 @@ interface Machines {
   add: () => void;
 }
 
-function FilterMenu(p: { counts: { asking: number; done: number; working: number; all: number }; filter: Counted | undefined; choose: (c: Counted | undefined) => void; machines?: Machines; below?: boolean; children: (open: boolean, toggle: () => void) => React.ReactNode }) {
+interface Options {
+  choice: ActivityChoice;
+  set: (c: ActivityChoice) => void;
+  quiet: number;
+  unread: number;
+  markAll: () => void;
+  machines?: Machines;
+}
+
+// Activity's options: how it groups, whether quiet sessions show, which
+// computer, marking all read, adding a computer. Under the button beside
+// the list, over it at the foot.
+function ActivityMenu(p: Options & { below?: boolean; children: (open: boolean, setOpen: (open: boolean) => void) => React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const self = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -944,73 +987,81 @@ function FilterMenu(p: { counts: { asking: number; done: number; working: number
       document.removeEventListener("keydown", esc);
     };
   }, [open]);
-  const items: [Counted | undefined, string, number][] = [[undefined, "All", p.counts.all], ["asking", "Asking", p.counts.asking], ["done", "New", p.counts.done], ["working", "Working", p.counts.working]];
   const m = p.machines;
-  const item = `flex w-full items-center gap-2 rounded-lg px-2.5 text-left hover:bg-wash ${p.below ? "min-h-8 text-[13px]" : "min-h-11 text-[15px]"}`;
+  const c = p.choice;
+  const item = `flex w-full items-center gap-2 rounded-lg px-2.5 text-left hover:bg-wash disabled:text-ink3 disabled:hover:bg-transparent ${p.below ? "min-h-8 text-[13px]" : "min-h-11 text-[15px]"}`;
   const head = "px-2.5 pt-1 pb-0.5 pl-[42px] text-[11.5px] font-semibold text-ink3";
+  const tick = (on: boolean) => <span className="w-6 flex-none text-[13px] text-ink2" aria-hidden="true">{on ? "✓" : ""}</span>;
+  const pick = (f: () => void) => () => {
+    setOpen(false);
+    f();
+  };
   return (
-    <div ref={self} className="pointer-events-auto relative">
+    <div ref={self} className="pointer-events-auto relative flex items-center">
       {open && (
-        <div className={`absolute z-30 max-h-[70vh] w-56 overflow-y-auto rounded-xl bg-card p-1 shadow-[0_8px_30px_rgb(20_20_40/0.18)] ring-[0.5px] ring-rule ${p.below ? "top-full right-0 mt-1" : "bottom-full left-1/2 mb-2 -translate-x-1/2"}`} role="menu" aria-label="Show">
+        <div className={`absolute z-30 max-h-[70vh] w-60 overflow-y-auto rounded-xl bg-card p-1 shadow-[0_8px_30px_rgb(20_20_40/0.18)] ring-[0.5px] ring-rule ${p.below ? "top-full left-0 mt-1" : "bottom-full left-1/2 mb-2 -translate-x-1/2"}`} role="menu" aria-label="Activity">
+          <p className={head}>Group</p>
+          <button role="menuitemradio" aria-checked={c.by === "need"} className={item} onClick={pick(() => p.set({ ...c, on: true, by: "need" }))}>{tick(c.by === "need")}<span className="flex-1">By what needs you</span></button>
+          <button role="menuitemradio" aria-checked={c.by === "place"} className={item} onClick={pick(() => p.set({ ...c, on: true, by: "place" }))}>{tick(c.by === "place")}<span className="flex-1">By {m?.word ?? "computer"} and group</span></button>
+          <hr className="mx-2.5 my-1 border-rule" />
+          <button role="menuitemcheckbox" aria-checked={c.quiet} className={item} onClick={pick(() => p.set({ ...c, quiet: !c.quiet }))}>{tick(c.quiet)}<span className="flex-1">Quiet sessions too</span><span className="text-[12px] text-ink3 tabular-nums">{p.quiet}</span></button>
           {m && (
             <>
+              <hr className="mx-2.5 my-1 border-rule" />
               <p className={head}>{m.word === "host" ? "Hosts" : "Computers"}</p>
-              {[{ name: undefined, label: `All ${m.word}s`, count: m.list.reduce((n, h) => n + h.count, 0) }, ...m.list.map((h) => ({ name: h.name as string | undefined, label: h.name, count: h.count }))].map((h) => (
-                <button key={h.label} role="menuitemradio" aria-checked={m.at === h.name} className={item} onClick={() => {
-                  setOpen(false);
-                  m.pick(h.name);
-                }}>
-                  <span className="w-6 flex-none text-[13px] text-ink2" aria-hidden="true">{m.at === h.name ? "✓" : ""}</span>
+              {[{ name: undefined, label: "All", count: m.list.reduce((n, h) => n + h.count, 0) }, ...m.list.map((h) => ({ name: h.name as string | undefined, label: h.name, count: h.count }))].map((h) => (
+                <button key={h.label} role="menuitemradio" aria-checked={m.at === h.name} className={item} onClick={pick(() => m.pick(h.name))}>
+                  {tick(m.at === h.name)}
                   <span className="min-w-0 flex-1 truncate">{h.label}</span>
                   <span className="text-[12px] text-ink3 tabular-nums">{h.count}</span>
                 </button>
               ))}
-              <hr className="mx-2.5 my-1 border-rule" />
-              <p className={head}>Sessions</p>
             </>
           )}
-          {items.filter(([c, , n]) => !c || n > 0).map(([c, label, n]) => (
-            <button
-              key={label}
-              role="menuitemradio"
-              aria-checked={p.filter === c}
-              className={`${item} ${p.filter === c && !m ? "bg-wash" : ""}`}
-              onClick={() => {
-                setOpen(false);
-                p.choose(c);
-              }}
-            >
-              {m && <span className="w-6 flex-none text-[13px] text-ink2" aria-hidden="true">{p.filter === c ? "✓" : ""}</span>}
-              <span className={`flex-1 ${c === "asking" ? "text-attn" : ""}`}>{label}</span>
-              <span className="text-[12px] text-ink3 tabular-nums">{n}</span>
-            </button>
-          ))}
-          {/* Adding one last: an action, after what the list shows. */}
+          <hr className="mx-2.5 my-1 border-rule" />
+          <button role="menuitem" className={item} disabled={p.unread === 0} onClick={pick(p.markAll)}><span className="pl-6">Mark all as read</span></button>
           {m && (
-            <>
-              <hr className="mx-2.5 my-1 border-rule" />
-              <button role="menuitem" className={`${item} justify-between`} onClick={() => {
-                setOpen(false);
-                m.add();
-              }}>
-                <span className="pl-6">Add a {m.word}</span>
-                <span className="grid size-[19px] place-items-center rounded-full text-ink3 ring-[1.5px] ring-current" aria-hidden="true"><Icon name="plus" className="size-3" /></span>
-              </button>
-            </>
+            <button role="menuitem" className={`${item} justify-between`} onClick={pick(m.add)}>
+              <span className="pl-6">Add a {m.word}</span>
+              <span className="grid size-[19px] place-items-center rounded-full text-ink3 ring-[1.5px] ring-current" aria-hidden="true"><Icon name="plus" className="size-3" /></span>
+            </button>
           )}
         </div>
       )}
-      {p.children(open, () => setOpen(!open))}
+      {p.children(open, setOpen)}
     </div>
   );
 }
 
+// The Activity button: tapped, on or off; held or right-clicked, its
+// options. An orange dot while something asks and Activity is off.
+function ActivityToggle(p: { on: boolean; asking: number; flip: () => void; menu: () => void; dense?: boolean; children?: React.ReactNode }) {
+  const press = useMenuPress(() => p.menu());
+  const said = `Activity${p.on ? ", on" : p.asking ? `, ${p.asking} asking` : ""}`;
+  const dot = p.asking > 0 && !p.on && <span className={`absolute size-2 rounded-full bg-attn ring-2 ${p.dense ? "top-0.5 left-[15px] ring-paper" : "top-1.5 right-1.5 ring-card"}`} aria-hidden="true" />;
+  if (p.dense) {
+    return (
+      <>
+        <button className={`relative flex min-h-7 items-center gap-1.5 rounded-md px-1.5 hover:bg-wash ${p.on ? "bg-wash font-medium text-ink" : "text-ink2"}`} onClick={p.flip} {...press} aria-pressed={p.on} aria-label={said} aria-keyshortcuts="Meta+." title="Activity (⌘.)">
+          <Icon name="activity" className="size-3.5" />Activity{dot}
+        </button>
+        {p.children}
+      </>
+    );
+  }
+  return (
+    <button className={`relative grid size-10 place-items-center rounded-full ${p.on ? "bg-ink text-paper" : ""}`} onClick={p.flip} {...press} aria-pressed={p.on} aria-label={said} aria-haspopup="menu">
+      <Icon name="activity" className="size-5" />
+      {dot}
+    </button>
+  );
+}
+
 // The buttons at the foot of the list on a phone, floating over it:
-// Settings, Search and Filter (an orange dot while something asks), and
+// Settings, Search and Activity (an orange dot while something asks), and
 // New agent.
-function Dock(p: { settings?: () => void; inSettings?: boolean; search: () => void; counts: { asking: number; done: number; working: number; all: number }; filter: Counted | undefined; choose: (c: Counted | undefined) => void; machines?: Machines; launch?: () => void }) {
+function Dock(p: { settings?: () => void; inSettings?: boolean; search: () => void; asking: number; flip: () => void; options: Options; launch?: () => void }) {
   const glass = "pointer-events-auto flex h-12 items-center rounded-full bg-card/80 text-ink shadow-[0_2px_12px_rgb(20_20_40/0.12)] ring-[0.5px] ring-rule backdrop-blur-xl backdrop-saturate-[1.6]";
-  const shown = { asking: "Asking", done: "New", working: "Working" };
   return (
     <div className="pointer-events-none sticky bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-20 mt-auto flex pt-6 items-end justify-between gap-3 px-4 pb-2">
       {p.settings
@@ -1018,14 +1069,9 @@ function Dock(p: { settings?: () => void; inSettings?: boolean; search: () => vo
         : <span />}
       <div className={`${glass} gap-1 px-1.5`}>
         <button className="grid size-10 place-items-center rounded-full" onClick={p.search} aria-label="Search sessions" aria-keyshortcuts="/"><Icon name="search" className="size-5" /></button>
-        <FilterMenu counts={p.counts} filter={p.filter} choose={p.choose} machines={p.machines}>
-          {(open, toggle) => (
-            <button className={`relative grid size-10 place-items-center rounded-full ${p.filter ? "bg-ink text-paper" : ""}`} onClick={toggle} aria-haspopup="menu" aria-expanded={open} aria-label={p.filter ? `Showing ${shown[p.filter]}: change` : `Show only some${p.counts.asking ? `, ${p.counts.asking} asking` : ""}`}>
-              <svg viewBox="0 0 20 20" className="size-5 fill-none stroke-current stroke-[1.8]" aria-hidden="true"><path d="M3 6h14M6 10h8M8.5 14h3" strokeLinecap="round" /></svg>
-              {p.counts.asking > 0 && p.filter !== "asking" && <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-attn ring-2 ring-card" aria-hidden="true" />}
-            </button>
-          )}
-        </FilterMenu>
+        <ActivityMenu {...p.options}>
+          {(_, setOpen) => <ActivityToggle on={p.options.choice.on} asking={p.asking} flip={p.flip} menu={() => setOpen(true)} />}
+        </ActivityMenu>
       </div>
       {p.launch
         ? <button className="pointer-events-auto flex h-12 items-center gap-1.5 rounded-full bg-brand px-[18px] text-[15px] font-semibold text-on-brand shadow-[0_2px_12px_rgb(20_20_40/0.18)]" onClick={p.launch}><Icon name="plus" className="size-4" />New agent</button>
@@ -1076,7 +1122,7 @@ interface Drag {
   end: () => void;
 }
 
-function Row(p: { session: SessionView; window?: string; open: (id: string) => void; menu: (s: SessionView, at?: { x: number; y: number }) => void; pin?: (s: SessionView) => void; answer?: (s: SessionView, body: { option?: number; confirmed?: boolean }) => Promise<void>; lit?: boolean; matched?: Set<number>; news: boolean; now: number; selected?: boolean; dense?: boolean; at?: string; drag?: Drag; drop?: "before" | "after" }) {
+function Row(p: { session: SessionView; window?: string; open: (id: string) => void; menu: (s: SessionView, at?: { x: number; y: number }) => void; pin?: (s: SessionView) => void; answer?: (s: SessionView, body: { option?: number; confirmed?: boolean }) => Promise<void>; lit?: boolean; matched?: Set<number>; news: boolean; now: number; selected?: boolean; dense?: boolean; at?: string; stack?: boolean; line?: Line; drag?: Drag; drop?: "before" | "after" }) {
   const s = p.session;
   const press = useMenuPress((at) => p.menu(s, at));
   const last = s.last;
@@ -1134,7 +1180,7 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
         aria-keyshortcuts="Shift+F10"
         data-row={s.id}
       >
-        <CardRow session={s} news={p.news} matched={p.matched} time={last ? ago(last.at, p.now) : ""} at={p.at} dense={p.dense} wrap={choices.length > 0} />
+        <CardRow session={s} news={p.news} matched={p.matched} time={last ? ago(last.at, p.now) : ""} at={p.at} dense={p.dense} wrap={choices.length > 0} stack={p.stack} line={p.line} />
       </button>
       {choices.length > 0 && (
         <div className={`flex flex-wrap gap-2 ${p.dense ? "pb-2 pl-[54px] pr-3" : "pb-2.5 pl-[60px] pr-4"}`}>

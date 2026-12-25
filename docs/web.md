@@ -284,8 +284,8 @@ not in `web/`, since they belong to neither client.
   one line a session (a mark: the orange dot of a question, ◐ working, ✓
   new, nothing idle; its name and the time; its folder only on
   pointing at it), and a
-  question adds what pi asks. Only "N asking" at the top, which filters
-  and then reads "Asking · Show all". On a phone, as Rex's list: the
+  question adds what pi asks. No line at the top: the Activity button's
+  orange dot says something asks. On a phone, as Rex's list: the
   hosts by name, each name large; straight under it, with no
   heading, its sessions in no folder (no tmux session or herdr
   workspace) on a card of their own, then each folder: its name small and grey
@@ -628,7 +628,7 @@ not in `web/`, since they belong to neither client.
   so that a first visit marks nothing.
 - **A host, or a group, has a page of its own** (`/h/<host>`,
   `/h/<host>/<group>`): its line's menu (right-click, or hold it on a
-  touch screen) opens it with "Show only", as does the filter's menu
+  touch screen) opens it with "Show only", as does Activity's menu
   for a host; a tap anywhere on the line folds it, on its own page too.
   The menu also has a new agent there, where its plus does, and Fold.
   Beside a chat the page opens in the list and the chat stays. A host's page keeps its sessions grouped by tmux
@@ -638,16 +638,21 @@ not in `web/`, since they belong to neither client.
 - **Hosts and groups start open.** One folded stays folded, kept in the
   browser (on the phone, in the app), so that a list first seen, as after
   adding a computer, shows its sessions rather than a closed heading.
-- **The counts at the top narrow the list**: tapping "asking", "new"
-  (finished since last opened, as the hosts' and groups' counts say it)
-  or "working" shows only those sessions, under their hosts and groups, all
-  unfolded (folding them then lasts until the filter changes), and the
-  search looks only among them; tapping it again, or "in all", shows every
-  session. The filter lasts while the list is shown, and goes when its
-  count is down to none, so that the list is never left empty by it. The
-  same in the phone apps. Reason: finding the session that waits for the
-  reader is what the list is for, and the counts already looked like
-  buttons.
+- **Activity, as Rex's**: one button (◉, at the foot on a phone, under
+  the search beside a chat, ⌘. or Ctrl+.) turns the list into what
+  needs the reader, across every computer: Asking you, Failed (a turn
+  that failed, unread, with its error in red), Working, then New
+  (finished, unread), most recent first under each, each row with its
+  computer and group on a line of its own; the rest are one line at the
+  foot, "N quiet sessions · Show". Held, right-clicked or from its
+  chevron, its options: group by what needs you or by computer and group
+  (the plain list's headings, all unfolded, with only those sessions),
+  quiet sessions too, which computer, mark all as read, add a computer.
+  Its choices are kept in the browser until changed; an orange dot on
+  the button while it is off and something asks. Pinned sessions take
+  their places under it. Reason: the filter it replaced showed one count
+  at a time and kept the list's headings, so three sessions asking on
+  three computers stayed three screens apart.
 - **The list's order is fixed**: hosts by name, the groups in a host by
   their number, and under a host, in a tmux session or herdr workspace,
   or among sessions in neither, by window in the terminal's order, then
