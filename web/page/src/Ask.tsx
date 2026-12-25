@@ -66,8 +66,17 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
   // The question shown, a step at a time.
   const [at, setAt] = useState(0);
   const answered = (i: number) => (picked[i]?.length ?? 0) > 0 || Boolean(ownWords[i]?.trim());
+  // A question asked alone, taking one option: its one box is the person's
+  // own words, or a note on the option picked, so picking and writing go
+  // together; a second tap lets the option go.
+  const lone = items.length === 1 && !items[0]!.multiSelect;
+  const lonePick = lone ? picked[0]?.[0] : undefined;
   const pick = (i: number, option: number) => {
     const multi = items[i]?.multiSelect;
+    if (lone) {
+      setPicked((was) => ({ ...was, [i]: was[i]?.[0] === option ? [] : [option] }));
+      return;
+    }
     setPicked((was) => {
       const now = was[i] ?? [];
       return { ...was, [i]: multi ? (now.includes(option) ? now.filter((x) => x !== option) : [...now, option].sort((a, b) => a - b)) : [option] };
@@ -83,16 +92,21 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
   };
   const write = (i: number, words: string) => {
     setOwn((was) => ({ ...was, [i]: words }));
-    if (words.trim() && !items[i]?.multiSelect) setPicked((was) => ({ ...was, [i]: [] }));
+    if (words.trim() && !items[i]?.multiSelect && !lone) setPicked((was) => ({ ...was, [i]: [] }));
   };
   // One reply for each question, once each has an option or words.
-  const replies: QuestionnaireReplyBody[] | undefined = items.every((_, i) => (picked[i]?.length ?? 0) > 0 || ownWords[i]?.trim())
-    ? items.map((_, i) => ({ options: picked[i] ?? [], text: ownWords[i]?.trim() ?? "" }))
-    : undefined;
+  const replies: QuestionnaireReplyBody[] | undefined = lone
+    ? lonePick !== undefined ? [{ options: [lonePick], text: "" }] : ownWords[0]?.trim() ? [{ options: [], text: ownWords[0].trim() }] : undefined
+    : items.every((_, i) => (picked[i]?.length ?? 0) > 0 || ownWords[i]?.trim())
+      ? items.map((_, i) => ({ options: picked[i] ?? [], text: ownWords[i]?.trim() ?? "" }))
+      : undefined;
+  // What goes with the answer as a note: the note's box, or a lone
+  // question's box with an option picked.
+  const noteNow = lone ? (lonePick !== undefined ? ownWords[0]?.trim() ?? "" : "") : note.trim();
   const answer = async (body: { option?: number; confirmed?: boolean; text?: string; questionnaire?: { replies: QuestionnaireReplyBody[] }; dismissed?: boolean }) => {
     setSending(true);
     try {
-      const noted = note.trim() && (body.option !== undefined || body.confirmed !== undefined || body.questionnaire) ? { note: note.trim() } : {};
+      const noted = noteNow && (body.option !== undefined || body.confirmed !== undefined || body.questionnaire) ? { note: noteNow } : {};
       await p.run("answer", { questionId: q.id, ...body, ...noted });
     } finally {
       setSending(false);
@@ -169,7 +183,7 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
       </div>
       {/* A questionnaire's questions are its title, each in its step. */}
       {items.length === 0 && (
-        <div className="flex max-h-[45vh] flex-col gap-1.5 overflow-y-auto [overflow-wrap:anywhere]">
+        <div className="flex max-h-[calc(var(--app-h,100dvh)*0.45)] flex-col gap-1.5 overflow-y-auto [overflow-wrap:anywhere]">
           <p className="font-semibold text-ink text-[17px] tracking-[-0.025em]">{first || (answerable ? `${agent} asks` : `A dialog in ${agent}'s terminal`)}</p>
           <Body parts={body} />
         </div>
@@ -199,7 +213,7 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
       {own && <Asked agent={agent} req={own} />}
       {q.answerable && q.kind === "select" && own && (
         <>
-          <div className="flex max-h-[35vh] flex-col gap-2 overflow-y-auto">
+          <div className="flex max-h-[calc(var(--app-h,100dvh)*0.35)] flex-col gap-2 overflow-y-auto">
             {shownOptions(own).map(({ o, n }) => (
               <button
                 key={o.id}
@@ -229,7 +243,7 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
       )}
       {q.answerable && q.kind === "select" && !own && (
         <>
-          <div className="flex max-h-[35vh] flex-col gap-2 overflow-y-auto">
+          <div className="flex max-h-[calc(var(--app-h,100dvh)*0.35)] flex-col gap-2 overflow-y-auto">
             {(q.options ?? []).map((o, i) => (
               <button key={i} className={`${pick} flex items-center py-2.5 text-left font-normal [overflow-wrap:anywhere]`} disabled={sending} onClick={() => void answer({ option: i })} aria-keyshortcuts={i < 9 ? String(i + 1) : undefined}>
                 <span className="mr-2.5 text-ink3 tabular-nums font-mono text-[13px] font-semibold">{i + 1}</span>{o}
@@ -240,7 +254,11 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
         </>
       )}
       {q.answerable && items.length > 0 && (
-        <>
+        // Within what shows above the keyboard, with it up all but 200 (the
+        // eyebrow, the chat's bar and a strip of the chat): the question
+        // asked alone at the top and Send at the foot stay in view, and
+        // only what is between scrolls.
+        <div className="flex max-h-[calc(var(--app-h,100dvh)*0.7)] min-h-0 flex-col gap-3 keyboard:max-h-[max(120px,calc(var(--app-h,100dvh)-200px))]">
           {items.length > 1 && (
             <ol className="-mt-1 flex gap-1.5 overflow-x-auto pb-0.5" aria-label="Questions">
               {items.map((item, i) => (
@@ -258,20 +276,39 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
               ))}
             </ol>
           )}
-          <div className="flex max-h-[50vh] flex-col overflow-y-auto">
-            <Questionnaire key={at} n={at} item={items[at]} picked={picked[at] ?? []} own={ownWords[at] ?? ""} disabled={sending} pick={(o) => pick(at, o)} write={(w) => write(at, w)} />
+          {lone && (
+            <div className="flex flex-none flex-col gap-0.5">
+              <p id="questionnaire-0" className="line-clamp-5 font-semibold text-ink text-[17px] tracking-[-0.025em] keyboard:line-clamp-2">{items[0]!.question}</p>
+              <p className="text-[12.5px] text-ink3">Pick one, or answer in your own words</p>
+            </div>
+          )}
+          <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
+            <Questionnaire key={at} n={at} item={items[at]} picked={picked[at] ?? []} own={ownWords[at] ?? ""} disabled={sending} pick={(o) => pick(at, o)} write={(w) => write(at, w)}
+              head={!lone} />
+            {at === items.length - 1 && !lone && noteField}
           </div>
-          {at === items.length - 1 && noteField}
-          <div className="flex gap-2">
+          {/* A question asked alone: its box out of the scroll, above Send, so
+              that what is being typed is in view with the keyboard up. */}
+          {lone && (
+            <input {...noFill}
+              value={ownWords[0] ?? ""}
+              onChange={(e) => write(0, e.target.value)}
+              aria-label={lonePick !== undefined ? `A note for ${agent}` : `${items[0]!.header || items[0]!.question}: or your own words`}
+              placeholder={lonePick !== undefined ? `Add a note for ${agent} (optional)` : "Or answer in your own words"}
+              disabled={sending}
+              className={`${field} flex-none`}
+            />
+          )}
+          <div className="flex flex-none gap-2">
             {at > 0 && <button className={`${choice.replace("w-full ", "")} flex-none px-5`} onClick={() => setAt(at - 1)}>Back</button>}
             {at < items.length - 1
               ? <button className={answered(at) ? primary : choice} onClick={() => setAt(at + 1)}>Next</button>
-              : <button className={primary} disabled={sending || !replies} onClick={() => replies && void answer({ questionnaire: { replies } })}>Send</button>}
+              : <button className={`${primary} truncate`} disabled={sending || !replies} onClick={() => replies && void answer({ questionnaire: { replies } })}>{lone ? loneSend(items[0]!, lonePick, Boolean(ownWords[0]?.trim())) : "Send"}</button>}
           </div>
-          {at === items.length - 1 && !replies && (
-            <p className="-mt-1 text-[12.5px] text-ink3">{unanswered(items, answered)}</p>
+          {at === items.length - 1 && !replies && !lone && (
+            <p className="-mt-1 flex-none text-[12.5px] text-ink3">{unanswered(items, answered)}</p>
           )}
-        </>
+        </div>
       )}
       {q.answerable && q.kind === "input" && (
         <form className="flex flex-col gap-2" onSubmit={(e) => {
@@ -301,20 +338,28 @@ function unanswered(items: QuestionnaireItemView[], answered: (i: number) => boo
   return left.length === 1 ? `Answer ${left[0]} to send.` : `Answer ${left.slice(0, -1).join(", ")} and ${left.at(-1)} to send.`;
 }
 
+// What the Send of a question asked alone sends, in words.
+function loneSend(item: QuestionnaireItemView, picked: number | undefined, words: boolean): string {
+  if (picked === undefined) return words ? "Send your answer" : "Pick one or write an answer";
+  const label = item.options[picked]?.label.replace(RECOMMENDED, "") ?? "";
+  return words ? `Send “${label}” with your note` : `Send “${label}”`;
+}
+
 // The model marks the option it would choose by its label: a badge here.
 const RECOMMENDED = /\s*\((recommended)\)\s*$/i;
 
 // One of a questionnaire's questions: its label, the question, its options
 // with the model's line on each, marked when picked (round for one, square
-// for any), and the person's own words.
-function Questionnaire(p: { n: number; item: QuestionnaireItemView; picked: number[]; own: string; disabled: boolean; pick: (option: number) => void; write: (words: string) => void }) {
+// for any), and the person's own words. Without [head], the question and
+// the box for one's own words are shown around it, in view as this scrolls.
+function Questionnaire(p: { n: number; item: QuestionnaireItemView; picked: number[]; own: string; disabled: boolean; pick: (option: number) => void; write: (words: string) => void; head?: boolean }) {
   const it = p.item;
   const multi = Boolean(it.multiSelect);
   const id = `questionnaire-${p.n}`;
   return (
     <div className="flex flex-col gap-2">
-      <p id={id} className="font-semibold text-ink text-[17px] tracking-[-0.025em]">{it.question}</p>
-      <p className="-mt-1.5 text-[12.5px] text-ink3">{multi ? "Pick any" : "Pick one"}</p>
+      {p.head !== false && <p id={id} className="font-semibold text-ink text-[17px] tracking-[-0.025em]">{it.question}</p>}
+      {p.head !== false && <p className="-mt-1.5 text-[12.5px] text-ink3">{multi ? "Pick any" : "Pick one"}</p>}
       <div className="flex flex-col gap-2" role={multi ? "group" : "radiogroup"} aria-labelledby={id}>
         {it.options.map((o, j) => {
           const on = p.picked.includes(j);
@@ -339,14 +384,14 @@ function Questionnaire(p: { n: number; item: QuestionnaireItemView; picked: numb
           );
         })}
       </div>
-      <input {...noFill}
+      {p.head !== false && <input {...noFill}
         value={p.own}
         onChange={(e) => p.write(e.target.value)}
         aria-label={`${it.header || it.question}: ${multi ? "your own words as well" : "or your own words"}`}
         placeholder={multi ? "Add your own words" : "Or answer in your own words"}
         disabled={p.disabled}
         className={field}
-      />
+      />}
     </div>
   );
 }
@@ -410,14 +455,14 @@ function Asked(p: { agent: string; req: Extract<RequestView["kind"], { case: "pe
     return (
       <div className="flex flex-col gap-1">
         <span className="text-[11.5px] font-semibold tracking-[0.04em] text-ink3 uppercase">{SUBJECT[r.subject] ?? "About"}</span>
-        <pre className="max-h-[25vh] overflow-auto rounded-[10px] bg-wash px-3 py-2 font-mono text-[13px] leading-snug whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">{r.target}</pre>
+        <pre className="max-h-[calc(var(--app-h,100dvh)*0.25)] overflow-auto rounded-[10px] bg-wash px-3 py-2 font-mono text-[13px] leading-snug whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">{r.target}</pre>
         {r.folder && <span className="text-[12.5px] text-ink3 [overflow-wrap:anywhere]">in {r.folder}</span>}
       </div>
     );
   }
   if (!r.plan) return null;
   return (
-    <div className="prose-chat max-h-[40vh] overflow-y-auto rounded-[12px] bg-wash px-3.5 py-2.5" aria-label={`${p.agent}'s plan`}>
+    <div className="prose-chat max-h-[calc(var(--app-h,100dvh)*0.40)] overflow-y-auto rounded-[12px] bg-wash px-3.5 py-2.5" aria-label={`${p.agent}'s plan`}>
       <Markdown {...markdown}>{r.plan}</Markdown>
       {r.path && <p className="mt-1 text-[12px] text-ink3 [overflow-wrap:anywhere]">{r.path}</p>}
     </div>
@@ -452,7 +497,7 @@ function ModelForm(p: { session: SessionView; req: RequestView; questions: FormQ
     if (!r.ok) setProblem(r.message);
   };
   return (
-    <form className="flex max-h-[50vh] flex-col gap-3 overflow-y-auto" onSubmit={(e) => {
+    <form className="flex max-h-[calc(var(--app-h,100dvh)*0.50)] flex-col gap-3 overflow-y-auto" onSubmit={(e) => {
       e.preventDefault();
       if (ready && !sending) void send();
     }}>

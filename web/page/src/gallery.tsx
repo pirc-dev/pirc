@@ -457,14 +457,24 @@ const notify = new URLSearchParams(location.search).get("notify") ?? "off";
   }) as typeof api.call;
 }
 
-// The question on screen=asks, by &ask=guard|select|confirm|input|editor|questionnaire|plan|permission|review;
-// permission and review are Claude Code's, from the session model;
+// The question on screen=asks, by &ask=guard|select|confirm|input|editor|questionnaire|plan|permission|review|choose;
+// permission, review and choose are Claude Code's, from the session model;
 // guard is pi-automode's, asked before a command runs, which the chat
 // shows waiting.
 const QUESTIONS: Record<string, QuestionView> = {
   guard: { id: "q-guard", kind: "confirm", title: "Auto mode permission ask", message: 'Rule: bash(ssh *)\n\nAction:\nbash {\n  "command": "ssh web-2 \'grep -r 502 /srv/api/logs\'"\n}\n\nAllow this action to continue to auto-mode classification?', answerable: true, askedAt: 0 },
   select: { id: "q-select", kind: "select", title: "Which branch should the release be cut from?", options: ["main", "release/2.4", "hotfix/payments-timeout-on-retry-after-gateway-503"], answerable: true, askedAt: 0 },
   confirm: { id: "q-confirm", kind: "confirm", title: "Delete 14 files?", message: "build/ and dist/ go; nothing else is touched.", answerable: true, askedAt: 0 },
+  // As derive.ts makes Claude Code's AskUserQuestion: a questionnaire.
+  choose: {
+    id: "r-ask#1", kind: "questionnaire", title: "Devices", message: "Claude has a question", answerable: true, askedAt: 0,
+    items: [{ header: "Devices", question: "Which devices should still reach the endpoint once the new one is up?", options: [
+      { label: "Only the phones", description: "The two phones and the tablet keep their access; the laptops go through the other one." },
+      { label: "Phones and laptops", description: "Every personal device keeps its access; the servers lose theirs." },
+      { label: "Every peer", description: "Nothing changes for now; I only add the logging." },
+      { label: "Not sure", description: "I check which devices stay connected, then come back with what I find." },
+    ] }],
+  },
   input: { id: "q-input", kind: "input", title: "Name for the new branch", placeholder: "e.g. fix/login", answerable: true, askedAt: 0 },
   editor: { id: "q-editor", kind: "editor", title: "Edit the commit message", answerable: false, askedAt: 0 },
   // As today's protocol derives them: the options not only at the computer.
@@ -502,6 +512,18 @@ const REQUESTS: Record<string, RequestView> = {
   review: {
     id: "r-plan", revision: 1, entryId: "", childId: "", title: "Ready to code?", text: "Claude has written up a plan", expiresAt: 0, blocking: true, atComputer: false,
     kind: { case: "planReview", plan: "## Find the 502s\n\n1. Grep the api logs on web-2 for 502s in the last day\n2. Group them by upstream\n3. Report the top three with a sample request each", path: "~/.claude/plans/find-502s.md", takesReply: true, options: [opt("approve", "Approve", 1, { atComputer: true }), opt("change", "Tell Claude what to change", 4, { takesReply: true })] },
+  },
+  // Claude Code's AskUserQuestion: one question, its options, and words of one's own.
+  choose: {
+    id: "r-ask", revision: 1, entryId: "", childId: "", title: "Devices", text: "Claude has a question", expiresAt: 0, blocking: true, atComputer: false,
+    kind: { case: "form", questions: [
+      { id: "devices", header: "Devices", text: "Which devices should still reach the endpoint once the new one is up?", kind: 4, options: [
+        opt("phones", "Only the phones", 0, { description: "The two phones and the tablet keep their access; the laptops go through the other one." }),
+        opt("personal", "Phones and laptops", 0, { description: "Every personal device keeps its access; the servers lose theirs." }),
+        opt("all", "Every peer", 0, { description: "Nothing changes for now; I only add the logging." }),
+        opt("unsure", "Not sure", 0, { description: "I check which devices stay connected, then come back with what I find." }),
+      ], other: true, secret: false, required: true },
+    ] },
   },
   secret: {
     id: "r-key", revision: 1, entryId: "", childId: "", title: "Unlock the deploy key", text: "The key is encrypted", expiresAt: 0, blocking: true, atComputer: false,
