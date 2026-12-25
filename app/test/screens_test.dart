@@ -1714,6 +1714,11 @@ void main() {
     expect(tester.widget<Text>(find.ancestor(of: error, matching: find.byType(Text)).first).style?.color, Look.light.block, reason: 'in red');
     expect(find.text('release'), findsOneWidget);
     expect(find.text('docs'), findsOneWidget);
+    // A working one, what it is doing now.
+    model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('i1', 'laptop', SessionAnnouncement(name: 'release', cwd: '/home/me/src/pirc', hostname: 'laptop.local', working: true, launcher: 'tmux',
+        place: Place(kind: 'tmux', group: 'work', window: 'pirc'), doing: Doing(kind: 6, summary: 'sh/check.sh'))))));
+    await tester.pump();
+    expect(find.textContaining(r'$ sh/check.sh', findRichText: true), findsOneWidget);
     if (drawsGoldens) await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('activity_light.png')));
     // Tapped again, the folding as before.
     await tester.tap(find.bySemanticsLabel('Activity, on'));
@@ -1750,6 +1755,9 @@ void main() {
     expect(failureOf(v(working: true, notice: failed)), isNull);
     expect(ActivityChoice.fromJson(const ActivityChoice(on: true, byPlace: true).toJson()), const ActivityChoice(on: true, byPlace: true));
     expect(ActivityChoice.fromJson('{'), const ActivityChoice());
+    expect(doingSaid(const DoingView(kind: 6, summary: 'npm test')), r'$ npm test');
+    expect(doingSaid(const DoingView(kind: 2, summary: 'a.md')), '✎ a.md');
+    expect(doingSaid(const DoingView(kind: 5, summary: 'TODO')), 'TODO');
   });
   testWidgets("larger text: a host's and a group's counts fit their line", (tester) async {
     await phone(tester);

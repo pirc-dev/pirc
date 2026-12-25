@@ -641,7 +641,8 @@ not in `web/`, since they belong to neither client.
 - **Activity, as Rex's**: one button (◉, at the foot on a phone, under
   the search beside a chat, ⌘. or Ctrl+.) turns the list into what
   needs the reader, across every computer: Asking you, Failed (a turn
-  that failed, unread, with its error in red), Working, then New
+  that failed, unread, with its error in red), Working (with what it
+  does now, its newest tool call running: "$ npm test", "✎ a.md"), then New
   (finished, unread), most recent first under each, each row with its
   computer and group on a line of its own; the rest are one line at the
   foot, "N quiet sessions · Show". Held, right-clicked or from its

@@ -156,11 +156,11 @@ const sessions: SessionView[] = [
   session("studio", "infra", "grafana", { name: "Relay latency panel", said: "Added the relay latency panel.", ago: 300 }),
   session("studio", "notes", "journal", { first: "Add Sunday's entry", said: "Added Sunday's entry.", ago: 60 * 24 }),
   session("laptop", "main", "pirc", { name: "Deploy pipeline", said: "Pushed to master; the deploy is green.", ago: 60, pinned: 1 }),
-  session("laptop", "main", "blog", { first: "Draft a post about sleepy sockets", working: true, said: "Writing the post about sleepy sockets.", ago: 0 }),
+  session("laptop", "main", "blog", { first: "Draft a post about sleepy sockets", working: true, said: "Writing the post about sleepy sockets.", ago: 0, doing: { kind: 2, summary: "posts/sleepy-sockets.md" } }),
   // Its notifications muted.
   session("laptop", "main", "photos", { name: "Photo import", said: "keep the originals", you: true, ago: 300, notificationsMuted: true, requests: ["prompt", "abort", "rename", "stop", "set_muted"] }),
   session("laptop", "main", "scripts", { first: "Add a dry-run flag to sync.sh", said: "Added --dry-run to sync.sh.", ago: 60 * 24 * 10, hidden: true }),
-  session("build-box", "ci", "runners", { name: "arm64 runners", working: true, said: "Rebuilding the arm64 image.", ago: 4 }),
+  session("build-box", "ci", "runners", { name: "arm64 runners", working: true, said: "Rebuilding the arm64 image.", ago: 4, doing: { kind: 6, summary: "docker buildx build --platform linux/arm64 ." } }),
   session("build-box", "ci", "cache", { first: "Why did the cache hit rate drop?", said: "The cache hit rate is back to 94%.", ago: 90 }),
   session("build-box", "bench", "rel-bench", { name: "Reconnect bench", said: "p95 reconnect is 0.8 s on arm64.", ago: 60 * 24 * 3 }),
   session("build-box", undefined, "~/sandbox", { cwd: "~/sandbox", usage: undefined }),

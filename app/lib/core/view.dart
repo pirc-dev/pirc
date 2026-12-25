@@ -62,6 +62,7 @@ class SessionView {
     this.usage,
     this.agent,
     this.agentName,
+    this.doing,
   });
 
   final String id;
@@ -132,6 +133,10 @@ class SessionView {
   // computer serving it on v2 says (session.proto, Agent); null, pi.
   final String? agent;
   final String? agentName;
+  // What it is doing now: its newest tool call still running, by kind and
+  // in a line (session.proto, Doing); null when nothing runs, or from a
+  // computer that does not say.
+  final DoingView? doing;
 
   SessionView withLast(LastView? last) => SessionView(
         id: id, sessionId: sessionId, hostLabel: hostLabel, hostname: hostname, name: name, first: first, cwd: cwd,
@@ -139,7 +144,7 @@ class SessionView {
         piVersion: piVersion, extensionVersion: extensionVersion, requests: requests, place: place,
         launcher: launcher, launchId: launchId, startsAgents: startsAgents, launcherLabel: launcherLabel,
         launcherDescription: launcherDescription, launcherUnavailable: launcherUnavailable, updateAvailable: updateAvailable, notificationsMuted: notificationsMuted, pinned: pinned, hidden: hidden, readAt: readAt, last: last, questions: questions, notice: notice, usage: usage,
-        agent: agent, agentName: agentName,
+        agent: agent, agentName: agentName, doing: doing,
       );
 
   SessionView withAgent(String? agent, String? agentName) => SessionView(
@@ -148,7 +153,7 @@ class SessionView {
         piVersion: piVersion, extensionVersion: extensionVersion, requests: requests, place: place,
         launcher: launcher, launchId: launchId, startsAgents: startsAgents, launcherLabel: launcherLabel,
         launcherDescription: launcherDescription, launcherUnavailable: launcherUnavailable, updateAvailable: updateAvailable, notificationsMuted: notificationsMuted, pinned: pinned, hidden: hidden, readAt: readAt, last: last, questions: questions, notice: notice, usage: usage,
-        agent: agent, agentName: agentName,
+        agent: agent, agentName: agentName, doing: doing,
       );
 
   SessionView withAsks(bool working, List<QuestionView>? questions) => SessionView(
@@ -157,7 +162,7 @@ class SessionView {
         piVersion: piVersion, extensionVersion: extensionVersion, requests: requests, place: place,
         launcher: launcher, launchId: launchId, startsAgents: startsAgents, launcherLabel: launcherLabel,
         launcherDescription: launcherDescription, launcherUnavailable: launcherUnavailable, updateAvailable: updateAvailable, notificationsMuted: notificationsMuted, pinned: pinned, hidden: hidden, readAt: readAt, last: last, questions: questions, notice: notice, usage: usage,
-        agent: agent, agentName: agentName,
+        agent: agent, agentName: agentName, doing: doing,
       );
 
   factory SessionView.fromJson(Json j) => SessionView(
@@ -194,6 +199,7 @@ class SessionView {
         usage: j['usage'] == null ? null : SessionUsageView.fromJson(j['usage'] as Json),
         agent: j['agent'] as String?,
         agentName: j['agentName'] as String?,
+        doing: j['doing'] == null ? null : DoingView.fromJson(j['doing'] as Json),
       );
 
   Json toJson() => _json({
@@ -230,6 +236,7 @@ class SessionView {
         'usage': usage?.toJson(),
         'agent': agent,
         'agentName': agentName,
+        'doing': doing?.toJson(),
       });
 }
 
@@ -374,6 +381,19 @@ class StatusView {
 }
 
 // session.proto, Notice: the latest thing worth a notification.
+class DoingView {
+  const DoingView({required this.kind, required this.summary});
+
+  // ToolCall.kind: 1 read, 2 edit, 3 delete, 4 move, 5 search, 6 execute,
+  // 7 think, 8 fetch, 9 switch mode, 10 other, 11 ask, 12 start an agent.
+  final int kind;
+  final String summary;
+
+  factory DoingView.fromJson(Json j) => DoingView(kind: _int(j['kind']) ?? 0, summary: j['summary'] as String);
+
+  Json toJson() => {'kind': kind, 'summary': summary};
+}
+
 class NoticeView {
   const NoticeView({required this.number, required this.kind, required this.text});
 

@@ -54,3 +54,11 @@ class ActivityChoice {
   @override
   int get hashCode => Object.hash(on, byPlace, quiet);
 }
+
+// What a working session is doing now, in a line, as the web page's: a
+// command after "\$", a file changed after "✎", anything else as said.
+String doingSaid(DoingView d) => switch (d.kind) {
+      6 => '\$ ${d.summary}',
+      2 || 3 || 4 => '✎ ${d.summary}',
+      _ => d.summary,
+    };

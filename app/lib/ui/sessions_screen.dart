@@ -393,7 +393,8 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
         final mine = host == null ? null : launchers.where((l) => machineOf(l.session) == host).firstOrNull;
         final empty = _filter || query.isNotEmpty ? const <Launcher>[] : [for (final l in launchers) if (!hosts.containsKey(machineOf(l.session))) l];
         final found = query.isEmpty ? const <({SessionView item, FuzzyMatch match})>[] : rank(query, sessions, _searched);
-        // With Activity on, a failed turn's row says its error, in red.
+        // With Activity on, a failed turn's row says its error, in red, and
+        // a working one what it is doing now.
         Widget row(SessionView s, {String? at, Set<int>? matched, bool stack = false}) =>
             _actionable(s, news.contains(s.id), (actions) => _Row(s,
                 key: s.id == _flash ? _flashKey : null,
@@ -402,6 +403,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                 at: at,
                 stack: stack,
                 failed: act.on && need(s) == Need.failed ? (failureOf(s)!.isEmpty ? 'The turn failed' : failureOf(s)) : null,
+                doing: act.on && need(s) == Need.working && s.doing != null ? doingSaid(s.doing!) : null,
                 matched: matched,
                 open: _openChat,
                 answer: _answerFromRow,
@@ -1180,7 +1182,7 @@ class _Card extends StatelessWidget {
 // a tap can answer, a confirm's or a short select's, has its answers under
 // it, as buttons.
 class _Row extends StatefulWidget {
-  const _Row(this.s, {super.key, required this.news, required this.now, required this.open, this.answer, this.at, this.stack = false, this.failed, this.matched, this.selected = false, this.lit = false, this.actions = const {}});
+  const _Row(this.s, {super.key, required this.news, required this.now, required this.open, this.answer, this.at, this.stack = false, this.failed, this.doing, this.matched, this.selected = false, this.lit = false, this.actions = const {}});
   final SessionView s;
   final Future<void> Function(SessionView s, QuestionView q, {int? option, bool? confirmed})? answer;
   // Lit a moment, on coming back from its chat.
@@ -1196,8 +1198,10 @@ class _Row extends StatefulWidget {
   // line of its own above what it says.
   final String? at;
   final bool stack;
-  // A failed turn's error, said in red in place of the latest message.
+  // A failed turn's error, said in red in place of the latest message; or
+  // what it is doing now, as code.
   final String? failed;
+  final String? doing;
   final Set<int>? matched;
 
   @override
@@ -1255,7 +1259,7 @@ class _RowState extends State<_Row> {
     final heavy = status == Status.asking || widget.news;
     final name = marked(look, title(s), 0, widget.matched, look.text(size: TextSize.body, weight: heavy ? FontWeight.w600 : FontWeight.w400, height: 1.3));
     final last = s.last;
-    final said = widget.failed ?? asks ?? (last == null ? '' : '${last.who == 'user' ? 'You: ' : ''}${last.text.split('\n').first}');
+    final said = widget.failed ?? widget.doing ?? asks ?? (last == null ? '' : '${last.who == 'user' ? 'You: ' : ''}${last.text.split('\n').first}');
     final shown = at == null ? '' : ago(at, widget.now, day);
     final busy = s.working || s.compacting;
     // To a screen reader, in the order that matters, not the row's: the
@@ -1325,7 +1329,7 @@ class _RowState extends State<_Row> {
                       ]),
                       maxLines: choices.isEmpty && !widget.stack ? 1 : 3,
                       overflow: TextOverflow.ellipsis,
-                      style: look.text(size: TextSize.footnote, color: widget.failed != null ? look.block : asks != null ? look.ink2 : look.ink3),
+                      style: widget.doing != null && widget.failed == null ? look.mono(size: TextSize.footnote, color: look.ink2) : look.text(size: TextSize.footnote, color: widget.failed != null ? look.block : asks != null ? look.ink2 : look.ink3),
                     )),
                   ),
                 if (choices.isNotEmpty)

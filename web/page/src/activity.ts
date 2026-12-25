@@ -53,3 +53,11 @@ export function saveActivity(c: ActivityChoice): void {
     // Kept for this visit only.
   }
 }
+
+// What a working session is doing now, in a line: a command after "$", a
+// file changed after "✎", anything else as the agent put it.
+export function doingSaid(d: { kind: number; summary: string }): string {
+  if (d.kind === 6) return `$ ${d.summary}`;
+  if (d.kind >= 2 && d.kind <= 4) return `✎ ${d.summary}`;
+  return d.summary;
+}

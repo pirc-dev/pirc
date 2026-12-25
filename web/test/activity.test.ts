@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { failure, need } from "../page/src/activity.ts";
+import { doingSaid, failure, need } from "../page/src/activity.ts";
 import type { SessionView } from "../core/view.ts";
 import type { SessionModel } from "../core/model.ts";
 
@@ -32,4 +32,10 @@ test("the failure's words: the agent's error, else the notice's; pi's from its n
   assert.equal(failure({ ...base, notice: { number: 1, kind: "failed", text: "No API key" } }), "No API key");
   assert.equal(failure({ ...base, working: true, notice: { number: 1, kind: "failed", text: "x" } }), undefined);
   assert.equal(failure({ ...base, notice: { number: 2, kind: "finished", text: "" } }), undefined);
+});
+
+test("what a working session does, in a line: a command after $, a file changed after ✎, the rest as said", () => {
+  assert.equal(doingSaid({ kind: 6, summary: "npm test -- relay" }), "$ npm test -- relay");
+  assert.equal(doingSaid({ kind: 2, summary: "posts/sleepy-sockets.md" }), "✎ posts/sleepy-sockets.md");
+  assert.equal(doingSaid({ kind: 1, summary: "relay/socket.go" }), "relay/socket.go");
 });

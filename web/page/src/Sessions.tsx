@@ -40,7 +40,7 @@ import type { Listing } from "./listing.ts";
 import { Invite } from "./Invite.tsx";
 import { hostedMode } from "./mode.ts";
 import { noFill } from "./fill.ts";
-import { type ActivityChoice, failure, loadActivity, type Need, need, NEEDS, saveActivity } from "./activity.ts";
+import { type ActivityChoice, doingSaid, failure, loadActivity, type Need, need, NEEDS, saveActivity } from "./activity.ts";
 
 // Which hosts and groups are folded, kept in this browser only. Everything
 // starts open.
@@ -337,8 +337,16 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [query, p.sessions, host, group, filter]);
   const pin = (s: SessionView) => void run(s.id)("pin", { pinned: s.pinned ? 0 : Date.now() });
-  // With Activity on, a failed turn's row says its error.
-  const row = (s: SessionView, window?: string) => <Row key={s.id} session={s} window={window} open={p.open} menu={menuOf} pin={pin} answer={answer} lit={s.id === lit} news={news.has(s.id)} now={now} selected={s.id === p.selected} dense={p.wide} line={act.on && needOf(s) === "failed" ? { text: failure(s) || "The turn failed", bad: true } : undefined} />;
+  // With Activity on, a failed turn's row says its error, and a working
+  // one what it is doing now.
+  const lineOf = (s: SessionView): Line | undefined => {
+    if (!act.on) return undefined;
+    const n = needOf(s);
+    if (n === "failed") return { text: failure(s) || "The turn failed", bad: true };
+    if (n === "working" && s.doing) return { text: doingSaid(s.doing), code: true };
+    return undefined;
+  };
+  const row = (s: SessionView, window?: string) => <Row key={s.id} session={s} window={window} open={p.open} menu={menuOf} pin={pin} answer={answer} lit={s.id === lit} news={news.has(s.id)} now={now} selected={s.id === p.selected} dense={p.wide} line={lineOf(s)} />;
   const box = useRef<HTMLDivElement>(null);
   const lines = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLDivElement>(null);
@@ -645,10 +653,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
   // a line until shown.
   const heads: Record<Need, [string, string]> = { asking: ["Asking you", "text-attn"], failed: ["Failed", "text-block"], working: ["Working", "text-ink"], done: ["New", "text-ink"] };
   const head = `sticky top-0 z-[5] flex items-baseline gap-1.5 bg-paper font-semibold tracking-[-0.015em] ${dense ? "mt-2 min-h-9 pl-5 text-[15px] leading-9" : "mt-3 min-h-12 pl-6 text-[18px] leading-[48px]"}`;
-  const activityRow = (s: SessionView, n?: Need) => {
-    const why = n === "failed" ? failure(s) : undefined;
-    return <Row key={s.id} session={s} open={p.open} menu={menuOf} pin={pin} answer={answer} lit={s.id === lit} news={news.has(s.id)} now={now} selected={s.id === p.selected} dense={dense} at={placeOf(s)} stack line={n === "failed" ? { text: why || "The turn failed", bad: true } : undefined} />;
-  };
+  const activityRow = (s: SessionView) => <Row key={s.id} session={s} open={p.open} menu={menuOf} pin={pin} answer={answer} lit={s.id === lit} news={news.has(s.id)} now={now} selected={s.id === p.selected} dense={dense} at={placeOf(s)} stack line={lineOf(s)} />;
   const needing = NEEDS.map((n) => [n, shown.filter((s) => !s.hidden && needOf(s) === n).sort((a, b) => recent(b) - recent(a))] as const);
   const quietLine = act.on && quietOnes.length > 0 && (
     <div className={`flex items-center justify-between ${dense ? "min-h-9 px-5 text-[12.5px]" : "min-h-12 px-6 text-[14.5px]"} text-ink3`}>
@@ -665,7 +670,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
       {needing.map(([n, list]) => list.length > 0 && (
         <section key={n}>
           <h2 className={head}><span className={heads[n][1]}>{heads[n][0]}</span><span className={`${dense ? "text-[12px]" : "text-[13px]"} font-normal text-ink3`}>{list.length}</span></h2>
-          <ul className={card}>{list.map((s) => activityRow(s, n))}</ul>
+          <ul className={card}>{list.map((s) => activityRow(s))}</ul>
         </section>
       ))}
       {quietLine}
@@ -859,8 +864,8 @@ const unavailableWord = (l: Launcher, now: number) => (l.offlineSince ? `offline
 const HOVER_HIDES = "[@media(hover:hover)]:group-focus-within:invisible [@media(hover:hover)]:group-hover:invisible";
 
 // A row's own second line in place of the latest message: a failed turn's
-// error, in red.
-type Line = { text: string; bad?: boolean };
+// error, in red; what a working one is doing now, as code.
+type Line = { text: string; bad?: boolean; code?: boolean };
 
 // With stack, where it runs is a line of its own above what it says.
 function CardRow(p: { session: SessionView; news: boolean; matched?: Set<number>; time: string; at?: string; dense?: boolean; wrap?: boolean; stack?: boolean; line?: Line }) {
@@ -886,7 +891,7 @@ function CardRow(p: { session: SessionView; news: boolean; matched?: Set<number>
         </span>
         {p.stack && p.at && <span className={`block truncate ${p.dense ? "text-[12px]" : "text-[13px]"} leading-snug text-ink3`}>{p.at}</span>}
         {((p.at && !p.stack) || said) && (
-          <span className={`mt-px block ${p.wrap || p.stack ? "line-clamp-3" : "truncate"} [@media(hover:hover)]:group-focus-within:pr-14 [@media(hover:hover)]:group-hover:pr-14 ${p.dense ? "text-[12.5px]" : "text-[13.5px]"} leading-snug ${p.line?.bad ? "text-block" : q || bare || waits ? "text-ink2" : "text-ink3"}`}>
+          <span className={`mt-px block ${p.wrap || p.stack ? "line-clamp-3" : "truncate"} [@media(hover:hover)]:group-focus-within:pr-14 [@media(hover:hover)]:group-hover:pr-14 ${p.dense ? "text-[12.5px]" : "text-[13.5px]"} leading-snug ${p.line?.bad ? "text-block" : p.line?.code ? "font-mono text-[0.92em] text-ink2" : q || bare || waits ? "text-ink2" : "text-ink3"}`}>
             {p.at && !p.stack && <span className="font-medium text-ink2">{p.at}</span>}{p.at && !p.stack && said && " · "}{said}
           </span>
         )}

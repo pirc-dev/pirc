@@ -221,6 +221,7 @@ SessionView _sessionView(String id, SessionEntry e, SessionAnnouncement a) {
     readAt: a.hasReadAt() && _ms(a.readAt) != 0 ? _ms(a.readAt) : null,
     questions: questions.isEmpty ? null : questions,
     notice: _noticeView(a),
+    doing: a.hasDoing() && a.doing.summary.isNotEmpty ? DoingView(kind: a.doing.kind, summary: a.doing.summary) : null,
     usage: a.hasCost() ? SessionUsageView(cost: a.cost, contextTokens: a.hasContextTokens() ? a.contextTokens.toInt() : null, contextWindow: a.contextWindow.toInt()) : null,
   );
 }
