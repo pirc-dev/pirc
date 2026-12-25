@@ -2,7 +2,8 @@
 // read a message until it is answered. A confirm's No and Yes, a select's
 // options, each with a note for pi that goes with the answer; an input's
 // text, which is the answer; "Dismiss and stop turn", which closes the question
-// and stops the turn. A questionnaire is asked a question at a time, as
+// and stops the turn, or with no turn running "Dismiss", which closes it
+// alone, as the terminal's Escape. A questionnaire is asked a question at a time, as
 // the web page's (Ask.tsx): a step for each, Back and Next, Send on the
 // last saying what is unanswered; each question with the options the
 // model wrote and room for the person's own words. An editor or an
@@ -94,8 +95,10 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
   }
 
   // Dismiss and stop turn, asked first: it ends pi's turn, which a tap near the
-  // header could do by mistake.
+  // header could do by mistake. With no turn running (a command's dialog,
+  // such as /mcp's) there is nothing to stop: Dismiss alone, at once.
   Future<void> _dismiss() async {
+    if (!widget.session.working) return _answer(dismissed: true);
     final sure = await showAlert<bool>(
       context,
       title: const Text("Stop the turn?"),
@@ -330,7 +333,9 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
                   padding: const EdgeInsets.symmetric(horizontal: 4),
                   minimumSize: const Size(44, 44),
                   onPressed: _sending ? null : _dismiss,
-                  child: Text('Dismiss and stop turn', style: look.text(size: TextSize.footnote, weight: FontWeight.w500, color: look.block)),
+                  child: widget.session.working
+                      ? Text('Dismiss and stop turn', style: look.text(size: TextSize.footnote, weight: FontWeight.w500, color: look.block))
+                      : Text('Dismiss', style: look.text(size: TextSize.footnote, weight: FontWeight.w500, color: look.ink2)),
                 ),
             ]),
           ),

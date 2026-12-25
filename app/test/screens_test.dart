@@ -3286,11 +3286,11 @@ void main() {
   group("pi's questions, in the composer's place", () {
     const automode = 'Rule: bash(git push *)\n\nAction:\nbash {\n  "command": "git push nowhere main"\n}\n\nAllow this action to continue to auto-mode classification?';
     // release (i1), its check still running, asked a question.
-    Future<PircModel> asked(WidgetTester tester, Question q, {Brightness brightness = Brightness.light, String id = 'i1', Size size = const Size(390, 844), double keyboard = 0}) async {
+    Future<PircModel> asked(WidgetTester tester, Question q, {Brightness brightness = Brightness.light, String id = 'i1', Size size = const Size(390, 844), double keyboard = 0, bool working = true}) async {
       await phone(tester);
       final model = await fixture(tester);
       model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry(id, 'laptop', SessionAnnouncement(
-        name: 'release', cwd: '/home/me/src/pirc', hostname: 'laptop.local', working: true, launcher: 'tmux',
+        name: 'release', cwd: '/home/me/src/pirc', hostname: 'laptop.local', working: working, launcher: 'tmux',
         place: Place(kind: 'tmux', group: 'work', window: 'pirc'), questions: [q],
       )))));
       await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-$id'), brightness: brightness, size: size, keyboard: keyboard));
@@ -3369,6 +3369,19 @@ void main() {
         expect(r.bottom, lessThanOrEqualTo(667 - 260), reason: '$o above the keyboard');
         expect(r.top, greaterThanOrEqualTo(0), reason: '$o on the screen');
       }
+    });
+
+    testWidgets("with no turn running (a command's dialog), Dismiss alone, sent at once, not in red", (tester) async {
+      await asked(tester, Question(id: 'q11', kind: QuestionKind.QUESTION_KIND_SELECT, title: 'MCP servers', options: ['github', 'linear'], answerable: true, askedAt: ts(now)), working: false);
+      expect(find.text('Dismiss and stop turn'), findsNothing);
+      final look = Look.light;
+      expect(tester.widget<Text>(find.text('Dismiss')).style?.color, look.ink2);
+      sent.clear();
+      await tester.tap(find.text('Dismiss'));
+      await tester.pump();
+      expect(find.text('Stop the turn?'), findsNothing, reason: 'nothing to stop, nothing to ask');
+      expect((answered().questionId, answered().dismissed), ('q11', true));
+      await tester.pump(const Duration(seconds: 46));
     });
 
     Question lone() => Question(id: 'q10', kind: QuestionKind.QUESTION_KIND_QUESTIONNAIRE, title: 'Which devices should still reach the endpoint?', answerable: true, askedAt: ts(now), items: [
