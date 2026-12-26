@@ -14,7 +14,7 @@ export const LOCAL_MAX_VERSION = 5;
 // What a pi offers unless it speaks the model.
 export const LOCAL_LEGACY_MAX_VERSION = 3;
 // The minor version of pirc.v2alpha1 this pircd applies (PircdWelcome.minor).
-export const MODEL_MINOR = 5;
+export const MODEL_MINOR = 6;
 // Above the largest local frame, a prompt with its 20 MiB of attachments
 // inline (model.ts INLINE_MAX), with room to spare.
 export const FRAME_LIMIT = 32 * 1024 * 1024;

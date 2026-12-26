@@ -208,3 +208,41 @@ test("the command that put another session in its place is still answered, from 
   m.adapterFrame(a as never, pi({ commandReply: { id: String(ids[0]) } }));
   assert.equal(reply, "accepted");
 });
+
+test("a client before minor 6, which drops Accepted.text, is offered /session, /export and /copy at the computer; a later one as actions", async () => {
+  const { TEXT_MINOR } = await import("../src/pircd/model.ts");
+  const m = new ModelHost({ pircdVersion: "dev", computer: () => create(ComputerSchema), log: () => {}, invalidCode: 4, epoch: "E" });
+  const a = link("i");
+  m.adapterConnected(a);
+  const commands: JsonValue[] = [
+    { name: "session", kind: 1, action: "pi/session" },
+    { name: "export", kind: 1, action: "pi/export", argumentHint: "<path>" },
+    { name: "copy", kind: 1, action: "copy" },
+    { name: "compact", kind: 1, action: "compact" },
+  ];
+  m.adapterFrame(a, snap("s", { info: { sessionId: "s" }, commands: { commands } }));
+  const client = (n: number, minor: number) => {
+    const got: { case: string; value: any }[] = [];
+    const ch = { state: "ready", client: { signingKey: new Uint8Array(32).fill(n) }, sendV2: (_k: string, f: { body: { case: string; value: unknown } }) => (got.push(f.body as never), true), close: () => {} };
+    m.clientFrame(ch as never, fromJson(ClientFrameSchema, { hello: { models: [2], minor } }));
+    m.clientFrame(ch as never, fromJson(ClientFrameSchema, { send: { clientSeq: "1", ref: { instance: "i", session: "s" }, subscribe: {} } }));
+    const offered = () => {
+      const last = got.filter((f) => f.case === "snapshot" || (f.case === "changes" && f.value.events.some((e: any) => e.body.case === "commands"))).at(-1)!;
+      const list = last.case === "snapshot" ? last.value.state.commands.commands : last.value.events.find((e: any) => e.body.case === "commands").body.value.commands;
+      return Object.fromEntries(list.map((c: any) => [c.name, c.atComputer ? "at computer" : c.action]));
+    };
+    return offered;
+  };
+  const old = client(1, TEXT_MINOR - 1);
+  const now = client(2, TEXT_MINOR);
+  const before = { session: "at computer", export: "at computer", copy: "at computer", compact: "compact" };
+  const after = { session: "pi/session", export: "pi/export", copy: "copy", compact: "compact" };
+  assert.deepEqual(old(), before);
+  assert.deepEqual(now(), after);
+  // A change of the list, as an event: the same for each.
+  m.adapterFrame(a, pi({ events: { sessionId: "s", events: [{ commands: { commands: [...commands, { name: "mine", kind: 2 }] } }] } }));
+  assert.deepEqual(old(), { ...before, mine: "" });
+  assert.deepEqual(now(), { ...after, mine: "" });
+  // What pircd holds is the adapter's, unchanged.
+  assert.equal(m.state("i", "s")!.commands!.commands[0]!.action, "pi/session");
+});

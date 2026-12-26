@@ -2,8 +2,11 @@
 // file past what a message carries goes ahead as Upload parts, read a
 // part at a time (web/core/upload.ts), its progress in the bubble and on
 // the session's row, and the prompt names it; pi has it whole. A reply's
-// link to a file on the computer opens it from there (FileView.tsx). Needs tmux
-// and pi on PATH, and Playwright's Chromium.
+// link to a file on the computer opens it from there (FileView.tsx): its
+// Markdown drawn, a link to a heading in it, a PDF in the browser's own
+// viewer under the page's production headers (WebKit refuses a blob frame
+// under frame-ancestors 'none'), and a file the page does not show saved
+// whole. Needs tmux and pi on PATH, and Playwright's Chromium and WebKit.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -11,14 +14,23 @@ import { basename, join } from "node:path";
 import { after, before, test } from "node:test";
 
 import { ROLE_CLIENT, ROLE_COMPUTER } from "@pirc/e2e";
-import { chromium, type BrowserType } from "playwright";
+import { chromium, webkit, type BrowserType } from "playwright";
 
 import { phone, v1, version } from "../../extension/test/account-fixture.ts";
 import { nextCounter, phoneJoins, relay, until } from "../../extension/test/join-phone.ts";
 import { Harness, sleep, startPi } from "../../test/harness.ts";
 import { serveHosted, type Served } from "./hosted-serve.ts";
 
-const engines: [string, BrowserType][] = [["chromium", chromium]];
+const engines: [string, BrowserType][] = [["chromium", chromium], ["webkit", webkit]];
+
+// A one-page PDF, as small as a PDF goes.
+const PDF = `%PDF-1.1
+1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
+3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>>endobj
+trailer<</Root 1 0 R>>
+%%EOF
+`;
 const tools = (() => {
   try {
     execFileSync("pi", ["--version"], { stdio: "ignore" });
@@ -64,7 +76,11 @@ for (const [name, engine] of engines) {
   test(`${name}: a file past what a message carries goes ahead as parts, saying how far, and pi has it whole`, { skip, timeout: 120_000 }, async () => {
     const browser = await engine.launch();
     try {
-      const pg = await (await browser.newContext()).newPage();
+      const pg = await (await browser.newContext({ acceptDownloads: true })).newPage();
+      const refused: string[] = [];
+      pg.on("console", (m) => {
+        if (/refused|frame-ancestors/i.test(m.text())) refused.push(m.text());
+      });
       await pg.setViewportSize({ width: 1000, height: 800 });
       await pg.goto(url);
       await pg.waitForFunction(() => (document.querySelector('[data-testid="join-text"]')?.textContent ?? "").length > 0, undefined, { timeout: 15_000 });
@@ -107,7 +123,7 @@ for (const [name, engine] of engines) {
       // agents write it: opened from there, its Markdown drawn; a link in
       // it to a file beside it opens that one; one that is not there says so.
       const notes = join(pi.work, "MERGE-INSTRUCTIONS-README-AND-DELETE.md");
-      writeFileSync(notes, `# Merge notes for ${name}\n\nMerge \`work\` into \`main\`, then see [the plan](plan.ts) and [the old one](gone.md).\n`);
+      writeFileSync(notes, `# Merge notes for ${name}\n\nMerge \`work\` into \`main\`, then see [the plan](plan.ts) and [the old one](gone.md); [last](#the-very-end).\n\n${"Filler.\n\n".repeat(200)}## The very end\n\nDone.\n`);
       writeFileSync(join(pi.work, "plan.ts"), "export const step = 1;\n");
       await box.fill(`link to ${notes}`);
       await pg.getByRole("button", { name: "Send", exact: true }).click();
@@ -117,6 +133,15 @@ for (const [name, engine] of engines) {
         throw new Error(`${(e as Error).message}\nthe page shows: ${await pg.locator("body").innerText()}`);
       });
       if (process.env.PIRC_SHOTS) await pg.screenshot({ path: join(process.env.PIRC_SHOTS, `file-link-${name}.png`) });
+      // A link to a heading goes to it, in the file.
+      const end = sheet.getByRole("heading", { name: "The very end" });
+      const y = async () => (await end.boundingBox())!.y;
+      assert.ok((await y()) > 800, "the heading starts out of view");
+      await sheet.getByRole("button", { name: "last" }).click();
+      for (let i = 0; (await y()) > 800 || (await y()) < 0; i++) {
+        assert.ok(i < 50, `the heading in view, at ${await y()}`);
+        await sleep(100);
+      }
       await sheet.getByRole("button", { name: "the plan" }).click();
       const plan = pg.getByRole("dialog", { name: "plan.ts" });
       await plan.getByText("export const step = 1;").waitFor({ timeout: 15_000 });
@@ -126,6 +151,32 @@ for (const [name, engine] of engines) {
       await pg.getByRole("dialog").getByRole("button", { name: "the old one" }).click();
       await pg.getByRole("dialog").getByText(`No such file: ${join(pi.work, "gone.md")}`).waitFor({ timeout: 15_000 });
       await pg.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+
+      // A PDF, in the browser's own viewer: the frame of its blob loads
+      // under the page's own headers.
+      const pdf = join(pi.work, "report.pdf");
+      writeFileSync(pdf, PDF);
+      const blob = Buffer.from(Array.from({ length: 300_000 }, (_, i) => (i * 7) % 256));
+      const bin = join(pi.work, "data.bin");
+      writeFileSync(bin, blob);
+      await box.fill(`link to ${pdf} and ${bin}`);
+      await pg.getByRole("button", { name: "Send", exact: true }).click();
+      refused.length = 0;
+      await pg.getByRole("button", { name: "the report" }).last().click({ timeout: 30_000 });
+      const frame = pg.getByRole("dialog", { name: "report.pdf" }).locator("iframe");
+      await frame.waitFor({ timeout: 15_000 });
+      await sleep(1000);
+      if (process.env.PIRC_SHOTS) await pg.screenshot({ path: join(process.env.PIRC_SHOTS, `file-link-pdf-${name}.png`) });
+      assert.deepEqual(refused.filter((m) => /frame|blob/i.test(m)), [], "the PDF's frame is not refused");
+      await pg.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+      // A file the page does not show: saved whole.
+      await pg.getByRole("button", { name: "the data" }).last().click();
+      const offer = pg.getByRole("dialog", { name: "data.bin" });
+      await offer.getByText("is not something this page shows").waitFor({ timeout: 15_000 });
+      const [download] = await Promise.all([pg.waitForEvent("download"), offer.getByRole("button", { name: "Download" }).last().click()]);
+      assert.equal(download.suggestedFilename(), "data.bin");
+      assert.ok(readFileSync((await download.path())!).equals(blob));
+      await offer.getByRole("button", { name: "Close" }).click();
 
       // Reloaded on the chat's own address, the page comes back to it.
       assert.match(new URL(pg.url()).pathname, /^\/s\//);

@@ -122,7 +122,7 @@ async function connect(): Promise<void> {
   ch = await channel(noise, a, host, list);
   taken = 0;
   await until("v2 offered", () => ch!.client.frames.some((f) => f.body.case === "listState" && f.body.value.models.includes(2)), 10_000);
-  sendV2({ hello: { models: [2], minor: 5 } });
+  sendV2({ hello: { models: [2], minor: 6 } });
   await until("listed", () => ch!.client.frames.some((f) => f.body.case === "v2" && fromBinary(HostFrameSchema, f.body.value).body.case === "listed"), 20_000);
 }
 

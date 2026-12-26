@@ -2,9 +2,9 @@
 // reply (protocol latestReply), and the three on the session model.
 import { create } from "@bufbuild/protobuf";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { test } from "node:test";
 import { EntrySchema, latestReply } from "@pirc/protocol/session";
 
@@ -45,7 +45,10 @@ test("/export: JSONL of the branch where asked, HTML through pi --export, paths 
   p.folder = mkdtempSync(join(tmpdir(), "export-"));
   const sm = p.ctx().sessionManager;
   const ran: string[][] = [];
-  const run = async (args: string[]): Promise<void> => void ran.push(args);
+  const run = async (args: string[]): Promise<void> => {
+    ran.push(args);
+    assert.ok(existsSync(args[1]!), "the copy is there while pi reads it");
+  };
   const jsonl = await exportSession(sm, "out/s.jsonl", run);
   assert.equal(jsonl, join(p.folder, "out/s.jsonl"));
   const lines = readFileSync(jsonl, "utf8").trim().split("\n").map((l) => JSON.parse(l));
@@ -59,9 +62,19 @@ test("/export: JSONL of the branch where asked, HTML through pi --export, paths 
   writeFileSync(p.sessionFile, "");
   assert.equal(await exportSession(sm, "", run), join(p.folder, "pi-session-2026_abc.html"));
   assert.equal(await exportSession(sm, '"my file.html" extra', run), join(p.folder, "my file.html"));
+  // An unclosed quote names no path, as pi takes it.
+  assert.equal(await exportSession(sm, '"my file.html', run), join(p.folder, "pi-session-2026_abc.html"));
   const abs = join(p.folder, "abs", "x.html");
   assert.equal(await exportSession(sm, abs, run), abs);
-  assert.deepEqual(ran.map((a) => a.slice(0, 2)), [["--export", p.sessionFile], ["--export", p.sessionFile], ["--export", p.sessionFile]]);
+  // Each from a copy of the session, named as its file, gone afterwards;
+  // never the file pi is writing to.
+  assert.equal(ran.length, 4);
+  for (const a of ran) {
+    assert.equal(a[0], "--export");
+    assert.notEqual(a[1], p.sessionFile);
+    assert.equal(basename(a[1]!), "2026_abc.jsonl");
+    assert.equal(existsSync(a[1]!), false);
+  }
   await assert.rejects(exportSession(sm, "", async () => { throw new Error("no such theme"); }), /no such theme/);
 });
 
@@ -81,4 +94,25 @@ test("pi --export run for real: its arguments after the command, its last line o
   await ok(["--export", "a b.jsonl", "out.html"]);
   assert.equal(readFileSync(join(dir, "args"), "utf8"), "--export\na b.jsonl\nout.html\n");
   await assert.rejects(runPi(["sh", "-c", 'echo warming up >&2; echo "Error: File not found: x" >&2; exit 1'])([]), { message: "File not found: x" });
+});
+
+test("/export's HTML: of the branch the session is on, not the one written last", async () => {
+  const p = pi();
+  p.folder = mkdtempSync(join(tmpdir(), "export-"));
+  p.sessionFile = join(p.folder, "s.jsonl");
+  writeFileSync(p.sessionFile, "");
+  const sm = p.ctx().sessionManager;
+  // Gone back to the first reply: pi's leaf is there, in memory only.
+  const live = p.entries[1]!.id;
+  (sm as { getLeafId: () => string | null }).getLeafId = () => live;
+  let copy = "";
+  await exportSession(sm, "", async (args) => void (copy = readFileSync(args[1]!, "utf8")));
+  const lines = copy.trim().split("\n").map((l) => JSON.parse(l));
+  assert.equal(lines[0].type, "session");
+  assert.equal(lines.at(-1).id, live, "pi opens a file at its last entry");
+  assert.deepEqual(new Set(lines.slice(1).map((l) => l.id)), new Set(p.entries.map((e) => e.id)), "every entry kept");
+});
+
+test("pi --export that takes too long is stopped, and says so", async () => {
+  await assert.rejects(runPi(["sh", "-c", "sleep 5"], 100)([]), { message: "pi --export took too long (over 0 s)" });
 });

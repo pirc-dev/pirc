@@ -1,21 +1,38 @@
 // A file on a session's computer, for a link to it in a reply: read from
 // pircd (session.proto, ItemDetail part 6) a piece at a time, a few pieces
 // on their way at once, the pieces after the first at the first's stride,
-// and what is still missing then asked for in order. A size that changes
-// between pieces means the file changed while it was read: it is read
-// again from the start, once.
+// and what is still missing then asked for in order. A size or a time of
+// change that differs between pieces means the file changed while it was
+// read: it is read again from the start, once. A computer busy reading
+// other files is asked again for a while. The pieces are kept as they
+// came, not copied into one, so that a big download needs its size once.
 
 /** A piece's answer: its bytes, or session.proto's rejection code and why. */
 export type FilePiece =
-  | { ok: true; data: Uint8Array; size: number; mediaType: string; more: boolean }
+  | { ok: true; data: Uint8Array; size: number; mediaType: string; more: boolean; modifiedAt?: number }
   | { ok: false; code: number; message: string };
 
 /** Pieces asked for before the first of them is answered, at most. */
-export const FILE_FLIGHT = 4;
+export const FILE_FLIGHT = 2;
+/** How long a busy computer is asked again, and how often. */
+export const BUSY_TRIES = 40;
+export const BUSY_MS = 250;
 /** What a page reads whole, at most: an upload's cap. */
 export const FILE_MAX = 512 << 20;
 
-export type FileRead = { ok: true; data: Uint8Array; size: number; mediaType: string } | { ok: false; why: string };
+export type FileRead = { ok: true; pieces: Uint8Array[]; size: number; mediaType: string } | { ok: false; why: string };
+
+/** A read's pieces as one, for what a page shows (VIEW_MAX at most). */
+export function joined(pieces: Uint8Array[]): Uint8Array {
+  if (pieces.length === 1) return pieces[0]!;
+  const out = new Uint8Array(pieces.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of pieces) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
 
 /** The words for a refusal of a file: an older computer does not read them. */
 export function fileRefusal(code: number, message: string): string {
@@ -28,10 +45,17 @@ export function fileRefusal(code: number, message: string): string {
  * hears the bytes in hand as they come.
  */
 export async function readFile(
-  read: (offset: number) => Promise<FilePiece>,
-  o: { first?: FilePiece; max?: number; got?: (n: number, size: number) => void; signal?: AbortSignal; flight?: number } = {},
+  asked: (offset: number) => Promise<FilePiece>,
+  o: { first?: FilePiece; max?: number; got?: (n: number, size: number) => void; signal?: AbortSignal; flight?: number; busyMs?: number } = {},
 ): Promise<FileRead> {
   const max = o.max ?? FILE_MAX;
+  const read = async (at: number): Promise<FilePiece> => {
+    for (let i = 0; ; i++) {
+      const p = await asked(at);
+      if (p.ok || p.code !== 2 || i >= BUSY_TRIES || o.signal?.aborted) return p;
+      await new Promise((r) => setTimeout(r, o.busyMs ?? BUSY_MS));
+    }
+  };
   const flight = Math.max(1, o.flight ?? FILE_FLIGHT);
   let first = o.first;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -39,13 +63,17 @@ export async function readFile(
     first = undefined;
     if (!head.ok) return { ok: false, why: fileRefusal(head.code, head.message) };
     const size = head.size;
+    const when = head.modifiedAt ?? 0;
     if (size > max) return { ok: false, why: `It is ${mib(size)}; a file is ${mib(max)} at most here.` };
-    const out = new Uint8Array(size);
+    const held = new Map<number, Uint8Array>();
     const have: [number, number][] = [];
     const put = (at: number, data: Uint8Array) => {
-      out.set(data.subarray(0, Math.max(0, Math.min(data.length, size - at))), at);
-      have.push([at, Math.min(size, at + data.length)]);
+      const part = data.subarray(0, Math.max(0, Math.min(data.length, size - at)));
+      if (!part.length) return;
+      held.set(at, part);
+      have.push([at, at + part.length]);
     };
+    const same = (p: { size: number; modifiedAt?: number }) => p.size === size && (p.modifiedAt ?? 0) === when;
     put(0, head.data);
     let changed = false;
     let failed: string | undefined;
@@ -60,7 +88,7 @@ export async function readFile(
           const at = offsets[next++]!;
           const p = await read(at);
           if (!p.ok) failed ??= fileRefusal(p.code, p.message);
-          else if (p.size !== size) changed = true;
+          else if (!same(p)) changed = true;
           else {
             put(at, p.data);
             o.got?.(covered(have), size);
@@ -76,14 +104,33 @@ export async function readFile(
       const at = firstGap(have);
       const p = await read(at);
       if (!p.ok) return { ok: false, why: fileRefusal(p.code, p.message) };
-      if (p.size !== size) changed = true;
+      if (!same(p)) changed = true;
       else if (!p.data.length) return { ok: false, why: "The file ended before its size." };
       else put(at, p.data);
       o.got?.(covered(have), size);
     }
-    if (!changed) return { ok: true, data: out, size, mediaType: head.mediaType };
+    if (!changed) return { ok: true, pieces: ordered(held, size), size, mediaType: head.mediaType };
   }
   return { ok: false, why: "The file changed while it was read." };
+}
+
+// The pieces from the start to `size`, each byte once.
+function ordered(held: Map<number, Uint8Array>, size: number): Uint8Array[] {
+  const out: Uint8Array[] = [];
+  const starts = [...held.keys()].sort((a, b) => a - b);
+  let at = 0;
+  while (at < size) {
+    let best: number | undefined;
+    for (const s of starts) {
+      if (s > at) break;
+      if (s + held.get(s)!.length > at && (best === undefined || s + held.get(s)!.length > best + held.get(best)!.length)) best = s;
+    }
+    if (best === undefined) break;
+    const p = held.get(best)!;
+    out.push(p.subarray(at - best));
+    at = best + p.length;
+  }
+  return out;
 }
 
 // The bytes from the start held without a gap.
@@ -154,7 +201,7 @@ export function linkedFile(href: string | undefined): string | undefined {
 
 /** A path's last part, for a title or a download's name. */
 export function baseName(path: string): string {
-  return path.replace(/:\d+(?::\d+)?$/, "").split("/").filter(Boolean).pop() ?? path;
+  return path.replace(/:\d+(?:[:-]\d+)?$/, "").split("/").filter(Boolean).pop() ?? path;
 }
 
 /** The language a code block of the file names, by its extension. */
@@ -175,7 +222,7 @@ export function fenced(text: string, lang: string | undefined): string {
 // file's folder.
 export function beside(path: string, to: string): string {
   if (to.startsWith("/") || to === "~" || to.startsWith("~/") || /^file:/i.test(to)) return to;
-  const base = path.replace(/:\d+(?::\d+)?$/, "");
+  const base = path.replace(/:\d+(?:[:-]\d+)?$/, "");
   const slash = base.lastIndexOf("/");
   if (slash < 0) return to;
   const parts = base.slice(0, slash).split("/");

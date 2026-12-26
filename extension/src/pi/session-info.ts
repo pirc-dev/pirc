@@ -2,9 +2,9 @@
 // write at its terminal (pi 1.10, interactive mode), from what pi gives an
 // extension. pi keeps both for its terminal and exports neither.
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
@@ -94,22 +94,26 @@ export function sessionInfoText(s: SessionInfo): string {
 /** Runs pi with these arguments; rejects with what it said on failure. */
 export type RunPi = (args: string[]) => Promise<void>;
 
-export const EXPORT_MS = 120_000;
+/** How long pi --export may take: within the 45 s a client waits for an answer. */
+export const EXPORT_MS = 30_000;
 
-export function runPi(command: string[]): RunPi {
+export function runPi(command: string[], ms = EXPORT_MS): RunPi {
   return (args) =>
     new Promise((ok, fail) =>
-      execFile(command[0]!, [...command.slice(1), ...args], { timeout: EXPORT_MS, encoding: "utf8", maxBuffer: 1 << 20 }, (err, _out, stderr) =>
-        err ? fail(new Error((stderr.trim().split("\n").pop() || err.message).replace(/^Error: /, "").slice(0, 300))) : ok(),
-      ),
+      execFile(command[0]!, [...command.slice(1), ...args], { timeout: ms, encoding: "utf8", maxBuffer: 1 << 20 }, (err, _out, stderr) => {
+        if (!err) return ok();
+        if (err.killed) return fail(new Error(`pi --export took too long (over ${Math.round(ms / 1000)} s)`));
+        fail(new Error((stderr.trim().split("\n").pop() || err.message).replace(/^Error: /, "").slice(0, 300)));
+      }),
     );
 }
 
 /**
  * Writes the session as pi's /export does: the current branch as JSONL to
- * a path ending .jsonl, else HTML (pi --export of the session's file),
- * by default beside the session's folder as pi names it. A path not
- * absolute is the session folder's. Resolves with the path written.
+ * a path ending .jsonl, else HTML, by default in the session's folder as
+ * pi names it. A path not absolute is the session folder's. Resolves with
+ * the path written. The HTML is pi --export's of a copy of the session
+ * (sessionCopy), never of its file, which pi is writing to.
  */
 export async function exportSession(sm: SessionManager, path: string, run: RunPi): Promise<string> {
   const cwd = sm.getCwd();
@@ -121,11 +125,33 @@ export async function exportSession(sm: SessionManager, path: string, run: RunPi
     return out;
   }
   const file = sm.getSessionFile();
-  if (!file || !existsSync(file)) throw new Error("the session is not saved yet: send a message first");
+  if (!file || !sm.getEntries().length) throw new Error("the session is not saved yet: send a message first");
   const html = out ?? join(cwd, `pi-session-${basename(file, ".jsonl")}.html`);
   mkdirSync(dirname(html), { recursive: true });
-  await run(["--export", file, html]);
+  const dir = mkdtempSync(join(tmpdir(), "pirc-export-"));
+  try {
+    const copy = join(dir, basename(file));
+    writeFileSync(copy, sessionCopy(sm));
+    await run(["--export", copy, html]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
   return html;
+}
+
+/**
+ * The session as pi holds it now, as a session file: its header, then
+ * every entry, the one it is at last. pi opens a file at its last entry,
+ * and pi --export draws that entry's branch, which is then the live one,
+ * not the one written last (after a move back, or /tree).
+ */
+export function sessionCopy(sm: SessionManager): string {
+  const entries = [...(sm.getEntries() as readonly { id: string }[])];
+  const leaf = sm.getLeafId();
+  const at = leaf ? entries.findIndex((e) => e.id === leaf) : -1;
+  if (at >= 0) entries.push(...entries.splice(at, 1));
+  const header = { type: "session", version: 3, id: sm.getSessionId(), timestamp: new Date().toISOString(), cwd: sm.getCwd(), ...(sm.getHeader() ?? {}) };
+  return `${[header, ...entries].map((e) => JSON.stringify(e)).join("\n")}\n`;
 }
 
 // pi's serializeSessionBranch: a header, then the branch, each entry's
@@ -144,7 +170,8 @@ function unquote(s: string): string {
   const q = s[0];
   if ((q === '"' || q === "'") && s.length > 1) {
     const end = s.indexOf(q, 1);
-    return end < 0 ? s : s.slice(1, end);
+    // Unclosed: no path, as pi takes it.
+    return end < 0 ? "" : s.slice(1, end);
   }
   return s.split(/\s/, 1)[0] ?? "";
 }

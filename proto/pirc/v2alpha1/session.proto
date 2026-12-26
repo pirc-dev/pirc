@@ -1122,7 +1122,9 @@ message Accepted {
   string entry_id = 1;
   // An action's answer, for the person who ran it alone, which a client
   // shows them: a session's info (pi/session), where an export was
-  // written (pi/export). Empty for most.
+  // written (pi/export). Empty for most. From minor 6 (ClientHello.minor):
+  // pircd offers a client of an earlier minor, which drops it, the actions
+  // that answer with it (pi/session, pi/export, copy) at_computer.
   string text = 2;
 }
 
@@ -1141,6 +1143,11 @@ message Detail {
   bool more = 3;
   // Part 6: the file's whole size.
   uint64 size = 4;
+  // Part 6: when the file was last changed, in milliseconds since the
+  // epoch. A piece whose size or time differs from the first's is of a
+  // file changed while it was read, which the client reads again from the
+  // start. A piece asked for past the end is empty, with the size now.
+  int64 modified_at = 5;
 }
 
 message Branches {

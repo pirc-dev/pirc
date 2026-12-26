@@ -202,7 +202,7 @@ export class BrowserAccount {
       if (r.body.case === "rejection") return { ok: false, code: r.body.value.code, message: r.body.value.message };
       if (r.body.case !== "detail") return { ok: false, code: 1, message: "the computer answered something else" };
       const d = r.body.value;
-      return { ok: true, data: d.data, size: Number(d.size), mediaType: d.mediaType, more: d.more };
+      return { ok: true, data: d.data, size: Number(d.size), mediaType: d.mediaType, more: d.more, modifiedAt: Number(d.modifiedAt) };
     };
     this.sessions.view(this.engine.viewed);
     this.engine.onViewing = (id) => this.sessions?.view(id);

@@ -2,17 +2,21 @@
 // page's (web/core/files.ts): read from pircd (session.proto, ItemDetail
 // part 6) a piece at a time, a few pieces on their way at once, the pieces
 // after the first at the first's stride, and what is still missing then
-// asked for in order. A size that changes between pieces means the file
-// changed while it was read: it is read again from the start, once.
+// asked for in order. A size or a time of change that differs between
+// pieces means the file changed while it was read: it is read again from
+// the start, once. A computer busy reading other files is asked again for
+// a while.
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
 /// A piece's answer: its bytes, or session.proto's rejection code and why.
 class FilePiece {
-  const FilePiece(this.data, this.size, this.mediaType, this.more) : code = 0, message = '';
-  const FilePiece.refused(this.code, this.message) : data = null, size = 0, mediaType = '', more = false;
+  const FilePiece(this.data, this.size, this.mediaType, this.more, {this.modifiedAt = 0}) : code = 0, message = '';
+  const FilePiece.refused(this.code, this.message) : data = null, size = 0, mediaType = '', more = false, modifiedAt = 0;
   final Uint8List? data;
+  /// When the file last changed, in milliseconds (0 from an older computer).
+  final int modifiedAt;
   final int size;
   final String mediaType;
   final bool more;
@@ -22,7 +26,11 @@ class FilePiece {
 }
 
 /// Pieces asked for before the first of them is answered, at most.
-const fileFlight = 4;
+const fileFlight = 2;
+
+/// How long a busy computer is asked again, and how often.
+const busyTries = 40;
+const busyWait = Duration(milliseconds: 250);
 
 /// Why a file is not read: only pircd reads them, for a computer connected now.
 const noFiles = "opening a file needs the computer connected, with PiRC's pircd running there";
@@ -36,13 +44,25 @@ String fileRefusal(int code, String message) {
 /// The file whole, or why not.
 typedef FileRead = ({Uint8List? data, String mediaType, String? why});
 
-Future<FileRead> readFile(Future<FilePiece> Function(int offset) read, {FilePiece? first, required int max, void Function(int got, int size)? got, int flight = fileFlight}) async {
+/// [stopped] says the reading is no longer wanted: it stops asking.
+Future<FileRead> readFile(Future<FilePiece> Function(int offset) asked, {FilePiece? first, required int max, void Function(int got, int size)? got, int flight = fileFlight, bool Function()? stopped, Duration busy = busyWait}) async {
+  final stop = stopped ?? () => false;
+  Future<FilePiece> read(int at) async {
+    for (var i = 0; ; i++) {
+      final p = await asked(at);
+      if (p.ok || p.code != 2 || i >= busyTries || stop()) return p;
+      await Future<void>.delayed(busy);
+    }
+  }
+
   var head0 = first;
   for (var attempt = 0; attempt < 2; attempt++) {
     final head = head0 ?? await read(0);
     head0 = null;
     if (!head.ok) return (data: null, mediaType: '', why: fileRefusal(head.code, head.message));
     final size = head.size;
+    final when = head.modifiedAt;
+    bool same(FilePiece p) => p.size == size && p.modifiedAt == when;
     if (size > max) return (data: null, mediaType: '', why: 'It is ${sizeText(size)}; a file is ${sizeText(max)} at most here.');
     final out = Uint8List(size);
     final have = <(int, int)>[];
@@ -60,12 +80,12 @@ Future<FileRead> readFile(Future<FilePiece> Function(int offset) read, {FilePiec
       final offsets = [for (var at = stride; at < size; at += stride) at];
       var next = 0;
       Future<void> worker() async {
-        while (next < offsets.length && !changed && failed == null) {
+        while (next < offsets.length && !changed && failed == null && !stop()) {
           final at = offsets[next++];
           final p = await read(at);
           if (!p.ok) {
             failed ??= fileRefusal(p.code, p.message);
-          } else if (p.size != size) {
+          } else if (!same(p)) {
             changed = true;
           } else {
             put(at, p.data!);
@@ -76,12 +96,13 @@ Future<FileRead> readFile(Future<FilePiece> Function(int offset) read, {FilePiec
 
       await Future.wait([for (var i = 0; i < math.min(flight, offsets.length); i++) worker()]);
     }
+    if (stop()) return (data: null, mediaType: '', why: 'Stopped.');
     if (failed != null) return (data: null, mediaType: '', why: failed);
-    while (!changed && _covered(have) < size) {
+    while (!changed && _covered(have) < size && !stop()) {
       final at = _covered(have);
       final p = await read(at);
       if (!p.ok) return (data: null, mediaType: '', why: fileRefusal(p.code, p.message));
-      if (p.size != size) {
+      if (!same(p)) {
         changed = true;
       } else if (p.data!.isEmpty) {
         return (data: null, mediaType: '', why: 'The file ended before its size.');
@@ -90,6 +111,7 @@ Future<FileRead> readFile(Future<FilePiece> Function(int offset) read, {FilePiec
       }
       got?.call(_covered(have), size);
     }
+    if (stop()) return (data: null, mediaType: '', why: 'Stopped.');
     if (!changed) return (data: out, mediaType: head.mediaType, why: null);
   }
   return (data: null, mediaType: '', why: 'The file changed while it was read.');
@@ -165,7 +187,7 @@ String? linkedFile(String? href) {
 
 /// A path's last part, for a title.
 String baseName(String path) {
-  final parts = path.replaceFirst(RegExp(r':\d+(?::\d+)?$'), '').split('/').where((x) => x.isNotEmpty);
+  final parts = path.replaceFirst(RegExp(r':\d+(?:[:-]\d+)?$'), '').split('/').where((x) => x.isNotEmpty);
   return parts.isEmpty ? path : parts.last;
 }
 
@@ -186,7 +208,7 @@ String fenced(String text, String? lang) {
 /// file's folder.
 String beside(String path, String to) {
   if (to.startsWith('/') || to == '~' || to.startsWith('~/') || RegExp(r'^file:', caseSensitive: false).hasMatch(to)) return to;
-  final base = path.replaceFirst(RegExp(r':\d+(?::\d+)?$'), '');
+  final base = path.replaceFirst(RegExp(r':\d+(?:[:-]\d+)?$'), '');
   final slash = base.lastIndexOf('/');
   if (slash < 0) return to;
   final parts = base.substring(0, slash).split('/');

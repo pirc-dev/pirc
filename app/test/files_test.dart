@@ -15,7 +15,7 @@ import 'package:pirc/ui/look.dart';
 Uint8List bytes(int n) => Uint8List.fromList([for (var i = 0; i < n; i++) i % 251]);
 
 void main() {
-  test('a file whole, its pieces four at a time; a shorter piece filled after', () async {
+  test('a file whole, its pieces a few at a time; a shorter piece filled after', () async {
     final data = bytes(10000);
     var inFlight = 0;
     var most = 0;
@@ -33,7 +33,7 @@ void main() {
 
     final r = await readFile(read, max: 1 << 20);
     expect(r.data, data);
-    expect(most, 4);
+    expect(most, fileFlight);
     expect(asked, contains(3500));
   });
 
@@ -53,6 +53,45 @@ void main() {
 
     final r = await readFile(once, max: 1 << 20, flight: 1);
     expect(r.data?.length, 2500);
+  });
+
+  test('rewritten at the same size while read: read again, every byte from one version', () async {
+    var rewritten = false;
+    Future<FilePiece> rewrites(int offset) async {
+      final t = rewritten ? 9 : 1;
+      if (offset == 0) rewritten = true;
+      final len = 2000 - offset < 1000 ? 2000 - offset : 1000;
+      return FilePiece(Uint8List(len)..fillRange(0, len, t), 2000, '', offset + 1000 < 2000, modifiedAt: t);
+    }
+
+    final r = await readFile(rewrites, max: 1 << 20, flight: 1);
+    expect(r.data!.toSet(), {9});
+  });
+
+  test('a busy computer is asked again; a view closed stops asking', () async {
+    var n = 0;
+    Future<FilePiece> busy(int offset) async => n++ < 3 ? const FilePiece.refused(2, 'the computer is reading other files') : FilePiece(Uint8List.fromList([7]), 1, '', false);
+    expect((await readFile(busy, max: 10, busy: Duration.zero)).data, [7]);
+    var asked = 0;
+    var gone = false;
+    Future<FilePiece> slow(int offset) async {
+      asked++;
+      if (offset > 0) gone = true;
+      return FilePiece(Uint8List(100), 10000, '', true);
+    }
+
+    final r = await readFile(slow, max: 1 << 20, flight: 1, stopped: () => gone);
+    expect(r.why, 'Stopped.');
+    expect(asked, 2);
+  });
+
+  test('big text in parts cut at lines', () {
+    final text = List.filled(20000, 'a line of text').join('\n');
+    final parts = textParts(text);
+    expect(parts.length, greaterThan(1));
+    expect(parts.join('\n'), text);
+    expect(parts.every((p) => p.length <= textPart), isTrue);
+    expect(baseName('/w/src/a.ts:10-20'), 'a.ts');
   });
 
   test('refusals in words: an older computer is told to update; too big', () async {

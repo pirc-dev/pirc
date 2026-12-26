@@ -18,13 +18,15 @@ import { defineConfig, type Plugin } from "vite";
 import { thirdPartyLicenses } from "./licenses-plugin.ts";
 
 // The policy the page states in its meta tag, and as a header what a meta
-// tag cannot: no framing, by any site.
+// tag cannot: no framing by any other site. 'self', not 'none': a frame
+// of the page's own blobs (a PDF in FileView.tsx) takes on the page's
+// policy, and WebKit refuses it under 'none'.
 export function headers(html: string): string {
   const csp = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(html)?.[1];
   if (!csp) throw new Error("hosted.html states no Content Security Policy");
   return [
     "/*",
-    `  Content-Security-Policy: ${csp}; frame-ancestors 'none'`,
+    `  Content-Security-Policy: ${csp}; frame-ancestors 'self'`,
     "  X-Frame-Options: DENY",
     "  X-Content-Type-Options: nosniff",
     "  Referrer-Policy: no-referrer",

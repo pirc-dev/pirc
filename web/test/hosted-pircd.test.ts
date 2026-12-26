@@ -26,7 +26,7 @@ import { Harness, startHostedRelay, startPi } from "../../test/harness.ts";
 import { Client } from "../core/client.ts";
 import { HostedSessions } from "../core/hosted/sessions.ts";
 import { UPLOADED } from "../core/api.ts";
-import { readFile } from "../core/files.ts";
+import { joined, readFile } from "../core/files.ts";
 import { upload } from "../core/upload.ts";
 
 const tools = (() => {
@@ -147,11 +147,12 @@ test("one channel to pircd carries two pis' sessions to the web app's Client", {
       const r = await link.command(ref.instanceId, ref.sessionId, create(SessionCommandSchema, { body: { case: "detail", value: { ref: onDisk, part: 6, offset: BigInt(offset) } } }));
       if (r.body.case === "rejection") return { ok: false, code: r.body.value.code, message: r.body.value.message };
       assert.equal(r.body.case, "detail");
-      const d = r.body.value as { data: Uint8Array; size: bigint; mediaType: string; more: boolean };
-      return { ok: true, data: d.data, size: Number(d.size), mediaType: d.mediaType, more: d.more };
+      const d = r.body.value as { data: Uint8Array; size: bigint; mediaType: string; more: boolean; modifiedAt: bigint };
+      assert.ok(d.modifiedAt > 0n, "the file's time comes with each piece");
+      return { ok: true, data: d.data, size: Number(d.size), mediaType: d.mediaType, more: d.more, modifiedAt: Number(d.modifiedAt) };
     });
     assert.ok(read.ok, JSON.stringify(read));
-    assert.deepEqual(read.data, bytes);
+    assert.deepEqual(joined(read.pieces), bytes);
   } finally {
     sessions.dispose();
     conn.stop();

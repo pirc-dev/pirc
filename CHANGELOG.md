@@ -27,6 +27,24 @@ release that needs its parts upgraded together says so here.
   folder or a FIFO is refused, saying so. A computer whose pircd is older
   says to update it. Before, such a link on the web app went to a page
   that does not exist.
+- `/export`'s HTML opens on the branch the session is on, also after
+  going back or `/tree`, and is made from a copy, never the file pi is
+  writing; an export that takes over 30 seconds says so. An unclosed
+  quote in its path means the default path, as in pi. The app's store
+  builds before minor 6 show `/session`, `/export` and `/copy` as done at
+  the computer rather than doing nothing.
+- Links to files: PDFs open in Safari and on iOS (the page may now be
+  framed by itself, `frame-ancestors 'self'`, so its own PDF frame is
+  allowed). pircd reads files without blocking, two at a time, each piece
+  within 20 seconds, so a file only in the cloud or on a stalled disk
+  cannot hold its other sessions. A file changed or cut short while it is
+  read is read again whole, never mixed. A big download no longer copies
+  the whole file in memory, stops when the view closes, and says why if
+  it fails. A link to a heading in a Markdown file goes to it; a range
+  like `file.ts:10-20` opens the file; Markdown over 512 KiB is shown as
+  plain text; a picture a Markdown file links to shows its words. Linux's
+  `/proc` files show their contents. The app stops reading a file when its
+  view closes and shows big pictures and texts without holding the phone.
 - pircd: a message's files can come to 512 MiB (from 20 MiB). pircd
   writes each upload to disk as its parts come, and keeps it 15 minutes
   after its last part, so an app paused part way carries on from its last

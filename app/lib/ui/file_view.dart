@@ -3,7 +3,9 @@
 // computer as it opens (core/files.dart). Markdown drawn, text and code as
 // a code block, an image shown; a PDF, anything else, or anything bigger
 // than the app shows, said so, for the web app to download. Links in a
-// Markdown file are to files beside it.
+// Markdown file are to files beside it. Reading stops when the view
+// closes; a big text is shown plain and in parts, a picture decoded no
+// bigger than the screen.
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -35,6 +37,11 @@ void openFile(BuildContext context, ReadPiece read, String path) {
 
 // Highlighting a big file would hold the app: past this, plain.
 const _highlightMax = 256 * 1024;
+// Drawing a big Markdown file would too: past this, its text, plain.
+const markdownMax = 512 * 1024;
+// Plain text is laid out in parts of about this many characters, each cut
+// at a line's end.
+const textPart = 64 * 1024;
 
 class FileBody extends StatefulWidget {
   const FileBody({super.key, required this.path, required this.read});
@@ -89,7 +96,7 @@ class _FileBodyState extends State<FileBody> {
       _got = first.data!.length;
       _size = first.size;
     });
-    final r = await readFile(_read, first: first, max: viewMax[kind]!, got: (got, size) {
+    final r = await readFile(_read, first: first, max: viewMax[kind]!, stopped: () => _gone, got: (got, size) {
       if (_gone) return;
       setState(() {
         _got = got;
@@ -119,13 +126,20 @@ class _FileBodyState extends State<FileBody> {
     }
     final Widget shown;
     if (_kind == FileKind.image) {
-      shown = Image.memory(data, semanticLabel: baseName(widget.path), errorBuilder: (_, _, _) => Text('The image could not be shown.', style: look.text(color: look.ink2)));
+      // Decoded no bigger than the screen, never larger than it is.
+      final mq = MediaQuery.of(context);
+      final px = (mq.size.longestSide * mq.devicePixelRatio).ceil();
+      shown = Image(
+        image: ResizeImage(MemoryImage(data), width: px, height: px, policy: ResizeImagePolicy.fit),
+        semanticLabel: baseName(widget.path),
+        errorBuilder: (_, _, _) => Text('The image could not be shown.', style: look.text(color: look.ink2)),
+      );
     } else {
       final text = _decode(data);
-      shown = _kind == FileKind.markdown
+      shown = _kind == FileKind.markdown && text.length <= markdownMax
           ? Markdown(text)
-          : text.length > _highlightMax
-              ? Text(text, style: look.mono(size: TextSize.footnote))
+          : _kind == FileKind.markdown || text.length > _highlightMax
+              ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [for (final part in textParts(text)) Text(part, style: look.mono(size: TextSize.footnote))])
               : Markdown(fenced(text, languageOf(widget.path)));
     }
     // A link in the file is to a file beside it, opened from the computer too.
@@ -134,3 +148,23 @@ class _FileBodyState extends State<FileBody> {
 }
 
 String _decode(Uint8List data) => const Utf8Decoder(allowMalformed: true).convert(data);
+
+/// [text] in parts of about [textPart] characters, each ending at a line's
+/// end where there is one, so that no one paragraph is laid out whole.
+List<String> textParts(String text) {
+  final out = <String>[];
+  var at = 0;
+  while (at < text.length) {
+    var end = at + textPart;
+    if (end >= text.length) {
+      end = text.length;
+    } else {
+      final nl = text.lastIndexOf('\n', end);
+      if (nl > at) end = nl;
+    }
+    out.add(text.substring(at, end));
+    // The line's end itself starts no part.
+    at = end < text.length && text.codeUnitAt(end) == 10 ? end + 1 : end;
+  }
+  return out;
+}

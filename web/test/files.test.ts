@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { beside, fenced, fileKind, fileRefusal, linkedFile, readFile, type FilePiece } from "../core/files.ts";
+import { baseName, beside, fenced, fileKind, fileRefusal, joined, linkedFile, readFile, FILE_FLIGHT, type FilePiece } from "../core/files.ts";
 
 // A computer holding `data`, giving pieces of at most `piece` bytes.
 function computer(data: Uint8Array, piece: number, o: { short?: number; mediaType?: string } = {}) {
@@ -28,14 +28,15 @@ function computer(data: Uint8Array, piece: number, o: { short?: number; mediaTyp
 
 const bytes = (n: number) => Uint8Array.from({ length: n }, (_, i) => i % 251);
 
-test("a file whole, its pieces four at a time", async () => {
+test("a file whole, its pieces a few at a time, kept as they came", async () => {
   const data = bytes(10_000);
   const c = computer(data, 1000);
   const got: number[] = [];
   const r = await readFile(c.read, { got: (n) => got.push(n) });
   assert.ok(r.ok);
-  assert.deepEqual(r.data, data);
-  assert.equal(c.most(), 4);
+  assert.deepEqual(joined(r.pieces), data);
+  assert.equal(r.pieces.length, 10, "not copied into one");
+  assert.equal(c.most(), FILE_FLIGHT);
   assert.equal(c.asked.length, 10);
   assert.equal(got.at(-1), 10_000);
 });
@@ -45,7 +46,7 @@ test("a piece shorter than the first: what it left out is asked for after", asyn
   const c = computer(data, 1000, { short: 2000 });
   const r = await readFile(c.read);
   assert.ok(r.ok);
-  assert.deepEqual(r.data, data);
+  assert.deepEqual(joined(r.pieces), data);
   assert.ok(c.asked.includes(2500));
 });
 
@@ -72,6 +73,45 @@ test("a file that changes while it is read is read again, once; then it fails", 
   assert.equal(r2.size, 2500);
 });
 
+test("a file cut short, or rewritten at the same size, while it is read: read again from the start", async () => {
+  // Cut from 3000 to 1500 after the first piece: the computer answers a
+  // piece past the end with nothing and the size now.
+  let cut = false;
+  const asked: number[] = [];
+  const shrinks = async (offset: number): Promise<FilePiece> => {
+    asked.push(offset);
+    const s = cut ? 1500 : 3000;
+    if (offset === 0 && !cut) cut = true;
+    const end = Math.min(s, offset + 1000);
+    return { ok: true, data: new Uint8Array(Math.max(0, end - offset)).fill(cut ? 2 : 1), size: s, mediaType: "", more: end < s, modifiedAt: cut ? 2 : 1 };
+  };
+  const r = await readFile(shrinks, { flight: 1 });
+  assert.ok(r.ok);
+  assert.equal(r.size, 1500);
+  assert.deepEqual([...joined(r.pieces)], Array(1500).fill(2));
+  assert.equal(asked.filter((o) => o === 0).length, 2);
+  // The same size, a new time: not mixed.
+  let rewritten = false;
+  const rewrites = async (offset: number): Promise<FilePiece> => {
+    const t = rewritten ? 9 : 1;
+    if (offset === 0) rewritten = true;
+    return { ok: true, data: new Uint8Array(Math.min(1000, 2000 - offset)).fill(t), size: 2000, mediaType: "", more: offset + 1000 < 2000, modifiedAt: t };
+  };
+  const r2 = await readFile(rewrites, { flight: 1 });
+  assert.ok(r2.ok);
+  assert.deepEqual(new Set(joined(r2.pieces)), new Set([9]), "every byte from one version");
+});
+
+test("a computer busy reading other files is asked again", async () => {
+  let n = 0;
+  const busy = async (): Promise<FilePiece> => (n++ < 3 ? { ok: false, code: 2, message: "the computer is reading other files" } : { ok: true, data: new Uint8Array([7]), size: 1, mediaType: "", more: false });
+  const r = await readFile(busy, { busyMs: 1 });
+  assert.ok(r.ok);
+  assert.deepEqual([...joined(r.pieces)], [7]);
+  const always = await readFile(async () => ({ ok: false, code: 2, message: "the computer is reading other files" }), { busyMs: 0 });
+  assert.deepEqual(always, { ok: false, why: "The computer is reading other files" });
+});
+
 test("refusals in words: an older computer is told to update", async () => {
   assert.deepEqual(await readFile(async () => ({ ok: false, code: 4, message: "no such file: /a" })), { ok: false, why: "No such file: /a" });
   assert.match(fileRefusal(8, "not offered by this agent"), /older than file links: update it/);
@@ -86,6 +126,7 @@ test("which links are files", () => {
   assert.equal(linkedFile("/Users/me/src/game/MERGE-INSTRUCTIONS-README-AND-DELETE.md"), "/Users/me/src/game/MERGE-INSTRUCTIONS-README-AND-DELETE.md");
   assert.equal(linkedFile("file:///a/b%20c.md"), "/a/b c.md");
   assert.equal(linkedFile("src/a.ts:12"), "src/a.ts:12");
+  assert.equal(baseName("/w/src/a.ts:10-20"), "a.ts");
   assert.equal(linkedFile("/a/b.ts#L10"), "/a/b.ts");
   assert.equal(linkedFile("docs/My%20File.md"), "docs/My File.md");
   for (const web of ["https://pirc.dev", "mailto:a@b.c", "#top", "?q=1", "//example.com/x", undefined, ""]) assert.equal(linkedFile(web), undefined, String(web));

@@ -105,10 +105,12 @@ export async function startFakeModel(): Promise<{ url: string; server: Server; r
       send({}, "stop");
       return end();
     }
-    // "link to <path>": a reply that links to a file, as agents write one.
-    const linked = /link to ([^\s"\\]+)/.exec(said);
+    // "link to <path> [and <path>]": a reply that links to each file, as
+    // agents write one: "the merge notes" for MERGE-..., else "the <name>".
+    const linked = /link to ([^\s"\\]+)(?: and ([^\s"\\]+))?/.exec(said);
     if (linked) {
-      send({ content: `I wrote [the merge notes](${linked[1]}).` });
+      const label = (p: string) => (/MERGE-/.test(p) ? "the merge notes" : `the ${p.split("/").pop()!.replace(/\.[^.]*$/, "")}`);
+      send({ content: `I wrote ${[linked[1]!, linked[2]].filter((x): x is string => !!x).map((p) => `[${label(p)}](${p})`).join(" and ")}.` });
       send({}, "stop");
       return end();
     }

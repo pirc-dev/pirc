@@ -80,7 +80,8 @@ message ClientHello {
   // entries, requests and fields were added since 2.0 (0 for 2.0 itself).
   // pircd never sends a client an event of a kind from a later minor: it
   // sends the session whole instead (Snapshot reason 6), whose unknown
-  // parts the client shows by their fallback text.
+  // parts the client shows by their fallback text. Minor 6 added
+  // Accepted.text and Detail.modified_at.
   uint32 minor = 2;
 }
 

@@ -24,7 +24,7 @@ test("a Claude Code session reaches a v2 client through pircd, and the client's 
   // The link, both ways, through the wire encoding.
   let adapter!: ModelAdapter;
   const link: AdapterLink = { instance: "i1", send: (k) => void adapter.onFrame(fromBinary(PircdFrameSchema, toBinary(PircdFrameSchema, create(PircdFrameSchema, { kind: k as never })))) };
-  adapter = new ModelAdapter({ sendFrame: (f) => (pircd.adapterFrame(link, fromBinary(PiFrameSchema, toBinary(PiFrameSchema, create(PiFrameSchema, { kind: f as never })))), true) }, () => ({ $typeName: "pirc.local.v1alpha1.Manifest", agent: { $typeName: "pirc.v2alpha1.Agent", id: "claude-code", name: "Claude Code", version: "", adapterVersion: "1.0.0" }, launchCommand: [], launchEnv: {}, nameArgs: [], resumeArgs: [], catalogueCommand: [], minor: 5, headless: false }));
+  adapter = new ModelAdapter({ sendFrame: (f) => (pircd.adapterFrame(link, fromBinary(PiFrameSchema, toBinary(PiFrameSchema, create(PiFrameSchema, { kind: f as never })))), true) }, () => ({ $typeName: "pirc.local.v1alpha1.Manifest", agent: { $typeName: "pirc.v2alpha1.Agent", id: "claude-code", name: "Claude Code", version: "", adapterVersion: "1.0.0" }, launchCommand: [], launchEnv: {}, nameArgs: [], resumeArgs: [], catalogueCommand: [], minor: 6, headless: false }));
   pircd.adapterConnected(link);
   adapter.onConnected();
 
@@ -44,7 +44,7 @@ test("a Claude Code session reaches a v2 client through pircd, and the client's 
   // A client: hello, then subscribe to the session.
   const frames: HostFrame[] = [];
   const ch: ModelChannel = { state: "open", client: { signingKey: alice.signingKey }, sendV2: (_k, f) => (frames.push(f), true), close: (code) => assert.fail(`closed ${code}`) };
-  pircd.clientFrame(ch, create(ClientFrameSchema, { body: { case: "hello", value: { models: [2], minor: 5 } } }));
+  pircd.clientFrame(ch, create(ClientFrameSchema, { body: { case: "hello", value: { models: [2], minor: 6 } } }));
   const ref = { instance: "i1", session: "s1" };
   pircd.clientFrame(ch, create(ClientFrameSchema, { body: { case: "send", value: { clientSeq: 1n, ref, body: { case: "subscribe", value: {} } } } }));
   await settle();

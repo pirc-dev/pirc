@@ -18,6 +18,7 @@ import { clone, create, equals, toBinary, type MessageInitShape } from "@bufbuil
 import type { Manifest, PiFrame } from "@pirc/protocol/local";
 import {
   applyEvent,
+  CommandSchema,
   DoingSchema,
   EntrySchema,
   findEntry,
@@ -33,6 +34,7 @@ import {
   SessionStateSchema,
   type ClientFrame,
   type ClientHello,
+  type Command,
   type Computer,
   type ComputerReply,
   type ComputerRequest,
@@ -52,7 +54,7 @@ import {
   type SessionState,
 } from "@pirc/protocol/v2";
 
-import { FileRefused, filePiece } from "./reading.ts";
+import { FileRefused, filePiece, type FilePiece } from "./reading.ts";
 import type { ReadMarks } from "./reads.ts";
 import type { PircdFrameKind } from "./wire.ts";
 import { MODEL_MINOR } from "./wire.ts";
@@ -124,6 +126,10 @@ export const DISK_SPARE = 256 << 20;
 export const LOCAL_FILES = 5;
 /** ItemDetail's part for a file on the computer, which pircd reads itself (reading.ts). */
 export const FILE_PART = 6;
+/** Files read at once, at most: a file that does not answer holds one of Node's few file threads. */
+export const FILE_READS = 2;
+/** How long a piece of a file may take to read. */
+export const FILE_READ_MS = 20_000;
 /** A device's uploads held at once, at most. */
 export const UPLOADS_HELD = 64;
 /** How often a session's info may change for what it is doing (SessionInfo.doing), at most. */
@@ -147,6 +153,7 @@ const ENDED_KEPT = 1024;
 // Rejection codes (session.proto).
 export const INVALID = 1;
 export const BUSY = 2;
+export const TIMED_OUT = 3;
 export const GONE = 4;
 export const CONFLICT = 6;
 export const TOO_MANY = 7;
@@ -171,6 +178,27 @@ export const NEWER_MS = 5_000;
  */
 export const EVENT_MINOR: Record<string, number> = {};
 export const ENTRY_MINOR: Record<string, number> = {};
+
+/**
+ * Actions whose result comes back as Accepted.text, which a client of a
+ * minor before TEXT_MINOR does not read: it is offered them at_computer,
+ * rather than as a command that would do nothing it can see.
+ */
+export const TEXT_ACTIONS: ReadonlySet<string> = new Set(["pi/session", "pi/export", "copy"]);
+export const TEXT_MINOR = 6;
+
+// The commands as a client of `minor` is offered them.
+function commandsFor(commands: Command[], minor: number): Command[] {
+  if (minor >= TEXT_MINOR || !commands.some((x) => TEXT_ACTIONS.has(x.action))) return commands;
+  return commands.map((x) => {
+    if (!TEXT_ACTIONS.has(x.action)) return x;
+    const y = clone(CommandSchema, x);
+    y.action = "";
+    y.setting = "";
+    y.atComputer = true;
+    return y;
+  });
+}
 
 function minorOf(e: SessionEvent): number {
   const b = e.body;
@@ -241,6 +269,8 @@ export interface ModelOptions {
   // its disk; by default under the attachments' directory (attachments.ts).
   uploadsDir?: () => string;
   diskFree?: (dir: string) => number;
+  // Reads a piece of a file (reading.ts).
+  filePiece?: typeof filePiece;
   // What happens to a session, for today's clients (derive.ts): it came
   // (new), the adapter sent it whole again (resync), its events (with the
   // state after them), it ended.
@@ -402,6 +432,8 @@ export class ModelHost {
   // what an earlier one left.
   private uploadTimer: NodeJS.Timeout | undefined;
   private uploadsSwept = false;
+  // Files being read now (file).
+  private reading = 0;
   private readonly manifests = new Map<AdapterLink, Manifest>();
   private readonly past = new Map<bigint, { adapter: AdapterLink; agent: string; done: (r: PastSessions | Rejection) => void }>();
   // Past-session lists waiting for an agent's catalogue to connect.
@@ -901,7 +933,7 @@ export class ModelHost {
       const now = this.sessions.get(h.key);
       const r = c.reasons.get(h.key) ?? reason;
       c.reasons.delete(h.key);
-      return sub && now ? this.snapshotFrames(now, sub, r) : [];
+      return sub && now ? this.snapshotFrames(now, sub, r, c.minor) : [];
     };
     if (c.ch.sendWhole) c.ch.sendWhole(h.key, make);
     else for (const f of make()) c.ch.sendV2(h.key, f);
@@ -913,7 +945,7 @@ export class ModelHost {
   private changes(c: Client, h: Held, sub: Sub, numbered: Window[]): void {
     if (sub.newer) return;
     if (!numbered.some((w) => { const x = this.sent(sub, w); return x && minorOf(x.event) > c.minor; })) {
-      for (const f of this.changeFrames(h, sub, numbered)) c.ch.sendV2(h.key, f, true);
+      for (const f of this.changeFrames(h, sub, numbered, c.minor)) c.ch.sendV2(h.key, f, true);
       return;
     }
     const whole = () => {
@@ -931,7 +963,7 @@ export class ModelHost {
 
   // Changes frames for numbered events: each frame's seq is its last
   // event's, the events a subscriber is not shown counted but left out.
-  private changeFrames(h: Held, sub: Sub, numbered: Window[]): HostFrame[] {
+  private changeFrames(h: Held, sub: Sub, numbered: Window[], minor: number): HostFrame[] {
     const out: HostFrame[] = [];
     let events: SessionEvent[] = [];
     let size = 0;
@@ -948,7 +980,10 @@ export class ModelHost {
         continue;
       }
       if (events.length && size + x.size > this.room()) flush();
-      events.push(x.event);
+      const b = x.event.body;
+      events.push(b.case === "commands" && minor < TEXT_MINOR
+        ? create(SessionEventSchema, { body: { case: "commands", value: { commands: commandsFor(b.value.commands, minor) } } })
+        : x.event);
       size += x.size;
       seq = w.seq;
     }
@@ -958,9 +993,10 @@ export class ModelHost {
 
   // The session whole for a subscriber, its expanded children's logs with
   // it, cut into parts when over a frame.
-  private snapshotFrames(h: Held, sub: Sub, reason: number): HostFrame[] {
+  private snapshotFrames(h: Held, sub: Sub, reason: number, minor: number): HostFrame[] {
     const ref = { instance: h.instance, session: h.session };
     const state = clone(SessionStateSchema, h.state);
+    if (state.commands) state.commands.commands = commandsFor(state.commands.commands, minor);
     // Each expanded child's log, an empty leaf for a child with none yet:
     // the client keeps holding it.
     state.childLeaves = {};
@@ -1007,7 +1043,7 @@ export class ModelHost {
     c?.reasons.delete(key);
     const sub = h && c?.subs.get(h.key);
     if (!h || !sub) return [];
-    return this.snapshotFrames(h, sub, reason);
+    return this.snapshotFrames(h, sub, reason, c!.minor);
   }
 
   private reply(c: Client, clientSeq: bigint, key: string, result: ReplyResult): void {
@@ -1300,13 +1336,30 @@ export class ModelHost {
   // session of any agent; not kept for a resend, as reading it again does
   // no harm.
   private file(h: Held, ref: string, offset: bigint, done: Waiter): void {
-    let p;
+    if (this.reading >= FILE_READS) return done(rejection(BUSY, "the computer is reading other files"));
+    this.reading++;
+    let answered = false;
+    const answer = (r: SessionReply | Rejection) => {
+      if (answered) return;
+      answered = true;
+      clearTimeout(timer);
+      done(r);
+    };
+    const timer = setTimeout(() => answer(rejection(TIMED_OUT, `${ref} took over ${FILE_READ_MS / 1000} s to read: it may be only in the cloud, or on a disk that does not answer`)), FILE_READ_MS);
+    timer.unref?.();
+    let reading: Promise<FilePiece>;
     try {
-      p = filePiece(ref, h.state.info?.folder ?? "", Number(offset), Math.max(32 * 1024, this.room() - 64 * 1024));
+      reading = (this.o.filePiece ?? filePiece)(ref, h.state.info?.folder ?? "", Number(offset), Math.max(32 * 1024, this.room() - 64 * 1024));
     } catch (e) {
-      return done(e instanceof FileRefused ? rejection(e.code, e.message) : rejection(INVALID, `the file could not be read: ${(e as Error).message}`));
+      reading = Promise.reject(e);
     }
-    done(create(SessionReplySchema, { body: { case: "detail", value: { data: p.data, mediaType: p.mediaType, more: p.more, size: BigInt(p.size) } } }));
+    // The read's slot is given back when the read ends, not at its time
+    // out: one that never ends keeps it, and later ones are refused busy
+    // rather than waiting behind it.
+    reading.then(
+      (p) => answer(create(SessionReplySchema, { body: { case: "detail", value: { data: p.data, mediaType: p.mediaType, more: p.more, size: BigInt(p.size), modifiedAt: BigInt(p.modifiedAt) } } })),
+      (e) => answer(e instanceof FileRefused ? rejection(e.code, e.message) : rejection(INVALID, `the file could not be read: ${(e as Error).message}`)),
+    ).finally(() => this.reading--);
   }
 
   // A command's reply, to every send that waits on it; kept for a resend

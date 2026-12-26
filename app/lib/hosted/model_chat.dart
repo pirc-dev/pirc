@@ -348,7 +348,7 @@ class ModelChats {
     if (r.hasRejection()) return FilePiece.refused(r.rejection.code, r.rejection.message);
     if (r.whichBody() != SessionReply_Body.detail) return const FilePiece.refused(1, 'the computer answered something else');
     final d = r.detail;
-    return FilePiece(Uint8List.fromList(d.data), d.size.toInt(), d.mediaType, d.more);
+    return FilePiece(Uint8List.fromList(d.data), d.size.toInt(), d.mediaType, d.more, modifiedAt: d.modifiedAt.toInt());
   }
 
   // A photo's key once fetched; the first ask starts its fetch, piece by

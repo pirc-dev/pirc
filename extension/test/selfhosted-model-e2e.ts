@@ -108,7 +108,7 @@ try {
   await until("the reply's text", () => replies.some((r) => r.body.case === "event" && json(r.body.value).includes("fake model")));
 
   step("a v2 client's hello is refused: today's protocol only");
-  sendV2(own.ref, "h1", { hello: { models: [2], minor: 5 } });
+  sendV2(own.ref, "h1", { hello: { models: [2], minor: 6 } });
   const refused = await reply("h1");
   assert.ok(refused.body.case === "error" && /today's protocol only/.test(refused.body.value.message), json(refused));
   assert.deepEqual(v2, [], "no v2 frame");

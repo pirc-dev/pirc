@@ -81,7 +81,7 @@ const socket = await connectWhenUp();
 const send = (k: PiFrameKind) => socket.write(encodePi(k));
 const adapter = new ModelAdapter(
   { sendFrame: (f) => (send(f as PiFrameKind), true) },
-  () => create(ManifestSchema, { agent: { id: "stand-in", name: "Stand-in", version: "1", adapterVersion: "1" }, minor: 5 }),
+  () => create(ManifestSchema, { agent: { id: "stand-in", name: "Stand-in", version: "1", adapterVersion: "1" }, minor: 6 }),
 );
 let n = 0;
 const id = () => `i${++n}`;

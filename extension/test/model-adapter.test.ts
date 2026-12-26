@@ -14,7 +14,7 @@ const user = (id: string, text = id) => ({ id, kind: { case: "user" as const, va
 function rig() {
   const sent: ModelFrame[] = [];
   let up = true;
-  const a = new ModelAdapter({ sendFrame: (f) => (up ? (sent.push(f), true) : false) }, () => create(ManifestSchema, { minor: 5 }));
+  const a = new ModelAdapter({ sendFrame: (f) => (up ? (sent.push(f), true) : false) }, () => create(ManifestSchema, { minor: 6 }));
   const handler = { async prompt() { return "u1"; }, async answer() {}, async setSetting() {}, async action() {} };
   const s = new ModelSession({ sessionId: "s1", emit: a.emitter("s1"), handler });
   a.add(s);
@@ -129,7 +129,7 @@ test("a history page stays within the byte budget, so a page of big items fits a
 test("a reply to a command from an earlier connection is not sent on the next: that pircd numbers its own afresh", async () => {
   const sent: ModelFrame[] = [];
   let finish!: () => void;
-  const a = new ModelAdapter({ sendFrame: (f) => (sent.push(f), true) }, () => create(ManifestSchema, { minor: 5 }));
+  const a = new ModelAdapter({ sendFrame: (f) => (sent.push(f), true) }, () => create(ManifestSchema, { minor: 6 }));
   const handler = { prompt: () => new Promise<string>((r) => (finish = () => r("u1"))), async answer() {}, async setSetting() {}, async action() {} };
   a.add(new ModelSession({ sessionId: "s1", emit: a.emitter("s1"), handler }));
   a.onConnected();
@@ -144,7 +144,7 @@ test("a reply to a command from an earlier connection is not sent on the next: t
 test("the Manifest is sent again when it changes, on a connection only", () => {
   const sent: ModelFrame[] = [];
   let launch: string[] = [];
-  const a = new ModelAdapter({ sendFrame: (f) => (sent.push(f), true) }, () => create(ManifestSchema, { launchCommand: launch, minor: 5 }));
+  const a = new ModelAdapter({ sendFrame: (f) => (sent.push(f), true) }, () => create(ManifestSchema, { launchCommand: launch, minor: 6 }));
   a.manifestChanged();
   a.onConnected();
   launch = ["pi"];
@@ -179,7 +179,7 @@ test("Fable review round 3: a Pushed while not on version 4 is left to today's c
 test("a prompt's file path reaches the agent only from a pircd at local version 5 or later: below it the path is a client's own", async () => {
   const seen: string[][] = [];
   const out: ModelFrame[] = [];
-  const a = new ModelAdapter({ sendFrame: (f) => (out.push(f), true) }, () => create(ManifestSchema, { minor: 5 }));
+  const a = new ModelAdapter({ sendFrame: (f) => (out.push(f), true) }, () => create(ManifestSchema, { minor: 6 }));
   const handler = { async prompt(p: { attachments: { path: string }[] }) { seen.push(p.attachments.map((x) => x.path)); return "u1"; }, async answer() {}, async setSetting() {}, async action() {} };
   a.add(new ModelSession({ sessionId: "s1", emit: a.emitter("s1"), handler: handler as never }));
   const send = (id: bigint) => a.onFrame(create(PircdFrameSchema, { kind: { case: "command", value: { id, sessionId: "s1", client: "phone", command: create(SessionCommandSchema, { body: { case: "prompt", value: { text: "x", attachments: [{ name: "k", mediaType: "text/plain", ref: "r", path: "/home/u/.ssh/id_ed25519" }] } } }) } } }));

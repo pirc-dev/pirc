@@ -20,7 +20,7 @@ import '../gen/pirc/v2alpha1/session.pb.dart';
 
 /// The model version this client speaks, and its minor (ClientHello).
 const model = 2;
-const minor = 0;
+const minor = 6;
 
 /// Older entries asked for at once.
 const olderPage = 200;

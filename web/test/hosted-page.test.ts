@@ -83,14 +83,14 @@ async function leave(pg: Page) {
   await pg.getByRole("button", { name: "Leave", exact: true }).click();
 }
 
-test("the build: the page at the root with its policy also as a header, which refuses framing; the licences beside it; no service worker", { skip }, async () => {
+test("the build: the page at the root with its policy also as a header, which refuses framing by other sites; the licences beside it; no service worker", { skip }, async () => {
   const r = await fetch(url);
   const csp = r.headers.get("content-security-policy") ?? "";
-  assert.match(csp, /frame-ancestors 'none'/);
+  assert.match(csp, /frame-ancestors 'self'/);
   assert.match(csp, /script-src 'self' 'wasm-unsafe-eval';/);
   assert.equal(r.headers.get("x-frame-options"), "DENY");
   const html = await r.text();
-  assert.ok(html.includes(`content="${csp.replace("; frame-ancestors 'none'", "")}"`), "the meta tag's policy is the header's");
+  assert.ok(html.includes(`content="${csp.replace("; frame-ancestors 'self'", "")}"`), "the meta tag's policy is the header's");
   assert.match(await (await fetch(new URL("third-party-licenses.txt", url))).text(), /react/);
   // Gone from the build, so the address is the page's.
   assert.equal(await (await fetch(new URL("sw.js", url))).text(), html);

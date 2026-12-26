@@ -1328,15 +1328,23 @@ adapter: no change to the clients, the relay or pircd.
   `/export` (`pi/export`: where it wrote the file). pi gives an extension
   no export call, so `/export` writes the current branch as JSONL itself
   for a path ending `.jsonl`, as pi's serialiser does, and otherwise runs
-  the same pi's `--export` on the session's file, which writes pi's HTML,
-  by default in the session's folder under pi's own name; a path not
-  absolute is the session folder's. The file stays on the computer: a
-  client is told the path, not sent the file. `/copy` is the "copy"
+  the same pi's `--export`, which writes pi's HTML, by default in the
+  session's folder under pi's own name, for 30 seconds at most, within
+  the time a client waits; a path not absolute is the session folder's.
+  It runs on a copy of the session as pi holds it, the entry it is at
+  last: pi opens a session file at its last entry, so the HTML opens on
+  the branch the session is on, not the one written last (after a move
+  back or `/tree`), and the file pi is writing to is never opened by a
+  second pi. The file stays on the computer: a client is told the path,
+  not sent the file. `/copy` is the "copy"
   action, run by the client itself on the latest reply it shows (the last
   agent message with text, or that ended its turn, as pi's `/copy` takes
   it), since a clipboard is the device's and a browser grants it only
   inside the tap; an adapter asked to run it answers with the reply's
-  text.
+  text. `Accepted.text` is of minor 6: pircd offers a client of an
+  earlier minor, which drops it, these three at the computer, as before
+  they ran from a client, rather than as commands that would do nothing it
+  could see.
 - **Files on the computer.** A link in a reply to a file on the
   computer (a path, absolute, under `~/` or within the session's folder,
   or a `file:` URL) opens it in the client: pircd reads it itself
@@ -1349,9 +1357,23 @@ adapter: no change to the clients, the relay or pircd.
   read, with no rule on which paths: every client of the account has full
   control of the computer already, and could have its agent print the
   file, so a narrower rule would keep out no one. The limits are
-  practical: only a regular file, opened without waiting, so that a FIFO
-  or a device is refused rather than read until it ends; read-only; and a
-  size a client shows. Reason: agents write a file's path as a link, and
+  practical: only a regular file, looked at before it is opened and again
+  once open, opened without waiting and without taking a terminal, so
+  that a FIFO or a device is refused rather than read until it ends;
+  read-only; a size a client shows; and two files read at once, each
+  piece within 20 seconds, the rest refused busy, which a client asks
+  again for a while. A file only in the cloud, or on a disk that does not
+  answer, then holds one read, not pircd: its slot is given back when the
+  read ends, not at its time out. A piece's size and time of change tell
+  a client the file changed while it was read (a piece past the end is
+  empty, with the size now), and it reads it again from the start. A
+  file that reports no size (Linux's `/proc`) is read to its end, a piece
+  at most. The web page keeps a download's pieces as they came and saves
+  them as one Blob, and stops reading when its view closes; it draws a
+  Markdown file over 512 KiB as plain text, and shows a picture in a
+  Markdown file, and in a reply, by its words, as the page fetches
+  nothing from the computer but through pircd; a link to a heading goes
+  to it. Reason: agents write a file's path as a link, and
   the file is wanted where the reply is read; a web address for it would
   have the relay serve the computer's files, where every byte goes through
   pircd's channel, encrypted end to end, instead.

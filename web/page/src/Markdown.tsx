@@ -8,7 +8,7 @@ import Markdown, { defaultUrlTransform, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { linkedFile } from "../../core/files.ts";
 import { CopyButton } from "./Copy.tsx";
-import { useFileLinks } from "./fileLinks.ts";
+import { anchorOf, useFileLinks, useInFile } from "./fileLinks.ts";
 import { remarkFence } from "./fence.ts";
 export { blocksOf } from "./blocks.ts";
 import { Table, Td, Th } from "./Table.tsx";
@@ -51,12 +51,22 @@ export const Block = memo(function Block(p: { text: string; options: ReturnType<
 // the app itself somewhere else. A link to a file on the computer (a path,
 // or a file: URL) opens it from there (FileView.tsx), where the page can;
 // else it is its words, with the file's path to point at, as is one made
-// safe to nothing. Tables scroll on a narrow screen.
+// safe to nothing. A link to a heading ("#name") goes to it in a file
+// shown whole, and is its words in a reply. A picture of a file on the
+// computer is its words too: the page does not fetch it. Tables scroll on
+// a narrow screen.
 const MARKDOWN = {
   remarkPlugins: [remarkGfm, remarkFence],
   urlTransform: (url: string, key: string) => key === "href" && /^file:/i.test(url) ? url : defaultUrlTransform(url),
   components: {
     a: Link,
+    img: Picture,
+    h1: heading("h1"),
+    h2: heading("h2"),
+    h3: heading("h3"),
+    h4: heading("h4"),
+    h5: heading("h5"),
+    h6: heading("h6"),
     table: Table,
     th: Th,
     td: Td,
@@ -66,11 +76,52 @@ const MARKDOWN = {
 
 function Link(p: React.ComponentProps<"a"> & { node?: unknown }) {
   const open = useFileLinks();
+  const inFile = useInFile();
   const file = linkedFile(p.href);
   if (!p.href) return <span>{p.children}</span>;
+  if (p.href.startsWith("#")) {
+    if (!inFile) return <span>{p.children}</span>;
+    const to = anchorOf(decodeURIComponentSafe(p.href.slice(1)));
+    const go = (e: React.MouseEvent<HTMLElement>) => {
+      const box = e.currentTarget.closest("[data-anchors]");
+      box?.querySelector(`[data-anchor="${CSS.escape(to)}"]`)?.scrollIntoView({ block: "start" });
+    };
+    return <button type="button" className="file-link" onClick={go}>{p.children}</button>;
+  }
   if (file === undefined) return <a href={p.href} target="_blank" rel="noopener noreferrer">{p.children}</a>;
   if (!open) return <span title={file}>{p.children}</span>;
   return <button type="button" className="file-link" title={file} onClick={() => open(file)}>{p.children}</button>;
+}
+
+function decodeURIComponentSafe(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+}
+
+// A heading, its anchor named where a file is shown whole.
+function heading(Tag: "h1" | "h2" | "h3" | "h4" | "h5" | "h6") {
+  return function Heading(p: React.ComponentProps<"h1"> & { node?: unknown }) {
+    const { node, ...rest } = p;
+    const inFile = useInFile();
+    return <Tag {...rest} data-anchor={inFile ? anchorOf(textOf(node)) : undefined} />;
+  };
+}
+
+// The words of a Markdown node (hast), for a heading's anchor.
+function textOf(n: unknown): string {
+  const x = n as { type?: string; value?: string; children?: unknown[] } | undefined;
+  if (!x) return "";
+  if (x.type === "text") return x.value ?? "";
+  return (x.children ?? []).map(textOf).join("");
+}
+
+function Picture(p: React.ComponentProps<"img"> & { node?: unknown }) {
+  const { node: _, ...rest } = p;
+  if (typeof rest.src === "string" && linkedFile(rest.src) !== undefined) return <span>{rest.alt}</span>;
+  return <img {...rest} />;
 }
 
 // A code block, edge to edge, with its language and its file when the

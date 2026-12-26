@@ -1017,11 +1017,14 @@ announcements, its channels to each pi process (`relay-client/channel.ts`)
 and its names into those frames, and the Client's requests into channel
 messages. Its own code is `web/page/src/hosted/`. The page carries its
 Content Security Policy in `hosted.html`: its own files only, the relay
-over `wss:`, WebAssembly for libsodium, and the chat's images as blobs,
+over `wss:`, WebAssembly for libsodium, the chat's images as blobs,
 each typed only as an image type a prompt takes, since a blob is the
-page's own origin. `_headers` sends the same policy as a header, with
-what only a header can say: no site may frame the page
-(`frame-ancestors 'none'`), with no referrer, `nosniff`, and the
+page's own origin, and a file from the computer shown in a frame of a
+blob (`frame-src blob:`, a PDF in the browser's own viewer). `_headers`
+sends the same policy as a header, with what only a header can say: no
+other site may frame the page (`frame-ancestors 'self'`: the page's own
+blob frames take on its policy, and WebKit refuses them under `'none'`),
+with no referrer, `nosniff`, and the
 camera, microphone and location refused. A deployment may narrow
 `connect-src` there to its relay alone. The relay a new join goes to
 is named in `hosted.json`, which the deployment serves beside the page:
