@@ -16,11 +16,15 @@ import { browserSocket, HostedConnection, type OpenSocket } from "@pirc/relay-cl
 
 import { HostedSessions, type HostedList } from "../../../core/hosted/sessions.ts";
 import { sessionModel } from "../../../core/model.ts";
+import { upload } from "../../../core/upload.ts";
 import type { RelayView } from "../../../core/view.ts";
 import { Engine } from "./engine.ts";
 import { listsSelf } from "./offer.ts";
 import { current, keepNames, namesSeen, offerList, onChange, secretOf, signWith, type Held } from "./store.ts";
 
+// How long an upload waits for its computer to be back: as long as pircd
+// keeps what came (session.proto, Upload).
+const UPLOAD_AWAY_MS = 15 * 60_000;
 
 // A Rejection's code (session.proto) as the page's error codes (core/api.ts).
 const REJECTION: Record<number, string> = { 1: "INVALID", 2: "BUSY", 3: "TIMEOUT", 4: "SESSION_GONE", 5: "PI_FAILED", 6: "CONFLICT", 7: "RATE_LIMITED", 8: "UNSUPPORTED" };
@@ -163,6 +167,32 @@ export class BrowserAccount {
       if (r.body.case === "rejection") return { ok: false, code: REJECTION[r.body.value.code] ?? "FAILED", message: r.body.value.message };
       return { ok: true, reply: toJson(SessionReplySchema, r) };
     };
+    // A file sent ahead of its prompt, a part at a time, to the computer the
+    // session runs on as it is now: a link that closed pauses it, until
+    // the computer is back (pircd keeps what came for 15 minutes).
+    const linkOf = (id: string) => {
+      const ref = this.engine.client.refOf(id);
+      const link = ref && this.sessions?.modelOf(ref);
+      return ref && link && link.state(ref.instanceId, ref.sessionId) !== undefined ? { ref, link } : undefined;
+    };
+    this.engine.upload = (id, f, o) => upload(f, {
+      ...o,
+      send: async (part) => {
+        const l = linkOf(id);
+        if (!l) return { ok: false, code: 4, message: "not connected to the computer" };
+        const r = await l.link.command(l.ref.instanceId, l.ref.sessionId, create(SessionCommandSchema, { body: { case: "upload", value: part } }));
+        return r.body.case === "rejection" ? { ok: false, code: r.body.value.code, message: r.body.value.message } : { ok: true };
+      },
+      online: async (signal) => {
+        const until = Date.now() + UPLOAD_AWAY_MS;
+        for (;;) {
+          await new Promise((r) => setTimeout(r, 1000));
+          if (signal.aborted || linkOf(id)) return;
+          if (this.over) throw new Error("signed out");
+          if (Date.now() > until) throw new Error("the computer was out of reach for 15 minutes");
+        }
+      },
+    });
     this.sessions.view(this.engine.viewed);
     this.engine.onViewing = (id) => this.sessions?.view(id);
     this.unwatch = onChange(() => this.reread());

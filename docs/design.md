@@ -1439,6 +1439,19 @@ same limits. *Run*:
   pieces, gets that file. A session's files go when it ends, and any a
   day old when the extension starts (`attachments.ts`). Clients send
   files only to a session whose requests include `attachment_chunk`.
+- **A client's large files, through pircd.** To a session under pircd, a
+  client sends a message's files ahead of its prompt as `Upload` parts
+  (session.proto, Upload), up to 512 MiB together, and the prompt names
+  each by its ref; pircd keeps them on disk and passes each to the agent
+  by its path. The client reads a file a part at a time, never whole,
+  sends a few parts before the first is answered, and after a pause (the
+  channel dropped) goes on under the same ref from the last part
+  answered, as long as pircd still holds it; a part past what pircd holds
+  is refused with the bytes it has, and the client goes on from there.
+  The hosted web client does this (web.md, "Files sent ahead"), as do the
+  apps. Reason: phones' videos and photos pass what a message can carry
+  whole, and a large file sent again from the start after every dropped
+  connection on a phone network would rarely arrive.
 - **A client's images in pi's own chat.** pi's terminal draws only the
   text of a user message (`getUserMessageText` keeps its text parts), and
   images only in tool results, so a photo sent from a phone would show

@@ -11,14 +11,15 @@ import { type Run } from "./chat.ts";
 import { Ask } from "./Ask.tsx";
 import { ExtensionStatuses, ExtensionWidgets } from "./Extensions.tsx";
 import { Icon } from "./icons.tsx";
-import { type Attachment, type PickedFile, readFile, shrink } from "./attach.ts";
+import { aheadFile, type Attachment, type PickedFile, readFile, shrink } from "./attach.ts";
+import { sendsAhead } from "./sends.ts";
 import { Thumbs } from "./Images.tsx";
 import { FileChips, size } from "./Files.tsx";
 import { useKeyboard, useKeys } from "./keys.ts";
 import { screenKeyboard } from "./viewport.ts";
 import { live } from "./live.ts";
 import { SHORT, useMedia } from "./media.ts";
-import { FILES_BYTES_MAX, FILES_MAX, FILES_REQUEST, IMAGES_MAX } from "../../core/api.ts";
+import { FILES_BYTES_MAX, FILES_MAX, FILES_REQUEST, IMAGES_MAX, UPLOADS_BYTES_MAX } from "../../core/api.ts";
 import { THINKING_NAMES } from "@pirc/protocol";
 import type { ModelChoice } from "../../core/results.ts";
 import { afterLayers, useLayer } from "./layer.ts";
@@ -81,7 +82,8 @@ function useBlind(s: SessionView, attached: boolean): boolean {
 // for when the whole task is done (as Alt+Enter in pi). Neither interrupts
 // pi: only Stop does. Images come with the button beside
 // the box, or pasted or dropped anywhere on the page; so do other files,
-// for a session that takes them, up to FILES_BYTES_MAX together. Enter sends
+// for a session that takes them, up to FILES_BYTES_MAX together, or, sent
+// ahead to a session-model computer (sends.ts), UPLOADS_BYTES_MAX. Enter sends
 // as the button would, Shift+Enter making a new line, and Alt+Enter
 // queues; Cmd/Ctrl+Enter sends always. While the screen's own keyboard is
 // up (viewport.ts), its Enter is its return key, a new line, as in the
@@ -171,6 +173,10 @@ export function Composer(p: {
   const picker = useRef<HTMLInputElement>(null);
   // Whether the session's extension takes files (session.proto, Prompt).
   const takesFiles = p.session.requests?.includes(FILES_REQUEST) ?? false;
+  // Sent ahead, a part at a time, rather than read whole into the message:
+  // larger, and unshrunk (sends.ts).
+  const ahead = sendsAhead(p.session);
+  const bytesMax = ahead ? UPLOADS_BYTES_MAX : FILES_BYTES_MAX;
   // The files being read, counted with those attached against the limits.
   const reading = useRef({ count: 0, bytes: 0 });
   const attached = useRef(p.files);
@@ -180,8 +186,14 @@ export function Composer(p: {
     const count = attached.current.length + reading.current.count;
     const bytes = attached.current.reduce((n, x) => n + x.size, 0) + reading.current.bytes;
     if (count >= FILES_MAX) return setProblem(`At most ${FILES_MAX} files in a message.`);
-    if (bytes + f.size > FILES_BYTES_MAX) {
-      return setProblem(`${f.name} is ${size(f.size)}${bytes ? `, and ${size(bytes)} are attached` : ""}. A message's files go up to ${size(FILES_BYTES_MAX)}.`);
+    if (bytes + f.size > bytesMax) {
+      return setProblem(`${f.name} is ${size(f.size)}${bytes ? `, and ${size(bytes)} are attached` : ""}. A message's files go up to ${size(bytesMax)}.`);
+    }
+    if (ahead) {
+      const picked = aheadFile(f);
+      attached.current = [...attached.current, picked];
+      p.setFiles((all) => [...all, picked]);
+      return;
     }
     reading.current = { count: reading.current.count + 1, bytes: reading.current.bytes + f.size };
     try {

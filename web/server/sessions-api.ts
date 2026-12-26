@@ -10,7 +10,7 @@ import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { Delivery, thinkingLevel } from "@pirc/protocol";
 
 import type { Client, FileBytes, RequestBody } from "../core/client.ts";
-import { FILES_BYTES_MAX, FILES_MAX, IMAGE_BYTES_MAX, IMAGE_TYPES, IMAGES_MAX, PAGE_REQUEST_ID, type CommandName, type Commands } from "../core/api.ts";
+import { FILES_BYTES_MAX, FILES_MAX, IMAGE_BYTES_MAX, UPLOADED, UPLOADS_BYTES_MAX, IMAGE_TYPES, IMAGES_MAX, PAGE_REQUEST_ID, type CommandName, type Commands } from "../core/api.ts";
 import { outcome, type Result } from "../core/results.ts";
 import { olderThan, tailOf, wanted, type EventLog, type Watchers } from "./stream.ts";
 
@@ -86,12 +86,23 @@ function filesOf(v: unknown, requestId: string): { attachments: { id: string; na
   const attachments = [];
   const files: FileBytes[] = [];
   let total = 0;
-  for (const [i, f] of (v as { name?: unknown; mimeType?: unknown; data?: unknown }[]).entries()) {
+  let uploaded = 0;
+  for (const [i, f] of (v as { name?: unknown; mimeType?: unknown; data?: unknown; ref?: unknown; size?: unknown }[]).entries()) {
     const name = str(f?.name);
     const mimeType = str(f?.mimeType) || "application/octet-stream";
     const data = str(f?.data);
     if (!name || name.length > FILE_NAME_MAX) return `a file has a name of 1 to ${FILE_NAME_MAX} characters`;
     if (!MIME.test(mimeType)) return "a file's type is a media type";
+    // Sent ahead by the page as Upload parts (UPLOADS_BYTES_MAX): named by its ref.
+    const ref = str(f?.ref);
+    if (ref !== undefined) {
+      const n = typeof f?.size === "number" && Number.isSafeInteger(f.size) && f.size >= 0 ? f.size : -1;
+      if (!/^[0-9a-f]{32,64}$/.test(ref) || n < 0) return "a file sent ahead has its ref and size";
+      uploaded += n;
+      if (uploaded > UPLOADS_BYTES_MAX) return `a message's files are at most ${UPLOADS_BYTES_MAX >> 20} MiB`;
+      attachments.push({ id: `${UPLOADED}${ref}`, name, mimeType, size: BigInt(n) });
+      continue;
+    }
     if (data === undefined || !/^[A-Za-z0-9+/]*={0,2}$/.test(data)) return "a file's data is base64";
     const bytes = fromBase64(data);
     if (!bytes) return "a file's data is base64";
@@ -144,7 +155,7 @@ const COMMANDS: { [K in CommandName]: ServerCommand & { result: Commands[K]["res
       if (typeof images === "string") return images;
       const files = filesOf(b.files, requestId);
       if (typeof files === "string") return files;
-      if (!text.trim() && images.length === 0 && files.files.length === 0) return "a prompt needs text, an image or a file";
+      if (!text.trim() && images.length === 0 && files.attachments.length === 0) return "a prompt needs text, an image or a file";
       const delivery = b.delivery === "steer" ? Delivery.STEER : b.delivery === "followUp" ? Delivery.FOLLOW_UP : Delivery.UNSPECIFIED;
       return { request: { case: "prompt", value: { requestId, text, images, delivery, attachments: files.attachments } }, files: files.files };
     },

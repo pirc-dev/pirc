@@ -29,6 +29,8 @@ export class Engine {
    * why not.
    */
   model: (id: string, command: unknown, computer?: unknown) => Promise<{ ok: true; reply: unknown } | { ok: false; code: string; message: string }> = async () => ({ ok: false, code: "UNSUPPORTED", message: "this computer does not speak the session model" });
+  /** Sends a file ahead of its prompt to a session's computer (core/upload.ts), or why not. */
+  upload: NonNullable<Transport["upload"]> = async () => ({ ok: false, why: "this computer does not speak the session model" });
   /** The chat the page shows, as it last asked for its snapshot; onViewing hears of each. */
   viewed: string | undefined;
   onViewing: (chatId: string | undefined) => void = () => {};
@@ -65,6 +67,7 @@ export class Engine {
       fetch: async (path, init) => this.app.fetch(new Request(new URL(path, location.origin), init)),
       events: (url) => new LocalEvents(async () => this.app.fetch(new Request(new URL(url, location.origin)))) as unknown as EventSource,
       imageUrl: (key) => this.imageUrl(key),
+      upload: (id, f, o) => this.upload(id, f, o),
     };
   }
 

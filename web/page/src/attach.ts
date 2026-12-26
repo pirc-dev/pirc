@@ -72,12 +72,28 @@ export async function shrink(file: Blob): Promise<Attachment> {
   throw new Error("That image is too large to send, even made smaller.");
 }
 
-// A file ready to send: its bytes in base64.
+// A file ready to send: its bytes in base64; or, where the page sends
+// files ahead itself (live.ts, uploader), the file to read a part at a
+// time, under the ref it goes by, with a preview of a video or picture.
 export interface PickedFile {
   name: string;
   mimeType: string;
   size: number;
   data: string;
+  blob?: Blob;
+  url?: string;
+  // Given once, so that a retry goes on under it; uploaded once the
+  // computer holds it whole.
+  ref?: string;
+  uploaded?: boolean;
+}
+
+// A file to send ahead: read later, a part at a time; a video or picture
+// with a preview the page can show while it goes.
+export function aheadFile(f: File): PickedFile {
+  const mimeType = f.type || "application/octet-stream";
+  const seen = mimeType.startsWith("video/") || mimeType.startsWith("image/");
+  return { name: f.name, mimeType, size: f.size, data: "", blob: f, ...(seen ? { url: URL.createObjectURL(f) } : {}) };
 }
 
 export async function readFile(f: File): Promise<PickedFile> {

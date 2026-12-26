@@ -92,7 +92,7 @@ try {
     const l = live().filter((x) => !x.ann.startsAgents && x.ann.cwd);
     return l.length === 2 && l;
   }, 60_000);
-  assert.match(pircdLog(), /connected at version 4/);
+  assert.match(pircdLog(), /connected at version 5/);
   assert.equal(new Set(pis.map((x) => x.ref.instanceId)).size, 2, "each pi on a connection of its own");
   const s1 = pis.find((x) => x.ann.cwd === pi1.work)!;
   const s2 = pis.find((x) => x.ann.cwd === pi2.work)!;

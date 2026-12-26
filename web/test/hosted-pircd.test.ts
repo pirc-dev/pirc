@@ -10,7 +10,9 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 
+import { create } from "@bufbuild/protobuf";
 import { load as loadE2e } from "@pirc/e2e";
+import { SessionCommandSchema } from "@pirc/protocol/v2";
 import { load as loadNoise } from "@pirc/e2e/noise";
 import { ClientChannel } from "@pirc/relay-client/channel";
 import { HostedConnection } from "@pirc/relay-client/hosted";
@@ -22,6 +24,8 @@ import { signer, signUp, until } from "../../extension/test/hosted-kit.ts";
 import { Harness, startHostedRelay, startPi } from "../../test/harness.ts";
 import { Client } from "../core/client.ts";
 import { HostedSessions } from "../core/hosted/sessions.ts";
+import { UPLOADED } from "../core/api.ts";
+import { upload } from "../core/upload.ts";
 
 const tools = (() => {
   try {
@@ -105,6 +109,33 @@ test("one channel to pircd carries two pis' sessions to the web app's Client", {
     await until("b's reply", () => client.chat(b.id)?.items.some((i) => i.kind === "assistant"), 30_000);
     assert.ok(client.chat(b.id)!.items.some((i) => i.kind === "user" && JSON.stringify(i).includes("hello b")));
     assert.equal(new Set(opened).size, 1);
+
+    // A file sent ahead as Upload parts (core/upload.ts), several at once,
+    // then a prompt naming it by its ref: the agent gets it whole.
+    const ref = client.refOf(a.id)!;
+    const link = sessions.modelOf(ref)!;
+    const size = 3 * 1024 * 1024 + 17;
+    const bytes = Uint8Array.from({ length: size }, (_, i) => (i * 7) % 256);
+    const upRef = "0123456789abcdef0123456789abcdef";
+    const helds: number[] = [];
+    const up = await upload(
+      { ref: upRef, name: "big.bin", mediaType: "application/octet-stream", size, read: async (at, end) => bytes.slice(at, end) },
+      {
+        send: async (part) => {
+          const r = await link.command(ref.instanceId, ref.sessionId, create(SessionCommandSchema, { body: { case: "upload", value: part } }));
+          return r.body.case === "rejection" ? { ok: false, code: r.body.value.code, message: r.body.value.message } : { ok: true };
+        },
+        online: async () => {},
+        held: (n) => helds.push(n),
+      },
+    );
+    assert.deepEqual(up, { ok: true });
+    assert.equal(helds.at(-1), size);
+    // Either pi may be a's.
+    const asked = () => [...pi1.modelRequests, ...pi2.modelRequests];
+    const withFile = await client.ask(a.id, { case: "prompt", value: { requestId: client.id(), text: "read the file", attachments: [{ id: `${UPLOADED}${upRef}`, name: "big.bin", mimeType: "application/octet-stream", size: BigInt(size) }] } });
+    assert.equal(withFile.body.case, "accepted", JSON.stringify(withFile.body));
+    await until("the prompt with the file reaches the model", () => JSON.stringify(asked()).includes("big.bin"), 30_000);
   } finally {
     sessions.dispose();
     conn.stop();

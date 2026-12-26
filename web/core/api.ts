@@ -80,14 +80,18 @@ export const FILES_BYTES_MAX = 10 << 20;
 export const FILE_CHUNK = 512 << 10;
 // The request that lists a session as taking files.
 export const FILES_REQUEST = "attachment_chunk";
+// Files a page sends ahead itself, as Upload parts straight to a computer
+// that speaks the session model (core/upload.ts), in the hosted web client:
+// a prompt then names each by its ref ("ref" in place of "data"), and a
+// message's files go up to UPLOADS_BYTES_MAX together, unshrunk.
+export const UPLOADS_BYTES_MAX = 512 << 20;
+// Such a file's Attachment id, on its way to the session model: `upload:<ref>`.
+export const UPLOADED = "upload:";
 
 // A file as the page sends it: its name without a directory, its media
-// type (application/octet-stream when unknown) and its bytes in base64.
-export interface FileBody {
-  name: string;
-  mimeType: string;
-  data: string;
-}
+// type (application/octet-stream when unknown) and its bytes in base64;
+// or, sent ahead (UPLOADS_BYTES_MAX), its ref and size.
+export type FileBody = { name: string; mimeType: string } & ({ data: string } | { ref: string; size: number });
 
 // requestId, when the page gives one, names the request end to end: the
 // page makes it once per message and sends it again with a retry, so a

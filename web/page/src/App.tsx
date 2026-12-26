@@ -14,7 +14,8 @@ import { type Scope, scopePath, Sessions } from "./Sessions.tsx";
 import { Settings } from "./Settings.tsx";
 import { SideEdge, SideToggle } from "./SideToggle.tsx";
 import { setSideHidden, useSide } from "./side.ts";
-import { check } from "./update.ts";
+import { check, useHold } from "./update.ts";
+import { useRowUploads, useUploading } from "./sends.ts";
 import { onSeen, sendReadsWith, withNews } from "./seen.ts";
 import { pageTitle, waiting, waitingList, waitingSaid } from "./title.ts";
 import { asks, Status } from "./Status.tsx";
@@ -70,6 +71,10 @@ function scopeOf(path: string): Scope | undefined {
 
 export function App() {
   const state = useSyncExternalStore(live.subscribe, live.getState);
+  // Files on their way, from any chat: each shows on its session's row,
+  // and the page waits for them before reloading for a new version.
+  const uploads = useRowUploads();
+  useHold(useUploading());
   const [path, go] = usePath();
   const chatId = chatOf(path);
   const settings = path === "/settings";
@@ -162,7 +167,7 @@ export function App() {
       none={state.sessions.length === 0}
       open={openChat}
       banner={(state.loaded || slow) && <Banner relay={state.relay.state} reason={state.relay.reason} stream={state.stream} />}
-      list={<Sessions key={list.current} sessions={listed} launchers={state.launchers} listing={listing} pendingHosts={state.pendingHosts} scope={scope} open={openChat} go={goScope} selected={chatId} settings={toggleSettings} inSettings={settings} wide={wide} />}
+      list={<Sessions key={list.current} sessions={listed} launchers={state.launchers} listing={listing} pendingHosts={state.pendingHosts} scope={scope} open={openChat} go={goScope} selected={chatId} settings={toggleSettings} inSettings={settings} wide={wide} uploads={uploads} />}
       chat={settings ? <Settings back={() => go(before.current)} wide={wide} devices={state.devices} connected={state.relay.state === "ready"} /> : chatId ? <Chat key={chatId} id={chatId} session={session} chat={state.chat} loading={listing === "loading"} sessions={state.sessions} back={() => go(list.current)} wide={wide} open={(id) => go(`/s/${encodeURIComponent(id)}`)} follow={(id) => go(`/s/${encodeURIComponent(id)}`, true)} show={(s) => {
         if (!wide) return goScope(s);
         list.current = scopePath(s);

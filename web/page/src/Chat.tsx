@@ -8,9 +8,10 @@ import { followed, markKey } from "../../core/conversation.ts";
 import { Icon } from "./icons.tsx";
 import { free, useKey, useKeys } from "./keys.ts";
 import { afterLayers, layerOpen, useLayer } from "./layer.ts";
-import { answered, type Pending as SentPending, quiet, settle, userIds } from "../../core/pending.ts";
+import { quiet, settle, userIds } from "../../core/pending.ts";
+import { itemsNow as sendsItems, newKey, sendMessage, updatePending, usePending, type Pending } from "./sends.ts";
 import { markSeen } from "./seen.ts";
-import { PhotosOf, rememberSent, sentUrl, useNoPerson, usePhotos } from "./photos.ts";
+import { PhotosOf, sentUrl, useNoPerson, usePhotos } from "./photos.ts";
 import { AgentMark, AgentName, agentName, agentOf, agentText, markOf, useAgentName } from "./agents.tsx";
 import { title, where } from "./names.ts";
 import { asks } from "./Status.tsx";
@@ -48,7 +49,7 @@ import { ChangesPanel, changesOf } from "./Changes.tsx";
 import { clockOf, useNow } from "./time.ts";
 import { spendText, type UsageOf } from "./usage.ts";
 
-export type Pending = SentPending<Attachment, PickedFile>;
+export type { Pending };
 
 // Offers to go back or fork from a user message; undefined where pi cannot
 // (a message pi has not saved yet, a session that has ended).
@@ -129,7 +130,10 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
     fromLayer.show();
     setFrom(it);
   }).current;
-  const [pending, setPending] = useState<Pending[]>(p.pending ?? []);
+  // Kept for the chat beyond this view of it (sends.ts): files on their
+  // way go on while another chat is open.
+  const pending = usePending(p.id, p.pending);
+  const setPending = (f: (ps: Pending[]) => Pending[]) => updatePending(p.id, f);
   // The folds the reader opened or closed, for as long as the chat is open.
   const opened = useRef(new Map<string, boolean>()).current;
   // On a phone, the header lies over the chat, which starts below it.
@@ -162,9 +166,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
   const ready = Boolean(p.chat && !(p.chat.loading && p.chat.items.length === 0));
   const itemsNow = useRef(items ?? []);
   itemsNow.current = items ?? [];
-  const nextKey = useRef(0);
-  const change = (key: number, f: (x: Pending) => Pending | undefined) =>
-    setPending((ps) => settle(ps.flatMap((x) => (x.key === key ? (f(x) ?? []) : [x])), itemsNow.current));
+  sendsItems(p.id, itemsNow.current);
   // Earlier items loaded (live.older) were not there when a message was
   // sent: none of them is pi's copy of it.
   const firstSeen = useRef(items?.[0]?.id);
@@ -197,26 +199,8 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
     const t = setTimeout(() => setPending((ps) => ps.map((x) => (waiting(x) ? { ...x, state: "lost" } : x))), LOST_MS);
     return () => clearTimeout(t);
   }, [idle, queued]);
-  const pendingNow = useRef(pending);
-  pendingNow.current = pending;
-  const send = async (body: string, images: Attachment[], files: PickedFile[], delivery?: "steer" | "followUp", key = nextKey.current++) => {
-    // A retry is the same request: if pi has it already, it is not run again.
-    const requestId = pendingNow.current.find((x) => x.key === key)?.requestId ?? crypto.randomUUID();
-    rememberSent(requestId, images.map((x) => x.url));
-    const sent: Pending = { key, requestId, text: body, ...(images.length ? { images } : {}), ...(files.length ? { files } : {}), delivery, state: "sending", before: userIds(itemsNow.current) };
-    setPending((ps) => [...ps.filter((x) => x.key !== key), sent]);
-    try {
-      const r = await live.command(p.id, "prompt", {
-        requestId, text: body,
-        ...(images.length ? { images: images.map(({ mimeType, data }) => ({ mimeType, data })) } : {}),
-        ...(files.length ? { files: files.map(({ name, mimeType, data }) => ({ name, mimeType, data })) } : {}),
-        ...(delivery ? { delivery } : {}),
-      });
-      change(key, (x) => answered(x, r.ok, r.ok ? undefined : r.message));
-    } catch (e) {
-      change(key, (x) => answered(x, false, `no answer (${(e as Error).message}); pi may have it`, true));
-    }
-  };
+  const send = (body: string, images: Attachment[], files: PickedFile[], delivery?: "steer" | "followUp", key = newKey()) =>
+    sendMessage(p.id, { key, text: body, images, files, delivery, before: userIds(itemsNow.current) });
   const run: Run = async (name, body) => {
     setNotice(undefined);
     try {

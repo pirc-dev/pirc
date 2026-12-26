@@ -40,6 +40,8 @@ import { SendSchema } from "@pirc/protocol/v2";
 import { FRAME_MAX, type ClientChannel } from "@pirc/relay-client/channel";
 
 import { Derivation } from "../../../extension/src/pircd/derive.ts";
+import { UPLOADED } from "../api.ts";
+import { UPLOAD_PART } from "../upload.ts";
 
 /** The model version this client speaks, and its minor (ClientHello). */
 export const MODEL = 2;
@@ -51,8 +53,7 @@ export const MINOR = 0;
  * items, and the Client has no way to ask for those before it.
  */
 export const BUDGET = 64 << 20;
-/** An Upload command's data, at most: below session.proto's cap on a part (UPLOAD_PART_MAX), and within the 256 KiB older computers take. */
-export const UPLOAD_PART = 256 * 1024;
+export { UPLOAD_PART };
 
 /** Why a request got no reply: the channel to the computer ended first. */
 export const DROPPED = "the connection to the computer dropped before it answered";
@@ -494,6 +495,10 @@ export class ModelLink {
       if (a.inline.length) {
         data = a.inline;
         a.inline = new Uint8Array(0);
+      } else if (a.ref.startsWith(UPLOADED)) {
+        // Sent ahead whole, and answered: the prompt names it.
+        a.ref = a.ref.slice(UPLOADED.length);
+        continue;
       } else if (a.ref) {
         const pk = `${k}\n${a.ref}`;
         const p = this.pieces.get(pk);

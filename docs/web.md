@@ -962,6 +962,31 @@ keeps one request per message, retried whole, with nothing kept on the
 server between requests; an upload of its own would need storage, ids and
 expiry here for no gain at this size.
 
+**Files sent ahead**: in the hosted web client, to a session whose
+computer speaks the session model (section 7), a message's files go up to
+512 MiB together, unshrunk (a video, any file; a photo picked as an image
+is still shrunk as above). The page does not read them into the message:
+before the prompt, each goes straight to the computer as `Upload` parts of
+256 KiB under a random ref (session.proto, Upload), read from the file a
+part at a time, four on their way at once, each answered; the prompt then
+names each by its ref. The bubble shows each file with how far it has
+gone, a preview of a video or picture, and the time left, with "Keep this
+tab open"; the session's row says what is sending and how far. The
+channel to the computer dropping pauses it ("Paused · picks up where it
+stopped"); when the computer is back within 15 minutes, as long as pircd
+keeps what came, it goes on from the last part answered. A part past what
+the computer holds is refused saying how many bytes it has, and it goes
+on from there. A refusal that does not pass (no room on the computer's
+disk, the device's uploads full, an older PiRC refusing a large file)
+fails the message with the computer's reason, and Retry sends it again
+under the same refs, leaving out a file the computer holds whole. ✕ on a
+file, or Dismiss, stops it. A message on its way stays when another chat
+is opened, and the page does not reload for a new version until its files
+have gone. Reason: a message's files in its JSON, base64, held whole in
+the page, stop at a size a phone's photos pass; parts read as they go
+hold one part at a time, and the computer, not a server of PiRC's, keeps
+what came so that a pause costs nothing sent.
+
 A message's files show as chips in its bubble, sent or still pending, by
 name and size, from History (`UserMessage.attachments`); they do not
 open, since only their names come back. The session list names a message

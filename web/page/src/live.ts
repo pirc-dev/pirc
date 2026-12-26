@@ -5,6 +5,7 @@
 // are requests, each answering with the stream position it took effect at.
 import type { Answer, Body, CommandName, RelayAnswer, TokenAnswer } from "../../core/api.ts";
 import { apart, hostOf, type Launcher } from "./beside.ts";
+import type { UploadFile, UploadOptions, UploadResult } from "../../core/upload.ts";
 import { applyToChat, CHAT_LIMIT, type ChatItem, type ChatView, type DeviceView, type PendingHostView, type RelayView, type SessionView, type ViewEvent } from "../../core/view.ts";
 
 export interface State {
@@ -54,7 +55,15 @@ export interface Transport {
   fetch(path: string, init?: RequestInit): Promise<Response>;
   events(url: string): EventSource;
   imageUrl(key: string): string;
+  /**
+   * Sends a file ahead of its prompt as Upload parts, straight to the
+   * computer of a session that speaks the session model (core/upload.ts):
+   * the hosted web client's alone. Absent: files go with the prompt.
+   */
+  upload?(sessionId: string, f: UploadFile, o: Pick<UploadOptions, "held" | "paused" | "signal">): Promise<UploadResult>;
 }
+
+export type Upload = NonNullable<Transport["upload"]>;
 
 let transport: Transport = {
   fetch: (path, init) => fetch(path, init),
@@ -65,6 +74,11 @@ let transport: Transport = {
 /** Replaces the network, before anything is asked of it. */
 export function setTransport(t: Transport): void {
   transport = t;
+}
+
+/** The page's way to send files ahead of a prompt, where it has one. */
+export function uploader(): Upload | undefined {
+  return transport.upload?.bind(transport);
 }
 
 /** Where an image of the chat is fetched from. */
