@@ -82,6 +82,22 @@ bool answerable(Request r) {
 }
 
 /// A request as today's question (derive.ts questionOf): the chat's card
+/// What a permission asks, as its card lays it out (question_text.dart):
+/// the agent's words, what it is about as code under its subject, then what
+/// the agent says the call is for, as its terminal shows under the command,
+/// and the folder.
+String? permissionText(String text, Permission p) {
+  const subject = {1: 'Command', 2: 'File', 3: 'Host', 4: 'Access', 5: 'MCP tool'};
+  final target = p.target.trim();
+  final parts = [
+    if (text.isNotEmpty) text,
+    if (target.isNotEmpty) '${subject[p.subject] ?? 'About'}:\n${target.split('\n').map((l) => '    $l').join('\n')}',
+    if (p.reason.trim().isNotEmpty) p.reason.trim().split('\n').map((l) => l.trim()).join('\n'),
+    if (p.folder.isNotEmpty) 'in ${p.folder}',
+  ];
+  return parts.isEmpty ? null : parts.join('\n\n');
+}
+
 /// and the list's line, answered through [ModelRequests].
 QuestionView questionOf(Request r) {
   final id = questionId(r);
@@ -93,7 +109,7 @@ QuestionView questionOf(Request r) {
   switch (r.whichKind()) {
     case Request_Kind.permission:
       final opts = [for (final o in r.permission.options) if (!o.atComputer) o];
-      return select(opts, opts.isNotEmpty);
+      return QuestionView(id: id, kind: 'select', title: r.title, message: permissionText(r.text, r.permission), options: [for (final o in opts) o.label], answerable: opts.isNotEmpty, askedAt: 0);
     case Request_Kind.planReview:
       final opts = [for (final o in r.planReview.options) if (!o.atComputer) o];
       if (opts.isNotEmpty) return select(opts, true);

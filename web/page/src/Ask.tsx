@@ -458,11 +458,14 @@ function Asked(p: { agent: string; req: Extract<RequestView["kind"], { case: "pe
   const markdown = useMarkdown();
   const r = p.req;
   if (r.case === "permission") {
-    if (!r.target) return null;
+    if (!r.target && !r.reason) return null;
+    // Under the command, what the agent says it is for, as its terminal
+    // shows it.
     return (
       <div className="flex flex-col gap-1">
-        <span className="text-[11.5px] font-semibold tracking-[0.04em] text-ink3 uppercase">{SUBJECT[r.subject] ?? "About"}</span>
-        <pre className="max-h-[calc(var(--app-h,100dvh)*0.25)] overflow-auto rounded-[10px] bg-wash px-3 py-2 font-mono text-[13px] leading-snug whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">{r.target}</pre>
+        {r.target && <span className="text-[11.5px] font-semibold tracking-[0.04em] text-ink3 uppercase">{SUBJECT[r.subject] ?? "About"}</span>}
+        {r.target && <pre className="max-h-[calc(var(--app-h,100dvh)*0.25)] overflow-auto rounded-[10px] bg-wash px-3 py-2 font-mono text-[13px] leading-snug whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">{r.target}</pre>}
+        {r.reason && <p className="font-read text-[14.5px] leading-snug text-ink2 [overflow-wrap:anywhere]">{r.reason}</p>}
         {r.folder && <span className="text-[12.5px] text-ink3 [overflow-wrap:anywhere]">in {r.folder}</span>}
       </div>
     );

@@ -166,9 +166,10 @@ ChatView chatOf(SessionState s, PutImage put, {FetchPhoto? photo}) {
 /// (status 2) or waiting for the person (3), whose turn Stop ends; its open
 /// requests once its state is held whole, else, while it waits on a
 /// request, its words for it, which the list shows. Null without its info.
-/// Waiting on a request with its state held, a turn runs only while a tool
-/// call or a reply is live: a command's dialog (pi's /mcp) asks outside
-/// any turn, and there is none to stop.
+/// Waiting on a request with its state held, a turn runs underneath when
+/// the state says so (State.turn), or, from a computer that does not say it,
+/// while a tool call or a reply is live: a command's dialog (pi's /mcp)
+/// asks outside any turn, and there is none to stop.
 ({bool working, List<QuestionView>? questions, NoticeView? notice})? asksOf(ModelLink link, String instance, String session, SessionInfo? info) {
   if (info == null) return null;
   final status = info.state.status;
@@ -178,7 +179,7 @@ ChatView chatOf(SessionState s, PutImage put, {FetchPhoto? photo}) {
     final state = link.state(instance, session);
     final requests = state?.requests ?? const <Request>[];
     final live = state?.live;
-    final turn = status == 3 && info.state.waitingFor == 1 ? live != null && (live.tools.isNotEmpty || live.replies.isNotEmpty) : working;
+    final turn = status == 3 && info.state.waitingFor == 1 ? info.state.turn || (live != null && (live.tools.isNotEmpty || live.replies.isNotEmpty)) : working;
     return (working: turn, questions: requests.isEmpty ? null : [for (final r in requests) questionOf(r)], notice: notice);
   }
   if (status == 3 && info.state.waitingFor == 1) {

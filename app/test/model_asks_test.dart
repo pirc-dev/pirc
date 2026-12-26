@@ -103,6 +103,9 @@ void main() {
     // A tool call live: the question is the turn's, which Stop ends.
     host(HostFrame(snapshot: Snapshot(ref: ref, epoch: 'e1', seq: Int64(1), state: SessionState(info: SessionInfo(state: State(status: 3, waitingFor: 1)), requests: requests, live: Live(tools: {'t1': LiveTool()}.entries)))));
     expect(view().working, isTrue);
+    // Or the state saying a turn runs under it.
+    host(HostFrame(snapshot: Snapshot(ref: ref, epoch: 'e1', seq: Int64(1), state: SessionState(info: SessionInfo(state: State(status: 3, waitingFor: 1, turn: true)), requests: requests))));
+    expect(view().working, isTrue);
 
     // Answered: no question left, and back to work.
     host(HostFrame(changes: Changes(ref: ref, seq: Int64(2), events: [

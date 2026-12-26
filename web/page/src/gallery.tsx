@@ -512,7 +512,7 @@ const opt = (id: string, label: string, kind: number, o: Partial<OptionView> = {
 const REQUESTS: Record<string, RequestView> = {
   permission: {
     id: "r-perm", revision: 1, entryId: "", childId: "", title: "Bash", text: "Claude wants to run a command", expiresAt: 0, blocking: true, atComputer: false,
-    kind: { case: "permission", subject: 1, target: "ssh web-2 'grep -r 502 /srv/api/logs'", folder: "~/src/api", options: [opt("yes", "Yes", 1), opt("always", "Yes, and don't ask again for ssh web-2:*", 3, { rule: "Bash(ssh web-2:*)" }), opt("no", "No, and tell Claude what to do differently", 4, { takesReply: true })] },
+    kind: { case: "permission", subject: 1, target: "ssh web-2 'grep -r 502 /srv/api/logs'", folder: "~/src/api", reason: "Look for 502s in the api logs on web-2", options: [opt("yes", "Yes", 1), opt("always", "Yes, and don't ask again for ssh web-2:*", 3, { rule: "Bash(ssh web-2:*)" }), opt("no", "No, and tell Claude what to do differently", 4, { takesReply: true })] },
   },
   review: {
     id: "r-plan", revision: 1, entryId: "", childId: "", title: "Ready to code?", text: "Claude has written up a plan", expiresAt: 0, blocking: true, atComputer: false,

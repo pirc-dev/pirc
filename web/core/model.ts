@@ -96,7 +96,7 @@ export interface RequestView {
   // Which kind, with its own parts; "other" for one this client does not
   // know, shown by title and text.
   kind:
-    | { case: "permission"; subject: number; target: string; folder: string; options: OptionView[] }
+    | { case: "permission"; subject: number; target: string; folder: string; options: OptionView[]; reason: string }
     | { case: "form"; questions: { id: string; header: string; text: string; kind: number; options: OptionView[]; other: boolean; secret: boolean; required: boolean }[] }
     | { case: "picker"; entries: OptionView[]; other: boolean }
     | { case: "url"; url: string }
@@ -162,7 +162,7 @@ const option = (o: OptionMsg): OptionView => ({ id: o.id, label: o.label, descri
 function request(r: RequestMsg): RequestView {
   const k = r.kind;
   const kind: RequestView["kind"] =
-    k.case === "permission" ? { case: "permission", subject: k.value.subject, target: k.value.target, folder: k.value.folder, options: k.value.options.map(option) }
+    k.case === "permission" ? { case: "permission", subject: k.value.subject, target: k.value.target, folder: k.value.folder, options: k.value.options.map(option), reason: k.value.reason }
     : k.case === "form" ? { case: "form", questions: k.value.questions.map((q) => ({ id: q.id, header: q.header, text: q.text, kind: q.kind, options: q.options.map(option), other: q.other, secret: q.secret, required: q.required })) }
     : k.case === "picker" ? { case: "picker", entries: k.value.entries.map(option), other: k.value.other }
     : k.case === "url" ? { case: "url", url: k.value.url }

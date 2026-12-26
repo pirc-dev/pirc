@@ -8,6 +8,7 @@ import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:pirc/core/protocol.dart' as v1;
+import 'package:pirc/core/question_text.dart';
 import 'package:pirc/gen/pirc/v2alpha1/channel.pb.dart';
 import 'package:pirc/gen/pirc/v2alpha1/computer.pb.dart';
 import 'package:pirc/gen/pirc/v2alpha1/session.pb.dart';
@@ -85,6 +86,19 @@ void main() {
         ),
       ),
     ));
+  });
+
+  test("a permission's card: the agent's words, the command as code under its subject, what the call is for under it, the folder", () {
+    final q = questionOf(Request(id: 'p1', revision: 1, title: 'Bash', text: 'Claude wants to run a command', permission: Permission(subject: 1, target: 'pkill -f demo', reason: 'Stop the demo processes', folder: '~/src/api', options: [Option(id: 'yes', label: 'Yes'), Option(id: 'no', label: 'No')])));
+    expect(q.kind, 'select');
+    expect(q.options, ['Yes', 'No']);
+    final blocks = questionBlocks(q.message!);
+    expect(blocks.whereType<QuestionText>().map((b) => b.text), ['Claude wants to run a command', 'Stop the demo processes', 'in ~/src/api']);
+    final code = blocks.whereType<QuestionCode>().single;
+    expect([code.label, code.code], ['Command', 'pkill -f demo']);
+    // Without a reason, none.
+    final bare = questionOf(Request(id: 'p2', revision: 1, title: 'Bash', permission: Permission(subject: 1, target: 'ls', options: [Option(id: 'yes', label: 'Yes')])));
+    expect(questionBlocks(bare.message!).whereType<QuestionText>(), isEmpty);
   });
 
   test('an answer by the option\'s place among those the phone may choose; a note with an option that takes a reply is that reply', () async {
