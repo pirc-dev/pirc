@@ -33,10 +33,13 @@ import { standIn, type Model, type PromptPart } from "../agent/standin.ts";
 import { Uploads } from "../attachments.ts";
 import { configPath, pircdSettings } from "../config.ts";
 import { LAUNCH_ENV, onPath } from "../launch.ts";
-import { ModelAdapter } from "../model/adapter.ts";
+import { ModelAdapter, PAGE_MAX } from "../model/adapter.ts";
+import { INVALID, Refused } from "../model/session.ts";
+import { PlaceTracker } from "../place.ts";
 import type { PiFrameKind } from "../pircd/wire.ts";
 import { MODEL_MINOR } from "../pircd/wire.ts";
-import { CodexSession, EFFORTS, type MarkStore, type Model as CodexModel } from "./model.ts";
+import { CodexSession, EFFORTS, pastOf, type MarkStore, type Model as CodexModel } from "./model.ts";
+import { codexPlace, PLACE_KEYS } from "./terminal.ts";
 
 declare const PIRC_VERSION: string;
 const VERSION = typeof PIRC_VERSION === "string" ? PIRC_VERSION : "dev";
@@ -136,12 +139,10 @@ const EFFORT: Record<string, string> = { off: "none", minimal: "minimal", low: "
 type Item = Record<string, any>;
 
 // Codex's server runs its hooks with the environment of the terminal that
-// started it, which may not be the session's own: the bridge cannot tell
-// which terminal a session is in, so it says none rather than a wrong one.
-const PLACE = ["TMUX", "TMUX_PANE", "TMUX_TMPDIR", "REX_BLOCK", "REX_SERVER", "REX_SESSION", "HERDR_ENV", "HERDR_PANE_ID", "HERDR_SOCKET_PATH"];
-
+// started it, which may not be the session's own: the session's terminal
+// is found by itself (terminal.ts), and the bridge's own says nothing.
 async function bridge(thread: string): Promise<void> {
-  for (const k of PLACE) delete process.env[k];
+  for (const k of PLACE_KEYS) delete process.env[k];
   const claimed = claim(thread);
   if (!claimed) return;
   const release: () => void = claimed;
@@ -185,8 +186,17 @@ async function bridge(thread: string): Promise<void> {
       minor: MODEL_MINOR,
     }),
     (line) => s.host.log(`Codex: ${line}`),
+    // Every one but this session, newest change first.
+    async (list) => {
+      const r = await request("thread/list", { limit: Math.min(list.max || 50, PAGE_MAX), cursor: list.cursor || undefined, cwd: list.folder || undefined, sortKey: "updated_at" }).catch((e: Error) => {
+        throw /cursor/i.test(e.message) ? new Refused(INVALID, e.message) : e;
+      });
+      return pastOf(r, thread);
+    },
   );
   let codex: CodexSession | undefined;
+  // Where the session's terminal is, checked every so often.
+  let places: PlaceTracker | undefined;
 
   let models: Model[] = [];
   let model: string | undefined;
@@ -453,6 +463,7 @@ async function bridge(thread: string): Promise<void> {
   function quit(): void {
     if (closed) return;
     closed = true;
+    places?.stop();
     if (codex) {
       codex.model.ended(1);
       adapter.remove(codex.model.sessionId);
@@ -616,6 +627,14 @@ async function bridge(thread: string): Promise<void> {
   loadHistory(turns);
   // On the session model, when this computer's pircd takes it.
   if (pircdSettings(configPath()).model) {
+    const folder = String(t.cwd ?? resumed.cwd ?? "");
+    const p = new PlaceTracker(
+      () => codex?.placeChanged(),
+      (e) => s.log(`where the terminal is: ${(e as Error).message ?? e}`),
+      () => codexPlace(thread, folder),
+    );
+    places = p;
+    await p.refresh();
     const c = new CodexSession({
       version: VERSION,
       emit: (b) => adapter.emitter(c.model.sessionId)(b),
@@ -626,10 +645,12 @@ async function bridge(thread: string): Promise<void> {
       saveFile: (sessionId, client, a) => (a.path ? files.takeFile(sessionId || "session", client, a.name, a.mediaType, a.path) : files.saveWhole(sessionId || "session", client, a.name, a.mediaType, a.inline)),
       launchId: process.env[LAUNCH_ENV],
       marks,
+      place: () => p.current,
     });
     c.start(thread, resumed, codexModels);
     codex = c;
     adapter.add(c.model);
+    p.watch();
   }
   s.start({ sessionId: thread, cwd: t.cwd ?? resumed.cwd, file: t.path ?? "", name: t.name ?? undefined, echo: false });
   // A turn under way when the bridge came: what it did so far is history,

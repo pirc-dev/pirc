@@ -5,14 +5,17 @@
 // tests do the same.
 import { create } from "@bufbuild/protobuf";
 import type { MessageInitShape } from "@bufbuild/protobuf";
+import type { Place } from "@pirc/protocol";
 import type { Attachment, EntrySchema, FileChange, Option, Request, RequestSchema } from "@pirc/protocol/session";
 import { AttachmentSchema, OptionSchema } from "@pirc/protocol/session";
+import type { PastSessionsSchema } from "@pirc/protocol/v2";
 
 import { splitAttachments, withAttachments, type Saved } from "../attachments.ts";
 import { bytesAsked, bytesReply } from "../model/detail.ts";
 import { ANSWERED, ANSWERED_OUTSIDE, BUSY, DISMISSED, FAILED, GONE, INVALID, ModelSession, NOT_OFFERED, pinPlace, Refused, WITHDRAWN, type Handler } from "../model/session.ts";
 import { nextNumber, noticeText, plainText } from "../notice.ts";
 import { cutText, diffCounts, images, tailText } from "../pi/items.ts";
+import { placeInfo } from "../place.ts";
 
 export type Model = { provider: string; id: string; name: string; reasoning: boolean; contextWindow: number; input: string[]; efforts?: string[] };
 
@@ -46,6 +49,8 @@ export interface CodexOptions {
   launchId?: string;
   /** What the person set on each session, kept across restarts, by session ID. */
   marks?: MarkStore;
+  /** Where the session's terminal is (terminal.ts), if known. */
+  place?: () => Place | undefined;
   now?: () => number;
 }
 
@@ -103,6 +108,11 @@ export class CodexSession {
 
   // --- the session as resumed ------------------------------------------------
 
+  /** The terminal's place changed: the info says the new one. */
+  placeChanged(): void {
+    if (this.model) this.model.infoChange({ place: placeInfo(this.o.place?.()) });
+  }
+
   /** The session from `thread/resume`'s answer, with Codex's models. */
   start(thread: string, resumed: Item, models: Model[]): void {
     this.thread = thread;
@@ -127,6 +137,7 @@ export class CodexSession {
       modelLabel: this.current?.name ?? String(resumed.model ?? ""),
       effortLabel: this.effort,
       deliveries: [1, 2],
+      place: placeInfo(this.o.place?.()),
       muted: marks?.muted === true,
       pinned: marks?.pinned ?? 0,
       hidden: marks?.hidden === true,
@@ -692,6 +703,28 @@ export class CodexSession {
 type Call = { name: string; kind: number; summary: string; input: unknown; paths: string[] };
 
 /** A tool call as the model shows one, or undefined for an item that is none. */
+/**
+ * A page of Codex's past sessions from its `thread/list` answer (newest
+ * change first), without the session skip, which runs here.
+ */
+export function pastOf(r: Item, skip?: string): MessageInitShape<typeof PastSessionsSchema> {
+  const ms = (s: unknown) => BigInt(Math.max(0, Math.floor(Number(s) * 1000) || 0));
+  return {
+    agent: "codex",
+    next: typeof r.nextCursor === "string" ? r.nextCursor : "",
+    sessions: ((Array.isArray(r.data) ? r.data : []) as Item[])
+      .filter((t) => typeof t.id === "string" && t.id !== skip && !t.ephemeral)
+      .map((t) => ({
+        id: t.id,
+        title: typeof t.name === "string" ? t.name : "",
+        folder: typeof t.cwd === "string" ? t.cwd : "",
+        firstPrompt: (typeof t.preview === "string" ? t.preview : "").trim().split("\n")[0]!.slice(0, 200),
+        createdAt: ms(t.createdAt),
+        modifiedAt: ms(t.updatedAt ?? t.createdAt),
+      })),
+  };
+}
+
 export function toolOf(item: Item): Call | undefined {
   switch (item.type) {
     case "commandExecution":

@@ -1,0 +1,136 @@
+// Which terminal a Codex session shows in. Codex's shared server runs every
+// session and its hooks, with the environment of the terminal that started
+// the server, so the bridge's own environment says nothing of the
+// session's terminal. That terminal is one of the Codex processes on this
+// computer, and Codex does not say which: one is taken as the session's
+// when its command names the session (codex resume <id>), or else when it
+// is the only Codex terminal in the session's folder that names no other
+// session. Otherwise the session has no place, rather than a wrong one.
+// Its place is then found as pi's is (place.ts), from that process's
+// environment and with that process as the one in the pane.
+import { readFileSync, readlinkSync } from "node:fs";
+import { basename } from "node:path";
+
+import type { Place } from "@pirc/protocol";
+
+import { detectPlace, run as runCmd } from "../place.ts";
+
+export type Run = (cmd: string, args: string[], env: NodeJS.ProcessEnv) => Promise<string>;
+
+// What a terminal's environment says of where it is (place.ts, rex.ts).
+export const PLACE_KEYS = ["TMUX", "TMUX_PANE", "TMUX_TMPDIR", "REX_BLOCK", "REX_SERVER", "REX_SESSION", "REX_BIN_DIR", "HERDR_ENV", "HERDR_PANE_ID", "HERDR_SOCKET_PATH"];
+
+// Codex's commands that run no terminal of their own.
+const HEADLESS = new Set(["exec", "e", "app-server", "mcp", "mcp-server", "login", "logout", "apply", "a", "sandbox", "debug", "completion", "cloud", "features", "help", "proto", "responses-api-proxy", "stdio-to-uds", "generate-ts", "generate-json-schema"]);
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface Proc {
+  pid: number;
+  ppid: number;
+  args: string[];
+}
+
+/** Codex's terminals among the processes: each one's own, not a wrapper's child as well. */
+export function terminals(procs: Proc[]): Proc[] {
+  const out: Proc[] = [];
+  for (const p of procs) {
+    let a = p.args;
+    // npm's codex is node running its script.
+    if (a.length > 1 && basename(a[0]!) === "node") a = a.slice(1);
+    if (basename(a[0] ?? "") !== "codex") continue;
+    if (HEADLESS.has(a[1] ?? "")) continue;
+    out.push({ ...p, args: a });
+  }
+  // A wrapper and the codex it starts are one terminal: the outer one.
+  const pids = new Set(out.map((p) => p.pid));
+  return out.filter((p) => !pids.has(p.ppid));
+}
+
+/**
+ * The terminal of the session thread, in folder, among Codex's terminals,
+ * each with its working folder: undefined when none can be told.
+ */
+export function terminalOf(thread: string, folder: string, ts: (Proc & { cwd?: string })[]): Proc | undefined {
+  const named = ts.filter((t) => t.args.includes(thread));
+  if (named.length) return named.length === 1 ? named[0] : undefined;
+  const here = ts.filter((t) => t.cwd === folder && !t.args.some((a) => UUID.test(a)));
+  return here.length === 1 ? here[0] : undefined;
+}
+
+/** The variables of place among a process's environment as ps -E gives it after the command. */
+export function placeVars(line: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  let last: string | undefined;
+  for (const w of line.split(" ")) {
+    const m = /^([A-Z_][A-Z0-9_]*)=(.*)$/.exec(w);
+    if (m) {
+      last = m[1]!;
+      out[last] = m[2]!;
+    } else if (last) {
+      // A value with a space in it.
+      out[last] += ` ${w}`;
+    }
+  }
+  return Object.fromEntries(Object.entries(out).filter(([k]) => PLACE_KEYS.includes(k)));
+}
+
+export interface Look {
+  run: Run;
+  /** A process's working folder. */
+  cwd(pid: number): Promise<string | undefined>;
+  /** A process's variables of place. */
+  env(pid: number): Promise<Record<string, string>>;
+  /** Its place, from those variables, with pid as the process in the pane. */
+  place(env: NodeJS.ProcessEnv, pid: number): Promise<Place | undefined>;
+}
+
+export const look: Look = {
+  run: runCmd,
+  async cwd(pid) {
+    if (process.platform === "linux") {
+      try {
+        return readlinkSync(`/proc/${pid}/cwd`);
+      } catch {
+        return undefined;
+      }
+    }
+    try {
+      const out = await runCmd("lsof", ["-a", "-p", String(pid), "-d", "cwd", "-Fn"], process.env);
+      return out.split("\n").find((l) => l.startsWith("n"))?.slice(1);
+    } catch {
+      return undefined;
+    }
+  },
+  async env(pid) {
+    if (process.platform === "linux") {
+      try {
+        const vars = readFileSync(`/proc/${pid}/environ`, "utf8").split("\0");
+        return Object.fromEntries(vars.map((v) => [v.slice(0, v.indexOf("=")), v.slice(v.indexOf("=") + 1)]).filter(([k]) => PLACE_KEYS.includes(k!)));
+      } catch {
+        return {};
+      }
+    }
+    try {
+      return placeVars((await runCmd("ps", ["-E", "-ww", "-o", "command=", "-p", String(pid)], process.env)).trim());
+    } catch {
+      return {};
+    }
+  },
+  place: (env, pid) => detectPlace(env, undefined, pid),
+};
+
+/** Where the session thread, in folder, shows: its terminal's place, when that is known. */
+export async function codexPlace(thread: string, folder: string, l: Look = look): Promise<Place | undefined> {
+  const procs: Proc[] = [];
+  for (const line of (await l.run("ps", ["-A", "-ww", "-o", "pid=,ppid=,args="], process.env)).split("\n")) {
+    const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+    if (m) procs.push({ pid: Number(m[1]), ppid: Number(m[2]), args: m[3]!.trim().split(/\s+/) });
+  }
+  const ts = await Promise.all(terminals(procs).map(async (t) => ({ ...t, cwd: await l.cwd(t.pid) })));
+  const t = terminalOf(thread, folder, ts);
+  if (!t) return undefined;
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  for (const k of PLACE_KEYS) delete env[k];
+  return l.place({ ...env, ...(await l.env(t.pid)) }, t.pid);
+}

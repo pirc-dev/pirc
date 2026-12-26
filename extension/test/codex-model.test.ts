@@ -4,7 +4,9 @@ import { create } from "@bufbuild/protobuf";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { conversation, emptyState, reduce, SessionCommandSchema, type Entry, type SessionEvent, type SessionState } from "@pirc/protocol/session";
-import { CodexSession, type Model } from "../src/codex/model.ts";
+import { create as createPlace } from "@bufbuild/protobuf";
+import { PlaceSchema, type Place } from "@pirc/protocol";
+import { CodexSession, pastOf, type Model } from "../src/codex/model.ts";
 
 const MODELS: Model[] = [
   { provider: "openai", id: "gpt-6.3-astra", name: "GPT-6.3 Astra", reasoning: true, contextWindow: 400_000, input: ["text", "image"], efforts: ["low", "medium", "high"] },
@@ -17,7 +19,7 @@ function find(s: SessionState, end: string): Entry | undefined {
   return s.entries.find((e) => e.id.endsWith(end));
 }
 
-function rig(turns: unknown[] = []) {
+function rig(turns: unknown[] = [], place?: () => Place | undefined) {
   const sent: SessionEvent[] = [];
   const rpcs: [string, any][] = [];
   const answers: [number | string, unknown][] = [];
@@ -30,6 +32,7 @@ function rig(turns: unknown[] = []) {
     respond: (id, result) => answers.push([id, result]),
     savePhoto: (_s, _d, m) => `/tmp/photo.${m.split("/")[1]}`,
     marks: { read: (id) => marks.get(id) as never, write: (id, m) => void marks.set(id, m) },
+    place,
     now: () => (t += 7),
   });
   c.start(T, { model: "gpt-6.3-astra", reasoningEffort: "medium", cwd: "/w", thread: { id: T, cwd: "/w", name: "Fix the build", turns } }, MODELS);
@@ -213,4 +216,42 @@ test("a failed turn says why", () => {
   n("turn/completed", { turn: { id: "turn-1", status: "failed", error: { message: "usage limit reached" } } });
   const s = flush();
   assert.deepEqual([s.info?.state?.stopReason, s.info?.state?.error], [3, "usage limit reached"]);
+});
+
+test("the terminal's place is in the info, and a change of it follows", () => {
+  let at: Place | undefined = createPlace(PlaceSchema, { kind: "rex", group: "agents", window: "fix-the-build", windowNumber: 16 });
+  const r = rig([], () => at);
+  assert.deepEqual([r.flush().info?.place?.group, r.flush().info?.place?.window], ["agents", "fix-the-build"]);
+  at = createPlace(PlaceSchema, { kind: "rex", group: "agents", window: "renamed", windowNumber: 3 });
+  r.c.placeChanged();
+  assert.equal(r.flush().info?.place?.window, "renamed");
+  at = undefined;
+  r.c.placeChanged();
+  assert.equal(r.flush().info?.place, undefined);
+});
+
+test("past sessions from Codex's thread list: newest first as listed, without this one, its cursor on", () => {
+  const p = pastOf(
+    {
+      data: [
+        { id: T, name: "This one", cwd: "/w", preview: "x", createdAt: 1, updatedAt: 2 },
+        { id: "thr-2", name: "Fix the build", cwd: "/w", preview: "  the build fails\non CI", createdAt: 1_798_286_265, updatedAt: 1_798_290_767 },
+        { id: "thr-3", name: null, cwd: "/v", preview: "x".repeat(300), createdAt: 1_798_000_000 },
+        { id: "thr-4", ephemeral: true, cwd: "/w", createdAt: 5 },
+      ],
+      nextCursor: "c2",
+    },
+    T,
+  );
+  assert.equal(p.agent, "codex");
+  assert.equal(p.next, "c2");
+  assert.deepEqual(
+    p.sessions!.map((s) => [s.id, s.title, s.folder, s.firstPrompt?.length, s.createdAt, s.modifiedAt]),
+    [
+      ["thr-2", "Fix the build", "/w", 15, 1_798_286_265_000n, 1_798_290_767_000n],
+      ["thr-3", "", "/v", 200, 1_798_000_000_000n, 1_798_000_000_000n],
+    ],
+  );
+  assert.equal(p.sessions![0]!.firstPrompt, "the build fails");
+  assert.equal(pastOf({ data: [], nextCursor: null }).next, "");
 });

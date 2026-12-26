@@ -10,6 +10,7 @@ import type { Attachment, EntrySchema, FileChange, Option, Request } from "@pirc
 import { AttachmentSchema, OptionSchema } from "@pirc/protocol/session";
 
 import { cutText, fileChange, images } from "../pi/items.ts";
+import { placeInfo } from "../place.ts";
 import { splitAttachments, withAttachments, type Saved } from "../attachments.ts";
 import { bytesAsked, bytesReply } from "../model/detail.ts";
 import { nextNumber, noticeText, plainText } from "../notice.ts";
@@ -93,11 +94,6 @@ export interface ClaudeOptions {
   /** What the person set on each session, kept across restarts, by session ID. */
   marks?: MarkStore;
   now?: () => number;
-}
-
-// A terminal's place as session info gives it.
-function placeInfo(p: Place | undefined) {
-  return p ? { kind: p.kind, group: p.group, groupNumber: p.groupNumber, window: p.window, windowNumber: p.windowNumber, pane: p.pane, display: p.display } : undefined;
 }
 
 // A permission's choices, kept to give the plugin its decision.

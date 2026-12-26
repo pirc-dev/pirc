@@ -255,11 +255,17 @@ export function rexFollow(env: NodeJS.ProcessEnv = process.env, start: typeof sp
   };
 }
 
-// What the environment says: Rex's block first, when pi runs in it (seen
+// A terminal's place as session info gives it.
+export function placeInfo(p: Place | undefined) {
+  return p ? { kind: p.kind, group: p.group, groupNumber: p.groupNumber, window: p.window, windowNumber: p.windowNumber, pane: p.pane, display: p.display } : undefined;
+}
+
+// What the environment says (of the process pid, which runs in it): Rex's
+// block first, when pi runs in it (seen
 // is told what was found of Rex); then herdr's pane before tmux's, since
 // herdr can run inside tmux and is then the nearer.
-export async function detectPlace(env: NodeJS.ProcessEnv = process.env, seen?: (rex: RexAt | undefined) => void): Promise<Place | undefined> {
-  const rex = await rexHere(env, run);
+export async function detectPlace(env: NodeJS.ProcessEnv = process.env, seen?: (rex: RexAt | undefined) => void, pid = process.pid): Promise<Place | undefined> {
+  const rex = await rexHere(env, run, undefined, pid);
   seen?.(rex);
   return (rex && rexPlace(rex)) ?? (await herdrPlace(env)) ?? (await tmuxPlace(env));
 }
