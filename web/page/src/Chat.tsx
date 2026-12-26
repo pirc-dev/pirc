@@ -80,6 +80,13 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gone, menuOpen]);
   const [notice, setNotice] = useState<Notice>();
+  // A word on what an action did goes after a few seconds; a failure stays
+  // until dismissed.
+  useEffect(() => {
+    if (!notice || notice.bad) return;
+    const t = setTimeout(() => setNotice((n) => (n === notice ? undefined : n)), 6000);
+    return () => clearTimeout(t);
+  }, [notice]);
   const s = p.session;
   // The session as last seen, for where it ran once it has ended.
   const seen = useRef(s);

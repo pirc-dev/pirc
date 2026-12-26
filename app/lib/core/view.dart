@@ -156,12 +156,12 @@ class SessionView {
         agent: agent, agentName: agentName, doing: doing,
       );
 
-  SessionView withAsks(bool working, List<QuestionView>? questions) => SessionView(
+  SessionView withAsks(bool working, List<QuestionView>? questions, [NoticeView? notice]) => SessionView(
         id: id, sessionId: sessionId, hostLabel: hostLabel, hostname: hostname, name: name, first: first, cwd: cwd,
         model: model, thinking: thinking, working: working, compacting: compacting, startedAt: startedAt,
         piVersion: piVersion, extensionVersion: extensionVersion, requests: requests, place: place,
         launcher: launcher, launchId: launchId, startsAgents: startsAgents, launcherLabel: launcherLabel,
-        launcherDescription: launcherDescription, launcherUnavailable: launcherUnavailable, updateAvailable: updateAvailable, notificationsMuted: notificationsMuted, pinned: pinned, hidden: hidden, readAt: readAt, last: last, questions: questions, notice: notice, usage: usage,
+        launcherDescription: launcherDescription, launcherUnavailable: launcherUnavailable, updateAvailable: updateAvailable, notificationsMuted: notificationsMuted, pinned: pinned, hidden: hidden, readAt: readAt, last: last, questions: questions, notice: notice ?? this.notice, usage: usage,
         agent: agent, agentName: agentName, doing: doing,
       );
 

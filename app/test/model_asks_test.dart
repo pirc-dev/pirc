@@ -16,6 +16,7 @@ import 'package:pirc/gen/pirc/v2alpha1/channel.pb.dart';
 import 'package:pirc/gen/pirc/v2alpha1/session.pb.dart';
 import 'package:pirc/hosted/model_chat.dart';
 import 'package:pirc/hosted/model_link.dart';
+import 'package:pirc/ui/activity.dart';
 import 'package:pirc/ui/look.dart' as look;
 
 class _Channel implements V2Channel {
@@ -95,8 +96,13 @@ void main() {
       ['q2#1', 'confirm', 'Delete?', null, true],
       ['q3#1', 'custom', 'In the terminal', null, false],
     ]);
-    expect(view().working, isTrue);
+    // Nothing live: asked outside any turn (a command's dialog), so there
+    // is no turn to stop.
+    expect(view().working, isFalse);
     expect(client.asking(view().id), isTrue);
+    // A tool call live: the question is the turn's, which Stop ends.
+    host(HostFrame(snapshot: Snapshot(ref: ref, epoch: 'e1', seq: Int64(1), state: SessionState(info: SessionInfo(state: State(status: 3, waitingFor: 1)), requests: requests, live: Live(tools: {'t1': LiveTool()}.entries)))));
+    expect(view().working, isTrue);
 
     // Answered: no question left, and back to work.
     host(HostFrame(changes: Changes(ref: ref, seq: Int64(2), events: [
@@ -116,6 +122,21 @@ void main() {
     info(1);
     expect(view().working, isFalse);
     expect(view().questions, isNull);
+  });
+
+  test("a turn that failed: Activity's Failed, with the agent's error, else the notice's words; a later turn's notice replaces it", () {
+    void state(State st, {Notice? notice}) => host(HostFrame(session: SessionEntry(ref: ref, info: SessionInfo(agent: Agent(id: 'pi', name: 'pi'), state: st, notice: notice))));
+    state(State(status: 1, stopReason: 3, error: '400 invalid_request_error'), notice: Notice(number: Int64(4), kind: 2, text: 'The turn failed'));
+    expect(view().notice!.kind, 'failed');
+    expect(failureOf(view()), '400 invalid_request_error');
+    expect(needOf(view(), true), Need.failed);
+    state(State(status: 1, stopReason: 3), notice: Notice(number: Int64(4), kind: 2, text: 'The turn failed'));
+    expect(failureOf(view()), 'The turn failed');
+    state(State(status: 2));
+    expect(needOf(view(), true), Need.working);
+    state(State(status: 1, stopReason: 1), notice: Notice(number: Int64(5), kind: 1, text: 'Done'));
+    expect(failureOf(view()), isNull);
+    expect(needOf(view(), true), Need.done);
   });
 
   test("the link closed: the announcement's own again", () {

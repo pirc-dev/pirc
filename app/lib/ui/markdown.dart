@@ -726,6 +726,46 @@ List<(bool, List<md.Element>)> _rows(md.Element table) {
   return rows;
 }
 
+// A reply in plain words, for a peek at it in a few lines: its marks gone,
+// each block on a line, a table's rows with their cells apart, a code
+// block's code as written.
+String plainOf(String text) {
+  final lines = <String>[];
+  void block(md.Node n) {
+    if (n is! md.Element) {
+      final t = n.textContent.trim();
+      if (t.isNotEmpty) lines.add(t);
+      return;
+    }
+    switch (n.tag) {
+      case 'table':
+        for (final (_, cells) in _rows(n)) {
+          lines.add(cells.map((c) => c.textContent.trim()).join(' · '));
+        }
+      case 'pre':
+        lines.add(_codeText(n));
+      case 'ul' || 'ol' || 'blockquote':
+        for (final c in n.children ?? const <md.Node>[]) {
+          block(c);
+        }
+      case 'li' when (n.children ?? const []).any((c) => c is md.Element && const {'p', 'ul', 'ol', 'pre', 'table', 'blockquote'}.contains(c.tag)):
+        for (final c in n.children!) {
+          block(c);
+        }
+      case 'hr':
+        break;
+      default:
+        final t = n.textContent.trim();
+        if (t.isNotEmpty) lines.add(t);
+    }
+  }
+
+  for (final n in _parse(text)) {
+    block(n);
+  }
+  return lines.join('\n');
+}
+
 // A code block's code, as drawn.
 String _codeText(md.Element pre) => (pre.children?.whereType<md.Element>().firstOrNull?.textContent ?? pre.textContent).replaceFirst(RegExp(r'\n$'), '');
 

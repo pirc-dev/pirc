@@ -35,6 +35,7 @@ import '../core/view.dart';
 import 'hosts.dart';
 import 'keys.dart';
 import 'launch.dart';
+import 'markdown.dart' show plainOf;
 import 'look.dart';
 import 'sheet.dart';
 import 'spend_shown.dart';
@@ -1431,12 +1432,12 @@ class _PeekState extends State<_Peek> {
               if (reply != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 10),
-                  child: Text(reply, maxLines: 7, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.footnote, color: look.ink2)),
+                  child: Text(plainOf(reply), maxLines: 7, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.footnote, color: look.ink2)),
                 ),
               if (fallback != null && fallback.text.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 10),
-                  child: Text('${fallback.who == 'user' ? 'You: ' : ''}${fallback.text}', maxLines: 4, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.footnote, color: look.ink2)),
+                  child: Text('${fallback.who == 'user' ? 'You: ' : ''}${plainOf(fallback.text)}', maxLines: 4, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.footnote, color: look.ink2)),
                 ),
               if (step != null && step.isNotEmpty)
                 Container(

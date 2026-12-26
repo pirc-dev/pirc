@@ -166,19 +166,38 @@ ChatView chatOf(SessionState s, PutImage put, {FetchPhoto? photo}) {
 /// (status 2) or waiting for the person (3), whose turn Stop ends; its open
 /// requests once its state is held whole, else, while it waits on a
 /// request, its words for it, which the list shows. Null without its info.
-({bool working, List<QuestionView>? questions})? asksOf(ModelLink link, String instance, String session, SessionInfo? info) {
+/// Waiting on a request with its state held, a turn runs only while a tool
+/// call or a reply is live: a command's dialog (pi's /mcp) asks outside
+/// any turn, and there is none to stop.
+({bool working, List<QuestionView>? questions, NoticeView? notice})? asksOf(ModelLink link, String instance, String session, SessionInfo? info) {
   if (info == null) return null;
   final status = info.state.status;
+  final notice = noticeOf(info);
   final working = status == 2 || status == 3;
   if (link.current(instance, session)) {
-    final requests = link.state(instance, session)?.requests ?? const <Request>[];
-    return (working: working, questions: requests.isEmpty ? null : [for (final r in requests) questionOf(r)]);
+    final state = link.state(instance, session);
+    final requests = state?.requests ?? const <Request>[];
+    final live = state?.live;
+    final turn = status == 3 && info.state.waitingFor == 1 ? live != null && (live.tools.isNotEmpty || live.replies.isNotEmpty) : working;
+    return (working: turn, questions: requests.isEmpty ? null : [for (final r in requests) questionOf(r)], notice: notice);
   }
   if (status == 3 && info.state.waitingFor == 1) {
     final said = info.state.waitingText;
-    return (working: working, questions: [QuestionView(id: '', kind: 'custom', title: said.isEmpty ? 'Asks you something' : said, answerable: false, askedAt: 0)]);
+    return (working: working, questions: [QuestionView(id: '', kind: 'custom', title: said.isEmpty ? 'Asks you something' : said, answerable: false, askedAt: 0)], notice: notice);
   }
-  return (working: working, questions: null);
+  return (working: working, questions: null, notice: notice);
+}
+
+/// The latest notice of a session, as its v2 info says it: a turn that
+/// failed (idle, stopped as failed) with the agent's error, else the
+/// notice's words; otherwise the info's notice. Null when it says none.
+NoticeView? noticeOf(SessionInfo info) {
+  final n = info.notice;
+  if (info.state.status == 1 && info.state.stopReason == 3) {
+    return NoticeView(number: n.number.toInt(), kind: 'failed', text: info.state.error.isNotEmpty ? info.state.error : n.kind == 2 ? n.text : '');
+  }
+  final kind = const {1: 'finished', 2: 'failed', 3: 'question', 4: 'question', 5: 'question'}[n.kind];
+  return kind == null ? null : NoticeView(number: n.number.toInt(), kind: kind, text: n.text);
 }
 
 /// Each change a v2 link says of a session, as that session's chat for the

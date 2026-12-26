@@ -230,6 +230,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
 
   @override
   void dispose() {
+    _noticeGoes?.cancel();
     widget.model.left(widget.id);
     if (_keepDraft?.isActive ?? false) _saveDraft();
     _text.dispose();
@@ -458,10 +459,19 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
     if (mounted) _tell((text: text, bad: false));
   }
 
+  // A word on what an action did goes after a few seconds; a failure stays
+  // until dismissed.
   void _tell(({String text, bool bad}) notice) {
     setState(() => _notice = notice);
     _herald.currentState?.say(notice.text);
+    _noticeGoes?.cancel();
+    if (!notice.bad) {
+      _noticeGoes = Timer(const Duration(seconds: 6), () {
+        if (mounted && identical(_notice, notice)) setState(() => _notice = null);
+      });
+    }
   }
+  Timer? _noticeGoes;
 
   void _actions() => showSheet<void>(context, (_) => SessionActions(model: widget.model, id: widget.id, run: _run, say: _say, open: widget.open, find: _find));
   void _pickModel() => showSheet<void>(context, (_) => SessionActions(model: widget.model, id: widget.id, run: _run, say: _say, start: ActionStart.model));

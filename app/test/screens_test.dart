@@ -1742,6 +1742,10 @@ void main() {
     expect(find.text('server'), findsWidgets, reason: 'the quiet one, saying where');
   });
 
+  test("a reply in a peek: plain words, a table's cells apart, no marks", () {
+    expect(plainOf('Done. Pagination is now **cursor-based** in v2.\n\n| Endpoint | Paged by |\n|---|---|\n| `/orders` | cursor |\n\n- one\n- two'), 'Done. Pagination is now cursor-based in v2.\nEndpoint · Paged by\n/orders · cursor\none\ntwo');
+  });
+
   test('where Activity puts a session: a question first, working, then failed or finished only while unread', () {
     SessionView v({bool working = false, List<QuestionView>? questions, NoticeView? notice}) => SessionView(id: 's', sessionId: 's', hostLabel: 'h', hostname: 'h', name: '', cwd: '/', working: working, compacting: false, piVersion: '', extensionVersion: '', questions: questions, notice: notice);
     final asked = QuestionView(id: 'q', kind: 'confirm', title: 'Go?', answerable: true, askedAt: 1);
