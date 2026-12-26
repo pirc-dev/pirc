@@ -219,7 +219,7 @@ export class Carry {
       pircdVersion: version,
       model: this.model,
       launchers: () => o.machine?.launchers(path()) ?? [],
-      launcher: () => o.machine?.defaultLauncher(path()) ?? "",
+      launcher: () => o.machine?.defaultLauncher(this.newestReport()) ?? "",
       folder: (g) => checkFolder(g),
       launch: (l) => this.launchAgent(l),
       newLaunchId: () => randomBytes(8).toString("hex"),
@@ -295,6 +295,8 @@ export class Carry {
 
   private modelSession(e: SessionChange): void {
     const key = `${e.instance}\n${e.session}`;
+    // A launch whose session has come: its pending card goes now.
+    if (e.kind !== "ended" && e.state.info?.launchId) this.launches?.announcedId(e.state.info.launchId);
     const carried = this.mode === RelayMode.CARRIED;
     if (e.kind === "new") {
       const d = new Derivation(e.instance, e.session, { computer: () => this.service.computer(), budget: () => this.hosted?.maxPayloadBytes ?? HOSTED_PAYLOAD_BYTES, v2: () => !(this.hosted instanceof SelfRelay) || this.hosted.v2On }, this.seqBase());
@@ -569,6 +571,7 @@ export class Carry {
         let pushed = k.value.pushed;
         if (before && before.pushed > pushed) pushed = before.pushed;
         pi.sessions.set(k.value.sessionId, { bytes: k.value.announcement, announcement: a, pushed });
+        if (a.launchId) this.launches?.announcedId(a.launchId);
         pi.at = ++this.seq;
         return this.announceOne(pi.instanceId, k.value.sessionId);
       }

@@ -16,7 +16,12 @@ release that needs its parts upgraded together says so here.
   session in its place once it connects. One that exits there shows as
   ended with its last screen; after 15 minutes PiRC stops waiting and
   says so. For launches, resumes, restarts and moves through Rex, tmux
-  and herdr; keys go only to the pane opened for that launch.
+  and herdr; keys go only to the pane opened for that launch, never to
+  another pane given the same ID after its multiplexer restarted, nor to
+  a shell the agent has exited back to.
+- A launch from the app or the web app that names no launcher opens where
+  the computer's `launch` setting says (beside the agent in Rex, herdr or
+  tmux, or its own command), rather than always in Rex.
 - pircd with no pi reporting launches agents into the account it serves
   rather than the default one.
 - pi: other extensions' background work shows as the session's children,

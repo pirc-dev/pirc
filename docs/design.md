@@ -732,19 +732,36 @@ Within this:
       never announces itself, and a client would see nothing. Each
       launch, resume, restart or move that starts an agent in a pane
       keeps that pane by its exact ID: the Rex block, the tmux pane
-      (`new-window -P -F '#{pane_id}'`), the herdr pane `layout.apply`
-      made, or the agent's own pane for a restart in place. If no
-      session announces the launch's ID within 10 seconds, pircd reads
-      that pane's screen (Rex `capture`, tmux `capture-pane -p`, herdr
+      (`new-window -P -F '#{pane_id} #{pane_pid} #{pid}'`), the herdr
+      pane `layout.apply` made, or the agent's own pane for a restart in
+      place. tmux reuses a pane ID once its server restarts, and herdr
+      once it restarts, so the pane's process and the server's (tmux)
+      or its terminal (herdr `pane.get`) are kept with it and checked
+      before every read and every key: a pane that no longer matches
+      has gone. If no session announces the launch's ID within 10
+      seconds, pircd reads that pane's screen (the last 64 KiB of a Rex
+      block's text through `block call format` and `blob_read`, which
+      leaves out a long scrollback; tmux `capture-pane -p`; herdr
       `pane.read` of what is visible) every 3 seconds, sending clients
-      its last 200 lines when they change, and takes keys for it: Enter,
-      Escape, the arrows, Tab, Backspace, and printable text, then Enter
-      if asked (Rex `block call write`, tmux `send-keys`, herdr
-      `pane.send_keys` and `pane.send_text`). It stops once the session
-      announces itself; a pane whose program ended, or that has gone,
-      is shown ended with its last screen, and after 15 minutes pircd
-      gives up and says so; both stay for an hour, or until a client
-      forgets them. Keys go only to the pane opened for that launch,
+      its last 200 lines, a changed screen at most once in 3 seconds
+      however many launches wait, and takes keys for it: Enter, Escape,
+      the arrows, Tab, Backspace, and printable text, then Enter if
+      asked (Rex `block call write`, tmux `send-keys` with the text as
+      hex bytes (`-H`), so that a `;` or a key's name is typed as it is,
+      herdr `pane.send_keys` and `pane.send_text`). It stops the moment
+      a session announces the launch's ID, and that launch is done with
+      for good: keys for it are refused, even after the session drops
+      the ID (Claude Code's `/clear`). A pane is shown ended with its
+      last screen only on a definite sign: tmux's `pane_dead`, Rex's
+      `last_exit`, or the pane not found; a read that fails otherwise
+      is tried again. After 15 minutes pircd gives up and says so; both
+      stay for an hour, or until a client forgets them. Keys are
+      refused while the pane's foreground program is a shell (tmux
+      `pane_current_command`, Rex `process`'s `foreground`, herdr
+      `pane.process_info`): an agent restarted by typing its command
+      into its shell can exit back to it, where text would run as
+      commands. Keys carry the request's idempotency key, as a launch
+      does, so a repeat types nothing again. Keys go only to the pane opened for that launch,
       named by its ID, never by a label or a focus; nothing is stopped.
       A launch through a command (`"launch"`) opens no pane pircd knows,
       so it is shown waiting, saying its screen cannot be read. Clients

@@ -160,7 +160,7 @@ test("beside pi in Rex: a tab in the session that holds its block now, run direc
   const rex = new RexStandIn();
   const t = rexTools(rex);
   const { session, block } = rex.session("work", "api", 500);
-  const l = new Launching({ ...t, home: "/h", lang: "C.UTF-8", wait: async () => {} });
+  const l = new Launching({ ...t, home: "/h", lang: "C.UTF-8", config: "/c/host.json", wait: async () => {} });
   await l.launch({ kind: "auto" }, report({ rex: rexPane(rex.endpoint, block.id) }), { cwd: "/", name: "n#1", launchId: "R1" });
   const w = session.windows.at(-1)!;
   assert.equal(w.label, "n#1");
@@ -214,7 +214,7 @@ test("a command gets the request's name first, then its own arguments, and v1 JS
   const dir = scratch();
   const out = join(dir, "seen");
   const cmd = script(dir, "launch", `printf '%s\\n' "$@" > "${out}.args"; cat > "${out}.json"; pwd > "${out}.pwd"; env > "${out}.env"`);
-  const l = new Launching({ home: dir, lang: "C.UTF-8" });
+  const l = new Launching({ home: dir, lang: "C.UTF-8", config: "/c/host.json" });
   const folder = mkdtempSync(join(dir, "work-"));
   await l.launch(parseLaunch([cmd, "--box", "dev"]), report({ tmux: { socket: "/tmp/tmux-1/default", pane: "%4", session: "web", window: "api" } }), { cwd: folder, name: "api", launchId: "req-1" });
   assert.deepEqual(readFileSync(`${out}.args`, "utf8").trim().split("\n"), ["launch", "--box", "dev"]);
@@ -601,4 +601,21 @@ test("the person's own arguments for pi go after pi's command in a launch", asyn
   const r = await ask(m, { own: true, body: { case: "launch", value: { requestId: "A1", cwd: dir, name: "x" } } });
   assert.equal(r.reply?.body.case, "accepted");
   assert.deepEqual(seen()[0].command, ["/saved/pi", "--model", "x/y"]);
+});
+
+test("a new agent joins this pircd's account, and is never marked as pircd's service", () => {
+  const l = new Launching({ home: "/h", config: "/mine/host.json", find: () => undefined });
+  const env = l.env(report({ env: { PIRC_CONFIG: "/other/host.json", PIRC_PIRCD_SERVICE: "1", PI_X: "1" } }), "L1");
+  assert.equal(env.PIRC_CONFIG, "/mine/host.json");
+  assert.equal(env.PIRC_PIRCD_SERVICE, undefined);
+  assert.equal(env.PI_X, "1");
+  assert.equal(new Launching({ home: "/h", config: "/mine/host.json" }).env(report({ env: {} }), "L1").PIRC_CONFIG, "/mine/host.json");
+});
+
+test("the launcher a launch naming none uses is the setting's own choice beside the newest pi, not the first on PATH", () => {
+  const beside = report({ tmux: { socket: "/t", pane: "%1", session: "s", window: "w" } });
+  assert.equal(machine({ setting: "auto" }).m.defaultLauncher(beside), "tmux");
+  assert.equal(machine({ setting: "auto" }).m.defaultLauncher(report({ herdr: { socket: "/h", pane: "p1", workspace: "w1" }, tmux: { socket: "/t", pane: "%1", session: "s", window: "w" } })), "herdr");
+  assert.equal(machine({ setting: "tmux" }).m.defaultLauncher(beside), "tmux");
+  assert.equal(machine().m.defaultLauncher(beside), "command");
 });

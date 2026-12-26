@@ -10,7 +10,7 @@
     {"adapter": {"instance": "catalogue:claude-code", "pastSessions": {"sessions": [{"id": "p2", "title": "tests"}, {"id": "p1", "title": "lint"}], "next": "k1"}}},
     {"computer": [{"v2": {"reply": {"clientSeq": "1", "computer": {"pastSessions": {"agent": "claude-code", "sessions": [{"id": "p2", "title": "tests"}, {"id": "p1", "title": "lint"}], "next": "k1"}}}}}]},
     {"client": {"v2": {"send": {"clientSeq": "2", "computer": {"resume": {"agent": "claude-code", "past": "p2"}}}}}},
-    {"launched": {"agent": "claude-code", "folder": "~/src/app", "launcher": "rex", "resume": "p2", "launchId": "L1"}},
+    {"launched": {"agent": "claude-code", "folder": "~/src/app", "launcher": "", "resume": "p2", "launchId": "L1"}},
     {"computer": [{"v2": {"reply": {"clientSeq": "2", "computer": {"launched": {"launchId": "L1"}}}}}]}
   ]
 }

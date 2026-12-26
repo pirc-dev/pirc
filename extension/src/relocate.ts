@@ -22,7 +22,7 @@ import { execFile } from "node:child_process";
 import { basename } from "node:path";
 
 import { LAUNCH_ENV, onPath } from "./launch.ts";
-import { herdrOpened, type Opened, type Report } from "./launching.ts";
+import { herdrOpened, TMUX_OPENED, tmuxOpened, type Opened, type Report } from "./launching.ts";
 import { herdrSession } from "./place.ts";
 import { rexBin, rexNewTab, rexServer, type Run } from "./rex.ts";
 
@@ -528,8 +528,8 @@ export class Relocator {
     }
     if (g.kind === "tmux") {
       const tmux = this.tmux(r);
-      const pane = (await this.run(tmux, ["-S", g.server, "new-window", "-d", "-P", "-F", "#{pane_id}", "-t", `${g.target}:`, ...(name ? ["-n", name.replaceAll("#", "##")] : []), "-c", s.folder.replaceAll("#", "##"), ...vars(s.env), "--", ...s.command], e)).trim();
-      return pane ? { kind: "tmux", tmux, server: ["-S", g.server], pane, env: e } : undefined;
+      const opened = tmuxOpened(await this.run(tmux, ["-S", g.server, "new-window", "-d", "-P", "-F", TMUX_OPENED, "-t", `${g.target}:`, ...(name ? ["-n", name.replaceAll("#", "##")] : []), "-c", s.folder.replaceAll("#", "##"), ...vars(s.env), "--", ...s.command], e));
+      return opened.pane ? { kind: "tmux", tmux, server: ["-S", g.server], ...opened, env: e } : undefined;
     }
     const pane = herdrOpened(await this.herdrAsk<Record<string, unknown>>(g.server, "layout.apply", { workspace_id: g.target, ...(name ? { tab_label: name } : {}), focus: false, root: { type: "pane", cwd: s.folder, command: s.command, env: s.env } }));
     return pane ? { kind: "herdr", socket: g.server, pane } : undefined;

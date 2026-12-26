@@ -270,10 +270,9 @@ export class Machine {
     return all.filter((l) => onPath(l.id, path));
   }
 
-  defaultLauncher(path: string): string {
-    const s = this.o.setting();
-    if ("kind" in s && (s.kind === "rex" || s.kind === "tmux" || s.kind === "herdr")) return s.kind;
-    return this.launchers(path)[0]?.id ?? "";
+  /** The launcher a launch naming none would use, beside the newest pi reporting: the setting's, as it would decide. */
+  defaultLauncher(newest: Report | undefined): string {
+    return this.o.launching.describe(this.o.setting(), newest ?? this.alone(undefined)).name;
   }
 
   // A launch the pircd before this one began and did not answer: it

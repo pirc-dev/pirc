@@ -20,7 +20,9 @@ message Computer {
   // How it can open a new session beside the others: a Rex tab, a tmux
   // window, a command of the person's.
   repeated Launcher launchers = 6;
-  // The launcher used when a launch names none; empty when it has none.
+  // What a launch naming no launcher uses, as the computer's setting
+  // decides beside its newest agent: a Launcher.id, or "command" for the
+  // person's own launch command; empty when it can launch nothing.
   string launcher = 7;
   // The versions of pircd and each adapter, and whether each is current.
   repeated Part parts = 8;

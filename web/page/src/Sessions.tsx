@@ -45,7 +45,8 @@ import type { Listing } from "./listing.ts";
 import { Invite } from "./Invite.tsx";
 import { hostedMode } from "./mode.ts";
 import { noFill } from "./fill.ts";
-import { type ActivityChoice, doingSaid, failure, loadActivity, type Need, need, NEEDS, saveActivity } from "./activity.ts";import { PendingLaunchCard, pendingOn } from "./PendingLaunch.tsx";
+import { type ActivityChoice, doingSaid, failure, loadActivity, type Need, need, NEEDS, saveActivity } from "./activity.ts";
+import { PendingLaunchCard, pendingOn } from "./PendingLaunch.tsx";
 
 
 // Which hosts and groups are folded, kept in this browser only. Everything

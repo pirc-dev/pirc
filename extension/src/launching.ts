@@ -25,6 +25,7 @@
 import { execFile, spawn as spawnChild, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { userInfo } from "node:os";
 
+import { configPath } from "./config.ts";
 import { LAUNCH_ENV, launchFolder, onPath, STARTED_MS } from "./launch.ts";
 import { herdrSession } from "./place.ts";
 import { rexBackground, rexBin, rexNewTab, rexServer, rexStarted, REX_BACKGROUND, type RexAt } from "./rex.ts";
@@ -111,16 +112,26 @@ type Method =
  */
 export type Opened =
   | { kind: "rex"; rex: string; server: string; block: string; env: NodeJS.ProcessEnv }
-  | { kind: "tmux"; tmux: string; server: string[]; pane: string; env: NodeJS.ProcessEnv }
-  | { kind: "herdr"; socket: string; pane: string };
+  // tmux's who: the pane's process and the server's ("<pane_pid> <pid>"),
+  // and herdr's terminal: what tells this pane from a later one given the
+  // same ID; left out, it is taken when the pane is first read.
+  | { kind: "tmux"; tmux: string; server: string[]; pane: string; who?: string; env: NodeJS.ProcessEnv }
+  | { kind: "herdr"; socket: string; pane: string; terminal?: string };
 
 export type Run = (cmd: string, args: string[], env: NodeJS.ProcessEnv) => Promise<string>;
 export const runTool: Run = (cmd, args, env) =>
   new Promise((resolve, reject) =>
-    execFile(cmd, args, { env, timeout: TMUX_MS, encoding: "utf8" }, (err, out, stderr) => (err ? reject(new Error((stderr || err.message).trim().split("\n")[0])) : resolve(out))),
+    execFile(cmd, args, { env, timeout: TMUX_MS, encoding: "utf8", maxBuffer: 8 * 1024 * 1024 }, (err, out, stderr) => (err ? reject(new Error((stderr || err.message).trim().split("\n")[0])) : resolve(out))),
   );
 
+// What a new agent does not get from the pi beside it: the token, the
+// launch ID (its own is set), pi's own marker and the mark of pircd's
+// service, which would make the agent act as that service.
+const NOT_PASSED = new Set(["PIRC_TOKEN", LAUNCH_ENV, "PI_CODING_AGENT", "PIRC_PIRCD_SERVICE"]);
+
 export interface LaunchingOptions {
+  // The account file the new agent joins: this pircd's (config.ts, configPath).
+  config?: string;
   // HOME and LANG for the new pi, and the folder the command runs in.
   home?: string;
   lang?: string;
@@ -252,7 +263,9 @@ export class Launching {
     out.HOME = this.home;
     const lang = this.o.lang ?? process.env.LANG;
     if (lang) out.LANG = lang;
-    for (const [k, v] of Object.entries(r.env)) if (/^(PI|PIRC)_/.test(k) && k !== "PIRC_TOKEN" && k !== LAUNCH_ENV && k !== "PI_CODING_AGENT") out[k] = v;
+    for (const [k, v] of Object.entries(r.env)) if (/^(PI|PIRC)_/.test(k) && !NOT_PASSED.has(k)) out[k] = v;
+    // This pircd's account, whatever the pi beside says or leaves out.
+    out.PIRC_CONFIG = this.o.config ?? configPath();
     // The Rex server the pi named, so that the new pi's background
     // sessions open there too; in Rex, its own server replaces it.
     if (r.rexServer) out.REX_SERVER = r.rexServer;
@@ -341,9 +354,9 @@ export class Launching {
     const tmux = this.find("tmux", e.PATH!) ?? "tmux";
     const window = (await run(tmux, [...server, "display-message", "-p", "-t", pane, "#{window_id}"], e)).trim();
     if (!window) throw new Error("tmux did not say which window pi is in");
-    const opened = (await run(tmux, [...server, "new-window", "-d", "-a", "-P", "-F", "#{pane_id}", "-t", window, ...named(name), ...folder(cwd), ...vars(env), "--", ...command], e)).trim();
-    await this.started(tmux, server, opened, e);
-    return opened ? { kind: "tmux", tmux, server, pane: opened, env: e } : undefined;
+    const opened = tmuxOpened(await run(tmux, [...server, "new-window", "-d", "-a", "-P", "-F", TMUX_OPENED, "-t", window, ...named(name), ...folder(cwd), ...vars(env), "--", ...command], e));
+    await this.started(tmux, server, opened.pane, e);
+    return opened.pane ? { kind: "tmux", tmux, server, ...opened, env: e } : undefined;
   }
 
   // A window in the background session "pirc" on the person's default
@@ -358,15 +371,17 @@ export class Launching {
     } catch {
       exists = false;
     }
-    const opened = exists
-      ? (await run(tmux, ["new-window", "-d", "-P", "-F", "#{pane_id}", "-t", `${target}:`, ...named(name), ...folder(cwd), ...vars(env), "--", ...command], e)).trim()
-      : (await run(tmux, ["new-session", "-d", "-P", "-F", "#{pane_id}", "-s", BACKGROUND_SESSION, ...named(name), ...folder(cwd), ...vars(env), "--", ...command], e)).trim();
+    const opened = tmuxOpened(
+      exists
+        ? await run(tmux, ["new-window", "-d", "-P", "-F", TMUX_OPENED, "-t", `${target}:`, ...named(name), ...folder(cwd), ...vars(env), "--", ...command], e)
+        : await run(tmux, ["new-session", "-d", "-P", "-F", TMUX_OPENED, "-s", BACKGROUND_SESSION, ...named(name), ...folder(cwd), ...vars(env), "--", ...command], e),
+    );
     if (!this.toldBackground) {
       this.toldBackground = true;
       this.o.log?.(`new agents open in tmux session ${BACKGROUND_SESSION}: tmux attach -t ${BACKGROUND_SESSION} shows them`);
     }
-    await this.started(tmux, [], opened, e);
-    return opened ? { kind: "tmux", tmux, server: [], pane: opened, env: e } : undefined;
+    await this.started(tmux, [], opened.pane, e);
+    return opened.pane ? { kind: "tmux", tmux, server: [], ...opened, env: e } : undefined;
   }
 
   // A pi that does not start closes its window, or leaves it dead.
@@ -463,6 +478,13 @@ export class Launching {
       }, s.timeoutMs);
     });
   }
+}
+
+/** What tmux prints of a pane it opened: its ID, its process and the server's. */
+export const TMUX_OPENED = "#{pane_id} #{pane_pid} #{pid}";
+export function tmuxOpened(out: string): { pane: string; who?: string } {
+  const [pane = "", ...who] = out.trim().split(" ");
+  return who.length === 2 ? { pane, who: who.join(" ") } : { pane };
 }
 
 /** The pane a herdr layout.apply made: its only pane's ID. */

@@ -197,7 +197,8 @@ export class ComputerService {
         const key = KEYS[v.key as keyof typeof KEYS];
         if (v.key && !key) return Promise.resolve(reject(INVALID, `no key ${v.key}`));
         if (key && (v.text || v.enter)) return Promise.resolve(reject(INVALID, "a key or text, not both"));
-        return pending.answer(v.launchId, key ? { key } : { text: v.text, enter: v.enter }).then((why) => (why ? reject(INVALID, why) : create(ComputerReplySchema)));
+        // Keys typed once per client and key, as a launch runs once.
+        return this.once(client, r.idempotencyKey, () => pending.answer(v.launchId, key ? { key } : { text: v.text, enter: v.enter }).then((why) => (why ? reject(INVALID, why) : create(ComputerReplySchema))));
       }
       case "restart":
       case "move":
@@ -231,12 +232,12 @@ export class ComputerService {
     const f = this.o.folder(folder);
     if ("problem" in f) return reject(INVALID, f.problem);
     const c = this.computer();
-    const by = launcher || c.launcher;
-    if (!known.headless && !c.launchers.some((l) => l.id === by)) return reject(INVALID, `no launcher ${by} on this computer`);
+    // A launcher the client named; none leaves it to the computer's setting.
+    if (!known.headless && launcher && !c.launchers.some((l) => l.id === launcher)) return reject(INVALID, `no launcher ${launcher} on this computer`);
     const launchId = as?.launchId || this.o.newLaunchId();
     const manifest = this.o.model.agents().find((m) => m.agent?.id === agent) ?? this.o.known?.().find((m) => m.agent?.id === agent);
     try {
-      await this.o.launch({ agent, folder, path: f.path, launcher: known.headless ? "" : by, name, resume, launchId, manifest, beside: as?.beside });
+      await this.o.launch({ agent, folder, path: f.path, launcher: known.headless ? "" : launcher, name, resume, launchId, manifest, beside: as?.beside });
     } catch (e) {
       return reject(INVALID, (e as Error).message);
     }
