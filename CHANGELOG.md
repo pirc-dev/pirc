@@ -8,6 +8,11 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- pi: other extensions' background work shows as the session's children,
+  with Stop, through a small contract on pi's event bus
+  (`background:started`, `:ended`, `:list` and `:stop`; docs/design.md,
+  "Background tasks from any extension"): a command an extension waits
+  on, processes it watches, a timer that will wake the agent.
 - pi: `/session`, `/export` and `/copy` run from the app and the web app.
   `/session` shows the session's file, message counts, tokens, context
   use and cost, as pi's does, in a sheet that copies it. `/export` writes

@@ -84,8 +84,9 @@ export interface PiModelOptions {
   saveFile?: (client: string, name: string, mimeType: string, data: Uint8Array) => Saved;
   // A file pircd saved (Attachment.path), kept as saveFile keeps one.
   takeFile?: (client: string, name: string, mimeType: string, path: string) => Saved;
-  /** What pi-subagents runs beside the session (subagents.ts). */
-  subagents?: {
+  /** What runs beside the session: pi-subagents' agents (subagents.ts) and
+   * other extensions' background tasks (background.ts). */
+  children?: {
     list(): Subagent[];
     stop(id: string): Promise<void>;
     message(id: string, text: string): Promise<void>;
@@ -320,7 +321,7 @@ export class PiModel {
 
   /** What runs beside the session now, as the session's children. */
   children(): void {
-    const kids = this.o.subagents?.list() ?? [];
+    const kids = this.o.children?.list() ?? [];
     const now = new Set(kids.map((k) => k.id));
     for (const c of [...this.model.state.children]) if (!now.has(c.id)) this.model.childRemoved(c.id);
     for (const k of kids) {
@@ -511,15 +512,15 @@ export class PiModel {
         // A task beside the session stopped or sent a message.
         if (c.body.case === "child") {
           const { childId, change, text } = c.body.value;
-          const subagents = this.o.subagents;
-          const k = subagents?.list().find((x) => x.id === childId);
-          if (!subagents || !k) throw new Refused(GONE, "that task has ended");
-          if (change === 1 && !k.canStop) throw new Refused(NOT_OFFERED, "a workflow run is stopped at the computer");
-          if (change === 2 && !k.canMessage) throw new Refused(NOT_OFFERED, "a workflow run takes no messages");
+          const children = this.o.children;
+          const k = children?.list().find((x) => x.id === childId);
+          if (!children || !k) throw new Refused(GONE, "that task has ended");
+          if (change === 1 && !k.canStop) throw new Refused(NOT_OFFERED, "this task is stopped at the computer");
+          if (change === 2 && !k.canMessage) throw new Refused(NOT_OFFERED, "this task takes no messages");
           if (change === 2 && !text.trim()) throw new Refused(INVALID, "an empty message");
           if (change !== 1 && change !== 2) throw new Refused(NOT_OFFERED, "not offered by this agent");
           try {
-            await (change === 1 ? subagents.stop(childId) : subagents.message(childId, text));
+            await (change === 1 ? children.stop(childId) : children.message(childId, text));
           } catch (e) {
             throw new Refused(e instanceof Gone ? GONE : FAILED, e instanceof Error ? e.message : String(e));
           }

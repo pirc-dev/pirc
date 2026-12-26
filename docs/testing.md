@@ -11,7 +11,8 @@ before pushing. This is how.
 node --experimental-transform-types --no-warnings web/test/demo.ts [port]
 ```
 
-Run it in the background; it runs until interrupted. It builds the page
+`PIRC_DEMO_EXTENSIONS` loads more pi extensions into its pi, their paths
+separated by `:`. Run it in the background; it runs until interrupted. It builds the page
 from this tree, then starts a relay, one interactive pi with the extension
 in a tmux server of its own, and pirc-web on `http://localhost:<port>`
 (7402 by default). When it is ready it prints:
@@ -57,6 +58,7 @@ on the words in the last message, checked in this order:
 | `long reply` | a long Markdown reply (about 4,000 words, with code and tables) streamed fast: what streaming costs the page |
 | `slow` | text streamed over twenty seconds: time to queue, steer or stop |
 | `wait` | two seconds of nothing, then short text, as a slow model |
+| `call <tool> <JSON>`, alone | a call of that tool with those arguments: another extension's tool |
 | anything else | short text, streamed at once |
 
 ## 3. Look

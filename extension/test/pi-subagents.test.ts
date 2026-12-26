@@ -178,7 +178,7 @@ async function modelSetup(bus: FakeBus) {
   const subagents = new Subagents(() => model?.children());
   subagents.listen(bus);
   const live = new Live(pi.api(), pi.ctx(), sink, () => new Uint8Array(32), "i1", "startup", "", { pi: "t", extension: "t" });
-  model = new PiModel(live, { sessionId: "s1", emit: (b) => sent.push(...b), subagents });
+  model = new PiModel(live, { sessionId: "s1", emit: (b) => sent.push(...b), children: subagents });
   await model.load();
   const state = () => (model.model.flush(), reduce(emptyState(), sent));
   const cmd = (body: any) => model.command(create(SessionCommandSchema, { idempotencyKey: "", body }), "phone");

@@ -31,7 +31,9 @@ process.on("SIGTERM", stop);
 
 const relay = await startRelay(h);
 // With a launcher that opens new agents with the demo's own pi arguments.
-const pi = await startPi(h, relay, relay.cmd("add-host", "--label", "laptop"), "pi", [join(repo, "extension/test/give-launcher.ts"), join(repo, "extension/test/ask-questions.ts")]);
+// PIRC_DEMO_EXTENSIONS: more extensions for its pi, paths separated by ":".
+const more = (process.env.PIRC_DEMO_EXTENSIONS ?? "").split(":").filter(Boolean);
+const pi = await startPi(h, relay, relay.cmd("add-host", "--label", "laptop"), "pi", [join(repo, "extension/test/give-launcher.ts"), join(repo, "extension/test/ask-questions.ts"), ...more]);
 const { cli } = await startWeb(h, relay, { label: "web", tls: false, port, echo: true });
 
 // Pairs a passkey in software and signs in with it, as a browser would.

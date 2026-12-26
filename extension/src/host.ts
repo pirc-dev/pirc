@@ -8,6 +8,7 @@ import { GONE, Refused } from "./model/session.ts";
 import { ModelAdapter } from "./model/adapter.ts";
 import { PiModel } from "./pi/model.ts";
 import type { Builtin } from "./pi/commands.ts";
+import { Background, children } from "./pi/background.ts";
 import { Subagents } from "./pi/subagents.ts";
 import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import type { ExtensionAPI, ExtensionContext, SessionEntry, SessionShutdownEvent, SessionStartEvent } from "@earendil-works/pi-coding-agent";
@@ -149,9 +150,12 @@ export class Host implements Sink {
   }, (message, type) => this.live?.onNotify(message, type));
   // What pi-subagents runs beside the session, its children on the
   // session model.
-  readonly subagents = new Subagents(() => {
+  readonly subagents = new Subagents(() => this.childrenChanged());
+  // What other extensions run or watch beside the session (pi/background.ts).
+  readonly background = new Background(() => this.childrenChanged());
+  private childrenChanged(): void {
     for (const m of this.models.values()) m.model.children();
-  });
+  }
   // What other extensions show around pi's input, shown to clients too.
   readonly widgets = new Widgets(() => this.live?.onExtensionUi());
   // Why extensions' messages reach clients only with History, if they do.
@@ -787,7 +791,7 @@ export class Host implements Sink {
         emit: (b) => entry.adapter.emitter(live.sessionId)(b),
         saveFile: (client, name, mimeType, data) => this.uploads.saveWhole(live.sessionId, client, name, mimeType, data),
         takeFile: (client, name, mimeType, path) => this.uploads.takeFile(live.sessionId, client, name, mimeType, path),
-        subagents: this.subagents,
+        children: children(this.subagents, this.background),
         builtins: this.builtins,
       }),
       adapter,

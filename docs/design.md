@@ -1785,6 +1785,32 @@ turns, it takes a prompt as ever. *Run* (pi 1.10.0, pi-subagents
 workflow. The other package of the name, the unscoped `pi-subagents`,
 announces its runs under other events and shapes, and is not read.
 
+**Background tasks from any extension.** An extension that runs or
+watches work beside a session (a command it waits on, processes started
+with `&`, a timer that will wake the agent) can show it as the session's
+child by a contract on pi's event bus, which the extension
+(`extension/src/pi/background.ts`) reads:
+
+- `background:started` `{ id, title, detail?, startedAt?, canStop? }`:
+  a task began, or changed; the same id again, what it leaves out as it
+  was. The id is unique across extensions: each prefixes its own name.
+- `background:ended` `{ id }`.
+- `background:list` `{}`: sent when the extension starts listening; each
+  extension answers by sending `background:started` for every task it
+  has, so one loaded before PiRC is seen too.
+- `background:stop` `{ id, requestId }`: the task's owner answers on
+  `background:stop:reply:<requestId>` with `{ success: true }`, or
+  `{ success: false, error }`, with `ended: true` when it no longer has
+  the task. An owner answers only for its own ids; with no answer in 8
+  seconds the Stop fails.
+
+Each task is a child of kind background task, running, its title one
+line of the title, its detail one line of the detail, with Stop when
+`canStop` is not false and no messages. What Stop does is the owner's to
+say. Children from pi-subagents and from this contract are listed
+together, and each Stop goes to the task's own source. Without an
+extension following it nothing is shown.
+
 **Questionnaires drawn by pi-tui-kit, answered by key.** pi-plan-mode's
 `plan_mode_question` asks one to three questions through
 @narumitw/pi-tui-kit's questionnaire dialog, and announces nothing. The

@@ -19,6 +19,8 @@
 //            a plan_mode_question call of two questions
 //   "approve <word>"  a bash call of `echo approve-<word>`, which the test
 //            extension ask-questions.ts asks about before it runs
+//   "call <tool> <JSON>"  a call of any tool with those arguments, for
+//            another extension's tool (the message is only that)
 // and a summary for pi's compaction request, whatever it quotes; after
 // three seconds when the conversation says "takes time".
 import { createServer, type Server } from "node:http";
@@ -164,6 +166,13 @@ export async function startFakeModel(): Promise<{ url: string; server: Server; r
       send({}, "tool_calls");
       return end();
     };
+    // The message's own text: pi may send it as content parts.
+    let plain = said;
+    try {
+      if (said.startsWith("[")) plain = (JSON.parse(said) as { text?: string }[]).map((c) => c.text ?? "").join("");
+    } catch {}
+    const any = /^call (\w+) (\{.*\})$/s.exec(plain.trim());
+    if (any) return call(any[1], JSON.parse(any[2]));
     if (said.includes("run failing")) return call("bash", { command: "echo about to fail; exit 3" });
     const approve = /\bapprove (\w+)/.exec(said);
     if (approve) return call("bash", { command: `echo approve-${approve[1]}` });
