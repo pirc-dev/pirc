@@ -202,10 +202,16 @@ export function Ask(p: { q: QuestionView; more: number; session: SessionView; ru
             <p>Only {agent}'s terminal can answer this. Once it does, the box to write in comes back here.</p>
             <p className="text-[12.5px] text-ink3 [overflow-wrap:anywhere]">{[where(p.session), p.session.cwd].filter(Boolean).join(" · ")}</p>
           </div>
-          <button className="edge inline-flex h-9 items-center gap-2 self-start px-3.5 text-sm font-semibold text-block ring-block ring-inset bg-block-wash ring-0 rounded-xl" onClick={() => void p.run("abort", {})}>
-            <span className="size-[9px] rounded-[1.5px] bg-current" aria-hidden="true" />Stop turn
-          </button>
-          <p className="-mt-1 text-[12.5px] text-ink3">Stop turn ends {agent}'s turn; the dialog stays in the terminal until it is answered there.</p>
+          {/* Stop only while there is a turn to stop: a command's dialog
+              (pi's /mcp) runs with none, and the session refuses abort. */}
+          {(p.session.requests?.includes("abort") ?? p.session.working) && (
+            <>
+              <button className="edge inline-flex h-9 items-center gap-2 self-start px-3.5 text-sm font-semibold text-block ring-block ring-inset bg-block-wash ring-0 rounded-xl" onClick={() => void p.run("abort", {})}>
+                <span className="size-[9px] rounded-[1.5px] bg-current" aria-hidden="true" />Stop turn
+              </button>
+              <p className="-mt-1 text-[12.5px] text-ink3">Stop turn ends {agent}'s turn; the dialog stays in the terminal until it is answered there.</p>
+            </>
+          )}
         </>
       )}
       {q.answerable && q.kind === "confirm" && (

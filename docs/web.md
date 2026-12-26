@@ -858,8 +858,9 @@ HTTPS). On iOS, push works only for an app added to the home screen (iOS
   what is still unanswered ("Answer Checks to send."). Reason: all of the
   questions at once ran past the dock's height on a phone, with Send
   greyed for no reason shown; and one only pi's terminal can answer says so, with where pi
-  runs and its folder, and Stop, which ends the turn but leaves the
-  dialog open in the terminal; the tool call
+  runs and its folder, and, while a turn runs, Stop, which ends the turn
+  but leaves the dialog open in the terminal (a command's dialog, such as
+  /mcp's, has no turn to stop); the tool call
   it holds up says "Waiting for you". `?` in the accent colour marks a
   session that asks, in the list and the chat, and the list's counts
   count each session once, asking before working before new, so that

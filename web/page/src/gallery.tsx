@@ -139,7 +139,7 @@ const sessions: SessionView[] = [
   // Pinned first in the list, on every device.
   session("studio", "work", "web", { name: "Bundle diet", said: "The bundle is down to 182 kB. Open a PR?", ago: 3, pinned: 2 }),
   // Its extension takes files as well as images.
-  session("studio", "work", "relay", { name: "Reconnect after sleep", working: true, said: "Go with B and add a test for it", you: true, ago: 1, requests: ["prompt", "attachment_chunk"], sessionModel: runs("pi", "pi", { status: 2, agentsHere: AGENTS_HERE, noPerson: ["e7"], children: [
+  session("studio", "work", "relay", { name: "Reconnect after sleep", working: true, said: "Go with B and add a test for it", you: true, ago: 1, requests: ["prompt", "attachment_chunk", "abort"], sessionModel: runs("pi", "pi", { status: 2, agentsHere: AGENTS_HERE, noPerson: ["e7"], children: [
     { id: "m1", parentId: "", kind: 5, title: "live updates for artifact https://claude.ai/artifact/3f2a9c…", detail: "live updates for artifact https://claude.ai/artifact/3f2a9c1e-77b0-4d2e-9a51-0c8e5d1b2f64", status: 2, stopReason: 0, model: "", canStop: true, canMessage: false, hasEntries: false, startedAt: Date.now() - 2 * 3_600_000 - 600_000 },
     { id: "b1", parentId: "", kind: 3, title: "S=/private/tmp/agent-scratch/run-checks…", detail: 'S=/private/tmp/agent-scratch/run-checks; tail -f "$S/sim.log" | grep --line-buffered TestFlight', status: 2, stopReason: 0, model: "", canStop: true, canMessage: false, hasEntries: false, startedAt: Date.now() - 4 * 86_400_000 - 3_600_000 },
     { id: "a1", parentId: "", kind: 1, title: "Explore how the relay closes idle sockets", detail: "", status: 2, stopReason: 0, model: "haiku", canStop: false, canMessage: true, hasEntries: true },
@@ -590,8 +590,9 @@ function Gallery() {
   else if (screen === "chat" || screen === "working" || screen === "asks" || open !== undefined) {
     const picked = sessions.find((s) => s.id === open) ?? relay;
     const done = screen === "chat" || (open !== undefined && !picked.working);
+    const idle = new URLSearchParams(location.search).has("idle");
     // &idle: no turn running, as with a command's dialog (/mcp's).
-    chat = <Chat key={open ?? screen} id={picked.id} session={{ ...picked, working: !done && !new URLSearchParams(location.search).has("idle") }} chat={chatOf(done ? finished : screen === "asks" && open === undefined ? waiting : working)} back={back} wide={wide} sessions={sessions} follow={setOpen} show={(s) => {
+    chat = <Chat key={open ?? screen} id={picked.id} session={{ ...picked, working: !done && !idle, ...(idle && picked.requests ? { requests: picked.requests.filter((r) => r !== "abort") } : {}) }} chat={chatOf(done ? finished : screen === "asks" && open === undefined ? waiting : working)} back={back} wide={wide} sessions={sessions} follow={setOpen} show={(s) => {
       setScope(s);
       if (!wide) setOpen(undefined);
     }} />;
