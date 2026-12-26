@@ -1,8 +1,10 @@
 // Files sent with a message: their chunks, in order and paced, then the
 // Prompt naming them; refused where the session does not take them.
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:fixnum/fixnum.dart';
+import 'package:flutter/widgets.dart' show FileImage, MemoryImage;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc/app/model.dart';
 import 'package:pirc/core/attachments.dart';
@@ -114,12 +116,12 @@ void main() {
   test('files over the cap together are refused before any chunk goes', () async {
     final (m, sent) = model(['prompt', 'attachment_chunk', 'history_request']);
     final o = await m.prompt(idOf(m), 'big', files: [
-      OutgoingFile(name: 'a', mimeType: 'application/octet-stream', data: Uint8List(attachmentsMax ~/ 2 + 1)),
-      OutgoingFile(name: 'b', mimeType: 'application/octet-stream', data: Uint8List(attachmentsMax ~/ 2 + 1)),
+      OutgoingFile(name: 'a', mimeType: 'application/octet-stream', data: Uint8List(6000000)),
+      OutgoingFile(name: 'b', mimeType: 'application/octet-stream', data: Uint8List(6000000)),
     ]);
-    expect((o.ok, o.message), (false, 'the files come to more than 10 MB'));
+    expect((o.ok, o.message), (false, "The files come to 12 MB. A message's files go up to 10 MB."));
     expect(sent, isEmpty);
-    expect(fitTogether(m.pending(idOf(m)).single.files!).length, 1, reason: 'Edit puts back what fits');
+    expect(fitTogether(m.pending(idOf(m)).single.files!, max: chunkedAttachmentsMax).length, 1, reason: 'Edit puts back what fits');
   });
 
   test('a retry sends the chunks again from offset 0', () async {
@@ -173,10 +175,152 @@ void main() {
       {'name': 'big.mov', 'mimeType': 'video/quicktime', 'size': 50 << 20},
       {'name': 'b.txt', 'size': 5, 'data': bytes(5)},
     ], 10);
-    expect([for (final f in r.files) (f.name, f.mimeType, f.data.length)], [('a.txt', 'text/plain', 6)]);
-    expect(r.problem, '2 files are too large: the files of a message come to 10 MB at most.');
+    expect([for (final f in r.files) (f.name, f.mimeType, f.size)], [('a.txt', 'text/plain', 6)]);
+    expect(r.problem, "2 files are too large. A message's files go up to 512 MB.");
     expect(sizeText(820), '820 bytes');
     expect(sizeText(14 * 1000), '14 KB');
     expect(sizeText(3200 * 1000), '3.2 MB');
+    expect(sizeText(3100 * 1000 * 1000), '3.1 GB');
+    expect(sizeText(attachmentsMax), '512 MB');
+  });
+
+  group('to a v2 computer', () {
+    // A session whose chat its v2 link gives: its files go as the link's
+    // uploads (hosted/model_requests.dart), which this test plays.
+    (PircModel, List<SessionMessage>) v2() {
+      final (m, sent) = model(['prompt', 'attachment_chunk', 'history_request']);
+      m.client.modelChat(ref, const ChatView(items: [], truncated: false, loading: false));
+      return (m, sent);
+    }
+
+    OutgoingFile big(String name, int size, List<(int, int)> reads) => OutgoingFile(
+          name: name,
+          mimeType: 'video/quicktime',
+          size: size,
+          read: (offset, length) async {
+            reads.add((offset, length));
+            return Uint8List(length);
+          },
+        );
+
+    test('no chunks: the Prompt names its files, which wait for the link by their IDs; progress told as parts are taken; sent, they are let go', () async {
+      final (m, sent) = v2();
+      final id = idOf(m);
+      final reads = <(int, int)>[];
+      final f = big('clip.mov', 300 << 20, reads);
+      final done = m.prompt(id, 'look', files: [f]);
+      await pumpEventQueue();
+      expect(sent.map((s) => s.whichBody()), [SessionMessage_Body.prompt]);
+      final a = sent.single.prompt.attachments.single;
+      expect((a.name, a.size.toInt()), ('clip.mov', 300 << 20));
+      final u = uploads[a.id]!;
+      expect(identical(u.file, f), isTrue);
+      expect(reads, isEmpty, reason: 'read as the link sends, not before');
+      expect((m.pending(id).single.upload, m.pending(id).single.sent, m.pending(id).single.total), ('sending', 0, 300 << 20));
+      u.acked = 100 << 20;
+      u.onPart!();
+      expect(m.pending(id).single.sent, 100 << 20);
+      u.acked = f.size;
+      u.complete = true;
+      answer(m, sent.single.prompt.requestId);
+      expect((await done).ok, isTrue);
+      expect((m.pending(id).single.upload, m.pending(id).single.sent), ('sent', 300 << 20));
+      expect(uploads[a.id], isNull);
+    });
+
+    test('over 512 MB together: refused, as the person reads it; nothing sent', () async {
+      final (m, sent) = v2();
+      final o = await m.prompt(idOf(m), '', files: [big('ubuntu.iso', 3100 * 1000 * 1000, [])]);
+      expect(o.message, "ubuntu.iso is 3.1 GB. A message's files go up to 512 MB.");
+      expect(sent, isEmpty);
+    });
+
+    test('the connection gone while its files go: paused, not failed; tried again by itself, carrying on under the same IDs', () async {
+      final (m, sent) = v2();
+      final id = idOf(m);
+      final done = m.prompt(id, 'clip', files: [big('clip.mov', 10 << 20, [])]);
+      await pumpEventQueue();
+      final first = sent.single.prompt;
+      final u = uploads[first.attachments.single.id]!;
+      u.acked = 4 << 20;
+      u.cut = true;
+      m.client.onFrame(Frame(routed: Routed(session: ref, payload: SessionMessage(error: Error(requestId: first.requestId, code: ErrorCode.ERROR_CODE_SESSION_GONE, message: 'the connection to the computer dropped before it answered')).writeToBuffer())));
+      await done;
+      final p = m.pending(id).single;
+      expect((p.state, p.upload, p.sent), ('sending', 'paused', 4 << 20));
+      sent.clear();
+      m.resumeUploads();
+      await pumpEventQueue();
+      final again = sent.single.prompt;
+      expect(again.attachments.single.id, first.attachments.single.id, reason: 'the same upload, to carry on from what was taken');
+      expect(identical(uploads[again.attachments.single.id], u), isTrue);
+      expect((u.acked, u.cut, m.pending(id).single.upload), (4 << 20, false, 'sending'));
+    });
+
+    test('a refusal that is not the connection fails it, with why', () async {
+      final (m, sent) = v2();
+      final id = idOf(m);
+      final done = m.prompt(id, 'clip', files: [big('clip.mov', 10 << 20, [])]);
+      await pumpEventQueue();
+      m.client.onFrame(Frame(routed: Routed(session: ref, payload: SessionMessage(error: Error(requestId: sent.single.prompt.requestId, code: ErrorCode.ERROR_CODE_INVALID, message: 'no room on the disk')).writeToBuffer())));
+      expect((await done).message, 'no room on the disk');
+      expect((m.pending(id).single.state, m.pending(id).single.upload, m.pending(id).single.error), ('failed', 'failed', 'no room on the disk'));
+    });
+
+    test('the computer busy with them (another prompt names them): paused, to try again later, even with all taken', () async {
+      final (m, sent) = v2();
+      final id = idOf(m);
+      final done = m.prompt(id, 'clip', files: [big('clip.mov', 10 << 20, [])]);
+      await pumpEventQueue();
+      final u = uploads[sent.single.prompt.attachments.single.id]!
+        ..acked = 10 << 20
+        ..complete = true;
+      m.client.onFrame(Frame(routed: Routed(session: ref, payload: SessionMessage(error: Error(requestId: sent.single.prompt.requestId, code: ErrorCode.ERROR_CODE_BUSY, message: 'a prompt naming this upload is with the agent')).writeToBuffer())));
+      await done;
+      expect((m.pending(id).single.upload, u.complete), ('paused', true));
+    });
+
+    test('no room on the computer (7): failed, with its words', () async {
+      final (m, sent) = v2();
+      final id = idOf(m);
+      final done = m.prompt(id, 'clip', files: [big('clip.mov', 10 << 20, [])]);
+      await pumpEventQueue();
+      m.client.onFrame(Frame(routed: Routed(session: ref, payload: SessionMessage(error: Error(requestId: sent.single.prompt.requestId, code: ErrorCode.ERROR_CODE_RATE_LIMITED, message: 'too many uploads held')).writeToBuffer())));
+      await done;
+      expect((m.pending(id).single.upload, m.pending(id).single.error), ('failed', 'too many uploads held'));
+    });
+
+    test('stopped by the person: the message goes, its upload told to stop', () async {
+      final (m, sent) = v2();
+      final id = idOf(m);
+      unawaited(m.prompt(id, 'clip', files: [big('clip.mov', 10 << 20, [])]));
+      await pumpEventQueue();
+      final u = uploads[sent.single.prompt.attachments.single.id]!;
+      m.cancelUpload(id, m.pending(id).single.key);
+      expect(m.pending(id), isEmpty);
+      expect(u.cancelled, isTrue);
+      expect(uploads[sent.single.prompt.attachments.single.id], isNull);
+    });
+  });
+
+  test("a file's chunks read in ranges as they go, never whole", () async {
+    final reads = <(int, int)>[];
+    final f = OutgoingFile(name: 'a', mimeType: 'x', size: chunkBytes * 2 + 3, read: (o, n) async {
+      reads.add((o, n));
+      return Uint8List(n);
+    });
+    final chunks = await chunksOf('f', f).toList();
+    expect([for (final c in chunks) (c.offset.toInt(), c.data.length)], [(0, chunkBytes), (chunkBytes, chunkBytes), (2 * chunkBytes, 3)]);
+    expect(reads, [(0, chunkBytes), (chunkBytes, chunkBytes), (2 * chunkBytes, 3)]);
+  });
+
+  test("a file as the views take it: a video's picture from its preview, a held image's own bytes, else none", () {
+    final video = OutgoingFile(name: 'clip.mov', mimeType: 'video/quicktime', size: 9, read: (o, n) async => Uint8List(n), path: '/tmp/x/clip.mov', preview: '/tmp/x/.preview-1.jpg');
+    final v = uploadFileOf(video);
+    expect((v.name, v.mimeType, v.size), ('clip.mov', 'video/quicktime', 9));
+    expect((v.preview as FileImage).file.path, '/tmp/x/.preview-1.jpg');
+    expect(uploadFileOf(OutgoingFile(name: 'a.png', mimeType: 'image/png', data: bytes(4))).preview, isA<MemoryImage>());
+    expect(uploadFileOf(OutgoingFile(name: 'a.zip', mimeType: 'application/zip', data: bytes(4))).preview, isNull);
+    expect(video.withPreview(null).preview, isNull);
   });
 }

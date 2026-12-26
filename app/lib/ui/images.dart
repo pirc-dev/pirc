@@ -13,7 +13,9 @@ import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 
 import '../app/outside.dart';
+import '../core/attachments.dart';
 import '../core/images.dart';
+import 'files.dart' show fitFiles, withPreviews;
 import 'look.dart';
 import 'adaptive.dart';
 
@@ -56,6 +58,34 @@ Future<({List<StoredImage> images, String? problem})> pickImages(int room, {Imag
   final files = await goingOutside(() => (picker ?? ImagePicker()).pickMultiImage(maxWidth: imageSide, maxHeight: imageSide, imageQuality: 85, limit: room > 1 ? room : null));
   return _checked(files, room);
 }
+
+// Pictures and videos from the phone's photos, for a session that takes
+// files: the pictures made to fit as pickImages makes them, at most room
+// of them; each video a file as it is, read from where the picker left
+// it, while the files fit in fileRoom bytes; with why any could not go.
+Future<({List<StoredImage> images, List<OutgoingFile> files, String? problem})> pickMedia(int room, int fileRoom, {ImagePicker? picker}) async {
+  final picked = await goingOutside(() => (picker ?? ImagePicker()).pickMultipleMedia(maxWidth: imageSide, maxHeight: imageSide, imageQuality: 85));
+  final stills = [for (final f in picked) if (!isVideo(f)) f];
+  final videos = [
+    for (final f in picked)
+      if (isVideo(f)) <Object?, Object?>{'name': f.name, 'mimeType': f.mimeType ?? videoType(f.name), 'path': f.path, 'size': await f.length()},
+  ];
+  final r = stills.isEmpty ? (images: const <StoredImage>[], problem: null) : await _checked(stills, room);
+  final v = fitFiles(videos, fileRoom);
+  return (images: r.images, files: await withPreviews(v.files), problem: v.problem ?? r.problem);
+}
+
+const _videoTypes = {'mov': 'video/quicktime', 'mp4': 'video/mp4', 'm4v': 'video/x-m4v', '3gp': 'video/3gpp', 'webm': 'video/webm', 'mkv': 'video/x-matroska', 'avi': 'video/x-msvideo'};
+
+String? _extension(String name) {
+  final dot = name.lastIndexOf('.');
+  return dot < 0 ? null : name.substring(dot + 1).toLowerCase();
+}
+
+// A picked item that is a video, by its type or else its name.
+bool isVideo(XFile f) => f.mimeType?.startsWith('video/') ?? _videoTypes.containsKey(_extension(f.name));
+
+String videoType(String name) => _videoTypes[_extension(name)] ?? 'application/octet-stream';
 
 // A photo taken with the camera, as the web's file input offers on a phone,
 // made to fit and checked as the photos' are; none when the camera was

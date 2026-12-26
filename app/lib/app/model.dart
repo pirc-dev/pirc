@@ -9,6 +9,9 @@ import 'package:fixnum/fixnum.dart';
 import 'package:flutter/foundation.dart';
 
 import '../core/attachments.dart';
+import '../hosted/model_link.dart' show dropped;
+import '../ui/files.dart' show removeCopy;
+import 'awake.dart';
 import '../core/client.dart';
 import '../core/conversation.dart';
 import '../core/images.dart';
@@ -29,6 +32,12 @@ const askingMaxMs = 30 * 60 * 1000;
 // the session, and give up after backlogWaitMs of it.
 const backlogMax = 1 << 20;
 const backlogWaitMs = 60 * 1000;
+
+// A message's progress is told at most this often while its files go.
+const progressMs = 250;
+// A paused message is tried again this often, for this long.
+const resumeMs = 5 * 1000;
+const pausedMaxMs = 30 * 60 * 1000;
 
 class PircModel extends ChangeNotifier {
   // publicKey: this phone's, so that the relay's list of keys marks its own.
@@ -348,6 +357,8 @@ class PircModel extends ChangeNotifier {
   @override
   void dispose() {
     _gone = true;
+    if (_progressTimer != null) client.clock.clearTimeout(_progressTimer!);
+    if (_resumeTimer != null) client.clock.clearTimeout(_resumeTimer!);
     for (final t in _lostTimers.values) {
       client.clock.clearTimeout(t);
     }
@@ -462,18 +473,35 @@ class PircModel extends ChangeNotifier {
   // Sends a message; it shows until pi's copy of it does. delivery is
   // "steer" or "followUp" while pi works.
   // Sends a message, with images (each within pi's limits, attach.dart)
-  // and files, whose bytes go first.
-  // A retry passes its files' ids again (fileIds), so that their chunks
-  // start those uploads afresh rather than leave them counted against the
-  // session's cap.
+  // and files, whose bytes go first: to a v2 computer as its link's
+  // uploads, read from disk as they go, else as AttachmentChunks.
+  // A retry passes its files' ids again (fileIds): a v2 upload carries on
+  // from what the computer took, chunks start afresh rather than leave
+  // those uploads counted against the session's cap.
   Future<Outcome> prompt(String id, String text,
-      {List<StoredImage> images = const [], List<OutgoingFile> files = const [], List<String>? fileIds, String? delivery, int? retryKey}) async {
+      {List<StoredImage> images = const [], List<OutgoingFile> files = const [], List<String>? fileIds, String? delivery, int? retryKey}) {
+    if (files.isEmpty) return _prompt(id, text, images: images, files: files, fileIds: fileIds, delivery: delivery, retryKey: retryKey);
+    // The app kept running, and its connection open, while they go.
+    return keptAwake(() => _prompt(id, text, images: images, files: files, fileIds: fileIds, delivery: delivery, retryKey: retryKey));
+  }
+
+  Future<Outcome> _prompt(String id, String text,
+      {required List<StoredImage> images, required List<OutgoingFile> files, List<String>? fileIds, String? delivery, int? retryKey}) async {
     final items = client.chat(id)?.items ?? const [];
     final key = retryKey ?? _nextKey++;
     final requestId = client.id();
     final ids = fileIds != null && fileIds.length == files.length ? fileIds : [for (final _ in files) client.id()];
+    final onModel = client.onModel(id);
+    final going = onModel ? [for (final (n, f) in files.indexed) uploads.put(ids[n], f)] : const <FileUpload>[];
+    for (final u in going) {
+      u.cancelled = false;
+      u.cut = false;
+      u.onPart = () => _progressed(id, key);
+    }
     final sent = Pending<StoredImage>(
         key: key, requestId: requestId, text: text, images: images.isEmpty ? null : images, files: files.isEmpty ? null : files, fileIds: files.isEmpty ? null : ids,
+        uploads: files.isEmpty ? null : [for (final (n, f) in files.indexed) (name: f.name, sent: onModel ? going[n].acked : 0, total: f.size)],
+        upload: files.isEmpty ? null : 'sending',
         delivery: delivery, state: 'sending', before: userIds(items));
     _pending[id] = [...pending(id).where((p) => p.key != key), sent];
     notifyListeners();
@@ -489,12 +517,8 @@ class PircModel extends ChangeNotifier {
     }
 
     if (ahead != null) await ahead;
-    final total = files.fold(0, (n, f) => n + f.data.length);
-    final unsent = files.isEmpty
-        ? null
-        : total > attachmentsMax
-            ? 'the files come to more than ${sizeText(attachmentsMax)}'
-            : await _sendFiles(id, files, ids);
+    final big = files.isEmpty ? null : tooBig(files, onModel ? attachmentsMax : chunkedAttachmentsMax);
+    final unsent = big ?? (files.isEmpty || onModel ? null : await _sendFiles(id, key, files, ids));
     if (unsent != null) {
       done();
       return _answer(id, key, outcome(errorReply(requestId, ErrorCode.ERROR_CODE_INVALID, unsent)));
@@ -506,7 +530,7 @@ class PircModel extends ChangeNotifier {
         text: text,
         images: [for (final i in images) Image(mimeType: i.mimeType, data: i.data)],
         attachments: [
-          for (final (n, f) in files.indexed) Attachment(id: ids[n], name: f.name, mimeType: f.mimeType, size: Int64(f.data.length)),
+          for (final (n, f) in files.indexed) Attachment(id: ids[n], name: f.name, mimeType: f.mimeType, size: Int64(f.size)),
         ],
         delivery: delivery == 'steer'
             ? Delivery.DELIVERY_STEER
@@ -515,9 +539,142 @@ class PircModel extends ChangeNotifier {
                 : Delivery.DELIVERY_UNSPECIFIED,
       ),
     );
-    final reply = client.ask(id, m, () => client.compacting(id) || (client.asking(id) && now() - asked < askingMaxMs));
-    done();
-    return _answer(id, key, outcome(await reply));
+    // Waited for while its files go, part by part.
+    final reply = client.ask(id, m, () => going.any((u) => u.busy) || client.compacting(id) || (client.asking(id) && now() - asked < askingMaxMs));
+    // Chunks went ahead of the Prompt, which now holds the next message's
+    // place; a v2 link's uploads go with the Prompt, so the next waits for
+    // its answer.
+    if (!onModel) done();
+    final o = outcome(await reply);
+    if (onModel) done();
+    if (files.isEmpty) return _answer(id, key, o);
+    return _filesAnswered(id, key, o, files, ids, going);
+  }
+
+  // A message with files answered: sent, its copies removed; stopped by
+  // the person; or, when the computer could not be reached while its
+  // files were on their way, paused, to carry on by itself.
+  Outcome _filesAnswered(String id, int key, Outcome o, List<OutgoingFile> files, List<String> ids, List<FileUpload> going) {
+    if (going.any((u) => u.cancelled)) return o;
+    final whole = going.every((u) => u.complete);
+    // The computer busy with these files under another prompt: later too.
+    if (!o.ok && going.isNotEmpty && ((!whole && (going.any((u) => u.cut) || _unreached(o))) || o.code == 'BUSY')) {
+      _set(id, key, (p) => p.copyWith(upload: 'paused', uploads: _uploadsOf(p, going)));
+      _pausedSince.putIfAbsent('$id\n$key', now);
+      _resumeSoon();
+      notifyListeners();
+      return o;
+    }
+    _pausedSince.remove('$id\n$key');
+    if (o.ok) {
+      for (final i in ids) {
+        uploads.remove(i);
+      }
+      for (final f in files) {
+        unawaited(removeCopy(f));
+      }
+    }
+    _set(id, key, (p) => p.copyWith(upload: o.ok ? 'sent' : 'failed', uploads: _uploadsOf(p, going, sentAll: o.ok)));
+    return _answer(id, key, o);
+  }
+
+  // Whether a request went unanswered for want of the computer: no
+  // connection, or no answer in time.
+  static bool _unreached(Outcome o) => o.code == 'TIMEOUT' || o.code == 'BUSY' || o.message == 'not connected to the computer' || o.message == dropped;
+
+  List<({String name, int sent, int total})>? _uploadsOf(Pending<StoredImage> p, List<FileUpload> going, {bool sentAll = false}) {
+    final u = p.uploads;
+    if (u == null) return null;
+    return [
+      for (final (n, x) in u.indexed) (name: x.name, sent: sentAll ? x.total : n < going.length ? going[n].acked : x.sent, total: x.total),
+    ];
+  }
+
+  void _set(String id, int key, Pending<StoredImage> Function(Pending<StoredImage>) change) {
+    _pending[id] = [for (final p in pending(id)) p.key == key ? change(p) : p];
+  }
+
+  // A file's part taken: the message's progress, told at most every
+  // progressMs.
+  void _progressed(String id, int key) {
+    final p = pending(id).where((p) => p.key == key).firstOrNull;
+    if (p == null || p.fileIds == null) return;
+    final going = [for (final i in p.fileIds!) uploads[i]];
+    if (going.any((u) => u == null)) return;
+    _set(id, key, (p) => p.copyWith(upload: 'sending', uploads: _uploadsOf(p, [for (final u in going) u!])));
+    if (_progressTimer != null) return;
+    final since = now() - _progressTold;
+    if (since >= progressMs) {
+      _progressTold = now();
+      notifyListeners();
+      return;
+    }
+    _progressTimer = client.clock.setTimeout(() {
+      _progressTimer = null;
+      _progressTold = now();
+      if (!_gone) notifyListeners();
+    }, progressMs - since);
+  }
+
+  Object? _progressTimer;
+  var _progressTold = 0;
+
+  // Paused messages, by session and key: since when.
+  final _pausedSince = <String, int>{};
+  Object? _resumeTimer;
+
+  // Paused messages tried again every resumeMs, each while it has been
+  // paused less than pausedMaxMs; then failed.
+  void _resumeSoon() {
+    if (_resumeTimer != null || _gone) return;
+    _resumeTimer = client.clock.setTimeout(() {
+      _resumeTimer = null;
+      if (!_gone) resumeUploads();
+    }, resumeMs);
+  }
+
+  /// Tries each paused message again, carrying on from where its files
+  /// stopped; one paused too long fails, with why.
+  void resumeUploads() {
+    for (final id in [..._pending.keys]) {
+      for (final p in pending(id)) {
+        if (p.upload != 'paused') continue;
+        final since = _pausedSince['$id\n${p.key}'] ?? now();
+        if (now() - since > pausedMaxMs) {
+          _pausedSince.remove('$id\n${p.key}');
+          _set(id, p.key, (p) => p.copyWith(upload: 'failed', state: 'failed', error: 'the computer could not be reached to send the files'));
+          notifyListeners();
+          continue;
+        }
+        if (session(id) == null) {
+          _resumeSoon();
+          continue;
+        }
+        _set(id, p.key, (p) => p.copyWith(upload: 'sending'));
+        unawaited(retry(id, p));
+      }
+    }
+  }
+
+  /// Stops a message's files on their way, and drops the message.
+  void cancelUpload(String id, int key) {
+    final p = pending(id).where((p) => p.key == key).firstOrNull;
+    if (p == null) return;
+    _drop(id, p);
+    notifyListeners();
+  }
+
+  // A message dropped, with its files' uploads stopped and copies removed.
+  void _drop(String id, Pending<StoredImage> p) {
+    for (final i in p.fileIds ?? const <String>[]) {
+      uploads[i]?.cancelled = true;
+      uploads.remove(i);
+    }
+    for (final f in p.files ?? const <OutgoingFile>[]) {
+      unawaited(removeCopy(f));
+    }
+    _pausedSince.remove('$id\n${p.key}');
+    _pending[id] = [for (final x in pending(id)) if (x.key != p.key) x];
   }
 
   Outcome _answer(String id, int key, Outcome o) {
@@ -534,25 +691,37 @@ class PircModel extends ChangeNotifier {
   Future<Outcome> retry(String id, Pending<StoredImage> p) =>
       prompt(id, p.text, images: p.images ?? const [], files: p.files ?? const [], fileIds: p.fileIds, delivery: p.delivery, retryKey: p.key);
 
-  // Sends files' chunks, each once the connection holds back less than
-  // backlogMax for the session; why not, if they could not all go.
-  Future<String?> _sendFiles(String id, List<OutgoingFile> files, List<String> ids) async {
+  // Sends files' chunks, each read as it goes and sent once the connection
+  // holds back less than backlogMax for the session; why not, if they
+  // could not all go.
+  Future<String?> _sendFiles(String id, int key, List<OutgoingFile> files, List<String> ids) async {
     if (!client.takes(id, takesFiles)) return "this session's extension does not take files; update it";
+    final sent = [for (final _ in files) 0];
     for (final (n, f) in files.indexed) {
-      for (final c in chunksOf(ids[n], f.data)) {
+      await for (final c in chunksOf(ids[n], f)) {
         final until = now() + backlogWaitMs;
         while (client.waiting(id) > backlogMax) {
           if (now() > until) return 'the computer is not taking the files';
           await Future<void>.delayed(const Duration(milliseconds: 50));
         }
+        if (pending(id).every((p) => p.key != key)) return 'stopped';
         if (!client.tell(id, SessionMessage(attachmentChunk: c))) return 'not connected to the computer';
+        sent[n] += c.data.length;
+        _set(id, key, (p) => p.copyWith(uploads: [for (final (i, u) in (p.uploads ?? const <({String name, int sent, int total})>[]).indexed) (name: u.name, sent: sent[i], total: u.total)]));
+        _progressedChunks();
       }
     }
     return null;
   }
 
+  void _progressedChunks() {
+    if (now() - _progressTold < progressMs) return;
+    _progressTold = now();
+    notifyListeners();
+  }
+
   void dismiss(String id, Pending<StoredImage> p) {
-    _pending[id] = [for (final x in pending(id)) if (x.key != p.key) x];
+    _drop(id, p);
     notifyListeners();
   }
 

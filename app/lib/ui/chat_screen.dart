@@ -1483,7 +1483,7 @@ class _Unsent extends StatelessWidget {
       _Bubble(
         text: p.text,
         images: [for (final i in p.images ?? const <StoredImage>[]) i.data],
-        files: [for (final f in p.files ?? const <OutgoingFile>[]) (name: f.name, size: f.data.length)],
+        files: [for (final f in p.files ?? const <OutgoingFile>[]) (name: f.name, size: f.size)],
         faded: !trouble,
         refused: trouble,
       ),
@@ -2285,8 +2285,11 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
     setState(() {});
   }
 
+  // The most a message's files come to for this session's computer.
+  int get _fileMax => widget.model.client.onModel(widget.session.id) ? attachmentsMax : chunkedAttachmentsMax;
+
   // The bytes of files still free in the message.
-  int get _fileRoom => attachmentsMax - widget.files.value.fold(0, (n, f) => n + f.data.length);
+  int get _fileRoom => _fileMax - widget.files.value.fold(0, (n, f) => n + f.size);
 
   // Where it comes from: the camera, the photos, or, for a session that
   // takes them, a file.
@@ -2299,7 +2302,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
       (context) => Sheet(title: files ? 'Add to the message' : 'Add an image', done: 'Cancel', children: [
         SheetGroup(children: [
           if (room > 0) SheetRow(label: 'Take a photo', onTap: () => Navigator.of(context).pop('camera')),
-          if (room > 0) SheetRow(label: 'Choose from your photos', onTap: () => Navigator.of(context).pop('photos')),
+          if (room > 0 || files) SheetRow(label: 'Choose from your photos', onTap: () => Navigator.of(context).pop('photos')),
           if (files) SheetRow(label: 'Choose a file', onTap: () => Navigator.of(context).pop('file')),
         ]),
       ]),
@@ -2308,8 +2311,8 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
     setState(() => _problem = null);
     if (from == 'file') {
       final left = _fileRoom;
-      if (left <= 0) return setState(() => _problem = 'The files of a message come to ${sizeText(attachmentsMax)} at most.');
-      final r = await pickFiles(left);
+      if (left <= 0) return setState(() => _problem = "A message's files go up to ${sizeText(_fileMax)}.");
+      final r = await pickFiles(left, max: _fileMax);
       if (!mounted) return;
       widget.files.value = [...widget.files.value, ...r.files];
       if (r.problem != null) setState(() => _problem = r.problem);
@@ -2317,6 +2320,14 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
     }
     final camera = from == 'camera';
     try {
+      if (!camera && files) {
+        final r = await pickMedia(room, _fileRoom);
+        if (!mounted) return;
+        widget.images.value = [...widget.images.value, ...r.images].take(imagesMax).toList();
+        widget.files.value = [...widget.files.value, ...r.files];
+        if (r.problem != null) setState(() => _problem = r.problem);
+        return;
+      }
       final r = camera ? await takePhoto() : await pickImages(room);
       if (!mounted) return;
       widget.images.value = [...widget.images.value, ...r.images].take(imagesMax).toList();
@@ -2403,7 +2414,10 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
                 if (files.isNotEmpty)
                   Align(
                     alignment: Alignment.centerLeft,
-                    child: FileChips(files: [for (final f in files) (name: f.name, size: f.data.length)], onRemove: (i) => widget.files.value = [...files]..removeAt(i)),
+                    child: FileChips(files: [for (final f in files) (name: f.name, size: f.size)], onRemove: (i) {
+                      removeCopy(files[i]);
+                      widget.files.value = [...files]..removeAt(i);
+                    }),
                   ),
                 if (_problem != null || (images.isNotEmpty && _blind))
                   Semantics(

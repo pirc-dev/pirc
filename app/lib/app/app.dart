@@ -24,6 +24,7 @@ import '../ui/hosted_account_screens.dart';
 import '../hosted/model_chat.dart' show ModelChats;
 import '../hosted/setup.dart';
 import 'awake.dart';
+import '../ui/files.dart' show removeOldCopies;
 import '../hosted/try_stores.dart' show hostedBuild;
 import '../ui/hosted_join_screens.dart' show ShowCodeScreen;
 import '../ui/hosted_start_screen.dart';
@@ -337,6 +338,8 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     awake.addListener(_awakeChanged);
+    // The picker's copies from before: no message needs them now.
+    unawaited(removeOldCopies());
     _rating.used();
     widget.prefs.side().then((side) {
       if (!mounted) return;
@@ -609,6 +612,8 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
     _model?.inFront = state == AppLifecycleState.resumed;
     if (state == AppLifecycleState.resumed) {
       _rating.used();
+      // Files paused while the app was away carry on.
+      _model?.resumeUploads();
       final back = _backFromStore;
       if (back != null && !back.isCompleted) back.complete();
       _refresh();

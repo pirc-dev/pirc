@@ -12,6 +12,7 @@ import 'dart:typed_data';
 
 import 'package:fixnum/fixnum.dart';
 
+import '../core/attachments.dart' show FileUpload, OutgoingFile;
 import '../core/session_state.dart';
 import '../gen/pirc/v2alpha1/channel.pb.dart';
 import '../gen/pirc/v2alpha1/computer.pb.dart';
@@ -28,6 +29,8 @@ const olderPage = 200;
 /// (extension/src/pircd/model.ts, UPLOAD_PART_MAX), and within the 256 KiB
 /// older computers take.
 const uploadPart = 256 * 1024;
+// The parts of one upload in flight at once, in order.
+const uploadWindow = 4;
 
 /// What a Send may come to: a channel frame's cap (channel.dart, frameMax)
 /// less room for the frame around it. The computer ends a channel sent more.
@@ -384,42 +387,103 @@ class ModelLink {
   /// ahead as Upload commands in parts, then the prompt naming them by ref,
   /// under [idempotencyKey] when given: the prompt then fits in one frame,
   /// which images inline would not. Its reply, or why not.
-  Future<SessionReply> prompt(String instance, String session, Prompt p, List<({String name, String mediaType, Uint8List data})> files, {String? idempotencyKey}) async {
+  Future<SessionReply> prompt(String instance, String session, Prompt p, List<FileUpload> files, {String? idempotencyKey}) async {
     for (final a in p.attachments) {
       if (a.inline.isEmpty) continue;
-      final r = await _upload(instance, session, a.name, a.mediaType, Uint8List.fromList(a.inline));
-      if (r.rejection != null) return SessionReply(rejection: r.rejection);
+      final u = FileUpload(OutgoingFile(name: a.name, mimeType: a.mediaType, data: Uint8List.fromList(a.inline)));
+      final why = await upload(instance, session, u);
+      if (why != null) return SessionReply(rejection: why);
       a.clearInline();
-      a.ref = r.ref!;
+      a.ref = u.ref!;
     }
-    for (final f in files) {
-      final r = await _upload(instance, session, f.name, f.mediaType, f.data);
-      if (r.rejection != null) return SessionReply(rejection: r.rejection);
-      p.attachments.add(Attachment(ref: r.ref!, name: f.name, mediaType: f.mediaType, size: Int64(f.data.length)));
+    for (final u in files) {
+      final why = await upload(instance, session, u);
+      if (why != null) return SessionReply(rejection: why);
+      p.attachments.add(Attachment(ref: u.ref!, name: u.file.name, mediaType: u.file.mimeType, size: Int64(u.file.size)));
     }
     return command(instance, session, SessionCommand(prompt: p, idempotencyKey: idempotencyKey));
   }
 
-  // A file's bytes as Upload commands in parts, under a new ref: the ref,
-  // or why not.
-  Future<({String? ref, Rejection? rejection})> _upload(String instance, String session, String name, String mediaType, Uint8List data) async {
-    final ref = randomKey();
-    for (var at = 0; at == 0 || at < data.length; at += uploadPart) {
-      final end = min(at + uploadPart, data.length);
-      final first = at == 0;
-      final up = Upload(
-        ref: ref,
-        offset: Int64(at),
-        data: Uint8List.sublistView(data, at, end),
-        last: end == data.length,
-        size: first ? Int64(data.length) : null,
-        name: first ? name : null,
-        mediaType: first ? mediaType : null,
-      );
-      final r = await command(instance, session, SessionCommand(upload: up));
-      if (r.hasRejection()) return (ref: null, rejection: r.rejection);
+  /// A file's bytes as Upload commands in parts, each read as it goes,
+  /// uploadWindow of them in flight, in order, under the upload's ref: from
+  /// where the computer's taking stopped (acked) when it has one, or from
+  /// where it says it stopped; else from 0 under a new ref, as again when
+  /// it refuses to carry on. Null once it took all, else why not;
+  /// [FileUpload.cut] when the connection went.
+  Future<Rejection?> upload(String instance, String session, FileUpload u) async {
+    if (u.complete && u.ref != null) return null;
+    u.busy = true;
+    try {
+      var afresh = false;
+      while (true) {
+        if (u.ref == null) u.acked = 0;
+        u.ref ??= randomKey();
+        final from = u.acked;
+        final why = await _parts(instance, session, u);
+        if (why == null) {
+          u.complete = true;
+          return null;
+        }
+        if (why.message == dropped) {
+          u.cut = true;
+          return why;
+        }
+        // "the upload has N bytes: its next part starts there"
+        final has = _has.firstMatch(why.message);
+        final n = has == null ? null : min(int.parse(has.group(1)!), u.file.size);
+        if (n != null && n != u.acked) {
+          u.acked = n;
+          continue;
+        }
+        // Not when busy with it (2), out of room (7) or its disk is full.
+        if (from > 0 && u.acked == from && !afresh && why.code != 2 && why.code != 7 && !why.message.contains('disk')) {
+          afresh = true;
+          u.ref = null;
+          continue;
+        }
+        return why;
+      }
+    } finally {
+      u.busy = false;
     }
-    return (ref: ref, rejection: null);
+  }
+
+  static final _has = RegExp(r'the upload has (\d+) bytes');
+
+  // The parts from acked on, uploadWindow in flight; acked moves as each,
+  // in order, is taken. Null once the last is, else the first refusal.
+  Future<Rejection?> _parts(String instance, String session, FileUpload u) async {
+    final flying = <(int, Future<SessionReply>)>[];
+    var next = u.acked;
+    var started = false;
+    while (true) {
+      while (flying.length < uploadWindow && (!started || next < u.file.size)) {
+        if (u.cancelled) return _rejection(1, 'stopped');
+        started = true;
+        final at = next;
+        final data = await u.file.read(at, uploadPart);
+        final end = at + data.length;
+        final up = Upload(
+          ref: u.ref,
+          offset: Int64(at),
+          data: data,
+          last: end >= u.file.size,
+          size: at == 0 ? Int64(u.file.size) : null,
+          name: at == 0 ? u.file.name : null,
+          mediaType: at == 0 ? u.file.mimeType : null,
+        );
+        flying.add((end, command(instance, session, SessionCommand(upload: up))));
+        next = end;
+        if (data.isEmpty) break;
+      }
+      if (flying.isEmpty) return null;
+      final (end, reply) = flying.removeAt(0);
+      final r = await reply;
+      if (r.hasRejection()) return r.rejection;
+      u.acked = end;
+      u.onPart?.call();
+      if (flying.isEmpty && u.acked >= u.file.size) return null;
+    }
   }
 
   /// A request to the computer itself (computer.proto), as a launch: its

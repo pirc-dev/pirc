@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:fixnum/fixnum.dart';
 import 'package:protobuf/well_known_types/google/protobuf/timestamp.pb.dart' show Timestamp;
 
+import '../core/attachments.dart' show FileUpload, OutgoingFile, Uploads, uploads;
 import '../core/protocol.dart' as v1;
 import '../core/view.dart' show OptionView, QuestionView, QuestionnaireItemView;
 import '../gen/pirc/v2alpha1/computer.pb.dart';
@@ -156,9 +157,13 @@ class _Piece {
 
 /// One computer's v2 link, taking today's requests for its sessions.
 class ModelRequests {
-  ModelRequests(this.link, {DateTime Function()? now}) : _now = now ?? DateTime.now;
+  ModelRequests(this.link, {DateTime Function()? now, Uploads? outgoing})
+      : _now = now ?? DateTime.now,
+        outgoing = outgoing ?? uploads;
 
   final ModelLink link;
+  // The app's files on their way, by attachment ID (core/attachments.dart).
+  final Uploads outgoing;
   final DateTime Function() _now;
   final _pieces = <String, _Piece>{};
 
@@ -304,11 +309,17 @@ class ModelRequests {
   }
 
   Future<v1.SessionMessage> _prompt(String instance, String session, String id, v1.Prompt p, SessionState s) async {
-    final files = <({String name, String mediaType, Uint8List data})>[];
+    final files = <FileUpload>[];
     for (final a in p.attachments) {
+      // The app's own, read from where it lies as it goes.
+      final going = outgoing[a.id];
+      if (going != null) {
+        files.add(going);
+        continue;
+      }
       final piece = _pieces.remove('$session\n${a.id}');
       if (piece == null || piece.parts.length != a.size.toInt()) return _invalid(id, 'the file ${a.name} did not arrive whole');
-      files.add((name: a.name, mediaType: a.mimeType, data: piece.parts.takeBytes()));
+      files.add(FileUpload(OutgoingFile(name: a.name, mimeType: a.mimeType, data: piece.parts.takeBytes())));
     }
     final images = [
       for (final (i, im) in p.images.indexed) Attachment(name: 'image-${i + 1}', mediaType: im.mimeType, size: Int64(im.data.length), inline: im.data),

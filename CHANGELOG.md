@@ -28,6 +28,15 @@ release that needs its parts upgraded together says so here.
   newest tool call still running, by kind and in a line (SessionInfo
   `doing`, and `doing` on today's announcements), changing at most every
   two seconds. Nothing to change in an agent's adapter.
+- App: a message's files go up to 512 MB together, to a computer on the
+  session protocol v2, and a video can be chosen from the photos, sent as
+  it is with a picture of its frame. Files are read from disk as their
+  parts go, four parts in flight, never whole into memory. A message's
+  files keep going while other sessions are open and, while iOS gives the
+  time, in the background; when the connection goes they pause and carry
+  on from what the computer took, by themselves, for up to 30 minutes.
+  Pending messages carry each file's progress for the views. A computer
+  that takes files as AttachmentChunks keeps its 10 MB.
 - Android app: the lock in Settings is named for what the phone asks
   with: "face unlock" or "a fingerprint" when it has only that one, and
   "the phone's unlock" when it has both or no strong biometric. It said

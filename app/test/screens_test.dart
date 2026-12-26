@@ -3288,7 +3288,7 @@ void main() {
     await tester.tap(find.text('Choose a file'));
     await tester.pumpAndSettle();
     expect(find.text('notes.pdf'), findsOneWidget);
-    expect(find.text('film.mov is too large: the files of a message come to 10 MB at most.'), findsOneWidget);
+    expect(find.text("film.mov is 52 MB. A message's files go up to 10 MB."), findsOneWidget);
     sent.clear();
     await tester.tap(find.byKey(const ValueKey('send')));
     await tester.pump();

@@ -11,6 +11,8 @@ class Pending<I> {
     this.images,
     this.files,
     this.fileIds,
+    this.uploads,
+    this.upload,
     this.delivery,
     required this.state,
     this.error,
@@ -28,6 +30,16 @@ class Pending<I> {
   final List<OutgoingFile>? files;
   // Their ids, the same in a retry.
   final List<String>? fileIds;
+  // How far each file has gone, in order: its name, the bytes the
+  // computer has taken, and its size.
+  final List<({String name, int sent, int total})>? uploads;
+  // Where its files are: "sending", "paused" (to carry on by itself once
+  // the computer can be reached), "failed" (why in error) or "sent".
+  final String? upload;
+
+  // The bytes of its files taken, and theirs together.
+  int get sent => (uploads ?? const []).fold(0, (n, u) => n + u.sent);
+  int get total => (uploads ?? const []).fold(0, (n, u) => n + u.total);
   // "steer" or "followUp".
   final String? delivery;
   // "sending", "sent", "queued", "failed" or "lost".
@@ -38,8 +50,9 @@ class Pending<I> {
   // The user messages in the chat when it was sent.
   final Set<String> before;
 
-  Pending<I> copyWith({String? state, String? error, bool? unsure}) => Pending(
-        key: key, requestId: requestId, text: text, images: images, files: files, fileIds: fileIds, delivery: delivery,
+  Pending<I> copyWith({String? state, String? error, bool? unsure, List<({String name, int sent, int total})>? uploads, String? upload}) => Pending(
+        key: key, requestId: requestId, text: text, images: images, files: files, fileIds: fileIds,
+        uploads: uploads ?? this.uploads, upload: upload ?? this.upload, delivery: delivery,
         state: state ?? this.state, error: error ?? this.error, unsure: unsure ?? this.unsure, before: before,
       );
 }

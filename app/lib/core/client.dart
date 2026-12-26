@@ -1055,6 +1055,10 @@ class Client {
   // SessionAnnouncement.requests ("attachment_chunk").
   bool takes(String id, String request) => _sessions[id]?.view.requests?.contains(request) ?? false;
 
+  // Whether the session's chat comes from a v2 link: its files go as that
+  // link's uploads, not as AttachmentChunks.
+  bool onModel(String id) => _sessions[id]?.model ?? false;
+
   // Sends a message that is never answered (an AttachmentChunk); false when
   // it could not be sent.
   bool tell(String id, SessionMessage m) {

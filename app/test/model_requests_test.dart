@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:pirc/core/attachments.dart';
 import 'package:pirc/core/protocol.dart' as v1;
 import 'package:pirc/core/question_text.dart';
 import 'package:pirc/gen/pirc/v2alpha1/channel.pb.dart';
@@ -34,7 +35,6 @@ void main() {
   late ModelLink link;
   late ModelRequests req;
   void host(HostFrame f) => link.receive(f.writeToBuffer());
-  Send last() => ch.sent.lastWhere((f) => f.hasSend()).send;
 
   // Today's request handled; the command it sent, answered with [reply].
   Future<(SessionCommand?, v1.SessionMessage?)> ask(v1.SessionMessage m, [SessionReply? reply]) async {
@@ -42,11 +42,14 @@ void main() {
     final got = req.handle('pi-a', 's1', m);
     // Uploads and the prompt go one after another, each once answered.
     SessionCommand? cmd;
+    var seen = before;
     for (var i = 0; i < 20; i++) {
       await Future<void>.delayed(Duration.zero);
-      if (ch.sent.length > before && last().hasCommand() && last().command != cmd) {
-        cmd = last().command;
-        host(HostFrame(reply: Reply(clientSeq: last().clientSeq, command: cmd.hasUpload() ? SessionReply(accepted: Accepted()) : reply ?? SessionReply(accepted: Accepted()))));
+      for (; seen < ch.sent.length; seen++) {
+        final f = ch.sent[seen];
+        if (!f.hasSend() || !f.send.hasCommand()) continue;
+        cmd = f.send.command;
+        host(HostFrame(reply: Reply(clientSeq: f.send.clientSeq, command: cmd.hasUpload() ? SessionReply(accepted: Accepted()) : reply ?? SessionReply(accepted: Accepted()))));
       }
     }
     return (cmd, await got);
@@ -180,6 +183,22 @@ void main() {
     final (none, bad) = await ask(v1.SessionMessage(prompt: v1.Prompt(requestId: 'p2', text: 'x', attachments: [v1.Attachment(id: 'f9', name: 'b.txt', size: Int64(3))])));
     expect(none, isNull);
     expect(bad!.error.message, 'the file b.txt did not arrive whole');
+  });
+
+  test("the app's own file, waiting by its ID: read from where it lies as its parts go, then named by ref; no pieces needed", () async {
+    final going = Uploads();
+    req = ModelRequests(link, outgoing: going);
+    final reads = <int>[];
+    final u = going.put('f2', OutgoingFile(name: 'clip.mov', mimeType: 'video/quicktime', size: uploadPart + 3, read: (o, n) async {
+      reads.add(n);
+      return Uint8List(n);
+    }));
+    final (cmd, r) = await ask(v1.SessionMessage(prompt: v1.Prompt(requestId: 'p3', text: 'clip', attachments: [v1.Attachment(id: 'f2', name: 'clip.mov', size: Int64(uploadPart + 3))])));
+    expect(r!.hasAccepted(), isTrue);
+    expect(cmd!.prompt.attachments.single.ref, u.ref);
+    expect((cmd.prompt.attachments.single.name, cmd.prompt.attachments.single.size.toInt()), ('clip.mov', uploadPart + 3));
+    expect(reads, [uploadPart, 3]);
+    expect(u.complete, isTrue);
   });
 
   test('commands as derive.ts lists them: without `all` only what runs as itself; with it every one, with how each runs', () async {

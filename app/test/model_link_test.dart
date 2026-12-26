@@ -3,6 +3,7 @@
 // it, a re-watch from its position keeping what it held, the entries before
 // those held paged in, an expanded child's log, commands answered by
 // client_seq, and a closed channel failing what waits.
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:fixnum/fixnum.dart';
@@ -11,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc/core/session_state.dart';
 import 'package:pirc/gen/pirc/v2alpha1/channel.pb.dart';
 import 'package:pirc/gen/pirc/v2alpha1/session.pb.dart';
+import 'package:pirc/core/attachments.dart';
 import 'package:pirc/hosted/model_link.dart';
 
 class _Channel implements V2Channel {
@@ -43,6 +45,24 @@ void main() {
   late List<String?> changes;
   void host(HostFrame f) => link.receive(f.writeToBuffer());
   void reply(Reply r) => host(HostFrame(reply: r));
+
+  // Each Upload sent from now on, answered Accepted, in order, until none
+  // has come for a while.
+  Future<List<Upload>> answerUploads() async {
+    final ups = <Upload>[];
+    var seen = ch.sent.length;
+    for (var quiet = 0; quiet < 20; quiet++) {
+      await Future<void>.delayed(Duration.zero);
+      for (; seen < ch.sent.length; seen++) {
+        final f = ch.sent[seen];
+        if (!f.hasSend() || !f.send.command.hasUpload()) continue;
+        quiet = 0;
+        ups.add(f.send.command.upload);
+        reply(Reply(clientSeq: f.send.clientSeq, command: SessionReply(accepted: Accepted())));
+      }
+    }
+    return ups;
+  }
 
   setUp(() {
     ch = _Channel();
@@ -200,14 +220,9 @@ void main() {
     expect((await r).accepted.entryId, 'u9');
 
     final data = Uint8List(uploadPart + 10);
-    final p = link.prompt('pi-a', 's1', Prompt(text: 'look'), [(name: 'a.png', mediaType: 'image/png', data: data)]);
-    for (var i = 0; i < 2; i++) {
-      await Future<void>.delayed(Duration.zero);
-      final up = ch.lastSend.command.upload;
-      expect(up.offset, Int64(i * uploadPart));
-      expect(up.last, i == 1);
-      reply(Reply(clientSeq: ch.lastSend.clientSeq, command: SessionReply(accepted: Accepted())));
-    }
+    final p = link.prompt('pi-a', 's1', Prompt(text: 'look'), [FileUpload(OutgoingFile(name: 'a.png', mimeType: 'image/png', data: data))]);
+    final ups = await answerUploads();
+    expect([for (final up in ups) (up.offset.toInt(), up.last)], [(0, false), (uploadPart, true)]);
     await Future<void>.delayed(Duration.zero);
     final sent = ch.lastSend.command.prompt;
     expect(sent.attachments.single.name, 'a.png');
@@ -227,14 +242,13 @@ void main() {
     final got = <int>[];
     final parts = 2 * ((2 << 20) ~/ uploadPart);
     expect(uploadPart, 256 * 1024, reason: "session.proto's cap on a part, which pircd refuses past");
-    for (var i = 0; i < parts; i++) {
-      await Future<void>.delayed(Duration.zero);
-      final up = ch.lastSend.command.upload;
-      expect(ch.sent.last.writeToBuffer().length, lessThanOrEqualTo(sendMax));
+    final ups = await answerUploads();
+    expect(ups, hasLength(parts));
+    for (final up in ups) {
       refs.add(up.ref);
       got.addAll(up.data);
-      reply(Reply(clientSeq: ch.lastSend.clientSeq, command: SessionReply(accepted: Accepted())));
     }
+    expect(ch.sent.every((f) => f.writeToBuffer().length <= sendMax), isTrue);
     expect(refs, hasLength(2));
     expect(got.length, a.length + b.length);
     expect(got[a.length], 7, reason: 'the second picture after the first, whole');
@@ -287,5 +301,130 @@ void main() {
     host(HostFrame(snapshot: Snapshot(ref: ref, epoch: 'e2', seq: Int64(1), state: SessionState(leaf: 'a1', entries: [user('u1', '', 'hi'), agent('a1', 'u1', 'hello')]))));
     expect(link.current('pi-a', 's1'), isTrue);
     expect(ids(link.state('pi-a', 's1')), ['u1', 'a1']);
+  });
+
+  group('a file upload', () {
+    var parts0 = 0;
+    setUp(() => parts0 = 0);
+    OutgoingFile file(int size, List<int> reads) => OutgoingFile(name: 'clip.mov', mimeType: 'video/quicktime', size: size, read: (o, n) async {
+          reads.add(n);
+          return Uint8List(n);
+        });
+
+    // The parts sent, each answered with what answer gives it, until the
+    // upload is done.
+    Future<List<Upload>> run(Future<Rejection?> going, SessionReply Function(Upload) answer, {int? from}) async {
+      final parts = <Upload>[];
+      var over = false;
+      unawaited(going.whenComplete(() => over = true));
+      var seen = from ?? ch.sent.length;
+      for (var i = 0; i < 200 && !over; i++) {
+        await Future<void>.delayed(Duration.zero);
+        for (; seen < ch.sent.length; seen++) {
+          final f = ch.sent[seen];
+          if (!f.hasSend() || !f.send.command.hasUpload()) continue;
+          parts.add(f.send.command.upload);
+          reply(Reply(clientSeq: f.send.clientSeq, command: answer(f.send.command.upload)));
+        }
+      }
+      return parts;
+    }
+
+    test('read a part at a time, each sent once the one before is taken; progress told by each', () async {
+      final reads = <int>[];
+      var told = 0;
+      final u = FileUpload(file(2 * uploadPart + 5, reads))..onPart = () => told++;
+      final going = link.upload('pi-a', 's1', u);
+      final parts = await run(going, (_) => SessionReply(accepted: Accepted()));
+      expect(await going, isNull);
+      expect([for (final p in parts) (p.offset.toInt(), p.data.length, p.last)], [(0, uploadPart, false), (uploadPart, uploadPart, false), (2 * uploadPart, 5, true)]);
+      expect(parts.first.size.toInt(), 2 * uploadPart + 5);
+      expect(reads, everyElement(lessThanOrEqualTo(uploadPart)));
+      expect((u.acked, u.complete, told), (2 * uploadPart + 5, true, 3));
+    });
+
+    test('the connection gone: cut, what was taken kept; carried on under the same ref from there', () async {
+      final u = FileUpload(file(3 * uploadPart, []));
+      var n = 0;
+      final first = link.upload('pi-a', 's1', u);
+      await run(first, (_) => ++n == 2 ? SessionReply(rejection: Rejection(code: 4, message: dropped)) : SessionReply(accepted: Accepted()));
+      expect((await first)?.message, dropped);
+      expect((u.cut, u.acked), (true, uploadPart));
+      final ref = u.ref;
+      final again = link.upload('pi-a', 's1', u);
+      final parts = await run(again, (_) => SessionReply(accepted: Accepted()));
+      expect(await again, isNull);
+      expect([for (final p in parts) (p.ref, p.offset.toInt())], [(ref, uploadPart), (ref, 2 * uploadPart)]);
+    });
+
+    test('a carrying on the computer refuses: the file again from 0 under a new ref', () async {
+      final u = FileUpload(file(2 * uploadPart, []))
+        ..ref = 'old'
+        ..acked = uploadPart;
+      final going = link.upload('pi-a', 's1', u);
+      final parts = await run(going, (p) => p.ref == 'old' ? SessionReply(rejection: Rejection(code: 1, message: 'no such upload')) : SessionReply(accepted: Accepted()));
+      expect(await going, isNull);
+      expect([for (final p in parts) (p.ref == 'old', p.offset.toInt())], [(true, uploadPart), (false, 0), (false, uploadPart)]);
+    });
+
+    test('parts in flight, uploadWindow at most, before any is taken', () async {
+      final u = FileUpload(file(10 * uploadPart, []));
+      final before = ch.sent.length;
+      final going = link.upload('pi-a', 's1', u);
+      for (var i = 0; i < 20; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(ch.sent.skip(before).where((f) => f.hasSend() && f.send.command.hasUpload()).length, uploadWindow);
+      final parts = await run(going, (_) => SessionReply(accepted: Accepted()), from: before);
+      expect(await going, isNull);
+      expect(parts.length, 10);
+      expect(u.acked, 10 * uploadPart);
+    });
+
+    test('the computer says how much it has: carried on from there, same ref', () async {
+      final u = FileUpload(file(4 * uploadPart, []))
+        ..ref = 'r1'
+        ..acked = 3 * uploadPart;
+      final going = link.upload('pi-a', 's1', u);
+      final parts = await run(going, (p) => p.offset.toInt() == 3 * uploadPart && parts0++ == 0
+          ? SessionReply(rejection: Rejection(code: 1, message: 'the upload has $uploadPart bytes: its next part starts there'))
+          : SessionReply(accepted: Accepted()));
+      expect(await going, isNull);
+      expect([for (final p in parts) (p.ref, p.offset.toInt())], [('r1', 3 * uploadPart), ('r1', uploadPart), ('r1', 2 * uploadPart), ('r1', 3 * uploadPart)]);
+    });
+
+    test("the computer's disk too small: failed with its words, not started again", () async {
+      final u = FileUpload(file(2 * uploadPart, []))
+        ..ref = 'r1'
+        ..acked = uploadPart;
+      final going = link.upload('pi-a', 's1', u);
+      final parts = await run(going, (_) => SessionReply(rejection: Rejection(code: 1, message: "the computer's disk is full")));
+      expect((await going)?.message, "the computer's disk is full");
+      expect(parts.length, 1);
+    });
+
+    test('busy with it (2): not started again under a new ref', () async {
+      final u = FileUpload(file(2 * uploadPart, []))
+        ..ref = 'r1'
+        ..acked = uploadPart;
+      final going = link.upload('pi-a', 's1', u);
+      final parts = await run(going, (_) => SessionReply(rejection: Rejection(code: 2, message: 'busy')));
+      expect((await going)?.code, 2);
+      expect((parts.length, u.ref), (1, 'r1'));
+    });
+
+    test('stopped: no more parts go', () async {
+      final u = FileUpload(file(8 * uploadPart, []));
+      final before = ch.sent.length;
+      final going = link.upload('pi-a', 's1', u);
+      for (var i = 0; i < 20; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      u.cancelled = true;
+      final first = ch.sent.skip(before).firstWhere((f) => f.hasSend() && f.send.command.hasUpload());
+      reply(Reply(clientSeq: first.send.clientSeq, command: SessionReply(accepted: Accepted())));
+      expect((await going)?.message, 'stopped');
+      expect(u.acked, uploadPart);
+    });
   });
 }
