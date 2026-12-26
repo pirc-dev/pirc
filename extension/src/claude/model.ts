@@ -691,9 +691,9 @@ export class ClaudeSession {
   private state(): void {
     const open = this.model.state.requests.filter((r) => r.blocking);
     const state = open.length
-      ? { status: 3, waitingFor: 1, waitingText: open[0].title }
+      ? { status: 3, waitingFor: 1, waitingText: open[0].title, turn: this.working }
       : this.waitingOn
-        ? { status: 3, waitingFor: 2, waitingText: this.waitingOn }
+        ? { status: 3, waitingFor: 2, waitingText: this.waitingOn, turn: this.working }
         : this.working
           ? { status: 2 }
           : { status: 1, stopReason: this.turn ? (this.aborted ? 2 : this.failed ? 3 : 1) : 0 };

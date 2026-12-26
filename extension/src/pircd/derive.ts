@@ -38,6 +38,7 @@ import {
   type SessionEvent,
   type SessionReply,
   type SessionState,
+  type State,
   type Setting,
 } from "@pirc/protocol/v2";
 import { eventsOf, historyOf, splitModel, V1_KEY } from "./logderive.ts";
@@ -77,6 +78,12 @@ export type Translated =
   | { kind: "none" };
 
 const ms = (v: bigint | number) => timestampFromMs(Number(v));
+
+// Today's working: a turn runs, waiting on the person or not. A command's
+// dialog (pi's /mcp) waits with no turn, and dismissing it stops nothing.
+function turning(st: State | undefined): boolean {
+  return st?.status === 2 || (st?.status === 3 && st.turn);
+}
 
 function setting(s: SessionState, category: number): Setting | undefined {
   return s.settings?.settings.find((x) => x.category === category && x.scope === 1);
@@ -153,7 +160,7 @@ export class Derivation {
   /** The session whole, as the adapter sent it. */
   start(s: SessionState): void {
     this.live = create(SessionStateSchema, { live: s.live ? clone(LiveSchema, s.live) : undefined });
-    this.working = s.info?.state?.status === 2;
+    this.working = turning(s.info?.state);
     this.leaf = s.leaf;
   }
 
@@ -178,7 +185,7 @@ export class Derivation {
       hostname: c.hostname,
       model: model ? splitModel(model.current, value?.label ?? "") : undefined,
       thinkingLevel: level ?? ThinkingLevel.UNSPECIFIED,
-      working: status === 2,
+      working: turning(info?.state),
       compacting: status === 4,
       startedAt: info?.startedAt ? ms(info.startedAt) : undefined,
       replacesSessionId: info?.replaces ?? "",
@@ -279,7 +286,7 @@ export class Derivation {
       if (b.case === "live" || b.case === "replyText") applyEvent(this.live, e);
       else if (b.case === "appended" && b.value.live) this.live.live = clone(LiveSchema, b.value.live);
     }
-    const working = s.info?.state?.status === 2;
+    const working = turning(s.info?.state);
     if (working !== this.working) {
       this.working = working;
       out.push(this.event({ case: "workingChanged", value: { working } }));

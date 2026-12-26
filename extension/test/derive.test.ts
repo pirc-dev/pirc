@@ -208,6 +208,21 @@ test("a rewind is a branch change, and the history is the new path; working is s
   assert.deepEqual(bodies(derive(d, s, [{ info: { ...((START as { info: object }).info), state: { status: 2 } } }])), ["workingChanged", "announcement"]);
 });
 
+test("waiting on the person: working while a turn runs under it, not for a command's dialog", () => {
+  const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
+  const s = state(START);
+  d.start(s);
+  d.changed(s);
+  const info = (START as { info: object }).info;
+  const working = (m: SessionMessage[]) => m.flatMap((x) => (x.body.case === "event" && x.body.value.body.case === "workingChanged" ? [x.body.value.body.value.working] : []));
+  assert.deepEqual(working(derive(d, s, [{ info: { ...info, state: { status: 3, waitingFor: 1, waitingText: "MCP servers" } } }])), []);
+  assert.equal(d.announcement(s).working, false);
+  assert.deepEqual(working(derive(d, s, [{ info: { ...info, state: { status: 2 } } }])), [true]);
+  assert.deepEqual(working(derive(d, s, [{ info: { ...info, state: { status: 3, waitingFor: 1, waitingText: "Allow?", turn: true } } }])), []);
+  assert.equal(d.announcement(s).working, true);
+  assert.deepEqual(working(derive(d, s, [{ info: { ...info, state: { status: 3, waitingFor: 1, waitingText: "MCP servers" } } }])), [false]);
+});
+
 test("requests as questions, and an old client's answer by the option shown, at the revision it was shown", () => {
   const d = new Derivation("cc-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
   const s = state({

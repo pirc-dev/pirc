@@ -18,7 +18,7 @@ the v1alpha1 messages out (and back).
 | hostname | `Computer.hostname` |
 | model | `Model{id: settings["model"].current, name: its value's label}`; unset when there is no model setting |
 | thinking_level | `settings` of category 2 (effort): its current value by name, when one of pi's (`off` ... `max`); else unset |
-| working | `info.state.status` 2 |
+| working | `info.state.status` 2, or 3 (waiting on the person) with `turn`: a turn runs under it |
 | compacting | `info.state.status` 4 |
 | started_at | `info.started_at` |
 | replaces_session_id | `info.replaces` |

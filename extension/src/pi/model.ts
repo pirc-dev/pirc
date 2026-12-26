@@ -374,7 +374,7 @@ export class PiModel {
     const state = a?.compacting
       ? { status: 4 }
       : open.length
-        ? { status: 3, waitingFor: open[0].atComputer ? 2 : 1, waitingText: open[0].title }
+        ? { status: 3, waitingFor: open[0].atComputer ? 2 : 1, waitingText: open[0].title, turn: working }
         : working
           ? { status: 2 }
           : { status: 1 };

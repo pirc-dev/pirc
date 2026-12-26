@@ -397,6 +397,9 @@ message State {
   // 4 a limit stopped it.
   uint32 stop_reason = 4;
   string error = 5;
+  // When waiting: whether a turn runs underneath, which dismissing the
+  // request also stops. A command's dialog (pi's /mcp) waits with none.
+  bool turn = 6;
 }
 
 // The latest thing a notification may tell. `number` rises for the life of
