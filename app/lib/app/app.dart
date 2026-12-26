@@ -44,6 +44,7 @@ import '../ui/look.dart';
 import '../push/notifications.dart';
 import '../push/push.dart';
 import '../ui/sessions_screen.dart';
+import '../ui/swipe.dart';
 import '../ui/settings_screen.dart';
 import '../ui/side.dart';
 import '../ui/waiting.dart';
@@ -1187,7 +1188,15 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
   void _pushChat(PircModel model, String id) {
     _chat.value = id;
     _inSettings = false;
-    _pushDetail(pageRoute<void>(builder: (_) => ChatScreen(model: model, id: id, drafts: widget.drafts, open: _openChat, show: _showScope)));
+    // A sideways swipe moves to the next session of its group (swipe.dart).
+    _pushDetail(pageRoute<void>(
+      builder: (_) => ChatPager(
+        first: id,
+        chat: (id) => ChatScreen(model: model, id: id, drafts: widget.drafts, open: _openChat, show: _showScope),
+        session: model.session,
+        shown: (id) => _chat.value = id,
+      ),
+    ));
   }
 
   // The chat or Settings over the list. Closed on a narrow screen, nothing

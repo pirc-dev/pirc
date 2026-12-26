@@ -37,6 +37,7 @@ import 'keys.dart';
 import 'launch.dart';
 import 'markdown.dart' show plainOf;
 import 'look.dart';
+import 'swipe.dart';
 import 'sheet.dart';
 import 'spend_shown.dart';
 import 'usage.dart';
@@ -354,6 +355,16 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
 
   void Function(String id) get _openChat => widget.openHere ?? widget.open;
 
+  // The ids of the rows drawn since the last card, and each card's: the
+  // groups a swipe in a chat moves through (swipe.dart).
+  final _drawing = <String>[];
+  var _drawn = <List<String>>[];
+  _Card _card(List<Widget> rows) {
+    _drawn.add(List.of(_drawing));
+    _drawing.clear();
+    return _Card(rows);
+  }
+
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
@@ -396,8 +407,11 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
         final found = query.isEmpty ? const <({SessionView item, FuzzyMatch match})>[] : rank(query, sessions, _searched);
         // With Activity on, a failed turn's row says its error, in red, and
         // a working one what it is doing now.
-        Widget row(SessionView s, {String? at, Set<int>? matched, bool stack = false}) =>
-            _actionable(s, news.contains(s.id), (actions) => _Row(s,
+        _drawing.clear();
+        _drawn = [];
+        Widget row(SessionView s, {String? at, Set<int>? matched, bool stack = false}) {
+          _drawing.add(s.id);
+          return _actionable(s, news.contains(s.id), (actions) => _Row(s,
                 key: s.id == _flash ? _flashKey : null,
                 news: news.contains(s.id),
                 now: model.now(),
@@ -411,6 +425,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                 lit: s.id == _flash,
                 selected: widget.selected?.value == s.id,
                 actions: actions));
+        }
         final list = CupertinoPageScaffold(
           backgroundColor: look.page,
           // Clear of a phone's notch, on its side.
@@ -492,11 +507,11 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                   if (query.isNotEmpty) ...[
                     SliverToBoxAdapter(child: _caption(look, found.isEmpty ? 'No session matches “$query”' : '${found.length} ${found.length == 1 ? 'match' : 'matches'}, best first')),
                     if (found.isNotEmpty)
-                      SliverToBoxAdapter(child: _Card([for (final f in found) row(f.item, at: _placeOf(f.item), matched: {...f.match.positions})])),
+                      SliverToBoxAdapter(child: _card([for (final f in found) row(f.item, at: _placeOf(f.item), matched: {...f.match.positions})])),
                   ] else if (_searching && sessions.isNotEmpty) ...[
                     // Searching, before a word: every session, flat.
                     SliverToBoxAdapter(child: _caption(look, 'Most recent first')),
-                    SliverToBoxAdapter(child: _Card([for (final s in [...sessions]..sort((a, b) => _recent(b) - _recent(a))) row(s, at: _placeOf(s))])),
+                    SliverToBoxAdapter(child: _card([for (final s in [...sessions]..sort((a, b) => _recent(b) - _recent(a))) row(s, at: _placeOf(s))])),
                   ] else if (act.on && !act.byPlace && all.isNotEmpty) ...[
                     // Activity by need: a heading for each, most recent
                     // first under it, each row saying where it runs.
@@ -505,13 +520,13 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                       if (list.isNotEmpty)
                         SliverMainAxisGroup(slivers: [
                           PinnedHeaderSliver(child: _needHead(look, n, list.length)),
-                          SliverToBoxAdapter(child: _Card([for (final s in list) row(s, at: _placeOf(s), stack: true)])),
+                          SliverToBoxAdapter(child: _card([for (final s in list) row(s, at: _placeOf(s), stack: true)])),
                         ]),
                     if (quiet.isNotEmpty) SliverToBoxAdapter(child: _quietLine(look, act, quiet.length)),
-                    if (act.quiet && quiet.isNotEmpty) SliverToBoxAdapter(child: _Card([for (final s in quiet) row(s, at: _placeOf(s), stack: true)])),
+                    if (act.quiet && quiet.isNotEmpty) SliverToBoxAdapter(child: _card([for (final s in quiet) row(s, at: _placeOf(s), stack: true)])),
                   ] else if (group != null) ...[
                     if (nothing && _filter) SliverToBoxAdapter(child: _nothing(look, host)),
-                    if (sessions.isNotEmpty) SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.only(top: 6), child: _Card([for (final s in sessions) if (_filter || s.hidden != true) row(s)]))),
+                    if (sessions.isNotEmpty) SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.only(top: 6), child: _card([for (final s in sessions) if (_filter || s.hidden != true) row(s)]))),
                     if (_hidden(sessions) case final away when away.isNotEmpty) SliverToBoxAdapter(child: _hiddenFold('x:$host/$group', away, news, row)),
                   ] else if (host != null) ...[
                     if (nothing && _filter) SliverToBoxAdapter(child: _nothing(look, host)),
@@ -535,6 +550,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
               ),
           ),
         );
+        listGroups = _drawn;
         return Stack(children: [
           list,
           Positioned(
@@ -920,7 +936,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
             ),
           ),
         ),
-        SliverToBoxAdapter(child: _Card([for (final s in pinned) row(s, at: _placeOf(s))])),
+        SliverToBoxAdapter(child: _card([for (final s in pinned) row(s, at: _placeOf(s))])),
       ]);
 
   // Those hidden among [list], but for while a count shows, when they show
@@ -938,7 +954,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
           sessions: away,
           news: news,
         ),
-        if (_isOpen(key, true)) _Card([for (final s in away) row(s)]),
+        if (_isOpen(key, true)) _card([for (final s in away) row(s)]),
       ]);
 
   // The sessions in no group, first, as the host's own, then its groups,
@@ -950,7 +966,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
     final (:groups, :loose) = _groups(list);
     final now = widget.model.now();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (loose.isNotEmpty) _Card([for (final s in loose) row(s)]),
+      if (loose.isNotEmpty) _card([for (final s in loose) row(s)]),
       for (final g in groups) ...[
         if (_quiet(g.sessions, news, now) case final quiet) ...[
           _Fold(
@@ -963,7 +979,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
             add: _newAgent(g.sessions, g.name),
             menu: _lineItems(g.name, go: () => _go(host, g.name), add: _newAgent(g.sessions, g.name), open: _isOpen('g:$host/${g.name}', quiet), toggle: () => _toggle('g:$host/${g.name}', quiet)),
           ),
-          if (_isOpen('g:$host/${g.name}', quiet)) _Card([for (final s in g.sessions) row(s)]),
+          if (_isOpen('g:$host/${g.name}', quiet)) _card([for (final s in g.sessions) row(s)]),
         ],
       ],
       if (away.isNotEmpty) _hiddenFold('x:$host', away, news, row),

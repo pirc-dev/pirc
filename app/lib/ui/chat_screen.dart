@@ -48,6 +48,7 @@ import 'question.dart';
 import 'selectable.dart';
 import 'sheet.dart';
 import 'tools.dart';
+import 'swipe.dart';
 import 'usage.dart';
 import 'side.dart';
 import 'wide.dart';
@@ -1062,6 +1063,7 @@ class _Header extends StatelessWidget {
                   if (s == null && ended != null) ...[const SizedBox(width: 6), _EndedMark()],
                 ]),
                 ?stateLine,
+                if (s != null) const GroupDots(),
               ]),
             ),
           ),
