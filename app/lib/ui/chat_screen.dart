@@ -49,6 +49,7 @@ import 'selectable.dart';
 import 'sheet.dart';
 import 'tools.dart';
 import 'swipe.dart';
+import 'uploads.dart';
 import 'usage.dart';
 import 'side.dart';
 import 'wide.dart';
@@ -1343,13 +1344,15 @@ class _Loading extends StatelessWidget {
 // The user's message, on the right, in the accent: faded while unsent,
 // ringed in red when it was not. Tapped, it offers going back or a fork.
 class _Bubble extends StatelessWidget {
-  const _Bubble({required this.text, this.images = const [], this.files = const [], this.faded = false, this.refused = false, this.offer, this.source});
+  const _Bubble({required this.text, this.images = const [], this.files = const [], this.sending, this.faded = false, this.refused = false, this.offer, this.source});
   final String text;
   // What the chat calls it, for the words found in it (find.dart).
   final String? source;
   // Each image's data; null for one that came without it.
   final List<Uint8List?> images;
   final List<({String name, int size})> files;
+  // The files on their way, in place of their chips.
+  final Widget? sending;
   final bool faded;
   final bool refused;
   final VoidCallback? offer;
@@ -1374,7 +1377,7 @@ class _Bubble extends StatelessWidget {
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             if (images.isNotEmpty) Padding(padding: EdgeInsets.only(bottom: text.isEmpty && files.isEmpty ? 0 : 6), child: Thumbs(images: images)),
-            if (files.isNotEmpty) Padding(padding: EdgeInsets.only(bottom: text.isEmpty ? 0 : 6), child: FileChips(files: files, onAccent: false)),
+            if (files.isNotEmpty) Padding(padding: EdgeInsets.only(bottom: text.isEmpty ? 0 : 6), child: sending ?? FileChips(files: files, onAccent: false)),
             if (text.isNotEmpty) words,
           ]),
         ),
@@ -1462,7 +1465,10 @@ class _Unsent extends StatelessWidget {
   Widget build(BuildContext context) {
     final look = Look.of(context);
     final trouble = p.state == 'failed' || p.state == 'lost';
-    final (state, why) = switch (p.state) {
+    // Its files on their way (uploads.dart).
+    final uploading = p.upload == 'sending' || p.upload == 'paused';
+    final files = p.files ?? const <OutgoingFile>[];
+    final (state, why) = p.upload == 'failed' ? ('', "Couldn't send: ${p.error ?? 'the upload stopped'}") : switch (p.state) {
       'sending' => asking ? ('Waiting', '$agent asks something first') : ('Sending', ''),
       'sent' => ('Sent', ''),
       'queued' => compacting
@@ -1483,8 +1489,11 @@ class _Unsent extends StatelessWidget {
       _Bubble(
         text: p.text,
         images: [for (final i in p.images ?? const <StoredImage>[]) i.data],
-        files: [for (final f in p.files ?? const <OutgoingFile>[]) (name: f.name, size: f.size)],
-        faded: !trouble,
+        files: [for (final f in files) (name: f.name, size: f.size)],
+        sending: p.upload == null || p.upload == 'sent' || files.isEmpty
+            ? null
+            : UploadFiles(files: [for (final f in files) uploadFileOf(f)], uploads: p.uploads ?? const [], state: p.upload!, onStop: () => model.cancelUpload(id, p.key)),
+        faded: !trouble && !uploading,
         refused: trouble,
       ),
       if (trouble) ...[
@@ -1494,7 +1503,9 @@ class _Unsent extends StatelessWidget {
           link('Edit', edit),
           link('Dismiss', () => model.dismiss(id, p), quiet: true),
         ]),
-      ] else
+      ] else if (uploading)
+        _UploadLine(p)
+      else
         Row(mainAxisSize: MainAxisSize.min, children: [
           if (p.state == 'sending') ...[const Spinner(radius: 5), const SizedBox(width: 6)],
           Text.rich(TextSpan(children: [
@@ -1503,6 +1514,29 @@ class _Unsent extends StatelessWidget {
           ])),
         ]),
     ]);
+  }
+}
+
+// Under a message whose files are on their way: sent of the whole, the
+// time left, to keep PiRC open; or paused.
+class _UploadLine extends StatefulWidget {
+  const _UploadLine(this.p);
+  final Pending<StoredImage> p;
+
+  @override
+  State<_UploadLine> createState() => _UploadLineState();
+}
+
+class _UploadLineState extends State<_UploadLine> {
+  final _rate = UploadRate();
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    final p = widget.p;
+    final paused = p.upload == 'paused';
+    final rate = _rate.sample(p.sent, DateTime.now(), running: !paused);
+    return Text(uploadLine(sent: p.sent, total: p.total, paused: paused, rate: rate), textAlign: TextAlign.right, style: look.text(size: TextSize.footnote, color: look.ink3).copyWith(fontFeatures: const [FontFeature.tabularFigures()]));
   }
 }
 

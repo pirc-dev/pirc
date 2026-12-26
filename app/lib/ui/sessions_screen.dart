@@ -38,6 +38,7 @@ import 'launch.dart';
 import 'markdown.dart' show plainOf;
 import 'look.dart';
 import 'swipe.dart';
+import 'uploads.dart';
 import 'sheet.dart';
 import 'spend_shown.dart';
 import 'usage.dart';
@@ -409,8 +410,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
         // a working one what it is doing now.
         _drawing.clear();
         _drawn = [];
-        Widget row(SessionView s, {String? at, Set<int>? matched, bool stack = false}) {
-          _drawing.add(s.id);
+        Widget drawn(SessionView s, RowUpload? upload, {String? at, Set<int>? matched, bool stack = false}) {
           return _actionable(s, news.contains(s.id), (actions) => _Row(s,
                 key: s.id == _flash ? _flashKey : null,
                 news: news.contains(s.id),
@@ -418,6 +418,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                 at: at,
                 stack: stack,
                 failed: act.on && need(s) == Need.failed ? (failureOf(s)!.isEmpty ? 'The turn failed' : failureOf(s)) : null,
+                upload: upload,
                 doing: act.on && need(s) == Need.working && s.doing != null ? doingSaid(s.doing!) : null,
                 matched: matched,
                 open: _openChat,
@@ -425,6 +426,15 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                 lit: s.id == _flash,
                 selected: widget.selected?.value == s.id,
                 actions: actions));
+        }
+        Widget row(SessionView s, {String? at, Set<int>? matched, bool stack = false}) {
+          _drawing.add(s.id);
+          // A message's files on their way: the row follows them, as the
+          // model says how far, while the rest of the list stays.
+          if (rowUploadOf(model.pending(s.id)) != null) {
+            return ListenableBuilder(listenable: model, builder: (context, _) => drawn(s, rowUploadOf(model.pending(s.id)), at: at, matched: matched, stack: stack));
+          }
+          return drawn(s, null, at: at, matched: matched, stack: stack);
         }
         final list = CupertinoPageScaffold(
           backgroundColor: look.page,
@@ -1199,7 +1209,7 @@ class _Card extends StatelessWidget {
 // a tap can answer, a confirm's or a short select's, has its answers under
 // it, as buttons.
 class _Row extends StatefulWidget {
-  const _Row(this.s, {super.key, required this.news, required this.now, required this.open, this.answer, this.at, this.stack = false, this.failed, this.doing, this.matched, this.selected = false, this.lit = false, this.actions = const {}});
+  const _Row(this.s, {super.key, required this.news, required this.now, required this.open, this.answer, this.at, this.stack = false, this.failed, this.doing, this.upload, this.matched, this.selected = false, this.lit = false, this.actions = const {}});
   final SessionView s;
   final Future<void> Function(SessionView s, QuestionView q, {int? option, bool? confirmed})? answer;
   // Lit a moment, on coming back from its chat.
@@ -1219,6 +1229,8 @@ class _Row extends StatefulWidget {
   // what it is doing now, as code.
   final String? failed;
   final String? doing;
+  // Its message's files on their way, over the rest.
+  final RowUpload? upload;
   final Set<int>? matched;
 
   @override
@@ -1276,7 +1288,7 @@ class _RowState extends State<_Row> {
     final heavy = status == Status.asking || widget.news;
     final name = marked(look, title(s), 0, widget.matched, look.text(size: TextSize.body, weight: heavy ? FontWeight.w600 : FontWeight.w400, height: 1.3));
     final last = s.last;
-    final said = widget.failed ?? widget.doing ?? asks ?? (last == null ? '' : '${last.who == 'user' ? 'You: ' : ''}${last.text.split('\n').first}');
+    final said = widget.upload?.text ?? widget.failed ?? widget.doing ?? asks ?? (last == null ? '' : '${last.who == 'user' ? 'You: ' : ''}${last.text.split('\n').first}');
     final shown = at == null ? '' : ago(at, widget.now, day);
     final busy = s.working || s.compacting;
     // To a screen reader, in the order that matters, not the row's: the
@@ -1287,6 +1299,7 @@ class _RowState extends State<_Row> {
       statusLook(look, status, compacting: s.compacting).$4,
       if (at != null) _agoSaid(shown),
       ?asks,
+      if (widget.upload case final u?) u.text,
       if (widget.failed case final f?) 'Failed: $f',
       if (widget.at case final where?) where else if (s.cwd.isNotEmpty) shortPath(s.cwd),
       if (s.pinned != null) 'Pinned',
@@ -1311,7 +1324,8 @@ class _RowState extends State<_Row> {
         onTapCancel: () => setState(() => _down = false),
         onTapUp: (_) => setState(() => _down = false),
         onTap: () => widget.open(s.id),
-        child: AnimatedContainer(
+        child: Stack(children: [
+          AnimatedContainer(
           duration: Duration(milliseconds: widget.lit ? 120 : 600),
           color: _down || widget.selected || widget.lit ? look.wash : look.wash.withValues(alpha: 0),
           constraints: const BoxConstraints(minHeight: 44),
@@ -1346,7 +1360,7 @@ class _RowState extends State<_Row> {
                       ]),
                       maxLines: choices.isEmpty && !widget.stack ? 1 : 3,
                       overflow: TextOverflow.ellipsis,
-                      style: widget.doing != null && widget.failed == null ? look.mono(size: TextSize.footnote, color: look.ink2) : look.text(size: TextSize.footnote, color: widget.failed != null ? look.block : asks != null ? look.ink2 : look.ink3),
+                      style: widget.upload != null ? look.text(size: TextSize.footnote, color: widget.upload!.bad ? look.block : look.ink2) : widget.doing != null && widget.failed == null ? look.mono(size: TextSize.footnote, color: look.ink2) : look.text(size: TextSize.footnote, color: widget.failed != null ? look.block : asks != null ? look.ink2 : look.ink3),
                     )),
                   ),
                 if (choices.isNotEmpty)
@@ -1366,6 +1380,8 @@ class _RowState extends State<_Row> {
             ),
           ]),
         ),
+          if (widget.upload case final u? when !u.bad) Positioned(left: 0, right: 0, bottom: 0, height: 3, child: RowUploadBar(percent: u.percent, paused: u.paused)),
+        ]),
       ),
     );
   }

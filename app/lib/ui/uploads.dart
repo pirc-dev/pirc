@@ -9,6 +9,7 @@ import 'dart:math' as math;
 import 'package:flutter/cupertino.dart';
 
 import '../core/attachments.dart';
+import '../core/pending.dart';
 import 'adaptive.dart';
 import 'look.dart';
 
@@ -50,8 +51,7 @@ String uploadLine({required int sent, required int total, required bool paused, 
 String _what(List<UploadPart> uploads) => uploads.length == 1 ? uploads.single.name : '${uploads.length} files';
 
 // The row's line: the one file's name, or how many, and how far.
-String rowSending(List<UploadPart> uploads, int sent, int total, {bool paused = false}) =>
-    '${paused ? 'Paused' : 'Sending'} ${_what(uploads)} · ${percentOf(sent, total)}%';
+String rowSending(List<UploadPart> uploads, int sent, int total, {bool paused = false}) => '${paused ? 'Paused' : 'Sending'} ${_what(uploads)} · ${percentOf(sent, total)}%';
 
 String rowFailed(List<UploadPart> uploads) => "Couldn't send ${_what(uploads)}";
 
@@ -94,14 +94,19 @@ class UploadFiles extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, spacing: 6, children: [
-      for (final (i, f) in files.indexed)
-        () {
-          final u = i < uploads.length ? uploads[i] : (name: f.name, sent: 0, total: f.size);
-          final seen = f.preview != null && (f.mimeType.startsWith('video/') || f.mimeType.startsWith('image/'));
-          return seen ? _Preview(file: f, upload: u, state: state, onStop: onStop) : _Card(file: f, upload: u, state: state, onStop: onStop);
-        }(),
-    ]);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      mainAxisSize: MainAxisSize.min,
+      spacing: 6,
+      children: [
+        for (final (i, f) in files.indexed)
+          () {
+            final u = i < uploads.length ? uploads[i] : (name: f.name, sent: 0, total: f.size);
+            final seen = f.preview != null && (f.mimeType.startsWith('video/') || f.mimeType.startsWith('image/'));
+            return seen ? _Preview(file: f, upload: u, state: state, onStop: onStop) : _Card(file: f, upload: u, state: state, onStop: onStop);
+          }(),
+      ],
+    );
   }
 }
 
@@ -114,15 +119,23 @@ class _Stop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    return Press(
-      padding: EdgeInsets.zero,
-      minimumSize: const Size(44, 44),
-      onPressed: onStop,
-      child: Container(
-        width: 28,
-        height: 28,
-        decoration: BoxDecoration(shape: BoxShape.circle, color: light ? const Color(0x73000000) : null),
-        child: Icon(CupertinoIcons.xmark, size: 14, color: light ? const Color(0xFFFFFFFF) : look.ink2, semanticLabel: 'Stop sending $name'),
+    // Its own node, not merged into the bubble's: a screen reader reaches it.
+    return Semantics(
+      container: true,
+      button: true,
+      label: 'Stop sending $name',
+      onTap: onStop,
+      excludeSemantics: true,
+      child: Press(
+        padding: EdgeInsets.zero,
+        minimumSize: const Size(44, 44),
+        onPressed: onStop,
+        child: Container(
+          width: 28,
+          height: 28,
+          decoration: BoxDecoration(shape: BoxShape.circle, color: light ? const Color(0x73000000) : null),
+          child: Icon(CupertinoIcons.xmark, size: 14, color: light ? const Color(0xFFFFFFFF) : look.ink2),
+        ),
       ),
     );
   }
@@ -145,31 +158,46 @@ class _Preview extends StatelessWidget {
       child: SizedBox(
         width: 220,
         height: 150,
-        child: Stack(fit: StackFit.expand, children: [
-          ColoredBox(color: look.ink, child: Image(image: file.preview!, fit: BoxFit.cover, excludeFromSemantics: true)),
-          if (going)
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
             ColoredBox(
-              color: const Color(0x40000000),
-              child: Center(
-                child: Semantics(
-                  label: 'Sending ${file.name}',
-                  value: '$pc%',
-                  child: SizedBox.square(
-                    dimension: 52,
-                    child: CustomPaint(
-                      painter: _Ring(pc / 100),
-                      child: Center(
-                        child: state == 'paused'
-                            ? const Icon(CupertinoIcons.pause_fill, size: 16, color: Color(0xFFFFFFFF))
-                            : Text('$pc%', style: look.text(size: TextSize.caption, weight: FontWeight.w600, color: const Color(0xFFFFFFFF)).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+              color: look.ink,
+              child: Image(image: file.preview!, fit: BoxFit.cover, excludeFromSemantics: true),
+            ),
+            if (going)
+              ColoredBox(
+                color: const Color(0x40000000),
+                child: Center(
+                  child: Semantics(
+                    container: true,
+                    label: 'Sending ${file.name}',
+                    value: '$pc%',
+                    child: SizedBox.square(
+                      dimension: 52,
+                      child: CustomPaint(
+                        painter: _Ring(pc / 100),
+                        child: Center(
+                          child: state == 'paused'
+                              ? const Icon(CupertinoIcons.pause_fill, size: 16, color: Color(0xFFFFFFFF))
+                              : Text(
+                                  '$pc%',
+                                  style: look.text(size: TextSize.caption, weight: FontWeight.w600, color: const Color(0xFFFFFFFF)).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+                                ),
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-          if (going && onStop != null) Positioned(top: 0, right: 0, child: _Stop(name: file.name, onStop: onStop!, light: true)),
-        ]),
+            if (onStop != null && (state == 'sending' || state == 'paused'))
+              Positioned(
+                top: 0,
+                right: 0,
+                child: _Stop(name: file.name, onStop: onStop!, light: true),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -206,47 +234,85 @@ class _Card extends StatelessWidget {
     final look = Look.of(context);
     final pc = percentOf(upload.sent, upload.total);
     final done = upload.sent >= upload.total;
-    final bar = state == 'failed' ? look.block : state == 'paused' ? look.ink3 : look.accent;
+    final bar = state == 'failed'
+        ? look.block
+        : state == 'paused'
+        ? look.ink3
+        : look.accent;
     return Container(
       width: 260,
       padding: const EdgeInsets.fromLTRB(10, 10, 4, 10),
-      decoration: BoxDecoration(color: look.card, borderRadius: BorderRadius.circular(14), border: Border.all(color: look.rule)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, spacing: 8, children: [
-        Row(spacing: 10, children: [
-          Container(
-            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(color: look.wash2, borderRadius: BorderRadius.circular(8)),
-            child: Text(kindOf(file.name), style: look.text(size: TextSize.caption, weight: FontWeight.w700, color: look.ink2)),
+      decoration: BoxDecoration(
+        color: look.card,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: look.rule),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        spacing: 8,
+        children: [
+          Row(
+            spacing: 10,
+            children: [
+              Container(
+                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: look.wash2, borderRadius: BorderRadius.circular(8)),
+                child: Text(
+                  kindOf(file.name),
+                  style: look.text(size: TextSize.caption, weight: FontWeight.w700, color: look.ink2),
+                ),
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      file.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: look.text(size: TextSize.callout, weight: FontWeight.w500),
+                    ),
+                    Text(
+                      sizeText(file.size),
+                      style: look.text(size: TextSize.footnote, color: look.ink3),
+                    ),
+                  ],
+                ),
+              ),
+              if (onStop != null && (state == 'sending' || state == 'paused')) _Stop(name: file.name, onStop: onStop!) else const SizedBox(width: 6),
+            ],
           ),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text(file.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.callout, weight: FontWeight.w500)),
-              Text(sizeText(file.size), style: look.text(size: TextSize.footnote, color: look.ink3)),
-            ]),
-          ),
-          if (onStop != null && !done && state != 'failed') _Stop(name: file.name, onStop: onStop!) else const SizedBox(width: 6),
-        ]),
-        if (!done)
-          Padding(
-            padding: const EdgeInsets.only(right: 6),
-            child: Semantics(
-              label: 'Sending ${file.name}',
-              value: '$pc%',
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(2),
-                child: SizedBox(
-                  height: 4,
-                  child: Stack(children: [
-                    Positioned.fill(child: ColoredBox(color: look.wash2)),
-                    FractionallySizedBox(widthFactor: pc / 100, heightFactor: 1, child: ColoredBox(color: bar)),
-                  ]),
+          if (!done)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: Semantics(
+                container: true,
+                label: 'Sending ${file.name}',
+                value: '$pc%',
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(2),
+                  child: SizedBox(
+                    height: 4,
+                    child: Stack(
+                      children: [
+                        Positioned.fill(child: ColoredBox(color: look.wash2)),
+                        FractionallySizedBox(
+                          widthFactor: pc / 100,
+                          heightFactor: 1,
+                          child: ColoredBox(color: bar),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
-      ]),
+        ],
+      ),
     );
   }
 }
@@ -264,8 +330,30 @@ class RowUploadBar extends StatelessWidget {
     return ExcludeSemantics(
       child: Align(
         alignment: Alignment.bottomLeft,
-        child: FractionallySizedBox(widthFactor: percent / 100, child: SizedBox(height: 3, child: ColoredBox(color: paused ? look.ink3 : look.accent))),
+        child: FractionallySizedBox(
+          widthFactor: percent / 100,
+          child: SizedBox(height: 3, child: ColoredBox(color: paused ? look.ink3 : look.accent)),
+        ),
       ),
     );
   }
+}
+
+// What a session's row says of its messages' files on their way: the
+// first that is sending, paused or failed.
+typedef RowUpload = ({String text, int percent, bool paused, bool bad});
+
+RowUpload? rowUploadOf(List<Pending<Object?>> pending) {
+  for (final p in pending) {
+    final u = p.uploads;
+    if (u == null || u.isEmpty) continue;
+    switch (p.upload) {
+      case 'failed':
+        return (text: rowFailed(u), percent: percentOf(p.sent, p.total), paused: false, bad: true);
+      case 'sending' || 'paused':
+        final paused = p.upload == 'paused';
+        return (text: rowSending(u, p.sent, p.total, paused: paused), percent: percentOf(p.sent, p.total), paused: paused, bad: false);
+    }
+  }
+  return null;
 }

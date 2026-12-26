@@ -4,13 +4,17 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:fixnum/fixnum.dart';
-import 'package:flutter/widgets.dart' show FileImage, MemoryImage;
+import 'package:flutter/widgets.dart' show FileImage, MemoryImage, SizedBox;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc/ui/chat_screen.dart';
+import 'package:pirc/ui/sessions_screen.dart';
 import 'package:pirc/app/model.dart';
 import 'package:pirc/core/attachments.dart';
 import 'package:pirc/core/protocol.dart';
 import 'package:pirc/core/view.dart';
 import 'package:pirc/ui/files.dart';
+
+import 'screens_test.dart' as screens show frame, phone;
 
 final hostKey = List<int>.filled(32, 1);
 final ref = SessionRef(hostKey: hostKey, sessionId: 's-1', instanceId: 'i1');
@@ -288,6 +292,33 @@ void main() {
       m.client.onFrame(Frame(routed: Routed(session: ref, payload: SessionMessage(error: Error(requestId: sent.single.prompt.requestId, code: ErrorCode.ERROR_CODE_RATE_LIMITED, message: 'too many uploads held')).writeToBuffer())));
       await done;
       expect((m.pending(id).single.upload, m.pending(id).single.error), ('failed', 'too many uploads held'));
+    });
+
+    testWidgets("on their way: in the chat a card with its ✕ and the line under it, on its row Sending and how far; the ✕ stops it", (tester) async {
+      await screens.phone(tester);
+      final (m, _) = v2();
+      final id = idOf(m);
+      // Sent outside the test's clock: its waits are the model's own.
+      await tester.runAsync(() async {
+        unawaited(m.prompt(id, 'clip', files: [big('clip.mov', 10 << 20, [])]));
+        await pumpEventQueue();
+      });
+      expect(m.pending(id).single.upload, 'sending');
+      await tester.pumpWidget(screens.frame(SessionsScreen(model: m, open: (_) {}, settings: () {})));
+      await tester.pump();
+      expect(find.textContaining('Sending clip.mov · ', findRichText: true), findsOneWidget);
+      await tester.pumpWidget(screens.frame(ChatScreen(model: m, id: id)));
+      await tester.pump();
+      expect(find.text('MOV'), findsOneWidget, reason: 'no picture of it: a card');
+      expect(find.textContaining('Keep PiRC open'), findsOneWidget);
+      final said = tester.ensureSemantics();
+      await tester.pump();
+      await tester.tap(find.bySemanticsLabel('Stop sending clip.mov'));
+      said.dispose();
+      await tester.pump();
+      expect(m.pending(id), isEmpty);
+      await tester.pumpWidget(const SizedBox());
+      m.dispose();
     });
 
     test('stopped by the person: the message goes, its upload told to stop', () async {

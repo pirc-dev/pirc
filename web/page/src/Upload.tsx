@@ -85,7 +85,7 @@ function Preview(p: { file: Sending; upload: Upload; state: State; stop?: () => 
         </span>
       )}
       {length && <span className="absolute bottom-2 left-2 rounded-md bg-black/45 px-1.5 py-0.5 text-[11px] font-semibold text-white tabular-nums">{length}</span>}
-      {p.stop && !done && p.state !== "failed" && <span className="absolute top-1.5 right-1.5"><Stop name={p.file.name} stop={p.stop} light /></span>}
+      {p.stop && (p.state === "sending" || p.state === "paused") && <span className="absolute top-1.5 right-1.5"><Stop name={p.file.name} stop={p.stop} light /></span>}
     </span>
   );
 }
@@ -101,7 +101,7 @@ function Card(p: { file: Sending; upload: Upload; state: State; stop?: () => voi
           <span className="truncate text-[13.5px] font-medium" title={p.file.name}>{p.file.name}</span>
           <span className="text-[12px] text-ink3 tabular-nums">{size(p.file.size)}</span>
         </span>
-        {p.stop && !done && p.state !== "failed" && <Stop name={p.file.name} stop={p.stop} />}
+        {p.stop && (p.state === "sending" || p.state === "paused") && <Stop name={p.file.name} stop={p.stop} />}
       </span>
       {!done && (
         <span className="block h-1 overflow-hidden rounded-full bg-wash2" role="progressbar" aria-label={`Sending ${p.file.name}`} aria-valuenow={pc} aria-valuemin={0} aria-valuemax={100}>
