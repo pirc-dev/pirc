@@ -285,6 +285,12 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
     e.preventDefault();
     setFinding((n) => n + 1);
   });
+  // Or from ⌘K's box (Palette.tsx).
+  useEffect(() => {
+    const find = () => setFinding((n) => n + 1);
+    window.addEventListener("pirc-find", find);
+    return () => window.removeEventListener("pirc-find", find);
+  }, []);
   const actions = s && (
     <button className="grid size-11 flex-none place-items-center text-xl" aria-label="Session actions" onClick={() => {
       setStart(undefined);

@@ -553,6 +553,17 @@ not in `web/`, since they belong to neither client.
   pi: stop the turn first") rather than only greyed. Every label names the
   session's own agent, never pi for another. Reason: "Stop" meant four
   things, and a greyed item gave no reason.
+- **⌘K, as Rex's** (Ctrl+K elsewhere): one box over the page to go to a
+  session or run an action. With nothing typed it lists the sessions
+  waiting (asking, then failed, then new), then recent ones; what can be
+  done to the open session (model, compact, find, its row's menu); and ways
+  to move (next waiting, previous or next in the list with ⌥↑ and ⌥↓, back,
+  forward, Activity, a new agent, Settings), each with its key, so that the
+  box teaches the keys. Typing narrows it, and finds every session,
+  computer, group and setting too; ⌘P opens it with all of that from the
+  start. ↑ and ↓ choose, Enter runs, Esc closes. Works wherever the focus
+  is, and with the letter keys turned off. Not on a phone, where the search
+  finds sessions and a chat's actions are one tap.
 - **Keys on a computer**: j and k
   move through the rows of the list and Enter opens one; n opens the next
   session waiting for the reader (those asking a question, then those

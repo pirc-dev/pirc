@@ -13,15 +13,18 @@ import { rank } from "../../core/fuzzy.ts";
 import type { ChatView, PendingHostView, SessionView } from "../../core/view.ts";
 import { mainArg } from "../../core/tools.ts";
 import { JoinRequests } from "./Hosts.tsx";
-import { afterLayers, useLayer } from "./layer.ts";
+import { afterLayers, layerOpen, useLayer } from "./layer.ts";
 import { screenKeyboard } from "./viewport.ts";
 import { launchable, LaunchSheet } from "./Launch.tsx";
 import { connected, type Launcher, launchPlaces, unavailable, unlaunchable } from "./beside.ts";
-import { AgentMark, agentTile, markOf } from "./agents.tsx";
+import { AgentMark, agentName, agentTile, markOf } from "./agents.tsx";
 import { Icon } from "./icons.tsx";
 import { Marked } from "./Marked.tsx";
 import { resubscribe } from "./Notify.tsx";
-import { free, useKey, useKeys } from "./keys.ts";
+import { free, setKeys, typing, useKey, useKeyboard, useKeys } from "./keys.ts";
+import { cmd, mac, Palette } from "./Palette.tsx";
+import { type Choice, needTag, waitingThenRecent } from "./palette.ts";
+import { setScheme, useScheme } from "./look.ts";
 import { compare, nextWaiting, pinnedOf, pinPlace } from "../../core/order.ts";
 import { markSeen, markUnseen, onSeen, withNews } from "./seen.ts";
 import { api, live } from "./live.ts";
@@ -144,8 +147,11 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
   const launching = useLayer(beside !== undefined, () => setBeside(undefined));
   // A row's menu: at the pointer (at), or held on a touch screen, a sheet;
   // then, as a sheet, the action picked from it that asks first.
-  const [rowMenu, setRowMenu] = useState<{ id: string; at?: { x: number; y: number }; mode?: "rename" | "stop" | "launch" }>();
+  const [rowMenu, setRowMenu] = useState<{ id: string; at?: { x: number; y: number }; mode?: "rename" | "stop" | "launch" | "model" }>();
   const rowLayer = useLayer(rowMenu !== undefined && rowMenu.at === undefined, () => setRowMenu(undefined));
+  const [palette, setPalette] = useState<"k" | "p">();
+  const paletteLayer = useLayer(palette !== undefined, () => setPalette(undefined));
+  const scheme = useScheme();
   const [notice, setNotice] = useState<{ text: string; bad?: boolean }>();
   useEffect(() => {
     if (!notice) return;
@@ -212,6 +218,10 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     }
     if (sheet) rowLayer.close();
     else setRowMenu(undefined);
+    rowAct(s, act);
+  };
+  // What a row's menu does at once, there or from ⌘K's box.
+  const rowAct = (s: SessionView, act: RowAct) => {
     if (act === "read" && s.last) markSeen(s, s.last.at);
     if (act === "unread" && s.last) markUnseen(s, s.last.at);
     if (act === "abort") void run(s.id)("abort", {});
@@ -385,6 +395,31 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     const to = from < 0 ? (e.key === "j" ? 0 : rows.length - 1) : Math.min(rows.length - 1, Math.max(0, from + (e.key === "j" ? 1 : -1)));
     rows[to].focus();
   });
+  // ⌘K opens the box to go to a session or run an action, ⌘P the same
+  // with everything (Palette.tsx); again, it closes. Wherever the focus is,
+  // the message box too, and whether or not the letters are on.
+  const keyboard = useKeyboard();
+  useKey(keyboard, (e) => {
+    const k = e.key.toLowerCase();
+    if ((k !== "k" && k !== "p") || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.isComposing) return;
+    if (layerOpen() && !palette) return;
+    e.preventDefault();
+    const want = k === "k" ? "k" : "p";
+    if (palette === want) return paletteLayer.close();
+    if (!palette) paletteLayer.show();
+    setPalette(want);
+  });
+  // ⌥↑ and ⌥↓ (Alt elsewhere) open the session before or after the open
+  // one in the list, as it is shown.
+  useKey(keys, (e) => {
+    if ((e.key !== "ArrowUp" && e.key !== "ArrowDown") || !e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || layerOpen() || typing(e.target)) return;
+    const rows = [...document.querySelectorAll<HTMLElement>("[data-row]")].map((r) => r.getAttribute("data-row"));
+    if (rows.length === 0) return;
+    e.preventDefault();
+    const at = rows.indexOf(p.selected ?? null);
+    const to = rows[at < 0 ? (e.key === "ArrowDown" ? 0 : rows.length - 1) : at + (e.key === "ArrowDown" ? 1 : -1)];
+    if (to) p.open(to);
+  });
   // ⌘. (Ctrl+. elsewhere) turns Activity on or off, as in Rex.
   useKey(keys, (e) => {
     if (e.key !== "." || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
@@ -467,6 +502,10 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     <>
       {adding && <Invite role="host" close={addLayer.close} />}
       {beside && <LaunchSheet beside={beside.places[0]} places={beside.places} unable={beside.unable} why={beside.why} close={launching.close} open={p.open} />}
+      {palette && <Palette all={palette === "p"} choices={(all) => paletteChoices(all)} pick={(c) => {
+        paletteLayer.close();
+        afterLayers(c.run);
+      }} close={paletteLayer.close} />}
       {rowMenu && rowSession && (rowMenu.mode
         ? <Actions session={rowSession} run={run(rowSession.id)} close={rowLayer.close} say={(text) => setNotice({ text })} open={p.open} start={rowMenu.mode} />
         : rowMenu.at
@@ -734,6 +773,68 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
   } };
   options.machines = machinesOf;
   const start = launchable(shown) || liveLaunchers.length > 0 ? () => launchFrom(shown, liveLaunchers) : undefined;
+  // ⌘K's box (Palette.tsx): with nothing typed, the sessions waiting then
+  // recent, the open one's actions and ways to move; typed, every session,
+  // computer, group and setting too. ⌘P starts with all of it.
+  const paletteChoices = (all: boolean): Choice[] => {
+    const out: Choice[] = [];
+    const sessionChoice = (s: SessionView, group: string): Choice => ({ key: `s:${s.id}`, group, label: title(s), sub: placeOf(s), tag: needTag(s, news.has(s.id)), words: [s.cwd, s.model?.name, s.model?.id, agentName(s)].filter(Boolean).join(" "), run: () => p.open(s.id) });
+    const list = all ? p.sessions.filter((s) => s.id !== p.selected).sort((a, b) => recent(b) - recent(a)) : waitingThenRecent(p.sessions, news, p.selected, 6);
+    out.push(...list.map((s) => sessionChoice(s, all ? "Sessions" : "Waiting, then recent")));
+    const s = p.selected ? p.sessions.find((x) => x.id === p.selected) : undefined;
+    if (s) {
+      const g = `This session · ${title(s)}`;
+      const busy = s.working || s.compacting;
+      if (s.model) out.push({ key: "a:model", group: g, label: "Change model", sub: s.model.name || s.model.id, run: () => {
+        rowLayer.show();
+        setRowMenu({ id: s.id, mode: "model" });
+      } });
+      out.push({ key: "a:compact", group: g, label: "Compact", disabled: busy, words: "context", run: () => void run(s.id)("compact", {}) });
+      out.push({ key: "a:find", group: g, label: "Find in chat", keys: [`${cmd}F`], words: "search", run: () => window.dispatchEvent(new Event("pirc-find")) });
+      for (const it of rowItems(s, news.has(s.id), true)) {
+        if (it.disabled) continue;
+        out.push({ key: `a:${it.act}`, group: g, label: it.label.replace(/…$/, ""), keys: it.act === "abort" ? ["esc"] : undefined, run: () => {
+          if (it.act === "rename" || it.act === "stop" || it.act === "launch") {
+            rowLayer.show();
+            setRowMenu({ id: s.id, mode: it.act });
+          } else rowAct(s, it.act);
+        } });
+      }
+    }
+    const listRows = () => [...document.querySelectorAll<HTMLElement>("[data-row]")];
+    const step = (by: number) => {
+      const rows = listRows();
+      const at = rows.findIndex((r) => r.getAttribute("data-row") === p.selected);
+      const to = rows[at < 0 ? (by > 0 ? 0 : rows.length - 1) : at + by];
+      const id = to?.getAttribute("data-row");
+      if (id) p.open(id);
+    };
+    const waiting = nextWaiting(p.sessions, news, order, p.selected);
+    out.push(
+      { key: "g:waiting", group: "Go", label: "Next waiting session", keys: ["n"], disabled: !waiting, run: () => waiting && p.open(waiting.id) },
+      { key: "g:prev", group: "Go", label: "Previous in the list", keys: [mac ? "⌥↑" : "Alt+↑"], run: () => step(-1) },
+      { key: "g:next", group: "Go", label: "Next in the list", keys: [mac ? "⌥↓" : "Alt+↓"], run: () => step(1) },
+      { key: "g:back", group: "Go", label: "Back", keys: [mac ? "⌘[" : "Alt+←"], run: () => history.back() },
+      { key: "g:forward", group: "Go", label: "Forward", keys: [mac ? "⌘]" : "Alt+→"], run: () => history.forward() },
+      { key: "g:activity", group: "Go", label: act.on ? "Turn Activity off" : "Turn Activity on", keys: [`${cmd}.`], words: "filter what needs me", run: flipActivity },
+    );
+    if (start) out.push({ key: "g:new", group: "Go", label: "New agent", words: "start launch", run: start });
+    if (p.settings && !p.inSettings) out.push({ key: "g:settings", group: "Go", label: "Settings", keys: ["?"], words: "keys preferences", run: p.settings });
+    if (!all) return out;
+    for (const m of machinesOf.list) {
+      out.push({ key: `h:${m.name}`, group: machinesOf.word === "host" ? "Hosts" : "Computers", label: m.name, sub: `${m.count} ${m.count === 1 ? "session" : "sessions"}`, run: () => p.go({ host: m.name }) });
+      for (const grp of [...new Set(p.sessions.filter((x) => hostOf(x) === m.name).map((x) => x.place?.group).filter((x): x is string => !!x))].sort()) {
+        out.push({ key: `h:${m.name}/${grp}`, group: machinesOf.word === "host" ? "Hosts" : "Computers", label: grp, sub: m.name, run: () => p.go({ host: m.name, group: grp }) });
+      }
+    }
+    out.push(
+      ...(["system", "light", "dark"] as const).map((x): Choice => ({ key: `t:${x}`, group: "Settings", label: `Appearance: ${x === "system" ? "Automatic" : x === "light" ? "Light" : "Dark"}`, sub: scheme === x ? "now" : undefined, words: "theme colour color", run: () => setScheme(x) })),
+      { key: "t:keys", group: "Settings", label: "Turn keyboard shortcuts off", words: "keys letters", run: () => setKeys(false) },
+      { key: "t:read", group: "Settings", label: "Mark all as read", disabled: unread.length === 0, run: markAll },
+      { key: "t:add", group: "Settings", label: `Add a ${machinesOf.word}`, words: "pair invite join", run: machinesOf.add },
+    );
+    return out;
+  };
   if (dense) {
     return (
       <div className="flex min-h-0 flex-1 flex-col bg-paper">
