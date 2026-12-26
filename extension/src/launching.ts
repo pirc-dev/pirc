@@ -105,8 +105,17 @@ type Method =
   | { kind: "command" }
   | { kind: "none"; why: string };
 
+/**
+ * The pane a launch opened, by its exact ID, with what reaches it: the
+ * only pane pircd reads or sends keys to for the launch (pane.ts).
+ */
+export type Opened =
+  | { kind: "rex"; rex: string; server: string; block: string; env: NodeJS.ProcessEnv }
+  | { kind: "tmux"; tmux: string; server: string[]; pane: string; env: NodeJS.ProcessEnv }
+  | { kind: "herdr"; socket: string; pane: string };
+
 export type Run = (cmd: string, args: string[], env: NodeJS.ProcessEnv) => Promise<string>;
-const runTool: Run = (cmd, args, env) =>
+export const runTool: Run = (cmd, args, env) =>
   new Promise((resolve, reject) =>
     execFile(cmd, args, { env, timeout: TMUX_MS, encoding: "utf8" }, (err, out, stderr) => (err ? reject(new Error((stderr || err.message).trim().split("\n")[0])) : resolve(out))),
   );
@@ -253,15 +262,16 @@ export class Launching {
 
   /**
    * Opens a new pi, one launch at a time; resolves once it has opened, or
-   * rejects with why not, in words for the person.
+   * rejects with why not, in words for the person. The pane it opened,
+   * where it knows it.
    */
-  launch(s: LaunchSetting | { problem: string }, r: Report, req: LaunchRequest): Promise<void> {
+  launch(s: LaunchSetting | { problem: string }, r: Report, req: LaunchRequest): Promise<Opened | undefined> {
     const next = this.queue.then(() => this.launchNow(s, r, req));
     this.queue = next.catch(() => {});
     return next;
   }
 
-  private async launchNow(s: LaunchSetting | { problem: string }, r: Report, req: LaunchRequest): Promise<void> {
+  private async launchNow(s: LaunchSetting | { problem: string }, r: Report, req: LaunchRequest): Promise<Opened | undefined> {
     if ("problem" in s) throw new Error(s.problem);
     const folder = launchFolder(req.cwd, this.home);
     if ("problem" in folder) throw new Error(folder.problem);
@@ -272,7 +282,8 @@ export class Launching {
       case "none":
         throw new Error(m.why);
       case "command":
-        return this.command(s as Extract<LaunchSetting, { kind: "command" }>, r, { cwd: folder.path, name: req.name, env });
+        await this.command(s as Extract<LaunchSetting, { kind: "command" }>, r, { cwd: folder.path, name: req.name, env });
+        return undefined;
       case "rex-beside":
         return this.rexBeside(m.rex, folder.path, r.command, env, req.name, r);
       case "rex-background":
@@ -299,18 +310,19 @@ export class Launching {
 
   // A new tab in the pi's Rex session, found from its block, wherever the
   // block is now, left in the background.
-  private async rexBeside(at: NonNullable<Report["rex"]>, cwd: string, command: string[], env: Record<string, string>, name: string, r: Report): Promise<void> {
+  private async rexBeside(at: NonNullable<Report["rex"]>, cwd: string, command: string[], env: Record<string, string>, name: string, r: Report): Promise<Opened> {
     const run = this.o.run ?? runTool;
     const e = this.toolEnv(r);
     const rex = this.rexCommand(r);
     if (!rex) throw new Error("Rex's command is not on the PATH of the pi in Rex");
     const block = await rexNewTab(run, rex, e, at.server, at.block, { cwd, command, env, name });
     await rexStarted(run, rex, e, at.server, block, () => (this.o.wait ?? sleep)(STARTED_MS));
+    return { kind: "rex", rex, server: at.server, block, env: e };
   }
 
   // A tab in the background session "pirc" on the Rex server that
   // answers, made if missing.
-  private async rexBackground(rex: string, cwd: string, command: string[], env: Record<string, string>, name: string, r: Report): Promise<void> {
+  private async rexBackground(rex: string, cwd: string, command: string[], env: Record<string, string>, name: string, r: Report): Promise<Opened> {
     const run = this.o.run ?? runTool;
     const e = this.toolEnv(r);
     const { block, server } = await rexBackground(run, rex, e, r.rexServer, { cwd, command, env, name });
@@ -319,10 +331,11 @@ export class Launching {
       this.o.log?.(`new agents open in Rex session ${REX_BACKGROUND}: Rex shows it among its sessions`);
     }
     await rexStarted(run, rex, e, server, block, () => (this.o.wait ?? sleep)(STARTED_MS));
+    return { kind: "rex", rex, server, block, env: e };
   }
 
   // A new window after the pi's, in its tmux session and server.
-  private async tmux(server: string[], pane: string, cwd: string, command: string[], env: Record<string, string>, name: string, r: Report): Promise<void> {
+  private async tmux(server: string[], pane: string, cwd: string, command: string[], env: Record<string, string>, name: string, r: Report): Promise<Opened | undefined> {
     const run = this.o.run ?? runTool;
     const e = this.toolEnv(r);
     const tmux = this.find("tmux", e.PATH!) ?? "tmux";
@@ -330,11 +343,12 @@ export class Launching {
     if (!window) throw new Error("tmux did not say which window pi is in");
     const opened = (await run(tmux, [...server, "new-window", "-d", "-a", "-P", "-F", "#{pane_id}", "-t", window, ...named(name), ...folder(cwd), ...vars(env), "--", ...command], e)).trim();
     await this.started(tmux, server, opened, e);
+    return opened ? { kind: "tmux", tmux, server, pane: opened, env: e } : undefined;
   }
 
   // A window in the background session "pirc" on the person's default
   // tmux server, made if missing.
-  private async background(tmux: string, cwd: string, command: string[], env: Record<string, string>, name: string, r: Report): Promise<void> {
+  private async background(tmux: string, cwd: string, command: string[], env: Record<string, string>, name: string, r: Report): Promise<Opened | undefined> {
     const run = this.o.run ?? runTool;
     const e = this.toolEnv(r);
     const target = `=${BACKGROUND_SESSION}`;
@@ -352,6 +366,7 @@ export class Launching {
       this.o.log?.(`new agents open in tmux session ${BACKGROUND_SESSION}: tmux attach -t ${BACKGROUND_SESSION} shows them`);
     }
     await this.started(tmux, [], opened, e);
+    return opened ? { kind: "tmux", tmux, server: [], pane: opened, env: e } : undefined;
   }
 
   // A pi that does not start closes its window, or leaves it dead.
@@ -375,7 +390,7 @@ export class Launching {
   }
 
   // A new tab in the pi's herdr workspace, not focused.
-  private async herdr(at: NonNullable<Report["herdr"]>, cwd: string, command: string[], env: Record<string, string>, name: string): Promise<void> {
+  private async herdr(at: NonNullable<Report["herdr"]>, cwd: string, command: string[], env: Record<string, string>, name: string): Promise<Opened | undefined> {
     const h = herdrSession(at.socket);
     const timer = setTimeout(() => h.close(), TMUX_MS);
     try {
@@ -383,7 +398,9 @@ export class Launching {
       const { pane } = (await h.ask("pane.current", { caller_pane_id: at.pane })) as { pane?: { workspace_id?: string } };
       const workspace = pane?.workspace_id || at.workspace;
       if (!workspace) throw new Error("herdr did not say which workspace pi is in");
-      await h.ask("layout.apply", { workspace_id: workspace, ...(name ? { tab_label: name } : {}), focus: false, root: { type: "pane", cwd, command, env } });
+      const made = await h.ask("layout.apply", { workspace_id: workspace, ...(name ? { tab_label: name } : {}), focus: false, root: { type: "pane", cwd, command, env } });
+      const opened = herdrOpened(made);
+      return opened ? { kind: "herdr", socket: at.socket, pane: opened } : undefined;
     } finally {
       clearTimeout(timer);
       h.close();
@@ -446,6 +463,12 @@ export class Launching {
       }, s.timeoutMs);
     });
   }
+}
+
+/** The pane a herdr layout.apply made: its only pane's ID. */
+export function herdrOpened(result: Record<string, unknown>): string | undefined {
+  const root = (result.layout as { root?: { type?: string; pane_id?: string | null } } | undefined)?.root;
+  return root?.type === "pane" && root.pane_id ? root.pane_id : undefined;
 }
 
 function signalGroup(child: ChildProcess, sig: NodeJS.Signals): void {

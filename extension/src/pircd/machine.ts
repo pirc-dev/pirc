@@ -14,7 +14,7 @@ import { pathToFileURL } from "node:url";
 
 import { agentArgs, type LauncherService } from "../config.ts";
 import { launchFolder, launchName, onPath, runnable } from "../launch.ts";
-import { Launching, type LaunchRequest, type LaunchSetting, type Report } from "../launching.ts";
+import { envReport, Launching, type LaunchRequest, type LaunchSetting, type Opened, type Report } from "../launching.ts";
 import { LAUNCHER_REQUESTS, pastSessionsReply } from "../live.ts";
 
 // Answers kept for repeats of a launch (a change: run once per client and
@@ -112,7 +112,11 @@ export class Machine {
   private alone(newest: Report | undefined): Report {
     if (newest) return { command: newest.command, path: newest.path, shell: newest.shell, env: newest.env, tmuxTmpdir: newest.tmuxTmpdir, rexServer: newest.rexServer };
     const s = this.o.service();
-    return { command: [], path: s?.path ?? process.env.PATH ?? "", shell: s?.env.SHELL ?? "", env: s?.env ?? {}, tmuxTmpdir: s?.env.TMUX_TMPDIR, rexServer: s?.env.REX_SERVER };
+    if (s) return { command: [], path: s.path, shell: s.env.SHELL ?? "", env: s.env, tmuxTmpdir: s.env.TMUX_TMPDIR, rexServer: s.env.REX_SERVER };
+    // pircd's own, from the pi that started it: its account (PIRC_CONFIG)
+    // and pi's folder, so that what it launches joins this account.
+    const own = envReport(process.env);
+    return { command: [], path: own.path, shell: own.shell, env: own.env, tmuxTmpdir: own.tmuxTmpdir, rexServer: own.rexServer };
   }
 
   // As alone(), with the command that runs pi now when no pi has said it:
@@ -243,11 +247,12 @@ export class Machine {
    * pi: beside the newest pi reporting, else in the background, through
    * the launcher named (a v2 client's choice), else the one set.
    */
-  async launchAgent(newest: Report | undefined, launcher: string, command: string[], env: Record<string, string>, req: LaunchRequest): Promise<void> {
+  async launchAgent(newest: Report | undefined, launcher: string, command: string[], env: Record<string, string>, req: LaunchRequest): Promise<Opened | undefined> {
     const base = newest ?? this.alone(undefined);
     const setting = launcher === "rex" || launcher === "tmux" || launcher === "herdr" ? ({ kind: launcher } as LaunchSetting) : this.o.setting();
-    await this.o.launching.launch(setting, { ...base, command, env: { ...base.env, ...env } }, req);
+    const opened = await this.o.launching.launch(setting, { ...base, command, env: { ...base.env, ...env } }, req);
     this.o.log(`launched ${req.launchId}: ${command[0]} in ${req.cwd}`);
+    return opened;
   }
 
   /** What a new agent gets on top of its terminal's environment (Launching.env). */

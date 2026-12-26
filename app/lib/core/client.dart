@@ -672,6 +672,42 @@ class Client {
     return ref == null ? const [] : _agentsHere[hex(ref.hostKey)] ?? const [];
   }
 
+  /// Each computer's launches waiting at startup, by its key, as its v2
+  /// link says (Computer.pending), oldest first.
+  final _pendingLaunches = <String, List<PendingLaunchView>>{};
+
+  void modelPending(List<int> hostKey, List<PendingLaunchView> launches) {
+    final key = hex(hostKey);
+    final had = _pendingLaunches[key] ?? const <PendingLaunchView>[];
+    if (had.length == launches.length && [for (var i = 0; i < had.length; i++) had[i] == launches[i]].every((x) => x)) return;
+    if (launches.isEmpty) {
+      _pendingLaunches.remove(key);
+    } else {
+      _pendingLaunches[key] = launches;
+    }
+    onEvent(PendingLaunchesChanged(key));
+  }
+
+  /// The launches waiting at startup on the computer the session with this
+  /// view ID runs on.
+  List<PendingLaunchView> pendingLaunches(String id) {
+    final ref = refOf(id);
+    return ref == null ? const [] : _pendingLaunches[hex(ref.hostKey)] ?? const [];
+  }
+
+  /// Keys for a launch waiting at startup, through a session of its
+  /// computer (ComputerRequest.answer_launch): a key (AnswerLaunch.key),
+  /// or text then Enter when `enter`; or `forget` to drop it
+  /// (ForgetLaunch). Why not, or null once done.
+  Future<String?> Function(SessionRef ref, String launchId, {int key, String text, bool enter, bool forget})? answerLaunch;
+
+  Future<String?> answerLaunchOn(String id, String launchId, {int key = 0, String text = '', bool enter = false, bool forget = false}) async {
+    final ref = refOf(id);
+    final f = answerLaunch;
+    if (ref == null || f == null) return 'the computer is not connected';
+    return f(ref, launchId, key: key, text: text, enter: enter, forget: forget);
+  }
+
   /// Starts an agent on a session's computer over its v2 link
   /// (ComputerRequest.launch, model_chat.dart): the new session's launch
   /// ID, which it announces once it connects, or why not.

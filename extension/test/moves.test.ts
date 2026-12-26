@@ -8,7 +8,7 @@ import { create } from "@bufbuild/protobuf";
 import { ManifestSchema } from "@pirc/protocol/local";
 import { ComputerRequestSchema, SessionCommandSchema, SessionStateSchema, type SessionState } from "@pirc/protocol/v2";
 
-import type { Report } from "../src/launching.ts";
+import type { Opened, Report } from "../src/launching.ts";
 import { ComputerService } from "../src/pircd/computer.ts";
 import { Moves, type MovesOptions } from "../src/pircd/moves.ts";
 import type { Found, Relocator, Shape, Start } from "../src/relocate.ts";
@@ -155,4 +155,16 @@ test("the computer takes Restart, Move and ListGroups when pircd launches, and s
   assert.equal(refused.$typeName, "pirc.v2alpha1.Rejection");
   const off = await service(false).request(create(ComputerRequestSchema, { body: { case: "groups", value: {} } }), "k");
   assert.equal(off.$typeName === "pirc.v2alpha1.Rejection" ? off.code : 0, 8);
+});
+
+test("a restart or move gives the pane it started the agent in to its launch", async () => {
+  const pane: Opened = { kind: "tmux", tmux: "tmux", server: ["-S", "/t"], pane: "%3", env: {} };
+  const seen: string[] = [];
+  const opened = (id: string, a: { agent: string; folder: string; name: string }, p: unknown) => void seen.push(`${id} ${a.agent} ${a.folder} ${a.name} ${JSON.stringify(p)}`);
+  const f = fakeRelocator({ how: "beside", label: "tab" });
+  await moves({ relocator: f.relocator, beside: async () => pane, opened }).m.restart("i1", "s1", "L1");
+  const g = fakeRelocator({}, false);
+  const inPlace = { ...g.relocator, startIn: async () => pane } as unknown as Relocator;
+  await moves({ relocator: inPlace, opened }).m.move("i1", "s1", "g2", "L2");
+  assert.deepEqual(seen, [`L1 pi /work tab ${JSON.stringify(pane)}`, `L2 pi /work tab ${JSON.stringify(pane)}`]);
 });

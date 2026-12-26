@@ -12,7 +12,10 @@ node --experimental-transform-types --no-warnings web/test/demo.ts [port]
 ```
 
 `PIRC_DEMO_EXTENSIONS` loads more pi extensions into its pi, their paths
-separated by `:`. Run it in the background; it runs until interrupted. It builds the page
+separated by `:`. `PIRC_DEMO_LAUNCHED` gives the agents launched from the page
+extensions of their own, the same way: `extension/test/startup-question.ts`
+asks a question in the terminal before the agent connects, for the card a
+launch waiting at startup shows. Run it in the background; it runs until interrupted. It builds the page
 from this tree, then starts a relay, one interactive pi with the extension
 in a tmux server of its own, and pirc-web on `http://localhost:<port>`
 (7402 by default). When it is ready it prints:
@@ -92,7 +95,7 @@ cd web/page && ../node_modules/.bin/vite --port 5179 --strictPort --host 127.0.0
 
 then open `http://127.0.0.1:5179/gallery.html?screen=<screen>`, where
 `<screen>` is `list` (the default), `empty`, `chat` (a finished reply),
-`working` (pi at work, every kind of item), `asks` (a question in the
+`working` (pi at work, every kind of item), `pending` (agents waiting at startup, their terminals shown under their computer), `asks` (a question in the
 composer's place, `&ask=guard` (pi-automode's, the default), `select`,
 `confirm`, `input` or `editor`), `loading`, `ended` (seen running, then gone; `&alone` where no other pi can open one in its place), `cold` (a chat
 opened by its link before the first snapshot: grey where the list and

@@ -22,7 +22,7 @@ import { execFile } from "node:child_process";
 import { basename } from "node:path";
 
 import { LAUNCH_ENV, onPath } from "./launch.ts";
-import type { Report } from "./launching.ts";
+import { herdrOpened, type Opened, type Report } from "./launching.ts";
 import { herdrSession } from "./place.ts";
 import { rexBin, rexNewTab, rexServer, type Run } from "./rex.ts";
 
@@ -344,15 +344,18 @@ export class Relocator {
 
   // --- Restart --------------------------------------------------------------
 
-  /** Starts the agent again in its pane, as `shape` found it before it stopped. */
-  async startInPlace(r: Report, shape: Shape, s: Start): Promise<void> {
+  /** Starts the agent again in its pane, as `shape` found it before it stopped; the pane it runs in. */
+  async startInPlace(r: Report, shape: Shape, s: Start): Promise<Opened | undefined> {
     const e = this.env(r);
-    if (shape.how === "typed") return this.type(r, typedLine(s.folder, s.command, { [LAUNCH_ENV]: s.env[LAUNCH_ENV] ?? "" }));
+    if (shape.how === "typed") {
+      await this.type(r, typedLine(s.folder, s.command, { [LAUNCH_ENV]: s.env[LAUNCH_ENV] ?? "" }));
+      return this.paneOf(r);
+    }
     if (shape.how === "replaced") {
       if (r.tmux) {
         await this.run(this.tmux(r), ["-S", r.tmux.socket, "respawn-pane", "-k", "-t", r.tmux.pane, "-c", s.folder.replaceAll("#", "##"), ...vars(s.env), "--", ...s.command], e);
         await this.run(this.tmux(r), ["-S", r.tmux.socket, "set-option", "-p", "-u", "-t", r.tmux.pane, "remain-on-exit"], e).catch(() => "");
-        return;
+        return this.paneOf(r);
       }
       if (r.rex) {
         const rex = this.rex(r);
@@ -361,26 +364,38 @@ export class Relocator {
         // Where its tab was; after it, where that tab is left (it held others).
         const at = shape.alone ? ["--index", String(shape.index)] : ["--after", shape.window];
         if (w) await this.run(rex, [...rexServer(r.rex.server), "window", "move", w.id, "-s", r.rex.sessionId, ...at], e).catch(() => "");
-        return;
+        return { kind: "rex", rex, server: r.rex.server, block, env: e };
       }
       if (r.herdr && shape.tab) {
         const root = { type: "pane", cwd: s.folder, command: s.command, env: s.env };
         // Its tab replaced while it lasts (alone, it may have closed with the agent).
+        const opened = (made: Record<string, unknown>): Opened | undefined => {
+          const pane = herdrOpened(made);
+          return pane ? { kind: "herdr", socket: r.herdr!.socket, pane } : undefined;
+        };
         if (shape.alone) {
-          const ok = await this.herdrAsk(r.herdr.socket, "layout.apply", { tab_id: shape.tab, tab_label: shape.label, focus: false, root }).then(() => true, () => false);
-          if (ok) return;
+          const made = await this.herdrAsk<Record<string, unknown>>(r.herdr.socket, "layout.apply", { tab_id: shape.tab, tab_label: shape.label, focus: false, root }).catch(() => undefined);
+          if (made) return opened(made);
         }
-        const ok = await this.herdrAsk(r.herdr.socket, "layout.apply", { workspace_id: shape.workspace, tab_label: shape.label, focus: false, root }).then(() => true, () => false);
-        if (ok) return;
+        const made = await this.herdrAsk<Record<string, unknown>>(r.herdr.socket, "layout.apply", { workspace_id: shape.workspace, tab_label: shape.label, focus: false, root }).catch(() => undefined);
+        if (made) return opened(made);
         // Its workspace closed with it, the agent its only program: the
         // workspace again, by its name, its first tab the agent's.
-        const made = await this.herdrAsk<{ tab?: { tab_id?: string } }>(r.herdr.socket, "workspace.create", { label: shape.workspaceName || null, cwd: s.folder, focus: false });
-        if (!made.tab?.tab_id) throw new Error("herdr made no workspace");
-        await this.herdrAsk(r.herdr.socket, "layout.apply", { tab_id: made.tab.tab_id, tab_label: shape.label, focus: false, root });
-        return;
+        const ws = await this.herdrAsk<{ tab?: { tab_id?: string } }>(r.herdr.socket, "workspace.create", { label: shape.workspaceName || null, cwd: s.folder, focus: false });
+        if (!ws.tab?.tab_id) throw new Error("herdr made no workspace");
+        return opened(await this.herdrAsk<Record<string, unknown>>(r.herdr.socket, "layout.apply", { tab_id: ws.tab.tab_id, tab_label: shape.label, focus: false, root }));
       }
     }
     throw new Error("beside");
+  }
+
+  // The agent's own pane, which it starts again in.
+  private async paneOf(r: Report): Promise<Opened | undefined> {
+    const e = this.env(r);
+    if (r.tmux) return { kind: "tmux", tmux: this.tmux(r), server: ["-S", r.tmux.socket], pane: r.tmux.pane, env: e };
+    if (r.rex) return { kind: "rex", rex: this.rex(r), server: r.rex.server, block: r.rex.block, env: e };
+    if (r.herdr) return { kind: "herdr", socket: r.herdr.socket, pane: await this.herdrPaneId(r).catch(() => r.herdr!.pane) };
+    return undefined;
   }
 
   /** A pane whose program is the agent outlives it, for its program to be replaced (tmux). */
@@ -503,18 +518,21 @@ export class Relocator {
   }
 
   /** Starts the agent in a new tab of `g`, labelled `name`. */
-  async startIn(g: Found, base: Report, s: Start, name: string): Promise<void> {
+  async startIn(g: Found, base: Report, s: Start, name: string): Promise<Opened | undefined> {
     const r = { ...base };
     const e = this.env(r);
     if (g.kind === "rex") {
-      await rexNewTab(this.run.bind(this), this.rex(r), e, g.server, g.target, { cwd: s.folder, command: s.command, env: s.env, name });
-      return;
+      const rex = this.rex(r);
+      const block = await rexNewTab(this.run.bind(this), rex, e, g.server, g.target, { cwd: s.folder, command: s.command, env: s.env, name });
+      return { kind: "rex", rex, server: g.server, block, env: e };
     }
     if (g.kind === "tmux") {
-      await this.run(this.tmux(r), ["-S", g.server, "new-window", "-d", "-t", `${g.target}:`, ...(name ? ["-n", name.replaceAll("#", "##")] : []), "-c", s.folder.replaceAll("#", "##"), ...vars(s.env), "--", ...s.command], e);
-      return;
+      const tmux = this.tmux(r);
+      const pane = (await this.run(tmux, ["-S", g.server, "new-window", "-d", "-P", "-F", "#{pane_id}", "-t", `${g.target}:`, ...(name ? ["-n", name.replaceAll("#", "##")] : []), "-c", s.folder.replaceAll("#", "##"), ...vars(s.env), "--", ...s.command], e)).trim();
+      return pane ? { kind: "tmux", tmux, server: ["-S", g.server], pane, env: e } : undefined;
     }
-    await this.herdrAsk(g.server, "layout.apply", { workspace_id: g.target, ...(name ? { tab_label: name } : {}), focus: false, root: { type: "pane", cwd: s.folder, command: s.command, env: s.env } });
+    const pane = herdrOpened(await this.herdrAsk<Record<string, unknown>>(g.server, "layout.apply", { workspace_id: g.target, ...(name ? { tab_label: name } : {}), focus: false, root: { type: "pane", cwd: s.folder, command: s.command, env: s.env } }));
+    return pane ? { kind: "herdr", socket: g.server, pane } : undefined;
   }
 }
 

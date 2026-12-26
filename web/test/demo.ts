@@ -11,6 +11,7 @@
 // (Cookies ignore the port, so it can; and the page's own script could
 // not replace a cookie an earlier run left.) The pairing link is printed
 // too, for a browser that should make a real passkey.
+import { mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 
@@ -33,7 +34,18 @@ const relay = await startRelay(h);
 // With a launcher that opens new agents with the demo's own pi arguments.
 // PIRC_DEMO_EXTENSIONS: more extensions for its pi, paths separated by ":".
 const more = (process.env.PIRC_DEMO_EXTENSIONS ?? "").split(":").filter(Boolean);
-const pi = await startPi(h, relay, relay.cmd("add-host", "--label", "laptop"), "pi", [join(repo, "extension/test/give-launcher.ts"), join(repo, "extension/test/ask-questions.ts"), ...more]);
+// PIRC_DEMO_LAUNCHED: extensions for the agents launched from the page,
+// paths separated by ":" (extension/test/startup-question.ts asks a
+// question at startup). PiRC then loads as a package, in every pi, and
+// launches in tmux beside the demo pi.
+const launched = (process.env.PIRC_DEMO_LAUNCHED ?? "").split(":").filter(Boolean);
+let config: string | undefined;
+if (launched.length) {
+  config = join(h.dir, "pi-host", "host.json");
+  mkdirSync(join(h.dir, "pi-host"));
+  writeFileSync(config, JSON.stringify({ relay: relay.url, label: "e2e-pi", keyFile: join(h.dir, "pi-host.key"), launch: "tmux", agents: { pi: { args: launched.flatMap((e) => ["-e", e]) } } }));
+}
+const pi = await startPi(h, relay, relay.cmd("add-host", "--label", "laptop"), "pi", [join(repo, "extension/test/give-launcher.ts"), join(repo, "extension/test/ask-questions.ts"), ...more], { ...(config && { config, asPackage: true }) });
 const { cli } = await startWeb(h, relay, { label: "web", tls: false, port, echo: true });
 
 // Pairs a passkey in software and signs in with it, as a browser would.

@@ -10,6 +10,7 @@ import { agentName } from "./agents.tsx";
 import { afterLayers } from "./layer.ts";
 import { live } from "./live.ts";
 import { Answers, Sheet, SheetGroup, SheetRow } from "./Sheet.tsx";
+import { PendingLaunchCard, pendingFor } from "./PendingLaunch.tsx";
 
 // How long a restarted agent has to connect again.
 const CONNECT_MS = 45_000;
@@ -26,10 +27,12 @@ const KINDS: Record<string, string> = { rex: "Rex", tmux: "tmux", herdr: "herdr"
 type State = { kind: "idle" } | { kind: "working"; launchId?: string } | { kind: "failed"; message: string };
 
 // Follows a launch's ID to the session that announces it, and opens it.
-function useFollow(state: State, setState: (s: State) => void, close: () => void, open: (id: string) => void, agent: string) {
+// Returns the agent waiting at startup, its terminal shown by the computer.
+function useFollow(state: State, setState: (s: State) => void, close: () => void, open: (id: string) => void, agent: string, s: SessionView) {
   const { sessions } = useSyncExternalStore(live.subscribe, live.getState);
   const launchId = state.kind === "working" ? state.launchId : undefined;
   const started = launchId ? sessions.find((x) => x.launchId === launchId) : undefined;
+  const waiting = pendingFor(sessions, s, launchId);
   const opened = useRef(false);
   useEffect(() => {
     if (!started || opened.current) return;
@@ -38,10 +41,11 @@ function useFollow(state: State, setState: (s: State) => void, close: () => void
     afterLayers(() => open(started.id));
   }, [started, close, open]);
   useEffect(() => {
-    if (!launchId) return;
+    if (!launchId || waiting) return;
     const t = setTimeout(() => setState({ kind: "failed", message: `${agent} was started again but has not connected yet; it shows in the list once it does.` }), CONNECT_MS);
     return () => clearTimeout(t);
-  }, [launchId, setState, agent]);
+  }, [launchId, setState, agent, !!waiting]);
+  return waiting;
 }
 
 const said = "font-read leading-relaxed text-ink2 text-[15.5px] ";
@@ -50,7 +54,7 @@ export function RestartSheet(p: { session: SessionView; close: () => void; back:
   const s = p.session;
   const agent = agentName(s);
   const [state, setState] = useState<State>({ kind: "idle" });
-  useFollow(state, setState, p.close, p.open, agent);
+  const waiting = useFollow(state, setState, p.close, p.open, agent, s);
   const go = async () => {
     setState({ kind: "working" });
     const r = await live.computer(s.id, { restart: {} }).catch((e: Error) => ({ ok: false as const, code: "", message: e.message }));
@@ -63,7 +67,8 @@ export function RestartSheet(p: { session: SessionView; close: () => void; back:
         <p className={said}>
           PiRC stops this {agent} and starts it again on the same session, in its terminal: typed into the shell it ran from, or in its place. A turn under way stops.
         </p>
-        {state.kind === "working" && <p className="text-[14px] text-ink2">Restarting…</p>}
+        {state.kind === "working" && !waiting && <p className="text-[14px] text-ink2">Restarting…</p>}
+        {waiting && <PendingLaunchCard launch={waiting.launch} via={waiting.via} compact />}
         {state.kind === "failed" && <p className="text-[14px] text-block" role="alert">{state.message}</p>}
         <Answers cancel={p.back} label="Restart" disabled={state.kind === "working"} go={() => void go()} />
       </div>
@@ -76,7 +81,7 @@ export function MoveSheet(p: { session: SessionView; close: () => void; back: ()
   const agent = agentName(s);
   const [groups, setGroups] = useState<Group[] | { error: string }>();
   const [state, setState] = useState<State>({ kind: "idle" });
-  useFollow(state, setState, p.close, p.open, agent);
+  const waiting = useFollow(state, setState, p.close, p.open, agent, s);
   useEffect(() => {
     let current = true;
     live.computer(s.id, { groups: {} }).then(
@@ -104,7 +109,8 @@ export function MoveSheet(p: { session: SessionView; close: () => void; back: ()
       {groups === undefined && <p className="text-[14.5px] text-ink2 px-3.5">Listing…</p>}
       {groups && !Array.isArray(groups) && <p className="text-[14.5px] text-block px-3.5" role="alert">{groups.error}</p>}
       {Array.isArray(groups) && !groups.length && <p className="text-[14.5px] text-ink2 px-3.5">No other session to move to.</p>}
-      {state.kind === "working" && <p className="pb-2 text-[14px] text-ink2 px-3.5">Moving…</p>}
+      {state.kind === "working" && !waiting && <p className="pb-2 text-[14px] text-ink2 px-3.5">Moving…</p>}
+      {waiting && <PendingLaunchCard launch={waiting.launch} via={waiting.via} compact />}
       {state.kind === "failed" && <p className="pb-2 text-[14px] text-block px-3.5" role="alert">{state.message}</p>}
       {kinds.map((k) => (
         <SheetGroup key={k}>

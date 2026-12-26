@@ -20,6 +20,7 @@ import { Sheet, SheetGroup, SheetRow } from "./Sheet.tsx";
 import { hostOf } from "./beside.ts";
 import { rank } from "../../core/fuzzy.ts";
 import { noFill } from "./fill.ts";
+import { PendingLaunchCard, pendingFor } from "./PendingLaunch.tsx";
 
 export { besideEnded, launchable } from "./beside.ts";
 
@@ -145,6 +146,8 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
 
   // The new pi, once it has connected.
   const started = state.kind === "starting" ? sessions.find((x) => x.launchId === state.requestId) : undefined;
+  // The new agent waiting at startup, its terminal shown by the computer.
+  const waiting = state.kind === "starting" ? pendingFor(sessions, s, state.requestId) : undefined;
   useEffect(() => {
     if (!started || opened.current) return;
     opened.current = true;
@@ -180,10 +183,10 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [started]);
   useEffect(() => {
-    if (state.kind !== "starting") return;
+    if (state.kind !== "starting" || waiting) return;
     const t = setTimeout(() => setState({ kind: "failed", message: `${chosenAgent?.name || (agents.length ? agentName(s) : "pi")} opened in ${state.cwd} but has not connected yet; it shows in the list once it does.` }), CONNECT_MS);
     return () => clearTimeout(t);
-  }, [state]);
+  }, [state, !!waiting]);
 
   const launch = async (cwd: string) => {
     const requestId = crypto.randomUUID();
@@ -307,7 +310,8 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
   return (
     <Sheet title={p.resume ? "Resume in a new agent" : "New agent"} sub={p.resume ? `In ${besideWhere(s)}` : undefined} done="Cancel" close={p.close}>
       {p.resume && !starting && state.kind !== "failed" && say(`A new pi opens in ${p.resume.cwd} and picks up this conversation.`)}
-      {state.kind === "starting" && say(`Opening ${chosenAgent?.name || (agents.length ? agentName(s) : "pi")} in ${state.cwd}…`)}
+      {state.kind === "starting" && !waiting && say(`Opening ${chosenAgent?.name || (agents.length ? agentName(s) : "pi")} in ${state.cwd}…`)}
+      {waiting && <PendingLaunchCard launch={waiting.launch} via={waiting.via} compact />}
       {state.kind === "resuming" && say("Resuming the conversation…")}
       {state.kind === "failed" && say(state.message, true)}
       <form className="flex flex-col" onSubmit={(e) => {

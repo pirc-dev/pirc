@@ -14,7 +14,9 @@ import { hostname, userInfo } from "node:os";
 
 import { ATTACHMENTS_MAX } from "../attachments.ts";
 import { Hosted, HOSTED_PAYLOAD_BYTES, type Carried, type HostedStatus } from "../hosted.ts";
-import type { Report } from "../launching.ts";
+import { runTool, type Opened, type Report } from "../launching.ts";
+import { paneOf } from "../pane.ts";
+import { PendingLaunches } from "./pending.ts";
 import type { Machine, Reporter } from "./machine.ts";
 import { LAUNCH_ENV, launchName } from "../launch.ts";
 import { checkFolder, ComputerService, type AgentLaunch } from "./computer.ts";
@@ -140,6 +142,7 @@ export class Carry {
   private readonly origins = new Map<string, SessionOrigin>();
   // Restarting and moving agents, with pircd launching.
   private readonly moves?: Moves;
+  private readonly launches?: PendingLaunches;
   // Answers a pi kept for repeats before the model carried its sessions
   // (local.proto, KeptReplies), by session, client and request ID.
   private readonly kept = new Map<string, { reply: SessionMessage; at: number }>();
@@ -193,12 +196,24 @@ export class Carry {
         agentArgs: (a) => (o.agentArgs ?? agentArgs)(a),
         env: (r, id) => machine.startEnv(r, id),
         beside: (r, command, extra, folder, name, id) => machine.launchAgent(r, r.rex ? "rex" : r.herdr ? "herdr" : "tmux", command, extra, { cwd: folder, name, launchId: id }),
+        opened: (id, asked, pane) => this.launches?.opened(id, asked, pane && paneOf(pane, runTool)),
         quit: (i, s) => this.quitSession(i, s),
+        log: o.log,
+      });
+    }
+    if (machine) {
+      this.launches = new PendingLaunches({
+        announced: (id) => this.announced(id),
+        changed: () => {
+          service.changed();
+          this.model.computerChanged();
+        },
         log: o.log,
       });
     }
     this.service = service = new ComputerService({
       moves: this.moves,
+      pending: this.launches,
       name: o.computerName,
       hostname: hostname(),
       pircdVersion: version,
@@ -252,6 +267,7 @@ export class Carry {
 
   /** Lets go of the relay: logging out ends every session; otherwise the relay keeps them 10 seconds. */
   stop(logout: boolean): void {
+    this.launches?.close();
     if (this.stopped) return;
     this.stopped = true;
     this.reads.flush();
@@ -471,6 +487,11 @@ export class Carry {
   // An agent started by its manifest's recipe: a terminal agent through
   // the launcher, a headless one as pircd's own child.
   private async launchAgent(l: AgentLaunch): Promise<void> {
+    const opened = await this.launchOpening(l);
+    if (opened !== "headless") this.launches?.opened(l.launchId, { agent: l.agent, folder: l.path, name: l.name }, opened && paneOf(opened, runTool), opened ? "" : "this launcher does not say which pane it opened, so its screen cannot be shown");
+  }
+
+  private async launchOpening(l: AgentLaunch): Promise<Opened | undefined | "headless"> {
     const m = l.manifest;
     if (!m?.launchCommand.length) throw new Error(`${l.agent} cannot be launched here`);
     const command = agentCommand(m, l, (this.o.agentArgs ?? agentArgs)(l.agent));
@@ -479,10 +500,10 @@ export class Carry {
       const child = spawn(command[0]!, command.slice(1), { cwd: l.path, env: { ...process.env, ...m.launchEnv, [LAUNCH_ENV]: l.launchId }, detached: true, stdio: "ignore" });
       child.on("error", (e) => this.o.log(`launch ${l.launchId}: ${e.message}`));
       child.unref();
-      return;
+      return "headless";
     }
     if (!this.o.machine) throw new Error("this pircd does not launch");
-    await this.o.machine.launchAgent(this.reportBeside(l.beside), l.launcher, command, { ...m.launchEnv }, { cwd: l.path, name: launchName(l.name), launchId: l.launchId });
+    return this.o.machine.launchAgent(this.reportBeside(l.beside), l.launcher, command, { ...m.launchEnv }, { cwd: l.path, name: launchName(l.name), launchId: l.launchId });
   }
 
   // Runs an agent's catalogue to list its past sessions: false if no

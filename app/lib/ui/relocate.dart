@@ -12,6 +12,7 @@ import '../app/model.dart';
 import 'agent_mark.dart';
 import '../core/view.dart';
 import 'look.dart';
+import 'pending_launch.dart';
 import 'sheet.dart';
 
 // How long a restarted agent has to connect again.
@@ -73,7 +74,11 @@ class _RelocateState extends State<RelocateSheet> {
     final id = _launchId;
     if (_opened || id == null || id.isEmpty) return;
     final started = widget.model.sessions.where((x) => x.launchId == id).firstOrNull;
-    if (started == null) return;
+    if (started == null) {
+      // Its terminal, while it waits at startup.
+      if (mounted) setState(() {});
+      return;
+    }
     _opened = true;
     _waiting?.cancel();
     widget.close();
@@ -84,7 +89,7 @@ class _RelocateState extends State<RelocateSheet> {
     setState(() => _launchId = launchId);
     _waiting?.cancel();
     _waiting = Timer(const Duration(milliseconds: _connectMs), () {
-      if (!mounted || _opened) return;
+      if (!mounted || _opened || _pending != null) return;
       setState(() {
         _working = false;
         _failed = '$_agent was started again but has not connected yet; it shows in the list once it does.';
@@ -128,6 +133,15 @@ class _RelocateState extends State<RelocateSheet> {
     widget.say('Moved to ${_kinds[g.kind] ?? g.kind} ${g.name}');
   }
 
+  // The new agent waiting at startup, from any session of its computer
+  // (this one may have gone), with the session requests for it go through.
+  ({PendingLaunchView launch, String via})? get _pending {
+    final id = _launchId;
+    if (id == null || id.isEmpty) return null;
+    final host = machineOf(widget.session);
+    return pendingOn(widget.model, [widget.session, for (final s in widget.model.sessions) if (machineOf(s) == host) s]).where((x) => x.launch.launchId == id).firstOrNull;
+  }
+
   bool _here(GroupHere g) => g.kind == widget.session.place?.kind && g.name == widget.session.place?.group;
 
   @override
@@ -143,7 +157,8 @@ class _RelocateState extends State<RelocateSheet> {
           padding: const EdgeInsets.symmetric(horizontal: 20),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 14, children: [
             SheetText([TextSpan(text: 'PiRC stops this $_agent and starts it again on the same session, in its terminal: typed into the shell it ran from, or in its place. A turn under way stops.')]),
-            if (_working) Text('Restarting…', style: look.text(size: TextSize.callout, color: look.ink2)),
+            if (_working && _pending == null) Text('Restarting…', style: look.text(size: TextSize.callout, color: look.ink2)),
+            if (_pending case final p?) PendingLaunchCard(model: widget.model, launch: p.launch, via: p.via),
             if (_failed != null) Text(_failed!, style: look.text(size: TextSize.callout, color: look.block)),
             Answers(cancel: widget.back, label: 'Restart', disabled: _working, go: () => unawaited(_restart())),
           ]),
@@ -160,7 +175,8 @@ class _RelocateState extends State<RelocateSheet> {
         if (_groups == null && _listError == null) note('Listing…'),
         if (_listError != null) note(_listError!, bad: true),
         if (_groups != null && groups.isEmpty) note('No other session to move to.'),
-        if (_working) note('Moving…'),
+        if (_working && _pending == null) note('Moving…'),
+        if (_pending case final p?) PendingLaunchCard(model: widget.model, launch: p.launch, via: p.via),
         if (_failed != null) note(_failed!, bad: true),
         for (final k in kinds)
           SheetGroup(children: [

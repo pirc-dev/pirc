@@ -16,7 +16,7 @@ import '../core/protocol.dart' show hex, thinkingNames;
 import '../core/session_state.dart';
 import '../core/view.dart';
 import '../gen/pirc/v1alpha1/common.pb.dart' as common;
-import '../gen/pirc/v2alpha1/computer.pb.dart' show ComputerRequest, Group, Launch, ListGroups, Move, Restart;
+import '../gen/pirc/v2alpha1/computer.pb.dart' show AnswerLaunch, ComputerRequest, ForgetLaunch, Group, Launch, ListGroups, Move, Restart;
 import '../gen/pirc/v2alpha1/session.pb.dart';
 import 'model_link.dart';
 import 'model_requests.dart' show questionOf;
@@ -214,6 +214,7 @@ class ModelChats {
     client.restartAgent = (ref) => _launched(ref, ComputerRequest(restart: Restart(instance: ref.instanceId, session: ref.sessionId)));
     client.moveAgent = (ref, group) => _launched(ref, ComputerRequest(move: Move(instance: ref.instanceId, session: ref.sessionId, group: group)));
     client.listGroups = _groups;
+    client.answerLaunch = _answerLaunch;
     client.thinkingLevels = _thinkingLevels;
   }
 
@@ -253,6 +254,10 @@ class ModelChats {
     client.modelAgents(hostKey, [
       if (link.computer case final c?) for (final a in c.agents)
         if (a.agent.id.isNotEmpty) (id: a.agent.id, name: a.agent.name, launch: a.launch, why: a.why),
+    ]);
+    client.modelPending(hostKey, [
+      if (link.computer case final c?) for (final p in c.pending)
+        (launchId: p.launchId, agent: p.agent, folder: p.folder, name: p.name, state: p.state, screen: p.screen, openedAt: p.openedAt.toInt(), screenAt: p.screenAt.toInt(), why: p.why),
     ]);
     // Each session's agent, and whether it works or asks, for its row,
     // watched or not.
@@ -320,6 +325,17 @@ class ModelChats {
     final no = r.rejection;
     if (no != null) return (launchId: null, error: no.message.isEmpty ? 'it was not done' : no.message);
     return (launchId: r.reply?.launched.launchId ?? '', error: null);
+  }
+
+  // Keys for a launch waiting at startup, or forgetting it: why not, or
+  // null once done.
+  Future<String?> _answerLaunch(common.SessionRef ref, String launchId, {int key = 0, String text = '', bool enter = false, bool forget = false}) async {
+    final link = _links[hex(ref.hostKey)];
+    if (link == null || link.closed) return 'the computer is not connected';
+    final r = await link.computerRequest(forget ? ComputerRequest(forgetLaunch: ForgetLaunch(launchId: launchId)) : ComputerRequest(answerLaunch: AnswerLaunch(launchId: launchId, key: key, text: text, enter: enter)));
+    final no = r.rejection;
+    if (no != null) return no.message.isEmpty ? 'it was not sent' : no.message;
+    return null;
   }
 
   Future<({List<GroupHere>? groups, String? error})> _groups(common.SessionRef ref) async {

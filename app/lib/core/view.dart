@@ -20,6 +20,12 @@ List<T>? _list<T>(Object? v, T Function(Json) f) => v == null ? null : [for (fin
 /// there, and why not.
 typedef AgentHere = ({String id, String name, bool launch, String why});
 
+/// A launch waiting at startup (computer.proto, PendingLaunch): its agent
+/// has not connected, and the computer shows its pane's screen, untrusted
+/// text shown as it is in a monospace block. state: 1 waiting, 2 ended,
+/// 3 given up; `why` says why its screen cannot be read or keys sent.
+typedef PendingLaunchView = ({String launchId, String agent, String folder, String name, int state, String screen, int openedAt, int screenAt, String why});
+
 /// A Rex session, tmux session or herdr workspace an agent can move to
 /// (computer.proto, Group).
 typedef GroupHere = ({String id, String kind, String name});
@@ -942,6 +948,7 @@ sealed class ViewEvent {
           ),
         'toolProgress' => ToolProgressChanged(id: j['id'] as String, itemId: j['itemId'] as String, text: j['text'] as String),
         'extensionUi' => ExtensionUiChanged(j['id'] as String, ExtensionUiView.fromJson(j['ui'] as Json)),
+        'pendingLaunches' => PendingLaunchesChanged(j['host'] as String),
         _ => throw FormatException('unknown event type ${j['type']}'),
       };
 
@@ -976,6 +983,15 @@ class SessionChanged extends ViewEvent {
   final SessionView session;
   @override
   Json toJson() => {'type': 'session', 'session': session.toJson()};
+}
+
+// A computer's launches waiting at startup changed (Client.pendingLaunches).
+class PendingLaunchesChanged extends ViewEvent {
+  const PendingLaunchesChanged(this.host);
+  // The computer's key, in hex.
+  final String host;
+  @override
+  Json toJson() => {'type': 'pendingLaunches', 'host': host};
 }
 
 class SessionGone extends ViewEvent {

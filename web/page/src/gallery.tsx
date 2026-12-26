@@ -576,6 +576,18 @@ if (screen === "asks" || screen === "rows") sessions[3] = {
   questions: [asking, ...(asked === "guard" ? [] : [QUESTIONS.confirm])],
   ...(REQUESTS[asked] ? { sessionModel: runs("claude-code", "Claude Code", { status: 3, waitingFor: 1, requests: [REQUESTS[asked]] }) } : {}),
 };
+// screen=pending: Claude Code launched on the first session's computer,
+// waiting at a question in its terminal before it connects.
+if (screen === "pending") sessions[0] = {
+  ...sessions[0],
+  sessionModel: runs("pi", "pi", {
+    agentsHere: AGENTS_HERE,
+    pendingLaunches: [
+      { launchId: "L1", agent: "claude-code", folder: "~/src/new-thing", name: "new-thing", state: 1, openedAt: now - 20_000, screenAt: now, why: "", screen: " Do you trust the files in this folder?\n\n ~/src/new-thing\n\n Claude Code may read, write or run files here.\n\n ❯ 1. Yes, I trust this folder\n   2. No, exit\n\n Enter to confirm · Esc to cancel" },
+      { launchId: "L2", agent: "codex", folder: "~/src/old", name: "old", state: 2, openedAt: now - 60_000, screenAt: now - 40_000, why: "", screen: "error: unexpected argument '--resume' found\n\nUsage: codex [OPTIONS] [PROMPT]" },
+    ],
+  }),
+};
 // The chat a question holds up: its command, not yet run.
 const planned = tool("plan_mode_complete", {}, "## Tiny todo app\n\nA single-file Python CLI that keeps todos in `todo.json`.\n\n### Commands\n\n- `add <text>` adds a task\n- `list` shows them, open first\n- `done <id>` marks one done\n- `rm <id>` removes one\n\n### Storage\n\n`todo.json` in the current folder, written whole on each change; a missing file is an empty list.\n\n### Checks\n\nRun each command in a scratch folder and compare the output.");
 const waiting: ChatItem[] = [

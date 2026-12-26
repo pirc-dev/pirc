@@ -11,6 +11,8 @@ import { launchFolder } from "../launch.ts";
 import { compareReleases, isRelease } from "./builds.ts";
 import { MODEL, INVALID, NOT_OFFERED, type ModelHost } from "./model.ts";
 import type { Moves } from "./moves.ts";
+import type { PendingLaunches } from "./pending.ts";
+import { KEYS } from "../pane.ts";
 import { MODEL_MINOR } from "./wire.ts";
 
 /** How long a launch's reply is kept for its repeats. */
@@ -50,6 +52,9 @@ export interface ComputerOptions {
   // Restarting and moving agents (Restart, Move, ListGroups); unset where
   // pircd does not launch.
   moves?: Moves;
+  // Launches whose sessions have not announced themselves (AnswerLaunch,
+  // ForgetLaunch); unset where pircd does not launch.
+  pending?: PendingLaunches;
   name: string;
   hostname: string;
   pircdVersion: string;
@@ -145,6 +150,7 @@ export class ComputerService {
     const now = this.now();
     if (this.made && now - this.made.at < COMPUTER_KEPT_MS) return this.made.computer;
     const computer = computerOf(this.o, this.o.model.agents(), this.o.known?.() ?? []);
+    computer.pending = this.o.pending?.list() ?? [];
     this.made = { at: now, computer };
     return computer;
   }
@@ -178,6 +184,20 @@ export class ComputerService {
         const folder = this.folders.get(`${b.value.agent}\n${b.value.past}`);
         if (folder === undefined) return Promise.resolve(reject(INVALID, "list the agent's past sessions first: this one is not known here"));
         return this.once(client, r.idempotencyKey, () => this.launch(b.value.agent, folder, b.value.launcher, b.value.name, b.value.past, besideOf(as, b.value.beside)));
+      }
+      case "answerLaunch":
+      case "forgetLaunch": {
+        const pending = this.o.pending;
+        if (!pending) return Promise.resolve(reject(NOT_OFFERED, "this computer's pircd does not start agents"));
+        if (b.case === "forgetLaunch") {
+          pending.forget(b.value.launchId);
+          return Promise.resolve(create(ComputerReplySchema));
+        }
+        const v = b.value;
+        const key = KEYS[v.key as keyof typeof KEYS];
+        if (v.key && !key) return Promise.resolve(reject(INVALID, `no key ${v.key}`));
+        if (key && (v.text || v.enter)) return Promise.resolve(reject(INVALID, "a key or text, not both"));
+        return pending.answer(v.launchId, key ? { key } : { text: v.text, enter: v.enter }).then((why) => (why ? reject(INVALID, why) : create(ComputerReplySchema)));
       }
       case "restart":
       case "move":

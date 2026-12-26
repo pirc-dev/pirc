@@ -7,7 +7,8 @@ import { create } from "@bufbuild/protobuf";
 import type { Manifest } from "@pirc/protocol/local";
 import { SessionCommandSchema, type SessionCommand, type SessionState } from "@pirc/protocol/v2";
 
-import type { Report } from "../launching.ts";
+import type { Opened, Report } from "../launching.ts";
+import type { Asked } from "./pending.ts";
 import { launchName } from "../launch.ts";
 import type { Found, Relocator, Start } from "../relocate.ts";
 import { agentCommand } from "./carry.ts";
@@ -28,7 +29,9 @@ export interface MovesOptions {
   env: (r: Report, launchId: string) => Record<string, string>;
   // A new tab beside the agent, as a launch beside it opens one, with the
   // manifest's environment on top of what a launch gives.
-  beside: (r: Report, command: string[], extra: Record<string, string>, folder: string, name: string, launchId: string) => Promise<void>;
+  beside: (r: Report, command: string[], extra: Record<string, string>, folder: string, name: string, launchId: string) => Promise<Opened | undefined>;
+  // The pane an agent started again in, for its launch (pending.ts).
+  opened?: (launchId: string, asked: Asked, pane: Opened | undefined) => void;
   // Asks the session's agent to quit, when it offers that; whether it took it.
   quit: (instance: string, session: string) => Promise<boolean>;
   log: (line: string) => void;
@@ -82,8 +85,8 @@ export class Moves {
       const r = this.o.relocator.current(p.r, shape);
       await this.o.relocator.keepPane(r, shape);
       await this.stopFor(instance, session, p.pid);
-      if (shape.how === "beside") await this.o.beside(r, p.start.command, p.extra, p.start.folder, launchName(shape.label), launchId);
-      else await this.o.relocator.startInPlace(r, shape, p.start);
+      const opened = shape.how === "beside" ? await this.o.beside(r, p.start.command, p.extra, p.start.folder, launchName(shape.label), launchId) : await this.o.relocator.startInPlace(r, shape, p.start);
+      this.o.opened?.(launchId, { agent: p.agent, folder: p.start.folder, name: shape.label }, opened);
       this.o.log(`restarted ${p.agent} ${session} (${shape.how})`);
     });
   }
@@ -106,7 +109,8 @@ export class Moves {
       const p = this.prepare(instance, session, launchId);
       // Its pane is not kept: it starts elsewhere.
       await this.stopFor(instance, session, p.pid);
-      await this.o.relocator.startIn(g, r, p.start, shape?.label ?? "");
+      const opened = await this.o.relocator.startIn(g, r, p.start, shape?.label ?? "");
+      this.o.opened?.(launchId, { agent: p.agent, folder: p.start.folder, name: shape?.label ?? "" }, opened);
       this.o.log(`moved ${session} to ${g.kind} ${g.name}, starting it again there`);
       return launchId;
     });

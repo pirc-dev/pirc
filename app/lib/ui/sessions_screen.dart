@@ -36,6 +36,7 @@ import 'hosts.dart';
 import 'keys.dart';
 import 'launch.dart';
 import 'markdown.dart' show plainOf;
+import 'pending_launch.dart';
 import 'look.dart';
 import 'swipe.dart';
 import 'uploads.dart';
@@ -926,6 +927,9 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
           ),
         ),
       ),
+      // Agents waiting at startup, before any session: their terminals.
+      if (pendingOn(widget.model, list) case final waiting when waiting.isNotEmpty)
+        SliverToBoxAdapter(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final w in waiting) PendingLaunchCard(key: ValueKey(w.launch.launchId), model: widget.model, launch: w.launch, via: w.via)])),
       if (open) SliverToBoxAdapter(child: _body(look, host, list, news, row)),
     ]);
   }

@@ -19,3 +19,10 @@ test("a session can be restarted or moved only where pircd takes it, the agent r
   assert.equal(sessionModel(state("wezterm", "/s.jsonl"), "", [], computer(true)).relocates, false, "a place another extension gave");
   assert.equal(sessionModel(state("tmux", "/s.jsonl")).relocates, false, "no computer known");
 });
+
+test("a session's model carries its computer's launches waiting at startup, their screens as they are", () => {
+  const state = create(SessionStateSchema, { info: { sessionId: "s" } });
+  const computer = create(ComputerSchema, { pending: [{ launchId: "L1", agent: "claude-code", folder: "/w", name: "w", state: 1, screen: "Trust?\n> 1. Yes", openedAt: 5n, screenAt: 9n, why: "" }] });
+  assert.deepEqual(sessionModel(state, "", [], computer).pendingLaunches, [{ launchId: "L1", agent: "claude-code", folder: "/w", name: "w", state: 1, screen: "Trust?\n> 1. Yes", openedAt: 5, screenAt: 9, why: "" }]);
+  assert.equal(sessionModel(state, "", [], create(ComputerSchema)).pendingLaunches, undefined, "none");
+});

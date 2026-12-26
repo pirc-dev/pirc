@@ -17,6 +17,7 @@ import '../core/fuzzy.dart';
 import '../core/protocol.dart';
 import '../core/view.dart';
 import 'agent_mark.dart';
+import 'pending_launch.dart';
 import 'look.dart';
 import 'sheet.dart';
 import 'adaptive.dart';
@@ -370,7 +371,8 @@ class _LaunchSheetState extends State<LaunchSheet> {
     setState(() => _starting = (requestId: id, cwd: cwd));
     _waiting?.cancel();
     _waiting = Timer(const Duration(milliseconds: connectMs), () {
-      if (!mounted || _opened) return;
+      // One waiting at startup shows its terminal instead.
+      if (!mounted || _opened || pendingFor(widget.model, _beside.id, id) != null) return;
       setState(() {
         _starting = null;
         _failed = '$_agentName opened in $cwd but has not connected yet; it shows in the list once it does.';
@@ -520,7 +522,8 @@ class _LaunchSheetState extends State<LaunchSheet> {
 
     return Sheet(title: resume != null ? 'Resume in a new agent' : 'New agent', sub: resume != null ? 'In ${besideWhere(s)}' : null, done: 'Cancel', children: [
       if (resume != null && !starting && _failed == null) say('A new $_agentName opens in ${resume.cwd} and picks up this conversation.'),
-      if (_starting != null) say('Opening $_agentName in ${_starting!.cwd}…'),
+      if (_starting != null && pendingFor(widget.model, s.id, _starting!.requestId) == null) say('Opening $_agentName in ${_starting!.cwd}…'),
+      if (pendingFor(widget.model, s.id, _starting?.requestId) case final waiting?) PendingLaunchCard(model: widget.model, launch: waiting, via: s.id),
       if (_resuming) say('Resuming the conversation…'),
       if (_failed != null) say(_failed!, bad: true),
       if (resume == null)

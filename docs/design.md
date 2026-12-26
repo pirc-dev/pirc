@@ -377,6 +377,11 @@ Within this:
     below). pircd then runs from login, never idles out, and announces the
     computer's `starts_agents` session. Turning pircd off afterwards
     keeps it: that pircd runs on only to launch.
+    With no pi reporting, pircd launches with the login item's
+    environment, else with the `PI_` and `PIRC_` variables, tmux's and
+    Rex's of its own, which it has from the pi that started it: an agent
+    it starts joins the account pircd serves (`PIRC_CONFIG`), never the
+    default one.
   - **With pircd off**, the launcher is a pi running the extension with
     `--pirc-launcher` and `--no-session`: no conversation and no model
     calls; it announces `starts_agents` and takes only `launch`,
@@ -719,6 +724,36 @@ Within this:
       announces, empty for a move that kept the agent running. The
       agent's place is read again before each: the report says where it
       started, and a move changes that. tmux gets a name with its `#` doubled, so no format in it is expanded.
+    - **A launch waiting at startup** (computer.proto: `PendingLaunch`
+      on `Computer.pending`, `AnswerLaunch`, `ForgetLaunch`;
+      `pircd/pending.ts`, `pane.ts`). An agent can stop in its terminal
+      before its plugins load, at a question they never see: Claude
+      Code's "trust this folder", a sign-in, an update; its session then
+      never announces itself, and a client would see nothing. Each
+      launch, resume, restart or move that starts an agent in a pane
+      keeps that pane by its exact ID: the Rex block, the tmux pane
+      (`new-window -P -F '#{pane_id}'`), the herdr pane `layout.apply`
+      made, or the agent's own pane for a restart in place. If no
+      session announces the launch's ID within 10 seconds, pircd reads
+      that pane's screen (Rex `capture`, tmux `capture-pane -p`, herdr
+      `pane.read` of what is visible) every 3 seconds, sending clients
+      its last 200 lines when they change, and takes keys for it: Enter,
+      Escape, the arrows, Tab, Backspace, and printable text, then Enter
+      if asked (Rex `block call write`, tmux `send-keys`, herdr
+      `pane.send_keys` and `pane.send_text`). It stops once the session
+      announces itself; a pane whose program ended, or that has gone,
+      is shown ended with its last screen, and after 15 minutes pircd
+      gives up and says so; both stay for an hour, or until a client
+      forgets them. Keys go only to the pane opened for that launch,
+      named by its ID, never by a label or a focus; nothing is stopped.
+      A launch through a command (`"launch"`) opens no pane pircd knows,
+      so it is shown waiting, saying its screen cannot be read. Clients
+      show the screen as plain text in a monospace block, never as
+      Markdown or HTML: it is a program's output, untrusted. The keys
+      are a person's own at their computer's terminal, under the same
+      trust as the computer (the host is the trust boundary): no limit
+      beyond printable text of at most 1,000 characters, which keeps a
+      control sequence from being typed by a client.
   - **The launcher** (`"launcher": true`). The login item follows
     `"launcher"` in host.json alone, never what a pi's environment says
     of pircd: a pi installs it while the setting is on and removes it

@@ -935,7 +935,7 @@ export class Host implements Sink {
       // Where it runs asked again, as Rex's block may have moved.
       launch: async ({ cwd, command, env, name }) => {
         const now = this.rex ? await ownReport(process.env, command, () => tmuxAt(process.env), () => herdrAt(process.env), () => rexHere(process.env, run)) : report;
-        return this.launching.launch(setting, { ...now, command, env }, { cwd, name, launchId: env[LAUNCH_ENV] ?? "" });
+        await this.launching.launch(setting, { ...now, command, env }, { cwd, name, launchId: env[LAUNCH_ENV] ?? "" });
       },
     };
   }

@@ -2650,6 +2650,45 @@ void main() {
     await tester.pump(const Duration(minutes: 1));
   });
 
+  testWidgets('a restarted agent waiting at startup shows its terminal as plain text, and takes keys and a line', (tester) async {
+    final model = await docs(tester);
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i3', open: (_) {})));
+    await tester.pump();
+    final asked = <String>[];
+    model.client.relocatable = (_) => true;
+    model.client.restartAgent = (ref) async => (launchId: 'L7', error: null);
+    model.client.answerLaunch = (ref, launchId, {int key = 0, String text = '', bool enter = false, bool forget = false}) async {
+      asked.add('$launchId key=$key text=$text enter=$enter forget=$forget');
+      return null;
+    };
+    await openActions(tester);
+    await tester.ensureVisible(find.text('Restart pi'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Restart pi'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Restart'));
+    await tester.pump();
+    expect(find.text('Restarting…'), findsOneWidget);
+    const screen = 'Trust this folder?\n**not bold** <b>nor this</b>\n> 1. Yes\n  2. No';
+    model.client.modelPending(hostKey, [(launchId: 'L7', agent: 'pi', folder: '/home/me/src/site', name: 'docs', state: 1, screen: screen, openedAt: 1, screenAt: 2, why: '')]);
+    await tester.pumpAndSettle();
+    expect(find.text('pi is waiting at startup'), findsWidgets);
+    expect(find.text('Restarting…'), findsNothing);
+    expect(find.text(screen), findsWidgets, reason: 'the screen as it is, not as Markdown or HTML');
+    await tester.tap(find.bySemanticsLabel('Down').first);
+    await tester.pump();
+    await tester.enterText(find.byType(CupertinoTextField).last, 'yes');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pump();
+    expect(asked, ['L7 key=4 text= enter=false forget=false', 'L7 key=0 text=yes enter=true forget=false']);
+    // Ended: its last screen, and Dismiss.
+    model.client.modelPending(hostKey, [(launchId: 'L7', agent: 'pi', folder: '/home/me/src/site', name: 'docs', state: 2, screen: 'bye', openedAt: 1, screenAt: 3, why: '')]);
+    await tester.pumpAndSettle();
+    expect(find.text('pi ended at startup'), findsWidgets);
+    expect(find.bySemanticsLabel('Down'), findsNothing, reason: 'no keys for an ended one');
+    await tester.pump(const Duration(minutes: 1));
+  });
+
   testWidgets('a screen reader hears who said what: You, then pi', (tester) async {
     await docs(tester);
     final semantics = tester.ensureSemantics();

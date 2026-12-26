@@ -26,6 +26,37 @@ message Computer {
   repeated Part parts = 8;
   // pircd takes Restart, Move and ListGroups.
   bool moves = 9;
+  // Launches whose session has not announced itself yet, oldest first.
+  repeated PendingLaunch pending = 10;
+}
+
+// A launch, resume or restart whose session has not announced its launch
+// ID (SessionInfo.launch_id) some seconds after its pane opened: the agent
+// may be waiting at startup, at a question its plugins never see (a folder
+// to trust, a sign-in, an update). pircd reads the pane it opened for the
+// launch, and nothing else, every few seconds, and takes keys for it
+// (AnswerLaunch). It goes once the session announces itself; one that
+// ended or that pircd gave up on stays until forgotten (ForgetLaunch), or
+// for an hour.
+message PendingLaunch {
+  string launch_id = 1;
+  // The agent's ID, and the folder and name it was launched with.
+  string agent = 2;
+  string folder = 3;
+  string name = 4;
+  // Open values: 1 WAITING, its program running and no session yet;
+  // 2 ENDED, the pane's program ended before its session announced
+  // itself; 3 GAVE_UP, still no session after 15 minutes.
+  uint32 state = 5;
+  // The pane's screen, as text, its last lines: what a program printed,
+  // untrusted. Shown as it is, in a monospace block, never as Markdown or
+  // HTML. Empty where the pane cannot be read (`why`).
+  string screen = 6;
+  // Unix milliseconds: when the pane opened, and when its screen was read.
+  int64 opened_at = 7;
+  int64 screen_at = 8;
+  // Why the screen cannot be read or keys sent; empty when they can.
+  string why = 9;
 }
 
 message AgentInfo {
@@ -73,6 +104,8 @@ message ComputerRequest {
     Restart restart = 6;
     Move move = 7;
     ListGroups groups = 8;
+    AnswerLaunch answer_launch = 9;
+    ForgetLaunch forget_launch = 10;
   }
 }
 
@@ -190,6 +223,25 @@ message Group {
   // The Rex session, tmux session or herdr workspace, as it names itself.
   string name = 3;
   optional uint32 number = 4;
+}
+
+// Keys for a pending launch's pane (Computer.pending), while it is
+// WAITING: a key, or text typed as it is, then Enter when `enter` is set.
+// Sent only to the pane pircd opened for that launch. Done, or rejected 1
+// when the launch is not waiting.
+message AnswerLaunch {
+  string launch_id = 1;
+  // Open values: 1 ENTER, 2 ESCAPE, 3 UP, 4 DOWN, 5 LEFT, 6 RIGHT, 7 TAB,
+  // 8 BACKSPACE. 0 with `text`.
+  uint32 key = 2;
+  // Printable text, at most 1,000 characters, with no control characters.
+  string text = 3;
+  bool enter = 4;
+}
+
+// Drops a pending launch from Computer.pending: Done.
+message ForgetLaunch {
+  string launch_id = 1;
 }
 
 message ComputerReply {

@@ -45,7 +45,8 @@ import type { Listing } from "./listing.ts";
 import { Invite } from "./Invite.tsx";
 import { hostedMode } from "./mode.ts";
 import { noFill } from "./fill.ts";
-import { type ActivityChoice, doingSaid, failure, loadActivity, type Need, need, NEEDS, saveActivity } from "./activity.ts";
+import { type ActivityChoice, doingSaid, failure, loadActivity, type Need, need, NEEDS, saveActivity } from "./activity.ts";import { PendingLaunchCard, pendingOn } from "./PendingLaunch.tsx";
+
 
 // Which hosts and groups are folded, kept in this browser only. Everything
 // starts open.
@@ -671,6 +672,8 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     return (
       <section key={h}>
         {fold(hostKey, h, list, { host: h }, oneGroup(list) ? { sessions: list, at: oneGroup(list)!, from: startOn(h) } : undefined)}
+        {/* Agents waiting at startup, before any session: their terminals. */}
+        {pendingOn(p.sessions, h).map((x) => <PendingLaunchCard key={x.launch.launchId} launch={x.launch} via={x.via} />)}
         {isOpen(hostKey) && (
           <>
             {/* Those in no folder first, straight under the host's name,

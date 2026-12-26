@@ -62,6 +62,9 @@ export interface SessionModel {
   // tmux session or herdr workspace (Move): it runs in one of them, says
   // what resumes it, and pircd there does it.
   relocates: boolean;
+  // Launches on its computer whose session has not announced itself
+  // (computer.proto, PendingLaunch); absent for none.
+  pendingLaunches?: PendingLaunchView[];
   // Requests closed lately, newest last: outcome as RequestClosed's, `mine`
   // when this device answered.
   closed: { requestId: string; title: string; outcome: number; mine: boolean; reason: string; at: number }[];
@@ -185,6 +188,22 @@ function photos(s: SessionState): Record<string, PhotoRef[]> | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
+/**
+ * A launch waiting at startup: its pane's screen, untrusted text shown as
+ * it is in a monospace block. state: 1 waiting, 2 ended, 3 given up.
+ */
+export interface PendingLaunchView {
+  launchId: string;
+  agent: string;
+  folder: string;
+  name: string;
+  state: number;
+  screen: string;
+  openedAt: number;
+  screenAt: number;
+  why: string;
+}
+
 /** The page's view of a session's model state; `client` is this device as pircd names it (HostWelcome.client). */
 export function sessionModel(s: SessionState, client = "", closed: { requestId: string; title: string; outcome: number; answeredBy: string; reason: string; at: number }[] = [], computer?: Computer): SessionModel {
   const info = s.info;
@@ -220,6 +239,7 @@ export function sessionModel(s: SessionState, client = "", closed: { requestId: 
     closed: closed.map((c) => ({ requestId: c.requestId, title: c.title, outcome: c.outcome, mine: !!client && c.answeredBy === client, reason: c.reason, at: c.at })),
     agentsHere: (computer?.agents ?? []).map((a) => ({ id: a.agent?.id ?? "", name: a.agent?.name ?? "", launch: a.launch, why: a.why, headless: a.headless })),
     relocates: !!computer?.moves && !!info?.pastId && ["rex", "tmux", "herdr"].includes(info?.place?.kind ?? ""),
+    ...(computer?.pending.length ? { pendingLaunches: computer.pending.map((p) => ({ launchId: p.launchId, agent: p.agent, folder: p.folder, name: p.name, state: p.state, screen: p.screen, openedAt: Number(p.openedAt), screenAt: Number(p.screenAt), why: p.why })) } : {}),
     photos: photos(s),
     noPerson: rows(s).rows.flatMap(({ entry: e }) => (e.kind.case === "user" && e.kind.value.from === 3 ? [e.id] : [])),
     tools: Object.fromEntries(
