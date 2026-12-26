@@ -181,7 +181,7 @@ export function Composer(p: {
     const bytes = attached.current.reduce((n, x) => n + x.size, 0) + reading.current.bytes;
     if (count >= FILES_MAX) return setProblem(`At most ${FILES_MAX} files in a message.`);
     if (bytes + f.size > FILES_BYTES_MAX) {
-      return setProblem(`${f.name} (${size(f.size)}) was not added: a message's files come to ${size(FILES_BYTES_MAX)} at most${bytes ? `, and ${size(bytes)} are attached` : ""}.`);
+      return setProblem(`${f.name} is ${size(f.size)}${bytes ? `, and ${size(bytes)} are attached` : ""}. A message's files go up to ${size(FILES_BYTES_MAX)}.`);
     }
     reading.current = { count: reading.current.count + 1, bytes: reading.current.bytes + f.size };
     try {

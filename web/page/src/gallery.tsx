@@ -13,12 +13,12 @@ import type { AttachmentView, ChatItem, ChatView, DeviceView, ExtensionUiView, I
 import type { OptionView, RequestView, SessionModel } from "../../core/model.ts";
 import { setHosted } from "./mode.ts";
 import { Banner, Layout, Splash, useWide } from "./App.tsx";
-import { Chat } from "./Chat.tsx";
+import { Chat, type Pending } from "./Chat.tsx";
 import "./index.css";
 import { api, live } from "./live.ts";
 import { applyLook } from "./look.ts";
 import type { Launcher } from "./beside.ts";
-import { type Scope, scopePath, Sessions } from "./Sessions.tsx";
+import { type RowUpload, type Scope, scopePath, Sessions } from "./Sessions.tsx";
 import { Settings } from "./Settings.tsx";
 import { Pair, SignIn } from "./SignIn.tsx";
 import { withNews } from "./seen.ts";
@@ -574,7 +574,7 @@ function Gallery() {
   if (screen === "pair") return <Pair done={() => {}} />;
   if (screen === "splash") return <Splash />;
   if (screen === "unreachable") return <Splash unreachable />;
-  const list = <Sessions key={scopePath(scope)} sessions={screen === "empty" || screen === "cold" || screen === "first" ? [] : drawn >= 0 ? [...sessions] : sessions} launchers={screen === "cold" || screen === "first" ? [] : launchers} listing={screen === "cold" ? "loading" : "listed"} pendingHosts={pendingHosts} scope={scope} open={(id) => { setSettings(false); setOpen(id); }} go={setScope} selected={open} settings={() => setSettings(!settings)} inSettings={settings} wide={wide} />;
+  const list = <Sessions key={scopePath(scope)} sessions={screen === "empty" || screen === "cold" || screen === "first" ? [] : drawn >= 0 ? [...sessions] : sessions} launchers={screen === "cold" || screen === "first" ? [] : launchers} listing={screen === "cold" ? "loading" : "listed"} pendingHosts={pendingHosts} scope={scope} open={(id) => { setSettings(false); setOpen(id); }} go={setScope} selected={open} settings={() => setSettings(!settings)} inSettings={settings} wide={wide} uploads={screen === "uploads" ? { [relay.id]: rowOf(uploading(upState)[0]) } : undefined} />;
   const back = () => setOpen(undefined);
   let chat: React.ReactNode;
   if (settings) chat = <Settings back={() => setSettings(false)} wide={wide} devices={shownDevices} connected />;
@@ -584,6 +584,9 @@ function Gallery() {
   // Seen running, then gone: on a machine where another pi can open one in
   // its place, or (&alone) where none can.
   else if (screen === "ended") chat = <Ended was={sessions[5]} alone={new URLSearchParams(location.search).has("alone")} chat={chatOf(finished)} back={back} wide={wide} open={setOpen} />;
+  // Files on their way, in each state (&upload=sending|paused|failed),
+  // with the row's line and bar in the list.
+  else if (screen === "uploads") chat = <Chat key={upState} id={relay.id} session={{ ...relay, working: false }} chat={chatOf(finished)} back={back} wide={wide} pending={uploading(upState)} />;
   else if (screen === "chat" || screen === "working" || screen === "asks" || open !== undefined) {
     const picked = sessions.find((s) => s.id === open) ?? relay;
     const done = screen === "chat" || (open !== undefined && !picked.working);
@@ -609,6 +612,19 @@ function Gallery() {
     />
   );
 }
+
+const upState = (new URLSearchParams(location.search).get("upload") ?? "sending") as "sending" | "paused" | "failed";
+const MB = 1024 * 1024;
+// A picture and a spreadsheet, partly sent.
+function uploading(state: "sending" | "paused" | "failed"): Pending[] {
+  const files = [
+    { name: "Screenshot.png", mimeType: "image/png", size: 210 * MB, data: "", url: "/icon-192.png" },
+    { name: "sales-2026.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", size: 180 * MB, data: "" },
+  ];
+  const uploads = [{ name: files[0].name, sent: 80 * MB, total: 210 * MB }, { name: files[1].name, sent: 0, total: 180 * MB }];
+  return [{ key: 1, requestId: "up-1", text: "Here it is, dragging down twice.", files, uploads, sent: 80 * MB, total: 390 * MB, upload: state, ...(state === "failed" ? { why: "the computer is offline" } : {}), state: "sending", before: new Set() }];
+}
+const rowOf = (x: Pending): RowUpload => ({ uploads: x.uploads!, sent: x.sent!, total: x.total!, upload: x.upload! });
 
 fitViewport();
 createRoot(document.getElementById("root")!).render(<StrictMode><Gallery /></StrictMode>);

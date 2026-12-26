@@ -24,6 +24,8 @@ import { Composer } from "./Composer.tsx";
 import { CopyButton } from "./Copy.tsx";
 import { saveDraft, takeDraft } from "./drafts.ts";
 import type { Attachment, PickedFile } from "./attach.ts";
+import { Uploads } from "./Upload.tsx";
+import { Rate, uploadLine } from "./upload.ts";
 import { Thumbs } from "./Images.tsx";
 import { FileChips } from "./Files.tsx";
 import { Actions, type FromMessage, MessageSheet } from "./SessionSheets.tsx";
@@ -45,7 +47,7 @@ import { ChangesPanel, changesOf } from "./Changes.tsx";
 import { clockOf, useNow } from "./time.ts";
 import { spendText, type UsageOf } from "./usage.ts";
 
-type Pending = SentPending<Attachment, PickedFile>;
+export type Pending = SentPending<Attachment, PickedFile>;
 
 // Offers to go back or fork from a user message; undefined where pi cannot
 // (a message pi has not saved yet, a session that has ended).
@@ -66,7 +68,7 @@ interface Notice {
 // [loading]: the sessions are not known yet (listing.ts), so a session
 // missing from them has not ended, only not come. [sessions]: those
 // running, one of which may open a new pi in an ended one's place.
-export function Chat(p: { id: string; session: SessionView | undefined; chat: ChatView | undefined; loading?: boolean; sessions?: SessionView[]; back: () => void; wide?: boolean; open?: (id: string) => void; follow?: (id: string) => void; show?: (scope: Scope) => void }) {
+export function Chat(p: { id: string; session: SessionView | undefined; chat: ChatView | undefined; loading?: boolean; sessions?: SessionView[]; back: () => void; wide?: boolean; open?: (id: string) => void; follow?: (id: string) => void; show?: (scope: Scope) => void; pending?: Pending[] }) {
   const [menuOpen, setMenuOpen] = useState(false);
   // Straight to one of the session's sheets, from the composer's "/" menu.
   const [start, setStart] = useState<"resume" | "branches" | "model">();
@@ -126,7 +128,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
     fromLayer.show();
     setFrom(it);
   }).current;
-  const [pending, setPending] = useState<Pending[]>([]);
+  const [pending, setPending] = useState<Pending[]>(p.pending ?? []);
   // The folds the reader opened or closed, for as long as the chat is open.
   const opened = useRef(new Map<string, boolean>()).current;
   // On a phone, the header lies over the chat, which starts below it.
@@ -988,13 +990,20 @@ function Dots(p: { label?: string }) {
 // A message sent from here that pi's chat does not show yet. One sent
 // while pi asks a question waits for the answer: an extension may ask
 // before the run starts.
-function Unsent(p: { pending: Pending; asking: boolean; compacting: boolean; retry: () => void; edit: () => void; dismiss: () => void }) {
+function Unsent(p: { pending: Pending; asking: boolean; compacting: boolean; retry: () => void; edit: () => void; dismiss: () => void; stop?: () => void }) {
   const x = p.pending;
   // When it was sent from here: pi's own time comes with its copy.
   const [at] = useState(Date.now);
-  const trouble = x.state === "failed" || x.state === "lost";
+  const upFailed = x.upload === "failed";
+  const uploading = x.upload === "sending" || x.upload === "paused";
+  const rate = useUploadRate(x);
+  const trouble = x.state === "failed" || x.state === "lost" || upFailed;
   const agent = useAgentName();
-  const why = x.state === "sending"
+  const why = upFailed
+    ? `Couldn't send: ${x.why || "the upload stopped"}`
+    : uploading
+    ? uploadLine({ sent: x.sent ?? 0, total: x.total ?? 0, upload: x.upload as "sending" | "paused" }, rate, true)
+    : x.state === "sending"
     ? (p.asking ? `${agent} asks something first` : "")
     : x.state === "sent"
     ? ""
@@ -1007,9 +1016,9 @@ function Unsent(p: { pending: Pending; asking: boolean; compacting: boolean; ret
   const link = "hit relative min-h-9 px-2.5 text-sm font-semibold underline decoration-ink3 underline-offset-[3px]";
   return (
     <div className="flex max-w-[84%] flex-col items-end gap-1.5 self-end">
-      <Bubble faded={!trouble} refused={trouble}>
+      <Bubble faded={!trouble && !x.upload} refused={trouble}>
         {x.images && <div className={x.text || x.files ? "pb-1.5" : ""}><Thumbs images={x.images} /></div>}
-        {x.files && <div className={x.text ? "pb-1.5" : ""}><FileChips files={x.files} inBubble /></div>}
+        {x.files && <div className={x.text ? "pb-1.5" : ""}>{x.upload && x.upload !== "sent" ? <Uploads files={x.files} uploads={x.uploads ?? []} state={x.upload} stop={p.stop ?? p.dismiss} /> : <FileChips files={x.files} inBubble />}</div>}
         {x.text}
       </Bubble>
       {trouble
@@ -1025,12 +1034,19 @@ function Unsent(p: { pending: Pending; asking: boolean; compacting: boolean; ret
         )
         : (
           <>
-            <span className="-mt-0.5 text-[12px] text-ink3 tabular-nums"><Sent at={at} sending={x.state === "sending"} /></span>
-            {why && <span className="text-right text-[12.5px] leading-snug text-ink2">{why.startsWith(`${agent} `) ? why : `${why.charAt(0).toUpperCase()}${why.slice(1)}`}</span>}
+            {!uploading && <span className="-mt-0.5 text-[12px] text-ink3 tabular-nums"><Sent at={at} sending={x.state === "sending"} /></span>}
+            {uploading ? <span className="text-right text-[12px] leading-snug text-ink3 tabular-nums" aria-live="off">{why}</span> : why && <span className="text-right text-[12.5px] leading-snug text-ink2">{why.startsWith(`${agent} `) ? why : `${why.charAt(0).toUpperCase()}${why.slice(1)}`}</span>}
           </>
         )}
     </div>
   );
+}
+
+// Bytes a second of the upload under way, from its samples.
+function useUploadRate(x: Pending): number | undefined {
+  const r = useRef<Rate>(undefined);
+  r.current ??= new Rate();
+  return r.current.sample(x.sent ?? 0, Date.now(), x.upload === "sending");
 }
 
 // A reply, said to a screen reader as pi's; one that ends a turn can be

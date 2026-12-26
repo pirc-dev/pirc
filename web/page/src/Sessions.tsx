@@ -8,6 +8,8 @@
 // above it, when it last had a message, and whether it has news: finished
 // since it was last open here. With Activity on (activity.ts), only what
 // needs the person, by need or under hosts and groups.
+import type { Pending } from "../../core/pending.ts";
+import { percent, rowSending } from "./upload.ts";
 import { memo, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { rank } from "../../core/fuzzy.ts";
 import type { ChatView, PendingHostView, SessionView } from "../../core/view.ts";
@@ -125,7 +127,7 @@ export function scopePath(scope: Scope): string {
 
 // Drawn again only when what it is given changes: not for each word of a
 // reply in the chat beside it.
-export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; launchers?: Launcher[]; listing?: Listing; pendingHosts?: PendingHostView[]; scope: Scope; open: (id: string) => void; go: (scope: Scope) => void; selected?: string; settings?: () => void; inSettings?: boolean; wide?: boolean }) {
+export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; launchers?: Launcher[]; listing?: Listing; pendingHosts?: PendingHostView[]; scope: Scope; open: (id: string) => void; go: (scope: Scope) => void; selected?: string; settings?: () => void; inSettings?: boolean; wide?: boolean; uploads?: Record<string, RowUpload> }) {
   const { host, group } = p.scope;
   const [query, setQuery] = useState("");
   useHold(query !== "");
@@ -350,6 +352,9 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
   // With Activity on, a failed turn's row says its error, and a working
   // one what it is doing now.
   const lineOf = (s: SessionView): Line | undefined => {
+    const up = p.uploads?.[s.id];
+    if (up?.upload === "failed") return { text: `Couldn't send ${up.uploads.length === 1 ? up.uploads[0].name : `${up.uploads.length} files`}`, bad: true };
+    if (up?.upload === "sending" || up?.upload === "paused") return { text: up.upload === "paused" ? `Paused · ${rowSending(up.uploads, up.sent, up.total).slice("Sending ".length)}` : rowSending(up.uploads, up.sent, up.total), bar: percent(up.sent, up.total), still: up.upload === "paused" };
     if (!act.on) return undefined;
     const n = needOf(s);
     if (n === "failed") return { text: failure(s) || "The turn failed", bad: true };
@@ -966,7 +971,10 @@ const HOVER_HIDES = "[@media(hover:hover)]:group-focus-within:invisible [@media(
 
 // A row's own second line in place of the latest message: a failed turn's
 // error, in red; what a working one is doing now, as code.
-type Line = { text: string; bad?: boolean; code?: boolean };
+type Line = { text: string; bad?: boolean; code?: boolean; bar?: number; still?: boolean };
+
+// A message of the session's on its way, as the row shows it.
+export type RowUpload = Required<Pick<Pending, "uploads" | "sent" | "total">> & { upload: NonNullable<Pending["upload"]> };
 
 // With stack, where it runs is a line of its own above what it says.
 function CardRow(p: { session: SessionView; news: boolean; matched?: Set<number>; time: string; at?: string; dense?: boolean; wrap?: boolean; stack?: boolean; line?: Line }) {
@@ -1288,6 +1296,7 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
       >
         <CardRow session={s} news={p.news} matched={p.matched} time={last ? ago(last.at, p.now) : ""} at={p.at} dense={p.dense} wrap={choices.length > 0} stack={p.stack} line={p.line} />
       </button>
+      {p.line?.bar !== undefined && <span className={`pointer-events-none absolute bottom-0 left-0 h-[3px] ${p.line.still ? "bg-ink3" : "bg-brand"} transition-[width] duration-200`} style={{ width: `${p.line.bar}%` }} aria-hidden="true" />}
       {choices.length > 0 && (
         <div className={`flex flex-wrap gap-2 ${p.dense ? "pb-2 pl-[54px] pr-3" : "pb-2.5 pl-[60px] pr-4"}`}>
           {choices.map((c) => (

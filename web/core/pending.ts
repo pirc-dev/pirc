@@ -24,6 +24,20 @@ export interface Pending<I = unknown, F = unknown> {
   unsure?: boolean;
   // The user messages in the chat when it was sent; pi's copy is a new one.
   before: Set<string>;
+  // Its files on their way to the computer, one per file in files' order,
+  // and the message's sums; upload says where that stands, why why it
+  // failed. Absent: nothing to upload, or it has gone.
+  uploads?: Upload[];
+  sent?: number;
+  total?: number;
+  upload?: "sending" | "paused" | "failed" | "sent";
+  why?: string;
+}
+
+export interface Upload {
+  name: string;
+  sent: number;
+  total: number;
 }
 
 export function userIds(items: ChatItem[]): Set<string> {

@@ -7,7 +7,8 @@ import { Icon } from "./icons.tsx";
 export function size(n: number): string {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1).replace(/\.0$/, "")} MB`;
+  if (n < 1024 ** 3) return `${(n / (1024 * 1024)).toFixed(1).replace(/\.0$/, "")} MB`;
+  return `${(n / 1024 ** 3).toFixed(1).replace(/\.0$/, "")} GB`;
 }
 
 // [inBubble]: in a message's bubble: in its text's colour, outlined,
