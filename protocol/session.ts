@@ -235,6 +235,22 @@ export function conversation(s: SessionState, childId = ""): { entries: Entry[];
 }
 
 /**
+ * The latest reply's text, as pi's /copy takes it: the last agent message
+ * of the conversation that has text or ended its turn, its text blocks
+ * joined; undefined when there is none, or it is empty.
+ */
+export function latestReply(entries: readonly Entry[]): string | undefined {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i]!;
+    if (e.kind.case !== "agent" || e.aside) continue;
+    const text = e.kind.value.blocks.filter((b) => b.kind === 1).map((b) => b.text).join("");
+    if (e.kind.value.stopReason !== 1 && !text.trim()) continue;
+    return text.trim() || undefined;
+  }
+  return undefined;
+}
+
+/**
  * Keep at most `max` entries of each path (the session's and each child's):
  * entries of branches left go too. Nothing that goes is wrong later.
  */

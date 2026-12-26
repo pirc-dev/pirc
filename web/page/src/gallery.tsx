@@ -60,6 +60,30 @@ const session = (host: string, group: string | undefined, window: string, o: Par
 
 // pi's commands as its list gives them: its own, a skill, built-ins run
 // as actions or settings, and some only in the terminal.
+// pi's /session, as the extension words it (pi/session-info.ts).
+const SESSION_INFO = `Name: Reconnect after sleep
+File: /home/dev/.pi/agent/sessions/--home-dev-src-relay--/2026-12-26T10-04-11_3f2a9c1e.jsonl
+ID: 3f2a9c1e-77b0-4d2e-9a51-0c8e5d1b2f64
+
+Messages
+Total: 148
+User: 12
+Assistant: 68
+Tools: 67 calls, 67 results
+
+Tokens
+Input: 4,812,306
+  Cached: 4,501,220 (93.5%)
+  Uncached: 311,086 (40,112 written to cache)
+Output: 61,904
+Total: 4,874,210
+
+Context
+84,120 of 200,000 (42.1%)
+
+Cost
+Total: $3.412`;
+
 const COMMANDS = [
   { name: "review", description: "Review the changes since the last commit", hint: "<focus>" },
   { name: "skill:release-notes", description: "Write release notes from the log" },
@@ -71,6 +95,9 @@ const COMMANDS = [
   { name: "tree", description: "Go back to an earlier point", action: "navigate", takes: 1 },
   { name: "resume", description: "Resume a saved session", action: "resume", takes: 3 },
   { name: "model", description: "Choose the model", setting: "model" },
+  { name: "session", description: "Show session info and stats", action: "pi/session" },
+  { name: "export", description: "Export the session", hint: "<path>", action: "pi/export", takes: 2 },
+  { name: "copy", description: "Copy the last reply", action: "copy" },
   { name: "login", description: "Sign in to a provider", atComputer: true },
   { name: "settings", description: "pi's settings", atComputer: true },
   { name: "hotkeys", description: "Show the keys", atComputer: true },
@@ -336,7 +363,11 @@ const answers: { [K in CommandName]?: (body: Body<K>) => Answer<K> } = {
     : { ok: true, result: { kind: "accepted" } },
   prompt: (body) => body.text.includes("refuse")
     ? { ok: false, code: "BUSY", message: "the session is being replaced" }
-    : { ok: true, result: { kind: "accepted" } },
+    : body.text.trim() === "/session"
+      ? { ok: true, result: { kind: "accepted", text: SESSION_INFO } }
+      : body.text.startsWith("/export")
+        ? { ok: true, result: { kind: "accepted", text: "Exported to /home/dev/src/relay/pi-session-2026-12-26T10-04-11_3f2a9c1e.html" } }
+        : { ok: true, result: { kind: "accepted" } },
 };
 // Each command is logged, to see what a key or a button sent.
 live.command = async <K extends CommandName>(_id: string, name: K, body: Body<K>): Promise<Answer<K>> => {

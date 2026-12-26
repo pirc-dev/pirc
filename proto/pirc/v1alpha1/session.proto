@@ -801,6 +801,9 @@ message History {
 // UserMessage carries the same request_id). Errors come as Error.
 message Accepted {
   string request_id = 1;
+  // What a command run for a client from the session model said back, for
+  // that client alone (v2alpha1 Accepted.text).
+  string text = 2;
 }
 
 // A live change in the session, broadcast to every attached client.

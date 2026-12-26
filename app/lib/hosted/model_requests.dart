@@ -432,6 +432,9 @@ v1.SessionMessage replyOf(String id, SessionReply r) {
             ),
         ]),
       );
+    case SessionReply_Body.accepted:
+      // An action's answer for this client alone (/session).
+      return v1.SessionMessage(accepted: v1.Accepted(requestId: id, text: r.accepted.text));
     default:
       return _accepted(id);
   }

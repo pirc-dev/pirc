@@ -2,6 +2,8 @@
 // which run only in its terminal: pi does not export the list. Sent as
 // prompt text they would reach the model as words. Each says how a client
 // runs it instead: as an action, by setting a setting, or not at all.
+// /copy's action is the client's own (it copies the reply it shows);
+// /session and /export answer with text (Accepted.text).
 export interface Builtin {
   name: string;
   description: string;
@@ -18,13 +20,13 @@ export const BUILTINS: readonly Builtin[] = [
   { name: "tree", description: "Navigate session tree (switch branches)", action: "navigate" },
   { name: "thinking", description: "Set thinking level", argumentHint: "<level>", setting: "effort" },
   { name: "scoped-models", description: "Enable/disable models for Ctrl+P cycling" },
-  { name: "export", description: "Export session (HTML default, or specify path: .html/.jsonl)" },
+  { name: "export", description: "Export session (HTML default, or specify path: .html/.jsonl)", argumentHint: "<path>", action: "pi/export" },
   { name: "import", description: "Import a JSONL session, preserving its ID and working directory" },
   { name: "share", description: "Share session via a Radius artifact or a GitHub gist" },
   { name: "bug", description: "Report a bug to the Pi developers" },
-  { name: "copy", description: "Copy last agent message to clipboard" },
+  { name: "copy", description: "Copy last agent message to clipboard", action: "copy" },
   { name: "name", description: "Set session display name", argumentHint: "<name>", action: "rename" },
-  { name: "session", description: "Show session info and stats" },
+  { name: "session", description: "Show session info and stats", action: "pi/session" },
   { name: "changelog", description: "Show changelog entries" },
   { name: "hotkeys", description: "Show all keyboard shortcuts" },
   { name: "fork", description: "Create a new fork from a previous user message", action: "fork" },

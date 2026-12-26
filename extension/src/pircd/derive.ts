@@ -475,7 +475,7 @@ export class Derivation {
         body: { case: "tree", value: { requestId: id, truncated: b.value.truncated, branches: b.value.branches.map((x) => ({ leafId: x.leafId, current: x.current, prompt: x.prompt, last: x.latest, modifiedAt: x.modifiedAt ? ms(x.modifiedAt) : undefined, messageCount: x.entries })) } },
       });
     }
-    return accepted(id);
+    return accepted(id, b.case === "accepted" ? b.value.text : "");
   }
 }
 

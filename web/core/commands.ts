@@ -48,3 +48,23 @@ export function choiceOf(c: CommandView): Choice {
   }
   return { kind: "fill" };
 }
+
+// pi's /copy from what the chat shows: the last finished reply with text,
+// or that ended its turn, its text blocks joined; undefined when there is
+// none or it is empty (protocol latestReply, from the conversation).
+export function latestReplyText(items: readonly { kind: string; blocks?: { kind: string; text: string }[]; streaming?: boolean; stop?: string }[]): string | undefined {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const x = items[i];
+    if (x.kind !== "assistant" || x.streaming) continue;
+    const text = (x.blocks ?? []).filter((b) => b.kind === "text").map((b) => b.text).join("");
+    if (x.stop !== "stop" && !text.trim()) continue;
+    return text.trim() || undefined;
+  }
+  return undefined;
+}
+
+// Whether typed text is a command the page runs itself, not sent: /copy
+// where the session lists the "copy" action (pi's /copy).
+export function runsHere(text: string, actions: readonly { id: string }[]): "copy" | undefined {
+  return text.trim() === "/copy" && actions.some((a) => a.id === "copy") ? "copy" : undefined;
+}

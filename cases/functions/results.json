@@ -21,6 +21,26 @@
   },
   {
    "fn": "outcome",
+   "about": "accepted, with what the command said back (/session)",
+   "args": [
+    {
+     "requestId": "id-1",
+     "accepted": {
+      "requestId": "id-1",
+      "text": "File: /s.jsonl"
+     }
+    }
+   ],
+   "is": {
+    "ok": true,
+    "result": {
+     "kind": "accepted",
+     "text": "File: /s.jsonl"
+    }
+   }
+  },
+  {
+   "fn": "outcome",
    "about": "an error, by its code's name",
    "args": [
     {

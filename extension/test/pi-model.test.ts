@@ -2,6 +2,8 @@
 // into the model's events, and clients' commands into Live's requests.
 import { create } from "@bufbuild/protobuf";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { mock, test } from "node:test";
 import { QuestionKind } from "@pirc/protocol";
 import { conversation, emptyState, reduce, SessionCommandSchema, type SessionEvent } from "@pirc/protocol/session";
@@ -691,5 +693,46 @@ test("pin and hide: offered as they change something, kept in pi's session file,
   await cmd({ case: "action", value: { id: "unhide" } });
   assert.deepEqual([live.announcement().pinned, live.announcement().hidden], [0, false]);
   again.dispose();
+  live.dispose();
+});
+
+test("/session, /export and /copy: actions whose answer goes back to the one who ran them", async () => {
+  const { pi, live, state, cmd } = await setup();
+  const s = state();
+  const how = (n: string) => s.commands?.commands.find((x) => x.name === n)?.action;
+  assert.deepEqual([how("session"), how("export"), how("copy")], ["pi/session", "pi/export", "copy"]);
+  assert.deepEqual(s.actions?.actions.filter((a) => ["pi/session", "pi/export", "copy"].includes(a.id)).map((a) => [a.id, a.takes]), [["pi/session", []], ["pi/export", [2]], ["copy", []]]);
+  const text = (r: Awaited<ReturnType<typeof cmd>>) => (r.body.case === "accepted" ? r.body.value.text : `refused: ${r.body.case === "rejection" ? r.body.value.message : ""}`);
+  assert.match(text(await cmd({ case: "prompt", value: { text: "/session" } })), /^File: [\s\S]*Messages\nTotal: 0/);
+  assert.match(text(await cmd({ case: "action", value: { id: "pi/session" } })), /Context\n250 of 1,000/);
+  assert.equal(text(await cmd({ case: "prompt", value: { text: "/session now" } })), "refused: /session takes nothing after it");
+  const out = join(pi.folder, `e-${process.pid}.jsonl`);
+  assert.equal(text(await cmd({ case: "prompt", value: { text: `/export ${out}` } })), `Exported to ${out}`);
+  assert.ok(existsSync(out));
+  assert.equal(text(await cmd({ case: "action", value: { id: "copy" } })), "refused: there is no reply to copy");
+  const u = user("hi");
+  live.onMessageEnd(u);
+  pi.persist(u);
+  const a = assistant("the answer");
+  live.onMessageStart(a);
+  live.onMessageEnd(a);
+  pi.persist(a);
+  live.onWorking(false);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(text(await cmd({ case: "action", value: { id: "copy" } })), "the answer");
+  live.dispose();
+});
+
+test("an agent whose built-ins lack them lists none of the three", async () => {
+  const pi = new FakePi();
+  const live = new Live(pi.api(), pi.ctx(), new FakeSink(), () => new Uint8Array(32), "i1", "startup", "", { pi: "t", extension: "t" });
+  const sent: SessionEvent[] = [];
+  const model = new PiModel(live, { sessionId: "s1", emit: (b) => sent.push(...b), builtins: [{ name: "compact", description: "c", action: "compact" }] });
+  await model.load();
+  live.onAnnouncementChanged();
+  model.model.flush();
+  const ids = reduce(emptyState(), sent).actions?.actions.map((a) => a.id) ?? [];
+  assert.ok(ids.includes("compact"));
+  assert.deepEqual(ids.filter((x) => ["pi/session", "pi/export", "copy"].includes(x)), []);
   live.dispose();
 });

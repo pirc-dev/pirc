@@ -19,6 +19,7 @@ export class FakePi {
   entries: SessionEntry[] = [];
   // Undefined for a session kept in memory only.
   sessionFile: string | undefined;
+  sessionName: string | undefined;
   sent: { content: unknown; options: unknown }[] = [];
   idle = true;
   model: object | undefined = { provider: "p", id: "m" };
@@ -109,6 +110,7 @@ export class FakePi {
         getEntry: (id: string) => this.entries.find((e) => e.id === id),
         getLeafId: () => this.entries.at(-1)?.id ?? null,
         getSessionFile: () => this.sessionFile,
+        getSessionName: () => this.sessionName,
         getBranch: (from?: string) => (from ? this.entries.slice(0, this.entries.findIndex((e) => e.id === from) + 1) : this.entries),
         // One branch: each entry the child of the one before.
         getTree: () => this.entries.reduceRight<object[]>((children, entry) => [{ entry, children }], []),

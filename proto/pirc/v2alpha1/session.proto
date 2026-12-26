@@ -792,8 +792,10 @@ message Actions {
 // something), "pin" (also while pinned, to move it), "branches",
 // "navigate", "rewind", "undo", "redo", "background" (a running tool),
 // "cancel" (one running tool call, ToolCall.cancellable), "archive",
-// "move", or an agent's own, prefixed with its id
-// ("pi/reload"). A client offers only what is listed.
+// "move", "copy" (the latest reply: a client copies the one it shows
+// itself, and an adapter asked to answers with its text, Accepted.text),
+// or an agent's own, prefixed with its id ("pi/reload", "pi/session",
+// "pi/export"). A client offers only what is listed.
 message Action {
   string id = 1;
   string label = 2;
@@ -1106,6 +1108,10 @@ message SessionReply {
 
 message Accepted {
   string entry_id = 1;
+  // An action's answer, for the person who ran it alone, which a client
+  // shows them: a session's info (pi/session), where an export was
+  // written (pi/export). Empty for most.
+  string text = 2;
 }
 
 message Rejection {

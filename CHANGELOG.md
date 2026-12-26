@@ -8,6 +8,14 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- pi: `/session`, `/export` and `/copy` run from the app and the web app.
+  `/session` shows the session's file, message counts, tokens, context
+  use and cost, as pi's does, in a sheet that copies it. `/export` writes
+  the session as pi's HTML, or as JSONL for a path ending `.jsonl`, on the
+  computer (in the session's folder unless a path says otherwise), and
+  says where. `/copy` copies the latest reply to the device's clipboard.
+  An action's answer comes back to the one who ran it alone
+  (`Accepted.text`, in both protocols).
 - pircd: a message's files can come to 512 MiB (from 20 MiB). pircd
   writes each upload to disk as its parts come, and keeps it 15 minutes
   after its last part, so an app paused part way carries on from its last

@@ -89,7 +89,8 @@ export interface Handler {
   /** The request and option are the session's own copies, checked. */
   answer(a: Answer, request: Request, client: string): Promise<void>;
   setSetting(id: string, value: string): Promise<void>;
-  action(c: Extract<SessionCommand["body"], { case: "action" }>["value"]): Promise<void>;
+  /** Resolves with what the action says back to the person who ran it (Accepted.text), if anything. */
+  action(c: Extract<SessionCommand["body"], { case: "action" }>["value"]): Promise<string | void>;
   /** Any other command: queue edits, children, detail, branches. */
   other?(c: SessionCommand, client: string): Promise<SessionReply | void>;
   /** Whether the agent would run this prompt text as a command of its own. */
@@ -577,8 +578,8 @@ export class ModelSession {
               // chosen in a picker.
               if (a?.takes.some((t) => t !== 2)) throw new Refused(NOT_OFFERED, `choose it in the app: ${a.label}`);
               if (typed.args && a && !a.takes.includes(2)) throw new Refused(INVALID, `/${cmd.name} takes nothing after it`);
-              await this.runAction(create(RunActionSchema, { id: cmd.action, text: typed.args }));
-              return accepted(this.typedLine(p, client, c.idempotencyKey));
+              const said = await this.runAction(create(RunActionSchema, { id: cmd.action, text: typed.args }));
+              return accepted(this.typedLine(p, client, c.idempotencyKey), said);
             }
             if (cmd.setting) {
               const s = this.state.settings?.settings.find((x) => x.id === cmd.setting);
@@ -624,8 +625,7 @@ export class ModelSession {
           return accepted("");
         }
         case "action": {
-          await this.runAction(b.value);
-          return accepted("");
+          return accepted("", await this.runAction(b.value));
         }
         default: {
           if (!h.other) throw new Refused(NOT_OFFERED, "not offered by this agent");
@@ -647,11 +647,11 @@ export class ModelSession {
     await this.o.handler.setSetting(id, value);
   }
 
-  private async runAction(r: RunAction): Promise<void> {
+  private async runAction(r: RunAction): Promise<string> {
     const a = this.state.actions?.actions.find((x) => x.id === r.id);
     if (!a || a.atComputer) throw new Refused(NOT_OFFERED, "that is not offered here");
     if (!a.available) throw new Refused(NOT_OFFERED, a.unavailableReason || "not now");
-    await this.o.handler.action(r);
+    return (await this.o.handler.action(r)) || "";
   }
 
   private typedLine(p: Prompt, client: string, key: string): string {
@@ -699,8 +699,8 @@ function optionsOf(r: Request) {
   }
 }
 
-export function accepted(entryId: string): SessionReply {
-  return create(SessionReplySchema, { body: { case: "accepted", value: create(AcceptedSchema, { entryId }) } });
+export function accepted(entryId: string, text = ""): SessionReply {
+  return create(SessionReplySchema, { body: { case: "accepted", value: create(AcceptedSchema, { entryId, text }) } });
 }
 
 export function rejection(code: number, message: string): SessionReply {

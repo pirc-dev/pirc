@@ -111,6 +111,10 @@ Object? call(String fn, List<Object?> a) {
       return [for (final c in commandMenu([for (final x in a[0] as List) CommandView.fromJson(x as Map<String, dynamic>)], a[1] as String)) c.name];
     case 'choiceOf':
       return choiceOf(CommandView.fromJson(a[0] as Map<String, dynamic>)).toJson();
+    case 'latestReplyText':
+      return latestReplyText(items(a[0]));
+    case 'runsHere':
+      return runsHere(a[0] as String, [for (final x in a[1] as List) (x as Map)['id'] as String]);
     case 'pinPlace':
       return pinPlace([for (final x in a[0] as List) (x as num).toDouble()], a[1] as int);
     case 'userIds':

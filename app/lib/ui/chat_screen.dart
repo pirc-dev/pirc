@@ -461,6 +461,23 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
     if (mounted) _tell((text: text, bad: false));
   }
 
+  // pi's /copy, here: the latest reply this chat shows, to the clipboard.
+  void _copyLatest() {
+    final t = latestReplyText(widget.model.chat(widget.id)?.items ?? const []);
+    if (t == null) return _say('There is no reply to copy yet');
+    Clipboard.setData(ClipboardData(text: t)).then((_) => _say('Copied the last reply'), onError: (Object _) => _tell((text: 'The reply could not be copied', bad: true)));
+  }
+
+  // What a command said back to this device alone (/session, /export), in
+  // a sheet; a refusal as any other.
+  Future<void> _answered(String typed, Future<Outcome> reply) async {
+    final o = await reply;
+    final Object? text = o.ok ? (o.result ?? const <String, Object?>{})['text'] : null;
+    if (text is! String || text.isEmpty || !mounted) return;
+    final title = typed.trim().split(RegExp(r'\s')).first;
+    await showSheet<void>(context, (_) => SaidSheet(title: title, text: text));
+  }
+
   // A word on what an action did goes after a few seconds; a failure stays
   // until dismissed.
   void _tell(({String text, bool bad}) notice) {
@@ -488,7 +505,8 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
         _text.value = TextEditingValue(text: '/${c.name} ', selection: TextSelection.collapsed(offset: c.name.length + 2));
       case SendIt():
         _text.clear();
-        widget.model.prompt(widget.id, '/${c.name}');
+        if (c.action == 'copy') return _copyLatest();
+        _answered('/${c.name}', widget.model.prompt(widget.id, '/${c.name}'));
       case Pick(:final takes):
         _text.clear();
         if (c.action == 'fork') return _say('Tap one of your messages to fork from it');
@@ -788,7 +806,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
                       if (!_atEnd) Positioned(right: 16 + MediaQuery.paddingOf(context).right, bottom: 12, child: _ToEnd(more: _more, onTap: _toEnd)),
                     ]),
                   ),
-                  if (s != null) _KeyboardAway(child: _Composer(model: model, session: s, text: _text, images: _images, files: _files, wide: widget.wide, room: room, ui: chat?.ui, running: chat?.children ?? const [], pickModel: _pickModel, command: _command)),
+                  if (s != null) _KeyboardAway(child: _Composer(model: model, session: s, text: _text, images: _images, files: _files, wide: widget.wide, room: room, ui: chat?.ui, running: chat?.children ?? const [], pickModel: _pickModel, command: _command, copy: _copyLatest, answered: _answered)),
                   if (ended) _Ended(model: model, was: _seen, wide: widget.wide, open: widget.open),
                 ],
               ),
@@ -2088,7 +2106,11 @@ class _TurnTimeState extends State<_TurnTime> {
 // whole task is done (Queue, as Alt+Enter in pi), and Stop, the only one
 // that interrupts pi; the send button says which.
 class _Composer extends StatefulWidget {
-  const _Composer({required this.model, required this.session, required this.text, required this.images, required this.files, this.wide = false, this.room, this.ui, this.running = const [], this.pickModel, this.command});
+  const _Composer({required this.model, required this.session, required this.text, required this.images, required this.files, this.wide = false, this.room, this.ui, this.running = const [], this.pickModel, this.command, this.copy, this.answered});
+  // pi's /copy, typed: done here, not sent.
+  final VoidCallback? copy;
+  // A message sent: what it said back, if anything (/session).
+  final void Function(String text, Future<Outcome> reply)? answered;
   // A command chosen from the "/" menu.
   final void Function(CommandView)? command;
   // Opens the sheet of the model and thinking level.
@@ -2250,7 +2272,9 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
     widget.images.value = const [];
     widget.files.value = const [];
     setState(() => _problem = null);
-    widget.model.prompt(s.id, text, images: images, files: files, delivery: busy ? (queue ? 'followUp' : 'steer') : null);
+    if (images.isEmpty && files.isEmpty && widget.copy != null && runsHere(text, [for (final c in _commands ?? const <CommandView>[]) if (c.action != null) c.action!]) != null) return widget.copy!();
+    final reply = widget.model.prompt(s.id, text, images: images, files: files, delivery: busy ? (queue ? 'followUp' : 'steer') : null);
+    widget.answered?.call(text, reply);
   }
 
   // Send held while pi works: to steer, or to queue for when the whole task
@@ -2732,5 +2756,27 @@ class _SlashMenu extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+// What a command said back to this device alone (pi's /session, /export):
+// its text as the agent wrote it, to read or copy.
+class SaidSheet extends StatelessWidget {
+  const SaidSheet({super.key, required this.title, required this.text});
+  final String title;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return Sheet(title: title, children: [
+      Align(alignment: Alignment.centerRight, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: CopyButton(text: text, label: 'Copy $title'))),
+      Container(
+        margin: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(color: look.wash, borderRadius: BorderRadius.circular(10)),
+        child: Text(text, style: look.mono(size: TextSize.footnote, color: look.ink)),
+      ),
+    ]);
   }
 }

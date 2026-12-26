@@ -28,7 +28,8 @@ int _ms(Timestamp t) => timestampMs(t);
 Outcome outcome(SessionMessage m) {
   switch (m.whichBody()) {
     case SessionMessage_Body.accepted:
-      return const Outcome.ok({'kind': 'accepted'});
+      // text: what the command said back to this client alone (/session).
+      return Outcome.ok({'kind': 'accepted', if (m.accepted.text.isNotEmpty) 'text': m.accepted.text});
     case SessionMessage_Body.error:
       return Outcome.failed(errorName(m.error.code), m.error.message);
     case SessionMessage_Body.models:

@@ -30,8 +30,8 @@ import { dots, groupOf, takeEntering, useSwipe } from "./swipe.ts";
 import { Rate, uploadLine } from "./upload.ts";
 import { Thumbs } from "./Images.tsx";
 import { FileChips } from "./Files.tsx";
-import { Actions, type FromMessage, MessageSheet } from "./SessionSheets.tsx";
-import { choiceOf } from "../../core/commands.ts";
+import { Actions, type FromMessage, MessageSheet, SaidSheet } from "./SessionSheets.tsx";
+import { choiceOf, latestReplyText, runsHere } from "../../core/commands.ts";
 import { SideToggle } from "./SideToggle.tsx";
 import { announce } from "./announce.ts";
 import { Room } from "./Wide.tsx";
@@ -130,6 +130,14 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
     fromLayer.show();
     setFrom(it);
   }).current;
+  // What a command said back to this page alone (/session, /export), in a sheet.
+  const [answer, setAnswer] = useState<{ title: string; text: string }>();
+  const answerLayer = useLayer(answer !== undefined, () => setAnswer(undefined));
+  const showSaid = (title: string, text: string | undefined) => {
+    if (!text) return;
+    answerLayer.show();
+    setAnswer({ title, text });
+  };
   // Kept for the chat beyond this view of it (sends.ts): files on their
   // way go on while another chat is open.
   const pending = usePending(p.id, p.pending);
@@ -200,7 +208,13 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
     return () => clearTimeout(t);
   }, [idle, queued]);
   const send = (body: string, images: Attachment[], files: PickedFile[], delivery?: "steer" | "followUp", key = newKey()) =>
-    sendMessage(p.id, { key, text: body, images, files, delivery, before: userIds(itemsNow.current) });
+    sendMessage(p.id, { key, text: body, images, files, delivery, before: userIds(itemsNow.current) }).then((t) => showSaid(body.trim().split(/\s/, 1)[0] ?? "", t));
+  // pi's /copy, here: the latest reply this chat shows, to the clipboard.
+  const copyLatest = () => {
+    const t = latestReplyText(itemsNow.current);
+    if (!t) return setNotice({ text: "There is no reply to copy yet" });
+    navigator.clipboard.writeText(t).then(() => setNotice({ text: "Copied the last reply" }), () => setNotice({ text: "The browser did not let the reply be copied", bad: true }));
+  };
   const run: Run = async (name, body) => {
     setNotice(undefined);
     try {
@@ -401,7 +415,8 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
           <FindBar asked={finding} root={() => document.querySelector<HTMLElement>("[data-chat-scroll]")} version={items} earlier={p.chat?.earlier ? () => void live.older() : undefined} close={() => setFinding(0)} />
         )}
       </div>
-      {menuOpen && s && <Actions session={s} run={run} start={start} close={menu.close} say={(text) => setNotice({ text })} open={p.open} find={() => afterLayers(() => setFinding((n) => n + 1))} />}
+      {menuOpen && s && <Actions session={s} run={run} start={start} close={menu.close} say={(text) => setNotice({ text })} said={(title, text) => afterLayers(() => showSaid(title, text))} copy={copyLatest} open={p.open} find={() => afterLayers(() => setFinding((n) => n + 1))} />}
+      {answer && <SaidSheet title={answer.title} text={answer.text} close={answerLayer.close} />}
       {from && s && (
         <MessageSheet
           session={s}
@@ -464,6 +479,10 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
           choose={(c) => {
             const how = choiceOf(c);
             if (how.kind === "terminal") return setNotice({ text: `/${c.name} runs only in the terminal` });
+            if (c.action === "copy") {
+              copyLatest();
+              return setText("");
+            }
             if (how.kind === "fill") return setText(`/${c.name} `);
             if (how.kind === "send") {
               void send(`/${c.name}`, [], [], undefined);
@@ -478,6 +497,10 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
           }}
           send={(delivery) => {
             if ((!text.trim() && images.length === 0 && files.length === 0) || !ready) return;
+            if (!images.length && !files.length && runsHere(text, s.sessionModel?.actions ?? []) === "copy") {
+              copyLatest();
+              return setText("");
+            }
             void send(text, images, files, delivery);
             setText("");
             setImages([]);

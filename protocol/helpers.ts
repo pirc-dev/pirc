@@ -8,8 +8,8 @@ export function errorReply(requestId: string, code: ErrorCode, message: string):
   return create(SessionMessageSchema, { body: { case: "error", value: { requestId, code, message } } });
 }
 
-export function accepted(requestId: string): SessionMessage {
-  return create(SessionMessageSchema, { body: { case: "accepted", value: { requestId } } });
+export function accepted(requestId: string, text = ""): SessionMessage {
+  return create(SessionMessageSchema, { body: { case: "accepted", value: { requestId, text } } });
 }
 
 // The request ID of a request or a reply; "" for a message without one.

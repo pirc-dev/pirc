@@ -22,7 +22,7 @@ import {
   type SessionMessage,
 } from "@pirc/protocol";
 import type { SessionCommand, SessionReply } from "@pirc/protocol/session";
-import { SessionReplySchema } from "@pirc/protocol/session";
+import { conversation, latestReply, SessionReplySchema } from "@pirc/protocol/session";
 
 import { ANSWERED, ANSWERED_OUTSIDE, BUSY, DISMISSED, EXPIRED, WITHDRAWN, CONFLICT, FAILED, GONE, INVALID, ModelSession, NOT_OFFERED, pinPlace, RATE_LIMITED, Refused, TIMED_OUT, type Handler } from "../model/session.ts";
 import { PROMPT_ECHO_MS } from "../live.ts";
@@ -47,6 +47,10 @@ export interface LiveLike {
   questionEnded?(id: string): Ended | undefined;
   /** The session's file, once pi has saved it: what resumes it. */
   sessionFile?(): string | undefined;
+  /** pi's /session, as text. */
+  sessionInfo?(): string;
+  /** pi's /export to `path` (or its default): the path written. */
+  exportSession?(path: string): Promise<string>;
 }
 
 // v1 error codes as Rejection codes.
@@ -404,8 +408,16 @@ export class PiModel {
       ...(a.pinned ? [{ id: "unpin", label: "Unpin", req: "set_pinned", available: true, why: "" }] : []),
       { id: a.hidden ? "unhide" : "hide", label: a.hidden ? "Unhide" : "Hide", req: "set_hidden", available: true, why: "" },
     ];
+    // Those of pi's commands answered here, not by a request to Live:
+    // where the agent's built-ins have them (a stand-in's may not).
+    const has = (id: string) => (this.o.builtins ?? BUILTINS).some((x) => x.action === id);
+    const own = [
+      ...(has("pi/session") && this.live.sessionInfo ? [{ id: "pi/session", label: "Session info", available: true, why: "" }] : []),
+      ...(has("pi/export") && this.live.exportSession ? [{ id: "pi/export", label: "Export", available: true, why: "", takes: [2] }] : []),
+      ...(has("copy") ? [{ id: "copy", label: "Copy last reply", available: true, why: "" }] : []),
+    ];
     this.model.actions({
-      actions: list.filter((x) => can.has(x.req)).map((x) => ({ id: x.id, label: x.label, available: x.available, unavailableReason: x.available ? "" : x.why, takes: x.takes ?? [] })),
+      actions: [...list.filter((x) => can.has(x.req)), ...own].map((x) => ({ id: x.id, label: x.label, available: x.available, unavailableReason: x.available ? "" : x.why, takes: x.takes ?? [] })),
     });
   }
 
@@ -587,6 +599,17 @@ export class PiModel {
             return void (await this.must({ case: "navigateTree", value: { requestId, entryId: piEntry(a.entryId), summarize: a.summarize } } as never));
           case "pi/reload":
             return void (await this.must({ case: "reload", value: { requestId } } as never));
+          case "pi/session":
+            return this.live.sessionInfo?.() ?? "";
+          case "pi/export":
+            if (!this.live.exportSession) throw new Refused(NOT_OFFERED, "not offered by this agent");
+            return `Exported to ${await this.live.exportSession(a.text)}`;
+          case "copy": {
+            // A client copies the reply it shows; one that asks gets its text.
+            const text = latestReply(conversation(this.model.state).entries);
+            if (!text) throw new Refused(GONE, "there is no reply to copy");
+            return text;
+          }
           case "quit":
             return void (await this.must({ case: "stop", value: { requestId } } as never));
           case "mute":

@@ -3,6 +3,7 @@
 // list says how each runs from here (session.proto, Command): as itself, as
 // an action, by setting a setting, or only in the terminal.
 import 'fuzzy.dart';
+import 'view.dart';
 
 class CommandView {
   const CommandView({required this.name, this.description, this.hint, this.atComputer = false, this.action, this.takes, this.setting});
@@ -95,3 +96,21 @@ Choice choiceOf(CommandView c) {
   }
   return const Fill();
 }
+
+// pi's /copy from what the chat shows: the last finished reply with text,
+// or that ended its turn, its text blocks joined; null when there is none
+// or it is empty (web/core/commands.ts, latestReplyText).
+String? latestReplyText(List<ChatItem> items) {
+  for (final x in items.reversed) {
+    if (x is! AssistantItem || x.streaming) continue;
+    final text = x.blocks.where((b) => b.kind == 'text').map((b) => b.text).join();
+    if (x.stop != 'stop' && text.trim().isEmpty) continue;
+    final t = text.trim();
+    return t.isEmpty ? null : t;
+  }
+  return null;
+}
+
+// Whether typed text is a command the app runs itself, not sent: /copy
+// where the session lists the "copy" action (pi's /copy).
+String? runsHere(String text, Iterable<String> actionIds) => text.trim() == '/copy' && actionIds.contains('copy') ? 'copy' : null;

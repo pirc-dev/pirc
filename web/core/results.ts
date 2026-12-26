@@ -15,7 +15,8 @@ export interface ModelChoice {
 }
 
 export type Result =
-  | { kind: "accepted" }
+  // text: what the command said back to this client alone (/session).
+  | { kind: "accepted"; text?: string }
   | { kind: "models"; models: ModelChoice[]; current?: ModelChoice }
   | { kind: "commands"; commands: CommandView[] }
   | {
@@ -71,7 +72,7 @@ export function outcome(m: SessionMessage): Outcome {
   const b = m.body;
   switch (b.case) {
     case "accepted":
-      return { ok: true, result: { kind: "accepted" } };
+      return { ok: true, result: b.value.text ? { kind: "accepted", text: b.value.text } : { kind: "accepted" } };
     case "error":
       return { ok: false, code: ErrorCode[b.value.code] ?? "UNKNOWN", message: b.value.message };
     case "models": {

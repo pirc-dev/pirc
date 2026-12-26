@@ -1,5 +1,6 @@
 // The session's sheets: its actions, resuming a saved session, switching
 // branches, and going back or forking from a message.
+import { CopyButton } from "./Copy.tsx";
 import { useEffect, useState } from "react";
 import { THINKING_NAMES } from "@pirc/protocol";
 import type { Branch, ModelChoice, PastSession } from "../../core/results.ts";
@@ -60,6 +61,10 @@ export function Actions(p: {
   run: Run;
   close: () => void;
   say: (s: string) => void;
+  // What an action said back (pi's /session), shown once the sheet has closed.
+  said?: (title: string, text: string) => void;
+  // pi's /copy: the chat copies the latest reply it shows.
+  copy?: () => void;
   // Opens a session's chat: a new agent's, once it has connected.
   open?: (id: string) => void;
   // Straight to one of its sheets, from the list's menu of the session's
@@ -195,7 +200,7 @@ export function Actions(p: {
           }} />
         </SheetGroup>
       )}
-      {m ? <ModelMenu session={s} model={m} busy={busy} cost={cost} close={p.close} say={p.say} run={p.run} go={setMode} /> : (
+      {m ? <ModelMenu session={s} model={m} busy={busy} cost={cost} close={p.close} say={p.say} said={p.said} copy={p.copy} run={p.run} go={setMode} /> : (
       <>
       <SheetGroup>
         <SheetRow
@@ -440,7 +445,7 @@ const ELSEWHERE = new Set(["stop", "fork", "rewind", "navigate", "undo", "redo",
 // limits, and its actions as the agent lists them, each unavailable one
 // saying why and one only the computer takes shown, not offered; clear
 // and quit in the words the app uses for them.
-function ModelMenu(p: { session: SessionView; model: SessionModel; busy: boolean; cost?: string; close: () => void; say: (s: string) => void; run: Run; go: (m: "rename" | "resume" | "branches" | "new" | "stop") => void }) {
+function ModelMenu(p: { session: SessionView; model: SessionModel; busy: boolean; cost?: string; close: () => void; say: (s: string) => void; said?: (title: string, text: string) => void; copy?: () => void; run: Run; go: (m: "rename" | "resume" | "branches" | "new" | "stop") => void }) {
   const s = p.session;
   const m = p.model;
   const act = async (a: ActionView) => {
@@ -449,8 +454,11 @@ function ModelMenu(p: { session: SessionView; model: SessionModel; busy: boolean
     if (a.id === "pin" || a.id === "unpin") return void p.run("pin", { pinned: a.id === "pin" ? Date.now() : 0 });
     if (a.id === "hide" || a.id === "unhide") return void p.run("hide", { hidden: a.id === "hide" });
     if (a.id === "compact") return void p.run("compact", {});
+    if (a.id === "copy") return p.copy?.();
     const r = await live.model(s.id, { action: { id: a.id } }).catch(() => undefined);
     if (r && !r.ok) p.say(`${a.label}: ${r.message}`);
+    const text = r?.ok ? (r.reply as { accepted?: { text?: string } } | undefined)?.accepted?.text : undefined;
+    if (text) p.said?.(a.label, text);
   };
   // "pin" on a pinned one moves it, which the list does.
   const shown = m.actions.filter((a) => !ELSEWHERE.has(a.id) && !(a.takes.length && !SHEETS[a.id] && a.id !== "compact") && !(a.id === "pin" && s.pinned));
@@ -482,3 +490,16 @@ function ModelMenu(p: { session: SessionView; model: SessionModel; busy: boolean
 const limitName = (w: string) => (w === "five_hour" ? "Five-hour limit" : w === "seven_day" ? "Weekly limit" : w === "spend" ? "Spending limit" : w.replace(/_/g, " "));
 
 const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
+// What a command said back to this page alone (pi's /session, /export):
+// its text as the agent wrote it, to read or copy.
+export function SaidSheet(p: { title: string; text: string; close: () => void }) {
+  return (
+    <Sheet title={p.title} close={p.close}>
+      <div className="mx-5 mb-2 flex justify-end">
+        <CopyButton text={() => p.text} label={`Copy ${p.title}`} />
+      </div>
+      <pre className="mx-5 mb-4 overflow-x-auto rounded-xl bg-wash px-3.5 py-3 font-mono text-[13px] leading-relaxed whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">{p.text}</pre>
+    </Sheet>
+  );
+}

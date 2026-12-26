@@ -1320,6 +1320,23 @@ adapter: no change to the clients, the relay or pircd.
   asking, as typing it is deliberate. pi does not export its built-ins,
   so they are kept in the extension (`extension/src/pi/commands.ts`), with
   how each runs.
+- **An action's answer.** An action may answer the person who ran it,
+  and no one else, with text (`Accepted.text`; a `v1alpha1` client's
+  `Accepted.text`), which a client shows in a sheet with a copy button:
+  pi's `/session` (`pi/session`: the session's file, id, message counts,
+  tokens, context use and cost, in the order and words of pi's own) and
+  `/export` (`pi/export`: where it wrote the file). pi gives an extension
+  no export call, so `/export` writes the current branch as JSONL itself
+  for a path ending `.jsonl`, as pi's serialiser does, and otherwise runs
+  the same pi's `--export` on the session's file, which writes pi's HTML,
+  by default in the session's folder under pi's own name; a path not
+  absolute is the session folder's. The file stays on the computer: a
+  client is told the path, not sent the file. `/copy` is the "copy"
+  action, run by the client itself on the latest reply it shows (the last
+  agent message with text, or that ended its turn, as pi's `/copy` takes
+  it), since a clipboard is the device's and a browser grants it only
+  inside the tap; an adapter asked to run it answers with the reply's
+  text.
 - **Open values.** Kinds, states and outcomes that may grow are numbers,
   not enums, as in `account.proto`; an item or request of a kind a client
   does not know carries a title and text to show instead.
@@ -1574,7 +1591,8 @@ add `/llama` when the llama.cpp router is configured), and they run only in its
 terminal interface; no API dispatches them. PiRC lists them, with the action
 or setting that does the same from a client (above, "Slash commands"); those
 with no remote meaning (`hotkeys`, `login`, `settings`) run only at the
-computer. The list is copied into the extension, because pi does not export
+computer. `/session`, `/export` and `/copy` are done for a client from what
+pi does give an extension (above, "An action's answer"). The list is copied into the extension, because pi does not export
 it. A `v1alpha1` client's prompt text naming one is refused (`INVALID`,
 naming the action to use where there is one), since pi would otherwise send
 it to the model. A text such as `/cost`, which is no pi command, reaches the

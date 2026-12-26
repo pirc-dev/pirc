@@ -275,6 +275,9 @@ test("settings: the session's own model and thinking level, never a saved defaul
   assert.ok(compact.kind === "reply" && compact.reply.body.case === "error" && compact.reply.body.value.message === "nothing to compact");
   const r = d.replyOf(fromJson(SessionMessageSchema, { requestId: "m6", abort: {} }), create(SessionReplySchema, { body: { case: "rejection", value: { code: 2, message: "busy" } } }));
   assert.ok(r.body.case === "error" && r.body.value.code === ErrorCode.BUSY);
+  // An action's answer reaches the client that ran it (/session typed).
+  const said = d.replyOf(fromJson(SessionMessageSchema, { prompt: { requestId: "m7", text: "/session" } }), create(SessionReplySchema, { body: { case: "accepted", value: { text: "File: x" } } }));
+  assert.ok(said.body.case === "accepted" && said.body.value.requestId === "m7" && said.body.value.text === "File: x");
 });
 
 test("the history from pircd's copy, at the seq the client goes on from", () => {

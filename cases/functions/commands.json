@@ -334,6 +334,186 @@
    "is": {
     "kind": "fill"
    }
+  },
+  {
+   "fn": "latestReplyText",
+   "about": "none yet",
+   "args": [
+    [
+     {
+      "kind": "user",
+      "id": "u1",
+      "text": "hi",
+      "turnId": "t1",
+      "at": 0,
+      "images": []
+     }
+    ]
+   ],
+   "is": null
+  },
+  {
+   "fn": "latestReplyText",
+   "about": "the text blocks joined, thinking left out, trimmed",
+   "args": [
+    [
+     {
+      "kind": "user",
+      "id": "u1",
+      "text": "hi",
+      "turnId": "t1",
+      "at": 0,
+      "images": []
+     },
+     {
+      "kind": "assistant",
+      "id": "a1",
+      "blocks": [
+       {
+        "kind": "thinking",
+        "text": "hmm"
+       },
+       {
+        "kind": "text",
+        "text": "one "
+       },
+       {
+        "kind": "text",
+        "text": "two "
+       }
+      ],
+      "streaming": false,
+      "stop": "stop",
+      "turnId": "t1",
+      "at": 0
+     }
+    ]
+   ],
+   "is": "one two"
+  },
+  {
+   "fn": "latestReplyText",
+   "about": "a reply only calling tools, or still being written, is passed over",
+   "args": [
+    [
+     {
+      "kind": "assistant",
+      "id": "a1",
+      "blocks": [
+       {
+        "kind": "text",
+        "text": "kept"
+       }
+      ],
+      "streaming": false,
+      "stop": "stop",
+      "turnId": "t1",
+      "at": 0
+     },
+     {
+      "kind": "assistant",
+      "id": "a2",
+      "blocks": [],
+      "streaming": false,
+      "stop": "tool_use",
+      "turnId": "t1",
+      "at": 0
+     },
+     {
+      "kind": "assistant",
+      "id": "a3",
+      "blocks": [
+       {
+        "kind": "text",
+        "text": "half"
+       }
+      ],
+      "streaming": true,
+      "turnId": "t1",
+      "at": 0
+     }
+    ]
+   ],
+   "is": "kept"
+  },
+  {
+   "fn": "latestReplyText",
+   "about": "a reply that ended its turn empty is the last: nothing to copy",
+   "args": [
+    [
+     {
+      "kind": "assistant",
+      "id": "a1",
+      "blocks": [
+       {
+        "kind": "text",
+        "text": "kept"
+       }
+      ],
+      "streaming": false,
+      "stop": "stop",
+      "turnId": "t1",
+      "at": 0
+     },
+     {
+      "kind": "assistant",
+      "id": "a2",
+      "blocks": [
+       {
+        "kind": "text",
+        "text": " "
+       }
+      ],
+      "streaming": false,
+      "stop": "stop",
+      "turnId": "t1",
+      "at": 0
+     }
+    ]
+   ],
+   "is": null
+  },
+  {
+   "fn": "runsHere",
+   "about": "/copy where the session lists the copy action",
+   "args": [
+    "/copy ",
+    [
+     {
+      "id": "compact"
+     },
+     {
+      "id": "copy"
+     }
+    ]
+   ],
+   "is": "copy"
+  },
+  {
+   "fn": "runsHere",
+   "about": "not where it does not: sent as typed",
+   "args": [
+    "/copy",
+    [
+     {
+      "id": "compact"
+     }
+    ]
+   ],
+   "is": null
+  },
+  {
+   "fn": "runsHere",
+   "about": "other text, or /copy with more after it",
+   "args": [
+    "/copy this",
+    [
+     {
+      "id": "copy"
+     }
+    ]
+   ],
+   "is": null
   }
  ]
 }

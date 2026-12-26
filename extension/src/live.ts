@@ -86,6 +86,7 @@ const MUTED_ENTRY = "pirc:muted";
 const PINNED_ENTRY = "pirc:pinned";
 const HIDDEN_ENTRY = "pirc:hidden";
 import { launchEnv, launcherDescription, launchFolder, launchName, type Launcher } from "./launch.ts";
+import { exportSession, runPi, sessionInfo, sessionInfoText } from "./pi/session-info.ts";
 import { withAttachments, type Saved } from "./attachments.ts";
 import { imageBlocks, shareOf, SHRINK_WAIT_MS, shrinkImages, shrinkingDone, type ImageBlock } from "./toolimages.ts";
 
@@ -584,6 +585,17 @@ export class Live {
   sessionFile(): string | undefined {
     const file = this.ctx.sessionManager.getSessionFile();
     return file && existsSync(file) ? file : undefined;
+  }
+
+  /** pi's /session, as text (pi/session-info.ts). */
+  sessionInfo(): string {
+    const u = this.ctx.getContextUsage();
+    return sessionInfoText(sessionInfo(this.ctx.sessionManager, { tokens: u?.tokens ?? null, contextWindow: u?.contextWindow ?? this.ctx.model?.contextWindow ?? 0 }));
+  }
+
+  /** pi's /export with `path`, or its default: the path written. */
+  async exportSession(path: string): Promise<string> {
+    return exportSession(this.ctx.sessionManager, path, runPi(await this.sink.piCommand()));
   }
 
   // The session's totals as the last announcement read them.

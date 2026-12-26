@@ -118,7 +118,7 @@ const sum = (us: { sent: number }[]) => us.reduce((n, u) => n + u.sent, 0);
  * first, where they go so; a retry goes on under the refs it had, and
  * leaves out a file the computer holds already.
  */
-export async function sendMessage(chat: string, m: { key: number; text: string; images: Attachment[]; files: PickedFile[]; delivery?: "steer" | "followUp"; before: Set<string> }): Promise<void> {
+export async function sendMessage(chat: string, m: { key: number; text: string; images: Attachment[]; files: PickedFile[]; delivery?: "steer" | "followUp"; before: Set<string> }): Promise<string | undefined> {
   // A retry is the same request: if the agent has it already, it is not run again.
   const requestId = pendingOf(chat).find((x) => x.key === m.key)?.requestId ?? crypto.randomUUID();
   rememberSent(requestId, m.images.map((x) => x.url));
@@ -153,8 +153,8 @@ export async function sendMessage(chat: string, m: { key: number; text: string; 
         }),
         paused: (on) => change((x) => ({ ...x, upload: on ? "paused" : "sending" })),
       });
-      if (ac.signal.aborted || !here()) return;
-      if (!r.ok) return change((x) => ({ ...x, upload: "failed", why: r.why }));
+      if (ac.signal.aborted || !here()) return undefined;
+      if (!r.ok) return void change((x) => ({ ...x, upload: "failed", why: r.why }));
       files = files.map((g, j) => (j === i ? { ...g, uploaded: true } : g));
       const done = files;
       change((x) => ({ ...x, files: done }));
@@ -170,7 +170,10 @@ export async function sendMessage(chat: string, m: { key: number; text: string; 
       ...(m.delivery ? { delivery: m.delivery } : {}),
     });
     change((x) => answered(x, r.ok, r.ok ? undefined : r.message));
+    // A command's answer for this page alone (/session): the chat shows it.
+    return r.ok && r.result.kind === "accepted" ? r.result.text : undefined;
   } catch (e) {
     change((x) => answered(x, false, `no answer (${(e as Error).message}); pi may have it`, true));
   }
+  return undefined;
 }
