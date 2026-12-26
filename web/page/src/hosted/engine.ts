@@ -15,6 +15,8 @@ import { sessionApi } from "../../../server/sessions-api.ts";
 import { EventLog } from "../../../server/stream.ts";
 import type { Transport } from "../live.ts";
 
+/** Why a file is not read: only pircd reads them, for a computer connected now. */
+export const NO_FILES = "opening a file needs the computer connected, with PiRC's pircd running there";
 const NOT_HERE = "not on a hosted account: your phone manages its devices";
 
 export class Engine {
@@ -31,6 +33,8 @@ export class Engine {
   model: (id: string, command: unknown, computer?: unknown) => Promise<{ ok: true; reply: unknown } | { ok: false; code: string; message: string }> = async () => ({ ok: false, code: "UNSUPPORTED", message: "this computer does not speak the session model" });
   /** Sends a file ahead of its prompt to a session's computer (core/upload.ts), or why not. */
   upload: NonNullable<Transport["upload"]> = async () => ({ ok: false, why: "this computer does not speak the session model" });
+  /** A piece of a file on a session's computer (core/files.ts), or why not. */
+  readFile: NonNullable<Transport["readFile"]> = async () => ({ ok: false, code: 4, message: NO_FILES });
   /** The chat the page shows, as it last asked for its snapshot; onViewing hears of each. */
   viewed: string | undefined;
   onViewing: (chatId: string | undefined) => void = () => {};
@@ -68,6 +72,7 @@ export class Engine {
       events: (url) => new LocalEvents(async () => this.app.fetch(new Request(new URL(url, location.origin)))) as unknown as EventSource,
       imageUrl: (key) => this.imageUrl(key),
       upload: (id, f, o) => this.upload(id, f, o),
+      readFile: (id, path, offset) => this.readFile(id, path, offset),
     };
   }
 

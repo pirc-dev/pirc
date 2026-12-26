@@ -105,6 +105,13 @@ export async function startFakeModel(): Promise<{ url: string; server: Server; r
       send({}, "stop");
       return end();
     }
+    // "link to <path>": a reply that links to a file, as agents write one.
+    const linked = /link to ([^\s"\\]+)/.exec(said);
+    if (linked) {
+      send({ content: `I wrote [the merge notes](${linked[1]}).` });
+      send({}, "stop");
+      return end();
+    }
     if (said.includes("markdown")) {
       const md = [
         "## The relay's two keys",

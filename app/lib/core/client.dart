@@ -9,6 +9,7 @@ import 'dart:typed_data';
 
 import 'package:fixnum/fixnum.dart';
 
+import 'files.dart';
 import 'images.dart';
 import 'protocol.dart';
 import 'view.dart';
@@ -630,6 +631,19 @@ class Client {
     final stop = stopChild;
     if (ref == null || stop == null) return 'this session cannot stop it';
     return stop(ref, childId);
+  }
+
+  /// A piece of a file on a session's computer, for a link to it in a
+  /// reply (ItemDetail part 6), given by its v2 link (model_chat.dart).
+  Future<FilePiece> Function(SessionRef ref, String path, int offset)? readFile;
+
+  /// A piece of a file on the computer of the session with this view ID;
+  /// refused where its computer does not read files for it.
+  Future<FilePiece> readFileOf(String id, String path, int offset) async {
+    final ref = refOf(id);
+    final read = readFile;
+    if (ref == null || read == null) return const FilePiece.refused(4, noFiles);
+    return read(ref, path, offset);
   }
 
   /// A session's own thinking levels on the session model (its thinking

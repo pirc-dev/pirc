@@ -204,6 +204,7 @@
   .prose-chat strong { font-weight: 600; }
   /* Links in ink, so underlined to read as links. */
   .prose-chat a { color: var(--accent); text-decoration: underline; text-decoration-color: var(--ink3); text-underline-offset: 3px; }
+  .prose-chat .file-link { display: inline; padding: 0; border: 0; background: none; font: inherit; text-align: inherit; cursor: pointer; color: var(--accent); text-decoration: underline; text-decoration-color: var(--ink3); text-underline-offset: 3px; }
   .prose-chat hr { border-color: var(--rule); }
   .prose-chat blockquote { border-left: 2px solid var(--wash2); padding-left: 14px; color: var(--ink2); }
   .prose-chat :not(pre) > code { font-family: var(--mono); font-size: 13px; background: var(--wash); border-radius: 4px; padding: 1px 4px; }

@@ -52,6 +52,7 @@ import {
   type SessionState,
 } from "@pirc/protocol/v2";
 
+import { FileRefused, filePiece } from "./reading.ts";
 import type { ReadMarks } from "./reads.ts";
 import type { PircdFrameKind } from "./wire.ts";
 import { MODEL_MINOR } from "./wire.ts";
@@ -121,6 +122,8 @@ export const UPLOAD_IDLE_MS = 15 * 60_000;
 export const DISK_SPARE = 256 << 20;
 /** The local version from which an adapter takes a file as its path (Attachment.path). */
 export const LOCAL_FILES = 5;
+/** ItemDetail's part for a file on the computer, which pircd reads itself (reading.ts). */
+export const FILE_PART = 6;
 /** A device's uploads held at once, at most. */
 export const UPLOADS_HELD = 64;
 /** How often a session's info may change for what it is doing (SessionInfo.doing), at most. */
@@ -1186,6 +1189,7 @@ export class ModelHost {
     }
     if (b.case === "upload") return this.upload(keyHex, dedupe, b.value, from.done);
     if (b.case === "read") return this.read(h, b.value.at, from.done);
+    if (b.case === "detail" && b.value.part === FILE_PART) return this.file(h, b.value.ref, b.value.offset, from.done);
     // Its link closed and none took it over yet (a reload's grace): the
     // client sends it again, not kept under its key.
     if (!this.linked(h)) return no(BUSY, "the session's agent is reconnecting: send it again in a moment");
@@ -1290,6 +1294,19 @@ export class ModelHost {
       }
     }
     done(create(SessionReplySchema, { body: { case: "accepted", value: {} } }));
+  }
+
+  // A piece of a file on the computer (ItemDetail part 6), read here for a
+  // session of any agent; not kept for a resend, as reading it again does
+  // no harm.
+  private file(h: Held, ref: string, offset: bigint, done: Waiter): void {
+    let p;
+    try {
+      p = filePiece(ref, h.state.info?.folder ?? "", Number(offset), Math.max(32 * 1024, this.room() - 64 * 1024));
+    } catch (e) {
+      return done(e instanceof FileRefused ? rejection(e.code, e.message) : rejection(INVALID, `the file could not be read: ${(e as Error).message}`));
+    }
+    done(create(SessionReplySchema, { body: { case: "detail", value: { data: p.data, mediaType: p.mediaType, more: p.more, size: BigInt(p.size) } } }));
   }
 
   // A command's reply, to every send that waits on it; kept for a resend

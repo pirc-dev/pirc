@@ -16,6 +16,17 @@ release that needs its parts upgraded together says so here.
   says where. `/copy` copies the latest reply to the device's clipboard.
   An action's answer comes back to the one who ran it alone
   (`Accepted.text`, in both protocols).
+- Links to files: a link in a reply to a file on the computer (a path,
+  absolute, under ~/ or in the session's folder, as agents write them, or
+  a file: URL) opens the file from there, for a session of any agent.
+  pircd reads it (ItemDetail part 6) a piece at a time; the web app draws
+  Markdown, shows text and code highlighted, images and PDFs, and offers
+  anything else, or anything big, to download; the app shows Markdown,
+  text and images. Any file the computer's user can read opens: every
+  client already has full control of the computer. Only regular files: a
+  folder or a FIFO is refused, saying so. A computer whose pircd is older
+  says to update it. Before, such a link on the web app went to a page
+  that does not exist.
 - pircd: a message's files can come to 512 MiB (from 20 MiB). pircd
   writes each upload to disk as its parts come, and keeps it 15 minutes
   after its last part, so an app paused part way carries on from its last

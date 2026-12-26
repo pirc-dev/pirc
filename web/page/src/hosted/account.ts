@@ -18,7 +18,7 @@ import { HostedSessions, type HostedList } from "../../../core/hosted/sessions.t
 import { sessionModel } from "../../../core/model.ts";
 import { upload } from "../../../core/upload.ts";
 import type { RelayView } from "../../../core/view.ts";
-import { Engine } from "./engine.ts";
+import { Engine, NO_FILES } from "./engine.ts";
 import { listsSelf } from "./offer.ts";
 import { current, keepNames, namesSeen, offerList, onChange, secretOf, signWith, type Held } from "./store.ts";
 
@@ -193,6 +193,17 @@ export class BrowserAccount {
         }
       },
     });
+    // A piece of a file on the session's computer, which its pircd reads
+    // whatever the agent (session.proto, ItemDetail part 6).
+    this.engine.readFile = async (id, path, offset) => {
+      const l = linkOf(id);
+      if (!l) return { ok: false, code: 4, message: NO_FILES };
+      const r = await l.link.command(l.ref.instanceId, l.ref.sessionId, create(SessionCommandSchema, { body: { case: "detail", value: { ref: path, part: 6, offset: BigInt(offset) } } }));
+      if (r.body.case === "rejection") return { ok: false, code: r.body.value.code, message: r.body.value.message };
+      if (r.body.case !== "detail") return { ok: false, code: 1, message: "the computer answered something else" };
+      const d = r.body.value;
+      return { ok: true, data: d.data, size: Number(d.size), mediaType: d.mediaType, more: d.more };
+    };
     this.sessions.view(this.engine.viewed);
     this.engine.onViewing = (id) => this.sessions?.view(id);
     this.unwatch = onChange(() => this.reread());

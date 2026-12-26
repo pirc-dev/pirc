@@ -6,7 +6,9 @@
 import { memo, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import Markdown, { defaultUrlTransform, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { linkedFile } from "../../core/files.ts";
 import { CopyButton } from "./Copy.tsx";
+import { useFileLinks } from "./fileLinks.ts";
 import { remarkFence } from "./fence.ts";
 export { blocksOf } from "./blocks.ts";
 import { Table, Td, Th } from "./Table.tsx";
@@ -46,16 +48,15 @@ export const Block = memo(function Block(p: { text: string; options: ReturnType<
 });
 
 // Links in what a host sends open in a new tab, so that one cannot take
-// the app itself somewhere else. One the page cannot open (a file on the
-// computer, or one made safe to nothing) is its words, with the file's path
-// to point at. Tables scroll on a narrow screen.
+// the app itself somewhere else. A link to a file on the computer (a path,
+// or a file: URL) opens it from there (FileView.tsx), where the page can;
+// else it is its words, with the file's path to point at, as is one made
+// safe to nothing. Tables scroll on a narrow screen.
 const MARKDOWN = {
   remarkPlugins: [remarkGfm, remarkFence],
   urlTransform: (url: string, key: string) => key === "href" && /^file:/i.test(url) ? url : defaultUrlTransform(url),
   components: {
-    a: (p: React.ComponentProps<"a">) => !p.href || /^file:/i.test(p.href)
-      ? <span title={p.href ? filePath(p.href) : undefined}>{p.children}</span>
-      : <a href={p.href} target="_blank" rel="noopener noreferrer">{p.children}</a>,
+    a: Link,
     table: Table,
     th: Th,
     td: Td,
@@ -63,13 +64,13 @@ const MARKDOWN = {
   },
 };
 
-// A file: URL's path, as the computer names it.
-function filePath(href: string): string {
-  try {
-    return decodeURIComponent(new URL(href).pathname);
-  } catch {
-    return href;
-  }
+function Link(p: React.ComponentProps<"a"> & { node?: unknown }) {
+  const open = useFileLinks();
+  const file = linkedFile(p.href);
+  if (!p.href) return <span>{p.children}</span>;
+  if (file === undefined) return <a href={p.href} target="_blank" rel="noopener noreferrer">{p.children}</a>;
+  if (!open) return <span title={file}>{p.children}</span>;
+  return <button type="button" className="file-link" title={file} onClick={() => open(file)}>{p.children}</button>;
 }
 
 // A code block, edge to edge, with its language and its file when the

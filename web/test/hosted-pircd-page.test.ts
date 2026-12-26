@@ -1,12 +1,13 @@
 // The hosted web client's page with a real pi under pircd, in Chromium: a
 // file past what a message carries goes ahead as Upload parts, read a
 // part at a time (web/core/upload.ts), its progress in the bubble and on
-// the session's row, and the prompt names it; pi has it whole. Needs tmux
+// the session's row, and the prompt names it; pi has it whole. A reply's
+// link to a file on the computer opens it from there (FileView.tsx). Needs tmux
 // and pi on PATH, and Playwright's Chromium.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { basename } from "node:path";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { after, before, test } from "node:test";
 
 import { ROLE_CLIENT, ROLE_COMPUTER } from "@pirc/e2e";
@@ -101,6 +102,30 @@ for (const [name, engine] of engines) {
       const got = readFileSync(saved);
       assert.equal(got.length, big.length);
       assert.ok(got.equals(big));
+
+      // A reply's link to a file on the computer, by its absolute path as
+      // agents write it: opened from there, its Markdown drawn; a link in
+      // it to a file beside it opens that one; one that is not there says so.
+      const notes = join(pi.work, "MERGE-INSTRUCTIONS-README-AND-DELETE.md");
+      writeFileSync(notes, `# Merge notes for ${name}\n\nMerge \`work\` into \`main\`, then see [the plan](plan.ts) and [the old one](gone.md).\n`);
+      writeFileSync(join(pi.work, "plan.ts"), "export const step = 1;\n");
+      await box.fill(`link to ${notes}`);
+      await pg.getByRole("button", { name: "Send", exact: true }).click();
+      await pg.getByRole("button", { name: "the merge notes" }).last().click({ timeout: 30_000 });
+      const sheet = pg.getByRole("dialog", { name: "MERGE-INSTRUCTIONS-README-AND-DELETE.md" });
+      await sheet.getByRole("heading", { name: `Merge notes for ${name}` }).waitFor({ timeout: 15_000 }).catch(async (e) => {
+        throw new Error(`${(e as Error).message}\nthe page shows: ${await pg.locator("body").innerText()}`);
+      });
+      if (process.env.PIRC_SHOTS) await pg.screenshot({ path: join(process.env.PIRC_SHOTS, `file-link-${name}.png`) });
+      await sheet.getByRole("button", { name: "the plan" }).click();
+      const plan = pg.getByRole("dialog", { name: "plan.ts" });
+      await plan.getByText("export const step = 1;").waitFor({ timeout: 15_000 });
+      if (process.env.PIRC_SHOTS) await pg.screenshot({ path: join(process.env.PIRC_SHOTS, `file-link-code-${name}.png`) });
+      await plan.getByRole("button", { name: "Close" }).click();
+      await pg.getByRole("button", { name: "the merge notes" }).last().click();
+      await pg.getByRole("dialog").getByRole("button", { name: "the old one" }).click();
+      await pg.getByRole("dialog").getByText(`No such file: ${join(pi.work, "gone.md")}`).waitFor({ timeout: 15_000 });
+      await pg.getByRole("dialog").getByRole("button", { name: "Close" }).click();
 
       // Reloaded on the chat's own address, the page comes back to it.
       assert.match(new URL(pg.url()).pathname, /^\/s\//);

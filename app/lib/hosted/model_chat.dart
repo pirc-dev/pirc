@@ -11,6 +11,7 @@ import 'dart:typed_data';
 import 'package:fixnum/fixnum.dart';
 
 import '../core/client.dart';
+import '../core/files.dart';
 import '../core/protocol.dart' show hex, thinkingNames;
 import '../core/session_state.dart';
 import '../core/view.dart';
@@ -207,6 +208,7 @@ NoticeView? noticeOf(SessionInfo info) {
 class ModelChats {
   ModelChats(this.client, {this.wait = const Duration(milliseconds: 16)}) {
     client.stopChild = _stopChild;
+    client.readFile = _readFile;
     client.launchAgent = _launch;
     client.relocatable = _relocatable;
     client.restartAgent = (ref) => _launched(ref, ComputerRequest(restart: Restart(instance: ref.instanceId, session: ref.sessionId)));
@@ -335,6 +337,18 @@ class ModelChats {
     if (link == null || link.closed) return 'the computer is not connected';
     final r = await link.command(ref.instanceId, ref.sessionId, SessionCommand(child: ChildCommand(childId: childId, change: 1)));
     return r.hasRejection() ? (r.rejection.message.isEmpty ? 'it was not stopped' : r.rejection.message) : null;
+  }
+
+  // A piece of a file on the session's computer, which its pircd reads
+  // whatever the agent (ItemDetail part 6).
+  Future<FilePiece> _readFile(common.SessionRef ref, String path, int offset) async {
+    final link = _links[hex(ref.hostKey)];
+    if (link == null || link.closed || link.state(ref.instanceId, ref.sessionId) == null) return const FilePiece.refused(4, noFiles);
+    final r = await link.command(ref.instanceId, ref.sessionId, SessionCommand(detail: ItemDetail(ref: path, part: 6, offset: Int64(offset))));
+    if (r.hasRejection()) return FilePiece.refused(r.rejection.code, r.rejection.message);
+    if (r.whichBody() != SessionReply_Body.detail) return const FilePiece.refused(1, 'the computer answered something else');
+    final d = r.detail;
+    return FilePiece(Uint8List.fromList(d.data), d.size.toInt(), d.mediaType, d.more);
   }
 
   // A photo's key once fetched; the first ask starts its fetch, piece by

@@ -17,6 +17,8 @@ import 'package:flutter/services.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/files.dart' show linkedFile;
+import 'file_view.dart' show FileLinks;
 import 'find.dart';
 import 'highlight.dart';
 import 'look.dart';
@@ -403,10 +405,15 @@ class _InlineState extends State<_Inline> {
       case 'del':
         return TextSpan(children: kids(s.copyWith(decoration: TextDecoration.lineThrough), tap: tap));
       case 'a':
-        // One the app cannot open (a file on the computer) is its words.
-        final uri = openable(n.attributes['href']);
-        if (uri == null) return TextSpan(children: kids(s, tap: tap));
-        final t = TapGestureRecognizer()..onTap = () => launchUrl(uri, mode: LaunchMode.externalApplication);
+        // A web address opens outside; a file on the computer (a path, or a
+        // file: URL) opens from there (file_view.dart), where the chat can.
+        // Any other is its words.
+        final href = n.attributes['href'];
+        final uri = openable(href);
+        final file = uri == null ? linkedFile(href) : null;
+        final open = file == null ? null : FileLinks.of(context);
+        if (uri == null && open == null) return TextSpan(children: kids(s, tap: tap));
+        final t = TapGestureRecognizer()..onTap = uri != null ? () => launchUrl(uri, mode: LaunchMode.externalApplication) : () => open!(file!);
         _taps.add(t);
         return TextSpan(children: kids(s.copyWith(color: look.ink, decoration: TextDecoration.underline, decorationColor: look.ink3), tap: t));
       case 'br':

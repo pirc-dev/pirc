@@ -1083,9 +1083,21 @@ message ItemDetail {
   string ref = 1;
   // Which part: 1 a tool call's input, 2 a tool result's output, 3 its
   // patch (of FileChange `index`), 4 the bytes of an attachment or output,
-  // 5 the entry whole (an Entry, encoded).
+  // 5 the entry whole (an Entry, encoded), 6 a file on the computer.
   // A ref not held is refused, 4. From `offset`, at most what fits a
   // frame; the reply says if there is more.
+  //
+  // Part 6: `ref` is the file's path, absolute, under "~/" the home
+  // folder, or else within the session's folder (SessionInfo.folder); a
+  // path ending ":<line>" or ":<line>:<column>" that names no file is
+  // taken without it. pircd reads it itself, as the computer's user, for
+  // a session of any agent: any file that user can read, since every
+  // client of the account has full control of the computer already. Only
+  // a regular file: a folder, a FIFO or a device is refused, 1, as is a
+  // file that cannot be read, with the reason; one that does not exist,
+  // 4. The reply's `size` is the file's whole size when that piece was
+  // read, and `media_type` is guessed from its name; a client that sees
+  // the size change between pieces starts again.
   uint32 part = 2;
   uint64 offset = 3;
   uint32 index = 4;
@@ -1127,6 +1139,8 @@ message Detail {
   bytes data = 1;
   string media_type = 2;
   bool more = 3;
+  // Part 6: the file's whole size.
+  uint64 size = 4;
 }
 
 message Branches {

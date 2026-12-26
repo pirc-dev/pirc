@@ -5,6 +5,7 @@
 // are requests, each answering with the stream position it took effect at.
 import type { Answer, Body, CommandName, RelayAnswer, TokenAnswer } from "../../core/api.ts";
 import { apart, hostOf, type Launcher } from "./beside.ts";
+import type { FilePiece } from "../../core/files.ts";
 import type { UploadFile, UploadOptions, UploadResult } from "../../core/upload.ts";
 import { applyToChat, CHAT_LIMIT, type ChatItem, type ChatView, type DeviceView, type PendingHostView, type RelayView, type SessionView, type ViewEvent } from "../../core/view.ts";
 
@@ -61,6 +62,12 @@ export interface Transport {
    * the hosted web client's alone. Absent: files go with the prompt.
    */
   upload?(sessionId: string, f: UploadFile, o: Pick<UploadOptions, "held" | "paused" | "signal">): Promise<UploadResult>;
+  /**
+   * A piece of a file on a session's computer, for a link to it in a reply
+   * (core/files.ts): the hosted web client's alone. Absent: links to files
+   * are their words.
+   */
+  readFile?(sessionId: string, path: string, offset: number): Promise<FilePiece>;
 }
 
 export type Upload = NonNullable<Transport["upload"]>;
@@ -79,6 +86,11 @@ export function setTransport(t: Transport): void {
 /** The page's way to send files ahead of a prompt, where it has one. */
 export function uploader(): Upload | undefined {
   return transport.upload?.bind(transport);
+}
+
+/** The page's way to read a file on a session's computer, where it has one. */
+export function fileReader(): NonNullable<Transport["readFile"]> | undefined {
+  return transport.readFile?.bind(transport);
 }
 
 /** Where an image of the chat is fetched from. */

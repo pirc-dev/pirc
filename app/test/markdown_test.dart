@@ -1,9 +1,11 @@
 // What a reply's Markdown may open, a code block's file from its fence
 // (lib/ui/markdown.dart, as web/page/src/fence.ts), and its highlighting
 // (lib/ui/highlight.dart).
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:pirc/ui/file_view.dart';
 import 'package:pirc/ui/highlight.dart';
 import 'package:pirc/ui/look.dart';
 import 'package:pirc/ui/markdown.dart';
@@ -115,6 +117,33 @@ void main() {
     }
     expect(spans['shot.png']?.recognizer, isNull);
     expect(spans['shot.png']?.style?.decoration, isNot(TextDecoration.underline), reason: 'not drawn as a link');
+    expect(spans['the RFC']?.recognizer, isNotNull);
+  });
+
+  testWidgets('in a chat that opens files, a link to one opens it from the computer: a path, a file: URL, a relative one', (tester) async {
+    final opened = <String>[];
+    await tester.pumpWidget(Directionality(
+      textDirection: TextDirection.ltr,
+      child: LookScope(
+        look: Look.light,
+        child: FileLinks(
+          open: opened.add,
+          child: const Markdown('See [notes](/Users/me/a/MERGE-NOTES.md), [shot.png](file:///Users/me/shot%20b.png), [a](src/a.ts:12) and [the RFC](https://example.com).'),
+        ),
+      ),
+    ));
+    final spans = <String, TextSpan>{};
+    for (final rt in tester.widgetList<RichText>(find.byType(RichText))) {
+      rt.text.visitChildren((s) {
+        if (s is TextSpan && s.text != null) spans[s.text!] = s;
+        return true;
+      });
+    }
+    for (final w in ['notes', 'shot.png', 'a']) {
+      expect(spans[w]?.style?.decoration, TextDecoration.underline, reason: w);
+      (spans[w]!.recognizer! as TapGestureRecognizer).onTap!();
+    }
+    expect(opened, ['/Users/me/a/MERGE-NOTES.md', '/Users/me/shot b.png', 'src/a.ts:12']);
     expect(spans['the RFC']?.recognizer, isNotNull);
   });
 }

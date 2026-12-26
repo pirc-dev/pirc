@@ -890,7 +890,7 @@ test("a client photo's bytes are fetched by its ref from its file, a piece at a 
   const got: Uint8Array[] = [];
   for (let offset = 0n, more = true; more; ) {
     const r = await cmd({ case: "detail", value: { ref: a.ref, part: 4, offset } });
-    assert.ok(r.body.case === "detail", JSON.stringify(r.body.value));
+    assert.ok(r.body.case === "detail", String(r.body.case));
     assert.equal(r.body.value.mediaType, "image/jpeg");
     got.push(r.body.value.data);
     offset += BigInt(r.body.value.data.length);

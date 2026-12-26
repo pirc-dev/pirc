@@ -1337,6 +1337,24 @@ adapter: no change to the clients, the relay or pircd.
   it), since a clipboard is the device's and a browser grants it only
   inside the tap; an adapter asked to run it answers with the reply's
   text.
+- **Files on the computer.** A link in a reply to a file on the
+  computer (a path, absolute, under `~/` or within the session's folder,
+  or a `file:` URL) opens it in the client: pircd reads it itself
+  (`ItemDetail` part 6, `extension/src/pircd/reading.ts`), for a session
+  of any agent, a piece at a time within a frame, a few pieces on their
+  way at once; the web app and the mobile app draw Markdown, show text and
+  code highlighted, and images; the web app shows a PDF in the browser's
+  own viewer and offers anything else, or anything bigger than it shows,
+  to download, up to 512 MiB. Any file the computer's user can read is
+  read, with no rule on which paths: every client of the account has full
+  control of the computer already, and could have its agent print the
+  file, so a narrower rule would keep out no one. The limits are
+  practical: only a regular file, opened without waiting, so that a FIFO
+  or a device is refused rather than read until it ends; read-only; and a
+  size a client shows. Reason: agents write a file's path as a link, and
+  the file is wanted where the reply is read; a web address for it would
+  have the relay serve the computer's files, where every byte goes through
+  pircd's channel, encrypted end to end, instead.
 - **Open values.** Kinds, states and outcomes that may grow are numbers,
   not enums, as in `account.proto`; an item or request of a kind a client
   does not know carries a title and text to show instead.

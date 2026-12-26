@@ -39,6 +39,7 @@ import 'extension_ui.dart';
 import 'running.dart';
 import 'fold.dart';
 import 'files.dart';
+import 'file_view.dart';
 import 'find.dart';
 import 'herald.dart';
 import 'images.dart';
@@ -619,7 +620,8 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
   Widget build(BuildContext context) {
     final look = Look.of(context);
     final model = widget.model;
-    return KeyboardDrag(child: ListenableBuilder(
+    // Links in replies to files on the computer, opened from there.
+    return FileLinks(open: _openFile, child: KeyboardDrag(child: ListenableBuilder(
       listenable: model,
       builder: (context, _) {
         final s = model.session(widget.id);
@@ -815,8 +817,10 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
           ),
         );
       },
-    ));
+    )));
   }
+
+  void _openFile(String path) => openFile(context, (p, offset) => widget.model.client.readFileOf(widget.id, p, offset), path);
 
   // The chat, and the run of tool calls opened out of it: beside it on a
   // wide screen, about min(440, 42%) across; over it from the bottom on a

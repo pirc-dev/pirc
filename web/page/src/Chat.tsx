@@ -19,6 +19,8 @@ import { useHold } from "./update.ts";
 import { type Run } from "./chat.ts";
 import { type Part, partKey, runs, signature, isPlan, alone, messageOf } from "../../core/chat.ts";
 import { Block, blocksOf, useMarkdown } from "./Markdown.tsx";
+import { FileLinks } from "./fileLinks.ts";
+import { useFileView } from "./FileView.tsx";
 import { Called, Folded, Messaged, Opened, OpenTools, Tool, ToolViews, Waiting } from "./Tool.tsx";
 import { ToolsView } from "./Tools.tsx";
 import { Composer } from "./Composer.tsx";
@@ -75,6 +77,8 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
   // Straight to one of the session's sheets, from the composer's "/" menu.
   const [start, setStart] = useState<"resume" | "branches" | "model">();
   const markdown = useMarkdown();
+  // Links in replies to files on the computer, opened from there.
+  const fileView = useFileView(p.id);
   const menu = useLayer(menuOpen, () => setMenuOpen(false));
   // The session gone (pi quit, its host dropped): its menu goes too.
   const gone = !p.session;
@@ -335,6 +339,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
     </button>
   );
   return (
+    <FileLinks.Provider value={fileView.open}>
     <AgentName.Provider value={agentName(s ?? ended)}>
     <ToolViews.Provider value={s?.sessionModel?.tools}>
     <div className={`flex min-h-0 flex-1 ${swipe.dx ? "relative overflow-hidden" : ""}`}>
@@ -524,8 +529,10 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
       />
     )}
     </div>
+    {fileView.view}
     </ToolViews.Provider>
     </AgentName.Provider>
+    </FileLinks.Provider>
   );
 }
 

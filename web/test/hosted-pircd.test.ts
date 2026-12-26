@@ -6,7 +6,8 @@
 // too, asked again once it is watched. Needs go, tmux and pi on PATH.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 
@@ -25,6 +26,7 @@ import { Harness, startHostedRelay, startPi } from "../../test/harness.ts";
 import { Client } from "../core/client.ts";
 import { HostedSessions } from "../core/hosted/sessions.ts";
 import { UPLOADED } from "../core/api.ts";
+import { readFile } from "../core/files.ts";
 import { upload } from "../core/upload.ts";
 
 const tools = (() => {
@@ -136,6 +138,20 @@ test("one channel to pircd carries two pis' sessions to the web app's Client", {
     const withFile = await client.ask(a.id, { case: "prompt", value: { requestId: client.id(), text: "read the file", attachments: [{ id: `${UPLOADED}${upRef}`, name: "big.bin", mimeType: "application/octet-stream", size: BigInt(size) }] } });
     assert.equal(withFile.body.case, "accepted", JSON.stringify(withFile.body));
     await until("the prompt with the file reaches the model", () => JSON.stringify(asked()).includes("big.bin"), 30_000);
+
+    // A link to a file on the computer: pircd reads it, pieces several at
+    // once through the channel (core/files.ts), whole.
+    const onDisk = join(mkdtempSync(join(tmpdir(), "pirc-linked-")), "linked.bin");
+    writeFileSync(onDisk, bytes);
+    const read = await readFile(async (offset) => {
+      const r = await link.command(ref.instanceId, ref.sessionId, create(SessionCommandSchema, { body: { case: "detail", value: { ref: onDisk, part: 6, offset: BigInt(offset) } } }));
+      if (r.body.case === "rejection") return { ok: false, code: r.body.value.code, message: r.body.value.message };
+      assert.equal(r.body.case, "detail");
+      const d = r.body.value as { data: Uint8Array; size: bigint; mediaType: string; more: boolean };
+      return { ok: true, data: d.data, size: Number(d.size), mediaType: d.mediaType, more: d.more };
+    });
+    assert.ok(read.ok, JSON.stringify(read));
+    assert.deepEqual(read.data, bytes);
   } finally {
     sessions.dispose();
     conn.stop();
