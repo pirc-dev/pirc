@@ -20,19 +20,76 @@
 // A Codex terminal started with --no-daemon has no server to attach to: its
 // session is not shared.
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync, rmSync, existsSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { create } from "@bufbuild/protobuf";
+import { ManifestSchema } from "@pirc/protocol/local";
 import WebSocket from "ws";
 
 import { standIn, type Model, type PromptPart } from "../agent/standin.ts";
+import { Uploads } from "../attachments.ts";
+import { configPath, pircdSettings } from "../config.ts";
+import { LAUNCH_ENV, onPath } from "../launch.ts";
+import { ModelAdapter } from "../model/adapter.ts";
+import type { PiFrameKind } from "../pircd/wire.ts";
+import { MODEL_MINOR } from "../pircd/wire.ts";
+import { CodexSession, EFFORTS, type MarkStore, type Model as CodexModel } from "./model.ts";
 
 declare const PIRC_VERSION: string;
 const VERSION = typeof PIRC_VERSION === "string" ? PIRC_VERSION : "dev";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CODEX_HOME = process.env.CODEX_HOME || join(homedir(), ".codex");
+
+// What the person set on each session (mute, pin, hide), a file per
+// session beside host.json, so that a restart or a resume keeps it.
+const MARKS = join(dirname(configPath()), "codex-sessions");
+const marks: MarkStore = {
+  read(id) {
+    if (!/^[\w-]+$/.test(id)) return undefined;
+    try {
+      const m = JSON.parse(readFileSync(join(MARKS, `${id}.json`), "utf8"));
+      return { muted: m.muted === true, pinned: typeof m.pinned === "number" && Number.isFinite(m.pinned) && m.pinned > 0 ? m.pinned : 0, hidden: m.hidden === true };
+    } catch {
+      return undefined;
+    }
+  },
+  write(id, m) {
+    if (!/^[\w-]+$/.test(id)) throw new Error(`not a session ID: ${id}`);
+    mkdirSync(MARKS, { recursive: true, mode: 0o700 });
+    const path = join(MARKS, `${id}.json`);
+    writeFileSync(`${path}.tmp`, JSON.stringify(m) + "\n", { mode: 0o600 });
+    renameSync(`${path}.tmp`, path);
+  },
+};
+
+// A client's photos, a folder per session; its other files where pi keeps
+// them (attachments.ts), swept as the bridge starts.
+const PHOTOS = join(tmpdir(), "pirc-codex");
+const files = new Uploads();
+try {
+  files.sweep();
+} catch {
+  // A directory that is not the user's own: saving a file says so.
+}
+function savePhoto(sessionId: string, data: Uint8Array, mediaType: string): string {
+  const dir = join(PHOTOS, sessionId || "session");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const ext = mediaType.split("/")[1]?.replace(/[^a-z0-9]/g, "") || "png";
+  const path = join(dir, `${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${ext}`);
+  writeFileSync(path, data, { mode: 0o600 });
+  return path;
+}
+function readPhoto(path: string): Uint8Array | undefined {
+  if (!resolve(path).startsWith(PHOTOS + sep)) return undefined;
+  try {
+    return readFileSync(path);
+  } catch {
+    return undefined;
+  }
+}
 
 // --- The hook ---------------------------------------------------------------
 
@@ -115,6 +172,22 @@ async function bridge(thread: string): Promise<void> {
       throw e;
     });
 
+  // pircd on the session model, when opted in and offered: this session as
+  // a CodexSession, the stand-in's carrying idle meanwhile.
+  let toPircd: ((f: PiFrameKind) => boolean) | undefined;
+  const CODEX = onPath("codex", process.env.PATH);
+  const adapter = new ModelAdapter(
+    { sendFrame: (f) => toPircd?.(f as PiFrameKind) ?? false },
+    () => create(ManifestSchema, {
+      agent: { id: "codex", name: "Codex", adapterVersion: VERSION },
+      launchCommand: CODEX ? [CODEX] : [],
+      resumeArgs: ["resume", "{}"],
+      minor: MODEL_MINOR,
+    }),
+    (line) => s.host.log(`Codex: ${line}`),
+  );
+  let codex: CodexSession | undefined;
+
   let models: Model[] = [];
   let model: string | undefined;
   let effort: string | undefined;
@@ -159,6 +232,17 @@ async function bridge(thread: string): Promise<void> {
       status: (text) => s.log(text),
       pircd: join(HERE, "pircd.mjs"),
       offline: (joined) => (joined ? "PiRC: pircd is turned off" : "PiRC: this computer is not on a PiRC account"),
+      model: {
+        connected: (sendFrame, version) => {
+          toPircd = sendFrame;
+          adapter.onConnected(version);
+        },
+        lost: () => {
+          toPircd = undefined;
+          adapter.lost();
+        },
+        frame: (f) => adapter.onFrame(f),
+      },
     },
     { provider: "openai", id: "codex", name: "Codex", reasoning: true, contextWindow: 0, input: ["text", "image"] },
   );
@@ -369,6 +453,10 @@ async function bridge(thread: string): Promise<void> {
   function quit(): void {
     if (closed) return;
     closed = true;
+    if (codex) {
+      codex.model.ended(1);
+      adapter.remove(codex.model.sessionId);
+    }
     s.end();
     release();
     ws.close();
@@ -405,6 +493,14 @@ async function bridge(thread: string): Promise<void> {
       return;
     }
     const p = (m.params ?? {}) as Item;
+    try {
+      if (codex) {
+        if (m.id !== undefined) codex.onRequest(m.id, m.method, p);
+        else codex.onNotification(m.method, p);
+      }
+    } catch (err) {
+      s.host.fail(`codex model ${m.method}`, err);
+    }
     if (m.method === "thread/started" && p.thread?.parentThreadId && family.has(p.thread.parentThreadId)) family.add(p.thread.id);
     if (p.threadId !== undefined && !family.has(p.threadId)) {
       // Another session's request is answered by its own bridge.
@@ -496,8 +592,10 @@ async function bridge(thread: string): Promise<void> {
   }
   if (!resumed) return quit();
 
+  let listed: Item[] = [];
   try {
     const list = await request<{ data: Item[] }>("model/list", {});
+    listed = list.data;
     models = list.data.map((m) => ({ provider: resumed!.modelProvider ?? "openai", id: m.model ?? m.id, name: m.displayName ?? m.model, reasoning: (m.supportedReasoningEfforts ?? []).length > 0, contextWindow: 0, input: m.inputModalities ?? ["text"] }));
   } catch {
     // No list: the session's own model alone.
@@ -508,8 +606,31 @@ async function bridge(thread: string): Promise<void> {
   if (resumed.reasoningEffort) s.state.thinking = Object.entries(EFFORT).find(([, v]) => v === resumed!.reasoningEffort)?.[0] ?? "medium";
 
   const t = resumed.thread as Item;
+  // Codex's models as the session model offers them, with each one's efforts.
+  const codexModels: CodexModel[] = models.map((m) => {
+    const l = listed.find((x) => (x.model ?? x.id) === m.id);
+    const efforts = ((l?.supportedReasoningEfforts ?? []) as Item[]).map((e) => String(e.reasoningEffort ?? e)).filter((e) => EFFORTS.includes(e));
+    return { ...m, efforts };
+  });
   const turns = (t.turns ?? []) as { id: string; status: string; items: Item[] }[];
   loadHistory(turns);
+  // On the session model, when this computer's pircd takes it.
+  if (pircdSettings(configPath()).model) {
+    const c = new CodexSession({
+      version: VERSION,
+      emit: (b) => adapter.emitter(c.model.sessionId)(b),
+      rpc: request,
+      respond: (id, result) => send({ id, result }),
+      savePhoto,
+      readPhoto,
+      saveFile: (sessionId, client, a) => (a.path ? files.takeFile(sessionId || "session", client, a.name, a.mediaType, a.path) : files.saveWhole(sessionId || "session", client, a.name, a.mediaType, a.inline)),
+      launchId: process.env[LAUNCH_ENV],
+      marks,
+    });
+    c.start(thread, resumed, codexModels);
+    codex = c;
+    adapter.add(c.model);
+  }
   s.start({ sessionId: thread, cwd: t.cwd ?? resumed.cwd, file: t.path ?? "", name: t.name ?? undefined, echo: false });
   // A turn under way when the bridge came: what it did so far is history,
   // the rest comes live.

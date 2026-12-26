@@ -1,0 +1,785 @@
+// One Codex session on the session model (pirc.v2alpha1): what Codex's app
+// server says of the session's thread as ModelSession calls, and clients'
+// commands as the app server's own requests. Pure of any socket or process:
+// bridge.ts feeds it the app server's messages and carries its requests, and
+// tests do the same.
+import { create } from "@bufbuild/protobuf";
+import type { MessageInitShape } from "@bufbuild/protobuf";
+import type { Attachment, EntrySchema, FileChange, Option, Request, RequestSchema } from "@pirc/protocol/session";
+import { AttachmentSchema, OptionSchema } from "@pirc/protocol/session";
+
+import { splitAttachments, withAttachments, type Saved } from "../attachments.ts";
+import { bytesAsked, bytesReply } from "../model/detail.ts";
+import { ANSWERED, ANSWERED_OUTSIDE, BUSY, DISMISSED, FAILED, GONE, INVALID, ModelSession, NOT_OFFERED, pinPlace, Refused, WITHDRAWN, type Handler } from "../model/session.ts";
+import { nextNumber, noticeText, plainText } from "../notice.ts";
+import { cutText, diffCounts, images, tailText } from "../pi/items.ts";
+
+export type Model = { provider: string; id: string; name: string; reasoning: boolean; contextWindow: number; input: string[]; efforts?: string[] };
+
+// Codex's reasoning efforts, as it names them.
+export const EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh"];
+
+type Item = Record<string, any>;
+
+/** What the person set on a session, which every client shares. */
+export type Marks = { muted?: boolean; pinned?: number; hidden?: boolean };
+
+export interface MarkStore {
+  read(sessionId: string): Marks | undefined;
+  write(sessionId: string, marks: Marks): void;
+}
+
+export interface CodexOptions {
+  version: string;
+  emit: ConstructorParameters<typeof ModelSession>[0]["emit"];
+  /** A request of the app server; rejects with its error. */
+  rpc: (method: string, params: object) => Promise<any>;
+  /** The answer to one of the app server's requests. */
+  respond: (id: number | string, result: unknown) => void;
+  /** Saves a client's photo where Codex can read it; its path. */
+  savePhoto: (sessionId: string, data: Uint8Array, mediaType: string) => string;
+  /** A photo savePhoto saved, read back for the history; undefined when gone. */
+  readPhoto?: (path: string) => Uint8Array | undefined;
+  /** Keeps a client's other file where Codex can read it (attachments.ts takeFile and saveWhole). */
+  saveFile?: (sessionId: string, client: string, a: { name: string; mediaType: string; inline: Uint8Array; path: string }) => Saved;
+  /** The launch that started Codex (PIRC_LAUNCH). */
+  launchId?: string;
+  /** What the person set on each session, kept across restarts, by session ID. */
+  marks?: MarkStore;
+  now?: () => number;
+}
+
+// What one of Codex's requests waits on, kept to answer it.
+type Pending = { rpcId: number | string; answers: Map<string, unknown>; questions?: Q[]; answered?: string };
+type Q = { id: string; header: string; question: string; isOther?: boolean; isSecret?: boolean; options?: { label: string; description: string }[] | null };
+
+export class CodexSession {
+  model!: ModelSession;
+  private o: CodexOptions;
+  private thread = "";
+  private models: Model[] = [];
+  private current: Model | undefined;
+  private effort = "";
+  private working = false;
+  private turn = "";
+  private turns = 0;
+  private stopped = false;
+  private failed = "";
+  private stopping = false;
+  private name = "";
+  private lastReply = "";
+  private noticeNumber: bigint | undefined;
+  // The session's thread and its subagents' threads.
+  private family = new Set<string>();
+  // Codex's requests open, by their request's id here.
+  private pending = new Map<string, Pending>();
+  // Prompts sent from here whose message Codex has yet to give back.
+  private sent: { client: string; key: string; attachments: Attachment[] }[] = [];
+  // The changes a fileChange item makes, by its id, for its approval.
+  private changing = new Map<string, Item[]>();
+  // Each client photo's file, by its ref.
+  private photos = new Map<string, string>();
+  private output = new Map<string, string>();
+  private tokens = { inputTokens: 0n, outputTokens: 0n, cacheReadTokens: 0n, cacheWriteTokens: 0n };
+  private userN = 0;
+  // Ids of this run, so that history read again names no entry twice.
+  private readonly runTag = Math.random().toString(36).slice(2, 10);
+
+  constructor(o: CodexOptions) {
+    this.o = o;
+  }
+
+  private id(local: string): string {
+    return `${this.runTag}.${local}`;
+  }
+
+  private now(): number {
+    return (this.o.now ?? Date.now)();
+  }
+
+  private turnId(): string {
+    return this.turn ? `t.${this.turn}` : `t${this.turns}`;
+  }
+
+  // --- the session as resumed ------------------------------------------------
+
+  /** The session from `thread/resume`'s answer, with Codex's models. */
+  start(thread: string, resumed: Item, models: Model[]): void {
+    this.thread = thread;
+    this.family.add(thread);
+    this.models = models;
+    this.current = models.find((m) => m.id === resumed.model) ?? models[0];
+    this.effort = EFFORTS.includes(resumed.reasoningEffort) ? resumed.reasoningEffort : "";
+    const t = (resumed.thread ?? {}) as Item;
+    this.name = typeof t.name === "string" ? t.name : "";
+    this.model = new ModelSession({ sessionId: thread, emit: this.o.emit, handler: this.handler(), now: this.o.now });
+    const marks = this.o.marks?.read(thread);
+    this.model.info({
+      agent: { id: "codex", name: "Codex", adapterVersion: this.o.version },
+      name: this.name,
+      launchId: this.o.launchId ?? "",
+      folder: String(t.cwd ?? resumed.cwd ?? ""),
+      // Codex resumes a session by its ID (codex resume).
+      pastId: thread,
+      runsAt: 1,
+      startedAt: BigInt(this.now()),
+      state: { status: 1 },
+      modelLabel: this.current?.name ?? String(resumed.model ?? ""),
+      effortLabel: this.effort,
+      deliveries: [1, 2],
+      muted: marks?.muted === true,
+      pinned: marks?.pinned ?? 0,
+      hidden: marks?.hidden === true,
+    });
+    this.settings();
+    this.history((t.turns ?? []) as { id: string; status: string; items: Item[] }[]);
+    // A turn under way when the bridge came: what it did so far is history,
+    // the rest comes live.
+    const last = ((t.turns ?? []) as { id: string; status: string }[]).at(-1);
+    if (last?.status === "inProgress") {
+      this.turn = last.id;
+      this.working = true;
+    }
+    this.state();
+    this.actions();
+  }
+
+  private history(turns: { id: string; status: string; items: Item[] }[]): void {
+    const out: MessageInitShape<typeof EntrySchema>[] = [];
+    let n = 0;
+    for (const t of turns) {
+      const turnId = `h.${t.id}`;
+      for (const item of t.items ?? []) {
+        const id = () => this.id(`h${n++}`);
+        // When it began, as Codex keeps it.
+        const at = BigInt(Math.max(0, Math.floor(Number(item.startedAtMs ?? item.completedAtMs ?? 0)) || 0));
+        if (item.type === "userMessage") {
+          const { text, attachments } = this.userContent(item.content);
+          if (text || attachments.length) out.push({ id: id(), turnId, at, ...this.cut(text, (x) => ({ kind: { case: "user" as const, value: { text: x, attachments } } })) });
+        } else if (item.type === "agentMessage") {
+          if (item.text) out.push({ id: id(), turnId, at, ...this.cut(item.text, (x) => ({ kind: { case: "agent" as const, value: { blocks: [{ kind: 1, text: x }], stopReason: 1 } } })) });
+        } else if (item.type === "reasoning") {
+          const text = reasoningText(item);
+          if (text) out.push({ id: id(), turnId, at, ...this.cut(text, (x) => ({ kind: { case: "agent" as const, value: { blocks: [{ kind: 2, text: x }], stopReason: 2 } } })) });
+        } else if (item.type === "contextCompaction") {
+          out.push({ id: id(), turnId: "", at, title: "Compacted", kind: { case: "compacted", value: { trigger: 1 } } });
+        } else {
+          const call = toolOf(item);
+          if (!call) continue;
+          const callId = id();
+          out.push(this.callEntry(callId, call, turnId, at));
+          if (item.status !== "inProgress") out.push(this.resultEntry(callId, item, turnId, BigInt(Math.max(0, Math.floor(Number(item.completedAtMs ?? 0)) || 0)) || at));
+        }
+      }
+    }
+    this.model.write(out);
+  }
+
+  // --- what the app server says -----------------------------------------------
+
+  /** A notification of the app server's, for this session's threads. */
+  onNotification(method: string, p: Item): void {
+    if (method === "thread/started" && p.thread?.parentThreadId && this.family.has(p.thread.parentThreadId)) this.family.add(p.thread.id);
+    if (p.item?.type === "collabAgentToolCall") for (const t of (p.item.receiverThreadIds ?? []) as string[]) this.family.add(t);
+    if (method === "serverRequest/resolved") return this.resolved(String(p.requestId));
+    // A subagent's thread: only what waits on the person comes through.
+    if (p.threadId !== undefined && p.threadId !== this.thread) {
+      if (method === "item/started" && p.item?.type === "fileChange") this.changing.set(p.item.id, p.item.changes ?? []);
+      return;
+    }
+    switch (method) {
+      case "turn/started":
+        this.turn = String(p.turn?.id ?? "");
+        this.turns++;
+        this.stopped = false;
+        this.failed = "";
+        return this.setWorking(true);
+      case "turn/completed":
+        return this.turnEnded(p.turn ?? {});
+      case "item/started":
+        return this.itemStarted(p.item ?? {});
+      case "item/completed":
+        return this.itemCompleted(p.item ?? {});
+      case "item/agentMessage/delta":
+        return this.delta(String(p.itemId), 1, String(p.delta ?? ""));
+      case "item/reasoning/summaryTextDelta":
+        return this.delta(String(p.itemId), 2, String(p.delta ?? ""));
+      case "item/commandExecution/outputDelta": {
+        const id = this.callId(String(p.itemId));
+        if (!this.model.state.live?.tools[id]) return;
+        const all = (this.output.get(id) ?? "") + String(p.delta ?? "");
+        this.output.set(id, all.length > 64 * 1024 ? all.slice(-32 * 1024) : all);
+        const [out, cut] = tailText(all, 8 * 1024);
+        return this.model.setTool(id, { status: 2, cancellable: true, turnId: this.turnId(), output: out, outputCut: cut });
+      }
+      case "thread/tokenUsage/updated":
+        return this.usage(p.tokenUsage ?? {});
+      case "thread/name/updated": {
+        const name = String(p.threadName ?? "");
+        if (name && name !== this.name) {
+          this.name = name;
+          this.model.infoChange({ name });
+        }
+        return;
+      }
+      case "thread/closed":
+        return this.model.ended(1);
+    }
+  }
+
+  /** One of the app server's requests: an approval or a question. */
+  onRequest(rpcId: number | string, method: string, p: Item): void {
+    if (p.threadId !== undefined && !this.family.has(p.threadId)) return;
+    const id = String(rpcId);
+    const who = p.threadId && p.threadId !== this.thread ? "A subagent of Codex" : "Codex";
+    switch (method) {
+      case "item/commandExecution/requestApproval":
+        return this.commandApproval(id, rpcId, p, who);
+      case "item/fileChange/requestApproval":
+        return this.fileApproval(id, rpcId, p, who);
+      case "item/permissions/requestApproval":
+        return this.permissions(id, rpcId, p, who);
+      case "item/tool/requestUserInput":
+        return this.form(id, rpcId, p, who);
+      case "mcpServer/elicitation/request": {
+        // An MCP server's form: shown, and answered at the computer.
+        const what = p.message ?? p.request?.message ?? "asks for input";
+        this.pending.set(id, { rpcId, answers: new Map() });
+        this.model.request({ id, title: `MCP server ${p.serverName}: ${what}`, blocking: true, atComputer: true });
+        this.notify(3, `MCP server ${p.serverName}: ${what}`);
+        return this.state();
+      }
+    }
+  }
+
+  // Codex took an answer, from here or elsewhere: the request closes.
+  private resolved(id: string): void {
+    const p = this.pending.get(id);
+    if (!p) return;
+    this.pending.delete(id);
+    if (p.answered !== undefined) this.model.closeRequest(id, p.answered === "" ? DISMISSED : ANSWERED, p.answered);
+    else this.model.closeRequest(id, this.stopping ? WITHDRAWN : ANSWERED_OUTSIDE);
+    this.state();
+  }
+
+  private turnEnded(t: Item): void {
+    const status = String(t.status ?? "completed");
+    this.stopped = status === "interrupted";
+    this.failed = status === "failed" ? String(t.error?.message ?? "the turn failed") : "";
+    this.stopping = false;
+    // A call still going ends cancelled, a reply still streaming stopped.
+    const tools = this.model.state.live?.tools ?? {};
+    const open = Object.keys(tools).filter((id) => this.model.entry(id) && !this.model.entry(`${id}:r`));
+    const at = BigInt(this.now());
+    if (open.length) this.model.write(open.map((callId) => ({ id: `${callId}:r`, turnId: tools[callId].turnId, at, kind: { case: "result" as const, value: { callId, status: 5 } } })), { endTools: open });
+    for (const id of Object.keys(this.model.state.live?.tools ?? {})) this.model.setTool(id, undefined);
+    for (const r of [...(this.model.state.live?.replies ?? [])]) this.closeReply(r.id, this.failed ? 5 : 3);
+    if (this.failed) this.notify(2, `The turn failed: ${this.failed}`);
+    else if (!this.stopped && this.lastReply) this.notify(1, this.lastReply);
+    this.lastReply = "";
+    this.turn = "";
+    this.setWorking(false);
+  }
+
+  private itemStarted(item: Item): void {
+    if (item.type === "fileChange") this.changing.set(item.id, item.changes ?? []);
+    const call = toolOf(item);
+    if (!call) return;
+    const id = this.callId(item.id);
+    if (this.model.entry(id)) return;
+    this.model.write([this.callEntry(id, call, this.turnId(), BigInt(this.now()))]);
+    this.model.setTool(id, { status: 2, cancellable: true, turnId: this.turnId() });
+  }
+
+  private itemCompleted(item: Item): void {
+    switch (item.type) {
+      case "userMessage":
+        return this.userMessage(item);
+      case "agentMessage":
+        return this.replyDone(item.id, item.text ? [{ kind: 1, text: String(item.text) }] : [], 1);
+      case "reasoning": {
+        const text = reasoningText(item);
+        return this.replyDone(item.id, text ? [{ kind: 2, text }] : [], 2);
+      }
+      case "contextCompaction":
+        this.model.write([{ id: this.id(`k.${item.id}`), at: BigInt(this.now()), title: "Compacted", kind: { case: "compacted", value: { trigger: 1 } } }]);
+        return;
+      default: {
+        const call = toolOf(item);
+        if (!call) return;
+        const id = this.callId(item.id);
+        if (!this.model.entry(id)) this.model.write([this.callEntry(id, call, this.turnId(), BigInt(this.now()))]);
+        this.output.delete(id);
+        this.changing.delete(item.id);
+        if (!this.model.entry(`${id}:r`)) this.model.write([this.resultEntry(id, item, this.turnId(), BigInt(this.now()))], { endTools: [id] });
+        else this.model.setTool(id, undefined);
+      }
+    }
+  }
+
+  private callId(itemId: string): string {
+    return this.id(`c.${itemId}`);
+  }
+
+  private replyId(itemId: string): string {
+    return this.id(`a.${itemId}`);
+  }
+
+  private delta(itemId: string, kind: number, text: string): void {
+    if (!text) return;
+    const id = this.replyId(itemId);
+    if (this.model.entry(id)) return;
+    if (!this.model.reply(id)) this.model.setReply(id, { turnId: this.turnId(), at: BigInt(this.now()), kind: { case: "agent", value: { model: this.current?.id ?? "" } } });
+    this.model.replyText(id, 0, text, kind);
+  }
+
+  // A message or a reasoning summary, whole: written, leaving Live.
+  private replyDone(itemId: string, blocks: { kind: number; text: string }[], stopReason: number): void {
+    const id = this.replyId(itemId);
+    if (this.model.entry(id)) return;
+    this.model.release(id);
+    const live = this.model.reply(id);
+    if (!blocks.length && live?.kind.case === "agent") blocks = live.kind.value.blocks.map((b) => ({ kind: b.kind, text: b.text }));
+    if (!blocks.length) {
+      if (live) this.model.setReply(id, undefined);
+      return;
+    }
+    const cut = blocks.some((b) => cutText(b.text)[1]);
+    const shown = blocks.map((b) => ({ kind: b.kind, text: cutText(b.text)[0] }));
+    this.model.write([{ id, turnId: this.turnId(), at: live?.at ?? BigInt(this.now()), cut, kind: { case: "agent", value: { blocks: shown, model: this.current?.id ?? "", stopReason } } }], { endReply: id });
+    const said = shown.filter((b) => b.kind === 1).map((b) => b.text).join("\n");
+    if (said) {
+      this.lastReply = said;
+      this.model.infoChange({ latest: { from: 0, text: said.slice(0, 300), at: BigInt(this.now()) } });
+    }
+  }
+
+  // A live reply that will not end on its own, written as it stands.
+  private closeReply(id: string, stopReason: number): void {
+    this.model.release(id);
+    const r = this.model.reply(id);
+    if (r?.kind.case === "agent" && r.kind.value.blocks.length) {
+      this.model.write([{ id: r.id, turnId: r.turnId, at: r.at, cut: r.cut, kind: { case: "agent", value: { blocks: r.kind.value.blocks.map((b) => ({ kind: b.kind, text: b.text })), model: r.kind.value.model, stopReason } } }], { endReply: r.id });
+    } else if (r) this.model.setReply(r.id, undefined);
+  }
+
+  // A message to Codex: one sent from here carries who sent it.
+  private userMessage(item: Item): void {
+    const { text, attachments } = this.userContent(item.content);
+    if (!text && !attachments.length) return;
+    const mine = this.sent.shift();
+    const id = this.id(`u${this.userN++}`);
+    const shown = mine?.attachments.length ? mine.attachments : attachments;
+    this.model.write([{ id, turnId: this.turnId(), at: BigInt(this.now()), ...this.cut(text, (x) => ({ kind: { case: "user" as const, value: { text: x, attachments: shown, from: mine ? 2 : 1, client: mine?.client ?? "", idempotencyKey: mine?.key ?? "" } } })) }]);
+    this.model.infoChange({ latest: { from: mine ? 2 : 1, text: previewText(text, shown), at: BigInt(this.now()) } });
+  }
+
+  // A user message's text, without the lines naming files, and what it sent.
+  private userContent(content: Item[] = []): { text: string; attachments: Attachment[] } {
+    const said = content.filter((c) => c.type === "text").map((c) => String(c.text ?? "")).join("\n");
+    const { text, attachments: files } = splitAttachments(said);
+    const paths = content.filter((c) => c.type === "localImage" && typeof c.path === "string").map((c) => String(c.path));
+    const found = paths.map((p) => this.o.readPhoto?.(p));
+    const photos = images(paths.map((p, i) => ({ mimeType: photoType(p), data: found[i] ?? new Uint8Array() })), (i) => (found[i] ? this.photoRef(paths[i]!) : ""));
+    return { text: text.trim(), attachments: [...photos, ...files.map((f) => fileShown({ name: f.name, mimeType: f.mimeType, size: Number(f.size) }))] };
+  }
+
+  private photoRef(path: string): string {
+    const ref = `photo:${path.slice(path.lastIndexOf("/") + 1)}`;
+    this.photos.set(ref, path);
+    return ref;
+  }
+
+  private cut<T>(text: string, make: (t: string) => T): T & { cut: boolean } {
+    const [t, cut] = cutText(text);
+    return { ...make(t), cut };
+  }
+
+  private callEntry(id: string, call: Call, turnId: string, at = 0n): MessageInitShape<typeof EntrySchema> {
+    const input = JSON.stringify(call.input);
+    const [i, inputCut] = cutText(input);
+    return { id, turnId, at, kind: { case: "call", value: { name: call.name, kind: call.kind, summary: call.summary, input: i, inputCut, paths: call.paths } } };
+  }
+
+  private resultEntry(callId: string, item: Item, turnId: string, at = 0n): MessageInitShape<typeof EntrySchema> {
+    const r = resultOf(item);
+    const [output, outputCut] = cutText(r.text);
+    return {
+      id: `${callId}:r`, turnId, at,
+      kind: { case: "result", value: { callId, status: r.status, output, outputCut, changes: r.changes, ...(r.exitCode !== undefined ? { exitCode: r.exitCode } : {}), ...(r.durationMs !== undefined ? { durationMs: BigInt(r.durationMs) } : {}) } },
+    };
+  }
+
+  private usage(u: Item): void {
+    const last = u.last ?? {};
+    const total = u.total ?? {};
+    this.tokens = {
+      inputTokens: BigInt(total.inputTokens ?? 0),
+      outputTokens: BigInt(total.outputTokens ?? 0),
+      cacheReadTokens: BigInt(total.cachedInputTokens ?? 0),
+      cacheWriteTokens: 0n,
+    };
+    const tokens = Number(last.inputTokens ?? 0) + Number(last.outputTokens ?? 0);
+    const window = Number(u.modelContextWindow ?? this.current?.contextWindow ?? 0);
+    this.model.usage({ contextTokens: BigInt(tokens), contextWindow: BigInt(window), wholeSession: true, ...this.tokens });
+    this.model.infoChange({ contextPercent: window ? Math.min(100, Math.round((tokens / window) * 100)) : 0 });
+  }
+
+  private setWorking(on: boolean): void {
+    this.working = on;
+    this.state();
+    this.actions();
+  }
+
+  private state(): void {
+    const open = this.model.state.requests.filter((r) => r.blocking);
+    const state = open.length
+      ? { status: 3, waitingFor: open[0].atComputer ? 2 : 1, waitingText: open[0].title, turn: this.working }
+      : this.working
+        ? { status: 2 }
+        : { status: 1, stopReason: this.turns ? (this.stopped ? 2 : this.failed ? 3 : 1) : 0, error: this.failed };
+    this.model.infoChange({ state, openRequests: this.model.state.requests.length });
+  }
+
+  private settings(): void {
+    const efforts = this.current?.efforts?.length ? this.current.efforts : EFFORTS;
+    this.model.settings({
+      settings: [
+        {
+          id: "model", name: "Model", category: 1, scope: 1, kind: 1, known: !!this.current, current: this.current?.id ?? "",
+          values: this.models.map((m) => ({ id: m.id, label: m.name, reasoning: m.reasoning, contextWindow: BigInt(m.contextWindow), images: m.input.includes("image") })),
+        },
+        { id: "effort", name: "Effort", category: 2, scope: 1, kind: 1, known: this.effort !== "", current: this.effort, values: efforts.map((id) => ({ id, label: id })) },
+      ],
+    });
+  }
+
+  private actions(): void {
+    const info = this.model.state.info;
+    this.model.actions({
+      actions: [
+        { id: "stop", label: "Stop", available: this.working, unavailableReason: this.working ? "" : "nothing is running" },
+        { id: "compact", label: "Compact", available: !this.working, unavailableReason: this.working ? "stop the turn first" : "" },
+        { id: "rename", label: "Rename", available: true, takes: [2] },
+        { id: "mute", label: "Mute", available: !info?.muted },
+        { id: "unmute", label: "Unmute", available: !!info?.muted },
+        { id: "pin", label: "Pin", available: true },
+        { id: "unpin", label: "Unpin", available: !!info?.pinned },
+        { id: "hide", label: "Hide", available: !info?.hidden },
+        { id: "unhide", label: "Unhide", available: !!info?.hidden },
+      ],
+    });
+  }
+
+  private mark(change: Marks): void {
+    const i = this.model.state.info;
+    try {
+      this.o.marks?.write(this.model.sessionId, { muted: !!i?.muted, pinned: i?.pinned ?? 0, hidden: !!i?.hidden, ...change });
+    } catch (e) {
+      throw new Refused(FAILED, `could not keep it: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    this.model.infoChange(change);
+    this.actions();
+  }
+
+  private notify(kind: number, text: string): void {
+    this.noticeNumber = nextNumber(this.noticeNumber, this.now());
+    this.model.infoChange({ notice: { number: this.noticeNumber, kind, text: noticeText(plainText(text)) } });
+  }
+
+  // --- Codex's requests --------------------------------------------------------
+
+  private ask(id: string, rpcId: number | string, title: string, notice: string, kind: MessageInitShape<typeof RequestSchema>["kind"], answers: Map<string, unknown>, text = ""): void {
+    this.pending.set(id, { rpcId, answers });
+    this.model.request({ id, title, text, blocking: true, kind });
+    this.notify(kind?.case === "form" ? 3 : 4, notice);
+    this.state();
+  }
+
+  private commandApproval(id: string, rpcId: number | string, p: Item, who: string): void {
+    const decide = (decision: unknown) => ({ decision });
+    const kind = p.kind ?? "command";
+    const net = p.networkApprovalContext;
+    const command = String(p.command ?? (kind === "writeStdin" ? "a running command" : "a command"));
+    const answers = new Map<string, unknown>([["yes", decide("accept")]]);
+    const options = [opt("yes", "Yes", 1)];
+    if (kind !== "humanCommand") {
+      answers.set("session", decide("acceptForSession"));
+      options.push(opt("session", "Yes, for this session", 2));
+      const rule = p.proposedExecpolicyAmendment as string[] | undefined;
+      if (rule?.length) {
+        answers.set("rule", decide({ acceptWithExecpolicyAmendment: { execpolicy_amendment: rule } }));
+        options.push(opt("rule", `Yes, and don't ask again for commands that start with: ${rule.join(" ")}`, 3, { rule: rule.join(" ") }));
+      }
+      ((p.proposedNetworkPolicyAmendments ?? []) as { action: string; host: string }[]).forEach((a, i) => {
+        answers.set(`net${i}`, decide({ applyNetworkPolicyAmendment: { network_policy_amendment: a } }));
+        options.push(opt(`net${i}`, `${a.action === "deny" ? "Always block" : "Always allow"} ${a.host}`, a.action === "deny" ? 5 : 3, { rule: a.host }));
+      });
+    }
+    answers.set("no", decide("decline"));
+    answers.set("stop", decide("cancel"));
+    options.push(opt("no", "No, carry on", 4), opt("stop", "No, and stop", 6));
+    const title = kind === "writeStdin" ? `Allow ${who} to type into a command?` : net ? `Allow ${who} to reach ${net.host}?` : `Allow ${who} to run a command?`;
+    this.ask(id, rpcId, title, `${title} ${command}`, { case: "permission", value: { subject: net ? 3 : 1, target: net ? `${net.host} (${net.protocol})` : command, folder: String(p.cwd ?? ""), reason: String(p.reason ?? ""), options } }, answers);
+  }
+
+  private fileApproval(id: string, rpcId: number | string, p: Item, who: string): void {
+    const decide = (decision: unknown) => ({ decision });
+    const changes = (this.changing.get(p.itemId) ?? []).map(changeOf);
+    const paths = changes.map((c) => c.path);
+    const answers = new Map<string, unknown>([["yes", decide("accept")], ["session", decide("acceptForSession")], ["no", decide("decline")], ["stop", decide("cancel")]]);
+    const options = [opt("yes", "Yes", 1), opt("session", "Yes, for this session", 2), opt("no", "No, carry on", 4), opt("stop", "No, and stop", 6)];
+    const title = `Allow ${who} to change ${paths.length === 1 ? "a file" : paths.length ? `${paths.length} files` : "files"}?`;
+    this.ask(id, rpcId, title, `${title} ${paths.join(", ")}`, { case: "permission", value: { subject: 2, target: paths.join(", "), reason: String(p.reason ?? ""), changes, options } }, answers);
+  }
+
+  private permissions(id: string, rpcId: number | string, p: Item, who: string): void {
+    const asked = p.permissions ?? {};
+    const what = [
+      ...((asked.fileSystem?.write ?? asked.fileSystem?.writableRoots ?? []) as string[]).map((r) => `write ${r}`),
+      ...((asked.fileSystem?.read ?? asked.fileSystem?.readableRoots ?? []) as string[]).map((r) => `read ${r}`),
+      ...(asked.network ? ["network access"] : []),
+    ];
+    const answers = new Map<string, unknown>([["turn", { permissions: asked, scope: "turn" }], ["session", { permissions: asked, scope: "session" }], ["no", { permissions: {} }]]);
+    const options = [opt("turn", "Allow for this turn", 1), opt("session", "Allow for this session", 2), opt("no", "No", 4)];
+    const title = `${who} asks for more access`;
+    this.ask(id, rpcId, title, `${title}: ${what.join(", ")}`, { case: "permission", value: { subject: 4, target: what.join(", "), reason: String(p.reason ?? ""), options } }, answers);
+  }
+
+  // Codex's questions to the person (request_user_input), asked together.
+  private form(id: string, rpcId: number | string, p: Item, who: string): void {
+    const qs = (p.questions ?? []) as Q[];
+    this.pending.set(id, { rpcId, answers: new Map(), questions: qs });
+    const first = qs[0]?.question ?? `${who} has a question`;
+    this.model.request({
+      id, title: first, blocking: true,
+      kind: {
+        case: "form",
+        value: {
+          questions: qs.map((q, i) => ({
+            id: `q${i}`, header: q.header ?? "", text: q.question, kind: q.options?.length ? 4 : 1, other: q.isOther === true || !q.options?.length, secret: q.isSecret === true, required: true,
+            options: (q.options ?? []).map((o, j) => opt(`o${j}`, o.label, 0, { description: o.description ?? "" })),
+          })),
+        },
+      },
+    });
+    this.notify(3, first);
+    this.state();
+  }
+
+  // The answer Codex takes for a client's.
+  private decide(r: Request, a: { optionId: string; reply: string; fields: { questionId: string; optionIds: string[]; text: string; note: string }[]; dismiss: boolean }): { pending: Pending; result: unknown; stop: boolean } {
+    const p = this.pending.get(r.id);
+    if (!p) throw new Refused(GONE, "that question is no longer open");
+    if (p.questions) {
+      if (a.dismiss) return { pending: p, result: { answers: {} }, stop: true };
+      const answers: Record<string, { answers: string[] }> = {};
+      p.questions.forEach((q, i) => {
+        const f = a.fields.find((x) => x.questionId === `q${i}`);
+        const labels = (f?.optionIds ?? []).map((o) => (/^o(0|[1-9]\d*)$/.test(o) ? q.options?.[Number(o.slice(1))]?.label : undefined));
+        if (labels.some((l) => l === undefined)) throw new Refused(INVALID, `no such choice for "${q.question}"`);
+        if (labels.length + (f?.text.trim() ? 1 : 0) > 1) throw new Refused(INVALID, `"${q.question}" takes one answer`);
+        const answer = labels[0] ?? f?.text.trim() ?? "";
+        if (!answer) throw new Refused(INVALID, `"${q.question}" has no answer`);
+        answers[q.id] = { answers: [answer] };
+      });
+      return { pending: p, result: { answers }, stop: false };
+    }
+    if (a.dismiss) {
+      const stop = p.answers.get("stop") ?? p.answers.get("no");
+      if (stop === undefined) throw new Refused(NOT_OFFERED, "this is answered at the computer");
+      return { pending: p, result: stop, stop: p.answers.has("stop") };
+    }
+    const result = p.answers.get(a.optionId);
+    if (result === undefined) throw new Refused(INVALID, "no such choice");
+    return { pending: p, result, stop: a.optionId === "stop" };
+  }
+
+  // --- clients' commands --------------------------------------------------------
+
+  private handler(): Handler {
+    const rpc = (method: string, params: object) => this.o.rpc(method, params);
+    return {
+      other: async (c) => {
+        const { ref, offset } = bytesAsked(c);
+        const path = this.photos.get(ref);
+        return bytesReply(path ? this.o.readPhoto?.(path) : undefined, path ? photoType(path) : "", offset);
+      },
+      prompt: async (p, client, key) => {
+        const photos = p.attachments.filter((at) => at.mediaType.startsWith("image/") && !at.path);
+        const others = p.attachments.filter((at) => !at.mediaType.startsWith("image/") || at.path);
+        if (others.length && !this.o.saveFile) throw new Refused(NOT_OFFERED, "Codex takes photos only here");
+        if (!p.text.trim() && !p.attachments.length) throw new Refused(INVALID, "an empty prompt");
+        if (p.delivery > 2) throw new Refused(NOT_OFFERED, "Codex takes a prompt now or into the turn under way");
+        const steer = p.delivery === 2;
+        if (this.working && !steer) throw new Refused(BUSY, "Codex is working: steer, or wait for the turn to end");
+        let files: Saved[];
+        try {
+          files = others.map((at) => this.o.saveFile!(this.model.sessionId, client, at));
+        } catch (e) {
+          throw new Refused(INVALID, e instanceof Error ? e.message : String(e));
+        }
+        const paths = photos.map((at) => this.o.savePhoto(this.model.sessionId, at.inline, at.mediaType));
+        const text = withAttachments(p.text.trim(), files);
+        const input = [...(text ? [{ type: "text", text, text_elements: [] }] : []), ...paths.map((path) => ({ type: "localImage", path }))];
+        const shown = [...images(photos.map((a) => ({ mimeType: a.mediaType, data: a.inline })), (i) => this.photoRef(paths[i]!)), ...files.map(fileShown)];
+        const mine = { client, key, attachments: shown };
+        this.sent.push(mine);
+        try {
+          if (this.working && this.turn) await rpc("turn/steer", { threadId: this.thread, expectedTurnId: this.turn, input });
+          else await rpc("turn/start", { threadId: this.thread, input, ...(this.current ? { model: this.current.id } : {}), ...(this.effort ? { effort: this.effort } : {}) });
+        } catch (e) {
+          this.sent = this.sent.filter((x) => x !== mine);
+          throw e;
+        }
+      },
+      answer: async (a, r, client) => {
+        const { pending, result, stop } = this.decide(r, a);
+        if (pending.answered !== undefined) throw new Refused(BUSY, "an answer to that is already on its way");
+        pending.answered = a.dismiss ? "" : client;
+        if (stop) this.stopping = true;
+        this.o.respond(pending.rpcId, result);
+      },
+      setSetting: async (id, value) => {
+        // Codex takes them with the next turn.
+        if (id === "model") {
+          this.current = this.models.find((m) => m.id === value) ?? this.current;
+          this.model.infoChange({ modelLabel: this.current?.name ?? value });
+        } else {
+          this.effort = value;
+          this.model.infoChange({ effortLabel: value });
+        }
+        this.settings();
+      },
+      action: async (a) => {
+        switch (a.id) {
+          case "stop":
+            if (!this.turn) throw new Refused(NOT_OFFERED, "nothing is running");
+            this.stopping = true;
+            await rpc("turn/interrupt", { threadId: this.thread, turnId: this.turn }).catch((e) => {
+              this.stopping = false;
+              throw e;
+            });
+            return;
+          case "compact":
+            await rpc("thread/compact/start", { threadId: this.thread });
+            return;
+          case "rename": {
+            const name = a.text.trim();
+            if (!name) throw new Refused(INVALID, "a name, please");
+            await rpc("thread/name/set", { threadId: this.thread, name });
+            this.name = name;
+            this.model.infoChange({ name });
+            return;
+          }
+          case "mute":
+          case "unmute":
+            return this.mark({ muted: a.id === "mute" });
+          case "pin":
+          case "unpin":
+            return this.mark({ pinned: a.id === "pin" ? pinPlace(a.pinned, () => this.now()) : 0 });
+          case "hide":
+          case "unhide":
+            return this.mark({ hidden: a.id === "hide" });
+        }
+      },
+    };
+  }
+}
+
+// --- Codex's items ---------------------------------------------------------------
+
+type Call = { name: string; kind: number; summary: string; input: unknown; paths: string[] };
+
+/** A tool call as the model shows one, or undefined for an item that is none. */
+export function toolOf(item: Item): Call | undefined {
+  switch (item.type) {
+    case "commandExecution":
+      return { name: "shell", kind: 6, summary: String(item.command ?? ""), input: { command: item.command, cwd: item.cwd }, paths: [] };
+    case "fileChange": {
+      const paths = ((item.changes ?? []) as Item[]).map((c) => String(c.path));
+      return { name: "apply_patch", kind: 2, summary: paths.join(", "), input: { changes: ((item.changes ?? []) as Item[]).map((c) => ({ path: c.path, kind: kindName(c.kind) })) }, paths };
+    }
+    case "mcpToolCall":
+      return { name: `${item.server}.${item.tool}`, kind: 10, summary: `${item.server}: ${item.tool}`, input: item.arguments ?? {}, paths: [] };
+    case "dynamicToolCall": {
+      const name = item.namespace ? `${item.namespace}.${item.tool}` : String(item.tool);
+      return { name, kind: 10, summary: name, input: item.arguments ?? {}, paths: [] };
+    }
+    case "webSearch":
+      return { name: "web_search", kind: 8, summary: String(item.query ?? ""), input: { query: item.query }, paths: [] };
+    case "imageView":
+      return { name: "view_image", kind: 1, summary: String(item.path ?? ""), input: { path: item.path }, paths: item.path ? [String(item.path)] : [] };
+    case "collabAgentToolCall":
+      return { name: "agent", kind: 12, summary: String(item.prompt ?? item.tool ?? "").slice(0, 200), input: { tool: item.tool, prompt: item.prompt }, paths: [] };
+    default:
+      return undefined;
+  }
+}
+
+function resultOf(item: Item): { status: number; text: string; changes: FileChange[]; exitCode?: number; durationMs?: number } {
+  const failed = item.status === "failed" || item.status === "declined";
+  const status = item.status === "declined" ? 5 : failed ? 4 : 3;
+  switch (item.type) {
+    case "commandExecution": {
+      const exit = typeof item.exitCode === "number" ? item.exitCode : undefined;
+      return { status: exit !== undefined && exit !== 0 ? 4 : status, text: String(item.aggregatedOutput ?? (item.status === "declined" ? "Declined." : "")), changes: [], exitCode: exit, durationMs: typeof item.durationMs === "number" ? item.durationMs : undefined };
+    }
+    case "fileChange":
+      return { status, text: "", changes: ((item.changes ?? []) as Item[]).map(changeOf) };
+    case "mcpToolCall":
+      return { status: item.error ? 4 : status, text: item.error?.message ?? textOfContent(item.result?.content) ?? JSON.stringify(item.result ?? ""), changes: [] };
+    case "dynamicToolCall":
+      return { status: item.success === false ? 4 : status, text: ((item.contentItems ?? []) as Item[]).map((c) => c.text ?? "").join("\n"), changes: [] };
+    case "webSearch":
+      return { status, text: "", changes: [] };
+    default:
+      return { status, text: "", changes: [] };
+  }
+}
+
+function textOfContent(content: unknown): string | undefined {
+  if (!Array.isArray(content)) return undefined;
+  return content.map((c: Item) => (c.type === "text" ? String(c.text ?? "") : `[${c.type}]`)).join("\n");
+}
+
+function kindName(k: unknown): string {
+  return typeof k === "string" ? k : String((k as Item)?.type ?? "update");
+}
+
+const CHANGE_KIND: Record<string, number> = { add: 1, delete: 2, update: 3 };
+
+/** A fileChange item's change as the model's FileChange. */
+export function changeOf(c: Item): FileChange {
+  const diff = String(c.diff ?? "");
+  const [patch, patchCut] = cutText(diff, 16 * 1024);
+  const move = typeof c.kind === "object" && c.kind?.move_path ? String(c.kind.move_path) : "";
+  const { added, removed } = diffCounts(diff);
+  return { $typeName: "pirc.v2alpha1.FileChange", path: String(c.path ?? ""), kind: move ? 4 : (CHANGE_KIND[kindName(c.kind)] ?? 3), movePath: move, added, removed, patch, patchCut } as FileChange;
+}
+
+function reasoningText(item: Item): string {
+  return ((item.summary ?? []) as string[]).join("\n\n").trim();
+}
+
+function opt(id: string, label: string, kind: number, more: Partial<Omit<Option, "$typeName">> = {}): Option {
+  return create(OptionSchema, { id, label, kind, ...more });
+}
+
+function fileShown(f: Pick<Saved, "name" | "mimeType" | "size">): Attachment {
+  return create(AttachmentSchema, { name: f.name, mediaType: f.mimeType, size: BigInt(f.size) });
+}
+
+/** A saved photo's media type, from its name. */
+export function photoType(path: string): string {
+  const ext = /\.([a-z0-9]+)$/.exec(path)?.[1] ?? "png";
+  return `image/${ext === "jpg" ? "jpeg" : ext}`;
+}
+
+function previewText(text: string, attachments: Attachment[]): string {
+  if (text) return text.slice(0, 300);
+  const photos = attachments.filter((a) => a.mediaType.startsWith("image/")).length;
+  const files = attachments.length - photos;
+  if (files) return files > 1 ? `${files} files` : `A file: ${attachments.find((a) => !a.mediaType.startsWith("image/"))!.name}`;
+  return photos > 1 ? `${photos} images` : photos ? "An image" : "";
+}
