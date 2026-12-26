@@ -8,6 +8,17 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- An agent stopped at a question in its terminal before it connects
+  (Claude Code's "trust this folder", a sign-in, an update) shows in the
+  app and the web app, under its computer and in the sheet that started
+  it: its terminal's screen as plain text, keys to answer it (Enter,
+  Escape, the arrows, Tab, a number, y or n, or a line of text), and its
+  session in its place once it connects. One that exits there shows as
+  ended with its last screen; after 15 minutes PiRC stops waiting and
+  says so. For launches, resumes, restarts and moves through Rex, tmux
+  and herdr; keys go only to the pane opened for that launch.
+- pircd with no pi reporting launches agents into the account it serves
+  rather than the default one.
 - pi: other extensions' background work shows as the session's children,
   with Stop, through a small contract on pi's event bus
   (`background:started`, `:ended`, `:list` and `:stop`; docs/design.md,
