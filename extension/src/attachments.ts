@@ -5,7 +5,7 @@
 // which pi reads with its tools. The session's directory goes when the
 // session ends, and anything left a day old is swept when the extension
 // starts.
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, constants, copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { Attachment, AttachmentChunk } from "@pirc/protocol";
@@ -41,10 +41,17 @@ interface Upload {
   timer: NodeJS.Timeout;
 }
 
+// Where the directory goes: the temporary directory, but on Linux, with no
+// TMPDIR set, /var/tmp, which is on disk where /tmp is often memory
+// (tmpfs) and a file may be hundreds of MiB.
+function tempRoot(): string {
+  return process.platform === "linux" && !process.env.TMPDIR && existsSync("/var/tmp") ? "/var/tmp" : tmpdir();
+}
+
 // The directory that holds every session's files: one per user, which must
 // be a real directory of this user's, closed to everyone else, since the
 // temporary directory may be shared (as /tmp on Linux).
-export function attachmentsBase(root = tmpdir()): string {
+export function attachmentsBase(root = tempRoot()): string {
   const uid = process.getuid?.() ?? 0;
   const base = join(root, `pirc-attachments-${uid}`);
   mkdirSync(base, { recursive: true, mode: 0o700 });
@@ -121,7 +128,7 @@ export class Uploads {
 
   // Whether the directory is there, without making it.
   private exists(): boolean {
-    return this.base !== undefined || existsSync(join(this.root ?? tmpdir(), `pirc-attachments-${process.getuid?.() ?? 0}`));
+    return this.base !== undefined || existsSync(join(this.root ?? tempRoot(), `pirc-attachments-${process.getuid?.() ?? 0}`));
   }
 
   private sessionDir(sessionId: string): string {
@@ -209,11 +216,28 @@ export class Uploads {
   // as one taken from its pieces is, within the same cap.
   saveWhole(sessionId: string, client: string, name: string, mimeType: string, data: Uint8Array): Saved {
     if (data.length > ATTACHMENTS_MAX) throw new Error(`its files are over ${ATTACHMENTS_MAX / (1024 * 1024)} MiB`);
-    const dir = join(this.sessionDir(sessionId), `${safeName(client).slice(0, 16)}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const path = join(dir, safeName(name || "file"));
+    const path = join(this.newDir(sessionId, client), safeName(name || "file"));
     writeFileSync(path, data, { mode: 0o600, flag: "wx" });
     return { path, name: safeName(name || "file"), mimeType: safeMime(mimeType), size: data.length };
+  }
+
+  // A file pircd saved (the session model's Attachment.path), kept as one
+  // taken from its pieces is: linked, or copied where it cannot be. pircd
+  // removes its own once the prompt is done with.
+  takeFile(sessionId: string, client: string, name: string, mimeType: string, from: string): Saved {
+    const path = join(this.newDir(sessionId, client), safeName(name || "file"));
+    try {
+      linkSync(from, path);
+    } catch {
+      copyFileSync(from, path, constants.COPYFILE_EXCL);
+    }
+    return { path, name: safeName(name || "file"), mimeType: safeMime(mimeType), size: statSync(path).size };
+  }
+
+  private newDir(sessionId: string, client: string): string {
+    const dir = join(this.sessionDir(sessionId), `${safeName(client).slice(0, 16)}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    return dir;
   }
 
   // The session's files and uploads, gone: it has ended.

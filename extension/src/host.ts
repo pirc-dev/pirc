@@ -786,6 +786,7 @@ export class Host implements Sink {
         sessionId: live.sessionId,
         emit: (b) => entry.adapter.emitter(live.sessionId)(b),
         saveFile: (client, name, mimeType, data) => this.uploads.saveWhole(live.sessionId, client, name, mimeType, data),
+        takeFile: (client, name, mimeType, path) => this.uploads.takeFile(live.sessionId, client, name, mimeType, path),
         subagents: this.subagents,
         builtins: this.builtins,
       }),

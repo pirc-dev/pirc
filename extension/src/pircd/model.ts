@@ -11,6 +11,8 @@
 // session's turn (channel.ts's Channel), an adapter anything that takes
 // PircdFrames (a connection to pircd's socket).
 import { randomBytes } from "node:crypto";
+import { closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statfsSync, statSync, writeSync } from "node:fs";
+import { join } from "node:path";
 
 import { clone, create, equals, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import type { Manifest, PiFrame } from "@pirc/protocol/local";
@@ -53,6 +55,7 @@ import {
 import type { ReadMarks } from "./reads.ts";
 import type { PircdFrameKind } from "./wire.ts";
 import { MODEL_MINOR } from "./wire.ts";
+import { attachmentsBase } from "../attachments.ts";
 
 /** The session model's version (ListState.models, HostWelcome.model). */
 export const MODEL = 2;
@@ -106,9 +109,20 @@ export const WINDOW_BYTES = 4 << 20;
 const WINDOW_EVENTS_MAX = 64 * 1024;
 /** And at most this many bytes, however few events that is. */
 export const WINDOW_BYTES_MAX = 16 << 20;
-/** How long a command's reply is kept for a resend under its idempotency key, and an upload for its prompt. */
+/** How long a command's reply is kept for a resend under its idempotency key. */
 export const DEDUPE_MS = 10 * 60_000;
-export const UPLOAD_MAX = 20 << 20;
+/** An upload, a device's uploads waiting for a prompt together, and a prompt's attachments together, at most. */
+export const UPLOAD_MAX = 512 << 20;
+/** What a prompt's attachments passed inline (photos, and every file to an adapter below LOCAL_FILES) come to at most. */
+export const INLINE_MAX = 20 << 20;
+/** How long an upload is kept after its last part, for the rest of its parts or its prompt. */
+export const UPLOAD_IDLE_MS = 15 * 60_000;
+/** What the computer's disk keeps free beside the uploads it holds. */
+export const DISK_SPARE = 256 << 20;
+/** The local version from which an adapter takes a file as its path (Attachment.path). */
+export const LOCAL_FILES = 5;
+/** A device's uploads held at once, at most. */
+export const UPLOADS_HELD = 64;
 /** How often a session's info may change for what it is doing (SessionInfo.doing), at most. */
 export const DOING_MS = 2_000;
 const DOING_CHARS = 200;
@@ -181,6 +195,8 @@ export interface SessionChange {
 /** An adapter's connection to pircd at local version 4. */
 export interface AdapterLink {
   readonly instance: string;
+  /** The local version the adapter connected at; 4 when unset. */
+  readonly version?: number;
   send(kind: PircdFrameKind): void;
 }
 
@@ -218,6 +234,10 @@ export interface ModelOptions {
   // Starts an agent's catalogue (Manifest.catalogue_command) to list its
   // past sessions while none of its sessions runs; false if it has none.
   catalogue?: (agent: string) => boolean;
+  // Where uploads are written as their parts come, and the bytes free on
+  // its disk; by default under the attachments' directory (attachments.ts).
+  uploadsDir?: () => string;
+  diskFree?: (dir: string) => number;
   // What happens to a session, for today's clients (derive.ts): it came
   // (new), the adapter sent it whole again (resync), its events (with the
   // state after them), it ended.
@@ -311,7 +331,11 @@ interface Pending {
 }
 
 interface Upload {
-  parts: Uint8Array[];
+  // Its own directory, the bytes so far in `.part`; open while parts come.
+  dir: string;
+  fd: number | undefined;
+  // A prompt naming it is with the adapter: it stays until that settles.
+  prompting?: boolean;
   received: number;
   size: number;
   name: string;
@@ -319,6 +343,12 @@ interface Upload {
   done: boolean;
   at: number;
 }
+
+const diskFree = (dir: string) => {
+  const s = statfsSync(dir);
+  return s.bavail * s.bsize;
+};
+const mib = (n: number) => `${Math.floor(n / (1 << 20))} MiB`;
 
 const keyOf = (instance: string, session: string) => `${instance}\n${session}`;
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
@@ -365,6 +395,10 @@ export class ModelHost {
   private readonly replies = new Map<string, { reply: SessionReply; at: number }>();
   private readonly waiting = new Map<string, Pending>();
   private readonly uploads = new Map<string, Upload>();
+  // Drops idle uploads while any is held; and whether this process swept
+  // what an earlier one left.
+  private uploadTimer: NodeJS.Timeout | undefined;
+  private uploadsSwept = false;
   private readonly manifests = new Map<AdapterLink, Manifest>();
   private readonly past = new Map<bigint, { adapter: AdapterLink; agent: string; done: (r: PastSessions | Rejection) => void }>();
   // Past-session lists waiting for an agent's catalogue to connect.
@@ -1145,7 +1179,10 @@ export class ModelHost {
     // adapter that restarted): its entry is there, under the same key.
     if (b.case === "prompt" && cmd.idempotencyKey) {
       const e = h.state.entries.find((x) => x.kind.case === "user" && x.kind.value.idempotencyKey === cmd.idempotencyKey && (x.kind.value.client === from.name || x.kind.value.client === ""));
-      if (e) return from.done(create(SessionReplySchema, { body: { case: "accepted", value: { entryId: e.id } } }));
+      if (e) {
+        for (const a of b.value.attachments) if (a.ref && !this.uploads.get(`${keyHex}\n${a.ref}`)?.prompting) this.dropUpload(`${keyHex}\n${a.ref}`);
+        return from.done(create(SessionReplySchema, { body: { case: "accepted", value: { entryId: e.id } } }));
+      }
     }
     if (b.case === "upload") return this.upload(keyHex, dedupe, b.value, from.done);
     if (b.case === "read") return this.read(h, b.value.at, from.done);
@@ -1163,23 +1200,45 @@ export class ModelHost {
       if (h.answering.has(a.requestId)) return no(BUSY, "another answer is with the agent: send yours again if the request stays open");
       answer = a.requestId;
     }
-    if (b.case === "prompt" && b.value.attachments.some((x) => x.ref)) {
-      // A copy, the bytes inline: the client's own stays as it sent it.
+    if (b.case === "prompt" && b.value.attachments.some((x) => x.ref || x.path)) {
+      // A copy, each file inline or by its path: the client's own stays as
+      // it sent it. Only pircd names a path.
       cmd = clone(SessionCommandSchema, cmd);
-      const p = cmd.body.value as { attachments: { ref: string; inline: Uint8Array }[] };
-      let total = 0;
+      const p = cmd.body.value as { attachments: { ref: string; mediaType: string; inline: Uint8Array; path: string }[] };
+      const files = (h.adapter.version ?? 4) >= LOCAL_FILES;
+      // Together within UPLOAD_MAX: a device's uploads held are.
+      let inline = 0;
       uploads = [];
       for (const att of p.attachments) {
+        att.path = "";
         if (!att.ref) continue;
-        const u = this.uploads.get(`${keyHex}\n${att.ref}`);
+        const k = `${keyHex}\n${att.ref}`;
+        const u = this.uploads.get(k);
         // Not held (gone after its prompt ran, or with a restart): the
         // adapter answers a key it carried out, and refuses any other.
         if (!u) continue;
         if (!u.done) return no(INVALID, `the upload ${att.ref} is not whole yet`);
-        total += u.size;
-        if (total > UPLOAD_MAX) return no(INVALID, "a prompt's attachments are 20 MiB at most");
-        att.inline = Buffer.concat(u.parts);
-        uploads.push(`${keyHex}\n${att.ref}`);
+        if (u.prompting) return no(BUSY, `a prompt with the upload ${att.ref} is with the agent: send yours again once it is answered`);
+        const file = join(u.dir, ".part");
+        // A photo goes inline, for the model to see, unless only its path
+        // has room; any other file by its path.
+        if (files && (!att.mediaType.startsWith("image/") || inline + u.size > INLINE_MAX)) att.path = file;
+        else {
+          inline += u.size;
+          if (inline > INLINE_MAX) return no(INVALID, `this agent's PiRC takes ${INLINE_MAX >> 20} MiB of attachments at most: update it for more`);
+          try {
+            att.inline = readFileSync(file);
+          } catch (e) {
+            this.dropUpload(k);
+            return no(INVALID, `the upload ${att.ref} is gone: send it again (${e instanceof Error ? e.message : String(e)})`);
+          }
+        }
+        uploads.push(k);
+      }
+      for (const k of uploads) {
+        const u = this.uploads.get(k)!;
+        u.prompting = true;
+        u.at = this.now();
       }
     }
     const id = ++this.nextId;
@@ -1242,51 +1301,147 @@ export class ModelHost {
     // later answer holds the request now.
     if (p.answer && !ran && p.held.answering.get(p.answer) === p.id) p.held.answering.delete(p.answer);
     if (ran && p.dedupe) this.replies.set(p.dedupe, { reply, at: this.now() });
-    if (ran) for (const u of p.uploads ?? []) this.uploads.delete(u);
+    for (const k of p.uploads ?? []) {
+      const u = this.uploads.get(k);
+      if (!u) continue;
+      u.prompting = false;
+      u.at = this.now();
+      if (ran) this.dropUpload(k);
+    }
     for (const w of p.waiters) w(reply);
   }
 
+  // A part of an upload, written to its file as it comes. Parts come in
+  // order; one already held (sent again, its reply lost) is accepted
+  // again, and offset 0 starts the upload afresh.
   private upload(keyHex: string, dedupe: string | undefined, u: { ref: string; offset: bigint; data: Uint8Array; last: boolean; size: bigint; name: string; mediaType: string }, done: Waiter): void {
     const key = `${keyHex}\n${u.ref}`;
     const bad = (why: string) => done(rejection(INVALID, why));
+    const accepted = () => {
+      const reply = create(SessionReplySchema, { body: { case: "accepted", value: {} } });
+      if (dedupe) this.replies.set(dedupe, { reply, at: this.now() });
+      done(reply);
+    };
     if (!u.ref || u.data.length > UPLOAD_PART_MAX) return bad(`an upload's parts are ${UPLOAD_PART_MAX / 1024} KiB at most`);
     let held = this.uploads.get(key);
     if (u.offset === 0n) {
-      if (u.size > BigInt(UPLOAD_MAX)) return bad("an upload is 20 MiB at most");
+      if (u.size > BigInt(UPLOAD_MAX)) return bad(`an upload is ${UPLOAD_MAX >> 20} MiB at most`);
+      if (held?.prompting) return done(rejection(BUSY, "a prompt with this upload is with the agent: start it again once it is answered"));
       // A device's uploads waiting for their prompt, together, each by the
-      // size it declared: no more than one prompt takes. The oldest
-      // unfinished ones (a client's abandoned sends) make room, only when
-      // that makes enough.
-      this.uploads.delete(key);
+      // size it declared, and by count: no more than one prompt takes. The
+      // oldest unfinished ones (a client's abandoned sends) make room, then
+      // the oldest whole ones no prompt has with the agent, only when that
+      // makes enough.
+      this.dropUpload(key);
       const mine = [...this.uploads].filter(([k]) => k.startsWith(`${keyHex}\n`));
       const over = mine.reduce((n, [, x]) => n + x.size, 0) + Number(u.size) - UPLOAD_MAX;
-      if (over > 0) {
+      const many = mine.length + 1 - UPLOADS_HELD;
+      if (over > 0 || many > 0) {
         const go: string[] = [];
         let freed = 0;
-        for (const [k, x] of mine) {
-          if (freed >= over) break;
-          if (x.done) continue;
+        for (const [k, x] of [...mine.filter(([, x]) => !x.done), ...mine.filter(([, x]) => x.done && !x.prompting)]) {
+          if (freed >= over && go.length >= many) break;
           go.push(k);
           freed += x.size;
         }
-        if (freed < over) return done(rejection(TOO_MANY, "uploads waiting for a prompt are 20 MiB at most together: send the prompt first"));
-        for (const k of go) this.uploads.delete(k);
+        if (freed < over || go.length < many) return done(rejection(TOO_MANY, `uploads waiting for a prompt are ${UPLOAD_MAX >> 20} MiB at most together: send the prompt first`));
+        for (const k of go) this.dropUpload(k);
       }
-      held = { parts: [], received: 0, size: Number(u.size), name: u.name, mediaType: u.mediaType, done: false, at: this.now() };
+      let dir: string | undefined;
+      try {
+        const root = this.o.uploadsDir?.() ?? join(attachmentsBase(), ".pircd");
+        mkdirSync(root, { recursive: true, mode: 0o700 });
+        this.sweepUploads(root);
+        // What the other uploads still have to write, beside this one.
+        let coming = Number(u.size);
+        for (const x of this.uploads.values()) coming += x.size - x.received;
+        const free = (this.o.diskFree ?? diskFree)(root);
+        if (free - coming < DISK_SPARE) return bad(`the computer's disk has ${mib(free)} free, not enough for ${mib(Number(u.size))}`);
+        dir = mkdtempSync(join(root, "u-"));
+        held = { dir, fd: openSync(join(dir, ".part"), "wx", 0o600), received: 0, size: Number(u.size), name: u.name, mediaType: u.mediaType, done: false, at: this.now() };
+      } catch (e) {
+        if (dir) rmSync(dir, { recursive: true, force: true });
+        return bad(`the computer cannot save the upload: ${e instanceof Error ? e.message : String(e)}`);
+      }
       this.uploads.set(key, held);
+      this.uploadTimer ??= this.idleUploads();
     }
-    if (!held || held.done || Number(u.offset) !== held.received) return bad("an upload's parts come in order, from offset 0");
+    if (!held) return bad("the computer holds no such upload: send it again from offset 0");
+    if (u.offset > 0n && u.data.length > 0 && Number(u.offset) + u.data.length <= held.received) {
+      held.at = this.now();
+      return accepted();
+    }
+    if (held.done || Number(u.offset) !== held.received) return bad(`the upload has ${held.received} bytes: its next part starts there`);
     if (held.received + u.data.length > held.size) return bad("more than the upload's size");
-    held.parts.push(u.data);
+    try {
+      for (let n = 0; n < u.data.length; ) n += writeSync(held.fd!, u.data, n);
+    } catch (e) {
+      this.dropUpload(key);
+      return bad((e as NodeJS.ErrnoException).code === "ENOSPC" ? "the computer's disk is full" : `the computer cannot save the upload: ${e instanceof Error ? e.message : String(e)}`);
+    }
     held.received += u.data.length;
     held.at = this.now();
     if (u.last) {
       if (held.received !== held.size) return bad("the upload's parts do not add up to its size");
+      const fd = held.fd!;
+      held.fd = undefined;
       held.done = true;
+      try {
+        closeSync(fd);
+      } catch (e) {
+        this.dropUpload(key);
+        return bad(`the computer cannot save the upload: ${e instanceof Error ? e.message : String(e)}`);
+      }
     }
-    const reply = create(SessionReplySchema, { body: { case: "accepted", value: {} } });
-    if (dedupe) this.replies.set(dedupe, { reply, at: this.now() });
-    done(reply);
+    accepted();
+  }
+
+  // An upload let go, its file gone.
+  private dropUpload(key: string): void {
+    const u = this.uploads.get(key);
+    if (!u) return;
+    this.uploads.delete(key);
+    try {
+      if (u.fd !== undefined) closeSync(u.fd);
+      rmSync(u.dir, { recursive: true, force: true });
+    } catch (e) {
+      this.o.log(`upload: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  // Idle uploads dropped every minute while any is held, with no command
+  // needed to notice them.
+  private idleUploads(): NodeJS.Timeout {
+    const t = setTimeout(() => {
+      this.uploadTimer = undefined;
+      this.expireUploads();
+      if (this.uploads.size) this.uploadTimer = this.idleUploads();
+    }, 60_000);
+    t.unref();
+    return t;
+  }
+
+  private expireUploads(): void {
+    const idle = this.now() - UPLOAD_IDLE_MS;
+    for (const [k, u] of this.uploads) if (u.at < idle && !u.prompting) this.dropUpload(k);
+  }
+
+  // What an earlier pircd left (it stopped, or handed over, holding
+  // uploads), gone once idle as long as its own would be.
+  private sweepUploads(root: string): void {
+    if (this.uploadsSwept) return;
+    this.uploadsSwept = true;
+    const held = new Set([...this.uploads.values()].map((u) => u.dir));
+    for (const name of readdirSync(root)) {
+      const dir = join(root, name);
+      if (!name.startsWith("u-") || held.has(dir)) continue;
+      try {
+        const at = Math.max(statSync(dir).mtimeMs, statSync(join(dir, ".part"), { throwIfNoEntry: false })?.mtimeMs ?? 0);
+        if (Date.now() - at > UPLOAD_IDLE_MS) rmSync(dir, { recursive: true, force: true });
+      } catch {
+        // Gone already, or another's to sweep.
+      }
+    }
   }
 
   private expire(): void {
@@ -1295,7 +1450,7 @@ export class ModelHost {
       if (r.at >= old) break;
       this.replies.delete(k);
     }
-    for (const [k, u] of this.uploads) if (u.at < old) this.uploads.delete(k);
+    this.expireUploads();
   }
 
   private computer(c: Client, clientSeq: bigint, r: ComputerRequest): void {

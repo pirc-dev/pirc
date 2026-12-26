@@ -8,6 +8,22 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- pircd: a message's files can come to 512 MiB (from 20 MiB). pircd
+  writes each upload to disk as its parts come, and keeps it 15 minutes
+  after its last part, so an app paused part way carries on from its last
+  part answered; a part sent again is accepted again. A file the
+  computer's disk has no room for is refused, saying so. The agent gets a
+  file by its path (local version 5); photos still come inline, up to
+  20 MiB together, and a bigger one as a file. Every file to an adapter
+  from before this release still comes inline, 20 MiB at most: it needs
+  updating to take more. pircd's uploads and the files agents get live
+  in /var/tmp on Linux (unless TMPDIR is set), not in /tmp, which is
+  often memory. Apps and the web app set their own
+  limit.
+- Claude Code: a message's files of any kind reach Claude, not only
+  photos. Each is kept where pi keeps a client's files (private to the
+  user, swept after a day) and named in the prompt by its path, which
+  Claude reads with its own tools; the chat shows it by name.
 - pircd: a session's info says what it is doing now, for a list: its
   newest tool call still running, by kind and in a line (SessionInfo
   `doing`, and `doing` on today's announcements), changing at most every

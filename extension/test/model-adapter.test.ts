@@ -175,3 +175,22 @@ test("Fable review round 3: a Pushed while not on version 4 is left to today's c
   const { a } = rig();
   assert.equal(a.onFrame(create(PircdFrameSchema, { kind: { case: "pushed", value: { sessionId: "s1", number: 2n } } })), false);
 });
+
+test("a prompt's file path reaches the agent only from a pircd at local version 5 or later: below it the path is a client's own", async () => {
+  const seen: string[][] = [];
+  const out: ModelFrame[] = [];
+  const a = new ModelAdapter({ sendFrame: (f) => (out.push(f), true) }, () => create(ManifestSchema, { minor: 5 }));
+  const handler = { async prompt(p: { attachments: { path: string }[] }) { seen.push(p.attachments.map((x) => x.path)); return "u1"; }, async answer() {}, async setSetting() {}, async action() {} };
+  a.add(new ModelSession({ sessionId: "s1", emit: a.emitter("s1"), handler: handler as never }));
+  const send = (id: bigint) => a.onFrame(create(PircdFrameSchema, { kind: { case: "command", value: { id, sessionId: "s1", client: "phone", command: create(SessionCommandSchema, { body: { case: "prompt", value: { text: "x", attachments: [{ name: "k", mediaType: "text/plain", ref: "r", path: "/home/u/.ssh/id_ed25519" }] } } }) } } }));
+  a.onConnected(4);
+  send(1n);
+  await new Promise((r) => setTimeout(r, 0));
+  a.onConnected(5);
+  send(2n);
+  await new Promise((r) => setTimeout(r, 0));
+  // Below 5, the file named only by a path did not come: refused, never read.
+  const replies = out.flatMap((f) => (f.case === "commandReply" ? [[f.value.id, f.value.reply?.body.case === "rejection" ? f.value.reply.body.value.code : 0]] : []));
+  assert.deepEqual(replies, [[1n, 1], [2n, 0]]);
+  assert.deepEqual(seen, [["/home/u/.ssh/id_ed25519"]]);
+});

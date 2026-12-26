@@ -7,7 +7,10 @@
 // Older in flight is answered when its session ends, and an instance's
 // sessions stay while one of its links is open.
 import assert from "node:assert/strict";
-import { mock, test } from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, mock, test } from "node:test";
 
 import { create, fromJson, toBinary, type JsonValue } from "@bufbuild/protobuf";
 import { PiFrameSchema } from "@pirc/protocol/local";
@@ -18,10 +21,12 @@ import { ADAPTER, HELD_BYTES, ModelHost, UPLOAD_PART_MAX } from "../src/pircd/mo
 const pi = (j: JsonValue) => fromJson(PiFrameSchema, j);
 const FRAME = 1 << 20;
 
-function setup() {
+function setup(o: { version?: number; free?: number; now?: () => number } = {}) {
   const toAdapter: { case: string; value: Record<string, unknown> }[] = [];
-  const m = new ModelHost({ pircdVersion: "dev", computer: () => create(ComputerSchema), log: () => {}, invalidCode: 4, epoch: "E" });
-  const a = { instance: "i", send: (k: unknown) => void toAdapter.push(k as (typeof toAdapter)[0]) };
+  const dir = mkdtempSync(join(tmpdir(), "pirc-uploads-"));
+  after(() => rmSync(dir, { recursive: true, force: true }));
+  const m = new ModelHost({ pircdVersion: "dev", computer: () => create(ComputerSchema), log: () => {}, invalidCode: 4, epoch: "E", uploadsDir: () => dir, diskFree: () => o.free ?? 2 ** 40, ...(o.now ? { now: o.now } : {}) });
+  const a = { instance: "i", version: o.version, send: (k: unknown) => void toAdapter.push(k as (typeof toAdapter)[0]) };
   m.adapterConnected(a);
   m.adapterFrame(a, pi({ snapshot: { sessionId: "s", state: { info: { sessionId: "s" } } } }));
   const got: HostFrame[] = [];
@@ -30,7 +35,7 @@ function setup() {
   send({ hello: { models: [2] } });
   send({ send: { clientSeq: "1", ref: { instance: "i", session: "s" }, subscribe: {} } });
   got.length = 0;
-  return { m, a, got, send, toAdapter };
+  return { m, a, got, send, toAdapter, dir };
 }
 
 // A path of `n` entries, each of `text`, ids `${prefix}0`... in order.
@@ -137,7 +142,7 @@ test("a device's unfinished uploads are held by their declared size", () => {
   const { m } = setup();
   const log: string[] = [];
   const from = sender(7, log, "up");
-  const part = (ref: string, offset: number, n: number) => fromJson(SessionCommandSchema, { upload: { ref, offset: String(offset), size: String(19 << 20), data: Buffer.alloc(n).toString("base64"), last: false, name: "f", mediaType: "x/y" } });
+  const part = (ref: string, offset: number, n: number) => fromJson(SessionCommandSchema, { upload: { ref, offset: String(offset), size: String(500 << 20), data: Buffer.alloc(n).toString("base64"), last: false, name: "f", mediaType: "x/y" } });
   for (let i = 0; i < 4; i++) m.sessionCommand("i", "s", part(`u${i}`, 0, 1), from as never);
   for (let i = 0; i < 4; i++) m.sessionCommand("i", "s", part(`u${i}`, 1, 1024), from as never);
   // Each start made room by evicting the one before: only the newest is held.
@@ -232,7 +237,7 @@ test("an upload part's kept reply is answered only while the upload holds it", (
   const { m } = setup();
   const log: string[] = [];
   const from = sender(7, log, "up");
-  const part = (key: string, ref: string, offset: number) => fromJson(SessionCommandSchema, { idempotencyKey: key, upload: { ref, offset: String(offset), size: String(12 << 20), data: Buffer.alloc(1000).toString("base64"), last: false, name: "f", mediaType: "x/y" } });
+  const part = (key: string, ref: string, offset: number) => fromJson(SessionCommandSchema, { idempotencyKey: key, upload: { ref, offset: String(offset), size: String(300 << 20), data: Buffer.alloc(1000).toString("base64"), last: false, name: "f", mediaType: "x/y" } });
   m.sessionCommand("i", "s", part("u1", "U", 0), from as never);
   m.sessionCommand("i", "s", part("u2", "U", 1000), from as never);
   // V makes room: U, unfinished, goes.

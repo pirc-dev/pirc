@@ -20,7 +20,9 @@ syntax = "proto3";
 // adapter (the pi extension, the Claude Code and Codex bridges) says which
 // agent it runs (Manifest), sends each session whole when it connects
 // (Snapshot) and then its events (Events), and carries out clients'
-// commands (Command, answered by CommandReply). A frame of a later version
+// commands (Command, answered by CommandReply). Version 5 passes a
+// prompt's file as the path pircd saved it to (Attachment.path) rather
+// than its bytes. A frame of a later version
 // is never sent to a pi that negotiated an earlier one. "A pi" in these
 // comments is any adapter from version 4 on.
 package pirc.local.v1alpha1;

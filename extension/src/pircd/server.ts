@@ -255,7 +255,7 @@ export class Pircd {
         this.carry.add(pi.carried);
       }
       if (v >= 4 && this.carry && pi.instanceId) {
-        pi.adapter = { instance: pi.instanceId, send: (kind) => this.send(pi, kind) };
+        pi.adapter = { instance: pi.instanceId, version: v, send: (kind) => this.send(pi, kind) };
         this.carry.model.adapterConnected(pi.adapter);
       }
       return;

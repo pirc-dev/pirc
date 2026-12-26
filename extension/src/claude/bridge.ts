@@ -21,6 +21,7 @@ import { ModelAdapter } from "../model/adapter.ts";
 import type { PiFrameKind } from "../pircd/wire.ts";
 import { MODEL_MINOR } from "../pircd/wire.ts";
 import { ClaudeSession, photoLine, type MarkStore } from "./model.ts";
+import { Uploads } from "../attachments.ts";
 import { readLines } from "./lines.ts";
 import { HistoryParts } from "./parts.ts";
 import { pastSessions, queuedOf, stampsOf, stepsOf, summariesOf, titleOf } from "./past.ts";
@@ -59,6 +60,14 @@ const PIRCD = join(dirname(fileURLToPath(import.meta.url)), "pircd.mjs");
 
 // Where a client's photos are saved, a folder per session.
 const PHOTOS = join(tmpdir(), "pirc-claude");
+// A client's other files, where pi keeps them (attachments.ts): a folder
+// per session, private to the user; a day old, swept as the bridge starts.
+const files = new Uploads();
+try {
+  files.sweep();
+} catch {
+  // A directory that is not the user's own: saving a file says so.
+}
 
 // A client's prompt: its photos saved where Claude Code can read them, named
 // in the prompt.
@@ -178,9 +187,9 @@ const s = standIn(
     pircd: PIRCD,
     offline: (joined) => (joined ? "PiRC: pircd is off (\"pircd\": false in host.json, or PIRC_PIRCD=0)" : "PiRC: not joined (/pirc join)"),
     model: {
-      connected: (send) => {
+      connected: (send, version) => {
         toPircd = send;
-        adapter.onConnected();
+        adapter.onConnected(version);
       },
       lost: () => {
         toPircd = undefined;
@@ -501,6 +510,7 @@ function modelLine(e: Record<string, any>): void {
         emit: (b) => adapter.emitter(c.model.sessionId)(b),
         savePhoto,
         readPhoto,
+        saveFile: (sessionId, client, a) => (a.path ? files.takeFile(sessionId || "session", client, a.name, a.mediaType, a.path) : files.saveWhole(sessionId || "session", client, a.name, a.mediaType, a.inline)),
         keepSent,
         title: titleOf,
         stamps: stampsOf,

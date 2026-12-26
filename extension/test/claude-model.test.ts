@@ -1239,3 +1239,38 @@ test("a mark that cannot be kept is refused and changes nothing", async () => {
   c.model.flush();
   assert.equal(reduce(emptyState(), sent).info?.hidden, false);
 });
+
+test("a client's other file is kept where Claude reads it and named in the prompt by its line; the chat and the history show it by name", async () => {
+  const sent: SessionEvent[] = [];
+  const plugin: Record<string, unknown>[] = [];
+  const kept: { client: string; path: string }[] = [];
+  const c = new ClaudeSession({
+    version: "1", models: MODELS, emit: (b) => sent.push(...b), savePhoto: () => "/tmp/p.png", title: () => undefined,
+    command: async (x) => (plugin.push(x), { ok: true, text: "" }),
+    saveFile: (_s, client, a) => (kept.push({ client, path: a.path }), { path: `/tmp/pirc-attachments-1/s1/x/${a.name}`, name: a.name, mimeType: a.mediaType, size: 9 }),
+  });
+  c.onLine({ t: "hello", sessionId: "s1", cwd: "/w", transcript: "/t.jsonl", model: "claude-sonnet-5-5", history: [
+    { role: "user", text: "and this\n\n[pirc attachment] /tmp/pirc-attachments-1/s1/y/old.mov (video/quicktime, 42 bytes)" },
+  ] });
+  const ok = await c.model.command(create(SessionCommandSchema, { idempotencyKey: "k", body: { case: "prompt", value: { text: "watch", attachments: [
+    { name: "clip.mp4", mediaType: "video/mp4", size: 9n, ref: "r", path: "/pircd/u-1/.part" },
+    { mediaType: "image/png", inline: new Uint8Array([1]) },
+    { name: "huge.png", mediaType: "image/png", size: 9n, ref: "q", path: "/pircd/u-2/.part" },
+  ] } } }), "phone");
+  assert.equal(ok.body.case, "accepted");
+  // A photo pircd passed by its path (too big to see) is kept as a file.
+  assert.deepEqual(kept, [{ client: "phone", path: "/pircd/u-1/.part" }, { client: "phone", path: "/pircd/u-2/.part" }]);
+  assert.deepEqual(plugin.at(-1), { c: "prompt", text: "watch\n\n[Photo from PiRC: /tmp/p.png]\n\n[pirc attachment] /tmp/pirc-attachments-1/s1/x/clip.mp4 (video/mp4, 9 bytes)\n[pirc attachment] /tmp/pirc-attachments-1/s1/x/huge.png (image/png, 9 bytes)", wait: undefined });
+  c.model.flush();
+  const s = reduce(emptyState(), sent);
+  assert.deepEqual(users(s).map((u) => [u.text, u.attachments.map((a) => [a.name, a.mediaType, Number(a.size)])]), [
+    ["and this", [["old.mov", "video/quicktime", 42]]],
+    ["watch", [["", "image/png", 1], ["clip.mp4", "video/mp4", 9], ["huge.png", "image/png", 9]]],
+  ]);
+});
+
+test("without a place for files, Claude Code takes photos only", async () => {
+  const { cmd } = rig();
+  const no = await cmd({ case: "prompt", value: { text: "x", attachments: [{ name: "a.pdf", mediaType: "application/pdf", size: 1n, inline: new Uint8Array([1]) }] } });
+  assert.equal(no.body.case === "rejection" && no.body.value.code, 8);
+});

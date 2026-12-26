@@ -6,7 +6,7 @@
 // On every connection, the first and each after a reconnect, pircd may hold
 // nothing: the Manifest goes first, then a Snapshot of every session, and a
 // session's Events only after its Snapshot on that connection.
-import { create, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
+import { clone, create, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import {
   CommandReplySchema,
   EventsSchema,
@@ -18,7 +18,7 @@ import {
 } from "@pirc/protocol/local";
 import { EntrySchema, pageFrom, PageSchema, SessionStateSchema, type Entry, type SessionEvent, type SessionState } from "@pirc/protocol/session";
 
-import { PastSessionsSchema, type ListPastSessions } from "@pirc/protocol/v2";
+import { PastSessionsSchema, SessionCommandSchema, type ListPastSessions, type SessionCommand } from "@pirc/protocol/v2";
 
 import { FAILED, GONE, NOT_OFFERED, Refused, rejection, snapshotState, tail, WINDOW_BYTES, type ModelSession } from "./session.ts";
 
@@ -50,6 +50,9 @@ export class ModelAdapter {
   // The sessions whose Snapshot went on this connection.
   private shown = new Set<string>();
   private connected = false;
+  // The local version connected at: below 5, a prompt's file never comes
+  // by its path (Attachment.path), and a path in one is a client's own.
+  private version = 4;
   // Counts connections, so a reply knows the one its request came on.
   private connection = 0;
 
@@ -82,8 +85,9 @@ export class ModelAdapter {
     this.shown.delete(sessionId);
   }
 
-  /** The link connected at version 4 (again). */
-  onConnected(): void {
+  /** The link connected at version 4 or later (again). */
+  onConnected(version = 4): void {
+    this.version = version;
     this.connection++;
     this.connected = true;
     this.shown.clear();
@@ -132,7 +136,7 @@ export class ModelAdapter {
         const reply = (r: ReturnType<typeof rejection>) => this.replyOn(on, { case: "commandReply", value: create(CommandReplySchema, { id: c.id, reply: r }) });
         if (!s) reply(rejection(GONE, "that session has ended"));
         else if (!c.command) reply(rejection(NOT_OFFERED, "no command"));
-        else void s.command(c.command, c.client).then(reply, (e) => {
+        else void s.command(this.version >= 5 ? c.command : withoutPaths(c.command), c.client).then(reply, (e) => {
           this.log(`command: ${e}`);
           reply(rejection(FAILED, String(e)));
         });
@@ -208,4 +212,13 @@ function split(state: SessionState): SessionState[] {
     n += b;
   }
   return parts.map((p, i) => (i === 0 ? { ...state, entries: p } : create(SessionStateSchema, { entries: p })));
+}
+
+// A command whose prompt names no file by its path: what a pircd below
+// local version 5 passes on is the client's, never a file pircd saved.
+function withoutPaths(c: SessionCommand): SessionCommand {
+  if (c.body.case !== "prompt" || !c.body.value.attachments.some((a) => a.path)) return c;
+  const copy = clone(SessionCommandSchema, c);
+  if (copy.body.case === "prompt") for (const a of copy.body.value.attachments) a.path = "";
+  return copy;
 }

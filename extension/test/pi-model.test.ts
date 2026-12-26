@@ -28,6 +28,7 @@ async function setup() {
     sessionId: "s1",
     emit: (b) => sent.push(...b),
     saveFile: (_client, name, mimeType, data) => ({ path: `/tmp/up/${name}`, name, mimeType, size: data.length }),
+    takeFile: (_client, name, mimeType, path) => ({ path: `/tmp/took/${name}`, name, mimeType, size: path.length }),
   });
   await model.load();
   live.onAnnouncementChanged();
@@ -294,6 +295,15 @@ test("Fable review round 2: Reload is pi/reload; the branches come from pi's tre
   pi.persist(echo);
   const filed = await filing;
   assert.equal(filed.body.case, "accepted", JSON.stringify(filed.body.value));
+  // A file pircd saved comes by its path, and is taken from there.
+  const taking = cmd({ case: "prompt", value: { text: "watch this", attachments: [{ name: "b.mp4", mediaType: "video/mp4", size: 9n, ref: "r", path: "/x/.part" }] } });
+  await wait(10);
+  const asked2 = pi.sent.at(-1)?.content;
+  assert.match(JSON.stringify(asked2), /\/tmp\/took\/b\.mp4/);
+  const echo2 = user(typeof asked2 === "string" ? asked2 : "watch this");
+  live.onMessageEnd(echo2);
+  pi.persist(echo2);
+  assert.equal((await taking).body.case, "accepted");
   live.dispose();
 });
 

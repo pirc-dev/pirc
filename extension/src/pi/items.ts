@@ -77,7 +77,7 @@ export function images(imgs: readonly Pick<Image, "mimeType" | "data">[], ref?: 
   for (const [n, i] of imgs.entries()) {
     const fits = i.data.length <= room;
     if (fits) room -= i.data.length;
-    out.push({ $typeName: "pirc.v2alpha1.Attachment", name: "", mediaType: i.mimeType, size: BigInt(i.data.length), ref: ref?.(n) ?? "", inline: fits ? i.data : new Uint8Array() });
+    out.push({ $typeName: "pirc.v2alpha1.Attachment", name: "", mediaType: i.mimeType, size: BigInt(i.data.length), ref: ref?.(n) ?? "", inline: fits ? i.data : new Uint8Array(), path: "" });
   }
   return out;
 }
@@ -149,7 +149,7 @@ export function modelEntries(conv: readonly ConversationItem[], parent = "", kep
         const [text, cut] = cutText(b.value.text);
         // A client's files, named as pi has them (the file stays on the
         // computer): photos and files alike.
-        const files = b.value.attachments.map((f) => ({ $typeName: "pirc.v2alpha1.Attachment" as const, name: f.name, mediaType: f.mimeType, size: f.size, ref: "", inline: new Uint8Array() }));
+        const files = b.value.attachments.map((f) => ({ $typeName: "pirc.v2alpha1.Attachment" as const, name: f.name, mediaType: f.mimeType, size: f.size, ref: "", inline: new Uint8Array(), path: "" }));
         push({ ...base, id: c.entryId, cut, kind: { case: "user", value: { text, attachments: [...images(b.value.images, (i) => imageRef(c.entryId, i)), ...files], from: 0 } } }, c.entryId);
         break;
       }

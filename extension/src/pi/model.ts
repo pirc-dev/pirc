@@ -78,6 +78,8 @@ export interface PiModelOptions {
   now?: () => number;
   /** Saves a client's file (not a photo) where pi can read it. */
   saveFile?: (client: string, name: string, mimeType: string, data: Uint8Array) => Saved;
+  // A file pircd saved (Attachment.path), kept as saveFile keeps one.
+  takeFile?: (client: string, name: string, mimeType: string, path: string) => Saved;
   /** What pi-subagents runs beside the session (subagents.ts). */
   subagents?: {
     list(): Subagent[];
@@ -438,13 +440,18 @@ export class PiModel {
         if (p.delivery > 3) throw new Refused(NOT_OFFERED, "pi takes a prompt now, steering, or queued after the turn");
         // Photos go to the model; other files are saved where pi reads
         // them, and named in the prompt, as Live names a client's files.
-        const photos = p.attachments.filter((a) => a.mediaType.startsWith("image/"));
-        const others = p.attachments.filter((a) => !a.mediaType.startsWith("image/"));
+        // A photo pircd passes by its path (too big to see) is a file.
+        const photos = p.attachments.filter((a) => a.mediaType.startsWith("image/") && !a.path);
+        const others = p.attachments.filter((a) => !a.mediaType.startsWith("image/") || a.path);
         if (others.length && !this.o.saveFile) throw new Refused(NOT_OFFERED, "pi takes photos only here");
         const images = photos.map((a) => ({ $typeName: "pirc.v1alpha1.Image" as const, mimeType: a.mediaType, data: a.inline }));
         let files: Saved[];
         try {
-          files = others.map((a) => this.o.saveFile!(client, a.name, a.mediaType, a.inline));
+          files = others.map((a) => {
+            if (!a.path) return this.o.saveFile!(client, a.name, a.mediaType, a.inline);
+            if (!this.o.takeFile) throw new Error("pi takes files inline only here");
+            return this.o.takeFile(client, a.name, a.mediaType, a.path);
+          });
         } catch (e) {
           throw new Refused(INVALID, e instanceof Error ? e.message : String(e));
         }

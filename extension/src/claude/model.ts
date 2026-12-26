@@ -7,9 +7,10 @@ import { create } from "@bufbuild/protobuf";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { Place } from "@pirc/protocol";
 import type { Attachment, EntrySchema, FileChange, Option, Request } from "@pirc/protocol/session";
-import { OptionSchema } from "@pirc/protocol/session";
+import { AttachmentSchema, OptionSchema } from "@pirc/protocol/session";
 
 import { cutText, fileChange, images } from "../pi/items.ts";
+import { splitAttachments, withAttachments, type Saved } from "../attachments.ts";
 import { bytesAsked, bytesReply } from "../model/detail.ts";
 import { nextNumber, noticeText, plainText } from "../notice.ts";
 import { ANSWERED, ANSWERED_OUTSIDE, BUSY, CONFLICT, FAILED, INVALID, DISMISSED, GONE, ModelSession, NOT_OFFERED, pinPlace, Refused, TIMED_OUT, WITHDRAWN, type Handler } from "../model/session.ts";
@@ -59,6 +60,12 @@ export interface ClaudeOptions {
   savePhoto: (sessionId: string, data: Uint8Array, mediaType: string) => string;
   /** A photo savePhoto saved, read back for the history; undefined when gone. */
   readPhoto?: (path: string) => Uint8Array | undefined;
+  /**
+   * Keeps a client's other file where Claude Code can read it, from the
+   * path pircd saved it to (Attachment.path) or its bytes: the file's place
+   * (attachments.ts takeFile and saveWhole).
+   */
+  saveFile?: (sessionId: string, client: string, a: { name: string; mediaType: string; inline: Uint8Array; path: string }) => Saved;
   /**
    * An image Claude sent the person (SendUserFile), kept beside the photos:
    * the copy's path, which readPhoto reads; undefined when it is no image
@@ -398,10 +405,12 @@ export class ClaudeSession {
       // What no person sent says so, in a line, not as Claude Code's tags.
       const told = noPerson(raw);
       // A client's photos, named in the prompt, shown as photos.
-      const { text, paths } = photoPaths(told ?? typed(raw));
+      const { text: said, paths } = photoPaths(told ?? typed(raw));
+      // And its other files, named in lines of their own at the end.
+      const { text, attachments: files } = splitAttachments(said);
       const found = paths.map((p) => this.o.readPhoto?.(p));
       // A photo gone from its file has no bytes to fetch either.
-      const attachments = images(paths.map((p, i) => ({ mimeType: photoType(p), data: found[i] ?? new Uint8Array() })), (i) => (found[i] ? this.photoRef(paths[i]) : ""));
+      const attachments = [...images(paths.map((p, i) => ({ mimeType: photoType(p), data: found[i] ?? new Uint8Array() })), (i) => (found[i] ? this.photoRef(paths[i]) : "")), ...files.map((f) => fileShown({ name: f.name, mimeType: f.mimeType, size: Number(f.size) }))];
       if (!text && !attachments.length) return;
       if (startsTurn || !turnId) turnId = `h${++turns}`;
       out.push({ id: this.id(`h${n++}`), turnId, at, ...this.cut(text, (t) => ({ kind: { case: "user" as const, value: { text: t, attachments, from: told !== undefined ? 3 : 0 } } })) });
@@ -535,7 +544,7 @@ export class ClaudeSession {
     this.model.write([{ id, turnId: this.working ? this.turnId() : `t${this.turn + 1}`, at: BigInt(this.now()), ...this.cut(text, (t) => ({ kind: { case: "user" as const, value: { text: t, attachments, from, client, idempotencyKey } } })) }]);
     // Latest's 0 is the agent's reply: a prompt whose sender is not known
     // is still a person's, and previews as one.
-    this.model.infoChange({ latest: { from: from || 1, text: previewText(text, attachments.length), at: BigInt(this.now()) } });
+    this.model.infoChange({ latest: { from: from || 1, text: previewText(text, attachments), at: BigInt(this.now()) } });
     return id;
   }
 
@@ -940,24 +949,34 @@ export class ClaudeSession {
         return bytesReply(path ? this.o.readPhoto?.(path) : undefined, path ? photoType(path) : "", offset);
       },
       prompt: async (p, client, key) => {
-        // Refused before any photo is saved: a refused prompt leaves none.
-        if (p.attachments.some((at) => !at.mediaType.startsWith("image/"))) throw new Refused(NOT_OFFERED, "Claude Code takes photos only");
+        // Refused before any file is saved: a refused prompt leaves none.
+        // A photo pircd passes by its path (too big to see) is a file.
+        const photos = p.attachments.filter((at) => at.mediaType.startsWith("image/") && !at.path);
+        const others = p.attachments.filter((at) => !at.mediaType.startsWith("image/") || at.path);
+        if (others.length && !this.o.saveFile) throw new Refused(NOT_OFFERED, "Claude Code takes photos only here");
         if (!p.command && !p.text.trim() && !p.attachments.length) throw new Refused(INVALID, "an empty prompt");
         if (p.delivery > 2) throw new Refused(NOT_OFFERED, "Claude Code takes a prompt now or into the turn under way");
         const steer = p.delivery === 2;
         if (this.working && !steer) throw new Refused(BUSY, "Claude is working: steer, or wait for the turn to end");
         // A listed command (ModelSession checked it runs from here).
         if (p.command) {
-          if (p.attachments.length) throw new Refused(INVALID, "a command takes no photos");
+          if (p.attachments.length) throw new Refused(INVALID, "a command takes no files");
           await must({ c: "run", command: p.command, args: p.text });
           return this.user(`/${p.command}${p.text ? ` ${p.text}` : ""}`, 2, client, key);
         }
-        // Claude reads each photo from its file; the chat shows the photo.
-        const paths = p.attachments.map((at) => this.o.savePhoto(this.model.sessionId, at.inline, at.mediaType));
-        const text = [p.text, ...paths.map(photoLine)].join("\n\n").trim();
+        // Claude reads each photo and file from its own file, named in the
+        // prompt; the chat shows the photo, and the file by its name.
+        let files: Saved[];
+        try {
+          files = others.map((at) => this.o.saveFile!(this.model.sessionId, client, at));
+        } catch (e) {
+          throw new Refused(INVALID, e instanceof Error ? e.message : String(e));
+        }
+        const paths = photos.map((at) => this.o.savePhoto(this.model.sessionId, at.inline, at.mediaType));
+        const text = withAttachments([p.text, ...paths.map(photoLine)].join("\n\n").trim(), files);
         await must({ c: "prompt", text, wait: steer ? false : undefined });
         // The plugin does not hear its own prompt back: the entry is ours.
-        return this.user(p.text.trim(), 2, client, key, images(p.attachments.map((a) => ({ mimeType: a.mediaType, data: a.inline })), (i) => this.photoRef(paths[i])));
+        return this.user(p.text.trim(), 2, client, key, [...images(photos.map((a) => ({ mimeType: a.mediaType, data: a.inline })), (i) => this.photoRef(paths[i])), ...files.map(fileShown)]);
       },
       answer: async (a, r, client) => {
         const decision = this.decide(r, a);
@@ -1230,6 +1249,11 @@ export function photoPaths(text: string): { text: string; paths: string[] } {
   return { text: paths.length ? rest.trim() : text, paths };
 }
 
+/** A file a prompt named, as its entry shows it: by its name, with no bytes to fetch. */
+function fileShown(f: Pick<Saved, "name" | "mimeType" | "size">): Attachment {
+  return create(AttachmentSchema, { name: f.name, mediaType: f.mimeType, size: BigInt(f.size) });
+}
+
 /** A saved photo's media type, from its name (savePhoto's). */
 export function photoType(path: string): string {
   const ext = /\.([a-z0-9]+)$/.exec(path)?.[1] ?? "png";
@@ -1237,8 +1261,12 @@ export function photoType(path: string): string {
 }
 
 /** A user message's preview: its text, or what it sent instead. */
-function previewText(text: string, photos: number): string {
-  return text ? text.slice(0, 300) : photos > 1 ? `${photos} images` : photos ? "An image" : "";
+function previewText(text: string, attachments: Attachment[]): string {
+  if (text) return text.slice(0, 300);
+  const photos = attachments.filter((a) => a.mediaType.startsWith("image/")).length;
+  const files = attachments.length - photos;
+  if (files) return files > 1 ? `${files} files` : `A file: ${attachments.find((a) => !a.mediaType.startsWith("image/"))!.name}`;
+  return photos > 1 ? `${photos} images` : photos ? "An image" : "";
 }
 
 export function typed(text: string): string {

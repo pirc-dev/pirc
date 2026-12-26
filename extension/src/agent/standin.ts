@@ -74,7 +74,7 @@ export interface Agent {
 }
 
 export interface ModelHooks {
-  connected(send: (f: PiFrameKind) => boolean): void;
+  connected(send: (f: PiFrameKind) => boolean, version: number): void;
   lost(): void;
   /** True when the frame was the model's. */
   frame(f: PircdFrame): boolean;
@@ -478,7 +478,7 @@ export function standIn(agent: Agent, first: Model) {
       // The bridge's pircd joins the computer's builds, so that the newest
       // installed runs (pircd/builds.ts); agent.version is the PiRC release.
       ...(agent.pircd ? { build: { version: agent.version, file: agent.pircd } } : {}),
-      ...(agent.model && pircdSettings(config).model ? { maxVersion: 4 } : {}),
+      ...(agent.model && pircdSettings(config).model ? { maxVersion: 5 } : {}),
       // The model's settings reach the pircd it starts only with the model on.
       env: cleanEnv(process.env, !!agent.model && pircdSettings(config).model),
       systemd: process.platform === "linux" && existsSync(`/run/user/${userInfo().uid}/systemd/private`),
@@ -494,7 +494,7 @@ export function standIn(agent: Agent, first: Model) {
             if (st.welcome.version >= 4 && agent.model) {
               // The session goes on the model; the stand-in's own carrying waits.
               agent.status("shared on PiRC");
-              agent.model.connected((f) => l.sendFrame(f));
+              agent.model.connected((f) => l.sendFrame(f), st.welcome.version);
               return host.usePircd({ kind: "waiting" });
             }
             agent.model?.lost();

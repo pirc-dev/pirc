@@ -474,6 +474,12 @@ message Attachment {
   // image may come inline.
   string ref = 4;
   bytes inline = 5;
+  // Only from pircd to an adapter at local version 5 or later, in a
+  // Prompt (local.proto): the file pircd saved the upload to, in place of
+  // inline. pircd removes it once the prompt is done with, so an adapter
+  // keeps it by linking or copying it before it answers. pircd drops any
+  // path a client sets.
+  string path = 6;
 }
 
 message AgentMessage {
@@ -957,19 +963,33 @@ message Read {
 }
 
 // An attachment sent in parts of at most 896 KiB, in order, each answered
-// Accepted; at most 20 MiB in all, and a Prompt's attachments at most
-// 20 MiB together. A device's uploads waiting for a Prompt count by the
-// size each declared, at most 20 MiB together: a new one past that makes
+// Accepted; at most 512 MiB in all, and a Prompt's attachments at most
+// 512 MiB together. A device's uploads waiting for a Prompt count by the
+// size each declared, at most 512 MiB together: a new one past that makes
 // room by dropping the device's oldest unfinished ones, when that makes
-// enough, and is refused, 7, when not. pircd keeps the parts until a Prompt naming `ref` gets
-// a reply after which something ran (so a Prompt refused busy can be sent
-// again with them), or 10 minutes after the last part came. It passes the Prompt
-// to the adapter with each attachment's whole bytes in Attachment.inline
-// (the local link has no 1 MiB frame limit; this is the one place inline
-// may pass 64 KiB). A Prompt naming a ref pircd no longer holds goes to the
-// adapter without those bytes: the adapter answers a key it carried out
-// with its reply, and refuses any other, 1. A ref still incomplete is
-// refused, 1. The idempotency key of each part is its own.
+// enough, and is refused, 7, when not. A first part whose size the
+// computer's disk has no room for is refused, 1, saying so.
+//
+// Parts may be sent before the ones ahead of them are answered; pircd
+// takes them in the order they come. A part already held (sent again, its
+// reply lost) is accepted again; one past the bytes held is refused, 1,
+// and the upload stays as it was, so a client carries on from its last
+// part answered Accepted, under the same ref, after a pause. Offset 0
+// starts the upload afresh.
+//
+// pircd keeps the upload, on disk, until a Prompt naming `ref` gets a
+// reply after which something ran (so a Prompt refused busy can be sent
+// again with it), or 15 minutes after its last part came. It passes the
+// Prompt to the adapter with each file as its path (Attachment.path). A
+// photo, while the photos before it leave room within 20 MiB, and every
+// attachment to an adapter below local version 5 (20 MiB at most
+// together) come as their bytes in Attachment.inline (the local link has
+// no 1 MiB frame limit; this is the one place inline may pass 64 KiB); an
+// adapter takes a photo that comes by its path as a file. A Prompt
+// naming a ref pircd no longer holds goes to the adapter without its
+// bytes: the adapter answers a key it carried out with its reply, and
+// refuses any other, 1. A ref still incomplete is refused, 1. The
+// idempotency key of each part is its own.
 message Upload {
   // Random, from the client (at least 128 bits): two senders under one
   // device key cannot collide.

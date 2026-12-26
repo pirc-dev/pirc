@@ -6,16 +6,17 @@ import type { Socket } from "node:net";
 import { PiFrameSchema, PircdFrameSchema, type PiFrame, type PircdFrame } from "@pirc/protocol/local";
 
 // The local link's versions pircd speaks: 1, pircd's life only; 2, the
-// sessions carried; 3, launching; 4, the session model (local.proto). An
-// adapter offers 4 only when it speaks the model (LinkOptions.maxVersion).
+// sessions carried; 3, launching; 4, the session model; 5, files by path
+// (local.proto). An adapter offers 4 and on only when it speaks the model
+// (LinkOptions.maxVersion).
 export const LOCAL_MIN_VERSION = 1;
-export const LOCAL_MAX_VERSION = 4;
+export const LOCAL_MAX_VERSION = 5;
 // What a pi offers unless it speaks the model.
 export const LOCAL_LEGACY_MAX_VERSION = 3;
 // The minor version of pirc.v2alpha1 this pircd applies (PircdWelcome.minor).
 export const MODEL_MINOR = 5;
 // Above the largest local frame, a prompt with its 20 MiB of attachments
-// inline (model.ts UPLOAD_MAX), with room to spare.
+// inline (model.ts INLINE_MAX), with room to spare.
 export const FRAME_LIMIT = 32 * 1024 * 1024;
 
 export type PiFrameKind = MessageInitShape<typeof PiFrameSchema>["kind"];

@@ -3,7 +3,7 @@
 import { create } from "@bufbuild/protobuf";
 import { AttachmentChunkSchema, AttachmentSchema } from "@pirc/protocol";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -148,4 +148,17 @@ test("a retry naming the same file without its pieces gets the file saved alread
   assert.deepEqual([...readFileSync(fresh.files[0]!.path)], [9]);
   u.endSession("s1");
   assert.match((u.take("s1", "c1", [att("a", "x.pdf", 1)]) as { error: string }).error, /no file came/);
+});
+
+test("a file pircd saved is kept under its name, after pircd removes its own", () => {
+  const r = root();
+  const u = new Uploads(r);
+  const from = join(root(), ".part");
+  writeFileSync(from, Buffer.from([7, 8, 9]), { mode: 0o600 });
+  const f = u.takeFile("s1", "c1", "../clip.mp4", "video/mp4", from);
+  rmSync(from);
+  assert.equal(f.name, "clip.mp4");
+  assert.ok(f.path.startsWith(attachmentsBase(r)));
+  assert.deepEqual([[...readFileSync(f.path)], f.size, f.mimeType], [[7, 8, 9], 3, "video/mp4"]);
+  assert.equal(statSync(f.path).mode & 0o777, 0o600);
 });

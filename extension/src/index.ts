@@ -198,7 +198,7 @@ function linkPircd(root: string, again = false): void {
     },
     enabled: () => pircdSettings(config).enabled && served(),
     command: () => pircdCommand(root, node),
-    ...(settings.model ? { maxVersion: 4 } : {}),
+    ...(settings.model ? { maxVersion: 5 } : {}),
     // One pircd per computer, the newest build: with the model, which the
     // agents' other packages share.
     ...(settings.model ? { build: { version: EXTENSION_VERSION, file: join(root, "pircd.js") } } : {}),
@@ -220,7 +220,7 @@ function linkPircd(root: string, again = false): void {
           version = st.welcome.version;
           mode = RelayMode.UNSPECIFIED;
           if (version >= 4) {
-            adapter().onConnected();
+            adapter().onConnected(version);
             const replies = proc.host.keptReplies();
             if (replies.length) link.sendFrame({ case: "keptReplies", value: { replies } });
           } else model?.lost();

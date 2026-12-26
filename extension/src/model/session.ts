@@ -595,7 +595,7 @@ export class ModelSession {
           } else if (typed && h.isCommandText?.(p.text)) {
             throw new Refused(NOT_OFFERED, `/${typed.name} runs only in the terminal`);
           }
-          if (p.attachments.some((a) => a.ref && !a.inline.length)) throw new Refused(INVALID, "an attachment did not arrive whole: send it again");
+          if (p.attachments.some((a) => a.ref && !a.inline.length && !a.path)) throw new Refused(INVALID, "an attachment did not arrive whole: send it again");
           const id = await h.prompt(p, client, c.idempotencyKey);
           return accepted(id || "");
         }
