@@ -12,7 +12,10 @@ release that needs its parts upgraded together says so here.
   with Stop, through a small contract on pi's event bus
   (`background:started`, `:ended`, `:list` and `:stop`; docs/design.md,
   "Background tasks from any extension"): a command an extension waits
-  on, processes it watches, a timer that will wake the agent.
+  on, processes it watches, a timer that will wake the agent. A `/reload`
+  keeps them listed while extensions send them again; a Stop during one
+  is refused rather than ending pi, as it could for pi-subagents' agents
+  too; at most 50 show per session.
 - pi: `/session`, `/export` and `/copy` run from the app and the web app.
   `/session` shows the session's file, message counts, tokens, context
   use and cost, as pi's does, in a sheet that copies it. `/export` writes

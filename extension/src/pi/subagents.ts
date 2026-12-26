@@ -102,6 +102,11 @@ export class Subagents {
     };
   }
 
+  /** The session shut down: its bus takes no more posts. */
+  shutdown(): void {
+    this.bus = undefined;
+  }
+
   /** Stops a subagent; a workflow run is stopped at the computer. */
   async stop(id: string): Promise<void> {
     const k = this.kids.get(id);
@@ -144,18 +149,30 @@ export class Subagents {
     const bus = this.bus;
     if (!bus) return done(new Error("pi-subagents is not here"));
     const requestId = randomUUID();
+    // A bus whose session has shut down refuses both: pi is reloading.
+    let off: () => void;
+    try {
+      off = bus.on(`${channel}:reply:${requestId}`, (r) => {
+        off();
+        clearTimeout(timer);
+        if (isRecord(r) && r.success === true) done(r.data);
+        else done(new Error((isRecord(r) && str(r.error)) || "pi-subagents refused it"));
+      });
+    } catch {
+      return done(new Error("pi is reloading: try again in a moment"));
+    }
     const timer = setTimeout(() => {
       off();
       done(new Error("pi-subagents did not answer"));
     }, wait);
     timer.unref?.();
-    const off = bus.on(`${channel}:reply:${requestId}`, (r) => {
+    try {
+      bus.emit(channel, { requestId, ...body });
+    } catch {
       off();
       clearTimeout(timer);
-      if (isRecord(r) && r.success === true) done(r.data);
-      else done(new Error((isRecord(r) && str(r.error)) || "pi-subagents refused it"));
-    });
-    bus.emit(channel, { requestId, ...body });
+      done(new Error("pi is reloading: try again in a moment"));
+    }
   }
 
   // What runs now, asked afresh: pi-subagents answers when it is loaded,

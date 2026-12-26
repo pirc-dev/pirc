@@ -4,7 +4,8 @@
 // the box as a background task, its Stop ends it, and it goes. The
 // extension to load is PIRC_TASKS_EXTENSION's, when set: another that
 // follows the contract, its tool called with PIRC_TASKS_CALL's arguments
-// ({pid} the process to watch) and its task named by PIRC_TASKS_TITLE.
+// ({pid} the process to watch) and its task named by PIRC_TASKS_TITLE;
+// PIRC_TASKS_KEPT says its tasks outlive a /reload.
 // Needs tmux and pi on PATH, and Playwright's Chromium.
 import assert from "node:assert/strict";
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
@@ -89,7 +90,7 @@ test("a task another extension runs beside the session shows as a background tas
     });
     if (process.env.PIRC_SHOTS) await pg.screenshot({ path: join(process.env.PIRC_SHOTS, "task-line.png") });
     await line.click();
-    const stop = pg.getByRole("button", { name: /^Stop / });
+    const stop = pg.getByRole("button", { name: /^Stop (?!turn$)/ });
     await stop.waitFor({ timeout: 10_000 });
     assert.match((await stop.getAttribute("aria-label"))!.replace(/^Stop /, ""), title);
     if (process.env.PIRC_SHOTS) await pg.screenshot({ path: join(process.env.PIRC_SHOTS, "task-sheet.png") });
@@ -109,6 +110,26 @@ test("a task another extension runs beside the session shows as a background tas
       }
     }, 10_000);
     if (process.env.PIRC_SHOTS) await pg.screenshot({ path: join(process.env.PIRC_SHOTS, "task-stopped.png") });
+
+    // Across a /reload: a task its owner sends again stays (PIRC_TASKS_KEPT,
+    // for one that hands its tasks over, as a watcher may); the test
+    // extension's ends with its session, and goes once the reloaded
+    // session has asked and it was not sent.
+    watched = spawn("sleep", ["300"], { stdio: "ignore" });
+    await box.fill(`call ${call.replace("{pid}", String(watched.pid))}`);
+    await pg.getByRole("button", { name: "Send", exact: true }).click();
+    const again = pg.getByRole("button", { name: /1 background task running/ });
+    await again.waitFor({ timeout: 30_000 });
+    // pi refuses a /reload while a turn runs.
+    await pg.getByRole("button", { name: "Stop turn" }).waitFor({ state: "detached", timeout: 30_000 });
+    pi.keys("/reload", "Enter");
+    await sleep(8000);
+    if (process.env.PIRC_TASKS_KEPT) {
+      await again.waitFor({ timeout: 5000 });
+      await again.click();
+      await pg.getByRole("button", { name: /^Stop (?!turn$)/ }).click();
+    }
+    await pg.getByRole("button", { name: /background task/ }).waitFor({ state: "detached", timeout: 20_000 });
   } finally {
     await browser.close();
   }

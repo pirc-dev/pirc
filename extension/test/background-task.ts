@@ -37,15 +37,19 @@ export default function (pi: ExtensionAPI): void {
       const child = spawn("sleep", [String(params.seconds)], { stdio: "ignore" });
       tasks.set(id, { child, seconds: params.seconds, at: Date.now() });
       child.on("exit", () => {
-        tasks.delete(id);
+        if (!tasks.delete(id)) return;
         pi.events.emit("background:ended", { id });
       });
       announce(id);
       return { content: [{ type: "text", text: `${id} started, pid ${child.pid}` }], details: undefined };
     },
   });
+  // Nothing is posted after this: pi refuses it. Forgotten first, so their
+  // exits post no end.
   pi.on("session_shutdown", async () => {
     for (const off of offs) off();
-    for (const t of tasks.values()) t.child.kill("SIGTERM");
+    const left = [...tasks.values()];
+    tasks.clear();
+    for (const t of left) t.child.kill("SIGTERM");
   });
 }

@@ -1795,20 +1795,31 @@ child by a contract on pi's event bus, which the extension
   a task began, or changed; the same id again, what it leaves out as it
   was. The id is unique across extensions: each prefixes its own name.
 - `background:ended` `{ id }`.
-- `background:list` `{}`: sent when the extension starts listening; each
-  extension answers by sending `background:started` for every task it
-  has, so one loaded before PiRC is seen too.
+- `background:list` `{}`: sent when a session starts, `/reload`
+  included; each extension answers by sending `background:started` for
+  every task it has, so one loaded before PiRC is seen too.
 - `background:stop` `{ id, requestId }`: the task's owner answers on
   `background:stop:reply:<requestId>` with `{ success: true }`, or
   `{ success: false, error }`, with `ended: true` when it no longer has
   the task. An owner answers only for its own ids; with no answer in 8
   seconds the Stop fails.
 
+An extension sends its tasks again when the session starts, whether
+asked or not, and posts nothing after `session_shutdown`, since pi
+refuses a post on a bus whose session has shut down. A `/reload` keeps
+the tasks listed until the session starts again; those not sent again
+within 3 seconds of `background:list` have ended unheard of and are
+dropped. Any other shutdown (quit, a new or resumed session) ends them
+all. A Stop during a reload is refused with a message to try again.
+
 Each task is a child of kind background task, running, its title one
 line of the title, its detail one line of the detail, with Stop when
-`canStop` is not false and no messages. What Stop does is the owner's to
-say. Children from pi-subagents and from this contract are listed
-together, and each Stop goes to the task's own source. Without an
+`canStop` is not false and no messages. Its id as a child is the task's
+own with `bg:` before it, so it never meets a pi-subagents agent's id; a
+Stop goes to the owner with the task's own id. A session shows at most
+50 tasks: one more is ignored until another ends. What Stop does is the
+owner's to say. Children from pi-subagents and from this contract are
+listed together, and each Stop goes to the task's own source. Without an
 extension following it nothing is shown.
 
 **Questionnaires drawn by pi-tui-kit, answered by key.** pi-plan-mode's

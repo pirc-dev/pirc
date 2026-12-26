@@ -8,21 +8,25 @@ import { emptyState, reduce, SessionCommandSchema, type SessionEvent } from "@pi
 
 import { Live } from "../src/live.ts";
 import { GONE, NOT_OFFERED } from "../src/model/session.ts";
-import { Background, children } from "../src/pi/background.ts";
+import { Background, children, RESYNC_MS, STOP_WAIT_MS, TASKS_MAX } from "../src/pi/background.ts";
 import { PiModel } from "../src/pi/model.ts";
 import { Subagents } from "../src/pi/subagents.ts";
 import { FakePi, FakeSink } from "./fake-pi.ts";
 
+// pi's bus: once its session has shut down, it refuses posts and listeners.
 class FakeBus {
   private handlers = new Map<string, Set<(d: unknown) => void>>();
   sent: { channel: string; data: any }[] = [];
+  closed = false;
   on(channel: string, h: (d: unknown) => void) {
+    if (this.closed) throw new Error("this extension's session has shut down");
     let set = this.handlers.get(channel);
     if (!set) this.handlers.set(channel, (set = new Set()));
     set.add(h);
     return () => void set.delete(h);
   }
   emit(channel: string, data: unknown) {
+    if (this.closed) throw new Error("this extension's session has shut down");
     this.sent.push({ channel, data });
     for (const h of [...(this.handlers.get(channel) ?? [])]) h(data);
   }
@@ -45,12 +49,13 @@ test("a task shows from its start to its end; one already running when listening
   let changes = 0;
   const b = new Background(() => changes++);
   b.listen(bus);
+  b.sessionStarted();
   assert.deepEqual(b.list().map((k) => [k.id, k.kind, k.title, k.detail, k.status, k.canStop, k.canMessage, k.startedAt]), [
-    ["x:early", 4, "watch x:early", "PIDs 10, 11", 2, true, false, 1000],
+    ["bg:x:early", 4, "watch x:early", "PIDs 10, 11", 2, true, false, 1000],
   ]);
   bus.emit("background:started", task("x:2", { title: "Check CI on the PR\nthen report", canStop: false }));
   bus.emit("background:ended", { id: "x:early" });
-  assert.deepEqual(b.list().map((k) => [k.id, k.title, k.canStop]), [["x:2", "Check CI on the PR", false]]);
+  assert.deepEqual(b.list().map((k) => [k.id, k.title, k.canStop]), [["bg:x:2", "Check CI on the PR", false]]);
   // The same id again changes it, keeping what it does not say.
   bus.emit("background:started", { id: "x:2", detail: "deadline 21:00" });
   assert.deepEqual(b.list().map((k) => [k.title, k.detail, k.startedAt]), [["Check CI on the PR", "deadline 21:00", 1000]]);
@@ -85,35 +90,93 @@ test("Stop asks the owner; its refusal is the client's, a task it no longer has 
   b.listen(bus);
   for (const id of ["x:1", "x:2", "x:3"]) bus.emit("background:started", task(id));
   bus.emit("background:started", task("x:fixed", { canStop: false }));
-  await b.stop("x:1");
+  await b.stop("bg:x:1");
+  // The task's own id goes to its owner.
   assert.equal(bus.sent.find((x) => x.channel === "background:stop")?.data.id, "x:1");
-  await assert.rejects(b.stop("x:2"), /could not signal it/);
-  assert.ok(b.list().some((k) => k.id === "x:2"));
-  await assert.rejects(b.stop("x:3"), /ended/);
-  assert.ok(!b.list().some((k) => k.id === "x:3"));
-  await assert.rejects(b.stop("x:fixed"), /at the computer/);
+  await assert.rejects(b.stop("bg:x:2"), /could not signal it/);
+  assert.ok(b.list().some((k) => k.id === "bg:x:2"));
+  await assert.rejects(b.stop("bg:x:3"), /ended/);
+  assert.ok(!b.list().some((k) => k.id === "bg:x:3"));
+  await assert.rejects(b.stop("bg:x:fixed"), /at the computer/);
   await assert.rejects(b.stop("nope"), /ended/);
-  await assert.rejects(b.message("x:1", "hi"), /no messages/);
+  await assert.rejects(b.stop("x:1"), /ended/);
+  await assert.rejects(b.message("bg:x:1", "hi"), /no messages/);
   // Nothing answers.
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const quiet = new FakeBus();
   const q = new Background(() => {});
   q.listen(quiet);
   quiet.emit("background:started", task("z:1"));
-  const p = q.stop("z:1");
+  const p = q.stop("bg:z:1");
   t.mock.timers.tick(8000);
   await assert.rejects(p, /did not answer/);
 });
 
-test("stopped listening, its events change nothing and its tasks are gone", () => {
+test("stopped listening, its events change nothing; a /reload keeps the tasks until the session starts, then drops those not sent again", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const bus = new FakeBus();
   const b = new Background(() => {});
   const stop = b.listen(bus);
   bus.emit("background:started", task("x:1"));
-  stop();
-  assert.equal(b.list().length, 0);
   bus.emit("background:started", task("x:2"));
+  b.shutdown("reload");
+  bus.closed = true;
+  stop();
+  assert.equal(b.list().length, 2);
+  // The next copy listens on a new bus; x:1's owner sends it again once
+  // its session starts, x:2's never does.
+  const next = new FakeBus();
+  b.listen(next);
+  assert.equal(b.list().length, 2);
+  b.sessionStarted();
+  assert.ok(next.sent.some((x) => x.channel === "background:list"));
+  next.emit("background:started", task("x:1"));
+  t.mock.timers.tick(RESYNC_MS);
+  assert.deepEqual(b.list().map((k) => k.id), ["bg:x:1"]);
+  // Any other shutdown ends them.
+  b.shutdown("quit");
   assert.equal(b.list().length, 0);
+});
+
+test("a Stop while pi reloads is refused, never thrown from a timer", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const bus = new FakeBus();
+  const b = new Background(() => {});
+  b.listen(bus);
+  bus.emit("background:started", task("x:1"));
+  // Listening still (shutdown not yet heard), on a bus pi has closed.
+  bus.closed = true;
+  const p = b.stop("bg:x:1");
+  t.mock.timers.tick(STOP_WAIT_MS);
+  await assert.rejects(p, /reloading/);
+  // After shutdown, the same without asking the bus.
+  b.shutdown("reload");
+  await assert.rejects(b.stop("bg:x:1"), /reloading/);
+});
+
+test("pi-subagents' requests on a closed bus are refused, never thrown from a timer", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const bus = new FakeBus();
+  const subs = new Subagents(() => {});
+  subs.listen(bus);
+  bus.emit("subagents:started", { id: "a1", type: "Explore", description: "look", status: "running", startedAt: 5 });
+  bus.closed = true;
+  const p = subs.stop("a1");
+  t.mock.timers.tick(60_000);
+  await assert.rejects(p, /reloading/);
+});
+
+test("at most TASKS_MAX tasks are shown; another arrives as one ends", () => {
+  const bus = new FakeBus();
+  const b = new Background(() => {});
+  b.listen(bus);
+  for (let i = 0; i <= TASKS_MAX; i++) bus.emit("background:started", task(`x:${i}`));
+  assert.equal(b.list().length, TASKS_MAX);
+  bus.emit("background:started", task("x:0", { title: "changed" }));
+  assert.equal(b.list()[0].title, "changed");
+  bus.emit("background:ended", { id: "x:0" });
+  bus.emit("background:started", task(`x:${TASKS_MAX}`));
+  assert.ok(b.list().some((k) => k.id === `bg:x:${TASKS_MAX}`));
 });
 
 test("children of several sources: each child goes to its own", async () => {
@@ -124,11 +187,12 @@ test("children of several sources: each child goes to its own", async () => {
   const b = new Background(() => {});
   b.listen(bus);
   bus.emit("subagents:started", { id: "a1", type: "Explore", description: "look", status: "running", startedAt: 5 });
-  bus.emit("background:started", task("x:1"));
+  // A task whose own id is a subagent's: both shown, each Stop to its own.
+  bus.emit("background:started", task("a1"));
   const all = children(subs, b);
-  assert.deepEqual(all.list().map((k) => k.id), ["a1", "x:1"]);
-  await all.stop("x:1");
-  assert.ok(bus.sent.some((x) => x.channel === "background:stop" && x.data.id === "x:1"));
+  assert.deepEqual(all.list().map((k) => k.id), ["a1", "bg:a1"]);
+  await all.stop("bg:a1");
+  assert.ok(bus.sent.some((x) => x.channel === "background:stop" && x.data.id === "a1"));
   assert.ok(!bus.sent.some((x) => x.channel === "subagents:rpc:stop"));
   await assert.rejects(all.stop("nope"), /ended/);
 });
@@ -148,25 +212,26 @@ test("on the session model: a task is a child, Stop reaches its owner, and one t
   };
   const b = new Background(() => model?.children());
   b.listen(bus);
+  b.sessionStarted();
   const live = new Live(pi.api(), pi.ctx(), sink, () => new Uint8Array(32), "i1", "startup", "", { pi: "t", extension: "t" });
   model = new PiModel(live, { sessionId: "s1", emit: (e) => sent.push(...e), children: children(b) });
   await model.load();
   const state = () => (model.model.flush(), reduce(emptyState(), sent));
   const cmd = (body: any) => model.command(create(SessionCommandSchema, { idempotencyKey: "", body }), "phone");
   assert.deepEqual(state().children.map((c) => [c.id, c.kind, c.title, c.detail, c.canStop, c.canMessage, c.startedAt]), [
-    ["x:early", 4, "watch x:early", "PIDs 10, 11", true, false, 1000n],
+    ["bg:x:early", 4, "watch x:early", "PIDs 10, 11", true, false, 1000n],
   ]);
   bus.emit("background:started", task("x:fixed", { canStop: false }));
-  const r = await cmd({ case: "child", value: { childId: "x:early", change: 1 } });
+  const r = await cmd({ case: "child", value: { childId: "bg:x:early", change: 1 } });
   assert.equal(r.body.case, "accepted");
   assert.deepEqual(stopped, ["x:early"]);
-  const fixed = await cmd({ case: "child", value: { childId: "x:fixed", change: 1 } });
+  const fixed = await cmd({ case: "child", value: { childId: "bg:x:fixed", change: 1 } });
   assert.equal((fixed.body.value as any).code, NOT_OFFERED);
-  const msg = await cmd({ case: "child", value: { childId: "x:fixed", change: 2, text: "hi" } });
+  const msg = await cmd({ case: "child", value: { childId: "bg:x:fixed", change: 2, text: "hi" } });
   assert.equal((msg.body.value as any).code, NOT_OFFERED);
   bus.emit("background:ended", { id: "x:early" });
   bus.emit("background:ended", { id: "x:fixed" });
   assert.deepEqual(state().children, []);
-  const gone = await cmd({ case: "child", value: { childId: "x:early", change: 1 } });
+  const gone = await cmd({ case: "child", value: { childId: "bg:x:early", change: 1 } });
   assert.equal((gone.body.value as any).code, GONE);
 });

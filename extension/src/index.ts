@@ -395,7 +395,15 @@ export default async function (pi: ExtensionAPI): Promise<void> {
       proc.host.fail("session_start", err);
     }
   });
+  // Other extensions send their tasks again (pi/background.ts); apart from
+  // the handler above, so nothing failing there skips it.
+  pi.on("session_start", (_e, ctx: ExtensionContext) => {
+    if (ctx.mode === "tui") proc.host.background.sessionStarted();
+  });
   pi.on("session_shutdown", (e) => {
+    // Other extensions' buses take no posts from here on (pi/background.ts).
+    proc.host.subagents.shutdown();
+    proc.host.background.shutdown(e.reason);
     if (!active) return;
     try {
       proc.host.unbind(pi, e.reason, e.targetSessionFile);
