@@ -797,7 +797,7 @@ export class ClaudeSession {
     const target = describe(input);
     this.model.request({
       id, title: `Allow ${tool}?`, text: target, blocking: true,
-      kind: { case: "permission", value: { subject: subjectOf(tool), target, options } },
+      kind: { case: "permission", value: { subject: subjectOf(tool), target, reason: said(JSON.stringify(input)), options } },
     });
     this.notify(4, `Allow ${tool}? ${target}`);
     this.state();
@@ -1205,8 +1205,11 @@ export function noPerson(text: string): string | undefined {
   return undefined;
 }
 
+// A tag's text, its XML escapes undone: Claude Code escapes a background
+// command's `>` and `&` in the summary.
 function tag(text: string, name: string): string {
-  return new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(text)?.[1].trim() ?? "";
+  const t = new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(text)?.[1].trim() ?? "";
+  return t.replace(/&(lt|gt|quot|apos|amp);/g, (_, e: string) => ({ lt: "<", gt: ">", quot: '"', apos: "'", amp: "&" })[e]!);
 }
 
 // How a client's photo is named in the prompt Claude gets: Claude reads it

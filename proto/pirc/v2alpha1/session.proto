@@ -660,6 +660,9 @@ message Permission {
   string folder = 3;
   repeated FileChange changes = 4;
   repeated Option options = 5;
+  // What the agent says the call is for, in its words, as its terminal
+  // shows under the command.
+  string reason = 6;
 }
 
 // Questions, answered together.

@@ -256,13 +256,14 @@ test("a turn that ends with a reply still streaming writes it: stopped, or faile
 
 test("a permission: Claude Code's suggestions as options, the session's own rule an 'always', the answer as the plugin's decision", async () => {
   const { c, cmd, plugin, flush } = rig();
-  c.onLine({ t: "ask", id: "k1", tool: "Bash", input: { command: "rm -rf build" }, suggestions: [
+  c.onLine({ t: "ask", id: "k1", tool: "Bash", input: { command: "rm -rf build", description: "Clear the old build" }, suggestions: [
     { type: "addRules", destination: "localSettings", behavior: "allow", rules: [{ toolName: "Bash", ruleContent: "rm:*" }] },
     { type: "setMode", mode: "acceptEdits" },
   ] });
   let s = flush();
   const r = s.requests[0];
   assert.ok(r.kind.case === "permission");
+  assert.deepEqual([r.kind.value.target, r.kind.value.reason], ["rm -rf build", "Clear the old build"]);
   assert.deepEqual(r.kind.value.options.map((o) => [o.id, o.kind]), [["yes", 1], ["s0", 3], ["s1", 1], ["no", 4]]);
   assert.equal(s.info?.state?.status, 3);
   const rep = await cmd({ case: "answer", value: { requestId: "k1", revision: 1, optionId: "s0" } });
@@ -910,7 +911,7 @@ test("a prompt of photos alone previews as its images", async () => {
 });
 
 test("a background task's notice and another session's message are no person's, in a line each, live and in the history", () => {
-  const task = '<task-notification>\n<task-id>b1</task-id>\n<output-file>/tmp/b1.output</output-file>\n<status>completed</status>\n<summary>Background command "Build 22" completed (exit code 0)</summary>\n</task-notification>';
+  const task = '<task-notification>\n<task-id>b1</task-id>\n<output-file>/tmp/b1.output</output-file>\n<status>completed</status>\n<summary>Background command "make &gt; b.log 2&gt;&amp;1 # &amp;lt;" completed (exit code 0)</summary>\n</task-notification>';
   const peer = 'Another Claude session sent a message:\n<cross-session-message from="uds:/tmp/x.sock" from-name="reviewer" from-mode="bypass">\nPlease publish.\n</cross-session-message>\n\nThis came from another Claude session — not typed by your user.';
   const sent: SessionEvent[] = [];
   const c = new ClaudeSession({ version: "1", models: MODELS, emit: (b) => sent.push(...b), savePhoto: () => "/p", title: () => undefined, command: async () => ({ ok: true, text: "" }) });
@@ -924,10 +925,10 @@ test("a background task's notice and another session's message are no person's, 
   c.model.flush();
   const s = reduce(emptyState(), sent);
   assert.deepEqual(users(s).map((u) => [u.from, u.text]), [
-    [3, 'Background command "Build 22" completed (exit code 0)'],
+    [3, 'Background command "make > b.log 2>&1 # &lt;" completed (exit code 0)'],
     [3, "reviewer: Please publish."],
     [0, "mentions <task-notification> in passing"],
-    [3, 'Background command "Build 22" completed (exit code 0)'],
+    [3, 'Background command "make > b.log 2>&1 # &lt;" completed (exit code 0)'],
     [3, "reviewer: Please publish."],
   ]);
   assert.equal(s.info?.latest?.text, "reviewer: Please publish.");
