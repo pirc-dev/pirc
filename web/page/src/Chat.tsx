@@ -25,6 +25,7 @@ import { CopyButton } from "./Copy.tsx";
 import { saveDraft, takeDraft } from "./drafts.ts";
 import type { Attachment, PickedFile } from "./attach.ts";
 import { Uploads } from "./Upload.tsx";
+import { dots, groupOf, takeEntering, useSwipe } from "./swipe.ts";
 import { Rate, uploadLine } from "./upload.ts";
 import { Thumbs } from "./Images.tsx";
 import { FileChips } from "./Files.tsx";
@@ -300,6 +301,32 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
     window.addEventListener("pirc-find", find);
     return () => window.removeEventListener("pirc-find", find);
   }, []);
+  // On a phone, a sideways swipe goes to the session beside this one in
+  // its group in the list (swipe.ts); the dots under the title say where.
+  const pane = useRef<HTMLDivElement>(null);
+  const [group, setGroup] = useState<string[]>([]);
+  useEffect(() => setGroup(p.wide ? [] : groupOf(p.id)), [p.id, p.wide, p.sessions]);
+  const at = group.indexOf(p.id);
+  const beside = (way: -1 | 1) => (at < 0 ? undefined : group[at + way]);
+  const swipe = useSwipe(pane, {
+    on: !p.wide && at >= 0 && Boolean(p.follow),
+    before: true,
+    after: beside(1) !== undefined,
+    go: (way) => {
+      const to = beside(way);
+      if (to) return p.follow!(to);
+      takeEntering();
+      p.back();
+    },
+  });
+  useLayoutEffect(() => {
+    const from = takeEntering();
+    if (!from || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    pane.current?.animate([{ transform: `translateX(${from * 30}%)`, opacity: 0.5 }, { transform: "none", opacity: 1 }], { duration: 220, easing: "ease-out" });
+  }, []);
+  const peekId = swipe.dx < 0 ? beside(1) : swipe.dx > 0 ? beside(-1) : undefined;
+  const peek = peekId ? p.sessions?.find((x) => x.id === peekId) : undefined;
+  const place = group.length > 1 && at >= 0 ? dots(group.length, at) : undefined;
   const actions = s && (
     <button className="grid size-11 flex-none place-items-center text-xl" aria-label="Session actions" onClick={() => {
       setStart(undefined);
@@ -312,8 +339,13 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
   return (
     <AgentName.Provider value={agentName(s ?? ended)}>
     <ToolViews.Provider value={s?.sessionModel?.tools}>
-    <div className="flex min-h-0 flex-1">
-    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className={`flex min-h-0 flex-1 ${swipe.dx ? "relative overflow-hidden" : ""}`}>
+    {swipe.dx !== 0 && <Peek session={peek} dx={swipe.dx} settling={swipe.settling} />}
+    <div
+      ref={pane}
+      className="relative flex min-h-0 min-w-0 flex-1 flex-col"
+      style={swipe.dx ? { transform: `translateX(${swipe.dx}px)`, transition: swipe.settling ? "transform 180ms ease-out" : "none", boxShadow: "0 0 24px rgb(0 0 0 / 0.12)" } : undefined}
+    >
       <div ref={over} className={p.wide ? "contents" : "absolute inset-x-0 top-0 z-10 backdrop-blur-xl backdrop-saturate-[1.8] bg-paper/85"}>
         <header className={`flex-none border-b border-rule ${p.wide ? "bg-card" : "border-b-0 pt-1 pb-2.5"}`}>
           {/* Beside the list: one line, as a desktop app's: the
@@ -351,6 +383,11 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
                     {s && <HeaderState session={s} since={since} />}
                     {spend && <><span aria-hidden="true">·</span><Spend usage={spend} short className="text-[11.5px] text-ink3" /></>}
                   </div>
+                  {place && (
+                    <div className="mt-1 flex gap-[5px]" role="img" aria-label={`${at + 1} of ${group.length} in this group`}>
+                      {Array.from({ length: place.count }, (_, i) => <span key={i} className={`size-[5px] rounded-full ${i === place.lit ? "bg-ink" : "bg-ink3/40"}`} />)}
+                    </div>
+                  )}
                   {/* The files changed, a way to them, on a line of their
                       own: beside the rest, on a phone, they left no room. */}
                   {changed.length > 0 && (
@@ -983,6 +1020,33 @@ function Dots(p: { label?: string }) {
         {[0, 200, 400].map((d) => <span key={d} className="size-1.5 animate-pulse rounded-full bg-ink2" style={{ animationDelay: `${d}ms` }} />)}
       </span>
       {p.label}
+    </div>
+  );
+}
+
+// What a swipe brings in beside the chat: the session there, its title
+// and its latest words; or, with none, the list it goes back to.
+function Peek(p: { session: SessionView | undefined; dx: number; settling: boolean }) {
+  const s = p.session;
+  return (
+    <div
+      aria-hidden="true"
+      className="absolute inset-0 flex flex-col bg-paper"
+      style={{ transform: `translateX(calc(${p.dx < 0 ? "100%" : "-100%"} + ${p.dx}px))`, transition: p.settling ? "transform 180ms ease-out" : "none" }}
+    >
+      {s
+        ? (
+          <>
+            <div className="flex items-center justify-center px-3 pt-1 pb-2.5">
+              <div className="flex max-w-[70%] min-w-0 flex-col items-center rounded-[22px] bg-card px-4 pt-1 pb-1.5 leading-tight shadow-[0_2px_12px_rgb(20_20_40/0.08)]">
+                <span className="max-w-full truncate text-[15px] font-semibold tracking-[-0.015em]">{title(s)}</span>
+                {hostOf(s) && <span className="max-w-full truncate text-[11.5px] text-ink3">{hostOf(s)}</span>}
+              </div>
+            </div>
+            {s.last && <p className="line-clamp-6 px-5 pt-3 font-read text-[16px] leading-relaxed text-ink2">{s.last.who === "user" ? "You: " : ""}{s.last.text}</p>}
+          </>
+        )
+        : <p className="px-5 pt-4 text-[28px] font-bold tracking-[-0.02em]">Sessions</p>}
     </div>
   );
 }

@@ -553,6 +553,11 @@ not in `web/`, since they belong to neither client.
   pi: stop the turn first") rather than only greyed. Every label names the
   session's own agent, never pi for another. Reason: "Stop" meant four
   things, and a greyed item gave no reason.
+- **A sideways swipe in a chat, on a phone,** goes to the next session in
+  its group, in the list's order, or the one before; the dots under the
+  title say where it is among them. Right from the first goes back to the
+  list. A swipe that starts in a field, or on what scrolls sideways (a wide
+  code block or table), is that thing's own (`swipe.ts`).
 - **⌘K, as Rex's** (Ctrl+K elsewhere): one box over the page to go to a
   session or run an action. With nothing typed it lists the sessions
   waiting (asking, then failed, then new), then recent ones; what can be
