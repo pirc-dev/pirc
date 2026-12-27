@@ -79,6 +79,32 @@ String taskStatus(ChildView c, [DateTime? now]) {
   return [_kind(c), if (c.model.isNotEmpty) c.model, how].join(' · ');
 }
 
+/// How a subagent stands, for its chat's header: "Running for 2 min".
+({String text, bool running, bool bad}) childState(ChildView c, [DateTime? now]) {
+  if (c.running) {
+    final since = c.startedAt > 0 ? ' ${forHow((now ?? DateTime.now()).difference(DateTime.fromMillisecondsSinceEpoch(c.startedAt)))}' : '';
+    return (text: 'Running$since', running: true, bad: false);
+  }
+  if (c.failed) return (text: 'Failed', running: false, bad: true);
+  if (c.stopped) return (text: 'Stopped', running: false, bad: false);
+  return (text: 'Finished', running: false, bad: false);
+}
+
+/// Whether a task opens as a chat of its own: a subagent or teammate whose
+/// log is carried.
+bool opensAsChat(ChildView c) => c.hasEntries && (c.kind == 1 || c.kind == 2);
+
+/// How its box and notes call it: its name when short, else what it is.
+String callOf(ChildView c, String name) => name.length <= 24 ? name : c.kind == 2 ? 'the teammate' : 'the subagent';
+
+/// What its box says: to it while it runs, carrying it on once ended; null
+/// where it takes nothing.
+({String placeholder, String hint})? boxWords(ChildView c, String call) {
+  if (c.running) return (placeholder: 'Message $call', hint: 'It reads it after the step it is on');
+  if (!c.canMessage) return null;
+  return (placeholder: 'Ask $call more', hint: 'It picks up where it stopped');
+}
+
 /// The line above the box: how many run, and how many failed.
 String tasksLine(List<ChildView> children) {
   final running = children.where((c) => c.running).length;
@@ -134,21 +160,25 @@ Future<void> showBackgroundTasks(
   required List<ChildView> Function() children,
   required String agent,
   required Future<String?> Function(String childId) stop,
+  void Function(String childId)? open,
 }) =>
     showSheet<void>(
       context,
       (context) => ListenableBuilder(
         listenable: changes,
-        builder: (context, _) => BackgroundTasks(children: children(), agent: agent, stop: stop),
+        builder: (context, _) => BackgroundTasks(children: children(), agent: agent, stop: stop, open: open),
       ),
     );
 
 class BackgroundTasks extends StatefulWidget {
-  const BackgroundTasks({super.key, required this.children, required this.agent, required this.stop});
+  const BackgroundTasks({super.key, required this.children, required this.agent, required this.stop, this.open});
 
   final List<ChildView> children;
   final String agent;
   final Future<String?> Function(String childId) stop;
+  // Opens a task's own chat, where the app can show one: those with a log
+  // of their own open as chats.
+  final void Function(String childId)? open;
 
   @override
   State<BackgroundTasks> createState() => _BackgroundTasksState();
@@ -175,9 +205,17 @@ class _BackgroundTasksState extends State<BackgroundTasks> {
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    final tasks = widget.children;
+    final all = widget.children;
     // One stopped is no longer asked to stop once it has ended.
-    _stopping.removeWhere((id) => !tasks.any((c) => c.id == id && c.running));
+    _stopping.removeWhere((id) => !all.any((c) => c.id == id && c.running));
+    final open = widget.open;
+    // Those with chats, running first, then the newest; then the rest.
+    final chats = open == null ? const <ChildView>[] : ([...all.reversed.where(opensAsChat)]..sort((a, b) => (b.running ? 1 : 0) - (a.running ? 1 : 0)));
+    final tasks = [for (final c in all) if (!chats.contains(c)) c];
+    Widget heading(String text) => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Text(text.toUpperCase(), style: look.text(size: TextSize.caption, weight: FontWeight.w600, color: look.ink3, spacing: 0.5)),
+        );
     return Sheet(title: 'Background tasks', done: 'Done', children: [
       Padding(
         padding: EdgeInsets.fromLTRB(16, 0, 16, math.max(20, MediaQuery.paddingOf(context).bottom)),
@@ -189,7 +227,24 @@ class _BackgroundTasksState extends State<BackgroundTasks> {
               style: look.text(size: TextSize.footnote, height: 1.4, color: look.ink2),
             ),
           ),
-          if (tasks.isEmpty)
+          if (chats.isNotEmpty) ...[
+            if (tasks.isNotEmpty) heading('Subagents'),
+            Container(
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(color: look.sheetCard, borderRadius: BorderRadius.circular(12)),
+              child: Column(children: [
+                for (final (i, c) in chats.indexed) ...[
+                  if (i > 0) Container(height: 1, margin: const EdgeInsets.only(left: 34), color: look.rule),
+                  _ChildRow(child: c, onTap: () {
+                    Navigator.of(context).pop();
+                    open!(c.id);
+                  }),
+                ],
+              ]),
+            ),
+            if (tasks.isNotEmpty) heading('Other tasks'),
+          ],
+          if (tasks.isEmpty && chats.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
               child: Text('None now.', style: look.text(size: TextSize.callout, color: look.ink3)),
@@ -198,6 +253,50 @@ class _BackgroundTasksState extends State<BackgroundTasks> {
         ]),
       ),
     ]);
+  }
+}
+
+// A task with a chat of its own: its name, what it is and how it stands;
+// tapped, its chat.
+class _ChildRow extends StatelessWidget {
+  const _ChildRow({required this.child, required this.onTap});
+
+  final ChildView child;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    final c = child;
+    final state = childState(c);
+    final name = taskName(c);
+    final facts = [_kind(c), if (c.model.isNotEmpty) c.model, state.text, if (c.cost case final cost?) '\$${cost.toStringAsFixed(2)}'].join(' · ');
+    return Semantics(
+      button: true,
+      label: '$name, $facts. Open its chat',
+      excludeSemantics: true,
+      onTap: onTap,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 60),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
+            child: Row(spacing: 12, children: [
+              Container(width: 8, height: 8, decoration: BoxDecoration(shape: BoxShape.circle, color: state.running ? look.accent : state.bad ? look.block : look.ink3.withValues(alpha: 0.5))),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 2, children: [
+                  Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.callout, weight: FontWeight.w600, color: look.ink)),
+                  Text(facts, style: look.text(size: TextSize.footnote, color: look.ink3)),
+                ]),
+              ),
+              Icon(CupertinoIcons.chevron_right, size: 14, color: look.ink3),
+            ]),
+          ),
+        ),
+      ),
+    );
   }
 }
 

@@ -8,7 +8,7 @@
 // from this device show already as its own pending ones. And a line for a
 // question that closed other than by this device's answer, and the notices
 // the agent keeps beside the conversation, current ones only.
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 
 import type { ChildView, SessionModel } from "../../core/model.ts";
 import type { SessionView } from "../../core/view.ts";
@@ -17,9 +17,16 @@ import { useNow } from "./time.ts";
 import { useLayer } from "./layer.ts";
 import { live } from "./live.ts";
 import { Sheet } from "./Sheet.tsx";
-import { failed, running, taskName, tasksLine, taskStatus } from "./tasks.ts";
+import { childState, failed, kindOf, running, taskName, tasksLine, taskStatus } from "./tasks.ts";
 import { noFill } from "./fill.ts";
 
+
+// Opens a child's own chat, where the page can show one: its subagents with
+// a log of their own then open as chats rather than taking a message here.
+export const OpenChild = createContext<((childId: string) => void) | undefined>(undefined);
+
+// Whether a task opens as a chat of its own.
+export const opens = (c: ChildView, open: unknown) => Boolean(open) && c.hasEntries && (c.kind === 1 || c.kind === 2);
 
 // Commands on their way, so that a second tap does not send one again
 // under a new key.
@@ -61,7 +68,7 @@ export function Running(p: { session: SessionView }) {
           <button className="hit relative text-ink3 hover:text-ink" aria-label="Dismiss" onClick={() => setSeen(closing.requestId)}>✕</button>
         </p>
       )}
-      {children.length > 0 && <Tasks session={p.session} children={children} />}
+      {children.length > 0 && <Tasks session={p.session} children={children} all={m.children.filter((c) => !c.parentId)} />}
       {queued.length > 0 && <Queue session={p.session} model={m} said={setProblem} />}
       {problem && <p className="px-1 text-[12.5px] text-block" role="alert">{problem}</p>}
     </div>
@@ -83,8 +90,12 @@ function Panel(p: { title: string; count: string; children: React.ReactNode }) {
 }
 
 // The line above the box; tapped, the sheet of the tasks.
-function Tasks(p: { session: SessionView; children: ChildView[] }) {
+function Tasks(p: { session: SessionView; children: ChildView[]; all: ChildView[] }) {
   const [open, setOpen] = useState(false);
+  const openChild = useContext(OpenChild);
+  // Those with chats, finished ones too: running first, then newest first; then the rest.
+  const chats = p.all.filter((c) => opens(c, openChild)).reverse().sort((a, b) => Number(running(b)) - Number(running(a)));
+  const others = p.children.filter((c) => !opens(c, openChild));
   const sheet = useLayer(open, () => setOpen(false));
   const agent = useAgentName();
   const none = !p.children.some(running);
@@ -108,12 +119,44 @@ function Tasks(p: { session: SessionView; children: ChildView[] }) {
         <Sheet title="Background tasks" done="Done" close={sheet.close}>
           <div className="flex flex-col gap-3 px-4 pb-5">
             <p className="px-1 text-[13.5px] leading-snug text-ink2">{agent} started these beside this chat. They keep going between its replies until they end or you stop them.</p>
-            {p.children.length === 0 && <p className="px-1 py-3 text-[15px] text-ink3">None now.</p>}
-            {p.children.map((c) => <Task key={c.id} session={p.session} child={c} />)}
+            {p.children.length === 0 && chats.length === 0 && <p className="px-1 py-3 text-[15px] text-ink3">None now.</p>}
+            {chats.length > 0 && (
+              <section className="flex flex-col gap-1.5" aria-label="Subagents">
+                {others.length > 0 && <h3 className="px-1 text-[12px] font-semibold tracking-[0.04em] text-ink3 uppercase">Subagents</h3>}
+                <ul className="flex flex-col overflow-hidden rounded-xl border border-rule bg-sheet-card">
+                  {chats.map((c) => <ChildRow key={c.id} child={c} open={() => {
+                    sheet.close();
+                    openChild!(c.id);
+                  }} />)}
+                </ul>
+              </section>
+            )}
+            {others.length > 0 && chats.length > 0 && <h3 className="px-1 pt-1 text-[12px] font-semibold tracking-[0.04em] text-ink3 uppercase">Other tasks</h3>}
+            {others.map((c) => <Task key={c.id} session={p.session} child={c} />)}
           </div>
         </Sheet>
       )}
     </>
+  );
+}
+
+// A task with a chat of its own: its name, what it is and how it stands;
+// tapped, its chat.
+function ChildRow(p: { child: ChildView; open: () => void }) {
+  const c = p.child;
+  const now = useNow();
+  const state = childState(c, now);
+  return (
+    <li className="border-t border-rule first:border-t-0">
+      <button className="flex min-h-15 w-full items-center gap-3 px-3.5 py-2.5 text-left hover:bg-wash" onClick={p.open}>
+        <span className={`size-2 flex-none rounded-full ${state.tone === "run" ? "bg-brand" : state.tone === "bad" ? "bg-block" : "bg-ink3/50"}`} aria-hidden="true" />
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="line-clamp-2 text-[15px] font-semibold text-ink [overflow-wrap:anywhere]">{taskName(c)}</span>
+          <span className="text-[12.5px] text-ink3">{[kindOf(c), c.model, state.text, c.cost !== undefined ? `$${c.cost.toFixed(2)}` : ""].filter(Boolean).join(" · ")}</span>
+        </span>
+        <svg viewBox="0 0 10 10" className="size-3 flex-none fill-none stroke-current stroke-[1.4] text-ink3" aria-hidden="true"><path d="M4 2l3 3-3 3" /></svg>
+      </button>
+    </li>
   );
 }
 

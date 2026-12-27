@@ -14,6 +14,7 @@ import { markSeen } from "./seen.ts";
 import { PhotosOf, sentUrl, useNoPerson, usePhotos } from "./photos.ts";
 import { AgentMark, AgentName, agentName, agentOf, agentText, markOf, useAgentName } from "./agents.tsx";
 import { title, where } from "./names.ts";
+import { OpenChild } from "./Running.tsx";
 import { asks } from "./Status.tsx";
 import { useHold } from "./update.ts";
 import { type Run } from "./chat.ts";
@@ -72,7 +73,7 @@ interface Notice {
 // [loading]: the sessions are not known yet (listing.ts), so a session
 // missing from them has not ended, only not come. [sessions]: those
 // running, one of which may open a new pi in an ended one's place.
-export function Chat(p: { id: string; session: SessionView | undefined; chat: ChatView | undefined; loading?: boolean; sessions?: SessionView[]; back: () => void; wide?: boolean; open?: (id: string) => void; follow?: (id: string) => void; show?: (scope: Scope) => void; pending?: Pending[] }) {
+export function Chat(p: { id: string; session: SessionView | undefined; chat: ChatView | undefined; loading?: boolean; sessions?: SessionView[]; back: () => void; wide?: boolean; open?: (id: string) => void; follow?: (id: string) => void; show?: (scope: Scope) => void; pending?: Pending[]; openChild?: (childId: string) => void }) {
   const [menuOpen, setMenuOpen] = useState(false);
   // Straight to one of the session's sheets, from the composer's "/" menu.
   const [start, setStart] = useState<"resume" | "branches" | "model">();
@@ -339,6 +340,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
     </button>
   );
   return (
+    <OpenChild.Provider value={p.openChild}>
     <FileLinks.Provider value={fileView.open}>
     <AgentName.Provider value={agentName(s ?? ended)}>
     <ToolViews.Provider value={s?.sessionModel?.tools}>
@@ -533,6 +535,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
     </ToolViews.Provider>
     </AgentName.Provider>
     </FileLinks.Provider>
+    </OpenChild.Provider>
   );
 }
 
@@ -610,7 +613,7 @@ function useSpend(s: SessionView | undefined, reply: string | undefined): UsageO
 // was not sent.
 const LOST_MS = 5000;
 
-function Items(p: {
+export function Items(p: {
   chat: ChatView | undefined;
   loading?: boolean;
   working: boolean;
@@ -622,6 +625,9 @@ function Items(p: {
   dismiss: (x: Pending) => void;
   // Room for the header over the chat.
   top: number;
+  // Drawn before the items, and after them.
+  head?: React.ReactNode;
+  tail?: React.ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
   // Follow the end while the reader is there, and after sending.
@@ -791,6 +797,7 @@ function Items(p: {
               </div>
             )
             : p.chat.truncated && <Note>Earlier messages are not shown</Note>}
+          {p.head}
           {p.chat.loading && p.chat.items.length === 0 && <Loading />}
           {runs(p.chat.items).map((run) =>
             // A run of tool calls is one line (Called).
@@ -800,6 +807,7 @@ function Items(p: {
           )}
           {p.working && quiet(p.chat.items) && <Dots label={p.compacting ? "Compacting" : undefined} />}
           {p.pending.map((x) => <Unsent key={x.key} pending={x} asking={p.asking} compacting={p.compacting} retry={() => p.retry(x)} edit={() => p.edit(x)} dismiss={() => p.dismiss(x)} />)}
+          {p.tail}
         </div>
       </div>
       {away && (

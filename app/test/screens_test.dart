@@ -3144,6 +3144,117 @@ void main() {
     }, skip: !drawsGoldens, variant: ios);
   }
 
+
+  // Subagents with logs of their own: one running, one finished, one failed.
+  final at = DateTime.now().millisecondsSinceEpoch;
+  final subs = [
+    ChildView(id: 's1', kind: 1, title: 'scout', model: 'haiku', status: 2, canStop: true, canMessage: true, hasEntries: true, cost: 0.04, startedAt: at - 120000),
+    const ChildView(id: 's2', kind: 1, title: 'Review last week\'s auth change', model: 'sonnet', status: 1, stopReason: 1, canMessage: true, hasEntries: true, cost: 0.11),
+    const ChildView(id: 's3', kind: 1, title: 'tests', model: 'haiku', status: 1, stopReason: 3, hasEntries: true),
+  ];
+  ChatView subLog(List<Map<String, Object?>> items) => ChatView(items: [for (final j in items) ChatItem.fromJson(j)], truncated: false, loading: false);
+  final subAsked = {'kind': 'user', 'id': 'u1', 'turnId': 't1', 'at': 0, 'text': 'Find where the relay closes idle sockets.', 'images': []};
+  final subReply = {'kind': 'assistant', 'id': 'r1', 'turnId': 't1', 'at': 0, 'blocks': [{'kind': 'text', 'text': 'At relay/socket.ts:131, after 60 s.'}], 'streaming': false, 'stop': 'stop'};
+
+  test('a subagent\'s chat: how it stands, what its box says, and what its parent asked apart', () {
+    expect(childState(subs[0], DateTime.fromMillisecondsSinceEpoch(at)).text, 'Running for 2 min');
+    expect(childState(subs[1]).text, 'Finished');
+    expect(childState(subs[2]), (text: 'Failed', running: false, bad: true));
+    expect(boxWords(subs[0], 'scout')?.placeholder, 'Message scout');
+    expect(boxWords(subs[1], 'it')?.hint, 'It picks up where it stopped');
+    expect(boxWords(subs[2], 'tests'), isNull, reason: 'it takes nothing once ended');
+    expect(callOf(subs[1], taskName(subs[1])), 'the subagent', reason: 'a long description is no name');
+    expect(opensAsChat(subs[0]), isTrue);
+    expect(opensAsChat(tasks[2]), isFalse, reason: 'no log of its own');
+    final split = splitLog(subLog([subAsked, subReply]));
+    expect(split.asked?.text, 'Find where the relay closes idle sockets.');
+    expect(split.rest.length, 1);
+    expect(splitLog(ChatView(items: subLog([subAsked, subReply]).items, truncated: true, loading: false)).asked, isNull, reason: 'its first message is not shown');
+  });
+
+  testWidgets('background tasks: subagents with logs open their own chats', (tester) async {
+    final model = await docs(tester);
+    const id = '0101010101010101-i3';
+    final opened = <String>[];
+    model.client.stopChild = (_, _) async => null;
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: id, openChild: opened.add)));
+    await tester.pump();
+    model.client.modelChat(SessionRef(hostKey: hostKey, sessionId: 's-i3', instanceId: 'i3'), ChatView(items: model.client.chat(id)!.items, truncated: false, loading: false, children: [...subs, tasks[0]]));
+    await tester.pump();
+    await tester.tap(find.textContaining('background tasks running'));
+    await tester.pumpAndSettle();
+    expect(find.text('SUBAGENTS'), findsOneWidget);
+    expect(find.text('OTHER TASKS'), findsOneWidget);
+    expect(find.text('Live updates for artifact on claude.ai'), findsOneWidget, reason: 'the rest as before');
+    expect(find.text('Subagent · sonnet · Finished · \$0.11'), findsOneWidget);
+    await tester.tap(find.text('Review last week\'s auth change'));
+    await tester.pumpAndSettle();
+    expect(opened, ['s2']);
+    expect(find.text('Background tasks'), findsNothing, reason: 'the sheet closes');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 1));
+  }, variant: ios);
+
+  testWidgets('a subagent\'s chat: what it was asked, its log, a message to it, and Stop', (tester) async {
+    await phone(tester);
+    final model = await docs(tester);
+    final parent = model.session('0101010101010101-i3')!;
+    final sent = <String>[];
+    var stops = 0;
+    Widget screen(ChildView c, ChatView log) => frame(SubagentScreen(model: model, parent: parent, child: c, chat: log, send: (t) async {
+          sent.add(t);
+          return null;
+        }, stop: () async {
+          stops++;
+          return 'it has already ended';
+        }));
+    await tester.pumpWidget(screen(subs[0], subLog([subAsked, subReply])));
+    await tester.pump();
+    expect(find.text('PI ASKED SCOUT'), findsOneWidget);
+    expect(find.text('Find where the relay closes idle sockets.'), findsOneWidget);
+    expect(find.text('At relay/socket.ts:131, after 60 s.'), findsOneWidget);
+    expect(find.text('Message Scout'), findsOneWidget);
+    expect(find.text('It reads it after the step it is on'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Stop Scout'));
+    await tester.pump();
+    expect(stops, 1);
+    expect(find.text('Not stopped: it has already ended'), findsOneWidget);
+    await tester.enterText(find.byType(CupertinoTextField), 'Also check the heartbeat');
+    await tester.pump();
+    await tester.tap(find.bySemanticsLabel('Send to Scout'));
+    await tester.pump();
+    expect(sent, ['Also check the heartbeat']);
+    expect(find.text('Scout reads it after its current step'), findsOneWidget);
+    // Its log shows it: the note goes.
+    await tester.pumpWidget(screen(subs[0], subLog([subAsked, subReply, {'kind': 'user', 'id': 'u2', 'turnId': 't2', 'at': 0, 'text': 'Also check the heartbeat', 'images': []}])));
+    await tester.pump();
+    expect(find.text('Scout reads it after its current step'), findsNothing);
+    expect(find.text('Also check the heartbeat'), findsOneWidget);
+
+    await tester.pumpWidget(screen(subs[1], subLog([subAsked, subReply])));
+    await tester.pump();
+    expect(find.text('Ask the subagent more'), findsOneWidget);
+    expect(find.text('Finished · its answer went to pi'), findsOneWidget);
+    await tester.pumpWidget(screen(subs[2], subLog([subAsked])));
+    await tester.pump();
+    expect(find.text('Tests has failed. Its answer went to pi.'), findsOneWidget);
+    expect(find.text('Failed · pi was told'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 1));
+  }, variant: ios);
+
+  for (final b in Brightness.values) {
+    testWidgets('a subagent\'s chat, ${b.name}', (tester) async {
+      await phone(tester);
+      final model = await docs(tester);
+      await tester.pumpWidget(frame(SubagentScreen(model: model, parent: model.session('0101010101010101-i3')!, child: subs[0], chat: subLog([subAsked, subReply]), send: (_) async => null, stop: () async => null), brightness: b, still: true));
+      await tester.pump();
+      await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('subagent_${b.name}.png')));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(minutes: 1));
+    }, skip: !drawsGoldens, variant: ios);
+  }
+
   // A message to another session and what the agent sent the person, as
   // Claude Code has them.
   List<ChatItem> claudeLines(List<ChatItem> before) => [

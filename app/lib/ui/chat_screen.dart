@@ -59,8 +59,10 @@ import 'keyboard_drag.dart';
 import 'launch.dart';
 import 'adaptive.dart';
 
+part 'subagent_screen.dart';
+
 class ChatScreen extends StatefulWidget {
-  const ChatScreen({super.key, required this.model, required this.id, this.drafts, this.open, this.show, this.wide = false});
+  const ChatScreen({super.key, required this.model, required this.id, this.drafts, this.open, this.show, this.openChild, this.wide = false});
 
   final PircModel model;
   final String id;
@@ -72,6 +74,8 @@ class ChatScreen extends StatefulWidget {
   final bool wide;
   // Shows a host's list, or a group's of it: the header's path tapped.
   final void Function(String host, String? group)? show;
+  // Opens one of its subagents' own chat, from the background tasks.
+  final void Function(String childId)? openChild;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -808,7 +812,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
                       if (!_atEnd) Positioned(right: 16 + MediaQuery.paddingOf(context).right, bottom: 12, child: _ToEnd(more: _more, onTap: _toEnd)),
                     ]),
                   ),
-                  if (s != null) _KeyboardAway(child: _Composer(model: model, session: s, text: _text, images: _images, files: _files, wide: widget.wide, room: room, ui: chat?.ui, running: chat?.children ?? const [], pickModel: _pickModel, command: _command, copy: _copyLatest, answered: _answered)),
+                  if (s != null) _KeyboardAway(child: _Composer(model: model, session: s, text: _text, images: _images, files: _files, wide: widget.wide, room: room, ui: chat?.ui, running: chat?.children ?? const [], openChild: widget.openChild, pickModel: _pickModel, command: _command, copy: _copyLatest, answered: _answered)),
                   if (ended) _Ended(model: model, was: _seen, wide: widget.wide, open: widget.open),
                 ],
               ),
@@ -2158,7 +2162,7 @@ class _TurnTimeState extends State<_TurnTime> {
 // whole task is done (Queue, as Alt+Enter in pi), and Stop, the only one
 // that interrupts pi; the send button says which.
 class _Composer extends StatefulWidget {
-  const _Composer({required this.model, required this.session, required this.text, required this.images, required this.files, this.wide = false, this.room, this.ui, this.running = const [], this.pickModel, this.command, this.copy, this.answered});
+  const _Composer({required this.model, required this.session, required this.text, required this.images, required this.files, this.wide = false, this.room, this.ui, this.running = const [], this.openChild, this.pickModel, this.command, this.copy, this.answered});
   // pi's /copy, typed: done here, not sent.
   final VoidCallback? copy;
   // A message sent: what it said back, if anything (/session).
@@ -2172,6 +2176,8 @@ class _Composer extends StatefulWidget {
   final ExtensionUiView? ui;
   // What runs beside the session (the session model's), running or failed.
   final List<ChildView> running;
+  // Opens a subagent's own chat, from the sheet of them.
+  final void Function(String childId)? openChild;
   // Beside the list: in the conversation's column.
   final bool wide;
   // The screen's height above the keyboard, for pi's question.
@@ -2508,6 +2514,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
                       children: () => widget.model.client.chat(s.id)?.children ?? const [],
                       agent: agentNameOf(widget.session.agent, widget.session.agentName),
                       stop: (id) => widget.model.client.stopChildOf(s.id, id),
+                      open: widget.openChild,
                     ),
                   ),
                 if (widget.ui case final ui?) ExtensionWidgets(ui),

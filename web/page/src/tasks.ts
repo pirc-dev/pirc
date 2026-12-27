@@ -2,6 +2,7 @@
 // people: a readable name, what it is and how it stands, and the line that
 // says how many. The app's are app/lib/ui/running.dart, and say the same.
 import type { ChildView } from "../../core/model.ts";
+import type { ChatView, UserItem } from "../../core/view.ts";
 
 const KINDS = ["", "Subagent", "Teammate", "Background shell", "Background task", "Monitor"];
 
@@ -75,4 +76,36 @@ export function tasksLine(children: ChildView[]): string {
   const n = r > 0 ? r : f;
   const head = `${n} background ${n === 1 ? "task" : "tasks"} ${r > 0 ? "running" : "failed"}`;
   return r > 0 && f > 0 ? `${head} · ${f} failed` : head;
+}
+
+export const stopped = (c: ChildView) => c.status === 1 && c.stopReason === 2;
+
+/** How a subagent stands, for its header: "Running for 2 min", "Failed". */
+export function childState(c: ChildView, now = Date.now()): { text: string; tone: "run" | "bad" | "quiet" } {
+  if (running(c)) return { text: c.startedAt ? `Running ${forHow(now - c.startedAt)}` : "Running", tone: "run" };
+  if (failed(c)) return { text: "Failed", tone: "bad" };
+  if (stopped(c)) return { text: "Stopped", tone: "quiet" };
+  return { text: "Finished", tone: "quiet" };
+}
+
+/** How the box and its notes call it: its name when short, else what it is. */
+export const callOf = (c: ChildView, name: string) => (name.length <= 24 ? name : c.kind === 2 ? "the teammate" : "the subagent");
+
+/** What the box says: to it while it runs, carrying it on once ended. */
+export function boxWords(c: ChildView, name: string): { placeholder: string; hint: string } | undefined {
+  if (running(c)) return { placeholder: `Message ${name}`, hint: "It reads it after the step it is on" };
+  if (!c.canMessage) return undefined;
+  return { placeholder: `Ask ${name} more`, hint: "It picks up where it stopped" };
+}
+
+/**
+ * The log split for drawing: its first message, what the parent asked it,
+ * apart; the rest as they are. Messages sent from here that its log does
+ * not show yet stay waiting.
+ */
+export function splitLog(chat: ChatView | undefined): { asked: UserItem | undefined; rest: ChatView | undefined } {
+  if (!chat) return { asked: undefined, rest: undefined };
+  const first = chat.items.find((x) => x.kind === "user") as UserItem | undefined;
+  if (!first || chat.items.indexOf(first) !== 0 || chat.earlier || chat.truncated) return { asked: undefined, rest: chat };
+  return { asked: first, rest: { ...chat, items: chat.items.slice(1) } };
 }

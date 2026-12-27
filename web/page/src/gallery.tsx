@@ -14,6 +14,7 @@ import type { OptionView, RequestView, SessionModel } from "../../core/model.ts"
 import { setHosted } from "./mode.ts";
 import { Banner, Layout, Splash, useWide } from "./App.tsx";
 import { Chat, type Pending } from "./Chat.tsx";
+import { SubagentChat } from "./Subagent.tsx";
 import "./index.css";
 import { api, live } from "./live.ts";
 import { applyLook } from "./look.ts";
@@ -169,7 +170,9 @@ const sessions: SessionView[] = [
   session("studio", "work", "relay", { name: "Reconnect after sleep", working: true, said: "Go with B and add a test for it", you: true, ago: 1, requests: ["prompt", "attachment_chunk", "abort"], sessionModel: runs("pi", "pi", { status: 2, agentsHere: AGENTS_HERE, noPerson: ["e7"], children: [
     { id: "m1", parentId: "", kind: 5, title: "live updates for artifact https://claude.ai/artifact/3f2a9c…", detail: "live updates for artifact https://claude.ai/artifact/3f2a9c1e-77b0-4d2e-9a51-0c8e5d1b2f64", status: 2, stopReason: 0, model: "", canStop: true, canMessage: false, hasEntries: false, startedAt: Date.now() - 2 * 3_600_000 - 600_000 },
     { id: "b1", parentId: "", kind: 3, title: "S=/private/tmp/agent-scratch/run-checks…", detail: 'S=/private/tmp/agent-scratch/run-checks; tail -f "$S/sim.log" | grep --line-buffered TestFlight', status: 2, stopReason: 0, model: "", canStop: true, canMessage: false, hasEntries: false, startedAt: Date.now() - 4 * 86_400_000 - 3_600_000 },
-    { id: "a1", parentId: "", kind: 1, title: "Explore how the relay closes idle sockets", detail: "", status: 2, stopReason: 0, model: "haiku", canStop: false, canMessage: true, hasEntries: true },
+    { id: "a1", parentId: "", kind: 1, title: "Explore how the relay closes idle sockets", detail: "", status: 2, stopReason: 0, model: "haiku", canStop: true, canMessage: true, hasEntries: true, cost: 0.04, startedAt: Date.now() - 2 * 60_000 },
+    { id: "r1", parentId: "", kind: 1, title: "Review last week's auth change", detail: "", status: 1, stopReason: 1, model: "sonnet", canStop: false, canMessage: true, hasEntries: true, cost: 0.11 },
+    { id: "t1", parentId: "", kind: 1, title: "Run the app tests", detail: "", status: 1, stopReason: 3, model: "sonnet", canStop: false, canMessage: true, hasEntries: true, cost: 0.02 },
     { id: "b2", parentId: "", kind: 3, title: "Run the app tests", detail: "bash sh/app.sh", status: 1, stopReason: 3, model: "", canStop: false, canMessage: false, hasEntries: false },
   ], notices: [{ id: "n1", severity: 2, title: "Context nearly full", text: "It compacts at 90%; 84% used." }] }) }),
   session("studio", "work", "relay", { first: "Review the relay's half-open handling", launcher: "tmux", working: true, said: "Reading the passkey code next.", ago: 2, sessionModel: runs("claude-code", "Claude Code", { status: 2, usage: { contextTokens: 300_000, contextWindow: 1_000_000 }, settings: CLAUDE_SETTINGS, actions: CLAUDE_ACTIONS, children: CLAUDE_CHILDREN, queue: { complete: true, entries: [{ id: "q1", text: "Also check the reconnect backoff", delivery: 1, editable: true, mine: false }] }, closed: [{ requestId: "r0", title: "Bash", outcome: 2, mine: false, reason: "", at: now }], agentsHere: AGENTS_HERE, limits: [{ window: "five_hour", usedPercent: 64, resetsAt: now + 2 * 3600_000, status: 1 }, { window: "seven_day", usedPercent: 91, resetsAt: now + 3 * 86400_000, status: 2 }] }) }),
@@ -271,6 +274,29 @@ const finished: ChatItem[] = [
   tool("read", { path: "src/relay/socket.ts" }, "…120 lines…", false, undefined, { durationMs: 12 }),
   reply(answer),
 ];
+
+// Subagents' own logs: what pi asked each, then its work.
+const childLogs: Record<string, ChatItem[]> = {
+  a1: [
+    user("Find where the relay closes idle sockets and which close code it sends. Report each place as file:line."),
+    tool("grep", { pattern: "close(", path: "relay" }, "14 matches", false, undefined, { durationMs: 30 }),
+    tool("read", { path: "relay/socket.ts" }, "…180 lines…", false, undefined, { durationMs: 9 }),
+    reply("It closes them after 60 s without a ping, at `relay/socket.ts:131`, with code 1001. The close on replace, at line 88, sends 4000. Now checking whether anything else closes them.", { stop: "tool_use" }),
+    user("Also check the heartbeat timer in app/resume.ts"),
+    tool("read", { path: "relay/close-codes.ts" }, "", false, undefined, { durationMs: 0 }),
+  ],
+  r1: [
+    user("Review last week's auth change for bugs. List each with file:line."),
+    tool("bash", { command: "git log --since='1 week' -- src/auth" }, "4 commits", false, undefined, { durationMs: 80 }),
+    tool("read", { path: "src/auth.ts" }, "…", false, undefined, { durationMs: 8 }),
+    reply("**3 issues.**\n\n- Token not rotated on refresh (`auth.ts:88`)\n- No rate limit on `/login`\n- A stale comment in `session.ts`"),
+  ],
+  t1: [
+    user("Run the app tests and report any that fail, with the first lines of each failure."),
+    tool("bash", { command: "bash sh/app.sh" }, "412 of 700 run", false, undefined, { durationMs: 61_000 }),
+    reply("412 of 700 tests have run, none failed so far.", { stop: "error" }),
+  ],
+};
 
 const working: ChatItem[] = [
   ...finished,
@@ -605,6 +631,8 @@ function Gallery() {
   const [drawn, setDrawn] = useState(0);
   redraw = () => setDrawn((n) => n + 1);
   const [open, setOpen] = useState<string>();
+  // A subagent's chat, opened from the background tasks (&child=a1|r1|t1).
+  const [child, setChild] = useState<string | undefined>(new URLSearchParams(location.search).get("child") ?? undefined);
   const [scope, setScope] = useState<Scope>({});
   const [settings, setSettings] = useState(screen === "settings");
   const relay = sessions[3];
@@ -621,7 +649,9 @@ function Gallery() {
   const list = <Sessions key={scopePath(scope)} sessions={screen === "empty" || screen === "cold" || screen === "first" ? [] : drawn >= 0 ? [...sessions] : sessions} launchers={screen === "cold" || screen === "first" ? [] : launchers} listing={screen === "cold" ? "loading" : "listed"} pendingHosts={pendingHosts} scope={scope} open={(id) => { setSettings(false); setOpen(id); }} go={setScope} selected={open} settings={() => setSettings(!settings)} inSettings={settings} wide={wide} uploads={screen === "uploads" ? { [relay.id]: rowOf(uploading(upState)[0]) } : undefined} />;
   const back = () => setOpen(undefined);
   let chat: React.ReactNode;
-  if (settings) chat = <Settings back={() => setSettings(false)} wide={wide} devices={shownDevices} connected />;
+  const kid = child ? relay.sessionModel?.children.find((c) => c.id === child) : undefined;
+  if (kid && !settings) chat = <SubagentChat key={kid.id} parent={relay} child={kid} chat={{ ...chatOf(childLogs[kid.id] ?? []), truncated: false }} wide={wide} back={() => setChild(undefined)} send={async () => undefined} stop={async () => undefined} />;
+  else if (settings) chat = <Settings back={() => setSettings(false)} wide={wide} devices={shownDevices} connected />;
   else if (screen === "loading") chat = <Chat id={relay.id} session={sessions[4]} chat={{ items: [], truncated: false, loading: true }} back={back} wide={wide} />;
   // A chat opened by its link, before the first snapshot.
   else if (screen === "cold") chat = <Chat id={relay.id} session={undefined} chat={undefined} loading back={back} wide={wide} />;
@@ -639,7 +669,7 @@ function Gallery() {
     chat = <Chat key={open ?? screen} id={picked.id} session={{ ...picked, working: !done && !idle, ...(idle && picked.requests ? { requests: picked.requests.filter((r) => r !== "abort") } : {}) }} chat={chatOf(done ? finished : screen === "asks" && open === undefined ? waiting : working)} back={back} wide={wide} sessions={sessions} follow={setOpen} show={(s) => {
       setScope(s);
       if (!wide) setOpen(undefined);
-    }} />;
+    }} openChild={picked === relay ? setChild : undefined} />;
   }
   return (
     <Layout

@@ -799,7 +799,7 @@ class UsageView {
 /// background shell, task or monitor it started (session.proto Child),
 /// running or failed.
 class ChildView {
-  const ChildView({required this.id, required this.kind, required this.title, this.detail = '', this.model = '', required this.status, this.stopReason = 0, this.canStop = false, this.startedAt = 0});
+  const ChildView({required this.id, required this.kind, required this.title, this.detail = '', this.model = '', required this.status, this.stopReason = 0, this.canStop = false, this.startedAt = 0, this.canMessage = false, this.hasEntries = false, this.cost});
 
   final String id;
   // 1 a subagent, 2 a teammate, 3 a background shell, 4 a background task, 5 a monitor.
@@ -814,10 +814,18 @@ class ChildView {
   final bool canStop;
   // When it started, in ms; 0 when not known.
   final int startedAt;
+  // Whether it takes a message: while it runs, read after its current
+  // step; once ended, one that carries it on.
+  final bool canMessage;
+  // Whether its own log (its conversation) is carried: it opens as a chat.
+  final bool hasEntries;
+  // What it has cost, in dollars, when known.
+  final double? cost;
 
   /// Under way: working, waiting, compacting or starting.
   bool get running => status >= 2 && status <= 5;
   bool get failed => status == 1 && stopReason == 3;
+  bool get stopped => status == 1 && stopReason == 2;
 
   factory ChildView.fromJson(Json j) => ChildView(
         id: j['id'] as String,
@@ -829,9 +837,12 @@ class ChildView {
         stopReason: _int(j['stopReason']) ?? 0,
         canStop: j['canStop'] as bool? ?? false,
         startedAt: _int(j['startedAt']) ?? 0,
+        canMessage: j['canMessage'] as bool? ?? false,
+        hasEntries: j['hasEntries'] as bool? ?? false,
+        cost: (j['cost'] as num?)?.toDouble(),
       );
 
-  Json toJson() => {'id': id, 'kind': kind, 'title': title, 'detail': detail, 'model': model, 'status': status, 'stopReason': stopReason, 'canStop': canStop, if (startedAt > 0) 'startedAt': startedAt};
+  Json toJson() => {'id': id, 'kind': kind, 'title': title, 'detail': detail, 'model': model, 'status': status, 'stopReason': stopReason, 'canStop': canStop, if (startedAt > 0) 'startedAt': startedAt, if (canMessage) 'canMessage': true, if (hasEntries) 'hasEntries': true, if (cost != null) 'cost': cost};
 }
 
 class ChatView {
