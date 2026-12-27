@@ -80,6 +80,9 @@ export function randomKey(): string {
 }
 
 /** A session as this client holds it. */
+// Rejection.code: the session is not on the computer (channel.proto).
+const REJECTED_GONE = 4;
+
 interface Held {
   instance: string;
   session: string;
@@ -105,6 +108,9 @@ interface Held {
   draining: number;
   // Subscribes sent, so that a refusal undoes only its own.
   watches: number;
+  // Watched, and refused because the computer does not have it yet (a
+  // pircd just started, its agents not back): watched once it comes.
+  awaited?: boolean;
   // Today's events have been started for the Client (Derivation.start).
   started: boolean;
 }
@@ -212,6 +218,10 @@ export class ModelLink {
         const h = this.hold(ref.instance, ref.session);
         h.info = b.value.info;
         if (h.state) h.state.info = b.value.info;
+        if (h.awaited) {
+          h.awaited = false;
+          this.watch(h.instance, h.session);
+        }
         this.announce(h);
         return this.o.changed?.(h.instance, h.session);
       }
@@ -335,6 +345,7 @@ export class ModelLink {
   /** A session's events from now on (channel.proto, Subscribe), from where the client stands. */
   watch(instance: string, session: string): boolean {
     const h = this.hold(instance, session);
+    h.awaited = false;
     if (h.watched) return true;
     h.watched = true;
     h.current = false;
@@ -347,6 +358,7 @@ export class ModelLink {
     void this.ask(instance, session, { case: "subscribe", value: { from } }, (r) => {
       if (r?.case !== "rejected" || h.watches !== watches || !h.watched) return;
       h.watched = false;
+      h.awaited = r.value.code === REJECTED_GONE;
       this.o.log?.(`hosted: subscribing to ${session} refused: ${r.value.message}`);
     });
     return true;
@@ -355,6 +367,7 @@ export class ModelLink {
   /** No more of a session's events. Its state is kept for its position on the next subscribe, not shown. */
   unwatch(instance: string, session: string): boolean {
     const h = this.held.get(key(instance, session));
+    if (h) h.awaited = false;
     if (!h?.watched) return true;
     h.watched = false;
     h.current = false;

@@ -554,6 +554,10 @@ class HostedSessions implements ChannelEvents {
     // A session its computer serves on v2 says its agent only there: the
     // channel opens to learn it for the list, as for a chat on screen.
     if (model && p.host && p.servesV2 != false && !p.met.contains(_sessionKey(ref.instanceId, ref.sessionId))) _need(p);
+    // Watched, and its channel gone (its pircd restarted): watched again,
+    // for its questions and its messages' answers off screen.
+    final watchedKey = _sessionKey(ref.instanceId, ref.sessionId);
+    if (p.host && p.channel == null && (p.watched.contains(watchedKey) || p.rewatch.contains(watchedKey))) _need(p);
     return _entry(s);
   }
 

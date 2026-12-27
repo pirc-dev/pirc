@@ -22,6 +22,8 @@ import { boxSecrets } from "../../e2e/test/make.ts";
 import { accountFolder, accountId, alice, computer, phone, v1, version } from "../../extension/test/account-fixture.ts";
 import { signer, signUp, until } from "../../extension/test/hosted-kit.ts";
 import { Harness, startHostedRelay, startPi } from "../../test/harness.ts";
+import { pircdSettings } from "../../extension/src/config.ts";
+import { PID_FILE, pircdPaths, readRecord } from "../../extension/src/pircd/files.ts";
 import { Client } from "../core/client.ts";
 import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { ComputerRequestSchema, SessionCommandSchema, SessionReplySchema } from "@pirc/protocol/v2";
@@ -110,6 +112,26 @@ test("the web app's Client speaks v2 to pircd and shows both pis' sessions", { s
     // Watched, the session's announcement is the state's whole: what it
     // takes, as its actions and settings say (derive.ts, requests).
     await until("a's announcement from its state", () => Boolean(client.snapshot().sessions.find((x) => x.id === a.id)?.requests?.includes("set_model")), 10_000);
+
+    // pircd hands over (stopped; the pis start another and come back to
+    // it): the page, still viewing a, sends to it and sees pi's copy of
+    // its message and the reply, with no reload.
+    const state = pircdPaths(config, pircdSettings(config)).stateDir;
+    const was = readRecord(join(state, PID_FILE))!.pid;
+    process.kill(was, "SIGTERM");
+    await until("a new pircd", () => {
+      const now = readRecord(join(state, PID_FILE))?.pid;
+      return now !== undefined && now !== was;
+    }, 30_000);
+    const replies = () => client.chat(a.id)?.items.filter((i) => i.kind === "assistant").length ?? 0;
+    const before = replies();
+    const afterId = client.id();
+    // Sent a while after, as a person does.
+    await new Promise((res) => setTimeout(res, 8000));
+    const sentAfter = await client.ask(a.id, { case: "prompt", value: { requestId: afterId, text: "after the handover" } });
+    assert.equal(sentAfter.body.case, "accepted", JSON.stringify(sentAfter.body));
+    await until("pi's copy of it, with its request ID", () => client.chat(a.id)?.items.some((i) => i.kind === "user" && i.requestId === afterId), 30_000);
+    await until("its reply", () => replies() > before, 30_000);
 
     // The other, not viewed: its prompt is answered through the same channel.
     const replyB = await client.ask(b.id, { case: "prompt", value: { requestId: client.id(), text: "hello b" } });

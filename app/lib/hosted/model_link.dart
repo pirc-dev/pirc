@@ -79,6 +79,9 @@ class _Parts {
 }
 
 // A session as this client holds it.
+// Rejection.code: the session is not on the computer (channel.proto).
+const _rejectedGone = 4;
+
 class _Held {
   _Held(this.instance, this.session);
   final String instance;
@@ -90,6 +93,9 @@ class _Held {
   var epoch = '';
   var seq = Int64.ZERO;
   var watched = false;
+  // Watched, and refused because the computer does not have it yet (a
+  // pircd just started, its agents not back): watched once it comes.
+  var awaited = false;
   // A snapshot in parts, until its last.
   _Parts? parts;
   // The requests closed lately, newest last (the state keeps only open ones).
@@ -205,6 +211,10 @@ class ModelLink {
         final h = _hold(ref.instance, ref.session);
         h.info = f.session.info;
         h.state?.info = f.session.info;
+        if (h.awaited) {
+          h.awaited = false;
+          watch(h.instance, h.session);
+        }
         changed?.call(h.instance, h.session);
       case HostFrame_Body.gone:
         final ref = f.gone.ref;
@@ -284,6 +294,7 @@ class ModelLink {
   /// this client's copy stands.
   void watch(String instance, String session) {
     final h = _hold(instance, session);
+    h.awaited = false;
     if (h.watched) return;
     h.watched = true;
     h.current = false;
@@ -296,6 +307,7 @@ class ModelLink {
     unawaited(_ask(instance, session, Send(subscribe: Subscribe(from: from)), settled: (r) {
       if (r == null || r.whichResult() != Reply_Result.rejected || h.watches != watches || !h.watched) return;
       h.watched = false;
+      h.awaited = r.rejected.code == _rejectedGone;
       log?.call('hosted: subscribing to $session refused: ${r.rejected.message}');
       changed?.call(instance, session);
     }));
@@ -305,6 +317,7 @@ class ModelLink {
   /// the next subscribe, not shown.
   void unwatch(String instance, String session) {
     final h = _held[_key(instance, session)];
+    h?.awaited = false;
     if (h == null || !h.watched) return;
     h.watched = false;
     h.current = false;

@@ -178,3 +178,24 @@ test("pictures sent inline go ahead as uploads, so a prompt with pictures past a
   await r.tick();
   assert.equal(r.sent.length, n, "nothing the computer would end the channel for");
 });
+
+test("a watch refused because the computer does not have the session yet (pircd just started, its agent not back) is sent again once the session comes", () => {
+  const r = rig();
+  const watch = r.lastSend();
+  assert.equal(watch.body.case, "subscribe");
+  r.host({ body: { case: "reply", value: { clientSeq: watch.clientSeq, result: { case: "rejected", value: { code: 4, message: "no such session" } } } } });
+  const subscribes = () => r.sent.filter((f) => f.body.case === "send" && f.body.value.body.case === "subscribe").length;
+  assert.equal(subscribes(), 1);
+  // The agent comes back: pircd announces the session.
+  r.host({ body: { case: "session", value: { ref: r.ref, info: { title: "one" } } } });
+  assert.equal(subscribes(), 2, "watched again");
+  r.host({ body: { case: "snapshot", value: { ref: r.ref, epoch: "e2", seq: 1n, state: { leaf: "e1", entries: [entry("e1", "")] } } } });
+  assert.equal(r.link.state("pi-a", "s1")?.entries.length, 1, "its events come");
+  // Refused for another reason, it is not sent again.
+  r.link.unwatch("pi-a", "s1");
+  r.link.watch("pi-a", "s1");
+  r.host({ body: { case: "reply", value: { clientSeq: r.lastSend().clientSeq, result: { case: "rejected", value: { code: 1, message: "invalid" } } } } });
+  const n = subscribes();
+  r.host({ body: { case: "session", value: { ref: r.ref, info: { title: "one" } } } });
+  assert.equal(subscribes(), n);
+});

@@ -323,6 +323,122 @@ void main() {
     await computer.until((l) => l == 'answer Deploy now? yes');
   }, timeout: const Timeout(Duration(minutes: 2)));
 
+  test('after pircd restarts and the agent comes back to it later, a session watched off screen is watched again', () async {
+    late final Client client;
+    late final ModelChats chats;
+    late final HostedSessions sessions;
+    final conn = HostedConnection(
+      origin: account.origin,
+      accountId: account.accountId,
+      publicKey: main.signing.publicKey,
+      sign: (m) async => main.sign(m),
+      listCounter: () => account.newest.counter,
+      onFrame: (f) => sessions.onFrame(f),
+      onState: (s) => sessions.onState(s),
+      minBackoff: const Duration(milliseconds: 50),
+    );
+    sessions = HostedSessions(
+      e2e: e2e,
+      account: account,
+      main: main,
+      sendRelay: conn.send,
+      toClient: (f) => client.onFrame(f),
+      relayState: (r) => client.onState(r),
+      model: true,
+      onModel: (hostKey, link, instance, session) => chats.changed(hostKey, link, instance, session),
+    );
+    client = Client(send: sessions.fromClient, onEvent: (_) {}, publicKey: main.signing.publicKey);
+    chats = ModelChats(client, wait: Duration.zero);
+    conn.start();
+    addTearDown(() {
+      sessions.dispose();
+      conn.stop();
+    });
+
+    final a = await until('s-a listed', () => client.snapshot().sessions.where((s) => client.refOf(s.id)?.sessionId == 's-a').firstOrNull);
+    final ref = client.refOf(a.id)!;
+    sessions.view(ref, true);
+    final link = await until('the link', () => sessions.modelOf(ref));
+    await until('s-a whole', () => link.current('pi-a', 's-a') ? true : null);
+    sessions.view(ref, false);
+
+    // pircd hands over: the new one lists its sessions before the agent
+    // is back with s-a.
+    computer.say('restart 3000');
+    await computer.until((l) => l == 'reconnected', timeout: const Duration(seconds: 30));
+    final again = await until('s-a whole again, off screen', () {
+      final l = sessions.modelOf(ref);
+      return l != null && l.current('pi-a', 's-a') ? l : null;
+    }, timeout: const Duration(seconds: 30));
+    computer.say('ask Ship it?');
+    QuestionView? asked() => client.snapshot().sessions.where((x) => x.id == a.id).firstOrNull?.questions?.where((q) => q.title == 'Ship it?').firstOrNull;
+    await until('the question, answerable from its row', () => asked()?.answerable == true ? true : null);
+    final q = again.state('pi-a', 's-a')!.requests.firstWhere((r) => r.title == 'Ship it?');
+    final ans = await again.command('pi-a', 's-a', m.SessionCommand(answer: m.Answer(requestId: q.id, revision: q.revision, optionId: 'yes')));
+    expect(ans.hasRejection(), isFalse, reason: ans.rejection.message);
+    await computer.until((l) => l == 'answer Ship it? yes');
+
+    // A message sent to it off screen: pi's copy comes back with its
+    // request ID, which settles it, never "Not sent".
+    await client.ask(a.id, v1.SessionMessage(prompt: v1.Prompt(requestId: 'after', text: 'after the restart')));
+    await computer.until((l) => l == 'prompt after the restart');
+    await until('pi\'s copy, in the chat off screen', () => client.chat(a.id)?.items.whereType<UserItem>().where((u) => u.requestId == 'after').firstOrNull);
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
+  test('after pircd restarts and the agent comes back to it later, a session on screen is watched again: a message sent to it shows pi\'s copy and its reply', () async {
+    late final Client client;
+    late final ModelChats chats;
+    late final HostedSessions sessions;
+    final conn = HostedConnection(
+      origin: account.origin,
+      accountId: account.accountId,
+      publicKey: main.signing.publicKey,
+      sign: (m) async => main.sign(m),
+      listCounter: () => account.newest.counter,
+      onFrame: (f) => sessions.onFrame(f),
+      onState: (s) => sessions.onState(s),
+      minBackoff: const Duration(milliseconds: 50),
+    );
+    sessions = HostedSessions(
+      e2e: e2e,
+      account: account,
+      main: main,
+      sendRelay: conn.send,
+      toClient: (f) => client.onFrame(f),
+      relayState: (r) => client.onState(r),
+      model: true,
+      onModel: (hostKey, link, instance, session) => chats.changed(hostKey, link, instance, session),
+    );
+    client = Client(send: sessions.fromClient, onEvent: (_) {}, publicKey: main.signing.publicKey);
+    chats = ModelChats(client, wait: Duration.zero);
+    conn.start();
+    addTearDown(() {
+      sessions.dispose();
+      conn.stop();
+    });
+
+    final a = await until('s-a listed', () => client.snapshot().sessions.where((s) => client.refOf(s.id)?.sessionId == 's-a').firstOrNull);
+    final ref = client.refOf(a.id)!;
+    sessions.view(ref, true);
+    final link = await until('the link', () => sessions.modelOf(ref));
+    await until('s-a whole', () => link.current('pi-a', 's-a') ? true : null);
+
+    // pircd hands over: the new one lists its sessions before the agent
+    // is back with s-a.
+    computer.say('restart 3000');
+    await computer.until((l) => l == 'reconnected', timeout: const Duration(seconds: 30));
+    await until('s-a whole again, on screen', () {
+      final l = sessions.modelOf(ref);
+      return l != null && l.current('pi-a', 's-a') ? l : null;
+    }, timeout: const Duration(seconds: 30));
+    // A message sent to it: pi's copy comes back with its
+    // request ID, which settles it, never "Not sent".
+    await client.ask(a.id, v1.SessionMessage(prompt: v1.Prompt(requestId: 'after', text: 'after the restart')));
+    await computer.until((l) => l == 'prompt after the restart');
+    await until('pi\'s copy, in the chat', () => client.chat(a.id)?.items.whereType<UserItem>().where((u) => u.requestId == 'after').firstOrNull);
+    await until('its reply', () => client.chat(a.id)?.items.whereType<AssistantItem>().where((x) => x.blocks.any((b) => b.text.contains('echo after the restart'))).firstOrNull);
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
   test('a request sent before the channel opens: held, then carried over v2 once its session is listed', () async {
     late final Client client;
     late final HostedSessions sessions;

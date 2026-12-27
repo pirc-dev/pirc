@@ -283,6 +283,28 @@ void main() {
     expect(ch.faulted, isNotNull);
   });
 
+  test('a watch refused because the computer does not have the session yet (pircd just started, its agent not back) is sent again once the session comes', () async {
+    link.start();
+    link.watch('pi-a', 's1');
+    int subscribes() => ch.sent.where((f) => f.hasSend() && f.send.hasSubscribe()).length;
+    reply(Reply(clientSeq: ch.lastSend.clientSeq, rejected: Rejection(code: 4, message: 'no such session')));
+    await Future<void>.delayed(Duration.zero);
+    expect(subscribes(), 1);
+    // The agent comes back: pircd announces the session.
+    host(HostFrame(session: SessionEntry(ref: ref, info: SessionInfo(title: 'one'))));
+    expect(subscribes(), 2, reason: 'watched again');
+    host(HostFrame(snapshot: Snapshot(ref: ref, epoch: 'e2', seq: Int64(1), state: SessionState(leaf: 'u1', entries: [user('u1', '', 'hi')]))));
+    expect(ids(link.state('pi-a', 's1')), ['u1'], reason: 'its events come');
+    // Refused for another reason, it is not sent again.
+    link.unwatch('pi-a', 's1');
+    link.watch('pi-a', 's1');
+    reply(Reply(clientSeq: ch.lastSend.clientSeq, rejected: Rejection(code: 1, message: 'invalid')));
+    await Future<void>.delayed(Duration.zero);
+    final n = subscribes();
+    host(HostFrame(session: SessionEntry(ref: ref, info: SessionInfo(title: 'one'))));
+    expect(subscribes(), n);
+  });
+
   test('unwatched and watched again: the snapshot right behind the unsubscribe\'s reply is taken; a refusal of the first subscribe does not undo the second', () {
     link.start();
     host(HostFrame(session: SessionEntry(ref: ref, info: SessionInfo(title: 'one'))));

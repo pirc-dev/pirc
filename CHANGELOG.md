@@ -17,6 +17,11 @@ release that needs its parts upgraded together says so here.
 - App: after the relay connection comes back, the sessions watched off
   screen are watched again, so a question on a row stays answerable
   without its chat opened.
+- Web and app: a chat open when its computer's pircd restarts (an
+  upgrade) is followed again once its agent is back, so a message sent
+  to it shows as delivered, with its reply, and not "Not sent".
+- App: a session watched off screen is watched again after its pircd
+  restarts, so its questions stay answerable from its row.
 - An agent stopped at a question in its terminal before it connects
   (Claude Code's "trust this folder", a sign-in, an update) shows in the
   app and the web app, under its computer and in the sheet that started

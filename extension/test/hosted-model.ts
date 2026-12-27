@@ -11,7 +11,10 @@
 // message as the log's next entry, "move <id>", the leaf moved to an entry
 // written before (a rewind), "ask <title>", a permission request, and
 // "shell <title>", a background shell "sh1" running beside the session,
-// which a stop (ChildCommand change 1) ends, printing "stop sh1".
+// which a stop (ChildCommand change 1) ends, printing "stop sh1", and
+// "restart <ms>", pircd stopped and started again, the agent connecting
+// to the new one <ms> later, as pis do after a pircd hands over; it
+// prints "reconnected" once the new pircd has the session.
 //
 //   node --experimental-transform-types --no-warnings extension/test/hosted-model.ts <origin>
 import { spawn, type ChildProcess } from "node:child_process";
@@ -58,10 +61,11 @@ writeFileSync(config, JSON.stringify({ pircd: true, pircdIdleSeconds: 3, pircdSo
 const paths = pircdPaths(config, pircdSettings(config));
 out("joined");
 
-const pircd: ChildProcess = spawn(process.execPath, ["--experimental-transform-types", "--no-warnings", join(SRC, "pircd-cli.ts")], {
+const startPircd = (): ChildProcess => spawn(process.execPath, ["--experimental-transform-types", "--no-warnings", join(SRC, "pircd-cli.ts")], {
   env: { PATH: process.env.PATH!, HOME: process.env.HOME!, PIRC_CONFIG: config },
   stdio: "ignore",
 });
+let pircd = startPircd();
 
 async function connectWhenUp(): Promise<Socket> {
   const deadline = Date.now() + 15_000;
@@ -77,7 +81,8 @@ async function connectWhenUp(): Promise<Socket> {
   }
 }
 
-const socket = await connectWhenUp();
+let socket = await connectWhenUp();
+let welcomed = () => out("ready");
 const send = (k: PiFrameKind) => socket.write(encodePi(k));
 const adapter = new ModelAdapter(
   { sendFrame: (f) => (send(f as PiFrameKind), true) },
@@ -123,15 +128,32 @@ for (let i = 0; i < 200; i++) {
 session.write([{ id: id(), kind: { case: "agent", value: { blocks: [{ kind: 1, text: "latest" }] } } }]);
 session.flush();
 adapter.add(session);
-readFrames(socket, decodePircd, (f: PircdFrame) => {
-  if (f.kind.case === "ping") return send({ case: "pong", value: { id: f.kind.value.id } });
-  if (f.kind.case === "welcome") {
-    adapter.onConnected();
-    return out("ready");
-  }
-  adapter.onFrame(f);
-}, () => {});
-send({ case: "hello", value: { minVersion: 1, maxVersion: 4, instanceId: "pi-a", extensionVersion: "test", pid: process.pid } });
+const link = () => {
+  readFrames(socket, decodePircd, (f: PircdFrame) => {
+    if (f.kind.case === "ping") return send({ case: "pong", value: { id: f.kind.value.id } });
+    if (f.kind.case === "welcome") {
+      adapter.onConnected();
+      return welcomed();
+    }
+    adapter.onFrame(f);
+  }, () => {});
+  send({ case: "hello", value: { minVersion: 1, maxVersion: 4, instanceId: "pi-a", extensionVersion: "test", pid: process.pid } });
+};
+link();
+
+// pircd stopped and started again; the agent back <ms> after it.
+async function restart(ms: number): Promise<void> {
+  const was = pircd;
+  const gone = new Promise((r) => was.once("exit", r));
+  socket.destroy();
+  was.kill("SIGTERM");
+  await gone;
+  pircd = startPircd();
+  await new Promise((r) => setTimeout(r, ms));
+  socket = await connectWhenUp();
+  welcomed = () => out("reconnected");
+  link();
+}
 
 createInterface({ input: process.stdin })
   .on("line", (line) => {
@@ -139,6 +161,7 @@ createInterface({ input: process.stdin })
     if (cmd === "say") session.write([{ id: id(), kind: { case: "agent", value: { blocks: [{ kind: 1, text: rest.join(" ") }] } } }]);
     if (cmd === "move") session.move(rest[0]!);
     if (cmd === "shell") session.child({ id: "sh1", kind: 3, title: rest.join(" "), state: { status: 2 }, canStop: true });
+    if (cmd === "restart") return void restart(Number(rest[0]) || 0).catch((e) => out(`failed: ${(e as Error).message}`));
     if (cmd === "ask") session.request({ id: id(), title: rest.join(" "), blocking: true, kind: { case: "permission", value: { subject: 1, target: "make", options: [{ id: "yes", label: "Yes" }, { id: "no", label: "No" }] } } });
     session.flush();
   })
