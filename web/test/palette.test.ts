@@ -22,8 +22,8 @@ test("with nothing typed: asking, then failed, then new, then the rest, each mos
 });
 
 test("typing: each word starts a word or is in the text; a label starting with it ranks first", () => {
-  assert.equal(score({ label: "Change model" }, "mod"), 2);
-  assert.equal(score({ label: "Change model" }, "ch mo"), 4);
+  assert.equal(score({ label: "Change model" }, "mod"), 3);
+  assert.equal(score({ label: "Change model" }, "ch mo"), 6);
   assert.equal(score({ label: "Change model" }, "odel"), 1);
   assert.equal(score({ label: "Change model" }, "xyz"), undefined);
   assert.equal(score({ label: "Deploy", sub: "laptop · main" }, "lap"), 2);
@@ -34,4 +34,10 @@ test("narrowed, groups keep their order and the best comes first in each", () =>
   const all = [c("a", "Sessions", "Fix the model test"), c("b", "Sessions", "Model sweep"), c("c", "This session", "Change model"), c("d", "Go", "Settings")];
   assert.deepEqual(narrow(all, "model").map((x) => x.key), ["b", "a", "c"]);
   assert.deepEqual(narrow(all, "").map((x) => x.key), ["a", "b", "c", "d"]);
+});
+
+test("a word of a session's name outranks the same word in what it runs", () => {
+  const c = (key: string, label: string, words: string): Choice => ({ key, group: "Sessions", label, words, run() {} });
+  const all = [c("a", "release notes", "Claude Code"), c("b", "landing page", "Claude Code"), c("c", "web-claude", "Claude Code")];
+  assert.deepEqual(narrow(all, "claude").map((x) => x.key), ["c", "a", "b"]);
 });
