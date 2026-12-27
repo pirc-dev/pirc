@@ -6,7 +6,7 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SessionMessageSchema, type SessionMessage } from "@pirc/protocol";
+import { SessionAnnouncementSchema, SessionMessageSchema, type SessionMessage } from "@pirc/protocol";
 import { ClientFrameSchema, HostFrameSchema, type ClientFrame } from "@pirc/protocol/v2";
 import { FRAME_MAX, type ClientChannel } from "@pirc/relay-client/channel";
 import { SessionFrameSchema, type SessionFrame } from "@pirc/protocol/v1alpha2";
@@ -45,7 +45,7 @@ function rig() {
     const m = create(SessionMessageSchema, { body: { case: "historyRequest", value: { requestId: "h1", limit: 0 } } });
     assert.ok(link.sendSession("pi-a", "s1", toBinary(SessionMessageSchema, m)));
   };
-  return { link, sent, host, ref, tick, lastSend, reply, histories, ask };
+  return { link, sent, frames, host, ref, tick, lastSend, reply, histories, ask };
 }
 
 test("the entries before the path held are paged in up to the one missing; a page is taken after the leaf moved, and paging goes on from the new path", async () => {
@@ -137,6 +137,16 @@ test("muting, pinning and hiding a session only listed, not opened, go as asked;
   send({ body: { case: "compact", value: { requestId: "r4" } } });
   await r.tick();
   assert.equal(r.sent.length, before);
+});
+
+test("a session only listed, not opened, is announced with what the list's menu does: quit, stop, rename, pin and hide", () => {
+  const r = rig();
+  r.host({ body: { case: "session", value: { ref: { instance: "cc-b", session: "s2" }, info: { title: "two" } } } });
+  const f = r.frames.filter((x) => x.sessionId === "s2" && x.body.case === "announcement").at(-1);
+  assert.ok(f, "announced");
+  const a = fromBinary(SessionAnnouncementSchema, f.body.value as Uint8Array);
+  for (const n of ["stop", "abort", "rename", "set_pinned", "set_hidden", "set_muted"]) assert.ok(a.requests.includes(n), n);
+  assert.ok(!a.requests.includes("compact"));
 });
 
 test("pictures sent inline go ahead as uploads, so a prompt with pictures past a frame still goes; a Send past a frame is refused, not sent", async () => {

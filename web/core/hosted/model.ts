@@ -175,8 +175,10 @@ export class ModelLink {
   }
 
   // What is shown of a session: its state when current, else its info.
+  // A session only listed shows the list's actions (listed), so its row's
+  // menu offers what an opened one's does.
   private shown(h: Held): SessionState | undefined {
-    return h.current && h.state ? h.state : h.info ? create(SessionStateSchema, { info: h.info }) : undefined;
+    return h.current && h.state ? h.state : h.info ? listed(h.info) : undefined;
   }
 
   /** The requests of a session closed lately, newest last. */
