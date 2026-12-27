@@ -29,7 +29,7 @@ import { PROMPT_ECHO_MS } from "../live.ts";
 import { BUILTINS, type Builtin } from "./commands.ts";
 import { itemImages, modelEntries, tailText } from "./items.ts";
 import { bytesAsked, bytesReply } from "../model/detail.ts";
-import { ChildLog, type Sent } from "./childlogs.ts";
+import { ChildLog, ENDED_TAIL_BYTES, type Sent } from "./childlogs.ts";
 import { Gone, outcomeOf, type Ended as AgentEnded, type Subagent } from "./subagents.ts";
 
 /** What PiModel needs of Live. */
@@ -367,7 +367,7 @@ export class PiModel {
     const ended = this.endedAgents(new Set(kids.map((k) => k.id)), records);
     const all: ChildInit[] = [];
     for (const k of kids) {
-      const log = k.kind === 1 && k.sessionFile ? this.logOf(k.id, k.sessionFile) : undefined;
+      const log = k.kind === 1 && k.sessionFile ? this.logOf(k.id, k.sessionFile, false) : undefined;
       all.push({
         id: k.id, kind: k.kind, title: k.title, detail: k.detail, state: { status: k.status }, model: k.model,
         canStop: k.canStop, canMessage: k.canMessage, cost: k.cost, startedAt: BigInt(k.startedAt),
@@ -377,7 +377,7 @@ export class PiModel {
     ended.forEach((a, i) => {
       // The newest have their logs: each is read and sent when the session
       // starts, so not every one.
-      const log = a.sessionFile && i >= ended.length - ENDED_LOGGED ? this.logOf(a.id, a.sessionFile) : undefined;
+      const log = a.sessionFile && i >= ended.length - ENDED_LOGGED ? this.logOf(a.id, a.sessionFile, true) : undefined;
       all.push({
         id: a.id, kind: 1, title: a.title, detail: a.detail, state: { status: 1, stopReason: a.outcome, error: a.error }, model: a.model,
         canStop: false, canMessage: false, cost: a.cost, startedAt: BigInt(a.startedAt), endedAt: BigInt(a.endedAt),
@@ -447,10 +447,11 @@ export class PiModel {
   }
 
   // A subagent's log, opened at first ask.
-  private logOf(id: string, file: string): ChildLog {
+  private logOf(id: string, file: string, ended: boolean): ChildLog {
     let log = this.logs.get(id);
     if (log && log.file === file) return log;
     log = new ChildLog(id, file, {
+      ...(ended ? { tail: ENDED_TAIL_BYTES } : {}),
       write: (entries, leaf) => {
         if (!this.closed && this.logs.get(id) === log) this.model.write(entries, { childId: id, linked: true, leaf });
       },

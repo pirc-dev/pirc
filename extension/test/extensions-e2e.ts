@@ -15,13 +15,14 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync } from "node:fs";
+import { cpSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { FrameSchema, QuestionKind, SessionAnnouncementSchema, SessionMessageSchema, type ConversationItem, type ExtensionUi, type Frame, type SessionAnnouncement, type SessionMessage, type SessionRef } from "@pirc/protocol";
 import { loadOrCreateKey, RelayConnection } from "@pirc/relay-client";
 
 import { Harness, repo, sleep, startPi, startRelay, step } from "../../test/harness.ts";
+import { ChildLog } from "../src/pi/childlogs.ts";
 
 const h = new Harness();
 const T = h.dir;
@@ -176,6 +177,29 @@ try {
     drain();
     const keys = new Set(uis.slice(before).flatMap((u) => u.widgets.map((w) => w.key)));
     assert.ok(!keys.has("agents") && !keys.has("fleet"), `no pi-subagents widget reaches clients: ${[...keys].join(", ")}`);
+
+    step("the agent's conversation, from the session file pi-subagents keeps it in; its finished notice names it");
+    // pi-subagents' record of it on the parent's branch, naming its file.
+    const sessions = join(T, "pi-sessions");
+    const record = await until("the agent's record, settled", () => {
+      for (const f of readdirSync(sessions).filter((x) => x.endsWith(".jsonl"))) {
+        for (const l of readFileSync(join(sessions, f), "utf8").split("\n")) {
+          if (!l.includes('"subagents:record"')) continue;
+          const d = JSON.parse(l).data;
+          if (d.status !== "running" && d.status !== "queued" && d.sessionFile) return d as { id: string; sessionFile: string; status: string };
+        }
+      }
+      return undefined;
+    });
+    const read: { id: string; kind: string; from?: number; text?: string }[] = [];
+    const log = new ChildLog(record.id, record.sessionFile, { write: (es) => void read.push(...es.map((e: any) => ({ id: String(e.id), kind: String(e.kind?.case), ...(e.kind?.case === "user" ? { from: e.kind.value.from, text: e.kind.value.text } : {}) }))) });
+    await log.open();
+    assert.equal(log.task, "slow");
+    assert.deepEqual(read[0], { id: read[0]!.id, kind: "user", from: 4, text: "slow" });
+    assert.ok(read.every((e) => e.id.startsWith(`${record.id}/`)));
+    assert.ok(read.some((e) => e.kind === "agent"), `its reply read: ${JSON.stringify(read)}`);
+    const notice = await until("the finished notice", () => (drain(), items.find((i) => i.body.case === "extensionMessage" && i.body.value.childIds.length > 0)));
+    assert.deepEqual(notice.body.case === "extensionMessage" && notice.body.value.childIds, [record.id]);
   }
   if (plan) {
     step("pi-plan-mode's question, drawn by pi-tui-kit, is asked of the client and answered from it");

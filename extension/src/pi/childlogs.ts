@@ -22,6 +22,8 @@ import { callEntryId, cutText, modelEntries } from "./items.ts";
 
 /** What a log starts from: the file's last part. */
 export const TAIL_BYTES = 256 * 1024;
+/** What the log of an agent that has ended starts from: read before anyone asks, so less. */
+export const ENDED_TAIL_BYTES = 64 * 1024;
 /** Where the task is looked for: the file's first part. */
 export const HEAD_BYTES = 256 * 1024;
 /** An earlier part read for Older, doubled while it holds no whole entry. */
@@ -42,6 +44,8 @@ export interface Sent {
 export interface ChildLogOptions {
   /** Entries for the child's log, each linked to its parent; then its leaf. */
   write(entries: Init[], leaf: string): void;
+  /** What it starts from, of the file's end: TAIL_BYTES unless said. */
+  tail?: number;
   /** A client's message to the agent with this text, not seen in its log yet, taken. */
   sent?(text: string): Sent | undefined;
   log?(s: string): void;
@@ -164,7 +168,7 @@ export class ChildLog {
         const text = typeof content === "string" ? content : Array.isArray(content) ? content.map((b) => (typeof b === "object" && b !== null && (b as { type?: unknown }).type === "text" ? String((b as { text?: unknown }).text ?? "") : "")).join("") : "";
         this.task = cutText(text, TASK_MAX)[0];
       }
-      const from = Math.max(0, head.size - TAIL_BYTES);
+      const from = Math.max(0, head.size - (this.o.tail ?? TAIL_BYTES));
       const { buf } = await readAt(this.file, from, head.size);
       const { lines } = linesOf(buf, from, from === 0);
       const part = this.part(lines);
