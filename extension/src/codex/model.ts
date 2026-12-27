@@ -113,6 +113,28 @@ export class CodexSession {
     if (this.model) this.model.infoChange({ place: placeInfo(this.o.place?.()) });
   }
 
+  /**
+   * What Codex did in the session before it could be followed (a session
+   * Codex had yet to save, which takes no subscriber, until its first turn
+   * began): the turns of `thread/resume`'s answer once it can, as though
+   * they had come live. What Codex then gives live of the same items is
+   * written once.
+   */
+  catchUp(turns: { id: string; status: string; items?: Item[] }[]): void {
+    const at = { threadId: this.thread };
+    for (const t of turns) {
+      if (t.id !== this.turn) this.onNotification("turn/started", { ...at, turn: { id: t.id } });
+      for (const item of t.items ?? []) {
+        if (item.status === "inProgress") {
+          this.onNotification("item/started", { ...at, item });
+        } else {
+          this.onNotification("item/completed", { ...at, item });
+        }
+      }
+      if (t.status !== "inProgress") this.onNotification("turn/completed", { ...at, turn: t });
+    }
+  }
+
   /** The session from `thread/resume`'s answer, with Codex's models. */
   start(thread: string, resumed: Item, models: Model[]): void {
     this.thread = thread;

@@ -255,3 +255,43 @@ test("past sessions from Codex's thread list: newest first as listed, without th
   assert.equal(p.sessions![0]!.firstPrompt, "the build fails");
   assert.equal(pastOf({ data: [], nextCursor: null }).next, "");
 });
+
+test("a session's first turn, begun before it could be followed, is caught up as though live, and not written twice", async () => {
+  const { c, n, cmd, flush } = rig();
+  await cmd({ case: "prompt", value: { text: "run the tests" } }, "k1");
+  c.catchUp([
+    {
+      id: "turn-1",
+      status: "inProgress",
+      items: [
+        { type: "userMessage", id: "u1", content: [{ type: "text", text: "run the tests" }] },
+        { type: "agentMessage", id: "m1", text: "Running." },
+        { type: "commandExecution", id: "x1", command: "npm test", cwd: "/w", status: "inProgress" },
+      ],
+    },
+  ]);
+  let s = flush();
+  assert.equal(s.info?.state?.status, 2);
+  assert.deepEqual(s.entries.map((e) => e.kind.case), ["user", "agent", "call"]);
+  const u = s.entries[0]!;
+  assert.ok(u.kind.case === "user");
+  assert.deepEqual([u.kind.value.client, u.kind.value.idempotencyKey], ["phone", "k1"]);
+  assert.equal(Object.keys(s.live?.tools ?? {}).length, 1);
+  // What Codex then gives live of the same items.
+  n("item/completed", { item: { type: "agentMessage", id: "m1", text: "Running." } });
+  n("item/completed", { item: { type: "commandExecution", id: "x1", command: "npm test", status: "completed", exitCode: 0, aggregatedOutput: "ok\n" } });
+  n("turn/completed", { turn: { id: "turn-1", status: "completed" } });
+  s = flush();
+  assert.deepEqual(s.entries.map((e) => e.kind.case), ["user", "agent", "call", "result"]);
+  assert.equal(s.info?.state?.status, 1);
+  assert.deepEqual(new Set(s.entries.map((e) => e.turnId)), new Set(["t.turn-1"]));
+});
+
+test("a first turn already over when caught up ends the turn", () => {
+  const { c, flush } = rig();
+  c.catchUp([{ id: "turn-1", status: "completed", items: [{ type: "userMessage", id: "u1", content: [{ type: "text", text: "hi" }] }, { type: "agentMessage", id: "m1", text: "Hello." }] }]);
+  const s = flush();
+  assert.deepEqual(s.entries.map((e) => e.kind.case), ["user", "agent"]);
+  assert.equal(s.info?.state?.status, 1);
+  assert.equal(s.info?.latest?.text, "Hello.");
+});

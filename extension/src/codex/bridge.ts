@@ -20,7 +20,7 @@
 // A Codex terminal started with --no-daemon has no server to attach to: its
 // session is not shared.
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, renameSync, writeFileSync, rmSync, existsSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync, rmSync, existsSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -100,8 +100,12 @@ async function hook(): Promise<void> {
   let input = "";
   for await (const chunk of process.stdin) input += chunk;
   const e = JSON.parse(input || "{}") as { session_id?: string };
-  if (!e.session_id) return;
-  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), e.session_id], { detached: true, stdio: "ignore", env: process.env });
+  if (e.session_id) startBridge(e.session_id);
+}
+
+// The bridge for a session, on its own; one already there keeps it (claim).
+function startBridge(thread: string): void {
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), thread], { detached: true, stdio: "ignore", env: process.env });
   child.unref();
 }
 
@@ -112,18 +116,62 @@ function claim(thread: string): (() => void) | undefined {
   const dir = join(process.env.PLUGIN_DATA || join(tmpdir(), "pirc-codex"), "bridges");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = join(dir, `${thread.replace(/[^A-Za-z0-9-]/g, "")}.pid`);
-  if (existsSync(file)) {
-    const pid = Number(readFileSync(file, "utf8"));
+  // Made only if not there, so that of two bridges started at once one
+  // has it; one a bridge left behind, gone since, is taken over.
+  const take = (): boolean => {
     try {
-      if (pid && pid !== process.pid) {
+      writeFileSync(file, String(process.pid), { flag: "wx" });
+      return true;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      return false;
+    }
+  };
+  if (!take()) {
+    let pid = 0;
+    try {
+      pid = Number(readFileSync(file, "utf8"));
+    } catch {
+      // Gone meanwhile.
+    }
+    if (pid === process.pid) return undefined;
+    if (pid) {
+      try {
         process.kill(pid, 0);
         return undefined;
+      } catch {
+        // Gone.
       }
+    }
+    // Others may be taking it over at once: the one that makes the lock
+    // does, unless one finished before it; a lock left by one that died
+    // midway is old.
+    const lock = `${file}.lock`;
+    try {
+      if (Date.now() - statSync(lock).mtimeMs > 10_000) rmSync(lock, { recursive: true, force: true });
     } catch {
-      // Gone: ours now.
+      // None.
+    }
+    try {
+      mkdirSync(lock);
+    } catch {
+      return undefined;
+    }
+    try {
+      let now: number | undefined;
+      try {
+        now = Number(readFileSync(file, "utf8"));
+      } catch {
+        // Gone: free.
+      }
+      // Taken over by one that finished first.
+      if (now !== undefined && now !== pid) return undefined;
+      rmSync(file, { force: true });
+      if (!take()) return undefined;
+    } finally {
+      rmSync(lock, { recursive: true, force: true });
     }
   }
-  writeFileSync(file, String(process.pid));
   return () => {
     try {
       if (Number(readFileSync(file, "utf8")) === process.pid) rmSync(file);
@@ -459,6 +507,36 @@ async function bridge(thread: string): Promise<void> {
     return choose(id, `MCP server ${p.serverName}: ${what} (answer it at the computer)`, [{ label: "Decline", reply: { action: "decline" } }]);
   }
 
+  // The session as read, Codex having yet to save it, until followed.
+  let unsaved = false;
+  let following: Promise<void> | undefined;
+  function follow(): Promise<void> {
+    following ??= (async () => {
+      for (let i = 0; i < 60 && unsaved && !closed; i++) {
+        let r: Item;
+        try {
+          r = await request("thread/resume", { threadId: thread });
+        } catch (e) {
+          if (!/no rollout/.test((e as Error).message)) return quit();
+          await new Promise((res) => setTimeout(res, 500));
+          continue;
+        }
+        unsaved = false;
+        s.log("followed from its first turn");
+        const turns = ((r.thread as Item | undefined)?.turns ?? []) as { id: string; status: string; items: Item[] }[];
+        codex?.catchUp(turns);
+        loadHistory(turns);
+        const last = turns.at(-1);
+        if (last?.status === "inProgress") {
+          turn = last.id;
+          s.working(true);
+        }
+        return;
+      }
+    })().finally(() => (following = undefined));
+    return following;
+  }
+
   let closed = false;
   function quit(): void {
     if (closed) return;
@@ -504,6 +582,12 @@ async function bridge(thread: string): Promise<void> {
       return;
     }
     const p = (m.params ?? {}) as Item;
+    // Codex tells every client of a new session, and runs PiRC's hook only
+    // once its first turn begins: each bridge starts the bridge of one
+    // (a session's own, not a subagent's nor a passing one such as the
+    // naming of a session).
+    if (m.method === "thread/started" && p.thread && !p.thread.ephemeral && !p.thread.parentThreadId && typeof p.thread.id === "string" && p.thread.id !== thread) startBridge(p.thread.id);
+    if (unsaved && m.method === "thread/status/changed" && p.threadId === thread && p.status?.type === "active") void follow();
     try {
       if (codex) {
         if (m.id !== undefined) codex.onRequest(m.id, m.method, p);
@@ -591,17 +675,21 @@ async function bridge(thread: string): Promise<void> {
   await request("initialize", { clientInfo: { name: "pirc", title: "PiRC", version: VERSION }, capabilities: { experimentalApi: true } });
   send({ method: "initialized" });
 
-  // The thread can be resumed once its first turn has begun to be written.
+  // Codex saves a new session once its first turn begins, and resumes,
+  // which is to follow, only a saved one: until then the session is read,
+  // and followed once its first turn begins (follow).
   let resumed: Item | undefined;
-  for (let i = 0; i < 120 && !resumed; i++) {
-    try {
-      resumed = await request("thread/resume", { threadId: thread });
-    } catch (e) {
-      if (!/no rollout/.test((e as Error).message)) throw e;
-      await new Promise((r) => setTimeout(r, 1000));
-    }
+  try {
+    resumed = await request("thread/resume", { threadId: thread });
+  } catch (e) {
+    if (!/no rollout/.test((e as Error).message)) throw e;
   }
-  if (!resumed) return quit();
+  if (!resumed) {
+    const rt = (await request<{ thread?: Item }>("thread/read", { threadId: thread, includeTurns: false }).catch(() => undefined))?.thread;
+    if (!rt || rt.ephemeral || rt.parentThreadId) return quit();
+    resumed = { thread: { ...rt, turns: [] }, model: rt.model, reasoningEffort: rt.reasoningEffort, modelProvider: rt.modelProvider, cwd: rt.cwd };
+    unsaved = true;
+  }
 
   let listed: Item[] = [];
   try {
@@ -659,6 +747,17 @@ async function bridge(thread: string): Promise<void> {
   if (last?.status === "inProgress") {
     turn = last.id;
     s.working(true);
+  }
+  if (unsaved) {
+    // Its first turn may have begun meanwhile; and a session left before
+    // any is gone from Codex's server.
+    if ((t.status as Item | undefined)?.type === "active") void follow();
+    const gone = setInterval(() => {
+      if (!unsaved) return clearInterval(gone);
+      // An unsaved session Codex no longer holds cannot be read.
+      void request("thread/read", { threadId: thread, includeTurns: false }).catch(() => unsaved && quit());
+    }, 30_000);
+    gone.unref();
   }
 }
 
