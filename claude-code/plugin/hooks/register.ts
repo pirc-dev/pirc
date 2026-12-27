@@ -78,7 +78,7 @@ function remodel($: any) {
 }
 
 // The same, saying whether the line went.
-async function sent($: any, o: object): Promise<boolean> {
+async function sent($: any, o: object, quiet = false): Promise<boolean> {
   if (S.token === undefined) return false
   try {
     await $.process.send({ token: S.token, text: line(o) })
@@ -93,7 +93,7 @@ async function sent($: any, o: object): Promise<boolean> {
         // Lost, as below.
       }
     }
-    $.ui.log(`pirc: a line to the bridge was lost: ${String(err)}`)
+    if (!quiet) $.ui.log(`pirc: a line to the bridge was lost: ${String(err)}`)
     return false
   }
 }
@@ -244,6 +244,13 @@ async function startBridge($: any, wait = 1000) {
   await hello($)
 }
 
+// What the bridge wrote to stderr, less what Node itself writes there when
+// a debugger attaches or leaves.
+const NODE_SAYS = /^(Debugger (listening|attached|ending)\b|For help, see: https:\/\/nodejs\.org\/)/
+function bridgeSaid(text: string): string {
+  return text.split('\n').map(l => l.trimEnd()).filter(l => l && !NODE_SAYS.test(l)).join('\n')
+}
+
 async function loop($: any, token: any) {
   let buf = ''
   for (;;) {
@@ -251,7 +258,8 @@ async function loop($: any, token: any) {
     if ('exit' in piece) return
     if (!('text' in piece)) continue
     if (piece.stream === 'stderr') {
-      $.ui.log(`pirc bridge: ${piece.text.trimEnd()}`)
+      const said = bridgeSaid(piece.text)
+      if (said) $.ui.log(`pirc bridge: ${said}`)
       continue
     }
     buf += piece.text
@@ -686,8 +694,17 @@ async function hello($: any) {
     // The background tasks running.
     tasks: await tasks($),
   }
-  // Too big after all: the session is shared still, without its past.
-  if (!(await sent($, hello)) && history.length) await sent($, { ...hello, history: [], parts: 0, historyPartial: true })
+  // A hello Claude Code refuses (too big, or naming a file it keeps from
+  // plugins, as a command's description or a task's command may) goes
+  // again with less, down to the session alone: without one the bridge
+  // never shares the session.
+  const tries = [
+    hello,
+    { ...hello, history: [], parts: 0, historyPartial: true },
+    { ...hello, history: [], parts: 0, historyPartial: true, commands: hello.commands.map((c: any) => ({ name: c.name, source: c.source })), tasks: [] },
+    { ...hello, history: [], parts: 0, historyPartial: true, commands: [], tasks: [] },
+  ]
+  for (const [i, h] of tries.entries()) if (await sent($, h, i < tries.length - 1)) return
 }
 
 async function settingEffort($: any): Promise<string> {

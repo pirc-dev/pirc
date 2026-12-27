@@ -379,3 +379,46 @@ test("a bridge Claude Code ends is started again and told the session; lines sen
   await r.tick();
   assert.deepEqual(opens, [1, 2, 4], "the third started at the next session.start, and none after its end");
 });
+
+test("a hello Claude Code refuses goes again with less, down to the session alone, and is logged only if none goes", async () => {
+  const r = rig();
+  r.$.session.messages = async () => [{ type: "user", uuid: "u1", message: { role: "user", content: "see ~/.claude/settings.json" } }];
+  r.$.command.list = async () => [{ name: "update-config", description: "configure the harness via settings.json", source: "bundled" }];
+  const hellos: any[] = [];
+  const logged: string[] = [];
+  r.$.ui.log = (t: string) => void logged.push(t);
+  let refuse = (text: string) => text.includes("settings.json");
+  r.$.process.send = async ({ text }: { text: string }) => {
+    const l = JSON.parse(text);
+    if (l.t !== "hello") return;
+    // As Claude Code refuses a line naming one of its settings files.
+    if (refuse(text)) throw new Error("HooksError: pirc: $.process.spawn: a Claude Code settings file is not for plugins outside policy to write; read settings with $.settings.read");
+    hellos.push(l);
+  };
+  await r.hook("session.start")(r.$, {}, async () => ({}));
+  assert.equal(hellos.length, 1);
+  assert.equal(hellos[0].sessionId, "s1");
+  assert.deepEqual(hellos[0].commands, [{ name: "update-config", source: "bundled" }], "the commands kept, by name");
+  assert.deepEqual(logged.filter((l) => /lost/.test(l)), []);
+  // Refused even with nothing but the session: lost, and said once.
+  hellos.length = 0;
+  refuse = () => true;
+  await r.hook("session.start")(r.$, {}, async () => ({}));
+  assert.equal(hellos.length, 0);
+  assert.equal(logged.filter((l) => /lost/.test(l)).length, 1);
+});
+
+test("Node's own words when a debugger attaches to the bridge are not shown; the bridge's are", async () => {
+  const r = rig();
+  const logged: string[] = [];
+  r.$.ui.log = (t: string) => void logged.push(t);
+  const pieces = [
+    { text: "Debugger attached.\n", stream: "stderr" },
+    { text: "Debugger ending on ws://127.0.0.1:9229/0bafe754\nFor help, see: https://nodejs.org/learn/getting-started/debugging\n", stream: "stderr" },
+    { text: "pircd refused: version\n", stream: "stderr" },
+  ];
+  r.$.process.read = () => (pieces.length ? Promise.resolve(pieces.shift()) : new Promise(() => {}));
+  await r.hook("session.start")(r.$, {}, async () => ({}));
+  await r.tick();
+  assert.deepEqual(logged, ["pirc bridge: pircd refused: version"]);
+});
