@@ -26,6 +26,17 @@ export const LOOK_MS = 1000;
 // widget holds a code for pi's terminal only.
 const own = (key: string) => key === "pirc" || key.startsWith("pirc-") || key.startsWith("pirc:");
 
+// pi-subagents' own widgets (0.27: "agents" above the editor, its
+// FleetView "fleet" below) and its status ("subagents", "6 running
+// agents"), while it is loaded, which its registry says: clients show what
+// it runs as the session's children (pi/subagents.ts), so these are pi's
+// terminal's alone.
+export const SUBAGENTS_WIDGETS = ["agents", "fleet"];
+export const SUBAGENTS_STATUS = "subagents";
+const SUBAGENTS = Symbol.for("pi-subagents:manager");
+const loaded = () => (globalThis as Record<symbol, unknown>)[SUBAGENTS] !== undefined;
+const subagents = (key: string) => SUBAGENTS_WIDGETS.includes(key) && loaded();
+
 interface Drawn {
   render(width: number): string[];
 }
@@ -108,6 +119,10 @@ export class Widgets {
 
   private widget(key: string, shown: Shown | undefined, tell = true): void {
     if (own(key)) return;
+    if (subagents(key)) {
+      if (this.widgets.delete(key) && tell) this.changed();
+      return;
+    }
     // pi shows a widget set again where it was first set.
     if (shown) this.widgets.set(key, shown);
     else this.widgets.delete(key);
@@ -116,6 +131,10 @@ export class Widgets {
 
   private status(key: string, text: string | undefined): void {
     if (own(key)) return;
+    if (key === SUBAGENTS_STATUS && loaded()) {
+      if (this.statuses.delete(key)) this.changed();
+      return;
+    }
     if (text === undefined || text === "") this.statuses.delete(key);
     else this.statuses.set(key, String(text));
     this.changed();

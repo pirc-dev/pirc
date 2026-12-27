@@ -2,8 +2,10 @@
 // (fake-model.ts), whose sessions pircd serves on the session protocol v2,
 // in a hosted account it joins as `/pirc join` does, for the app's test of
 // its v2 screens (app/test/hosted_model_app_test.dart). It prints the code's
-// text on one line, then "joined", then "ready" once pi runs. stdin closing
-// ends pi, pircd and its tmux server.
+// text on one line, then "joined", then "ready" once pi runs. A line
+// "keys <text>" on stdin types the text into pi's terminal, then Enter.
+// stdin closing ends pi, pircd and its tmux server. pi has show-things.ts,
+// whose /notify-turn starts a turn as an extension's message does.
 //
 //   node --experimental-transform-types --no-warnings extension/test/hosted-pi-model.ts <origin>
 //
@@ -28,7 +30,12 @@ const h = new Harness();
 const end = () => void h.close().then(() => process.exit(0));
 process.once("SIGTERM", end);
 process.once("SIGINT", end);
-createInterface({ input: process.stdin }).on("close", end);
+const lines = createInterface({ input: process.stdin });
+lines.on("close", end);
+let typeInto: ((text: string) => void) | undefined;
+lines.on("line", (l) => {
+  if (l.startsWith("keys ")) typeInto?.(l.slice(5));
+});
 
 const e2e = await loadE2e();
 const noise = await loadNoise();
@@ -46,5 +53,6 @@ writeAccount(join(folder, "account"), joined.secrets, joined.info, joined.lists)
 const config = join(folder, "host.json");
 writeFileSync(config, JSON.stringify({ pircd: true, pircdIdleSeconds: 3, pircdSocketDir: join(folder, "run"), pircdStateDir: join(folder, "state"), label: "pi box", model: true }));
 out("joined");
-await startPi(h, undefined, "", "pi", [], { config });
+const pi = await startPi(h, undefined, "", "pi", [join(import.meta.dirname, "show-things.ts")], { config });
+typeInto = (text) => pi.keys(text, "Enter");
 out("ready");

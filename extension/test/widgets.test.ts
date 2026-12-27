@@ -56,6 +56,31 @@ test("lines, a drawn widget and status texts reach clients as plain text; pi sti
   assert.deepEqual(w.state().widgets.map((x) => x.key), ["agents"]);
 });
 
+test("pi-subagents' own widgets and status stay in pi's terminal while it is loaded; another extension's of the same key still reach clients", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const key = Symbol.for("pi-subagents:manager");
+  const g = globalThis as Record<symbol, unknown>;
+  const drawn = (line: string) => () => ({ invalidate() {}, render: () => [line] });
+  const { shown, ui } = terminal();
+  const w = new Widgets(() => {});
+  w.install(ui, () => w);
+  // Without pi-subagents: an "agents" widget is any extension's.
+  ui.setWidget("agents", drawn("2 running"));
+  t.mock.timers.tick(SEND_MS);
+  assert.deepEqual(w.state().widgets.map((x) => x.key), ["agents"]);
+  g[key] = {};
+  t.after(() => delete g[key]);
+  ui.setWidget("agents", drawn("Agents 0 of 5"));
+  ui.setWidget("fleet", drawn("esc to interrupt · ← for agents"), { placement: "belowEditor" });
+  ui.setWidget("todo", ["☐ one"]);
+  ui.setStatus("subagents", "6 running agents");
+  ui.setStatus("mode", "plan");
+  t.mock.timers.tick(SEND_MS);
+  assert.deepEqual(w.state().widgets.map((x) => x.key), ["todo"]);
+  assert.deepEqual(w.state().statuses.map((x) => x.key), ["mode"]);
+  assert.ok(shown.widgets.has("agents") && shown.widgets.has("fleet") && shown.statuses.get("subagents"), "pi still shows them");
+});
+
 test("a drawn widget that redraws by itself is looked at again; no change, nothing sent", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const { ui } = terminal();

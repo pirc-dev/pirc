@@ -9,6 +9,9 @@
 // ask_user_question extension (rpiv-ask-user-question, installed) in place
 // of the stand-in. pi's own MCP support loads for /mcp. PIRC_E2E_PLAN=<folder> also loads pi-plan-mode
 // (installed), whose questions are drawn by pi-tui-kit, and answers one.
+// PIRC_E2E_SUBAGENTS=<folder> also loads @tintinweb/pi-subagents
+// (installed), runs a background agent, and sees its widgets stay in pi's
+// terminal.
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -29,7 +32,8 @@ process.env.PIRC_E2E_EXTENSION = pkg;
 const relay = await startRelay(h);
 const ask = process.env.PIRC_E2E_ASK || join(repo, "extension/test/ask-user-stand-in.ts");
 const plan = process.env.PIRC_E2E_PLAN;
-const pi = await startPi(h, relay, relay.cmd("add-host", "--label", "e2e-host"), "pi", [join(repo, "extension/test/show-things.ts"), ask, "builtin:mcp", ...(plan ? [plan] : [])], { mcp: { mcpServers: { "e2e-tools": { command: "true" } } } });
+const subagents = process.env.PIRC_E2E_SUBAGENTS;
+const pi = await startPi(h, relay, relay.cmd("add-host", "--label", "e2e-host"), "pi", [join(repo, "extension/test/show-things.ts"), ask, "builtin:mcp", ...(plan ? [plan] : []), ...(subagents ? [subagents] : [])], { mcp: { mcpServers: { "e2e-tools": { command: "true" } } } });
 
 const frames: Frame[] = [];
 const client = new RelayConnection({
@@ -93,16 +97,20 @@ try {
 
   step("widgets and a status show as text; a drawn widget keeps up; the message comes, the hidden one does not");
   pi.keys("/show-things", "Enter");
-  const shown = await until("the widgets", () => uis.findLast((u) => u.widgets.length === 2 && u.statuses.length === 1));
+  // With pi-subagents loaded, a widget keyed as its own is pi's alone.
+  const shown = await until("the widgets", () => uis.findLast((u) => u.widgets.length === (subagents ? 1 : 2) && u.statuses.length === 1));
   assert.deepEqual(shown.statuses.map((s) => [s.key, s.text]), [["plan-mode", "plan mode"]]);
   const [todo, agents] = shown.widgets;
   assert.deepEqual([todo.key, todo.lines, todo.belowEditor], ["todo", ["Todo", "✔ read the schema", "▸ run the migration", "☐ update the API types"], false]);
-  assert.equal(agents.key, "agents");
-  assert.equal(agents.belowEditor, true);
-  assert.equal(agents.lines[0], "─".repeat(59));
-  const tick = (u: ExtensionUi) => Number(/tick (\d+)/.exec(u.widgets.find((w) => w.key === "agents")?.lines[1] ?? "")?.[1] ?? -1);
-  const first = tick(shown);
-  await until("the drawn widget to move on", () => uis.find((u) => tick(u) > first));
+  if (subagents) assert.equal(agents, undefined);
+  else {
+    assert.equal(agents.key, "agents");
+    assert.equal(agents.belowEditor, true);
+    assert.equal(agents.lines[0], "─".repeat(59));
+    const tick = (u: ExtensionUi) => Number(/tick (\d+)/.exec(u.widgets.find((w) => w.key === "agents")?.lines[1] ?? "")?.[1] ?? -1);
+    const first = tick(shown);
+    await until("the drawn widget to move on", () => uis.find((u) => tick(u) > first));
+  }
   const message = await until("the extension's message", () => items.find((i) => i.body.case === "extensionMessage"));
   assert.ok(message.entryId);
   assert.deepEqual(message.body.case === "extensionMessage" && [message.body.value.type, message.body.value.text], ["subagent-notify", "reviewer finished: 3 issues"]);
@@ -110,7 +118,7 @@ try {
   const h1 = await reply("h1");
   assert.ok(h1.body.case === "history");
   assert.deepEqual(h1.body.value.items.filter((i) => i.body.case === "extensionMessage").map((i) => i.entryId), [message.entryId]);
-  assert.deepEqual(h1.body.value.extensionUi?.widgets.map((w) => w.key), ["todo", "agents"]);
+  assert.deepEqual(h1.body.value.extensionUi?.widgets.map((w) => w.key), subagents ? ["todo"] : ["todo", "agents"]);
   pi.keys("/hide-things", "Enter");
   await until("the widgets gone", () => (uis.at(-1)!.widgets.length === 0 && uis.at(-1)!.statuses.length === 0 ? true : undefined));
 
@@ -137,6 +145,19 @@ try {
   send(create(SessionMessageSchema, { body: { case: "answer", value: { requestId: "a2", questionId: q2.id, value: { case: "dismissed", value: true } } } }));
   assert.equal((await reply("a2")).body.case, "accepted");
   await until("the question gone", () => (ann?.questions.length === 0 && !ann.working ? true : undefined));
+  step("a message sent mid-turn, in a turn an extension's message started, is pi's with the client's request ID");
+  pi.keys(`/notify-turn call bash ${JSON.stringify({ command: "sleep 3; echo slept" })}`, "Enter");
+  await until("the extension's turn", () => (ann?.working ? true : undefined));
+  for (const [id, delivery] of [["n1", 1], ["n2", 2]] as const) {
+    send(create(SessionMessageSchema, { body: { case: "prompt", value: { requestId: id, text: `btw sizing ${id}`, delivery } } }));
+    assert.equal((await reply(id)).body.case, "accepted");
+  }
+  for (const id of ["n1", "n2"]) {
+    const u = await until(`pi's copy of ${id}`, () => items.find((i) => i.body.case === "userMessage" && i.body.value.text === `btw sizing ${id}`), 30_000);
+    assert.equal(u.body.case === "userMessage" && u.body.value.requestId, id, `${id} carries its request ID`);
+  }
+  await until("the turn to end", () => (ann && !ann.working ? true : undefined), 30_000);
+
   step("pi's /mcp manager, with no turn running, is asked of the client as a select and closed from it");
   pi.keys("/mcp", "Enter");
   const m = await until("the /mcp manager's menu", () => ann?.questions.find((x) => x.kind === QuestionKind.SELECT && x.answerable));
@@ -145,6 +166,17 @@ try {
   send(create(SessionMessageSchema, { body: { case: "answer", value: { requestId: "m1", questionId: m.id, value: { case: "dismissed", value: true } } } }));
   assert.equal((await reply("m1")).body.case, "accepted");
   await until("the manager closed", () => (ann?.questions.length === 0 ? true : undefined));
+  if (subagents) {
+    step("pi-subagents' widgets, its agents and its FleetView, stay in pi's terminal; clients show its agents as children");
+    const before = uis.length;
+    send(create(SessionMessageSchema, { body: { case: "prompt", value: { requestId: "sa1", text: `call Agent ${JSON.stringify({ prompt: "slow", description: "e2e helper", subagent_type: "general-purpose", run_in_background: true })}` } } }));
+    for (let i = 0; i < 200 && !/e2e helper/.test(pi.screen()); i++) await sleep(100);
+    assert.match(pi.screen(), /e2e helper/, "pi draws its widgets");
+    await sleep(2 * 1000);
+    drain();
+    const keys = new Set(uis.slice(before).flatMap((u) => u.widgets.map((w) => w.key)));
+    assert.ok(!keys.has("agents") && !keys.has("fleet"), `no pi-subagents widget reaches clients: ${[...keys].join(", ")}`);
+  }
   if (plan) {
     step("pi-plan-mode's question, drawn by pi-tui-kit, is asked of the client and answered from it");
     send(create(SessionMessageSchema, { body: { case: "prompt", value: { requestId: "p3", text: "/plan plan me a todo app" } } }));

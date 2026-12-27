@@ -193,6 +193,21 @@ void main() {
     expect(photo()!.sublist(0, 4), [0x89, 0x50, 0x4e, 0x47]);
     expect(model(tester).client.chat(id()!)!.items.whereType<UserItem>().firstWhere((x) => x.text == 'a big photo').attachments, isEmpty, reason: 'the photo, not a file');
 
+    // A message sent while a turn runs that an extension's message started
+    // (pi-subagents' notice does): pi's copy settles it, and it is never
+    // "Not sent".
+    bool working() => model(tester).sessions.firstWhere((s) => s.id == id()).working;
+    computer.say('keys /notify-turn call bash {"command":"sleep 4; echo slept"}');
+    await until(tester, working, tries: 300);
+    await say('btw sizing');
+    UserItem? copy() => model(tester).client.chat(id()!)?.items.whereType<UserItem>().where((x) => x.text == 'btw sizing').firstOrNull;
+    await until(tester, () => copy() != null, tries: 600);
+    await until(tester, () => !working(), tries: 600);
+    // Past the time an idle session's unsent message is called lost.
+    await until(tester, () => false, tries: 70);
+    expect(model(tester).pending(id()!), isEmpty, reason: 'settled by pi\'s copy (${copy()?.requestId}): ${model(tester).pending(id()!).map((p) => p.state)}');
+    expect(find.textContaining('Not sent', findRichText: true), findsNothing, reason: shown(tester));
+
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 31));
   }, skip: !ready || !hasPi);

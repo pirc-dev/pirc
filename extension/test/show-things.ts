@@ -4,6 +4,10 @@
 // below it, counting up every half second, and a status text in pi's
 // footer, and sends a message to the conversation, as a background agent's
 // result comes, and a hidden one. /hide-things takes them away.
+// /notify-turn starts a turn as pi-subagents' completion notice does (a
+// message with triggerTurn, whose text the fake model takes as its
+// prompt), and records an entry of its own after each user message, as
+// pi-subagents records an agent it starts.
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 export default function (pi: ExtensionAPI): void {
@@ -25,6 +29,15 @@ export default function (pi: ExtensionAPI): void {
       pi.sendMessage({ customType: "subagent-notify", content: "reviewer finished: 3 issues", display: true });
       pi.sendMessage({ customType: "plan-state", content: "kept for the model only", display: false });
     },
+  });
+  pi.registerCommand("notify-turn", {
+    description: "Starts a turn with an extension's message (PiRC's tests)",
+    handler: async (args) => {
+      pi.sendMessage({ customType: "subagent-notification", content: args.trim() || "medium", display: true }, { triggerTurn: true });
+    },
+  });
+  pi.on("message_end", (e) => {
+    if (e.message.role === "user") setTimeout(() => pi.appendEntry("subagents:record", { id: "a1", status: "running" }), 50);
   });
   pi.registerCommand("hide-things", {
     description: "Takes them away (PiRC's tests)",
