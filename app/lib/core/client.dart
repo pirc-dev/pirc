@@ -636,6 +636,43 @@ class Client {
     return stop(ref, childId);
   }
 
+  /// A child's own log on the session model, given by its v2 link
+  /// (model_chat.dart): asked for while its chat is open (on) and let go
+  /// as it closes; held as a chat, oldest first, `truncated` while there is
+  /// more before it, which older pages in; null until asked for.
+  Future<bool> Function(SessionRef ref, String childId, bool on)? expandChild;
+  ChatView? Function(SessionRef ref, String childId)? childChat;
+  Future<bool> Function(SessionRef ref, String childId)? olderChild;
+  /// A message to a running child (ChildCommand change 2): why not, or null.
+  Future<String?> Function(SessionRef ref, String childId, String text)? messageChild;
+
+  /// Whether the session with this view ID shows its children's logs.
+  bool showsChildren(String id) => refOf(id) != null && childChat != null;
+
+  Future<bool> expandChildOf(String id, String childId, bool on) async {
+    final ref = refOf(id);
+    final f = expandChild;
+    return ref != null && f != null && await f(ref, childId, on);
+  }
+
+  ChatView? childChatOf(String id, String childId) {
+    final ref = refOf(id);
+    return ref == null ? null : childChat?.call(ref, childId);
+  }
+
+  Future<bool> olderChildOf(String id, String childId) async {
+    final ref = refOf(id);
+    final f = olderChild;
+    return ref != null && f != null && await f(ref, childId);
+  }
+
+  Future<String?> messageChildOf(String id, String childId, String text) async {
+    final ref = refOf(id);
+    final f = messageChild;
+    if (ref == null || f == null) return 'this session cannot send it';
+    return f(ref, childId, text);
+  }
+
   /// A piece of a file on a session's computer, for a link to it in a
   /// reply (ItemDetail part 6), given by its v2 link (model_chat.dart).
   Future<FilePiece> Function(SessionRef ref, String path, int offset)? readFile;
@@ -1049,6 +1086,7 @@ class Client {
             for (final i in v.images)
               ImageView(mimeType: i.mimeType, key: i.data.isNotEmpty ? _images.put(i.mimeType, Uint8List.fromList(i.data)) : null),
           ],
+          childIds: [...v.childIds],
         );
       default:
         return;

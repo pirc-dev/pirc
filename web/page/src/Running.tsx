@@ -25,6 +25,10 @@ import { noFill } from "./fill.ts";
 // a log of their own then open as chats rather than taking a message here.
 export const OpenChild = createContext<((childId: string) => void) | undefined>(undefined);
 
+// The open session's children, for what names them (a notice that they
+// ended).
+export const Children = createContext<ChildView[]>([]);
+
 // Whether a task opens as a chat of its own.
 export const opens = (c: ChildView, open: unknown) => Boolean(open) && c.hasEntries && (c.kind === 1 || c.kind === 2);
 

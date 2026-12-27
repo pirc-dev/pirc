@@ -2,6 +2,7 @@
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Markdown from "react-markdown";
 import type { AssistantItem, ChatItem, ChatView, SessionView, ToolItem, UserItem } from "../../core/view.ts";
+import type { ChildView } from "../../core/model.ts";
 import { live } from "./live.ts";
 import { FILES_MAX, IMAGES_MAX } from "../../core/api.ts";
 import { followed, markKey } from "../../core/conversation.ts";
@@ -14,7 +15,7 @@ import { markSeen } from "./seen.ts";
 import { PhotosOf, sentUrl, useNoPerson, usePhotos } from "./photos.ts";
 import { AgentMark, AgentName, agentName, agentOf, agentText, markOf, useAgentName } from "./agents.tsx";
 import { title, where } from "./names.ts";
-import { OpenChild } from "./Running.tsx";
+import { Children, OpenChild } from "./Running.tsx";
 import { asks } from "./Status.tsx";
 import { useHold } from "./update.ts";
 import { type Run } from "./chat.ts";
@@ -341,6 +342,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
   );
   return (
     <OpenChild.Provider value={p.openChild}>
+    <Children.Provider value={s?.sessionModel?.children ?? NO_CHILDREN}>
     <FileLinks.Provider value={fileView.open}>
     <AgentName.Provider value={agentName(s ?? ended)}>
     <ToolViews.Provider value={s?.sessionModel?.tools}>
@@ -535,6 +537,7 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
     </ToolViews.Provider>
     </AgentName.Provider>
     </FileLinks.Provider>
+    </Children.Provider>
     </OpenChild.Provider>
   );
 }
@@ -613,6 +616,11 @@ function useSpend(s: SessionView | undefined, reply: string | undefined): UsageO
 // was not sent.
 const LOST_MS = 5000;
 
+const NO_CHILDREN: ChildView[] = [];
+
+// No paging under way, and none failed.
+const NO_PAGING: { loading: boolean; error?: string } = { loading: false };
+
 export function Items(p: {
   chat: ChatView | undefined;
   loading?: boolean;
@@ -628,6 +636,8 @@ export function Items(p: {
   // Drawn before the items, and after them.
   head?: React.ReactNode;
   tail?: React.ReactNode;
+  // Pages in what came before, for a log other than the open chat's.
+  older?: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   // Follow the end while the reader is there, and after sending.
@@ -735,7 +745,9 @@ export function Items(p: {
     const el = box.current;
     if (a?.el.isConnected && el) el.scrollTop += a.el.getBoundingClientRect().top - a.top;
   }, [firstId]);
-  const older = useSyncExternalStore(live.subscribe, () => live.state.older);
+  const chatOlder = useSyncExternalStore(live.subscribe, () => live.state.older);
+  // Another log pages in by itself: the open chat's paging is not its.
+  const older = p.older ? NO_PAGING : chatOlder;
   const top = useRef<HTMLDivElement>(null);
   const earlier = Boolean(p.chat?.earlier);
   // Made again after each load, so that a top still in reach loads more.
@@ -744,7 +756,7 @@ export function Items(p: {
     const root = box.current;
     if (!earlier || !el || !root || older.loading || older.error) return;
     const seen = new IntersectionObserver((es) => {
-      if (es.some((e) => e.isIntersecting)) void live.older();
+      if (es.some((e) => e.isIntersecting)) void (p.older ? p.older() : live.older());
     }, { root, rootMargin: "300% 0px 0px 0px" });
     seen.observe(el);
     return () => seen.disconnect();
@@ -791,7 +803,7 @@ export function Items(p: {
                   ? <>
                     <Note>Earlier messages could not be loaded</Note>
                     <p className="text-center text-[13px] text-block">{older.error}</p>
-                    <button className="min-h-11 px-3 text-[15px] font-semibold text-accent" onClick={() => void live.older()}>Try again</button>
+                    <button className="min-h-11 px-3 text-[15px] font-semibold text-accent" onClick={() => void (p.older ? p.older() : live.older())}>Try again</button>
                   </>
                   : <Note>Loading earlier messages</Note>}
               </div>

@@ -3148,9 +3148,9 @@ void main() {
   // Subagents with logs of their own: one running, one finished, one failed.
   final at = DateTime.now().millisecondsSinceEpoch;
   final subs = [
-    ChildView(id: 's1', kind: 1, title: 'scout', model: 'haiku', status: 2, canStop: true, canMessage: true, hasEntries: true, cost: 0.04, startedAt: at - 120000),
-    const ChildView(id: 's2', kind: 1, title: 'Review last week\'s auth change', model: 'sonnet', status: 1, stopReason: 1, canMessage: true, hasEntries: true, cost: 0.11),
-    const ChildView(id: 's3', kind: 1, title: 'tests', model: 'haiku', status: 1, stopReason: 3, hasEntries: true),
+    ChildView(id: 's1', kind: 1, title: 'Find where the relay closes idle sockets', handle: 'scout', model: 'haiku', status: 2, canStop: true, canMessage: true, hasEntries: true, cost: 0.04, startedAt: at - 120000),
+    const ChildView(id: 's2', kind: 1, title: 'Review last week\'s auth change', model: 'sonnet', status: 1, stopReason: 1, hasEntries: true, cost: 0.11),
+    const ChildView(id: 's3', kind: 1, title: 'tests', model: 'haiku', status: 1, stopReason: 3, hasEntries: true, error: 'rate limited (429)', task: 'Run the app tests.'),
   ];
   ChatView subLog(List<Map<String, Object?>> items) => ChatView(items: [for (final j in items) ChatItem.fromJson(j)], truncated: false, loading: false);
   final subAsked = {'kind': 'user', 'id': 'u1', 'turnId': 't1', 'at': 0, 'text': 'Find where the relay closes idle sockets.', 'images': []};
@@ -3161,16 +3161,69 @@ void main() {
     expect(childState(subs[1]).text, 'Finished');
     expect(childState(subs[2]), (text: 'Failed', running: false, bad: true));
     expect(boxWords(subs[0], 'scout')?.placeholder, 'Message scout');
-    expect(boxWords(subs[1], 'it')?.hint, 'It picks up where it stopped');
-    expect(boxWords(subs[2], 'tests'), isNull, reason: 'it takes nothing once ended');
+    expect(boxWords(subs[1], 'it'), isNull, reason: 'it takes nothing once ended');
+    expect(childName(subs[0]), 'scout', reason: 'what it is addressed by');
+    expect(childName(subs[2]), 'Tests');
+    expect(endedWords(subs[1], 'the subagent', 'pi'), 'The subagent has finished. Its answer went to pi.');
+    expect(endedWords(subs[2], 'Tests', 'pi'), 'Tests failed: rate limited (429). pi was told.');
     expect(callOf(subs[1], taskName(subs[1])), 'the subagent', reason: 'a long description is no name');
     expect(opensAsChat(subs[0]), isTrue);
     expect(opensAsChat(tasks[2]), isFalse, reason: 'no log of its own');
     final split = splitLog(subLog([subAsked, subReply]));
-    expect(split.asked?.text, 'Find where the relay closes idle sockets.');
+    expect(split.asked, 'Find where the relay closes idle sockets.');
     expect(split.rest.length, 1);
-    expect(splitLog(ChatView(items: subLog([subAsked, subReply]).items, truncated: true, loading: false)).asked, isNull, reason: 'its first message is not shown');
+    final cut = ChatView(items: subLog([subAsked, subReply]).items, truncated: true, loading: false);
+    expect(splitLog(cut).asked, isNull, reason: 'its first message is not shown');
+    expect(splitLog(cut, 'Find it').asked, 'Find it', reason: 'the child\'s copy of its task');
+    expect(splitLog(cut, 'Find it').rest.length, 2);
   });
+
+
+  testWidgets('a subagent\'s chat, live: its log asked for while open, a message sent to it, and the finished line opens it', (tester) async {
+    await phone(tester);
+    final model = await docs(tester);
+    const id = '0101010101010101-i3';
+    final ref = SessionRef(hostKey: hostKey, sessionId: 's-i3', instanceId: 'i3');
+    final expanded = <String>[];
+    final sent = <String>[];
+    model.client.stopChild = (_, _) async => null;
+    model.client.expandChild = (r, child, on) async {
+      expanded.add('$child $on');
+      return true;
+    };
+    model.client.childChat = (r, child) => child == 's1' ? subLog([subAsked, subReply]) : null;
+    model.client.olderChild = (_, _) async => false;
+    model.client.messageChild = (r, child, text) async {
+      sent.add('$child $text');
+      return null;
+    };
+    final items = [
+      ...model.client.chat(id)!.items,
+      const ExtensionItem(id: 'n1', turnId: '', at: 0, type: subagentNotice, text: '✓ scout finished\n✗ tests failed\n\n**scout**\n\nfound it', images: [], childIds: ['s1', 's3']),
+    ];
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: id)));
+    await tester.pump();
+    model.client.modelChat(ref, ChatView(items: items, truncated: false, loading: false, children: subs));
+    await tester.pump();
+    expect(find.text('2 background tasks running · 1 failed'), findsNothing, reason: 'ended ones are not counted');
+    expect(find.text('1 background task running · 1 failed'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('scout finished. Open its chat'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(expanded, ['s1 true']);
+    expect(find.text('PI ASKED SCOUT'), findsOneWidget);
+    await tester.enterText(find.byType(CupertinoTextField), 'Also the timer');
+    await tester.pump();
+    await tester.tap(find.bySemanticsLabel('Send to scout'));
+    await tester.pump();
+    expect(sent, ['s1 Also the timer']);
+    await tester.tap(find.bySemanticsLabel('Back to ${title(model.session(id)!)}'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(expanded, ['s1 true', 's1 false'], reason: 'let go as it closes');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 1));
+  }, variant: ios);
 
   testWidgets('background tasks: subagents with logs open their own chats', (tester) async {
     final model = await docs(tester);
@@ -3213,15 +3266,15 @@ void main() {
     expect(find.text('PI ASKED SCOUT'), findsOneWidget);
     expect(find.text('Find where the relay closes idle sockets.'), findsOneWidget);
     expect(find.text('At relay/socket.ts:131, after 60 s.'), findsOneWidget);
-    expect(find.text('Message Scout'), findsOneWidget);
+    expect(find.text('Message scout'), findsOneWidget);
     expect(find.text('It reads it after the step it is on'), findsOneWidget);
-    await tester.tap(find.bySemanticsLabel('Stop Scout'));
+    await tester.tap(find.bySemanticsLabel('Stop scout'));
     await tester.pump();
     expect(stops, 1);
     expect(find.text('Not stopped: it has already ended'), findsOneWidget);
     await tester.enterText(find.byType(CupertinoTextField), 'Also check the heartbeat');
     await tester.pump();
-    await tester.tap(find.bySemanticsLabel('Send to Scout'));
+    await tester.tap(find.bySemanticsLabel('Send to scout'));
     await tester.pump();
     expect(sent, ['Also check the heartbeat']);
     expect(find.text('Scout reads it after its current step'), findsOneWidget);
@@ -3233,11 +3286,11 @@ void main() {
 
     await tester.pumpWidget(screen(subs[1], subLog([subAsked, subReply])));
     await tester.pump();
-    expect(find.text('Ask the subagent more'), findsOneWidget);
+    expect(find.text('The subagent has finished. Its answer went to pi.'), findsOneWidget);
     expect(find.text('Finished · its answer went to pi'), findsOneWidget);
     await tester.pumpWidget(screen(subs[2], subLog([subAsked])));
     await tester.pump();
-    expect(find.text('Tests has failed. Its answer went to pi.'), findsOneWidget);
+    expect(find.text('Tests failed: rate limited (429). pi was told.'), findsOneWidget);
     expect(find.text('Failed · pi was told'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 1));

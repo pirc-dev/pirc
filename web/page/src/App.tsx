@@ -6,7 +6,8 @@ import { hostedMode } from "./mode.ts";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 
 import { Chat } from "./Chat.tsx";
-import { live } from "./live.ts";
+import { childLogs, live } from "./live.ts";
+import { LiveSubagent } from "./Subagent.tsx";
 import { whatListed } from "./listing.ts";
 import { Mark } from "./screen.tsx";
 import { Pair, SignIn } from "./SignIn.tsx";
@@ -45,12 +46,21 @@ function usePath(): [string, (p: string, replace?: boolean) => void] {
   return [path, go];
 }
 
-// The session an address names; none for a malformed one, which would
+// The session an address names (/s/<id>), and the child of it whose chat
+// is open (/s/<id>/c/<child>); none for a malformed one, which would
 // otherwise throw and blank the page.
 function chatOf(path: string): string | undefined {
-  if (!path.startsWith("/s/")) return undefined;
+  return pathParts(path)?.[0];
+}
+function childOf(path: string): string | undefined {
+  return pathParts(path)?.[1];
+}
+function pathParts(path: string): [string, string | undefined] | undefined {
+  const m = /^\/s\/([^/]+)(?:\/c\/([^/]+))?$/.exec(path);
+  if (!m) return undefined;
   try {
-    return decodeURIComponent(path.slice(3)) || undefined;
+    const id = decodeURIComponent(m[1]);
+    return id ? [id, m[2] ? decodeURIComponent(m[2]) || undefined : undefined] : undefined;
   } catch {
     return undefined;
   }
@@ -77,6 +87,7 @@ export function App() {
   useHold(useUploading());
   const [path, go] = usePath();
   const chatId = chatOf(path);
+  const childId = childOf(path);
   const settings = path === "/settings";
   // A chat goes back to the list it was opened from, and on a laptop that
   // list stays beside it.
@@ -159,6 +170,10 @@ export function App() {
   if (!state.signedIn) return <SignIn />;
   const session = shownChat;
   const listing = whatListed(state);
+  const chatPath = chatId ? `/s/${encodeURIComponent(chatId)}` : "/";
+  // A subagent's chat, where this page has its log: over its parent's.
+  const logs = childLogs();
+  const openChild = logs && chatId ? (id: string) => go(`${chatPath}/c/${encodeURIComponent(id)}`) : undefined;
   return (
     <Layout
       wide={wide}
@@ -168,7 +183,7 @@ export function App() {
       open={openChat}
       banner={(state.loaded || slow) && <Banner relay={state.relay.state} reason={state.relay.reason} stream={state.stream} />}
       list={<Sessions key={list.current} sessions={listed} launchers={state.launchers} listing={listing} pendingHosts={state.pendingHosts} scope={scope} open={openChat} go={goScope} selected={chatId} settings={toggleSettings} inSettings={settings} wide={wide} uploads={uploads} />}
-      chat={settings ? <Settings back={() => go(before.current)} wide={wide} devices={state.devices} connected={state.relay.state === "ready"} /> : chatId ? <Chat key={chatId} id={chatId} session={session} chat={state.chat} loading={listing === "loading"} sessions={state.sessions} back={() => go(list.current)} wide={wide} open={(id) => go(`/s/${encodeURIComponent(id)}`)} follow={(id) => go(`/s/${encodeURIComponent(id)}`, true)} show={(s) => {
+      chat={settings ? <Settings back={() => go(before.current)} wide={wide} devices={state.devices} connected={state.relay.state === "ready"} /> : chatId && childId && session && logs ? <LiveSubagent key={`${chatId} ${childId}`} parent={session} childId={childId} wide={wide} back={() => go(chatPath)} /> : chatId ? <Chat key={chatId} openChild={openChild} id={chatId} session={session} chat={state.chat} loading={listing === "loading"} sessions={state.sessions} back={() => go(list.current)} wide={wide} open={(id) => go(`/s/${encodeURIComponent(id)}`)} follow={(id) => go(`/s/${encodeURIComponent(id)}`, true)} show={(s) => {
         if (!wide) return goScope(s);
         list.current = scopePath(s);
         setSideHidden(false);

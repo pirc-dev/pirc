@@ -48,7 +48,7 @@ import { UPLOAD_PART } from "../upload.ts";
 
 /** The model version this client speaks, and its minor (ClientHello). */
 export const MODEL = 2;
-export const MINOR = 6;
+export const MINOR = 7;
 /**
  * The most a derived message to the Client may take. Derived here, it is
  * handed to the Client in the page and crosses no channel, so it is not a

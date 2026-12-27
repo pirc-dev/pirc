@@ -2,7 +2,7 @@
 // show it (chat_screen.dart): a message one put in the conversation, such
 // as a background agent's result, and the widgets and status texts they
 // keep around pi's input, such as a todo list or "plan mode".
-import { useState } from "react";
+import { useContext, useState } from "react";
 import Markdown from "react-markdown";
 
 import type { ExtensionItem, ExtensionUiView, ToolItem } from "../../core/view.ts";
@@ -10,6 +10,7 @@ import { Thumbs } from "./Images.tsx";
 import { useMarkdown } from "./Markdown.tsx";
 import { plain as said, readWidget, type Tone, type WidgetLine } from "./widgetlines.ts";
 import { foldText } from "./fold.ts";
+import { Children, OpenChild, opens } from "./Running.tsx";
 import { usePhotos } from "./photos.ts";
 
 // What Claude Code sends the person (its SendUserFile), as its plugin
@@ -33,20 +34,42 @@ export const SUBAGENT_NOTICE = "subagent-notification";
 
 function AgentsEnded(p: { item: ExtensionItem }) {
   const markdown = useMarkdown();
-  const [open, setOpen] = useState(false);
+  const [shown, setShown] = useState(false);
   const at = p.item.text.indexOf("\n\n");
   const lines = (at < 0 ? p.item.text : p.item.text.slice(0, at)).split("\n").filter((l) => l.trim());
   const rest = at < 0 ? "" : p.item.text.slice(at + 2).trim();
+  const open = useContext(OpenChild);
+  const children = useContext(Children);
+  // A line about a subagent whose log is kept opens its chat.
+  const chatOf = (i: number) => {
+    const c = children.find((x) => x.id === p.item.childIds?.[i]);
+    return c && opens(c, open) ? c.id : undefined;
+  };
   // Before the extension worded it: pi-subagents' XML, never shown.
   if (!lines.length || !/^[✓✗] /.test(lines[0]!)) return <p className="text-[13px] text-ink3" role="note">An agent ended</p>;
   return (
     <div className="flex flex-col gap-1.5" role="group" aria-label="Agents ended">
-      <button className="hit relative flex flex-col items-start gap-0.5 self-start text-left text-[13.5px] text-ink2 hover:text-ink" aria-expanded={rest ? open : undefined} disabled={!rest} onClick={() => setOpen(!open)}>
-        {lines.map((l, i) => (
-          <span key={i} className={l.startsWith("✗") ? "text-block" : undefined}>{l}</span>
-        ))}
-      </button>
-      {open && rest && (
+      {lines.some((_, i) => chatOf(i))
+        ? (
+          <>
+            {lines.map((l, i) => {
+              const id = chatOf(i);
+              const cls = `flex items-center gap-1 self-start text-left text-[13.5px] ${l.startsWith("✗") ? "text-block" : "text-ink2"}`;
+              return id
+                ? <button key={i} className={`hit relative ${cls} hover:text-ink`} onClick={() => open!(id)}>{l}<svg viewBox="0 0 10 10" className="size-2.5 flex-none fill-none stroke-current stroke-[1.4] text-ink3" aria-hidden="true"><path d="M4 2l3 3-3 3" /></svg></button>
+                : <span key={i} className={cls}>{l}</span>;
+            })}
+            {rest && lines.some((_, i) => !chatOf(i)) && <button className="hit relative self-start text-[12.5px] font-medium text-ink3 hover:text-ink" aria-expanded={shown} onClick={() => setShown(!shown)}>{shown ? "Hide what they said" : "What they said"}</button>}
+          </>
+        )
+        : (
+          <button className="hit relative flex flex-col items-start gap-0.5 self-start text-left text-[13.5px] text-ink2 hover:text-ink" aria-expanded={rest ? shown : undefined} disabled={!rest} onClick={() => setShown(!shown)}>
+            {lines.map((l, i) => (
+              <span key={i} className={l.startsWith("✗") ? "text-block" : undefined}>{l}</span>
+            ))}
+          </button>
+        )}
+      {shown && rest && (
         <div data-find="" className="prose-chat rounded-[14px] bg-card px-3.5 py-3 ring-1 ring-rule ring-inset">
           <Markdown {...markdown}>{rest}</Markdown>
         </div>

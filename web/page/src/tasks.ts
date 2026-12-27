@@ -2,7 +2,7 @@
 // people: a readable name, what it is and how it stands, and the line that
 // says how many. The app's are app/lib/ui/running.dart, and say the same.
 import type { ChildView } from "../../core/model.ts";
-import type { ChatView, UserItem } from "../../core/view.ts";
+import type { ChatView } from "../../core/view.ts";
 
 const KINDS = ["", "Subagent", "Teammate", "Background shell", "Background task", "Monitor"];
 
@@ -91,21 +91,32 @@ export function childState(c: ChildView, now = Date.now()): { text: string; tone
 /** How the box and its notes call it: its name when short, else what it is. */
 export const callOf = (c: ChildView, name: string) => (name.length <= 24 ? name : c.kind === 2 ? "the teammate" : "the subagent");
 
-/** What the box says: to it while it runs, carrying it on once ended. */
+/** A subagent's name: what it is addressed by, else what it does. */
+export const childName = (c: ChildView) => c.handle || taskName(c);
+
+/** What the box says while it runs and takes messages; none otherwise. */
 export function boxWords(c: ChildView, name: string): { placeholder: string; hint: string } | undefined {
-  if (running(c)) return { placeholder: `Message ${name}`, hint: "It reads it after the step it is on" };
-  if (!c.canMessage) return undefined;
-  return { placeholder: `Ask ${name} more`, hint: "It picks up where it stopped" };
+  if (!running(c) || !c.canMessage) return undefined;
+  return { placeholder: `Message ${name}`, hint: "It reads it after the step it is on" };
+}
+
+/** In the box's place once it has ended, or while it takes no messages. */
+export function endedWords(c: ChildView, call: string, parent: string): string {
+  const it = call[0].toUpperCase() + call.slice(1);
+  if (running(c)) return `${it} is working. It takes no messages.`;
+  if (failed(c)) return `${it} failed${c.error ? `: ${c.error}` : ""}. ${parent} was told.`;
+  if (stopped(c)) return `${it} was stopped. ${parent} was told.`;
+  return `${it} has finished. Its answer went to ${parent}.`;
 }
 
 /**
- * The log split for drawing: its first message, what the parent asked it,
- * apart; the rest as they are. Messages sent from here that its log does
- * not show yet stay waiting.
+ * The log split for drawing: what the parent asked it apart, the rest as
+ * they are. The task is the log's first entry when the log reaches back to
+ * it; else the child's copy of it, where it has one.
  */
-export function splitLog(chat: ChatView | undefined): { asked: UserItem | undefined; rest: ChatView | undefined } {
-  if (!chat) return { asked: undefined, rest: undefined };
-  const first = chat.items.find((x) => x.kind === "user") as UserItem | undefined;
-  if (!first || chat.items.indexOf(first) !== 0 || chat.earlier || chat.truncated) return { asked: undefined, rest: chat };
-  return { asked: first, rest: { ...chat, items: chat.items.slice(1) } };
+export function splitLog(chat: ChatView | undefined, task?: string): { asked: string | undefined; rest: ChatView | undefined } {
+  if (!chat) return { asked: task || undefined, rest: undefined };
+  const first = chat.items[0];
+  if (first?.kind === "user" && !chat.earlier && !chat.truncated) return { asked: first.text, rest: { ...chat, items: chat.items.slice(1) } };
+  return { asked: task || undefined, rest: chat };
 }

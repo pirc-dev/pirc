@@ -812,7 +812,7 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
                       if (!_atEnd) Positioned(right: 16 + MediaQuery.paddingOf(context).right, bottom: 12, child: _ToEnd(more: _more, onTap: _toEnd)),
                     ]),
                   ),
-                  if (s != null) _KeyboardAway(child: _Composer(model: model, session: s, text: _text, images: _images, files: _files, wide: widget.wide, room: room, ui: chat?.ui, running: chat?.children ?? const [], openChild: widget.openChild, pickModel: _pickModel, command: _command, copy: _copyLatest, answered: _answered)),
+                  if (s != null) _KeyboardAway(child: _Composer(model: model, session: s, text: _text, images: _images, files: _files, wide: widget.wide, room: room, ui: chat?.ui, running: [for (final c in chat?.children ?? const <ChildView>[]) if (c.running || c.failed) c], openChild: _openChild, pickModel: _pickModel, command: _command, copy: _copyLatest, answered: _answered)),
                   if (ended) _Ended(model: model, was: _seen, wide: widget.wide, open: widget.open),
                 ],
               ),
@@ -892,8 +892,22 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
         ItemPart(item: CompactionItem item) => InColumn(child: _Summary('Context compacted', item.summary, fold: item.id)),
         ItemPart(item: BranchSummaryItem item) => InColumn(child: _Summary('Went back · what came after, summarised', item.summary, fold: item.id)),
         ItemPart(item: NotificationItem item) => InColumn(child: _Notified(item)),
-        ItemPart(item: ExtensionItem item) => _FromExtension(item, image: _image),
+        ItemPart(item: ExtensionItem item) => _FromExtension(item, image: _image, chatOf: _chatOfChild),
       };
+
+  // Opens a subagent's own chat, where this app shows its log: over this
+  // one, which it goes back to.
+  void Function(String childId)? get _openChild {
+    if (widget.openChild case final open?) return open;
+    if (!widget.model.client.showsChildren(widget.id)) return null;
+    return (childId) => Navigator.of(context).push(pageRoute<void>(builder: (_) => LiveSubagentScreen(model: widget.model, id: widget.id, childId: childId, wide: widget.wide)));
+  }
+
+  VoidCallback? _chatOfChild(String childId) {
+    final open = _openChild;
+    final c = (widget.model.chat(widget.id)?.children ?? const <ChildView>[]).where((c) => c.id == childId).firstOrNull;
+    return open == null || c == null || !opensAsChat(c) ? null : () => open(c.id);
+  }
 }
 
 // Sent by a fold as it is tapped, before it opens or closes.
@@ -1721,9 +1735,12 @@ class _ThinkingState extends State<_Thinking> with _Remembered {
 // background agent's result: under the extension's name for its kind, its
 // text as markdown, its images.
 class _FromExtension extends StatefulWidget {
-  const _FromExtension(this.item, {required this.image});
+  const _FromExtension(this.item, {required this.image, this.chatOf});
   final ExtensionItem item;
   final Uint8List? Function(String? key) image;
+  // Opens the chat of the child a line is about, where it has one: null
+  // where it has none.
+  final VoidCallback? Function(String childId)? chatOf;
 
   @override
   State<_FromExtension> createState() => _FromExtensionState();
@@ -1808,13 +1825,37 @@ class _FromExtensionState extends State<_FromExtension> {
     if (lines.isEmpty || !RegExp(r'^[✓✗] ').hasMatch(lines.first)) {
       return InColumn(child: Text('An agent ended', style: look.text(size: TextSize.footnote, color: look.ink3)));
     }
-    final words = Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 2, children: [
-      for (final l in lines)
-        Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
+    Widget line(String l) => Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
           Icon(l.startsWith('✗') ? CupertinoIcons.xmark : CupertinoIcons.checkmark, size: 13, color: l.startsWith('✗') ? look.block : look.ink3),
           Flexible(child: Text(l.substring(2), style: look.text(size: TextSize.callout, color: l.startsWith('✗') ? look.block : look.ink2))),
+        ]);
+    // A line about a subagent whose log is kept opens its chat.
+    final opens = [for (final (i, _) in lines.indexed) i < item.childIds.length && item.childIds[i].isNotEmpty ? widget.chatOf?.call(item.childIds[i]) : null];
+    if (opens.any((o) => o != null)) {
+      return InColumn(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 2, children: [
+          for (final (i, l) in lines.indexed)
+            if (opens[i] case final open?)
+              Semantics(
+                button: true,
+                label: '${l.substring(2)}. Open its chat',
+                excludeSemantics: true,
+                onTap: open,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: open,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 36),
+                    child: Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [Flexible(child: line(l)), Icon(CupertinoIcons.chevron_right, size: 12, color: look.ink3)]),
+                  ),
+                ),
+              )
+            else
+              Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: line(l)),
         ]),
-    ]);
+      );
+    }
+    final words = Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 2, children: [for (final l in lines) line(l)]);
     return InColumn(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [
         if (rest.isEmpty)

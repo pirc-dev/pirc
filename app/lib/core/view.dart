@@ -755,11 +755,14 @@ class NotificationItem extends ChatItem {
 // background agent's result: its kind as the extension names it (pi's
 // customType), its text, its images.
 class ExtensionItem extends ChatItem {
-  const ExtensionItem({required super.id, super.entryId, required super.turnId, required super.at, required this.type, required this.text, required this.images});
+  const ExtensionItem({required super.id, super.entryId, required super.turnId, required super.at, required this.type, required this.text, required this.images, this.childIds = const []});
 
   final String type;
   final String text;
   final List<ImageView> images;
+  // The session's children it is about, by the order of its lines (a
+  // subagent's "finished"); '' for a line about none held.
+  final List<String> childIds;
 
   factory ExtensionItem.fromJson(Json j) => ExtensionItem(
         id: j['id'] as String,
@@ -769,10 +772,11 @@ class ExtensionItem extends ChatItem {
         type: j['type'] as String,
         text: j['text'] as String,
         images: _list(j['images'], ImageView.fromJson)!,
+        childIds: [for (final x in (j['childIds'] as List?) ?? const []) x as String],
       );
 
   @override
-  Json toJson() => {..._base('extension'), 'type': type, 'text': text, 'images': images.map((i) => i.toJson()).toList()};
+  Json toJson() => {..._base('extension'), 'type': type, 'text': text, 'images': images.map((i) => i.toJson()).toList(), if (childIds.isNotEmpty) 'childIds': childIds};
 }
 
 class UsageView {

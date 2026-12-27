@@ -97,12 +97,22 @@ bool opensAsChat(ChildView c) => c.hasEntries && (c.kind == 1 || c.kind == 2);
 /// How its box and notes call it: its name when short, else what it is.
 String callOf(ChildView c, String name) => name.length <= 24 ? name : c.kind == 2 ? 'the teammate' : 'the subagent';
 
-/// What its box says: to it while it runs, carrying it on once ended; null
-/// where it takes nothing.
+/// A subagent's name: what it is addressed by, else what it does.
+String childName(ChildView c) => c.handle.isNotEmpty ? c.handle : taskName(c);
+
+/// What its box says while it runs and takes messages; null otherwise.
 ({String placeholder, String hint})? boxWords(ChildView c, String call) {
-  if (c.running) return (placeholder: 'Message $call', hint: 'It reads it after the step it is on');
-  if (!c.canMessage) return null;
-  return (placeholder: 'Ask $call more', hint: 'It picks up where it stopped');
+  if (!c.running || !c.canMessage) return null;
+  return (placeholder: 'Message $call', hint: 'It reads it after the step it is on');
+}
+
+/// In the box's place once it has ended, or while it takes no messages.
+String endedWords(ChildView c, String call, String parent) {
+  final it = call[0].toUpperCase() + call.substring(1);
+  if (c.running) return '$it is working. It takes no messages.';
+  if (c.failed) return '$it failed${c.error.isNotEmpty ? ': ${c.error}' : ''}. $parent was told.';
+  if (c.stopped) return '$it was stopped. $parent was told.';
+  return '$it has finished. Its answer went to $parent.';
 }
 
 /// The line above the box: how many run, and how many failed.
@@ -211,7 +221,8 @@ class _BackgroundTasksState extends State<BackgroundTasks> {
     final open = widget.open;
     // Those with chats, running first, then the newest; then the rest.
     final chats = open == null ? const <ChildView>[] : ([...all.reversed.where(opensAsChat)]..sort((a, b) => (b.running ? 1 : 0) - (a.running ? 1 : 0)));
-    final tasks = [for (final c in all) if (!chats.contains(c)) c];
+    // Other tasks while they run or once failed; ended ones are gone.
+    final tasks = [for (final c in all) if (!chats.contains(c) && (c.running || c.failed)) c];
     Widget heading(String text) => Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
           child: Text(text.toUpperCase(), style: look.text(size: TextSize.caption, weight: FontWeight.w600, color: look.ink3, spacing: 0.5)),

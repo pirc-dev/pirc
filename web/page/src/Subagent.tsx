@@ -1,18 +1,18 @@
 // A subagent's own chat (the session model's child with a log of its own):
 // what its parent asked it, then what it read, ran and said, as a session's
 // chat shows them; under a header that names the parent, which it goes
-// back to, and how it stands. Its box talks to it: while it runs, a
-// message it reads after the step it is on; once it has ended, one that
-// carries it on from where it stopped, where its agent can; else a line
-// that says it has ended.
-import { useEffect, useMemo, useState } from "react";
+// back to, and how it stands. Its box talks to it while it runs: a
+// message it reads after the step it is on. Once it has ended, a line
+// says how, as the agent takes nothing more.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { ChildView } from "../../core/model.ts";
 import type { ChatView, SessionView, UserItem } from "../../core/view.ts";
 import { AgentName, agentName } from "./agents.tsx";
 import { Items } from "./Chat.tsx";
 import { Icon } from "./icons.tsx";
-import { boxWords, callOf, childState, failed, running, splitLog, stopped, taskName } from "./tasks.ts";
+import { boxWords, callOf, childName, childState, endedWords, failed, running, splitLog, stopped } from "./tasks.ts";
+import { childLogs, live } from "./live.ts";
 import { useNow } from "./time.ts";
 import { title } from "./names.ts";
 
@@ -29,15 +29,17 @@ export function SubagentChat(p: {
   // Each resolves with why it was refused, or undefined once taken.
   send: (text: string) => Promise<string | undefined>;
   stop: () => Promise<string | undefined>;
+  // Pages in what came before, where the log has more.
+  older?: () => void;
 }) {
   const c = p.child;
   const now = useNow();
-  const name = taskName(c);
+  const name = childName(c);
   const parent = agentName(p.parent);
   const state = childState(c, now);
   const call = callOf(c, name);
   const words = boxWords(c, call);
-  const { asked, rest } = useMemo(() => splitLog(p.chat), [p.chat]);
+  const { asked, rest } = useMemo(() => splitLog(p.chat, c.task), [p.chat, c.task]);
   const [text, setText] = useState("");
   const [sent, setSent] = useState<Sent[]>([]);
   const [stopping, setStopping] = useState<string | boolean>(false);
@@ -58,7 +60,7 @@ export function SubagentChat(p: {
   const head = asked && (
     <section className="flex flex-col gap-1 rounded-[14px] bg-card px-3.5 py-2.5 ring-1 ring-rule ring-inset" aria-label={`What ${parent} asked ${name}`}>
       <span className="text-[11.5px] font-semibold tracking-[0.04em] text-ink3 uppercase">{parent} asked {call}</span>
-      <p className="font-read text-[15px] leading-snug whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">{asked.text}</p>
+      <p className="font-read text-[15px] leading-snug whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">{asked}</p>
     </section>
   );
   const tail = (
@@ -111,7 +113,7 @@ export function SubagentChat(p: {
               </div>
             )}
         </header>
-        <Items chat={rest} loading={!p.chat} working={running(c)} compacting={false} asking={false} pending={[]} retry={() => {}} edit={() => {}} dismiss={() => {}} top={0} head={head} tail={tail} />
+        <Items chat={rest} loading={!p.chat} working={running(c)} compacting={false} asking={false} pending={[]} retry={() => {}} edit={() => {}} dismiss={() => {}} top={0} head={head} tail={tail} older={p.older} />
         <div className="flex-none px-3 pt-1 pb-[max(env(safe-area-inset-bottom),12px)]">
           <div className="mx-auto max-w-[40rem]">
             {typeof stopping === "string" && <p className="px-2 pb-1 text-[12.5px] text-block" role="alert">Not stopped: {stopping}</p>}
@@ -142,10 +144,56 @@ export function SubagentChat(p: {
                     )}
                 </form>
               )
-              : <p className="px-2 py-3 text-center text-[13.5px] text-ink3">{cap(call)} has {failed(c) ? "failed" : stopped(c) ? "stopped" : "finished"}. Its answer went to {parent}.</p>}
+              : (
+                <div className="flex items-center justify-center gap-3 px-2 py-3">
+                  <p className="text-center text-[13.5px] text-ink3">{endedWords(c, call, parent)}</p>
+                  {running(c) && c.canStop && <button type="button" className="min-h-9 flex-none rounded-full bg-block-wash px-4 text-[13px] font-semibold text-block disabled:opacity-40" disabled={stopping === true} onClick={async () => {
+                    setStopping(true);
+                    setStopping((await p.stop()) ?? false);
+                  }}>Stop</button>}
+                </div>
+              )}
           </div>
         </div>
       </div>
     </AgentName.Provider>
   );
+}
+
+// The live one: its log asked for while open (ChildLogs, live.ts), and let
+// go when it closes; what it is sent and Stop go to its session's agent.
+export function LiveSubagent(p: { parent: SessionView; childId: string; wide?: boolean; back: () => void }) {
+  const logs = childLogs();
+  const sid = p.parent.id;
+  const child = p.parent.sessionModel?.children.find((c) => c.id === p.childId);
+  useEffect(() => {
+    if (!logs) return;
+    void logs.expand(sid, p.childId, true);
+    return () => void logs.expand(sid, p.childId, false);
+  }, [logs, sid, p.childId]);
+  const held = logs?.chat(sid, p.childId);
+  // Its leaf changes as the log grows: a new copy then, the same one else.
+  const leaf = child?.leaf;
+  const chat = useMemo<ChatView | undefined>(() => (held ? { items: held.items, earlier: held.earlier, truncated: false, loading: false } : undefined),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [held?.items, held?.earlier, leaf]);
+  const paging = useRef(false);
+  const older = useCallback(() => {
+    if (!logs || paging.current) return;
+    paging.current = true;
+    void logs.older(sid, p.childId).finally(() => (paging.current = false));
+  }, [logs, sid, p.childId]);
+  const command = async (change: Record<string, unknown>) => {
+    const r = await live.model(sid, { child: { childId: p.childId, ...change } }).catch((e: Error) => ({ ok: false as const, message: e.message }));
+    return r.ok ? undefined : r.message;
+  };
+  if (!child) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+        <p className="text-[15px] text-ink2">This subagent is no longer listed.</p>
+        <button className="min-h-11 px-3 text-[15px] font-semibold text-accent" onClick={p.back}>Back to {title(p.parent)}</button>
+      </div>
+    );
+  }
+  return <SubagentChat parent={p.parent} child={child} chat={chat} wide={p.wide} back={p.back} older={chat?.earlier ? older : undefined} send={(text) => command({ change: 2, text })} stop={() => command({ change: 1 })} />;
 }

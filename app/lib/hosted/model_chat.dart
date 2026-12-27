@@ -135,7 +135,7 @@ ChatItem? itemOf(Row row, PutImage put, {LiveTool? live, FetchPhoto? photo}) {
     case Entry_Kind.branchSummary:
       return BranchSummaryItem(id: id, entryId: e.id, turnId: turn, at: at, summary: e.branchSummary.summary);
     case Entry_Kind.custom:
-      return ExtensionItem(id: id, entryId: e.id, turnId: turn, at: at, type: e.custom.label, text: e.custom.markdown, images: _images(e.custom.images, put, photo));
+      return ExtensionItem(id: id, entryId: e.id, turnId: turn, at: at, type: e.custom.label, text: e.custom.markdown, images: _images(e.custom.images, put, photo), childIds: [...e.custom.childIds]);
     case Entry_Kind.command:
       return ExtensionItem(id: id, entryId: e.id, turnId: turn, at: at, type: e.command.name, text: e.command.output, images: const []);
     case Entry_Kind.notSet:
@@ -158,7 +158,9 @@ ChatView chatOf(SessionState s, PutImage put, {FetchPhoto? photo}) {
     children: [
       for (final c in s.children)
         if (c.parentId.isEmpty)
-          if (childView(c) case final v when v.running || v.failed) v,
+          // Running or failed; an ended subagent or teammate too, whose chat
+          // and notice stay.
+          if (childView(c) case final v when v.running || v.failed || v.kind == 1 || v.kind == 2) v,
     ],
   );
 }
@@ -208,6 +210,16 @@ NoticeView? noticeOf(SessionInfo info) {
 class ModelChats {
   ModelChats(this.client, {this.wait = const Duration(milliseconds: 16)}) {
     client.stopChild = _stopChild;
+    client.expandChild = (ref, childId, on) async {
+      final link = _links[hex(ref.hostKey)];
+      return link != null && !link.closed && await link.expand(ref.instanceId, ref.sessionId, childId, on);
+    };
+    client.childChat = _childChat;
+    client.olderChild = (ref, childId) async {
+      final link = _links[hex(ref.hostKey)];
+      return link != null && !link.closed && await link.older(ref.instanceId, ref.sessionId, childId: childId);
+    };
+    client.messageChild = (ref, childId, text) => _childCommand(ref, ChildCommand(childId: childId, change: 2, text: text), 'it was not sent');
     client.readFile = _readFile;
     client.launchAgent = _launch;
     client.relocatable = _relocatable;
@@ -348,11 +360,27 @@ class ModelChats {
   }
 
   // Stops a child of a session (ChildCommand change 1): why not, or null.
-  Future<String?> _stopChild(common.SessionRef ref, String childId) async {
+  Future<String?> _stopChild(common.SessionRef ref, String childId) => _childCommand(ref, ChildCommand(childId: childId, change: 1), 'it was not stopped');
+
+  Future<String?> _childCommand(common.SessionRef ref, ChildCommand c, String refused) async {
     final link = _links[hex(ref.hostKey)];
     if (link == null || link.closed) return 'the computer is not connected';
-    final r = await link.command(ref.instanceId, ref.sessionId, SessionCommand(child: ChildCommand(childId: childId, change: 1)));
-    return r.hasRejection() ? (r.rejection.message.isEmpty ? 'it was not stopped' : r.rejection.message) : null;
+    final r = await link.command(ref.instanceId, ref.sessionId, SessionCommand(child: c));
+    return r.hasRejection() ? (r.rejection.message.isEmpty ? refused : r.rejection.message) : null;
+  }
+
+  // A child's log as a chat, once asked for (its leaf held).
+  ChatView? _childChat(common.SessionRef ref, String childId) {
+    final link = _links[hex(ref.hostKey)];
+    final s = link?.state(ref.instanceId, ref.sessionId);
+    if (link == null || s == null || !s.childLeaves.containsKey(childId)) return null;
+    final r = rows(s, childId);
+    final tools = s.hasLive() ? s.live.tools : const <String, LiveTool>{};
+    return ChatView(
+      items: [for (final row in r.rows) ?itemOf(row, client.putImage, live: tools[row.entry.id], photo: (a) => _photo(link, ref, a))],
+      truncated: r.missing.isNotEmpty,
+      loading: false,
+    );
   }
 
   // A piece of a file on the session's computer, which its pircd reads

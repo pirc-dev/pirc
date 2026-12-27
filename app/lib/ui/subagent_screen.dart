@@ -4,20 +4,91 @@ part of 'chat_screen.dart';
 // as the web page's (Subagent.tsx): what its parent asked it, then what it
 // read, ran and said, drawn as a session's chat draws them; under a header
 // that names the parent, which it goes back to, and how it stands. Its box
-// talks to it: while it runs, a message it reads after the step it is on;
-// once it has ended, one that carries it on from where it stopped, where
-// its agent can; else a line that says it has ended.
+// talks to it while it runs: a message it reads after the step it is on.
+// Once it has ended, a line says how, as the agent takes nothing more.
 
-/// The log split for drawing: its first message, what the parent asked it,
-/// apart; the rest as they are. Not when older entries were left out.
-({UserItem? asked, List<ChatItem> rest}) splitLog(ChatView? chat) {
+/// The log split for drawing: what the parent asked it apart, the rest as
+/// they are. The task is the log's first entry when the log reaches back
+/// to it; else the child's copy of it, where it has one.
+({String? asked, List<ChatItem> rest}) splitLog(ChatView? chat, [String task = '']) {
   final items = chat?.items ?? const <ChatItem>[];
-  if (chat == null || chat.truncated || items.isEmpty || items.first is! UserItem) return (asked: null, rest: items);
-  return (asked: items.first as UserItem, rest: items.sublist(1));
+  final first = items.firstOrNull;
+  if (chat != null && !chat.truncated && first is UserItem) return (asked: first.text, rest: items.sublist(1));
+  return (asked: task.isEmpty ? null : task, rest: items);
+}
+
+/// A subagent's chat as its session's link holds it: its log asked for
+/// while open and let go as it closes, kept current as the model changes.
+class LiveSubagentScreen extends StatefulWidget {
+  const LiveSubagentScreen({super.key, required this.model, required this.id, required this.childId, this.wide = false});
+
+  final PircModel model;
+  // The parent session's view ID.
+  final String id;
+  final String childId;
+  final bool wide;
+
+  @override
+  State<LiveSubagentScreen> createState() => _LiveSubagentScreenState();
+}
+
+class _LiveSubagentScreenState extends State<LiveSubagentScreen> {
+  late final _client = widget.model.client;
+  var _paging = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_client.expandChildOf(widget.id, widget.childId, true));
+  }
+
+  @override
+  void dispose() {
+    unawaited(_client.expandChildOf(widget.id, widget.childId, false));
+    super.dispose();
+  }
+
+  void _older() {
+    if (_paging) return;
+    _paging = true;
+    unawaited(_client.olderChildOf(widget.id, widget.childId).whenComplete(() => _paging = false));
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: widget.model,
+        builder: (context, _) {
+          final look = Look.of(context);
+          final parent = widget.model.session(widget.id);
+          final child = (widget.model.chat(widget.id)?.children ?? const <ChildView>[]).where((c) => c.id == widget.childId).firstOrNull;
+          if (parent == null || child == null) {
+            return ColoredBox(
+              color: look.page,
+              child: Center(
+                child: Column(mainAxisSize: MainAxisSize.min, spacing: 8, children: [
+                  Text('This subagent is no longer listed.', style: look.text(size: TextSize.callout, color: look.ink2)),
+                  CupertinoButton(onPressed: () => Navigator.of(context).maybePop(), child: const Text('Back')),
+                ]),
+              ),
+            );
+          }
+          final chat = _client.childChatOf(widget.id, widget.childId);
+          return SubagentScreen(
+            model: widget.model,
+            parent: parent,
+            child: child,
+            chat: chat,
+            wide: widget.wide,
+            older: chat != null && chat.truncated ? _older : null,
+            send: (text) => _client.messageChildOf(widget.id, widget.childId, text),
+            stop: () => _client.stopChildOf(widget.id, widget.childId),
+          );
+        },
+      );
 }
 
 class SubagentScreen extends StatefulWidget {
-  const SubagentScreen({super.key, required this.model, required this.parent, required this.child, required this.chat, required this.send, required this.stop, this.wide = false});
+  const SubagentScreen({super.key, required this.model, required this.parent, required this.child, required this.chat, required this.send, required this.stop, this.older, this.wide = false});
 
   final PircModel model;
   final SessionView parent;
@@ -27,6 +98,8 @@ class SubagentScreen extends StatefulWidget {
   // Each resolves with why it was refused, or null once taken.
   final Future<String?> Function(String text) send;
   final Future<String?> Function() stop;
+  // Pages in what came before, where its log has more.
+  final VoidCallback? older;
   final bool wide;
 
   @override
@@ -105,13 +178,13 @@ class _SubagentScreenState extends State<SubagentScreen> {
   Widget build(BuildContext context) {
     final look = Look.of(context);
     final c = widget.child;
-    final name = taskName(c);
+    final name = childName(c);
     final call = callOf(c, name);
     final cap = call[0].toUpperCase() + call.substring(1);
     final parent = agentNameOf(widget.parent.agent, widget.parent.agentName);
     final state = childState(c, DateTime.fromMillisecondsSinceEpoch(widget.model.now()));
     final words = boxWords(c, call);
-    final (:asked, :rest) = splitLog(widget.chat);
+    final (:asked, :rest) = splitLog(widget.chat, c.task);
     // A message is read once its log shows it.
     final said = {for (final x in widget.chat?.items ?? const <ChatItem>[]) if (x is UserItem) x.text.trim()};
     _sent.removeWhere((x) => x.refused == null && said.contains(x.text.trim()));
@@ -129,10 +202,11 @@ class _SubagentScreenState extends State<SubagentScreen> {
             decoration: BoxDecoration(color: look.card, borderRadius: BorderRadius.circular(14), border: Border.all(color: look.rule)),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 4, children: [
               ExcludeSemantics(child: Text('$parent asked $call'.toUpperCase(), style: look.text(size: TextSize.caption, weight: FontWeight.w600, color: look.ink3, spacing: 0.5))),
-              Text(asked.text, style: look.text(size: TextSize.callout, height: 1.4, color: look.ink)),
+              Text(asked, style: look.text(size: TextSize.callout, height: 1.4, color: look.ink)),
             ]),
           ),
         )),
+      if (widget.older case final older?) InColumn(child: Center(child: CupertinoButton(padding: EdgeInsets.zero, minimumSize: const Size(0, 44), onPressed: older, child: Text('Show earlier messages', style: look.text(size: TextSize.footnote, weight: FontWeight.w600, color: look.accent))))),
       if (widget.chat == null) const InColumn(child: _Loading()),
       for (final run in chatRuns)
         if (run.length > 1 || run.first is ToolsPart || ((run.first as ItemPart).item is ToolItem && !alone((run.first as ItemPart).item)))
@@ -196,7 +270,18 @@ class _SubagentScreenState extends State<SubagentScreen> {
     final box = words == null
         ? Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Text('$cap has ${c.failed ? 'failed' : c.stopped ? 'stopped' : 'finished'}. Its answer went to $parent.', textAlign: TextAlign.center, style: look.text(size: TextSize.footnote, color: look.ink3)),
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, spacing: 12, children: [
+              Flexible(child: Text(endedWords(c, call, parent), textAlign: TextAlign.center, style: look.text(size: TextSize.footnote, color: look.ink3))),
+              if (c.running && c.canStop)
+                CupertinoButton(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  minimumSize: const Size(0, 36),
+                  color: look.blockWash,
+                  borderRadius: BorderRadius.circular(18),
+                  onPressed: _stopping ? null : _stop,
+                  child: Text(_stopping ? 'Stopping…' : 'Stop', style: look.text(size: TextSize.footnote, weight: FontWeight.w600, color: _stopping ? look.ink3 : look.block)),
+                ),
+            ]),
           )
         : Container(
             padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
