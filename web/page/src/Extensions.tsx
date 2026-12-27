@@ -22,6 +22,40 @@ export const SENT = "Sent to you";
 // long one folded to its start, with Show all (fold.ts). What the agent
 // sent the person is a card of its own, under who sent it.
 export function FromExtension(p: { item: ExtensionItem }) {
+  if (p.item.type === SUBAGENT_NOTICE) return <AgentsEnded item={p.item} />;
+  return <Card item={p.item} />;
+}
+
+// pi-subagents' notice that agents ended, as the extension words it
+// (convert.ts, subagentNotice): a line for each agent, and its result
+// below on a tap.
+export const SUBAGENT_NOTICE = "subagent-notification";
+
+function AgentsEnded(p: { item: ExtensionItem }) {
+  const markdown = useMarkdown();
+  const [open, setOpen] = useState(false);
+  const at = p.item.text.indexOf("\n\n");
+  const lines = (at < 0 ? p.item.text : p.item.text.slice(0, at)).split("\n").filter((l) => l.trim());
+  const rest = at < 0 ? "" : p.item.text.slice(at + 2).trim();
+  // Before the extension worded it: pi-subagents' XML, never shown.
+  if (!lines.length || !/^[✓✗] /.test(lines[0]!)) return <p className="text-[13px] text-ink3" role="note">An agent ended</p>;
+  return (
+    <div className="flex flex-col gap-1.5" role="group" aria-label="Agents ended">
+      <button className="hit relative flex flex-col items-start gap-0.5 self-start text-left text-[13.5px] text-ink2 hover:text-ink" aria-expanded={rest ? open : undefined} disabled={!rest} onClick={() => setOpen(!open)}>
+        {lines.map((l, i) => (
+          <span key={i} className={l.startsWith("✗") ? "text-block" : undefined}>{l}</span>
+        ))}
+      </button>
+      {open && rest && (
+        <div data-find="" className="prose-chat rounded-[14px] bg-card px-3.5 py-3 ring-1 ring-rule ring-inset">
+          <Markdown {...markdown}>{rest}</Markdown>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Card(p: { item: ExtensionItem }) {
   const it = p.item;
   const markdown = useMarkdown();
   const kind = it.type || "extension";

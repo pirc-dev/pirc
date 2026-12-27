@@ -1530,10 +1530,13 @@ class _Unsent extends StatelessWidget {
       else
         Row(mainAxisSize: MainAxisSize.min, children: [
           if (p.state == 'sending') ...[const Spinner(radius: 5), const SizedBox(width: 6)],
-          Text.rich(TextSpan(children: [
-            TextSpan(text: state, style: look.text(size: TextSize.footnote, weight: FontWeight.w500, color: look.ink3)),
-            if (why.isNotEmpty) TextSpan(text: ' · $why', style: look.text(size: TextSize.footnote, color: look.ink3)),
-          ])),
+          // A long reason wraps under the message rather than past the screen.
+          Flexible(
+            child: Text.rich(textAlign: TextAlign.right, TextSpan(children: [
+              TextSpan(text: state, style: look.text(size: TextSize.footnote, weight: FontWeight.w500, color: look.ink3)),
+              if (why.isNotEmpty) TextSpan(text: ' · $why', style: look.text(size: TextSize.footnote, color: look.ink3)),
+            ])),
+          ),
         ]),
     ]);
   }
@@ -1726,6 +1729,9 @@ class _FromExtension extends StatefulWidget {
 // labels the entry.
 const sentToYou = 'Sent to you';
 
+// pi-subagents' notice that agents ended (convert.ts, SUBAGENT_NOTICE).
+const subagentNotice = 'subagent-notification';
+
 // A card apart from pi's own replies, under the extension's name for its
 // kind, its text as markdown, its images; a long one folded to its start,
 // with Show all (fold.dart), as the web page's.
@@ -1736,6 +1742,7 @@ class _FromExtensionState extends State<_FromExtension> {
   Widget build(BuildContext context) {
     final look = Look.of(context);
     final item = widget.item;
+    if (item.type == subagentNotice) return _agentsEnded(look, item);
     final kind = item.type.isNotEmpty ? item.type : 'extension';
     // What the agent sent the person: a card of its own, under who sent it.
     final sent = item.type == sentToYou;
@@ -1783,6 +1790,47 @@ class _FromExtensionState extends State<_FromExtension> {
           ),
         ),
       ),
+    );
+  }
+
+  // pi-subagents' notice that agents ended, as the extension words it
+  // (convert.ts, subagentNotice): a line for each agent, its result below
+  // on a tap, as the web page's.
+  Widget _agentsEnded(Look look, ExtensionItem item) {
+    final at = item.text.indexOf('\n\n');
+    final lines = (at < 0 ? item.text : item.text.substring(0, at)).split('\n').where((l) => l.trim().isNotEmpty).toList();
+    final rest = at < 0 ? '' : item.text.substring(at + 2).trim();
+    // Before the extension worded it: pi-subagents' XML, never shown.
+    if (lines.isEmpty || !RegExp(r'^[✓✗] ').hasMatch(lines.first)) {
+      return InColumn(child: Text('An agent ended', style: look.text(size: TextSize.footnote, color: look.ink3)));
+    }
+    final words = Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 2, children: [
+      for (final l in lines)
+        Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
+          Icon(l.startsWith('✗') ? CupertinoIcons.xmark : CupertinoIcons.checkmark, size: 13, color: l.startsWith('✗') ? look.block : look.ink3),
+          Flexible(child: Text(l.substring(2), style: look.text(size: TextSize.callout, color: l.startsWith('✗') ? look.block : look.ink2))),
+        ]),
+    ]);
+    return InColumn(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [
+        if (rest.isEmpty)
+          Semantics(container: true, label: 'Agents ended', child: words)
+        else
+          Semantics(
+            button: true,
+            expanded: _all,
+            label: lines.join('. '),
+            excludeSemantics: true,
+            onTap: () => setState(() => _all = !_all),
+            child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => setState(() => _all = !_all), child: Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: words)),
+          ),
+        if (_all && rest.isNotEmpty)
+          Container(
+            padding: const EdgeInsets.fromLTRB(14, 11, 14, 12),
+            decoration: BoxDecoration(border: Border.all(color: look.rule), borderRadius: BorderRadius.circular(14)),
+            child: Selectable(child: Markdown(rest, writing: false, source: 'extension ${item.id}')),
+          ),
+      ]),
     );
   }
 }

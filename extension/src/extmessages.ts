@@ -16,6 +16,7 @@ export interface SavedMessage {
   content: string | ReadonlyArray<{ type: string; text?: string; data?: string; mimeType?: string }>;
   display: boolean;
   timestamp: string;
+  details?: unknown;
 }
 
 type Append = (customType: string, content: SavedMessage["content"], display: boolean, details?: unknown) => string;
@@ -49,7 +50,7 @@ export function watchMessages(manager: unknown, listener: (m: SavedMessage) => v
     const wrapped: Append = function (this: Manager, customType, content, display, details) {
       const id = state.original.call(this, customType, content, display, details);
       try {
-        if (display) state.listener({ id, customType, content, display, timestamp: new Date().toISOString() });
+        if (display) state.listener({ id, customType, content, display, timestamp: new Date().toISOString(), details });
       } catch {
         // pi has saved it; clients get it with History.
       }

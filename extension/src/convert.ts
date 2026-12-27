@@ -23,6 +23,7 @@ import {
   type Usage,
 } from "@pirc/protocol";
 import { splitAttachments } from "./attachments.ts";
+import { explainError } from "./piupdated.ts";
 import { toolImages } from "./toolimages.ts";
 
 export type AgentMessage = MessageEndEvent["message"];
@@ -186,7 +187,7 @@ export function messageItems(
             },
             stopReason: stopReason(m.stopReason),
             model: { provider: m.provider, id: m.model },
-            errorMessage: m.stopReason === "error" ? clip(m.errorMessage ?? "", 4096) : "",
+            errorMessage: m.stopReason === "error" ? clip(explainError(m.errorMessage ?? ""), 4096) : "",
           },
         },
       });
@@ -209,13 +210,43 @@ export function messageItems(
 // A message another extension put in the conversation (pi's sendMessage),
 // from its message or its entry (custom_message), which have the same
 // fields.
-export function extensionItem(m: { customType: string; content: Content }, base: ItemContext): ConversationItem {
+export function extensionItem(m: { customType: string; content: Content; details?: unknown }, base: ItemContext): ConversationItem {
+  const said = m.customType === SUBAGENT_NOTICE ? subagentNotice(m.details) : undefined;
   return create(ConversationItemSchema, {
     entryId: base.entryId,
     turnId: base.turnId,
     at: base.at,
-    body: { case: "extensionMessage", value: { type: clip(String(m.customType ?? ""), 200), text: clip(textOf(m.content ?? "")), images: imagesOf(m.content) } },
+    body: { case: "extensionMessage", value: { type: clip(String(m.customType ?? ""), 200), text: clip(said ?? textOf(m.content ?? "")), images: imagesOf(m.content) } },
   });
+}
+
+// pi-subagents' notice that agents it ran have ended: its content is XML
+// for the model, its details what its own renderer shows. Clients get the
+// latter as text: a line for each agent ("✓ scout finished"), a blank
+// line, then each agent's result. Clients show the lines and the result
+// on a tap (web Extensions.tsx, app chat_screen.dart).
+export const SUBAGENT_NOTICE = "subagent-notification";
+
+export function subagentNotice(details: unknown): string | undefined {
+  const rec = (v: unknown): Record<string, unknown> | undefined => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
+  const d = rec(details);
+  if (!d) return undefined;
+  const all = [d, ...(Array.isArray(d.others) ? d.others.map(rec).filter((x): x is Record<string, unknown> => x !== undefined) : [])];
+  const name = (a: Record<string, unknown>) => (typeof a.description === "string" && a.description.trim() ? a.description.trim().replace(/\s+/g, " ") : "An agent");
+  const line = (a: Record<string, unknown>) => {
+    const status = String(a.status ?? "");
+    if (status === "error") return `✗ ${name(a)} failed`;
+    if (status === "stopped" || status === "aborted") return `✗ ${name(a)} stopped`;
+    return `✓ ${name(a)} finished`;
+  };
+  const result = (a: Record<string, unknown>) => {
+    const r = typeof a.resultPreview === "string" ? a.resultPreview.trim() : "";
+    const e = typeof a.error === "string" ? a.error.trim() : "";
+    return r || e;
+  };
+  const lines = all.map(line).join("\n");
+  const results = all.filter((a) => result(a)).map((a) => (all.length > 1 ? `**${name(a)}**\n\n${result(a)}` : result(a)));
+  return results.length ? `${lines}\n\n${results.join("\n\n")}` : lines;
 }
 
 // What pi knows of a tool's run beyond its output: how long it took, a
@@ -390,7 +421,7 @@ export function latestMessage(m: AgentMessage, at: Timestamp): LatestMessage | u
     text = texts.length
       ? texts[texts.length - 1]!.text
       : m.stopReason === "error"
-        ? `⚠ ${m.errorMessage || "the model failed"}`
+        ? `⚠ ${explainError(m.errorMessage ?? "") || "the model failed"}`
         : m.stopReason === "aborted"
           ? "Stopped."
           : undefined;

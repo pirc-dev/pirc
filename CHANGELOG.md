@@ -8,6 +8,16 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Extension: with pi-subagents loaded, its own agent list and FleetView
+  widgets and its "running agents" status stay in pi's terminal: clients
+  show its agents as the session's tasks already, so they no longer show
+  twice.
+- Web and app: pi-subagents' notice that agents ended is a line per
+  agent ("✓ scout finished", "✗ linter failed"), with each one's result
+  on a tap, rather than its XML for the model.
+- Extension: a model call that fails because pi was updated on disk
+  while the session ran ("Cannot find module" for one of pi's own parts)
+  says so, and to restart the session, rather than the module's path.
 - Extension: pi's /mcp manager is answered from clients on pi 1.11 and
   1.12 too, as on 1.10.
 - Claude Code: a permission request names the folder the session runs

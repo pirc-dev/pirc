@@ -1840,6 +1840,22 @@ void main() {
     await tester.pump();
     expect(find.textContaining('Parent action', findRichText: true), findsOneWidget);
     expect(find.text('Show less'), findsOneWidget);
+    // pi-subagents' notice that agents ended, as the extension words it: a
+    // line per agent, its result on a tap; its XML, from an older
+    // extension, never shown.
+    await event(tester, model, SessionEvent(item: ConversationItem(entryId: 'x3', turnId: 't', at: ts(now),
+        extensionMessage: ExtensionMessage(type: 'subagent-notification', text: '✓ scout finished\n✗ linter failed\n\n**scout**\n\nSeven callers of retry\n\n**linter**\n\nrate limited'))));
+    expect(find.text('scout finished'), findsOneWidget);
+    expect(find.text('linter failed'), findsOneWidget);
+    expect(find.text('subagent-notification'), findsNothing, reason: 'no card heading');
+    expect(find.textContaining('Seven callers of retry', findRichText: true), findsNothing, reason: 'the result waits for a tap');
+    await tester.tap(find.text('scout finished'));
+    await tester.pump();
+    expect(find.textContaining('Seven callers of retry', findRichText: true), findsOneWidget);
+    await event(tester, model, SessionEvent(item: ConversationItem(entryId: 'x4', turnId: 't', at: ts(now),
+        extensionMessage: ExtensionMessage(type: 'subagent-notification', text: '<subagent-notification><status>completed</status></subagent-notification>'))));
+    expect(find.text('An agent ended'), findsOneWidget);
+    expect(find.textContaining('<subagent-notification>', findRichText: true), findsNothing);
     // As rpiv-todo and pi-subagents draw them, one pi shows under its input.
     await event(tester, model, SessionEvent(extensionUi: ExtensionUi(
       widgets: [

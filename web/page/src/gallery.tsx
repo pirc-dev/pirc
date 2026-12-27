@@ -291,6 +291,7 @@ const working: ChatItem[] = [
     { kind: "notification", id: `i${i}`, turnId: "", at: at(), level: "warning", text: "Auto mode blocked bash: psql -c 'drop table sessions'" },
     { kind: "notification", id: `i${i}`, turnId: "", at: at(), level: "info", text: "Context is 80% full; it compacts at 90%." },
     { kind: "notification", id: `i${i}`, turnId: "", at: at(), level: "error", text: "The classifier failed: overloaded (529)" },
+    { kind: "extension", id: `i${i}`, turnId: "", at: at(), type: "subagent-notification", text: "✓ Explore how the relay closes idle sockets finished\n✗ Run the app tests failed\n\n**Explore how the relay closes idle sockets**\n\nIt closes them after 60 s without a ping (`relay/socket.ts:131`).\n\n**Run the app tests**\n\nrate limited (429)", images: [] },
     { kind: "extension", id: `i${i}`, turnId: "", at: at(), type: "subagent-notify", text: "**reviewer** finished: 3 issues.\n\n- Token not rotated on refresh (`auth.ts:88`)\n- No rate limit on `/login`\n- A stale comment in `session.ts`", images: [] },
     // A message to another session, as Claude Code sends one: a line of its own.
     tool("SendMessage", { to: "relay-review", summary: "Close codes settled: 4000 replaces, 4409 refuses", message: "The relay now closes a replaced tab with **4000** and refuses a duplicate with **4409**. Check the client handles both before you merge." }, "Message sent to relay-review", false, undefined, { durationMs: 40 }),

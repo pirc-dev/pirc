@@ -42,7 +42,9 @@ export function said(was: Heard | undefined, s: SessionView | undefined, items: 
     for (const it of items.slice(from + 1)) {
       if (it.kind === "notification" && it.level !== "info") say.push({ text: `${it.level === "error" ? "Error" : "Warning"}: ${cut(it.text, 200)}`, urgent: it.level === "error" });
       // Another extension's message, such as a background agent's result.
-      if (it.kind === "extension" && it.text.trim()) say.push({ text: `${it.type || "An extension"}: ${cut(it.text, 200)}`, urgent: false });
+      // pi-subagents' notice that agents ended: its lines, not its result.
+      if (it.kind === "extension" && it.type === "subagent-notification") say.push({ text: cut(it.text.split("\n\n")[0]!.replace(/^[✓✗] /gm, "").replace(/\n/g, ". "), 200), urgent: false });
+      else if (it.kind === "extension" && it.text.trim()) say.push({ text: `${it.type || "An extension"}: ${cut(it.text, 200)}`, urgent: false });
     }
   }
   for (const x of pending) {

@@ -6,6 +6,7 @@ import { create } from "@bufbuild/protobuf";
 import { NoticeKind, NoticeSchema, type Notice, type Question } from "@pirc/protocol";
 
 import type { AgentMessage } from "./convert.ts";
+import { explainError } from "./piupdated.ts";
 
 // How much of the reply, the error or the question a notice carries, in
 // Unicode code points.
@@ -98,7 +99,7 @@ export function nextNumber(last: bigint | undefined, now = Date.now()): bigint {
 export function turnNotice(reply: AgentMessage | undefined, number: bigint): Notice | undefined {
   const r = reply?.role === "assistant" ? reply : undefined;
   if (r?.stopReason === "aborted") return undefined;
-  if (r?.stopReason === "error") return create(NoticeSchema, { number, kind: NoticeKind.FAILED, text: noticeText(r.errorMessage ?? "") });
+  if (r?.stopReason === "error") return create(NoticeSchema, { number, kind: NoticeKind.FAILED, text: noticeText(explainError(r.errorMessage ?? "")) });
   const text = (r?.content ?? []).flatMap((c) => (c.type === "text" ? [c.text] : [])).join("\n");
   return create(NoticeSchema, { number, kind: NoticeKind.FINISHED, text: noticeText(plainText(text)) });
 }
