@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncE
 import { Chat } from "./Chat.tsx";
 import { childLogs, live } from "./live.ts";
 import { LiveSubagent } from "./Subagent.tsx";
+import { SideChildren } from "./tasks.ts";
 import { whatListed } from "./listing.ts";
 import { Mark } from "./screen.tsx";
 import { Pair, SignIn } from "./SignIn.tsx";
@@ -165,16 +166,19 @@ export function App() {
     if (state.stream === "open") void check();
   }, [state.stream]);
 
+  // A subagent's chat, where this page has its log: over its parent's;
+  // beside the chat, the open session's subagents under its row.
+  const logs = childLogs();
+  const side = useMemo(() => (logs && wide ? { open: (sid: string, cid: string) => go(`/s/${encodeURIComponent(sid)}/c/${encodeURIComponent(cid)}`), selected: childId } : undefined), [logs, wide, go, childId]);
   if (path === "/pair") return <Pair done={() => go("/")} />;
   if (state.signedIn === undefined) return <Splash unreachable={state.unreachable} />;
   if (!state.signedIn) return <SignIn />;
   const session = shownChat;
   const listing = whatListed(state);
   const chatPath = chatId ? `/s/${encodeURIComponent(chatId)}` : "/";
-  // A subagent's chat, where this page has its log: over its parent's.
-  const logs = childLogs();
   const openChild = logs && chatId ? (id: string) => go(`${chatPath}/c/${encodeURIComponent(id)}`) : undefined;
   return (
+    <SideChildren.Provider value={side}>
     <Layout
       wide={wide}
       skip={settings ? "Skip to Settings" : chatId ? "Skip to the chat" : undefined}
@@ -190,6 +194,7 @@ export function App() {
         shown();
       }} /> : undefined}
     />
+    </SideChildren.Provider>
   );
 }
 

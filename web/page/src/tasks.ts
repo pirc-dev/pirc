@@ -1,6 +1,7 @@
 // A session's background tasks (the session model's children) in words for
 // people: a readable name, what it is and how it stands, and the line that
 // says how many. The app's are app/lib/ui/running.dart, and say the same.
+import { createContext } from "react";
 import type { ChildView } from "../../core/model.ts";
 import type { ChatView } from "../../core/view.ts";
 
@@ -90,6 +91,16 @@ export function childState(c: ChildView, now = Date.now()): { text: string; tone
 
 /** How the box and its notes call it: its name when short, else what it is. */
 export const callOf = (c: ChildView, name: string) => (name.length <= 24 ? name : c.kind === 2 ? "the teammate" : "the subagent");
+
+/**
+ * Beside the chat (a laptop, a tablet): the open session's subagents under
+ * its row in the list, each opening its chat; which one is open.
+ */
+export const SideChildren = createContext<{ open: (sessionId: string, childId: string) => void; selected?: string } | undefined>(undefined);
+
+/** Those of a session's children with chats of their own: running first, then the newest. */
+export const chatChildren = (all: ChildView[]) =>
+  all.filter((c) => !c.parentId && c.hasEntries && (c.kind === 1 || c.kind === 2)).reverse().sort((a, b) => Number(running(b)) - Number(running(a)));
 
 /** A subagent's name: what it is addressed by, else what it does. */
 export const childName = (c: ChildView) => c.handle || taskName(c);

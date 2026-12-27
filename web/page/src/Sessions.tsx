@@ -10,7 +10,8 @@
 // needs the person, by need or under hosts and groups.
 import type { Pending } from "../../core/pending.ts";
 import { percent, rowSending } from "./upload.ts";
-import { memo, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { memo, useContext, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { chatChildren, childName, childState, SideChildren } from "./tasks.ts";
 import { rank } from "../../core/fuzzy.ts";
 import type { ChatView, PendingHostView, SessionView } from "../../core/view.ts";
 import { mainArg } from "../../core/tools.ts";
@@ -1240,6 +1241,34 @@ interface Drag {
   end: () => void;
 }
 
+// Under the open session's row beside the chat, its subagents with chats
+// of their own: each opens its chat, the one open marked.
+function SideSubagents(p: { session: SessionView }) {
+  const side = useContext(SideChildren);
+  const now = useNow();
+  const kids = chatChildren(p.session.sessionModel?.children ?? []);
+  if (!side || !kids.length) return null;
+  return (
+    <li>
+      <ul className="flex flex-col pb-1" aria-label={`Subagents of ${title(p.session)}`}>
+        {kids.map((c) => {
+          const state = childState(c, now);
+          const on = side.selected === c.id;
+          return (
+            <li key={c.id}>
+              <button className={`relative flex min-h-9 w-full items-center gap-2 py-1.5 pr-3 pl-9 text-left hover:bg-wash ${on ? "bg-wash before:absolute before:inset-y-1 before:left-0 before:w-0.5 before:rounded-full before:bg-ink" : ""}`} aria-current={on || undefined} onClick={() => side.open(p.session.id, c.id)}>
+                <span className={`size-1.5 flex-none rounded-full ${state.tone === "run" ? "bg-brand" : state.tone === "bad" ? "bg-block" : "bg-ink3/50"}`} aria-hidden="true" />
+                <span className="min-w-0 flex-1 truncate text-[13.5px] text-ink">{childName(c)}</span>
+                <span className={`flex-none text-[12px] ${state.tone === "bad" ? "text-block" : "text-ink3"}`}>{state.text}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </li>
+  );
+}
+
 function Row(p: { session: SessionView; window?: string; open: (id: string) => void; menu: (s: SessionView, at?: { x: number; y: number }) => void; pin?: (s: SessionView) => void; answer?: (s: SessionView, body: { option?: number; confirmed?: boolean }) => Promise<void>; lit?: boolean; matched?: Set<number>; news: boolean; now: number; selected?: boolean; dense?: boolean; at?: string; stack?: boolean; line?: Line; drag?: Drag; drop?: "before" | "after" }) {
   const s = p.session;
   const press = useMenuPress((at) => p.menu(s, at));
@@ -1270,6 +1299,7 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
     usage: s.usage && usageSaid(s.usage),
   });
   return (
+    <>
     <li
       data-line
       className={`group relative transition-colors ${p.lit ? "bg-wash duration-100" : "duration-700"} ${p.drop === "before" ? "shadow-[inset_0_2px_0_var(--color-ink)]" : p.drop === "after" ? "shadow-[inset_0_-2px_0_var(--color-ink)]" : ""}`}
@@ -1348,6 +1378,8 @@ function Row(p: { session: SessionView; window?: string; open: (id: string) => v
         <Icon name="more" className="size-5" />
       </button>
     </li>
+    {p.selected && p.dense && <SideSubagents session={s} />}
+    </>
   );
 }
 

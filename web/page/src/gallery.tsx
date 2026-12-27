@@ -15,6 +15,7 @@ import { setHosted } from "./mode.ts";
 import { Banner, Layout, Splash, useWide } from "./App.tsx";
 import { Chat, type Pending } from "./Chat.tsx";
 import { SubagentChat } from "./Subagent.tsx";
+import { SideChildren } from "./tasks.ts";
 import "./index.css";
 import { api, live } from "./live.ts";
 import { applyLook } from "./look.ts";
@@ -672,6 +673,7 @@ function Gallery() {
     }} openChild={picked === relay ? setChild : undefined} />;
   }
   return (
+    <SideChildren.Provider value={wide ? { open: (sid, cid) => { setOpen(sid); setChild(cid); }, selected: child } : undefined}>
     <Layout
       wide={wide}
       banner={banner && <Banner relay={banner === "refused" ? "refused" : banner === "connecting" ? "ready" : "offline"} reason={banner === "refused" ? "its key is not on the allowed list" : undefined} stream={banner === "connecting" ? "connecting" : "open"} />}
@@ -685,6 +687,7 @@ function Gallery() {
         setOpen(id);
       }}
     />
+    </SideChildren.Provider>
   );
 }
 
