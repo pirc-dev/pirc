@@ -207,6 +207,9 @@ void main() {
     await until(tester, () => false, tries: 70);
     expect(model(tester).pending(id()!), isEmpty, reason: 'settled by pi\'s copy (${copy()?.requestId}): ${model(tester).pending(id()!).map((p) => p.state)}');
     expect(find.textContaining('Not sent', findRichText: true), findsNothing, reason: shown(tester));
+    // Its input written to, the computer's close is real I/O: done here,
+    // outside the test's fake time, where the tear-down's would not end.
+    await tester.runAsync(computer.close);
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 31));
