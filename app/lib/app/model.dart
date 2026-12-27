@@ -579,8 +579,9 @@ class PircModel extends ChangeNotifier {
   }
 
   // Whether a request went unanswered for want of the computer: no
-  // connection, or no answer in time.
-  static bool _unreached(Outcome o) => o.code == 'TIMEOUT' || o.code == 'BUSY' || o.message == 'not connected to the computer' || o.message == dropped;
+  // connection to it or to the relay (dropped while the app was away),
+  // or no answer in time.
+  static bool _unreached(Outcome o) => o.code == 'TIMEOUT' || o.code == 'BUSY' || o.message == 'not connected to the computer' || o.message == dropped || o.message == relayLost;
 
   List<({String name, int sent, int total})>? _uploadsOf(Pending<StoredImage> p, List<FileUpload> going, {bool sentAll = false}) {
     final u = p.uploads;

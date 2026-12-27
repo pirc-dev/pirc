@@ -10,6 +10,7 @@ import 'package:pirc/ui/chat_screen.dart';
 import 'package:pirc/ui/sessions_screen.dart';
 import 'package:pirc/app/model.dart';
 import 'package:pirc/core/attachments.dart';
+import 'package:pirc/core/client.dart' show relayLost;
 import 'package:pirc/core/protocol.dart';
 import 'package:pirc/core/view.dart';
 import 'package:pirc/ui/files.dart';
@@ -259,6 +260,18 @@ void main() {
       expect(again.attachments.single.id, first.attachments.single.id, reason: 'the same upload, to carry on from what was taken');
       expect(identical(uploads[again.attachments.single.id], u), isTrue);
       expect((u.acked, u.cut, m.pending(id).single.upload), (4 << 20, false, 'sending'));
+    });
+
+    test('the relay connection gone while its files go (the app away): paused, not failed', () async {
+      final (m, sent) = v2();
+      final id = idOf(m);
+      final done = m.prompt(id, 'clip', files: [big('clip.mov', 10 << 20, [])]);
+      await pumpEventQueue();
+      uploads[sent.single.prompt.attachments.single.id]!.acked = 4 << 20;
+      m.client.onFrame(Frame(routed: Routed(session: ref, payload: SessionMessage(error: Error(requestId: sent.single.prompt.requestId, code: ErrorCode.ERROR_CODE_SESSION_GONE, message: relayLost)).writeToBuffer())));
+      await done;
+      final p = m.pending(id).single;
+      expect((p.state, p.upload, p.sent), ('sending', 'paused', 4 << 20));
     });
 
     test('a refusal that is not the connection fails it, with why', () async {

@@ -28,6 +28,9 @@ abstract class Clock {
   void clearTimeout(Object? t);
 }
 
+
+/// Why a request waiting on the relay failed when its connection went.
+const relayLost = 'lost the connection to the relay';
 class _RealClock implements Clock {
   @override
   Object setTimeout(void Function() fn, int ms) => Timer(Duration(milliseconds: ms), fn);
@@ -333,12 +336,12 @@ class Client {
     if (_devices.isNotEmpty) _setDevices([]);
     for (final d in _deciding.values) {
       _clock.clearTimeout(d.timer);
-      d.resolve(_failed(ErrorCode.ERROR_CODE_SESSION_GONE, 'lost the connection to the relay'));
+      d.resolve(_failed(ErrorCode.ERROR_CODE_SESSION_GONE, relayLost));
     }
     _deciding.clear();
     for (final MapEntry(key: id, value: p) in _pending.entries) {
       _clock.clearTimeout(p.timer);
-      p.resolve(errorReply(id, ErrorCode.ERROR_CODE_SESSION_GONE, 'lost the connection to the relay'));
+      p.resolve(errorReply(id, ErrorCode.ERROR_CODE_SESSION_GONE, relayLost));
     }
     _pending.clear();
     for (final s in _sessions.values) {
