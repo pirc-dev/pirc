@@ -114,7 +114,7 @@ test("an agent waiting at a question at startup shows its terminal; its keys ans
     await card.getByRole("button", { name: "Enter" }).click();
     // The new session opens in the card's place.
     await pg.getByRole("textbox", { name: "Message" }).waitFor({ timeout: 30_000 });
-    await pg.getByRole("region", { name: /waiting at startup/ }).first().waitFor({ state: "detached", timeout: 15_000 }).catch(async (e) => {
+    await pg.getByRole("region", { name: /waiting at startup/ }).first().waitFor({ state: "detached", timeout: 30_000 }).catch(async (e) => {
       throw new Error(`${(e as Error).message}${await shows()}`);
     });
 

@@ -44,13 +44,14 @@ interface ProcessState {
   host: Host;
   // The code that made the host (LOAD).
   load?: string;
-  // The pirc:place and pirc:launcher listeners, registered once per
-  // process, on the newest load's event bus.
-  stopPlace?: () => void;
+  // The event bus other extensions tell PiRC things on: the interactive
+  // session's alone (listenOn). pi-subagents binds every extension, this
+  // one included, onto each subagent's session in the same process; those
+  // loads leave it be.
+  bus?: ExtensionAPI["events"];
   stopAsk?: () => void;
   stopSubagents?: () => void;
   stopBackground?: () => void;
-  stopLauncher?: () => void;
   // Why clients' photos cannot be shown in pi's chat, once said.
   photosProblem?: string;
   // That PiRC is installed twice, once said (copies.ts).
@@ -274,6 +275,22 @@ async function pircdReport(): Promise<string> {
   return lines.join("\n");
 }
 
+// What other extensions run, watch and ask beside the session, heard on the
+// served session's bus: at its start, so that a subagent's session, whose
+// load of this extension runs in the same process, never takes them over.
+function listenOn(events: ExtensionAPI["events"]): void {
+  proc.bus = events;
+  // Questionnaires another extension asks (questions.ts).
+  proc.stopAsk?.();
+  proc.stopAsk = proc.host.dialogs.listen(events);
+  // What pi-subagents runs beside the session (pi/subagents.ts).
+  proc.stopSubagents?.();
+  proc.stopSubagents = proc.host.subagents.listen(events);
+  // What other extensions run or watch beside it (pi/background.ts).
+  proc.stopBackground?.();
+  proc.stopBackground = proc.host.background.listen(events);
+}
+
 export default async function (pi: ExtensionAPI): Promise<void> {
   // Another install of PiRC that pi loaded first runs instead (copies.ts),
   // and has the host: this copy only says so, once a process.
@@ -333,6 +350,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     if (ctx.mode !== "tui") return;
     active = true;
     try {
+      listenOn(pi.events);
       proc.host.startsAgents = pi.getFlag(LAUNCHER_FLAG) === true;
       // A launcher restarts once pi update has put a newer extension under
       // it: it has no conversation to lose, and its service starts it again.
@@ -401,10 +419,15 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     if (ctx.mode === "tui") proc.host.background.sessionStarted();
   });
   pi.on("session_shutdown", (e) => {
-    // Other extensions' buses take no posts from here on (pi/background.ts).
+    // A subagent's session, or a `pi -p` run: not the one served.
+    if (!active) return;
+    // Other extensions' buses take no posts from here on (pi/background.ts),
+    // and the next session's load listens on its own.
     proc.host.subagents.shutdown();
     proc.host.background.shutdown(e.reason);
-    if (!active) return;
+    if (proc.bus === pi.events) proc.bus = undefined;
+    offPlace();
+    offLauncher();
     try {
       proc.host.unbind(pi, e.reason, e.targetSessionFile);
     } catch (err) {
@@ -471,19 +494,13 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     void proc.host.places.refresh();
   }));
 
-  // Questionnaires another extension asks (questions.ts).
-  proc.stopAsk?.();
-  proc.stopAsk = proc.host.dialogs.listen(pi.events);
-  // What pi-subagents runs beside the session (pi/subagents.ts).
-  proc.stopSubagents?.();
-  proc.stopSubagents = proc.host.subagents.listen(pi.events);
-  // What other extensions run or watch beside it (pi/background.ts).
-  proc.stopBackground?.();
-  proc.stopBackground = proc.host.background.listen(pi.events);
   // Another extension can say where pi runs (docs/design.md, section 4):
   // an object with names, an empty one for none, or null for detection.
-  proc.stopPlace?.();
-  proc.stopPlace = pi.events.on(PLACE_EVENT, (data) => {
+  // Heard on every load's bus, before its session starts too, and taken
+  // from the bus the served session listens on, or any while none does.
+  const ours = () => proc.bus === undefined || proc.bus === pi.events;
+  const offPlace = pi.events.on(PLACE_EVENT, (data) => {
+    if (!ours()) return;
     try {
       proc.host.places.give(data);
     } catch (err) {
@@ -493,8 +510,8 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   // Another extension can open new pis for this one (docs/design.md,
   // section 4): a launcher, false for none, or null for the built-in ones.
   // With pircd on the event is retired: the "launch" setting says how.
-  proc.stopLauncher?.();
-  proc.stopLauncher = pi.events.on(LAUNCHER_EVENT, (data) => {
+  const offLauncher = pi.events.on(LAUNCHER_EVENT, (data) => {
+    if (!ours()) return;
     try {
       proc.host.launchers.give(data);
     } catch (err) {

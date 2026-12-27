@@ -17,6 +17,11 @@ release that needs its parts upgraded together says so here.
   "finished" notice names the agents it is about. Clients that do not
   yet show ended children are not sent them. Upgrade the extension and
   pircd together: this is the session model's minor 7.
+- Extension: a subagent pi-subagents runs no longer takes over what PiRC
+  hears from the session's other extensions. Its tasks and background
+  work stay listed while they run and go when they end, rather than
+  vanishing at once or staying listed as running after they finished,
+  and their Stop still reaches them.
 - Extension: with pi-subagents loaded, its own agent list and FleetView
   widgets and its "running agents" status stay in pi's terminal: clients
   show its agents as the session's tasks already, so they no longer show
