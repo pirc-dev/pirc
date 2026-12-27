@@ -13,7 +13,7 @@ import { Client, type ClientOptions } from "../../../core/client.ts";
 import type { RelayView } from "../../../core/view.ts";
 import { sessionApi } from "../../../server/sessions-api.ts";
 import { EventLog } from "../../../server/stream.ts";
-import type { Transport } from "../live.ts";
+import type { ChildLogs, Transport } from "../live.ts";
 
 /** Why a file is not read: only pircd reads them, for a computer connected now. */
 export const NO_FILES = "opening a file needs the computer connected, with PiRC's pircd running there";
@@ -35,6 +35,8 @@ export class Engine {
   upload: NonNullable<Transport["upload"]> = async () => ({ ok: false, why: "this computer does not speak the session model" });
   /** A piece of a file on a session's computer (core/files.ts), or why not. */
   readFile: NonNullable<Transport["readFile"]> = async () => ({ ok: false, code: 4, message: NO_FILES });
+  /** A session's children's logs, once a computer speaking the session model is reached (account.ts). */
+  child: ChildLogs | undefined;
   /** The chat the page shows, as it last asked for its snapshot; onViewing hears of each. */
   viewed: string | undefined;
   onViewing: (chatId: string | undefined) => void = () => {};
@@ -73,6 +75,11 @@ export class Engine {
       imageUrl: (key) => this.imageUrl(key),
       upload: (id, f, o) => this.upload(id, f, o),
       readFile: (id, path, offset) => this.readFile(id, path, offset),
+      child: {
+        expand: async (id, childId, on) => (await this.child?.expand(id, childId, on)) ?? false,
+        chat: (id, childId) => this.child?.chat(id, childId),
+        older: async (id, childId) => (await this.child?.older(id, childId)) ?? false,
+      },
     };
   }
 

@@ -158,7 +158,7 @@ ChatView chatOf(SessionState s, PutImage put, {FetchPhoto? photo}) {
     children: [
       for (final c in s.children)
         if (c.parentId.isEmpty)
-          if (ChildView(id: c.id, kind: c.kind, title: c.title, detail: c.detail, model: c.model, status: c.state.status, stopReason: c.state.stopReason, canStop: c.canStop, startedAt: c.startedAt.toInt()) case final v when v.running || v.failed) v,
+          if (childView(c) case final v when v.running || v.failed) v,
     ],
   );
 }
@@ -412,3 +412,25 @@ class ModelChats {
     _due.clear();
   }
 }
+
+/// A child of the session model as the app shows it.
+ChildView childView(Child c) => ChildView(
+      id: c.id,
+      kind: c.kind,
+      title: c.title,
+      detail: c.detail,
+      model: c.model,
+      status: c.state.status,
+      stopReason: c.state.stopReason,
+      canStop: c.canStop,
+      startedAt: c.startedAt.toInt(),
+      endedAt: c.endedAt.toInt(),
+      canMessage: c.canMessage,
+      hasEntries: c.hasEntries,
+      cost: c.hasCost() ? c.cost : null,
+      toolUses: c.hasToolUses() ? c.toolUses : null,
+      handle: c.handle,
+      error: c.state.error,
+      task: c.task,
+      resultEntry: c.resultEntry,
+    );

@@ -204,6 +204,23 @@ export class BrowserAccount {
       const d = r.body.value;
       return { ok: true, data: d.data, size: Number(d.size), mediaType: d.mediaType, more: d.more, modifiedAt: Number(d.modifiedAt) };
     };
+    // A child's log: asked of the computer the session runs on, its
+    // entries as the session's chat items.
+    this.engine.child = {
+      expand: async (id, childId, on) => {
+        const l = linkOf(id);
+        return !!l && (await l.link.expand(l.ref.instanceId, l.ref.sessionId, childId, on));
+      },
+      chat: (id, childId) => {
+        const l = linkOf(id);
+        const got = l?.link.childItems(l.ref.instanceId, l.ref.sessionId, childId);
+        return got && { items: this.engine.client.childChat(id, got.items), earlier: got.earlier };
+      },
+      older: async (id, childId) => {
+        const l = linkOf(id);
+        return !!l && (await l.link.olderChild(l.ref.instanceId, l.ref.sessionId, childId));
+      },
+    };
     this.sessions.view(this.engine.viewed);
     this.engine.onViewing = (id) => this.sessions?.view(id);
     this.unwatch = onChange(() => this.reread());
@@ -244,6 +261,7 @@ export class BrowserAccount {
     this.conn.stop();
     this.staticKey?.dispose();
     this.boxSecret?.fill(0);
+    this.engine.child = undefined;
     this.engine.dispose();
   }
 

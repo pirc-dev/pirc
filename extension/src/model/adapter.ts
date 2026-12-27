@@ -16,7 +16,7 @@ import {
   SnapshotSchema,
   type PircdFrame,
 } from "@pirc/protocol/local";
-import { EntrySchema, pageFrom, PageSchema, SessionStateSchema, type Entry, type SessionEvent, type SessionState } from "@pirc/protocol/session";
+import { EntrySchema, pageFrom, PageSchema, path, SessionStateSchema, type Entry, type SessionEvent, type SessionState } from "@pirc/protocol/session";
 
 import { PastSessionsSchema, SessionCommandSchema, type ListPastSessions, type SessionCommand } from "@pirc/protocol/v2";
 
@@ -163,14 +163,31 @@ export class ModelAdapter {
         // an empty page when it is not held (another run's, or none).
         const h = k.value;
         const s = this.sessions.get(h.sessionId);
-        const p = s ? pageFrom(s.state, h.upto, Math.min(h.limit || PAGE_MAX, PAGE_MAX)) : undefined;
-        const page = create(PageSchema, { upto: h.upto });
-        if (p) {
-          const t = tail(p.entries, p.entries.length, WINDOW_BYTES);
-          page.entries = t.entries;
-          page.more = t.more || p.more;
+        const limit = Math.min(h.limit || PAGE_MAX, PAGE_MAX);
+        // A log read in parts answers with what it holds up to `upto`, the
+        // rest asked for again (more).
+        const answer = (partial = false) => {
+          const held = s && partial ? path(s.state, h.upto).entries.slice(-limit) : [];
+          const p = s && !partial ? pageFrom(s.state, h.upto, limit) : held.length ? { entries: held, more: !!held[0]!.parent } : undefined;
+          const page = create(PageSchema, { upto: h.upto });
+          if (p) {
+            const t = tail(p.entries, p.entries.length, WINDOW_BYTES);
+            page.entries = t.entries;
+            page.more = t.more || p.more;
+          }
+          return create(HistoryPageSchema, { id: h.id, page });
+        };
+        // Not held, but a part of the log kept elsewhere may hold it: read
+        // in first, the page then from it.
+        if (s?.older && !pageFrom(s.state, h.upto, 1)) {
+          const on = this.connection;
+          void s.older(h.upto).then(
+            () => this.replyOn(on, { case: "historyPage", value: answer(true) }),
+            () => this.replyOn(on, { case: "historyPage", value: answer(true) }),
+          );
+          return true;
         }
-        this.link.sendFrame({ case: "historyPage", value: create(HistoryPageSchema, { id: h.id, page }) });
+        this.link.sendFrame({ case: "historyPage", value: answer() });
         return true;
       }
       case "pastSessionsRequest": {

@@ -158,6 +158,21 @@ export interface ChildView {
   cost?: number;
   // When it started, in ms; absent when not known.
   startedAt?: number;
+  // When it ended, in ms; absent while it runs.
+  endedAt?: number;
+  // Its tools called so far.
+  toolUses?: number;
+  // What it is addressed by ("scout" for "@scout"); "" when none.
+  handle?: string;
+  // Why it failed, or stopped.
+  error?: string;
+  // The task it was given: its log's first entry (a user entry from 4).
+  task?: string;
+  // The entry of its log whose reply went back to the session; "" when none.
+  resultEntry?: string;
+  // Present while its log is asked for (expanded): the log's newest entry,
+  // "" before one came. It changes as the log grows.
+  leaf?: string;
 }
 
 const option = (o: OptionMsg): OptionView => ({ id: o.id, label: o.label, description: o.description, kind: o.kind, rule: o.rule, effect: o.effect, atComputer: o.atComputer, takesReply: o.takesReply });
@@ -265,6 +280,13 @@ export function sessionModel(s: SessionState, client = "", closed: { requestId: 
       hasEntries: c.hasEntries,
       cost: c.cost,
       ...(c.startedAt > 0n ? { startedAt: Number(c.startedAt) } : {}),
+      ...(c.endedAt > 0n ? { endedAt: Number(c.endedAt) } : {}),
+      ...(c.toolUses !== undefined ? { toolUses: c.toolUses } : {}),
+      handle: c.handle,
+      error: c.state?.error ?? "",
+      task: c.task,
+      resultEntry: c.resultEntry,
+      ...(c.id in s.childLeaves ? { leaf: s.childLeaves[c.id]! } : {}),
     })),
     commands: (s.commands?.commands ?? []).map((c) => ({ name: c.name, description: c.description, kind: c.kind, argumentHint: c.argumentHint, atComputer: c.atComputer, action: c.action })),
     limits: (s.usage?.limits ?? []).map((l) => ({ window: l.window, usedPercent: l.usedPercent, resetsAt: Number(l.resetsAt), status: l.status })),

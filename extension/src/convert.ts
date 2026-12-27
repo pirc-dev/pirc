@@ -212,11 +212,12 @@ export function messageItems(
 // fields.
 export function extensionItem(m: { customType: string; content: Content; details?: unknown }, base: ItemContext): ConversationItem {
   const said = m.customType === SUBAGENT_NOTICE ? subagentNotice(m.details) : undefined;
+  const childIds = m.customType === SUBAGENT_NOTICE && said !== undefined ? subagentNoticeIds(m.details) : [];
   return create(ConversationItemSchema, {
     entryId: base.entryId,
     turnId: base.turnId,
     at: base.at,
-    body: { case: "extensionMessage", value: { type: clip(String(m.customType ?? ""), 200), text: clip(said ?? textOf(m.content ?? "")), images: imagesOf(m.content) } },
+    body: { case: "extensionMessage", value: { type: clip(String(m.customType ?? ""), 200), text: clip(said ?? textOf(m.content ?? "")), images: imagesOf(m.content), childIds } },
   });
 }
 
@@ -226,6 +227,15 @@ export function extensionItem(m: { customType: string; content: Content; details
 // line, then each agent's result. Clients show the lines and the result
 // on a tap (web Extensions.tsx, app chat_screen.dart).
 export const SUBAGENT_NOTICE = "subagent-notification";
+
+/** The agents pi-subagents' notice is about, in the order of its lines: their ids. */
+export function subagentNoticeIds(details: unknown): string[] {
+  const rec = (v: unknown): Record<string, unknown> | undefined => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
+  const d = rec(details);
+  if (!d) return [];
+  const all = [d, ...(Array.isArray(d.others) ? d.others.map(rec).filter((x): x is Record<string, unknown> => x !== undefined) : [])];
+  return all.map((a) => (typeof a.id === "string" ? a.id : typeof a.agentId === "string" ? a.agentId : ""));
+}
 
 export function subagentNotice(details: unknown): string | undefined {
   const rec = (v: unknown): Record<string, unknown> | undefined => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);

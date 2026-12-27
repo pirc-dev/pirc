@@ -234,7 +234,7 @@ export function modelEntries(conv: readonly ConversationItem[], parent = "", kep
         break;
       case "extensionMessage": {
         const [markdown, cut] = cutText(b.value.text);
-        push({ ...base, id: c.entryId, cut, title: b.value.type, text: markdown.slice(0, 300), kind: { case: "custom", value: { label: b.value.type, markdown, images: images(b.value.images, (i) => imageRef(c.entryId, i)) } } }, c.entryId);
+        push({ ...base, id: c.entryId, cut, title: b.value.type, text: markdown.slice(0, 300), kind: { case: "custom", value: { label: b.value.type, markdown, images: images(b.value.images, (i) => imageRef(c.entryId, i)), childIds: [...b.value.childIds] } } }, c.entryId);
         break;
       }
     }

@@ -328,6 +328,7 @@ export class Host implements Sink {
       // Ended on the adapter it is on, whether or not the link is up: a
       // reconnect does not bring it back.
       this.models.delete(live);
+      m.model.close();
       m.model.model.ended(ended.reason, ended.replacedBy);
       m.adapter.remove(live.sessionId);
     }

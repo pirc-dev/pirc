@@ -271,6 +271,9 @@ export interface ExtensionItem extends ItemBase {
   type: string;
   text: string;
   images: ImageView[];
+  // The session's children it is about, by the order of its lines
+  // (a subagent's "finished"); "" for a line about none held.
+  childIds?: string[];
 }
 
 // What other pi extensions show around pi's input now (session.proto,

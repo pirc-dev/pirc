@@ -246,3 +246,32 @@ test("a client before minor 6, which drops Accepted.text, is offered /session, /
   // What pircd holds is the adapter's, unchanged.
   assert.equal(m.state("i", "s")!.commands!.commands[0]!.action, "pi/session");
 });
+
+test("a client before minor 7 is not sent a child that ended: it hears that it went; a later one keeps it, with how it ended", async () => {
+  const { ENDED_MINOR } = await import("../src/pircd/model.ts");
+  const m = new ModelHost({ pircdVersion: "dev", computer: () => create(ComputerSchema), log: () => {}, invalidCode: 4, epoch: "E" });
+  const a = link("i");
+  m.adapterConnected(a);
+  const running = { id: "c1", kind: 1, title: "scout", state: { status: 2 }, canStop: true, canMessage: true };
+  const ended = { id: "c0", kind: 1, title: "older", state: { status: 1, stopReason: 1 }, endedAt: "5" };
+  m.adapterFrame(a, snap("s", { info: { sessionId: "s" }, children: [ended, running] }));
+  const client = (n: number, minor: number) => {
+    const got: { case: string; value: any }[] = [];
+    const ch = { state: "ready", client: { signingKey: new Uint8Array(32).fill(n) }, sendV2: (_k: string, f: { body: { case: string; value: unknown } }) => (got.push(f.body as never), true), close: () => {} };
+    m.clientFrame(ch as never, fromJson(ClientFrameSchema, { hello: { models: [2], minor } }));
+    m.clientFrame(ch as never, fromJson(ClientFrameSchema, { send: { clientSeq: "1", ref: { instance: "i", session: "s" }, subscribe: {} } }));
+    return got;
+  };
+  const old = client(1, ENDED_MINOR - 1);
+  const now = client(2, ENDED_MINOR);
+  const kids = (got: { case: string; value: any }[]) => got.find((f) => f.case === "snapshot")!.value.state.children.map((c: any) => c.id);
+  assert.deepEqual(kids(old), ["c1"]);
+  assert.deepEqual(kids(now), ["c0", "c1"]);
+  // c1 ends: the old client hears it went, the new one how it ended.
+  m.adapterFrame(a, pi({ events: { sessionId: "s", events: [{ child: { ...running, state: { status: 1, stopReason: 3, error: "boom" }, canStop: false, canMessage: false, endedAt: "9" } }] } }));
+  const last = (got: { case: string; value: any }[]) => got.filter((f) => f.case === "changes").at(-1)!.value.events.at(-1).body;
+  assert.deepEqual([last(old).case, last(old).value.childId], ["childRemoved", "c1"]);
+  assert.deepEqual([last(now).case, last(now).value.state.stopReason, last(now).value.state.error], ["child", 3, "boom"]);
+  // What pircd holds is the adapter's.
+  assert.equal(m.state("i", "s")!.children.length, 2);
+});

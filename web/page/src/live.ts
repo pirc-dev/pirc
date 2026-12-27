@@ -68,6 +68,24 @@ export interface Transport {
    * are their words.
    */
   readFile?(sessionId: string, path: string, offset: number): Promise<FilePiece>;
+  /**
+   * A session's children's logs (session model): the hosted web client's
+   * alone. Absent: a child shows no conversation.
+   */
+  child?: ChildLogs;
+}
+
+/**
+ * A child's conversation, as a session's own (ChildView, core/model.ts).
+ * expand asks for its log, which then comes and grows by itself (its
+ * ChildView.leaf changes as it does), or lets it go when the view closes;
+ * chat is what is held, oldest first, `earlier` when there is more before
+ * it, which older pages in.
+ */
+export interface ChildLogs {
+  expand(sessionId: string, childId: string, on: boolean): Promise<boolean>;
+  chat(sessionId: string, childId: string): { items: ChatItem[]; earlier: boolean } | undefined;
+  older(sessionId: string, childId: string): Promise<boolean>;
 }
 
 export type Upload = NonNullable<Transport["upload"]>;
@@ -91,6 +109,11 @@ export function uploader(): Upload | undefined {
 /** The page's way to read a file on a session's computer, where it has one. */
 export function fileReader(): NonNullable<Transport["readFile"]> | undefined {
   return transport.readFile?.bind(transport);
+}
+
+/** The page's way to a session's children's logs, where it has one. */
+export function childLogs(): ChildLogs | undefined {
+  return transport.child;
 }
 
 /** Where an image of the chat is fetched from. */

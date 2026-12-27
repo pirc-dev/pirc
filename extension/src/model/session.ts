@@ -121,6 +121,12 @@ export class ModelSession {
   // block; `open` once holders have the block.
   private holds = new Map<string, { replyId: string; block: number; kind: number; text: string; open: boolean }>();
   private readonly now: () => number;
+  /**
+   * Brings in the entries before `upto` that the log does not hold yet,
+   * where the adapter keeps less than the whole (a child's log read from a
+   * file): true when it wrote some.
+   */
+  older?: (upto: string) => Promise<boolean>;
 
   constructor(private readonly o: Options) {
     this.sessionId = o.sessionId;

@@ -32,6 +32,7 @@ import {
   SessionEventSchema,
   SessionInfoSchema,
   SessionStateSchema,
+  type Child,
   type ClientFrame,
   type ClientHello,
   type Command,
@@ -186,6 +187,15 @@ export const ENTRY_MINOR: Record<string, number> = {};
  */
 export const TEXT_ACTIONS: ReadonlySet<string> = new Set(["pi/session", "pi/export", "copy"]);
 export const TEXT_MINOR = 6;
+
+/**
+ * Children that ended stay, with how they ended (Child.ended_at, a
+ * subagent's log): a client of a minor before ENDED_MINOR showed every
+ * child as running or failed, and is not sent one that ended; it is told
+ * one it saw has gone (ChildRemoved).
+ */
+export const ENDED_MINOR = 7;
+const endedChild = (c: Child | undefined) => !!c && c.state?.status === 1;
 
 // The commands as a client of `minor` is offered them.
 function commandsFor(commands: Command[], minor: number): Command[] {
@@ -983,7 +993,9 @@ export class ModelHost {
       const b = x.event.body;
       events.push(b.case === "commands" && minor < TEXT_MINOR
         ? create(SessionEventSchema, { body: { case: "commands", value: { commands: commandsFor(b.value.commands, minor) } } })
-        : x.event);
+        : b.case === "child" && minor < ENDED_MINOR && endedChild(b.value)
+          ? create(SessionEventSchema, { body: { case: "childRemoved", value: { childId: b.value.id } } })
+          : x.event);
       size += x.size;
       seq = w.seq;
     }
@@ -997,6 +1009,7 @@ export class ModelHost {
     const ref = { instance: h.instance, session: h.session };
     const state = clone(SessionStateSchema, h.state);
     if (state.commands) state.commands.commands = commandsFor(state.commands.commands, minor);
+    if (minor < ENDED_MINOR) state.children = state.children.filter((c) => !endedChild(c));
     // Each expanded child's log, an empty leaf for a child with none yet:
     // the client keeps holding it.
     state.childLeaves = {};

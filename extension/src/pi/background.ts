@@ -23,7 +23,7 @@
 import { randomUUID } from "node:crypto";
 
 import type { Bus } from "../questions.ts";
-import { Gone, type Subagent } from "./subagents.ts";
+import { Gone, type Ended, type Subagent } from "./subagents.ts";
 
 // How long an extension may take to answer a stop.
 export const STOP_WAIT_MS = 8000;
@@ -189,10 +189,11 @@ export class Background {
 }
 
 /** Several sources of children as one: each child is its source's. */
-export function children(...sources: { list(): Subagent[]; stop(id: string): Promise<void>; message(id: string, text: string): Promise<void> }[]) {
+export function children(...sources: { list(): Subagent[]; ended?(): Ended[]; stop(id: string): Promise<void>; message(id: string, text: string): Promise<void> }[]) {
   const owner = (id: string) => sources.find((s) => s.list().some((k) => k.id === id));
   return {
     list: () => sources.flatMap((s) => s.list()),
+    ended: () => sources.flatMap((s) => s.ended?.() ?? []),
     stop: (id: string) => owner(id)?.stop(id) ?? Promise.reject(new Gone("that task has ended")),
     message: (id: string, text: string) => owner(id)?.message(id, text) ?? Promise.reject(new Gone("that task has ended")),
   };

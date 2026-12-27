@@ -209,3 +209,38 @@ test("a watch refused because the computer does not have the session yet (pircd 
   r.host({ body: { case: "session", value: { ref: r.ref, info: { title: "one" } } } });
   assert.equal(subscribes(), n);
 });
+
+test("a child's log: expanded, it comes as ChildLog and grows with the changes; its items as a session's, earlier ones paged in; let go, it is dropped", async () => {
+  const r = rig();
+  const child = { id: "c1", kind: 1, title: "scout", state: { status: 2 }, hasEntries: true, canMessage: true };
+  r.host({ body: { case: "snapshot", value: { ref: r.ref, epoch: "e1", seq: 1n, state: { leaf: "e1", entries: [entry("e1", "")], children: [child] } } } });
+  assert.equal(r.link.childItems("pi-a", "s1", "c1"), undefined);
+  const on = r.link.expand("pi-a", "s1", "c1", true);
+  const ask = r.lastSend();
+  assert.deepEqual([ask.body.case, ask.body.value], ["expand", { $typeName: "pirc.v2alpha1.Expand", childId: "c1", on: true }]);
+  r.host({ body: { case: "reply", value: { clientSeq: ask.clientSeq, result: { case: "done", value: {} } } } });
+  assert.equal(await on, true);
+  const task = { id: "c1/u1", parent: "c1/u0", childId: "c1", kind: { case: "user" as const, value: { text: "map the repo", from: 4 } } };
+  r.host({ body: { case: "childLog", value: { ref: r.ref, childId: "c1", seq: 1n, leaf: "c1/u1", entries: [task] } } });
+  r.host({ body: { case: "changes", value: { ref: r.ref, seq: 2n, events: [{ body: { case: "appended", value: { childId: "c1", entries: [{ ...entry("c1/a1", "c1/u1"), childId: "c1" }] } } }] } } });
+  const got = r.link.childItems("pi-a", "s1", "c1")!;
+  assert.deepEqual(got.items.map((i) => [i.entryId, i.body.case]), [["c1/u1", "userMessage"], ["c1/a1", "assistantMessage"]]);
+  assert.equal(got.earlier, true);
+  // The session's own conversation is untouched.
+  assert.deepEqual(r.link.state("pi-a", "s1")!.leaf, "e1");
+
+  const older = r.link.olderChild("pi-a", "s1", "c1");
+  const page = r.lastSend();
+  assert.deepEqual([page.body.case, page.body.case === "older" && page.body.value.upto], ["older", "c1/u0"]);
+  r.host({ body: { case: "reply", value: { clientSeq: page.clientSeq, result: { case: "older", value: { upto: "c1/u0", entries: [{ ...entry("c1/u0", ""), childId: "c1" }] } } } } });
+  assert.equal(await older, true);
+  assert.equal(r.link.childItems("pi-a", "s1", "c1")!.earlier, false);
+
+  const off = r.link.expand("pi-a", "s1", "c1", false);
+  assert.equal(r.link.childItems("pi-a", "s1", "c1"), undefined);
+  // What of it was on its way is ignored until pircd answers.
+  r.host({ body: { case: "childLog", value: { ref: r.ref, childId: "c1", seq: 2n, leaf: "c1/u1", entries: [task] } } });
+  assert.equal(r.link.childItems("pi-a", "s1", "c1"), undefined);
+  r.host({ body: { case: "reply", value: { clientSeq: r.lastSend().clientSeq, result: { case: "done", value: {} } } } });
+  assert.equal(await off, true);
+});

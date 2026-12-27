@@ -1837,6 +1837,35 @@ turns, it takes a prompt as ever. *Run* (pi 1.10.0, pi-subagents
 workflow. The other package of the name, the unscoped `pi-subagents`,
 announces its runs under other events and shapes, and is not read.
 
+**A subagent's conversation, and the ones that ended.** Each agent runs
+in a pi session of its own, which pi-subagents saves as it works and
+keeps after it ends, and names in the `subagents:record` entry it
+appends to the parent's branch as the agent starts and as it settles.
+That file is the child's log (`extension/src/pi/childlogs.ts`): its
+entries carry the child's id and keep pi's ids under it
+(`<child>/<id>`), so no two logs share one. The task the session gave
+the agent is its log's first user entry, marked from 4, and also the
+child's `task`, since a log read from its end may not hold it. A client
+message to a running agent is a steer, read after its current step:
+it shows in the log as a user entry from 2 with the command's key,
+which is how a client sees it was read. Files reach tens of megabytes,
+so a log starts from the file's last 256 KiB, follows what the agent
+adds once a second while it runs, and reads earlier parts only when a
+client pages back (Older, answered by the adapter from the file); it is
+never read whole per change. The reads are the extension's own,
+outside its send path. Agents that ended stay as children, idle with
+how they ended, when (`ended_at`), their tools used and cost where
+this process saw them, and the entry whose reply went back to the
+session (`result_entry`): the newest 30, from the records on the
+branch, so a reload keeps them; the newest 10 have their logs, which
+are read and sent at the session's start. A client before minor 7
+showed every child as running or failed, so pircd sends it none that
+ended. An ended agent takes no message (`can_message` false): pi-subagents
+resumes one only from pi's own input and gives an extension no request
+for it (its `spawn` drops `resumeSessionFile`), so neither a reply to a
+finished agent nor Try again for a failed one is offered; a new agent
+is the agent's own to start, asked in the session.
+
 **Background tasks from any extension.** An extension that runs or
 watches work beside a session (a command it waits on, processes started
 with `&`, a timer that will wake the agent) can show it as the session's

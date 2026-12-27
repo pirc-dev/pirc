@@ -456,6 +456,7 @@ message UserMessage {
   repeated Attachment attachments = 2;
   // Who sent it: 1 typed at the computer, 2 a client (with `client`),
   // 3 no person: a schedule, a finished background task, another agent;
+  // 4 in a child's log, the task the session that started it gave it;
   // 0 not known (history the adapter did not see sent, such as a replay).
   uint32 from = 3;
   string client = 4;
@@ -607,6 +608,9 @@ message Custom {
   string label = 1;
   string markdown = 2;
   repeated Attachment images = 3;
+  // The children it is about, in the order its markdown names them (a
+  // notice that subagents ended, a line for each).
+  repeated string child_ids = 4;
 }
 
 // --- Requests ------------------------------------------------------------
@@ -868,6 +872,21 @@ message Child {
   optional double cost = 12;
   // When it started, Unix milliseconds; 0 when not known.
   int64 started_at = 14;
+  // When it ended, Unix milliseconds; 0 while it runs, or when not known.
+  // A child that ended stays, its state idle and its stop_reason how it
+  // ended (1 finished, 2 stopped, 3 failed, 4 a limit), with its error.
+  int64 ended_at = 15;
+  // How many tools it called, its children's included, when known.
+  optional uint32 tool_uses = 16;
+  // The short name it is addressed by in the agent ("scout" for
+  // "@scout"); empty when it has none.
+  string handle = 17;
+  // The entry of its log whose reply went back to the session that
+  // started it, once it has ended with one.
+  string result_entry = 18;
+  // The task the session gave it, its log's first entry (a user entry
+  // from 4), here too while that entry is not held: at most 16 KiB.
+  string task = 19;
 }
 
 // --- Commands ------------------------------------------------------------
@@ -1073,7 +1092,10 @@ message EditQueue {
 
 message ChildCommand {
   string child_id = 1;
-  // 1 stop it, 2 send it `text`.
+  // 1 stop it, 2 send it `text`: a subagent that runs reads it after its
+  // current step, and it then appears in its log as a user entry from 2
+  // with the command's idempotency key. Offered where can_stop and
+  // can_message say.
   uint32 change = 2;
   string text = 3;
 }

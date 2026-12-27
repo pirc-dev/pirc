@@ -799,7 +799,7 @@ class UsageView {
 /// background shell, task or monitor it started (session.proto Child),
 /// running or failed.
 class ChildView {
-  const ChildView({required this.id, required this.kind, required this.title, this.detail = '', this.model = '', required this.status, this.stopReason = 0, this.canStop = false, this.startedAt = 0, this.canMessage = false, this.hasEntries = false, this.cost});
+  const ChildView({required this.id, required this.kind, required this.title, this.detail = '', this.model = '', required this.status, this.stopReason = 0, this.canStop = false, this.startedAt = 0, this.endedAt = 0, this.canMessage = false, this.hasEntries = false, this.cost, this.toolUses, this.handle = '', this.error = '', this.task = '', this.resultEntry = ''});
 
   final String id;
   // 1 a subagent, 2 a teammate, 3 a background shell, 4 a background task, 5 a monitor.
@@ -814,13 +814,26 @@ class ChildView {
   final bool canStop;
   // When it started, in ms; 0 when not known.
   final int startedAt;
-  // Whether it takes a message: while it runs, read after its current
-  // step; once ended, one that carries it on.
+  // When it ended, in ms; 0 while it runs.
+  final int endedAt;
+  // Whether it takes a message (ChildCommand change 2): while it runs,
+  // read after its current step.
   final bool canMessage;
-  // Whether its own log (its conversation) is carried: it opens as a chat.
+  // Whether its own log (its conversation) is carried: it opens as a chat
+  // (ModelLink.expand, conversation(s, id)).
   final bool hasEntries;
   // What it has cost, in dollars, when known.
   final double? cost;
+  // Its tools called so far.
+  final int? toolUses;
+  // What it is addressed by ("scout" for "@scout"); '' when none.
+  final String handle;
+  // Why it failed, or stopped.
+  final String error;
+  // The task it was given: its log's first entry (a user entry from 4).
+  final String task;
+  // The entry of its log whose reply went back to the session; '' when none.
+  final String resultEntry;
 
   /// Under way: working, waiting, compacting or starting.
   bool get running => status >= 2 && status <= 5;
@@ -837,12 +850,18 @@ class ChildView {
         stopReason: _int(j['stopReason']) ?? 0,
         canStop: j['canStop'] as bool? ?? false,
         startedAt: _int(j['startedAt']) ?? 0,
+        endedAt: _int(j['endedAt']) ?? 0,
         canMessage: j['canMessage'] as bool? ?? false,
         hasEntries: j['hasEntries'] as bool? ?? false,
         cost: (j['cost'] as num?)?.toDouble(),
+        toolUses: _int(j['toolUses']),
+        handle: j['handle'] as String? ?? '',
+        error: j['error'] as String? ?? '',
+        task: j['task'] as String? ?? '',
+        resultEntry: j['resultEntry'] as String? ?? '',
       );
 
-  Json toJson() => {'id': id, 'kind': kind, 'title': title, 'detail': detail, 'model': model, 'status': status, 'stopReason': stopReason, 'canStop': canStop, if (startedAt > 0) 'startedAt': startedAt, if (canMessage) 'canMessage': true, if (hasEntries) 'hasEntries': true, if (cost != null) 'cost': cost};
+  Json toJson() => {'id': id, 'kind': kind, 'title': title, 'detail': detail, 'model': model, 'status': status, 'stopReason': stopReason, 'canStop': canStop, if (startedAt > 0) 'startedAt': startedAt, if (endedAt > 0) 'endedAt': endedAt, if (canMessage) 'canMessage': true, if (hasEntries) 'hasEntries': true, 'cost': ?cost, 'toolUses': ?toolUses, if (handle.isNotEmpty) 'handle': handle, if (error.isNotEmpty) 'error': error, if (task.isNotEmpty) 'task': task, if (resultEntry.isNotEmpty) 'resultEntry': resultEntry};
 }
 
 class ChatView {

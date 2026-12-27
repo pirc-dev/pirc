@@ -29,7 +29,41 @@ export interface Subagent {
   cost?: number;
   // Unix milliseconds; 0 when not known.
   startedAt: number;
+  // pi-subagents' own record of it, for a subagent: where its conversation
+  // is saved, the name it answers to, how many tools it called.
+  sessionFile?: string;
+  handle?: string;
+  toolUses?: number;
 }
+
+/** A subagent that has ended, as its last event said. */
+export interface Ended {
+  id: string;
+  title: string;
+  detail: string;
+  // How it ended: 1 finished, 2 stopped, 3 failed, 4 a limit.
+  outcome: number;
+  error: string;
+  result: string;
+  startedAt: number;
+  endedAt: number;
+  model: string;
+  cost?: number;
+  toolUses?: number;
+  sessionFile: string;
+  handle: string;
+}
+
+/** How pi-subagents' status for an agent that ended reads: 1 finished, 2 stopped, 3 failed, 4 a limit. */
+export function outcomeOf(status: string): number {
+  if (status === "error") return 3;
+  if (status === "stopped") return 2;
+  if (status === "aborted") return 4;
+  return 1;
+}
+
+// The ended subagents kept, the newest.
+export const ENDED_KEPT = 50;
 
 // How long pi-subagents may take to answer a request: a stop waits for
 // the agent's work to stop (its own default is 5 seconds).
@@ -59,6 +93,8 @@ export const QUEUED_LOOK_MS = 15_000;
 
 export class Subagents {
   private kids = new Map<string, Subagent>();
+  // Subagents that ended while this process ran, oldest first.
+  private gone = new Map<string, Ended>();
   // Each agent that is part of another's work (nested, or a workflow's),
   // by its id: the task it belongs to.
   private owner = new Map<string, string>();
@@ -69,6 +105,11 @@ export class Subagents {
   /** The tasks running now, oldest first. */
   list(): Subagent[] {
     return [...this.kids.values()];
+  }
+
+  /** The subagents that ended while this process ran, oldest first. */
+  ended(): Ended[] {
+    return [...this.gone.values()];
   }
 
   listen(bus: Bus): () => void {
@@ -85,6 +126,7 @@ export class Subagents {
       // The session shut down: every agent was stopped.
       bus.on("subagents:disposed", () => {
         this.owner.clear();
+        this.gone.clear();
         if (!this.kids.size) return;
         this.kids.clear();
         this.changed();
@@ -254,7 +296,13 @@ export class Subagents {
       // Its spending with every agent below it.
       cost: costOf(d.usage) ?? held?.cost,
       startedAt: ms(d.startedAt) || held?.startedAt || 0,
+      sessionFile: str(d.sessionFile) || held?.sessionFile,
+      handle: str(d.alias) || str(d.handle) || held?.handle,
+      toolUses: typeof d.toolUses === "number" ? d.toolUses : held?.toolUses,
     };
+    if (!k.sessionFile) delete k.sessionFile;
+    if (!k.handle) delete k.handle;
+    if (k.toolUses === undefined) delete k.toolUses;
     this.kids.set(id, k);
     if (tell) this.changed();
   }
@@ -265,6 +313,26 @@ export class Subagents {
     if (this.owner.delete(id)) return;
     // Agents below it end before it does, or are let go with it.
     for (const [nested, task] of this.owner) if (task === id) this.owner.delete(nested);
+    const k = this.kids.get(id);
+    if (k?.kind === 1) {
+      this.gone.delete(id);
+      this.gone.set(id, {
+        id,
+        title: str(d.description) || k.title,
+        detail: str(d.type) || k.detail,
+        outcome: outcomeOf(str(d.status)),
+        error: str(d.error),
+        result: str(d.result),
+        startedAt: ms(d.startedAt) || k.startedAt,
+        endedAt: ms(d.completedAt) || Date.now(),
+        model: k.model,
+        cost: costOf(d.usage) ?? k.cost,
+        toolUses: typeof d.toolUses === "number" ? d.toolUses : k.toolUses,
+        sessionFile: str(d.sessionFile) || k.sessionFile || "",
+        handle: str(d.alias) || str(d.handle) || k.handle || "",
+      });
+      while (this.gone.size > ENDED_KEPT) this.gone.delete(this.gone.keys().next().value!);
+    }
     this.remove(id);
   }
 

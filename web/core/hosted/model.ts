@@ -10,7 +10,7 @@
 // read from the state itself (`state`). Nothing in it is Node's or the DOM's.
 import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
-import { accepted, ErrorCode, errorReply, messageRequestId, SessionAnnouncementSchema, SessionMessageSchema, type SessionMessage } from "@pirc/protocol";
+import { accepted, ConversationItemSchema, ErrorCode, errorReply, messageRequestId, SessionAnnouncementSchema, SessionMessageSchema, type ConversationItem, type SessionMessage } from "@pirc/protocol";
 import { SessionFrameSchema, type SessionFrame } from "@pirc/protocol/v1alpha2";
 import {
   ClientFrameSchema,
@@ -18,9 +18,11 @@ import {
   HostFrameSchema,
   SessionReplySchema,
   SessionStateSchema,
+  applyChildLog,
   applyPage,
   applySnapshot,
   conversation,
+  dropChildLog,
   emptyState,
   findEntry,
   reduce,
@@ -40,6 +42,7 @@ import { SendSchema } from "@pirc/protocol/v2";
 import { FRAME_MAX, type ClientChannel } from "@pirc/relay-client/channel";
 
 import { Derivation } from "../../../extension/src/pircd/derive.ts";
+import { itemOf } from "../../../extension/src/pircd/logderive.ts";
 import { UPLOADED } from "../api.ts";
 import { UPLOAD_PART } from "../upload.ts";
 
@@ -113,6 +116,11 @@ interface Held {
   awaited?: boolean;
   // Today's events have been started for the Client (Derivation.start).
   started: boolean;
+  // Children whose log was let go and not answered yet: what of it is on
+  // its way is ignored (channel.proto, Expand).
+  dropping?: Map<string, number>;
+  // Children whose earlier entries are being asked for.
+  paging?: Set<string>;
 }
 
 /** A request that no longer waits, with what it asked and how it ended (session.proto, RequestClosed). */
@@ -260,6 +268,14 @@ export class ModelLink {
         h.parts = undefined;
         return this.snapshot(h, p.epoch, p.seq, p.state);
       }
+      case "childLog": {
+        const c = b.value;
+        if (!c.ref) return;
+        const h = this.held.get(key(c.ref.instance, c.ref.session));
+        if (!h?.state || !h.watched || !h.current || h.draining || h.dropping?.has(c.childId)) return;
+        applyChildLog(h.state, c.childId, c.entries, c.leaf);
+        return this.o.changed?.(h.instance, h.session);
+      }
       case "changes": {
         const ref = b.value.ref;
         if (!ref) return;
@@ -285,6 +301,72 @@ export class ModelLink {
         this.give(h, out);
         return this.o.changed?.(h.instance, h.session);
       }
+    }
+  }
+
+  // --- Children ---------------------------------------------------------------
+
+  /**
+   * Asks for a child's log (on), which comes as ChildLog and then with the
+   * session's changes, or lets it go (channel.proto, Expand). False when
+   * refused or not answered.
+   */
+  async expand(instance: string, session: string, childId: string, on: boolean): Promise<boolean> {
+    const h = this.held.get(key(instance, session));
+    if (!h) return false;
+    if (!on) {
+      // Let go as it is asked, and what of it is on its way ignored until
+      // pircd answers.
+      if (h.state) dropChildLog(h.state, childId);
+      (h.dropping ??= new Map()).set(childId, (h.dropping.get(childId) ?? 0) + 1);
+      this.o.changed?.(instance, session);
+    }
+    try {
+      const r = await this.ask(instance, session, { case: "expand", value: { childId, on } });
+      return !!r && r.case !== "rejected";
+    } finally {
+      if (!on) {
+        const n = (h.dropping?.get(childId) ?? 1) - 1;
+        if (n > 0) h.dropping!.set(childId, n);
+        else h.dropping?.delete(childId);
+      }
+    }
+  }
+
+  /**
+   * A child's log as held (once expanded), as today's items, oldest
+   * first; `earlier` when it has entries before them, to page in (older).
+   */
+  childItems(instance: string, session: string, childId: string): { items: ConversationItem[]; earlier: boolean } | undefined {
+    const h = this.held.get(key(instance, session));
+    const s = h?.current ? h.state : undefined;
+    if (!s || !(childId in s.childLeaves)) return undefined;
+    const p = conversation(s, childId);
+    const items = p.entries.flatMap((e) => {
+      // As a session's own: today's items have no child.
+      const it = itemOf({ ...e, childId: "" });
+      return it ? [create(ConversationItemSchema, it)] : [];
+    });
+    return { items, earlier: p.missing !== "" };
+  }
+
+  /** Pages in the entries before those held of a child's log: true when some came. */
+  async olderChild(instance: string, session: string, childId: string): Promise<boolean> {
+    const h = this.held.get(key(instance, session));
+    const s = h?.current ? h.state : undefined;
+    if (!h || !s || h.paging?.has(childId)) return false;
+    const upto = conversation(s, childId).missing;
+    if (!upto) return false;
+    (h.paging ??= new Set()).add(childId);
+    try {
+      const r = await this.ask(instance, session, { case: "older", value: { limit: HISTORY_PAGE, upto } });
+      const now = h.state;
+      if (r?.case !== "older" || !now || !r.value.entries.length) return false;
+      applyPage(now, r.value);
+      this.o.changed?.(instance, session);
+      return true;
+    } finally {
+      h.paging.delete(childId);
     }
   }
 

@@ -8,6 +8,15 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Extension and pircd: a pi-subagents agent's conversation is its
+  child's log, read from the session file the agent works in, live as
+  it works and after it ends: the task first, then each step, a message
+  sent to it once it was read. Agents that ended stay as the session's
+  children, with how and when they ended, their tools and cost, and the
+  reply that went back (the newest 30, across reloads). pi-subagents'
+  "finished" notice names the agents it is about. Clients that do not
+  yet show ended children are not sent them. Upgrade the extension and
+  pircd together: this is the session model's minor 7.
 - Extension: with pi-subagents loaded, its own agent list and FleetView
   widgets and its "running agents" status stay in pi's terminal: clients
   show its agents as the session's tasks already, so they no longer show

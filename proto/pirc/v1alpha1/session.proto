@@ -892,6 +892,9 @@ message ExtensionMessage {
   string type = 1;
   string text = 2;
   repeated Image images = 3;
+  // The session model's children it is about, in the order its text names
+  // them (pirc.v2alpha1.Custom.child_ids).
+  repeated string child_ids = 4;
 }
 
 // A notification an extension showed in pi's terminal (ctx.ui.notify), in

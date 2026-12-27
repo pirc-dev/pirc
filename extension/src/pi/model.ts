@@ -29,7 +29,8 @@ import { PROMPT_ECHO_MS } from "../live.ts";
 import { BUILTINS, type Builtin } from "./commands.ts";
 import { itemImages, modelEntries, tailText } from "./items.ts";
 import { bytesAsked, bytesReply } from "../model/detail.ts";
-import { Gone, type Subagent } from "./subagents.ts";
+import { ChildLog, type Sent } from "./childlogs.ts";
+import { Gone, outcomeOf, type Ended as AgentEnded, type Subagent } from "./subagents.ts";
 
 /** What PiModel needs of Live. */
 export interface LiveLike {
@@ -40,6 +41,8 @@ export interface LiveLike {
   branchItems(): ConversationItem[];
   /** A compaction's first kept entry, by the compaction's entry id. */
   compactionKept?(entryId: string): string;
+  /** The data of the branch's custom entries of `customType`, oldest first. */
+  customEntries?(customType: string): unknown[];
   /** The session's token totals, as its announcement last read them. */
   totals?(): { inputTokens: bigint; outputTokens: bigint; cacheReadTokens: bigint; cacheWriteTokens: bigint } | undefined;
   announcement(): SessionAnnouncement;
@@ -74,10 +77,24 @@ const COMMAND_KIND: Partial<Record<CommandSource, number>> = { [CommandSource.EX
 // echoes, should pi start it after all.
 export const TEMPLATE_LATE_MS = 30_000;
 
+/** pi-subagents' record of a top-level agent, on the session's branch. */
+export const RECORD = "subagents:record";
+/** The ended subagents a session shows, the newest. */
+export const ENDED_SHOWN = 30;
+/** The ended subagents that have their logs, the newest. */
+export const ENDED_LOGGED = 10;
+/** How often a running subagent's log reads what its file has gained. */
+export const FOLLOW_MS = 1000;
+/** Clients' messages to one subagent kept until seen in its log. */
+export const STEERS_KEPT = 20;
+
+type ChildInit = Parameters<ModelSession["child"]>[0];
+
 const AT_COMPUTER = new Set(["login", "logout", "settings", "hotkeys", "scoped-models", "share", "copy", "export", "quit", "exit"]);
 
 export interface PiModelOptions {
   sessionId: string;
+  log?: (s: string) => void;
   emit: ConstructorParameters<typeof ModelSession>[0]["emit"];
   now?: () => number;
   /** Saves a client's file (not a photo) where pi can read it. */
@@ -88,6 +105,8 @@ export interface PiModelOptions {
    * other extensions' background tasks (background.ts). */
   children?: {
     list(): Subagent[];
+    /** pi-subagents' agents that ended while this process ran. */
+    ended?(): AgentEnded[];
     stop(id: string): Promise<void>;
     message(id: string, text: string): Promise<void>;
   };
@@ -123,6 +142,13 @@ export class PiModel {
     this.senders.set(id, who);
     if (this.senders.size > 4096) this.senders.delete(this.senders.keys().next().value!);
   }
+  // Subagents' logs, by child id, and the timer that follows the running
+  // ones' files.
+  private logs = new Map<string, ChildLog>();
+  private follow: NodeJS.Timeout | undefined;
+  private closed = false;
+  // Clients' messages to subagents not seen in their logs yet, by child id.
+  private steers = new Map<string, { text: string; client: string; idempotencyKey: string }[]>();
   // Clients' prompts by Live's request id: who sent each, its key, its entry.
   private prompts = new Map<string, { client: string; idempotencyKey: string; entryId?: string; got?: () => void; expands?: boolean }>();
 
@@ -131,6 +157,12 @@ export class PiModel {
     private readonly o: PiModelOptions,
   ) {
     this.model = new ModelSession({ sessionId: o.sessionId, emit: o.emit, handler: this.handler(), now: o.now });
+    // A child's entries before those its log holds, read from its file.
+    this.model.older = (upto) => {
+      const at = upto.indexOf("/");
+      const log = at > 0 ? this.logs.get(upto.slice(0, at)) : undefined;
+      return log ? log.older() : Promise.resolve(false);
+    };
   }
 
   private rid(): string {
@@ -319,17 +351,152 @@ export class PiModel {
     if (c.entryId) this.sync();
   }
 
-  /** What runs beside the session now, as the session's children. */
+  /**
+   * What runs beside the session now, and the subagents it ran that have
+   * ended (the newest ENDED_SHOWN, from pi-subagents' records on the
+   * branch), as the session's children; each subagent with its log.
+   */
   children(): void {
-    const kids = this.o.children?.list() ?? [];
-    const now = new Set(kids.map((k) => k.id));
-    for (const c of [...this.model.state.children]) if (!now.has(c.id)) this.model.childRemoved(c.id);
+    const records = this.records();
+    // pi-subagents names an agent's file once its session exists: in its
+    // record then, in its events only once it ends.
+    const kids = (this.o.children?.list() ?? []).map((k) => {
+      const file = k.sessionFile || (typeof records.get(k.id)?.sessionFile === "string" ? (records.get(k.id)!.sessionFile as string) : "");
+      return file ? { ...k, sessionFile: file } : k;
+    });
+    const ended = this.endedAgents(new Set(kids.map((k) => k.id)), records);
+    const all: ChildInit[] = [];
     for (const k of kids) {
-      this.model.child({
+      const log = k.kind === 1 && k.sessionFile ? this.logOf(k.id, k.sessionFile) : undefined;
+      all.push({
         id: k.id, kind: k.kind, title: k.title, detail: k.detail, state: { status: k.status }, model: k.model,
         canStop: k.canStop, canMessage: k.canMessage, cost: k.cost, startedAt: BigInt(k.startedAt),
+        hasEntries: !!log, handle: k.handle ?? "", task: log?.task ?? "", toolUses: k.toolUses,
       });
     }
+    ended.forEach((a, i) => {
+      // The newest have their logs: each is read and sent when the session
+      // starts, so not every one.
+      const log = a.sessionFile && i >= ended.length - ENDED_LOGGED ? this.logOf(a.id, a.sessionFile) : undefined;
+      all.push({
+        id: a.id, kind: 1, title: a.title, detail: a.detail, state: { status: 1, stopReason: a.outcome, error: a.error }, model: a.model,
+        canStop: false, canMessage: false, cost: a.cost, startedAt: BigInt(a.startedAt), endedAt: BigInt(a.endedAt),
+        hasEntries: !!log, handle: a.handle, task: log?.task ?? "", toolUses: a.toolUses,
+        resultEntry: a.outcome === 1 ? (log?.lastReply ?? "") : "",
+      });
+    });
+    const now = new Set(all.map((c) => c.id));
+    for (const c of [...this.model.state.children]) if (!now.has(c.id)) this.model.childRemoved(c.id);
+    for (const [id, log] of this.logs) if (!now.has(id) || log.file !== (kids.find((k) => k.id === id)?.sessionFile ?? ended.find((a) => a.id === id)?.sessionFile)) this.logs.delete(id);
+    for (const c of all) this.model.child(c);
+    this.following(kids.some((k) => this.logs.has(k.id)));
+  }
+
+  /** The session ended: its logs are followed no more. */
+  close(): void {
+    this.closed = true;
+    clearInterval(this.follow);
+    this.follow = undefined;
+  }
+
+  // The subagents of the branch's records that have ended, newest last;
+  // what this process saw them end with, where it did.
+  // pi-subagents' latest record of each agent on the branch, oldest first.
+  private records(): Map<string, Record<string, unknown>> {
+    const latest = new Map<string, Record<string, unknown>>();
+    for (const d of this.live.customEntries?.(RECORD) ?? []) {
+      if (typeof d !== "object" || d === null) continue;
+      const r = d as Record<string, unknown>;
+      if (typeof r.id !== "string" || typeof r.status !== "string") continue;
+      latest.delete(r.id);
+      latest.set(r.id, r);
+    }
+    return latest;
+  }
+
+  private endedAgents(running: Set<string>, latest: Map<string, Record<string, unknown>>): AgentEnded[] {
+    const seen = new Map((this.o.children?.ended?.() ?? []).map((a) => [a.id, a]));
+    const str = (v: unknown) => (typeof v === "string" ? v : "");
+    const num = (v: unknown) => Math.max(0, Math.floor(Number(v) || 0));
+    const out = new Map<string, AgentEnded>();
+    for (const r of latest.values()) {
+      const id = r.id as string;
+      const status = r.status as string;
+      if (running.has(id) || status === "running" || status === "queued") continue;
+      const a = seen.get(id);
+      out.set(id, {
+        id,
+        title: str(r.description) || a?.title || str(r.type) || "Subagent",
+        detail: str(r.type) || a?.detail || "",
+        outcome: r.stopReason === "session_end" ? 2 : (a?.outcome ?? outcomeOf(status)),
+        error: a?.error || str(r.error),
+        result: a?.result || str(r.result),
+        startedAt: num(r.startedAt) || a?.startedAt || 0,
+        endedAt: num(r.completedAt) || a?.endedAt || 0,
+        model: a?.model ?? "",
+        cost: a?.cost,
+        toolUses: a?.toolUses,
+        sessionFile: str(r.sessionFile) || a?.sessionFile || "",
+        handle: str(r.alias) || str(r.handle) || a?.handle || "",
+      });
+    }
+    // Ended here, its record not on the branch yet: pi-subagents writes it
+    // as it settles.
+    for (const a of seen.values()) if (!out.has(a.id) && !running.has(a.id) && !latest.has(a.id)) out.set(a.id, a);
+    return [...out.values()].sort((x, y) => (x.endedAt || x.startedAt) - (y.endedAt || y.startedAt)).slice(-ENDED_SHOWN);
+  }
+
+  // A subagent's log, opened at first ask.
+  private logOf(id: string, file: string): ChildLog {
+    let log = this.logs.get(id);
+    if (log && log.file === file) return log;
+    log = new ChildLog(id, file, {
+      write: (entries, leaf) => {
+        if (!this.closed && this.logs.get(id) === log) this.model.write(entries, { childId: id, linked: true, leaf });
+      },
+      sent: (text) => this.steered(id, text),
+      log: this.o.log,
+    });
+    this.logs.set(id, log);
+    const opened = log;
+    void log.open().then(() => {
+      if (!this.closed && this.logs.get(id) === opened) this.children();
+    });
+    return log;
+  }
+
+  // While a subagent with a log runs, its log follows its file; once none
+  // does, a last read, and the children again (its record may come after).
+  private following(on: boolean): void {
+    if (this.closed) return;
+    if (on && !this.follow) {
+      this.follow = setInterval(() => this.grow(), FOLLOW_MS);
+      this.follow.unref?.();
+    } else if (!on && this.follow) {
+      clearInterval(this.follow);
+      this.follow = undefined;
+      void this.grow(true);
+    }
+  }
+
+  private async grow(all = false): Promise<void> {
+    const running = new Set((this.o.children?.list() ?? []).map((k) => k.id));
+    const logs = [...this.logs.values()].filter((l) => all || running.has(l.childId));
+    const before = logs.map((l) => [l.task, l.lastReply].join("\0"));
+    await Promise.all(logs.map((l) => l.grow()));
+    if (this.closed) return;
+    if (all || logs.some((l, i) => [l.task, l.lastReply].join("\0") !== before[i])) this.children();
+  }
+
+  // A client's message to a subagent, matched to its user entry when it
+  // shows in the log: who sent it, and its key.
+  private steered(childId: string, text: string): Sent | undefined {
+    const all = this.steers.get(childId);
+    const i = all?.findIndex((x) => x.text.trim() === text.trim()) ?? -1;
+    if (!all || i < 0) return undefined;
+    const [s] = all.splice(i, 1);
+    if (!all.length) this.steers.delete(childId);
+    return { client: s!.client, idempotencyKey: s!.idempotencyKey };
   }
 
   /** Reads pi's announcement afresh: what changed while no one was told. */
@@ -508,7 +675,7 @@ export class PiModel {
         }
       },
       // pi's tree: each branch by its last entry.
-      other: async (c) => {
+      other: async (c, client) => {
         // A task beside the session stopped or sent a message.
         if (c.body.case === "child") {
           const { childId, change, text } = c.body.value;
@@ -519,9 +686,15 @@ export class PiModel {
           if (change === 2 && !k.canMessage) throw new Refused(NOT_OFFERED, "this task takes no messages");
           if (change === 2 && !text.trim()) throw new Refused(INVALID, "an empty message");
           if (change !== 1 && change !== 2) throw new Refused(NOT_OFFERED, "not offered by this agent");
+          if (change === 2) {
+            const all = this.steers.get(childId) ?? [];
+            all.push({ text, client: client ?? "", idempotencyKey: c.idempotencyKey });
+            this.steers.set(childId, all.slice(-STEERS_KEPT));
+          }
           try {
             await (change === 1 ? children.stop(childId) : children.message(childId, text));
           } catch (e) {
+            if (change === 2) this.steered(childId, text);
             throw new Refused(e instanceof Gone ? GONE : FAILED, e instanceof Error ? e.message : String(e));
           }
           return;

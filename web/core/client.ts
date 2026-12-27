@@ -640,6 +640,25 @@ export class Client {
     return "more";
   }
 
+  /**
+   * A child's log (ModelLink.childItems) as a session's chat items, for the
+   * session with this view ID: made aside, its chat untouched.
+   */
+  childChat(id: string, items: ConversationItem[]): ChatItem[] {
+    const s = this.sessions.get(id);
+    if (!s) return [];
+    const was = s.chat;
+    const unsaved = s.unsaved;
+    s.chat = { items: [], truncated: false, loading: false };
+    try {
+      for (const it of items) this.applyItem(s, it, false);
+      return s.chat.items;
+    } finally {
+      s.chat = was;
+      s.unsaved = unsaved;
+    }
+  }
+
   private applyHistory(s: Live, h: History): void {
     // What follows the entry asked after: the chat up to that entry's
     // items stays, what came after it goes. Else the history replaces it.
@@ -797,6 +816,7 @@ export class Client {
         item = {
           kind: "extension", id: it.entryId ? `e-${it.entryId}` : `x-${s.unsaved++}`, ...base, type: b.value.type, text: b.value.text,
           images: b.value.images.map((i) => ({ mimeType: i.mimeType, ...(i.data.length > 0 ? { key: this.images.put(i.mimeType, i.data) } : {}) })),
+          ...(b.value.childIds.length ? { childIds: [...b.value.childIds] } : {}),
         };
         break;
     }

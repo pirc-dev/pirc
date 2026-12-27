@@ -77,7 +77,7 @@ export function itemOf(e: Entry, messageId = e.id): ItemInit | undefined {
       return { ...base, body: { case: "branchSummary", value: { summary: k.value.summary } } };
     case "custom":
       // Its images that came with their bytes; one by ref is fetched apart.
-      return { ...base, body: { case: "extensionMessage", value: { type: k.value.label, text: k.value.markdown, images: k.value.images.filter((x) => x.inline.length > 0).map((x) => ({ mimeType: x.mediaType, data: x.inline })) } } };
+      return { ...base, body: { case: "extensionMessage", value: { type: k.value.label, text: k.value.markdown, images: k.value.images.filter((x) => x.inline.length > 0).map((x) => ({ mimeType: x.mediaType, data: x.inline })), childIds: [...k.value.childIds] } } };
     case "command":
       return { ...base, body: { case: "extensionMessage", value: { type: k.value.name, text: k.value.output } } };
   }

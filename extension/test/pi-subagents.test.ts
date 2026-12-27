@@ -165,8 +165,7 @@ test("Stop and a message go to pi-subagents as stop and steer; its refusal is th
 });
 
 // On the session model, through a real Live over a fake pi.
-async function modelSetup(bus: FakeBus) {
-  const pi = new FakePi();
+async function modelSetup(bus: FakeBus, pi = new FakePi()) {
   const sink = new FakeSink();
   const sent: SessionEvent[] = [];
   let model!: PiModel;
@@ -193,8 +192,12 @@ test("on the session model: tasks are children, there at the start and as they c
   await tick();
   assert.deepEqual(state().children.map((c) => [c.id, c.kind, c.state?.status, c.canStop]), [["early", 1, 2, true]]);
   bus.emit("subagents:workflow_started", workflow("wf_1"));
-  bus.emit("subagents:completed", agent("early", { status: "completed" }));
-  assert.deepEqual(state().children.map((c) => [c.id, c.kind, c.title, c.canStop, c.canMessage, c.startedAt]), [["wf_1", 4, "Review the diff", false, false, 2000n]]);
+  bus.emit("subagents:completed", agent("early", { status: "completed", completedAt: 3000 }));
+  // An agent that ended stays, ended; a workflow run that runs, as it was.
+  assert.deepEqual(state().children.map((c) => [c.id, c.kind, c.title, c.state?.status, c.state?.stopReason, c.canStop, c.canMessage, c.startedAt, c.endedAt]), [
+    ["early", 1, "look at early", 1, 1, false, false, 1000n, 3000n],
+    ["wf_1", 4, "Review the diff", 2, 0, false, false, 2000n, 0n],
+  ]);
   bus.emit("subagents:started", agent("a1"));
   const r = await cmd({ case: "child", value: { childId: "a1", change: 1 } });
   assert.equal(r.body.case, "accepted");
@@ -243,4 +246,45 @@ test("asked afresh, a task keeps the spending and model counted so far; a nested
   bus.emit("subagents:ready", {});
   await tick();
   assert.deepEqual(s.list().map((k) => [k.id, k.model, k.cost]), [["top", "zai/glm-5.3", 0.75], ["wf_1", "", 1]]);
+});
+
+test("agents that ended in earlier runs come from pi-subagents' records on the branch, the latest of each; one with its file has its log", async () => {
+  const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = mkdtempSync(join(tmpdir(), "pirc-records-"));
+  const file = join(dir, "scout.jsonl");
+  const line = (o: object) => JSON.stringify({ timestamp: "2026-12-27T10:00:00.000Z", ...o }) + "\n";
+  const usage = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { total: 0 } };
+  writeFileSync(file, [
+    line({ type: "session", version: 3, id: "s" }),
+    line({ type: "message", id: "u1", parentId: null, message: { role: "user", content: [{ type: "text", text: "map the repo" }], timestamp: 0 } }),
+    line({ type: "message", id: "a1", parentId: "u1", message: { role: "assistant", content: [{ type: "text", text: "it has three parts" }], provider: "p", model: "m", usage, stopReason: "stop", timestamp: 0 } }),
+  ].join(""));
+  const pi = new FakePi();
+  const record = (data: object) => pi.entries.push({ type: "custom", id: `r${pi.entries.length}`, parentId: null, timestamp: "2026-12-27T10:00:00.000Z", customType: "subagents:record", data } as never);
+  record({ id: "scout", type: "Explore", description: "Map the repo", status: "running", startedAt: 1000, sessionFile: file });
+  record({ id: "scout", type: "Explore", description: "Map the repo", status: "completed", startedAt: 1000, completedAt: 4000, sessionFile: file, alias: "scout" });
+  record({ id: "bad", type: "general-purpose", description: "Fix it", status: "error", error: "no key", startedAt: 2000, completedAt: 2500 });
+  // Still marked running, but no agent runs: pi-subagents lost it.
+  record({ id: "lost", type: "Explore", description: "Lost", status: "running", startedAt: 3000 });
+  const bus = new FakeBus();
+  piSubagents(bus);
+  const { state, cmd } = await modelSetup(bus, pi);
+  await tick();
+  for (let i = 0; i < 20 && !state().children.find((c) => c.id === "scout")?.task; i++) await new Promise((r) => setTimeout(r, 5));
+  const kids = state().children.map((c) => ({ id: c.id, status: c.state?.status, stop: c.state?.stopReason, error: c.state?.error, ended: c.endedAt, msg: c.canMessage, entries: c.hasEntries, handle: c.handle, task: c.task, result: c.resultEntry }));
+  assert.deepEqual(kids, [
+    { id: "bad", status: 1, stop: 3, error: "no key", ended: 2500n, msg: false, entries: false, handle: "", task: "", result: "" },
+    { id: "scout", status: 1, stop: 1, error: "", ended: 4000n, msg: false, entries: true, handle: "scout", task: "map the repo", result: "scout/a1" },
+  ]);
+  // Its log, under its id: the task from 4, then the reply that went back.
+  const log = state().entries.filter((e) => e.childId === "scout");
+  assert.deepEqual(log.map((e) => [e.id, e.parent, e.kind.case]), [["scout/u1", "", "user"], ["scout/a1", "scout/u1", "agent"]]);
+  assert.equal((log[0]!.kind.value as any).from, 4);
+  assert.equal(state().childLeaves.scout, "scout/a1");
+  // It takes no message once ended.
+  const r = await cmd({ case: "child", value: { childId: "scout", change: 2, text: "more" } });
+  assert.equal(r.body.case, "rejection");
+  rmSync(dir, { recursive: true });
 });
