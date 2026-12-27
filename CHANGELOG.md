@@ -8,6 +8,15 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Extension: pi's /mcp manager is answered from clients on pi 1.11 and
+  1.12 too, as on 1.10.
+- Claude Code: a permission request names the folder the session runs
+  in, and no longer repeats its command above the command.
+- App: a dialog only pi's terminal can answer offers Stop turn only
+  while a turn runs; pi's /mcp manager runs with none.
+- App: after the relay connection comes back, the sessions watched off
+  screen are watched again, so a question on a row stays answerable
+  without its chat opened.
 - An agent stopped at a question in its terminal before it connects
   (Claude Code's "trust this folder", a sign-in, an update) shows in the
   app and the web app, under its computer and in the sheet that started

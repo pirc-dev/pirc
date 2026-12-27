@@ -7,7 +7,7 @@
 //
 // Needs go, tmux and pi on PATH. PIRC_E2E_ASK=<folder> loads that
 // ask_user_question extension (rpiv-ask-user-question, installed) in place
-// of the stand-in. PIRC_E2E_PLAN=<folder> also loads pi-plan-mode
+// of the stand-in. pi's own MCP support loads for /mcp. PIRC_E2E_PLAN=<folder> also loads pi-plan-mode
 // (installed), whose questions are drawn by pi-tui-kit, and answers one.
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import assert from "node:assert/strict";
@@ -29,7 +29,7 @@ process.env.PIRC_E2E_EXTENSION = pkg;
 const relay = await startRelay(h);
 const ask = process.env.PIRC_E2E_ASK || join(repo, "extension/test/ask-user-stand-in.ts");
 const plan = process.env.PIRC_E2E_PLAN;
-const pi = await startPi(h, relay, relay.cmd("add-host", "--label", "e2e-host"), "pi", [join(repo, "extension/test/show-things.ts"), ask, ...(plan ? [plan] : [])]);
+const pi = await startPi(h, relay, relay.cmd("add-host", "--label", "e2e-host"), "pi", [join(repo, "extension/test/show-things.ts"), ask, "builtin:mcp", ...(plan ? [plan] : [])], { mcp: { mcpServers: { "e2e-tools": { command: "true" } } } });
 
 const frames: Frame[] = [];
 const client = new RelayConnection({
@@ -137,6 +137,14 @@ try {
   send(create(SessionMessageSchema, { body: { case: "answer", value: { requestId: "a2", questionId: q2.id, value: { case: "dismissed", value: true } } } }));
   assert.equal((await reply("a2")).body.case, "accepted");
   await until("the question gone", () => (ann?.questions.length === 0 && !ann.working ? true : undefined));
+  step("pi's /mcp manager, with no turn running, is asked of the client as a select and closed from it");
+  pi.keys("/mcp", "Enter");
+  const m = await until("the /mcp manager's menu", () => ann?.questions.find((x) => x.kind === QuestionKind.SELECT && x.answerable));
+  console.log(`  /mcp on pi ${execFileSync("pi", ["--version"], { encoding: "utf8" }).trim()}: ${JSON.stringify([m.title, m.options])}`);
+  assert.equal(ann!.working, false, "a command's dialog runs with no turn");
+  send(create(SessionMessageSchema, { body: { case: "answer", value: { requestId: "m1", questionId: m.id, value: { case: "dismissed", value: true } } } }));
+  assert.equal((await reply("m1")).body.case, "accepted");
+  await until("the manager closed", () => (ann?.questions.length === 0 ? true : undefined));
   if (plan) {
     step("pi-plan-mode's question, drawn by pi-tui-kit, is asked of the client and answered from it");
     send(create(SessionMessageSchema, { body: { case: "prompt", value: { requestId: "p3", text: "/plan plan me a todo app" } } }));

@@ -114,6 +114,10 @@ class _Process {
   /// at last at the end; and those the open channel watches.
   final watched = <String>[];
   final watching = <String>{};
+
+  /// Those watched before the relay connection went, oldest first:
+  /// watched again as their sessions come back.
+  final rewatch = <String>[];
   Timer? reopen;
   Timer? idle;
   var backoff = reopenMin;
@@ -261,6 +265,9 @@ class HostedSessions implements ChannelEvents {
   late final Uint8List _boxSecret;
   late final StreamSubscription<HeldList> _listSub;
   final _processes = <String, _Process>{};
+  // Each computer's watched sessions while the relay connection is away,
+  // by process ID (_Process.rewatch).
+  final _rewatch = <String, List<String>>{};
   // The host endpoint carrying each pi, by the pi's process ID: pircd's
   // instance, from the session entries.
   final _route = <String, String>{};
@@ -609,7 +616,7 @@ class HostedSessions implements ChannelEvents {
 
   _Process _process(List<int> hostKey, String instanceId, {bool host = false}) {
     final id = _processId(hostKey, instanceId);
-    final p = _processes.putIfAbsent(id, () => _Process(Uint8List.fromList(hostKey), instanceId, host: host));
+    final p = _processes.putIfAbsent(id, () => _Process(Uint8List.fromList(hostKey), instanceId, host: host)..rewatch.addAll(_rewatch.remove(id) ?? const []));
     p.idle?.cancel();
     p.idle = null;
     return p;
@@ -692,6 +699,11 @@ class HostedSessions implements ChannelEvents {
   void _syncWatches(_Process p) {
     final ch = p.channel;
     if (!p.host || ch == null || !ch.ready) return;
+    // What was watched before the relay connection went, as its session
+    // is back, before what has been looked at since.
+    final back = p.rewatch.where(p.sessions.containsKey).where((k) => !p.watched.contains(k)).toList();
+    p.rewatch.removeWhere(p.sessions.containsKey);
+    p.watched.insertAll(0, back);
     // What is on screen is watched, whatever came before: a new process
     // after a reconnect, a pi that moved here, a session back again.
     for (final e in _viewedRefs.entries) {
@@ -1073,6 +1085,9 @@ class HostedSessions implements ChannelEvents {
   // the session list brings them back.
   void _closeAll(String why, {required bool tell}) {
     for (final p in _processes.values) {
+      // What it watched, for the process the next connection brings.
+      final kept = [...p.rewatch, ...p.watched];
+      if (p.host && kept.isNotEmpty) _rewatch[_processId(p.hostKey, p.instanceId)] = kept;
       p.idle?.cancel();
       p.reopen?.cancel();
       final ch = p.channel;

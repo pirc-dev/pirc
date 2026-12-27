@@ -263,7 +263,8 @@ test("a permission: Claude Code's suggestions as options, the session's own rule
   let s = flush();
   const r = s.requests[0];
   assert.ok(r.kind.case === "permission");
-  assert.deepEqual([r.kind.value.target, r.kind.value.reason], ["rm -rf build", "Clear the old build"]);
+  assert.deepEqual([r.kind.value.target, r.kind.value.reason, r.kind.value.folder], ["rm -rf build", "Clear the old build", "/w"]);
+  assert.equal(r.text, "", "the target is shown as the permission's own, not again as its text");
   assert.deepEqual(r.kind.value.options.map((o) => [o.id, o.kind]), [["yes", 1], ["s0", 3], ["s1", 1], ["no", 4]]);
   assert.equal(s.info?.state?.status, 3);
   const rep = await cmd({ case: "answer", value: { requestId: "k1", revision: 1, optionId: "s0" } });

@@ -190,7 +190,7 @@ export interface Pi {
 // o.extension: PiRC's extension to load, else PIRC_E2E_EXTENSION or the
 // tree's; o.config: another pi's host.json, for a second install on the
 // same machine.
-export async function startPi(h: Harness, relay: Relay | undefined, hostToken: string, name = "pi", extensions: string[] = [], o: { extension?: string; config?: string; asPackage?: boolean; env?: Record<string, string>; rex?: RexServer; pircd?: boolean; model?: RealModel } = {}): Promise<Pi> {
+export async function startPi(h: Harness, relay: Relay | undefined, hostToken: string, name = "pi", extensions: string[] = [], o: { extension?: string; config?: string; asPackage?: boolean; env?: Record<string, string>; rex?: RexServer; pircd?: boolean; model?: RealModel; mcp?: object } = {}): Promise<Pi> {
   const model = await startFakeModel();
   h.onCleanup(() => model.server.close());
   const agentDir = join(h.dir, `${name}-agent`);
@@ -222,6 +222,8 @@ export async function startPi(h: Harness, relay: Relay | undefined, hostToken: s
   const extension = o.extension || process.env.PIRC_E2E_EXTENSION || join(repo, "extension");
   // radiusIntroShown: pi 1.9 opens a sign-in dialog at its first start
   // otherwise, which takes the keys the tests type.
+  // pi's MCP servers (its mcp.json), for a test of /mcp.
+  if (o.mcp) writeFileSync(join(agentDir, "mcp.json"), JSON.stringify(o.mcp));
   writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ compaction: { keepRecentTokens: 1 }, radiusIntroShown: true, ...(o.asPackage && { packages: [extension], defaultProvider: "fake", defaultModel: "fake-1" }) }));
   const work = join(h.dir, `${name}-work`);
   mkdirSync(work);
@@ -243,6 +245,10 @@ export async function startPi(h: Harness, relay: Relay | undefined, hostToken: s
     PIRC_CONFIG: config,
     PIRC_TOKEN: hostToken,
     PIRC_LOG: logFile,
+    // pi runs on the node this test runs on, and starts pircd from source
+    // with it, which takes --experimental-transform-types: another node
+    // first on PATH (Node 26 refuses that flag) would leave pi without it.
+    PATH: [dirname(process.execPath), process.env.PATH].filter(Boolean).join(":"),
     ...o.env,
   };
   const session = `pirc-e2e-${process.pid}-${name}`;

@@ -3690,6 +3690,14 @@ void main() {
       await tester.pump(const Duration(seconds: 46));
     }, skip: !drawsGoldens, variant: ios);
 
+    testWidgets("a command's dialog in pi's terminal with no turn running (pi's /mcp): no Stop turn", (tester) async {
+      await asked(tester, Question(id: 'q6', kind: QuestionKind.QUESTION_KIND_CUSTOM, title: 'MCP servers', answerable: false, askedAt: ts(now)), working: false);
+      expect(find.text("Only pi's terminal can answer this. Once it does, the box to write in comes back here."), findsOneWidget);
+      expect(find.text('Stop turn'), findsNothing);
+      expect(find.textContaining('Stop turn ends'), findsNothing);
+      await tester.pump(const Duration(seconds: 46));
+    }, variant: ios);
+
     testWidgets("Claude Code's question says Claude Code, in its terminal too", (tester) async {
       final model = await asked(tester, Question(id: 'q6', kind: QuestionKind.QUESTION_KIND_EDITOR, title: 'Commit message', answerable: false, askedAt: ts(now)));
       model.client.modelAgent(model.client.refOf('0101010101010101-i1')!, 'claude-code', 'Claude Code');

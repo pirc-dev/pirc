@@ -368,6 +368,9 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
             Text("Only $agent's terminal can answer this. Once it does, the box to write in comes back here.", style: look.text(size: TextSize.callout, color: look.ink2)),
             Text([where(widget.session), widget.session.cwd].where((x) => x.isNotEmpty).join(' · '), style: look.text(size: TextSize.footnote, color: look.ink3)),
           ]),
+          // Stop only while there is a turn to stop: a command's dialog
+          // (pi's /mcp) runs with none, and the session refuses abort.
+          if (widget.session.requests?.contains('abort') ?? widget.session.working) ...[
           Align(
             alignment: Alignment.centerLeft,
             child: Press(
@@ -385,6 +388,7 @@ class _QuestionDockState extends State<QuestionDock> with ScreenKeys {
             ),
           ),
           Text("Stop turn ends $agent's turn; the dialog stays in the terminal until it is answered there.", style: look.text(size: TextSize.footnote, color: look.ink3)),
+          ],
         ],
         if (answerable && q.kind == 'select')
           Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 8, children: [

@@ -435,7 +435,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   // checked.
   // pi's /mcp manager is answered from clients on the pi versions it was
   // checked against (questions.ts, mcpScreens).
-  const MCP_TESTED = /^1\.10\./;
+  const MCP_TESTED = /^1\.1[0-2]\./;
   const menusTested = () => {
     try {
       proc.host.dialogs.menusTested = Object.keys(KIT_TOOLS).some(kitTested);

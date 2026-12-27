@@ -51,7 +51,8 @@ class TsDevice {
   final StreamIterator<String> _lines;
 
   static Future<TsDevice> start(String origin, String role) async {
-    final proc = await Process.start('node', ['--experimental-transform-types', '--no-warnings', '../extension/test/join-device.ts', origin, role]);
+    // PIRC_NODE, as for TsComputer (support/ts_computer.dart).
+    final proc = await Process.start(Platform.environment['PIRC_NODE'] ?? 'node', ['--experimental-transform-types', '--no-warnings', '../extension/test/join-device.ts', origin, role]);
     proc.stderr.transform(utf8.decoder).listen((s) => stderr.write(s));
     return TsDevice._(proc, StreamIterator(proc.stdout.transform(utf8.decoder).transform(const LineSplitter())));
   }

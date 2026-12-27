@@ -106,6 +106,8 @@ export class ClaudeSession {
   model!: ModelSession;
   private o: ClaudeOptions;
   private transcript = "";
+  // The folder Claude Code runs in, from its hello.
+  private folder = "";
   private current: Model;
   private effort = "";
   private working = false;
@@ -331,6 +333,7 @@ export class ClaudeSession {
     this.current = this.modelNamed(id) ?? this.current;
     if (EFFORTS.includes(String(h.effort ?? ""))) this.effort = String(h.effort);
     this.transcript = String(h.transcript ?? "");
+    this.folder = String(h.cwd ?? "");
     this.model = new ModelSession({ sessionId: String(h.sessionId), emit: this.o.emit, handler: this.handler(), now: this.o.now });
     this.name = this.o.title(this.transcript) ?? "";
     // A session that took another's place in the process (a /clear, a
@@ -345,7 +348,7 @@ export class ClaudeSession {
       name: this.name,
       replaces: this.o.replaces ?? "",
       launchId: this.o.launchId ?? "",
-      folder: String(h.cwd ?? ""),
+      folder: this.folder,
       // Claude Code resumes a session by its ID (--resume).
       pastId: String(h.sessionId),
       runsAt: 1,
@@ -801,8 +804,9 @@ export class ClaudeSession {
     this.pending.set(id, { tool, decisions });
     const target = describe(input);
     this.model.request({
-      id, title: `Allow ${tool}?`, text: target, blocking: true,
-      kind: { case: "permission", value: { subject: subjectOf(tool), target, reason: said(JSON.stringify(input)), options } },
+      // The target is the permission's own: no text beside it, as Codex's.
+      id, title: `Allow ${tool}?`, blocking: true,
+      kind: { case: "permission", value: { subject: subjectOf(tool), target, folder: this.folder, reason: said(JSON.stringify(input)), options } },
     });
     this.notify(4, `Allow ${tool}? ${target}`);
     this.state();

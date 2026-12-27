@@ -1920,9 +1920,12 @@ list as its Enter or Escape would (`onSelect`, `onCancel`), so the
 terminal and the clients stay on the same screen, and a choice made for
 a screen no longer shown is refused. The sign-in screen's pasted URL is
 the terminal's; `/mcp login <server>` asks it through `input()`. This
-is pi's internals: only the pi versions checked (1.10) are answered,
-any other shown as waiting. *Run* against pi 1.10.0's own view: the
-servers, a server's actions, Reconnect and Escape chosen from a client.
+is pi's internals: only the pi versions checked (1.10 to 1.12, whose
+manager and `SelectList` are the same code) are answered, any other
+shown as waiting. *Run* against pi 1.10.0's own view: the servers, a
+server's actions, Reconnect and Escape chosen from a client; and on pi
+1.12.0, the servers' menu asked and closed from a client
+(`extension/test/extensions-e2e.ts`).
 
 **What a tool's result says beyond its output** (`ToolResult`):
 how long it ran, from pi's `durationMs` on the result where pi records it
