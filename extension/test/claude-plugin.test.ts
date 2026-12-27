@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { conversation, emptyState, reduce, SessionCommandSchema, type SessionEvent } from "@pirc/protocol/session";
 import { ClaudeSession } from "../src/claude/model.ts";
+import { HistoryParts } from "../src/claude/parts.ts";
 
 // Loaded by path: the plugin is typed against Claude Code's API, not this tree's.
 const plugin = join(import.meta.dirname, "../../claude-code/plugin/hooks/register.ts");
@@ -37,7 +38,11 @@ function rig() {
     savePhoto: () => "/tmp/p.png",
     title: () => undefined,
   });
-  const onLine = (l: any) => {
+  // As the bridge reads the plugin's lines: a long history's parts joined to their hello.
+  const parts = new HistoryParts();
+  const onLine = (line: any) => {
+    const l = parts.take(line);
+    if (!l) return;
     if (l.t !== "reply") return c.onLine(l);
     replies.get(l.rid)?.({ ok: l.ok, text: l.text });
     replies.delete(l.rid);
@@ -382,7 +387,6 @@ test("a bridge Claude Code ends is started again and told the session; lines sen
 
 test("a hello Claude Code refuses goes again with less, down to the session alone, and is logged only if none goes", async () => {
   const r = rig();
-  r.$.session.messages = async () => [{ type: "user", uuid: "u1", message: { role: "user", content: "see ~/.claude/settings.json" } }];
   r.$.command.list = async () => [{ name: "update-config", description: "configure the harness via settings.json", source: "bundled" }];
   const hellos: any[] = [];
   const logged: string[] = [];
@@ -406,6 +410,27 @@ test("a hello Claude Code refuses goes again with less, down to the session alon
   await r.hook("session.start")(r.$, {}, async () => ({}));
   assert.equal(hellos.length, 0);
   assert.equal(logged.filter((l) => /lost/.test(l)).length, 1);
+});
+
+test("a history row Claude Code refuses to pass on shows with its words left out; the rest of the history shows whole", async () => {
+  const r = rig();
+  const rows = Array.from({ length: 40 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", text: i === 18 ? "see ~/.claude/settings.json" : `row ${i}`, uuid: `u${i}` }));
+  r.$.session.messages = async () => rows;
+  const logged: string[] = [];
+  r.$.ui.log = (t: string) => void logged.push(t);
+  const send = r.$.process.send;
+  r.$.process.send = async (x: { text: string }) => {
+    if (x.text.includes("settings.json")) throw new Error("HooksError: pirc: $.process.spawn: a Claude Code settings file is not for plugins outside policy to write; read settings with $.settings.read");
+    return send(x);
+  };
+  await r.hook("session.start")(r.$, {}, async () => ({}));
+  await r.tick();
+  const texts = r.users().map(([t]) => t as string);
+  assert.equal(texts.length, 20);
+  assert.ok(texts.includes("row 0") && texts.includes("row 38"), JSON.stringify(texts.slice(0, 5)));
+  assert.ok(texts.includes("not shown: Claude Code did not let PiRC pass this on"));
+  assert.ok(!texts.some((t) => t.includes("settings.json")));
+  assert.deepEqual(logged, []);
 });
 
 test("Node's own words when a debugger attaches to the bridge are not shown; the bridge's are", async () => {

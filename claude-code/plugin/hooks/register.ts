@@ -664,13 +664,15 @@ async function hello($: any) {
   const got = await $.session.messages({ last: 4096 }).catch(() => [])
   const rows = Array.isArray(got) ? got : []
   const kept = trimmed(rows)
-  // The older parts go first, each on a line of its own; the hello carries
-  // the newest and says how many came before it.
+  // The history goes in parts before the hello, each on a line of its own,
+  // and the hello says how many.
   const parts = split(kept)
-  const history = parts.pop() ?? []
   let lines = 0
+  let withheldRows = false
   for (const p of parts) {
-    if (!(await sent($, { t: 'history', rows: p }))) break
+    const r = await sentRows($, p)
+    if (r === 'lost') break
+    withheldRows ||= r === 'withheld'
     lines++
   }
   const hello = {
@@ -683,28 +685,58 @@ async function hello($: any) {
     // The effort: a client's choice, else the person's setting; each step
     // says the one it runs at.
     effort: (S.told = S.effort ?? (await settingEffort($))),
-    history,
+    history: [],
     // The history lines sent just before; the bridge drops them all when
     // one did not go.
     parts: lines === parts.length ? lines : -1,
-    // Rows left out: past the 4096 read, or past the budget.
-    historyPartial: kept.length < rows.length || rows.length >= 4096,
+    // Rows left out: past the 4096 read, or past the budget; or rows whose
+    // words Claude Code would not let pass.
+    historyPartial: kept.length < rows.length || rows.length >= 4096 || withheldRows,
     // The slash commands Claude Code has: what typed text would run.
     commands: await commands($),
     // The background tasks running.
     tasks: await tasks($),
   }
-  // A hello Claude Code refuses (too big, or naming a file it keeps from
-  // plugins, as a command's description or a task's command may) goes
-  // again with less, down to the session alone: without one the bridge
-  // never shares the session.
+  // A hello Claude Code refuses (naming a file it keeps from plugins, as a
+  // command's description or a task's command may) goes again with less,
+  // down to the session alone: without one the bridge never shares the
+  // session.
   const tries = [
     hello,
-    { ...hello, history: [], parts: 0, historyPartial: true },
-    { ...hello, history: [], parts: 0, historyPartial: true, commands: hello.commands.map((c: any) => ({ name: c.name, source: c.source })), tasks: [] },
-    { ...hello, history: [], parts: 0, historyPartial: true, commands: [], tasks: [] },
+    { ...hello, commands: hello.commands.map((c: any) => ({ name: c.name, source: c.source })), tasks: [] },
+    { ...hello, commands: [], tasks: [] },
   ]
   for (const [i, h] of tries.entries()) if (await sent($, h, i < tries.length - 1)) return
+}
+
+// A part of the history, sent: whole, or with the words of the rows
+// Claude Code refuses to pass on (one naming a file it keeps from plugins)
+// left out, so one row does not cost the rest.
+async function sentRows($: any, rows: any[]): Promise<'sent' | 'withheld' | 'lost'> {
+  if (await sent($, { t: 'history', rows }, true)) return 'sent'
+  const bad = await refusedRows($, rows)
+  if (bad.size && (await sent($, { t: 'history', rows: rows.map(r => (bad.has(r) ? withheldRow(r) : r)) }, true))) return 'withheld'
+  $.ui.log('pirc: a part of the history could not be passed to the bridge')
+  return 'lost'
+}
+
+// The rows Claude Code refuses, found by halves through lines the bridge
+// ignores.
+async function refusedRows($: any, rows: any[], out = new Set<any>()): Promise<Set<any>> {
+  if (!rows.length || (await sent($, { t: 'probe', rows }, true))) return out
+  if (rows.length === 1) return out.add(rows[0])
+  const mid = rows.length >> 1
+  await refusedRows($, rows.slice(0, mid), out)
+  await refusedRows($, rows.slice(mid), out)
+  return out
+}
+
+function withheldRow(r: any): any {
+  return {
+    ...r,
+    text: r.text ? WITHHELD : r.text,
+    toolUses: (r.toolUses ?? []).map((u: any) => ({ ...u, input: { note: WITHHELD }, text: u.text ? WITHHELD : u.text })),
+  }
 }
 
 async function settingEffort($: any): Promise<string> {
