@@ -333,7 +333,8 @@ test("a call's line Claude Code refuses to pass on goes again with its words lef
     return send(x);
   };
   const logged: string[] = [];
-  r.$.ui.log = (t: string) => void logged.push(t);
+  const shown: string[] = [];
+  r.$.ui.log = (t: string, o?: { to?: string }) => void (o?.to === "debug" ? logged : shown).push(t);
   const expression = "new Promise(r=>setTimeout(()=>r(document.body.innerText),4000))";
   await r.hook("tool.call")(r.$, { tool: "mcp__chrome__evaluate", tool_use_id: "toolu_7", expression }, asModel({ text: "setTimeout done" }));
   await r.tick();
@@ -347,6 +348,7 @@ test("a call's line Claude Code refuses to pass on goes again with its words lef
   await r.hook("prompt.submit")(r.$, { text: "setTimeout", origin: { kind: "user" } }, async () => ({ text: "" }));
   await r.tick();
   assert.equal(logged.length, 1);
+  assert.deepEqual(shown, [], "only in the debug log");
 });
 
 test("a bridge Claude Code ends is started again and told the session; lines sent meanwhile are dropped quietly", async () => {
@@ -354,9 +356,10 @@ test("a bridge Claude Code ends is started again and told the session; lines sen
   const opens: number[] = [];
   const hellos: unknown[] = [];
   const logs: string[] = [];
+  const shown: string[] = [];
   let token = 0;
   let cut: ((e: Error) => void) | undefined;
-  r.$.ui.log = (l: string) => void logs.push(l);
+  r.$.ui.log = (l: string, o?: { to?: string }) => void (o?.to === "debug" ? logs : shown).push(l);
   r.$.clock.sleep = async () => {};
   r.$.process.open = async () => (opens.push(++token), { token });
   // The first bridge's read is aborted, as Claude Code ends it; the next waits.
@@ -373,6 +376,7 @@ test("a bridge Claude Code ends is started again and told the session; lines sen
   assert.deepEqual([opens, hellos], [[1, 2], [1, 2]], "a second bridge, told the session");
   assert.ok(logs.some((l) => /ended \(Error: \$\.process\(\/usr\/bin\/env\) aborted\); starting it again/.test(l)));
   assert.ok(!logs.some((l) => /was lost/.test(l)));
+  assert.deepEqual(shown, [], "only in the debug log");
   // The session's end: a bridge that stops then is not started again.
   await r.hook("session.end")(r.$, { reason: "prompt_input_exit" }, async () => ({}));
   let exit: (() => void) | undefined;
@@ -390,7 +394,8 @@ test("a hello Claude Code refuses goes again with less, down to the session alon
   r.$.command.list = async () => [{ name: "update-config", description: "configure the harness via settings.json", source: "bundled" }];
   const hellos: any[] = [];
   const logged: string[] = [];
-  r.$.ui.log = (t: string) => void logged.push(t);
+  const shown: string[] = [];
+  r.$.ui.log = (t: string, o?: { to?: string }) => void (o?.to === "debug" ? logged : shown).push(t);
   let refuse = (text: string) => text.includes("settings.json");
   r.$.process.send = async ({ text }: { text: string }) => {
     const l = JSON.parse(text);
@@ -410,6 +415,7 @@ test("a hello Claude Code refuses goes again with less, down to the session alon
   await r.hook("session.start")(r.$, {}, async () => ({}));
   assert.equal(hellos.length, 0);
   assert.equal(logged.filter((l) => /lost/.test(l)).length, 1);
+  assert.deepEqual(shown, [], "only in the debug log");
 });
 
 test("a history row Claude Code refuses to pass on shows with its words left out; the rest of the history shows whole", async () => {
@@ -417,7 +423,8 @@ test("a history row Claude Code refuses to pass on shows with its words left out
   const rows = Array.from({ length: 40 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", text: i === 18 ? "see ~/.claude/settings.json" : `row ${i}`, uuid: `u${i}` }));
   r.$.session.messages = async () => rows;
   const logged: string[] = [];
-  r.$.ui.log = (t: string) => void logged.push(t);
+  const shown: string[] = [];
+  r.$.ui.log = (t: string, o?: { to?: string }) => void (o?.to === "debug" ? logged : shown).push(t);
   const send = r.$.process.send;
   r.$.process.send = async (x: { text: string }) => {
     if (x.text.includes("settings.json")) throw new Error("HooksError: pirc: $.process.spawn: a Claude Code settings file is not for plugins outside policy to write; read settings with $.settings.read");
@@ -436,7 +443,8 @@ test("a history row Claude Code refuses to pass on shows with its words left out
 test("Node's own words when a debugger attaches to the bridge are not shown; the bridge's are", async () => {
   const r = rig();
   const logged: string[] = [];
-  r.$.ui.log = (t: string) => void logged.push(t);
+  const shown: string[] = [];
+  r.$.ui.log = (t: string, o?: { to?: string }) => void (o?.to === "debug" ? logged : shown).push(t);
   const pieces = [
     { text: "Debugger attached.\n", stream: "stderr" },
     { text: "Debugger ending on ws://127.0.0.1:9229/0bafe754\nFor help, see: https://nodejs.org/learn/getting-started/debugging\n", stream: "stderr" },
@@ -445,5 +453,23 @@ test("Node's own words when a debugger attaches to the bridge are not shown; the
   r.$.process.read = () => (pieces.length ? Promise.resolve(pieces.shift()) : new Promise(() => {}));
   await r.hook("session.start")(r.$, {}, async () => ({}));
   await r.tick();
-  assert.deepEqual(logged, ["pirc bridge: pircd refused: version"]);
+  assert.deepEqual(logged, ["bridge: pircd refused: version"]);
+  assert.deepEqual(shown, [], "only in the debug log");
+});
+
+test("a bridge that cannot start again is said in the transcript: PiRC is off in that session", async () => {
+  const r = rig();
+  const shown: string[] = [];
+  r.$.ui.log = (t: string, o?: { to?: string }) => void (o?.to === "debug" ? undefined : shown.push(t));
+  r.$.clock.sleep = async () => {};
+  let opens = 0;
+  r.$.process.open = async () => {
+    if (++opens > 1) throw new Error("spawn refused");
+    return { token: 1 };
+  };
+  r.$.process.read = async () => ({ exit: { code: 1 } });
+  await r.hook("session.start")(r.$, {}, async () => ({}));
+  await r.tick();
+  assert.equal(shown.length, 1, JSON.stringify(shown));
+  assert.match(shown[0], /^PiRC is off in this session: its bridge could not start again: Error: spawn refused/);
 });

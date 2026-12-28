@@ -73,7 +73,7 @@ function remodel($: any) {
   try {
     $.ui.invalidate('prompt.attachment')
   } catch (err) {
-    $.ui.log(`pirc: the model's note was not updated: ${String(err)}`)
+    debug($, `the model's note was not updated: ${String(err)}`)
   }
 }
 
@@ -93,7 +93,7 @@ async function sent($: any, o: object, quiet = false): Promise<boolean> {
         // Lost, as below.
       }
     }
-    if (!quiet) $.ui.log(`pirc: a line to the bridge was lost: ${String(err)}`)
+    if (!quiet) debug($, `a line to the bridge was lost: ${String(err)}`)
     return false
   }
 }
@@ -149,7 +149,7 @@ async function handle($: any, c: any) {
       // client hears at once, and the name is applied then.
       case 'rename':
         if (S.turnId !== undefined) {
-          void $.command.run({ command: 'rename', args: c.name }).catch((err: unknown) => $.ui.log(`pirc: rename: ${String(err)}`))
+          void $.command.run({ command: 'rename', args: c.name }).catch((err: unknown) => debug($, `rename: ${String(err)}`))
           break
         }
         text = (await $.command.run({ command: 'rename', args: c.name }))?.text ?? ''
@@ -186,18 +186,18 @@ async function handle($: any, c: any) {
       }
       case 'reload':
         if (c.rid !== undefined) await sent($, { t: 'reply', rid: c.rid, ok: true, text: '' })
-        void $.command.run({ command: 'reload-plugins', args: '' }).catch((err: unknown) => $.ui.log(`pirc: reload: ${String(err)}`))
+        void $.command.run({ command: 'reload-plugins', args: '' }).catch((err: unknown) => debug($, `reload: ${String(err)}`))
         return
       // /clear: a new conversation takes this one's place, as when typed
       // here (session.end 'clear'); the reply goes first.
       case 'clear':
         if (c.rid !== undefined) await sent($, { t: 'reply', rid: c.rid, ok: true, text: '' })
-        void $.command.run({ command: 'clear', args: '' }).catch((err: unknown) => $.ui.log(`pirc: clear: ${String(err)}`))
+        void $.command.run({ command: 'clear', args: '' }).catch((err: unknown) => debug($, `clear: ${String(err)}`))
         return
       // /exit ends Claude Code, this plugin and its bridge: the reply goes first.
       case 'quit':
         if (c.rid !== undefined) await sent($, { t: 'reply', rid: c.rid, ok: true, text: '' })
-        void $.command.run({ command: 'exit', args: '' }).catch((err: unknown) => $.ui.log(`pirc: quit: ${String(err)}`))
+        void $.command.run({ command: 'exit', args: '' }).catch((err: unknown) => debug($, `quit: ${String(err)}`))
         return
       default:
         ok = false
@@ -235,12 +235,12 @@ async function startBridge($: any, wait = 1000) {
       if (S.token === token) S.token = undefined
       if (S.ending) return
       const next = Date.now() - began > 60_000 ? 1000 : wait
-      $.ui.log(`pirc: the PiRC bridge ended (${why}); starting it again in ${next / 1000} s`)
+      debug($, `the PiRC bridge ended (${why}); starting it again in ${next / 1000} s`)
       $.ui.status('PiRC: reconnecting')
       await $.clock.sleep(next)
       if (!S.ending) await startBridge($, Math.min(next * 2, 60_000))
     })
-    .catch(err => $.ui.log(`pirc: the PiRC bridge could not start again: ${String(err)}`))
+    .catch(err => $.ui.log(`PiRC is off in this session: its bridge could not start again: ${String(err)}`))
   await hello($)
 }
 
@@ -259,7 +259,7 @@ async function loop($: any, token: any) {
     if (!('text' in piece)) continue
     if (piece.stream === 'stderr') {
       const said = bridgeSaid(piece.text)
-      if (said) $.ui.log(`pirc bridge: ${said}`)
+      if (said) debug($, `bridge: ${said}`)
       continue
     }
     buf += piece.text
@@ -299,7 +299,7 @@ async function join($: any, args: string[]): Promise<string> {
     else out += piece.text
     if (out.endsWith('\n') && out.split('\n').length > 3) break
   }
-  void follow($, token).catch(e => $.ui.log(`pirc: ${String(e)}`))
+  void follow($, token).catch(e => $.ui.toast(`PiRC: ${String(e)}`))
   const [text, ...qr] = out.replace(ANSI, '').trimEnd().split('\n')
   return [
     'Scan this with the PiRC app (Add a computer), or paste the text below into it. It waits ten minutes.',
@@ -403,7 +403,7 @@ export const register: Register = on => {
   // session, with no session.start: the bridge hears of it here.
   on('classic.SessionStart', async ($, e: any, next) => {
     const r = await next(e)
-    if (S.token && !e.agent_type && (e.source === 'clear' || e.source === 'resume' || e.source === 'fork')) await hello($).catch(err => $.ui.log(`pirc: ${String(err)}`))
+    if (S.token && !e.agent_type && (e.source === 'clear' || e.source === 'resume' || e.source === 'fork')) await hello($).catch(err => debug($, `${String(err)}`))
     return r
   })
 
@@ -575,7 +575,7 @@ export const register: Register = on => {
         await $.process.run(['/bin/sleep', '0.5'])
       }
     } catch (err) {
-      $.ui.log(`pirc: waiting for an answer failed: ${String(err)}`)
+      debug($, `waiting for an answer failed: ${String(err)}`)
     }
     gone()
     next.signal.removeEventListener('abort', gone)
@@ -716,7 +716,7 @@ async function sentRows($: any, rows: any[]): Promise<'sent' | 'withheld' | 'los
   if (await sent($, { t: 'history', rows }, true)) return 'sent'
   const bad = await refusedRows($, rows)
   if (bad.size && (await sent($, { t: 'history', rows: rows.map(r => (bad.has(r) ? withheldRow(r) : r)) }, true))) return 'withheld'
-  $.ui.log('pirc: a part of the history could not be passed to the bridge')
+  debug($, 'a part of the history could not be passed to the bridge')
   return 'lost'
 }
 
@@ -829,4 +829,11 @@ function utf8Bytes(s: string): number {
     n += c < 0x80 ? 1 : c < 0x800 ? 2 : c >= 0xd800 && c <= 0xdfff ? 2 : 3
   }
   return n
+}
+
+// What only someone looking into a fault needs: the debug log
+// (`claude --debug`), not the transcript. PiRC's status line says when it is
+// reconnecting.
+function debug($: any, text: string) {
+  $.ui.log(text, { to: 'debug' })
 }
