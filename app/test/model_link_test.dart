@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:pirc/core/session_state.dart';
 import 'package:pirc/gen/pirc/v2alpha1/channel.pb.dart';
+import 'package:pirc/gen/pirc/v2alpha1/computer.pb.dart';
 import 'package:pirc/gen/pirc/v2alpha1/session.pb.dart';
 import 'package:pirc/core/attachments.dart';
 import 'package:pirc/hosted/model_link.dart';
@@ -229,6 +230,18 @@ void main() {
     expect(sent.attachments.single.size, Int64(data.length));
     reply(Reply(clientSeq: ch.lastSend.clientSeq, command: SessionReply(accepted: Accepted())));
     expect((await p).hasAccepted(), isTrue);
+  });
+
+  test('a request to the computer with nothing to give back (a folder checked) is answered Done: a reply, not a lost connection', () async {
+    final r = link.computerRequest(ComputerRequest(checkFolder: CheckFolder(folder: '~/src')));
+    reply(Reply(clientSeq: ch.lastSend.clientSeq, done: Done()));
+    final out = await r;
+    expect(out.rejection, isNull);
+    expect(out.reply, isNotNull);
+
+    final no = link.computerRequest(ComputerRequest(checkFolder: CheckFolder(folder: '~/nope')));
+    reply(Reply(clientSeq: ch.lastSend.clientSeq, rejected: Rejection(code: 1, message: 'no such folder')));
+    expect((await no).rejection?.message, 'no such folder');
   });
 
   test('images given inline go ahead as uploads too, so a prompt with pictures past a frame still goes; a Send past a frame is refused, not sent', () async {

@@ -505,6 +505,9 @@ class ModelLink {
     if (req.idempotencyKey.isEmpty) req.idempotencyKey = randomKey();
     final r = await _ask(null, null, Send(computer: req));
     if (r != null && r.whichResult() == Reply_Result.computer) return (reply: r.computer, rejection: null);
+    // Nothing to give back (CheckFolder, AnswerLaunch, ForgetLaunch): an
+    // empty reply.
+    if (r != null && r.whichResult() == Reply_Result.done) return (reply: ComputerReply(), rejection: null);
     return (reply: null, rejection: r != null && r.whichResult() == Reply_Result.rejected ? r.rejected : _rejection(4, dropped));
   }
 

@@ -14,6 +14,7 @@ import { accepted, ConversationItemSchema, ErrorCode, errorReply, messageRequest
 import { SessionFrameSchema, type SessionFrame } from "@pirc/protocol/v1alpha2";
 import {
   ClientFrameSchema,
+  ComputerReplySchema,
   ComputerSchema,
   HostFrameSchema,
   SessionReplySchema,
@@ -520,7 +521,7 @@ export class ModelLink {
     if (t.kind === "none") return;
     if (t.kind === "computer") {
       const r = await this.ask(undefined, undefined, { case: "computer", value: t.request });
-      return deliver(computerReplyV1(id, r?.case === "computer" ? r.value : r?.case === "rejected" ? r.value : rejection(4, DROPPED)));
+      return deliver(computerReplyV1(id, computerResult(r)));
     }
     const cmd = t.command;
     if (cmd.body.case === "prompt") {
@@ -669,6 +670,14 @@ function join(parts: Uint8Array[]): Uint8Array {
 const rejection = (code: number, message: string): Rejection => ({ $typeName: "pirc.v2alpha1.Rejection", code, message }) as Rejection;
 
 /** A computer request's reply in today's protocol, as pircd gives it (extension/src/pircd/carry.ts). */
+// A computer request's answer: its reply; nothing to give back (Done, as
+// for CheckFolder, AnswerLaunch, ForgetLaunch) is an empty one.
+export function computerResult(r: Reply["result"] | undefined): ComputerReply | Rejection {
+  if (r?.case === "computer" || r?.case === "rejected") return r.value;
+  if (r?.case === "done") return create(ComputerReplySchema);
+  return rejection(4, DROPPED);
+}
+
 export function computerReplyV1(requestId: string, r: ComputerReply | Rejection): SessionMessage {
   if (r.$typeName === "pirc.v2alpha1.Rejection") return errorReply(requestId, r.code === 4 ? ErrorCode.SESSION_GONE : ErrorCode.INVALID, r.message);
   if (r.body.case === "pastSessions") {
