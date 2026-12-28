@@ -131,3 +131,14 @@ export function splitLog(chat: ChatView | undefined, task?: string): { asked: st
   if (first?.kind === "user" && !chat.earlier && !chat.truncated) return { asked: first.text, rest: { ...chat, items: chat.items.slice(1) } };
   return { asked: task || undefined, rest: chat };
 }
+
+/** The fold over a session's ended subagents: how many, by how they ended. */
+export function foldWords(ended: ChildView[]): string {
+  const f = ended.filter(failed).length;
+  const s = ended.filter(stopped).length;
+  const done = ended.length - f - s;
+  return [done && `${done} finished`, s && `${s} stopped`, f && `${f} failed`].filter(Boolean).join(" · ");
+}
+
+/** Sessions whose ended subagents are unfolded, until the page reloads. */
+export const unfolded = new Set<string>();

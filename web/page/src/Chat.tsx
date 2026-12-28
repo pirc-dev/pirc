@@ -837,7 +837,21 @@ export function Items(p: {
 }
 
 function PartView(p: { part: Part }) {
-  return "tools" in p.part ? <Folded tools={p.part.tools} /> : <Item item={p.part.item} />;
+  if ("tools" in p.part) return <At at={p.part.tools[0]?.at}><Folded tools={p.part.tools} /></At>;
+  // A message of the user's says when it was sent below it.
+  return p.part.item.kind === "user" ? <Item item={p.part.item} /> : <At at={p.part.item.at}><Item item={p.part.item} /></At>;
+}
+
+// Pointed at, a step says when it happened: in the margin beside it when
+// there is room, and in full as its tooltip.
+function At(p: { at: number | undefined; children: React.ReactNode }) {
+  if (!p.at) return <>{p.children}</>;
+  return (
+    <div className="group/at relative" title={new Date(p.at).toLocaleString()}>
+      <time dateTime={new Date(p.at).toISOString()} aria-hidden="true" className="pointer-events-none absolute top-0.5 right-full mr-4 hidden text-[11.5px] whitespace-nowrap text-ink3 tabular-nums opacity-0 transition-opacity group-hover/at:opacity-100 min-[1100px]:[@media(hover:hover)]:block">{clockOf(p.at)}</time>
+      {p.children}
+    </div>
+  );
 }
 
 // A grey bar where the session's title will be, while the sessions come.
@@ -1181,9 +1195,20 @@ function Assistant(p: { item: AssistantItem }) {
       {it.streaming && <span className={`cursor ${it.blocks.at(-1)?.kind === "text" ? "after-text" : ""}`} />}
       {it.stop === "error" && <p className="text-sm text-block">⚠ The model failed: {it.error || "no reason given"}</p>}
       {it.stop === "aborted" && <Note>Stopped</Note>}
-      {done && <CopyButton text={() => text} label="Copy reply" className="-mt-2 -ml-1.5 self-start" />}
+      {done && (
+        <div className="-mt-2 -ml-1.5 flex items-center gap-2.5 self-start text-[12px] text-ink3 tabular-nums">
+          {done && <CopyButton text={() => text} label="Copy reply" />}
+          <Said at={it.at} />
+        </div>
+      )}
     </div>
   );
+}
+
+// When a reply was written, as a message of yours says when it was sent.
+function Said(p: { at: number }) {
+  const now = useNow(60_000);
+  return <time className="pl-1.5" dateTime={new Date(p.at).toISOString()} title={new Date(p.at).toLocaleString()}>{clockOf(p.at, now)}</time>;
 }
 
 // When a message of yours was sent, and how far it got: a clock while

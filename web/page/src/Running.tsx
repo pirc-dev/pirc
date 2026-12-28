@@ -17,7 +17,7 @@ import { useNow } from "./time.ts";
 import { useLayer } from "./layer.ts";
 import { live } from "./live.ts";
 import { Sheet } from "./Sheet.tsx";
-import { childState, failed, kindOf, running, taskName, tasksLine, taskStatus } from "./tasks.ts";
+import { childState, failed, foldWords, kindOf, running, taskName, tasksLine, taskStatus, unfolded } from "./tasks.ts";
 import { noFill } from "./fill.ts";
 
 
@@ -100,7 +100,19 @@ function Tasks(p: { session: SessionView; children: ChildView[]; all: ChildView[
   // Those with chats, finished ones too: running first, then newest first; then the rest.
   const chats = p.all.filter((c) => opens(c, openChild)).reverse().sort((a, b) => Number(running(b)) - Number(running(a)));
   const others = p.children.filter((c) => !opens(c, openChild));
+  const ended = chats.filter((c) => !running(c));
+  // The ended ones fold behind one line, as beside the chat.
+  const [unfold, setUnfold] = useState(unfolded.has(p.session.id));
+  const fold = () => {
+    if (unfold) unfolded.delete(p.session.id);
+    else unfolded.add(p.session.id);
+    setUnfold(!unfold);
+  };
   const sheet = useLayer(open, () => setOpen(false));
+  const row = (c: ChildView) => <ChildRow key={c.id} child={c} open={() => {
+    sheet.close();
+    openChild!(c.id);
+  }} />;
   const agent = useAgentName();
   const none = !p.children.some(running);
   return (
@@ -128,10 +140,16 @@ function Tasks(p: { session: SessionView; children: ChildView[]; all: ChildView[
               <section className="flex flex-col gap-1.5" aria-label="Subagents">
                 {others.length > 0 && <h3 className="px-1 text-[12px] font-semibold tracking-[0.04em] text-ink3 uppercase">Subagents</h3>}
                 <ul className="flex flex-col overflow-hidden rounded-xl border border-rule bg-sheet-card">
-                  {chats.map((c) => <ChildRow key={c.id} child={c} open={() => {
-                    sheet.close();
-                    openChild!(c.id);
-                  }} />)}
+                  {chats.filter(running).map(row)}
+                  {ended.length > 0 && (
+                    <li className="border-t border-rule first:border-t-0">
+                      <button className="flex min-h-12 w-full items-center gap-3 px-3.5 py-2 text-left text-[14px] text-ink2 hover:bg-wash" aria-expanded={unfold} onClick={fold}>
+                        <span className="min-w-0 flex-1">{foldWords(ended)}</span>
+                        <svg viewBox="0 0 10 10" className={`size-3 flex-none fill-none stroke-current stroke-[1.4] text-ink3 transition-transform ${unfold ? "-rotate-90" : "rotate-90"}`} aria-hidden="true"><path d="M4 2l3 3-3 3" /></svg>
+                      </button>
+                    </li>
+                  )}
+                  {unfold && ended.map(row)}
                 </ul>
               </section>
             )}

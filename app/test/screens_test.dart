@@ -3154,7 +3154,7 @@ void main() {
   ];
   ChatView subLog(List<Map<String, Object?>> items) => ChatView(items: [for (final j in items) ChatItem.fromJson(j)], truncated: false, loading: false);
   final subAsked = {'kind': 'user', 'id': 'u1', 'turnId': 't1', 'at': 0, 'text': 'Find where the relay closes idle sockets.', 'images': []};
-  final subReply = {'kind': 'assistant', 'id': 'r1', 'turnId': 't1', 'at': 0, 'blocks': [{'kind': 'text', 'text': 'At relay/socket.ts:131, after 60 s.'}], 'streaming': false, 'stop': 'stop'};
+  final subReply = {'kind': 'assistant', 'id': 'r1', 'turnId': 't1', 'at': now, 'blocks': [{'kind': 'text', 'text': 'At relay/socket.ts:131, after 60 s.'}], 'streaming': false, 'stop': 'stop'};
 
   test('a subagent\'s chat: how it stands, what its box says, and what its parent asked apart', () {
     expect(childState(subs[0], DateTime.fromMillisecondsSinceEpoch(at)).text, 'Running for 2 min');
@@ -3165,6 +3165,8 @@ void main() {
     expect(childName(subs[0]), 'scout', reason: 'what it is addressed by');
     expect(childName(subs[2]), 'Tests');
     expect(endedWords(subs[1], 'the subagent', 'pi'), 'The subagent has finished. Its answer went to pi.');
+    expect(foldWords([subs[1], subs[2]]), '1 finished · 1 failed');
+    expect(foldWords([subs[1], subs[1]]), '2 finished');
     expect(endedWords(subs[2], 'Tests', 'pi'), 'Tests failed: rate limited (429). pi was told.');
     expect(callOf(subs[1], taskName(subs[1])), 'the subagent', reason: 'a long description is no name');
     expect(opensAsChat(subs[0]), isTrue);
@@ -3239,11 +3241,16 @@ void main() {
     expect(find.text('SUBAGENTS'), findsOneWidget);
     expect(find.text('OTHER TASKS'), findsOneWidget);
     expect(find.text('Live updates for artifact on claude.ai'), findsOneWidget, reason: 'the rest as before');
+    expect(find.text('Review last week\'s auth change'), findsNothing, reason: 'ended ones are folded');
+    await tester.tap(find.text('1 finished · 1 failed'));
+    await tester.pumpAndSettle();
+    expect(unfolded, {id}, reason: 'kept unfolded for the session');
     expect(find.text('Subagent · sonnet · Finished · \$0.11'), findsOneWidget);
     await tester.tap(find.text('Review last week\'s auth change'));
     await tester.pumpAndSettle();
     expect(opened, ['s2']);
     expect(find.text('Background tasks'), findsNothing, reason: 'the sheet closes');
+    unfolded.clear();
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 1));
   }, variant: ios);

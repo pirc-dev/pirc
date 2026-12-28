@@ -1585,7 +1585,7 @@ class _UploadLineState extends State<_UploadLine> {
 
 // A reply: its thoughts folded under "Thinking", its text in Markdown, a
 // cursor while it streams (after its last word, or under its thoughts),
-// and Copy once it ends its turn.
+// and Copy and its time once it ends its turn.
 class _Reply extends StatelessWidget {
   const _Reply(this.item, {required this.agent});
   final AssistantItem item;
@@ -1613,7 +1613,18 @@ class _Reply extends StatelessWidget {
       child: Selectable(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 12, children: [
           ...parts,
-          if (done) InColumn(loose: true, child: Transform.translate(offset: const Offset(-6, -8), child: CopyButton(text: text, label: 'Copy reply'))),
+          // Copy, and when it was written, as a message of the user's says when it was sent.
+          if (done)
+            InColumn(
+              loose: true,
+              child: Transform.translate(
+                offset: const Offset(-6, -8),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  CopyButton(text: text, label: 'Copy reply'),
+                  Flexible(child: SelectionContainer.disabled(child: Text(clockOf(context, item.at, DateTime.now().millisecondsSinceEpoch), maxLines: 1, overflow: TextOverflow.ellipsis, style: look.text(size: TextSize.footnote, color: look.ink3).copyWith(fontFeatures: const [FontFeature.tabularFigures()])))),
+                ]),
+              ),
+            ),
         ]),
       ),
     );
@@ -2556,6 +2567,7 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
                       agent: agentNameOf(widget.session.agent, widget.session.agentName),
                       stop: (id) => widget.model.client.stopChildOf(s.id, id),
                       open: widget.openChild,
+                      session: s.id,
                     ),
                   ),
                 if (widget.ui case final ui?) ExtensionWidgets(ui),

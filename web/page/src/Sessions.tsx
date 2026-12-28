@@ -11,7 +11,8 @@
 import type { Pending } from "../../core/pending.ts";
 import { percent, rowSending } from "./upload.ts";
 import { memo, useContext, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { chatChildren, childName, childState, SideChildren } from "./tasks.ts";
+import { chatChildren, childName, childState, foldWords, running, SideChildren, unfolded } from "./tasks.ts";
+import type { ChildView } from "../../core/model.ts";
 import { rank } from "../../core/fuzzy.ts";
 import type { ChatView, PendingHostView, SessionView } from "../../core/view.ts";
 import { mainArg } from "../../core/tools.ts";
@@ -1247,24 +1248,44 @@ interface Drag {
 function SideSubagents(p: { session: SessionView }) {
   const side = useContext(SideChildren);
   const now = useNow();
+  const id = p.session.id;
+  const [open, setOpen] = useState(unfolded.has(id));
   const kids = chatChildren(p.session.sessionModel?.children ?? []);
   if (!side || !kids.length) return null;
+  const ended = kids.filter((c) => !running(c));
+  // Folded, the ended ones but the open one are behind one line.
+  const shown = open ? kids : kids.filter((c) => running(c) || c.id === side.selected);
+  const fold = () => {
+    if (open) unfolded.delete(id);
+    else unfolded.add(id);
+    setOpen(!open);
+  };
+  const row = (c: ChildView) => {
+    const state = childState(c, now);
+    const on = side.selected === c.id;
+    return (
+      <li key={c.id}>
+        <button className={`relative flex min-h-9 w-full items-center gap-2 py-1.5 pr-3 pl-9 text-left hover:bg-wash ${on ? "bg-wash before:absolute before:inset-y-1 before:left-0 before:w-0.5 before:rounded-full before:bg-ink" : ""}`} aria-current={on || undefined} onClick={() => side.open(id, c.id)}>
+          <span className={`size-1.5 flex-none rounded-full ${state.tone === "run" ? "bg-brand" : state.tone === "bad" ? "bg-block" : "bg-ink3/50"}`} aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate text-[13.5px] text-ink">{childName(c)}</span>
+          <span className={`flex-none text-[12px] ${state.tone === "bad" ? "text-block" : "text-ink3"}`}>{state.text}</span>
+        </button>
+      </li>
+    );
+  };
   return (
     <li>
       <ul className="flex flex-col pb-1" aria-label={`Subagents of ${title(p.session)}`}>
-        {kids.map((c) => {
-          const state = childState(c, now);
-          const on = side.selected === c.id;
-          return (
-            <li key={c.id}>
-              <button className={`relative flex min-h-9 w-full items-center gap-2 py-1.5 pr-3 pl-9 text-left hover:bg-wash ${on ? "bg-wash before:absolute before:inset-y-1 before:left-0 before:w-0.5 before:rounded-full before:bg-ink" : ""}`} aria-current={on || undefined} onClick={() => side.open(p.session.id, c.id)}>
-                <span className={`size-1.5 flex-none rounded-full ${state.tone === "run" ? "bg-brand" : state.tone === "bad" ? "bg-block" : "bg-ink3/50"}`} aria-hidden="true" />
-                <span className="min-w-0 flex-1 truncate text-[13.5px] text-ink">{childName(c)}</span>
-                <span className={`flex-none text-[12px] ${state.tone === "bad" ? "text-block" : "text-ink3"}`}>{state.text}</span>
-              </button>
-            </li>
-          );
-        })}
+        {shown.filter(running).map(row)}
+        {ended.length > 0 && (
+          <li>
+            <button className="flex min-h-8 w-full items-center gap-1.5 py-1 pr-3 pl-9 text-left text-[12.5px] text-ink3 hover:bg-wash hover:text-ink2" aria-expanded={open} onClick={fold}>
+              <span className="min-w-0 truncate">{foldWords(ended)}</span>
+              <svg viewBox="0 0 10 10" className={`size-2.5 flex-none fill-none stroke-current stroke-[1.4] transition-transform ${open ? "rotate-90" : ""}`} aria-hidden="true"><path d="M4 2l3 3-3 3" /></svg>
+            </button>
+          </li>
+        )}
+        {shown.filter((c) => !running(c)).map(row)}
       </ul>
     </li>
   );

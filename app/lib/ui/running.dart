@@ -115,6 +115,17 @@ String endedWords(ChildView c, String call, String parent) {
   return '$it has finished. Its answer went to $parent.';
 }
 
+/// The fold over a session's ended subagents: how many, by how they ended.
+String foldWords(List<ChildView> ended) {
+  final failed = ended.where((c) => c.failed).length;
+  final stopped = ended.where((c) => c.stopped).length;
+  final done = ended.length - failed - stopped;
+  return [if (done > 0) '$done finished', if (stopped > 0) '$stopped stopped', if (failed > 0) '$failed failed'].join(' · ');
+}
+
+/// Sessions whose ended subagents are unfolded, while the app runs.
+final unfolded = <String>{};
+
 /// The line above the box: how many run, and how many failed.
 String tasksLine(List<ChildView> children) {
   final running = children.where((c) => c.running).length;
@@ -171,19 +182,22 @@ Future<void> showBackgroundTasks(
   required String agent,
   required Future<String?> Function(String childId) stop,
   void Function(String childId)? open,
+  String session = '',
 }) =>
     showSheet<void>(
       context,
       (context) => ListenableBuilder(
         listenable: changes,
-        builder: (context, _) => BackgroundTasks(children: children(), agent: agent, stop: stop, open: open),
+        builder: (context, _) => BackgroundTasks(children: children(), agent: agent, stop: stop, open: open, session: session),
       ),
     );
 
 class BackgroundTasks extends StatefulWidget {
-  const BackgroundTasks({super.key, required this.children, required this.agent, required this.stop, this.open});
+  const BackgroundTasks({super.key, required this.children, required this.agent, required this.stop, this.open, this.session = ''});
 
   final List<ChildView> children;
+  // Whose they are: its ended subagents stay unfolded once unfolded.
+  final String session;
   final String agent;
   final Future<String?> Function(String childId) stop;
   // Opens a task's own chat, where the app can show one: those with a log
@@ -221,6 +235,10 @@ class _BackgroundTasksState extends State<BackgroundTasks> {
     final open = widget.open;
     // Those with chats, running first, then the newest; then the rest.
     final chats = open == null ? const <ChildView>[] : ([...all.reversed.where(opensAsChat)]..sort((a, b) => (b.running ? 1 : 0) - (a.running ? 1 : 0)));
+    // The ended ones fold behind one line, as beside the chat.
+    final ended = [for (final c in chats) if (!c.running) c];
+    final unfold = unfolded.contains(widget.session);
+    final shown = [for (final c in chats) if (c.running || unfold) c];
     // Other tasks while they run or once failed; ended ones are gone.
     final tasks = [for (final c in all) if (!chats.contains(c) && (c.running || c.failed)) c];
     Widget heading(String text) => Padding(
@@ -244,8 +262,19 @@ class _BackgroundTasksState extends State<BackgroundTasks> {
               clipBehavior: Clip.antiAlias,
               decoration: BoxDecoration(color: look.sheetCard, borderRadius: BorderRadius.circular(12)),
               child: Column(children: [
-                for (final (i, c) in chats.indexed) ...[
+                for (final (i, c) in shown.where((c) => c.running).indexed) ...[
                   if (i > 0) Container(height: 1, margin: const EdgeInsets.only(left: 34), color: look.rule),
+                  _ChildRow(child: c, onTap: () {
+                    Navigator.of(context).pop();
+                    open!(c.id);
+                  }),
+                ],
+                if (ended.isNotEmpty) ...[
+                  if (chats.any((c) => c.running)) Container(height: 1, color: look.rule),
+                  _Fold(words: foldWords(ended), open: unfold, onTap: () => setState(() => unfold ? unfolded.remove(widget.session) : unfolded.add(widget.session))),
+                ],
+                for (final c in shown.where((c) => !c.running)) ...[
+                  Container(height: 1, margin: const EdgeInsets.only(left: 34), color: look.rule),
                   _ChildRow(child: c, onTap: () {
                     Navigator.of(context).pop();
                     open!(c.id);
@@ -264,6 +293,42 @@ class _BackgroundTasksState extends State<BackgroundTasks> {
         ]),
       ),
     ]);
+  }
+}
+
+// The line the ended subagents fold behind: how many, and a chevron that
+// turns as it opens.
+class _Fold extends StatelessWidget {
+  const _Fold({required this.words, required this.open, required this.onTap});
+
+  final String words;
+  final bool open;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return Semantics(
+      button: true,
+      expanded: open,
+      label: words,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
+            child: Row(spacing: 12, children: [
+              Expanded(child: Text(words, style: look.text(size: TextSize.callout, color: look.ink2))),
+              Icon(open ? CupertinoIcons.chevron_up : CupertinoIcons.chevron_down, size: 14, color: look.ink3),
+            ]),
+          ),
+        ),
+      ),
+    );
   }
 }
 
