@@ -5,8 +5,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { conversation, emptyState, reduce, SessionCommandSchema, type Entry, type SessionEvent, type SessionState } from "@pirc/protocol/session";
 import { create as createPlace } from "@bufbuild/protobuf";
-import { PlaceSchema, type Place } from "@pirc/protocol";
+import { PlaceSchema, StopReason, type Place } from "@pirc/protocol";
 import { CodexSession, pastOf, type Model } from "../src/codex/model.ts";
+import { itemOf } from "../src/pircd/logderive.ts";
+
 
 const MODELS: Model[] = [
   { provider: "openai", id: "gpt-6.3-astra", name: "GPT-6.3 Astra", reasoning: true, contextWindow: 400_000, input: ["text", "image"], efforts: ["low", "medium", "high"] },
@@ -210,12 +212,92 @@ test("model and effort are taken with the next turn; marks are kept", async () =
   assert.equal(flush().info?.pinned, 5);
 });
 
-test("a failed turn says why", () => {
+const LIMIT = "You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 9:52 AM.";
+
+test("a failed turn says why: Codex's words end the turn in the conversation, as the terminal shows them", () => {
+  const { n, flush } = rig();
+  // As Codex 0.180 sends a usage limit: the error, then the turn's end.
+  n("turn/started", { turn: { id: "turn-1" } });
+  n("item/completed", { item: { type: "userMessage", id: "u1", content: [{ type: "text", text: "go on" }] } });
+  n("error", { turnId: "turn-1", willRetry: false, error: { message: LIMIT, codexErrorInfo: "usageLimitExceeded" } });
+  n("turn/completed", { turn: { id: "turn-1", status: "failed", error: { message: LIMIT, codexErrorInfo: "usageLimitExceeded" } } });
+  const s = flush();
+  assert.deepEqual([s.info?.state?.stopReason, s.info?.state?.error], [3, LIMIT]);
+  assert.deepEqual(s.entries.map((e) => e.kind.case), ["user", "agent"], "the error once, not also as a warning");
+  const e = s.entries[1];
+  assert.ok(e.kind.case === "agent");
+  assert.deepEqual([e.kind.value.blocks.length, e.kind.value.stopReason, e.kind.value.error, e.turnId], [0, 5, LIMIT, "t.turn-1"]);
+  // As today's clients get it: a reply that failed, with Codex's words.
+  const it = itemOf(e);
+  assert.ok(it?.body?.case === "assistantMessage");
+  assert.deepEqual([it.body.value.stopReason, it.body.value.errorMessage], [StopReason.ERROR, LIMIT]);
+});
+
+test("a turn that fails while its reply streams: the error is on that reply, and nowhere else", () => {
   const { n, flush } = rig();
   n("turn/started", { turn: { id: "turn-1" } });
-  n("turn/completed", { turn: { id: "turn-1", status: "failed", error: { message: "usage limit reached" } } });
+  n("item/agentMessage/delta", { itemId: "m1", delta: "Half a" });
+  n("turn/completed", { turn: { id: "turn-1", status: "failed", error: { message: "stream disconnected", additionalDetails: "after 5 tries" } } });
   const s = flush();
-  assert.deepEqual([s.info?.state?.stopReason, s.info?.state?.error], [3, "usage limit reached"]);
+  assert.deepEqual(s.entries.map((e) => e.kind.case), ["agent"]);
+  const e = s.entries[0];
+  assert.ok(e.kind.case === "agent");
+  assert.deepEqual([e.kind.value.blocks[0]?.text, e.kind.value.stopReason, e.kind.value.error], ["Half a", 5, "stream disconnected\n\nafter 5 tries"]);
+});
+
+test("a failed turn in the history read again ends on Codex's words too", () => {
+  const { flush } = rig([
+    { id: "turn-a", status: "failed", completedAt: 1_700_000_100, error: { message: LIMIT }, items: [{ type: "userMessage", id: "i1", content: [{ type: "text", text: "go on" }], startedAtMs: 1_700_000_000_000 }] },
+    { id: "turn-b", status: "failed", error: { message: "server overloaded" }, items: [{ type: "agentMessage", id: "i2", text: "Partly" }] },
+    { id: "turn-c", status: "completed", items: [{ type: "agentMessage", id: "i3", text: "Done." }] },
+  ]);
+  const s = flush();
+  const shown = s.entries.map((e) => (e.kind.case === "agent" ? [e.kind.value.blocks.map((b) => b.text).join(""), e.kind.value.stopReason, e.kind.value.error] : [e.kind.case]));
+  assert.deepEqual(shown, [["user"], ["", 5, LIMIT], ["Partly", 5, "server overloaded"], ["Done.", 1, ""]]);
+  assert.equal(s.entries[1].at, 1_700_000_100_000n);
+});
+
+test("an error Codex tries again after shows beside the session until the turn moves on, and is not in the conversation", () => {
+  const { n, flush } = rig();
+  n("turn/started", { turn: { id: "turn-1" } });
+  n("error", { turnId: "turn-1", willRetry: true, error: { message: "Reconnecting... 1/5" } });
+  n("error", { turnId: "turn-1", willRetry: true, error: { message: "Reconnecting... 2/5" } });
+  let s = flush();
+  assert.deepEqual(s.panels?.statuses.map((x) => [x.key, x.text]), [["codex", "Codex: Reconnecting... 2/5"]]);
+  assert.equal(s.entries.length, 0);
+  assert.equal(s.info?.state?.status, 2, "still working");
+  n("item/agentMessage/delta", { itemId: "m1", delta: "Back." });
+  s = flush();
+  assert.deepEqual(s.panels?.statuses ?? [], []);
+  // Gone too when the turn ends without a word more.
+  n("error", { turnId: "turn-1", willRetry: true, error: { message: "Reconnecting... 1/5" } });
+  n("turn/completed", { turn: { id: "turn-1", status: "completed" } });
+  assert.deepEqual(flush().panels?.statuses ?? [], []);
+});
+
+test("Codex's warnings are in the conversation once each, as the terminal prints them; another session's are not", () => {
+  const { n, c, flush } = rig();
+  c.onNotification("configWarning", { summary: "Unknown key `modle`", path: "/h/.codex/config.toml", details: "Did you mean `model`?" });
+  c.onNotification("configWarning", { summary: "Unknown key `modle`", path: "/h/.codex/config.toml", details: "Did you mean `model`?" });
+  c.onNotification("deprecationNotice", { summary: "`--full-auto` is deprecated" });
+  c.onNotification("warning", { message: "Low disk space", threadId: null });
+  c.onNotification("warning", { message: "Another session's", threadId: "thr-other" });
+  n("mcpServer/startupStatus/updated", { name: "docs", status: "starting" });
+  n("mcpServer/startupStatus/updated", { name: "docs", status: "failed", error: "spawn ENOENT" });
+  n("turn/started", { turn: { id: "turn-1" } });
+  n("guardianWarning", { message: "This command reads your SSH keys" });
+  n("model/rerouted", { turnId: "turn-1", fromModel: "gpt-6.3-astra", toModel: "gpt-6.2-sol", reason: "highRiskCyberActivity" });
+  const s = flush();
+  const said = s.entries.map((e) => (e.kind.case === "custom" ? [e.kind.value.label, e.kind.value.markdown, e.turnId] : [e.kind.case]));
+  assert.deepEqual(said, [
+    ["Codex warning", "Unknown key `modle`\n\nIn /h/.codex/config.toml.\n\nDid you mean `model`?", ""],
+    ["Codex warning", "`--full-auto` is deprecated", ""],
+    ["Codex warning", "Low disk space", ""],
+    ["Codex warning", "MCP server docs did not start: spawn ENOENT", ""],
+    ["Codex warning", "This command reads your SSH keys", "t.turn-1"],
+    ["Codex warning", "This turn moved from gpt-6.3-astra to gpt-6.2-sol: Codex judged it high-risk cyber activity.", "t.turn-1"],
+  ]);
+  assert.equal(itemOf(s.entries[0])?.body?.case, "extensionMessage");
 });
 
 test("the terminal's place is in the info, and a change of it follows", () => {

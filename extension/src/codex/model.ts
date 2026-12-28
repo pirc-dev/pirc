@@ -74,6 +74,12 @@ export class CodexSession {
   private name = "";
   private lastReply = "";
   private noticeNumber: bigint | undefined;
+  // What Codex says while it tries a request again (a stream cut, a server
+  // busy), shown as the terminal shows it until the turn moves on.
+  private retrying = "";
+  // The warnings shown in this run, once each.
+  private warned = new Set<string>();
+  private warnN = 0;
   // The session's thread and its subagents' threads.
   private family = new Set<string>();
   // Codex's requests open, by their request's id here.
@@ -204,6 +210,14 @@ export class CodexSession {
           if (item.status !== "inProgress") out.push(this.resultEntry(callId, item, turnId, BigInt(Math.max(0, Math.floor(Number(item.completedAtMs ?? 0)) || 0)) || at));
         }
       }
+      // A turn that failed ends on Codex's words for it, as the terminal
+      // shows it: on its last reply when it ends on one, else on its own.
+      if (t.status === "failed") {
+        const error = turnError(t);
+        const last = out.at(-1);
+        if (last?.turnId === turnId && last.kind?.case === "agent" && !last.cut && last.kind.value.blocks?.every((b) => b.kind === 1)) last.kind.value = { ...last.kind.value, stopReason: 5, error };
+        else out.push({ id: this.id(`h${n++}`), turnId, at: BigInt(Math.max(0, Number((t as Item).completedAt ?? 0) * 1000) || 0) || (last?.at as bigint | undefined) || 0n, kind: { case: "agent", value: { blocks: [], stopReason: 5, error } } });
+      }
     }
     this.model.write(out);
   }
@@ -216,7 +230,7 @@ export class CodexSession {
     if (p.item?.type === "collabAgentToolCall") for (const t of (p.item.receiverThreadIds ?? []) as string[]) this.family.add(t);
     if (method === "serverRequest/resolved") return this.resolved(String(p.requestId));
     // A subagent's thread: only what waits on the person comes through.
-    if (p.threadId !== undefined && p.threadId !== this.thread) {
+    if (p.threadId != null && p.threadId !== this.thread) {
       if (method === "item/started" && p.item?.type === "fileChange") this.changing.set(p.item.id, p.item.changes ?? []);
       return;
     }
@@ -228,14 +242,32 @@ export class CodexSession {
         this.failed = "";
         return this.setWorking(true);
       case "turn/completed":
+        this.retried();
         return this.turnEnded(p.turn ?? {});
+      case "error":
+        return this.errorSaid(p);
+      case "warning":
+      case "guardianWarning":
+        return this.warn(String(p.message ?? ""));
+      case "configWarning":
+      case "deprecationNotice":
+        return this.warn([String(p.summary ?? ""), p.path ? `In ${p.path}.` : "", String(p.details ?? "")].filter((x) => x.trim()).join("\n\n"));
+      case "mcpServer/startupStatus/updated":
+        if (p.status === "failed") return this.warn(`MCP server ${p.name} did not start${p.error ? `: ${p.error}` : ""}`);
+        return;
+      case "model/rerouted":
+        return this.warn(`This turn moved from ${p.fromModel} to ${p.toModel}${p.reason === "highRiskCyberActivity" ? ": Codex judged it high-risk cyber activity" : ""}.`);
       case "item/started":
+        this.retried();
         return this.itemStarted(p.item ?? {});
       case "item/completed":
+        this.retried();
         return this.itemCompleted(p.item ?? {});
       case "item/agentMessage/delta":
+        this.retried();
         return this.delta(String(p.itemId), 1, String(p.delta ?? ""));
       case "item/reasoning/summaryTextDelta":
+        this.retried();
         return this.delta(String(p.itemId), 2, String(p.delta ?? ""));
       case "item/commandExecution/outputDelta": {
         const id = this.callId(String(p.itemId));
@@ -298,7 +330,7 @@ export class CodexSession {
   private turnEnded(t: Item): void {
     const status = String(t.status ?? "completed");
     this.stopped = status === "interrupted";
-    this.failed = status === "failed" ? String(t.error?.message ?? "the turn failed") : "";
+    this.failed = status === "failed" ? turnError(t) : "";
     this.stopping = false;
     // A call still going ends cancelled, a reply still streaming stopped.
     const tools = this.model.state.live?.tools ?? {};
@@ -306,7 +338,11 @@ export class CodexSession {
     const at = BigInt(this.now());
     if (open.length) this.model.write(open.map((callId) => ({ id: `${callId}:r`, turnId: tools[callId].turnId, at, kind: { case: "result" as const, value: { callId, status: 5 } } })), { endTools: open });
     for (const id of Object.keys(this.model.state.live?.tools ?? {})) this.model.setTool(id, undefined);
-    for (const r of [...(this.model.state.live?.replies ?? [])]) this.closeReply(r.id, this.failed ? 5 : 3);
+    let told = false;
+    for (const r of [...(this.model.state.live?.replies ?? [])]) told = this.closeReply(r.id, this.failed ? 5 : 3, this.failed) || told;
+    // Codex's words for a failure are in the conversation, as the terminal
+    // shows them: on the reply it cut, else on their own.
+    if (this.failed && !told) this.model.write([{ id: this.id(`f.${t.id ?? this.turns}`), turnId: this.turnId(), at, kind: { case: "agent", value: { blocks: [], stopReason: 5, error: this.failed } } }]);
     if (this.failed) this.notify(2, `The turn failed: ${this.failed}`);
     else if (!this.stopped && this.lastReply) this.notify(1, this.lastReply);
     this.lastReply = "";
@@ -388,12 +424,45 @@ export class CodexSession {
   }
 
   // A live reply that will not end on its own, written as it stands.
-  private closeReply(id: string, stopReason: number): void {
+  // Whether it wrote one with the error.
+  private closeReply(id: string, stopReason: number, error = ""): boolean {
     this.model.release(id);
     const r = this.model.reply(id);
     if (r?.kind.case === "agent" && r.kind.value.blocks.length) {
-      this.model.write([{ id: r.id, turnId: r.turnId, at: r.at, cut: r.cut, kind: { case: "agent", value: { blocks: r.kind.value.blocks.map((b) => ({ kind: b.kind, text: b.text })), model: r.kind.value.model, stopReason } } }], { endReply: r.id });
-    } else if (r) this.model.setReply(r.id, undefined);
+      const text = r.kind.value.blocks.some((b) => b.kind === 1);
+      this.model.write([{ id: r.id, turnId: r.turnId, at: r.at, cut: r.cut, kind: { case: "agent", value: { blocks: r.kind.value.blocks.map((b) => ({ kind: b.kind, text: b.text })), model: r.kind.value.model, stopReason, error: text ? error : "" } } }], { endReply: r.id });
+      return text && !!error;
+    }
+    if (r) this.model.setReply(r.id, undefined);
+    return false;
+  }
+
+  // Codex's error: one it tries again after shows until the turn moves on;
+  // one that ends the turn comes with the turn's end (turnEnded).
+  private errorSaid(p: Item): void {
+    const message = String(p.error?.message ?? "").trim();
+    if (!message) return;
+    if (p.willRetry) {
+      if (message === this.retrying) return;
+      this.retrying = message;
+      return this.model.panels({ statuses: [{ key: "codex", text: `Codex: ${message}` }] });
+    }
+    if (!this.working) this.warn(message, "Codex error");
+  }
+
+  private retried(): void {
+    if (!this.retrying) return;
+    this.retrying = "";
+    this.model.panels({});
+  }
+
+  // A warning of Codex's, in the conversation where the terminal prints it,
+  // once a run.
+  private warn(text: string, label = "Codex warning"): void {
+    const said = text.trim();
+    if (!said || this.warned.has(said) || !this.model) return;
+    this.warned.add(said);
+    this.model.write([{ id: this.id(`w${this.warnN++}`), turnId: this.working ? this.turnId() : "", at: BigInt(this.now()), ...this.cut(said, (x) => ({ kind: { case: "custom" as const, value: { label, markdown: x } } })) }]);
   }
 
   // A message to Codex: one sent from here carries who sent it.
@@ -837,4 +906,11 @@ function previewText(text: string, attachments: Attachment[]): string {
   const files = attachments.length - photos;
   if (files) return files > 1 ? `${files} files` : `A file: ${attachments.find((a) => !a.mediaType.startsWith("image/"))!.name}`;
   return photos > 1 ? `${photos} images` : photos ? "An image" : "";
+}
+
+// Codex's words for a failed turn, as its terminal shows them.
+function turnError(t: Item): string {
+  const e = t.error ?? {};
+  const message = String(e.message ?? "").trim() || "the turn failed";
+  return e.additionalDetails ? `${message}\n\n${String(e.additionalDetails).trim()}` : message;
 }
