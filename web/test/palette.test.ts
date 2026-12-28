@@ -41,3 +41,13 @@ test("a word of a session's name outranks the same word in what it runs", () => 
   const all = [c("a", "release notes", "Claude Code"), c("b", "landing page", "Claude Code"), c("c", "web-claude", "Claude Code")];
   assert.deepEqual(narrow(all, "claude").map((x) => x.key), ["c", "a", "b"]);
 });
+
+test("the session named exactly what is typed comes first, even where other names start with it", () => {
+  const c = (key: string): Choice => ({ key, group: "Sessions", label: key, sub: "laptop · main" }) as Choice;
+  const all = ["web-app-claude", "web-app-mobile", "web-app-ui", "web-app"].map(c);
+  assert.equal(narrow(all, "web-app")[0].key, "web-app");
+  assert.equal(narrow(all, "Web-App ")[0].key, "web-app");
+  assert.deepEqual(narrow(all, "app-ui").map((x) => x.key), ["web-app-ui"]);
+  assert.equal(score({ label: "a-b" }, "-"), 1);
+  assert.equal(score({ label: "ab" }, "-"), undefined);
+});

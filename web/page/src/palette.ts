@@ -52,8 +52,9 @@ export function waitingThenRecent(sessions: SessionView[], news: Set<string>, op
 }
 
 // How well a choice matches what is typed, or undefined if it does not:
-// each word typed starts a word of its label (best), starts a word of the
-// rest, or is in it.
+// the label itself (best), then the label starting with it, then each word
+// typed starting a word of its label, starting a word of the rest, or in
+// it. Words are split as labels are, so "web-app" is two words.
 export function score(c: Pick<Choice, "label" | "sub" | "words">, query: string): number | undefined {
   const q = query.trim().toLowerCase();
   if (!q) return 0;
@@ -62,8 +63,11 @@ export function score(c: Pick<Choice, "label" | "sub" | "words">, query: string)
   const split = (t: string) => t.split(/[^\p{L}\p{N}]+/u);
   const own = split(label);
   const starts = split(text);
-  let total = label.startsWith(q) ? 3 : 0;
-  for (const w of q.split(/\s+/)) {
+  let total = label === q ? 6 : label.startsWith(q) ? 3 : 0;
+  const words = split(q).filter(Boolean);
+  // Only signs typed: in it, or not.
+  if (!words.length) return text.includes(q) ? total + 1 : undefined;
+  for (const w of words) {
     if (own.some((x) => x.startsWith(w))) total += 3;
     else if (starts.some((x) => x.startsWith(w))) total += 2;
     else if (text.includes(w)) total += 1;
