@@ -91,7 +91,7 @@ String? _oneGroup(List<SessionView> list) {
 
 // What a search reads, as the web page's: the title, the first message,
 // where it runs, its folder and model, and the latest message; a row
-// marks what matched in its name.
+// marks what matched in its name. Those whose title matches come first.
 String _searched(SessionView s) => '${title(s)} ${s.first ?? ''} ${where(s)} ${details(s)} ${s.last?.text ?? ''}';
 
 class _Group {
@@ -406,7 +406,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
         final liveLaunchers = connected(launchers);
         final mine = host == null ? null : launchers.where((l) => machineOf(l.session) == host).firstOrNull;
         final empty = _filter || query.isNotEmpty ? const <Launcher>[] : [for (final l in launchers) if (!hosts.containsKey(machineOf(l.session))) l];
-        final found = query.isEmpty ? const <({SessionView item, FuzzyMatch match})>[] : rank(query, sessions, _searched);
+        final found = query.isEmpty ? const <({SessionView item, FuzzyMatch match})>[] : rank(query, sessions, _searched, name: title);
         // With Activity on, a failed turn's row says its error, in red, and
         // a working one what it is doing now.
         _drawing.clear();

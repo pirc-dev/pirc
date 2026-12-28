@@ -41,6 +41,7 @@ const functions: Record<string, (a: Args) => unknown> = {
   ago: ([at, now]) => ago(at as number, now as number, (t, weekday) => `${weekday ? "weekday" : "date"} ${t}`),
   fuzzy: ([query, text]) => fuzzy(query as string, text as string),
   rank: ([query, texts]) => rank(query as string, texts as string[], (t) => t).map(({ item, match }) => ({ item, match })),
+  rankNamed: ([query, items]) => rank(query as string, items as string[][], (x) => x.join(" "), (x) => x[0]).map(({ item, match }) => ({ item, match })),
   imageKey: ([mimeType, data]) => imageKey(mimeType as string, Buffer.from(data as string, "base64")),
   outcome: ([m]) => outcome(fromJson(SessionMessageSchema, m as JsonObject)),
   // Each list given to one Starts in turn, and what each update returned.

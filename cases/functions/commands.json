@@ -90,7 +90,7 @@
   },
   {
    "fn": "commandMenu",
-   "about": "a prefix: matches at the word's start first",
+   "about": "a prefix: all start a word alike, so the shorter names first (fzf's tie-break), then by name",
    "args": [
     [
      {
@@ -133,10 +133,10 @@
     "re"
    ],
    "is": [
-    "release-notes",
     "reload",
     "resume",
-    "review"
+    "review",
+    "release-notes"
    ]
   },
   {
@@ -189,7 +189,7 @@
   },
   {
    "fn": "commandMenu",
-   "about": "terminal-only still found, after the rest",
+   "about": "terminal-only still found, after the rest; letters apart (l, o in release-notes) after letters together",
    "args": [
     [
      {
@@ -233,6 +233,7 @@
    ],
    "is": [
     "reload",
+    "release-notes",
     "login"
    ]
   },

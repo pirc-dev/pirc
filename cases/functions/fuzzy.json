@@ -1,5 +1,5 @@
 {
- "about": "fuzzy matching for pickers (core/fuzzy.ts); positions index UTF-16 units of the text as given",
+ "about": "fuzzy matching for every search box (core/fuzzy.ts, app/lib/core/fuzzy.dart): fzf's FuzzyMatchV2 and its chunk and begin tie-breaks, ported; positions index UTF-16 units of the text as given. The cases marked fzf's are fzf's own (src/algo/algo_test.go at f344eab, MIT), case-insensitive",
  "cases": [
   {
    "fn": "fuzzy",
@@ -9,7 +9,7 @@
     "Claude Opus 4.1 openrouter/anthropic/claude-opus-4.1"
    ],
    "is": {
-    "score": 347.3,
+    "score": 230,
     "positions": [
      7,
      8,
@@ -32,7 +32,7 @@
     "Claude Opus 4.1 openrouter/anthropic/claude-opus-4.1"
    ],
    "is": {
-    "score": 347.3,
+    "score": 230,
     "positions": [
      7,
      8,
@@ -64,7 +64,7 @@
     "anthropic/claude-sonnet-4-5"
    ],
    "is": {
-    "score": 29,
+    "score": 119,
     "positions": [
      17,
      18,
@@ -82,7 +82,7 @@
     "openai/gpt-5"
    ],
    "is": {
-    "score": 25,
+    "score": 105,
     "positions": [
      7,
      8,
@@ -102,12 +102,21 @@
   },
   {
    "fn": "fuzzy",
-   "about": "scattered letters do not match",
+   "about": "scattered letters match too, scoring low (fzf ranks rather than drops them)",
    "args": [
     "son45",
     "vendor11/model-45-instruct openrouter/vendor11/model-45-instruct"
    ],
-   "is": null
+   "is": {
+    "score": 70,
+    "positions": [
+     20,
+     27,
+     40,
+     53,
+     54
+    ]
+   }
   },
   {
    "fn": "fuzzy",
@@ -117,7 +126,7 @@
     "claude-sonnet-4-5"
    ],
    "is": {
-    "score": 19,
+    "score": 89,
     "positions": [
      0,
      7,
@@ -134,7 +143,7 @@
     "opus"
    ],
    "is": {
-    "score": 129.9,
+    "score": 56,
     "positions": [
      1,
      2,
@@ -159,10 +168,10 @@
    "about": "past letters whose lowercase is longer, and a surrogate pair",
    "args": [
     "relay",
-    "İstanbul 🙂 relay"
+    "\u0130stanbul \ud83d\ude42 relay"
    ],
    "is": {
-    "score": 198.8,
+    "score": 140,
     "positions": [
      12,
      13,
@@ -176,11 +185,11 @@
    "fn": "fuzzy",
    "about": "a letter whose lowercase is longer, in the query",
    "args": [
-    "İst",
-    "İstanbul 🙂 relay"
+    "\u0130st",
+    "\u0130stanbul \ud83d\ude42 relay"
    ],
    "is": {
-    "score": 180,
+    "score": 88,
     "positions": [
      0,
      1,
@@ -192,11 +201,11 @@
    "fn": "fuzzy",
    "about": "Greek's final sigma matches as any sigma",
    "args": [
-    "λογος",
-    "ΛΟΓΟΣ"
+    "\u03bb\u03bf\u03b3\u03bf\u03c2",
+    "\u039b\u039f\u0393\u039f\u03a3"
    ],
    "is": {
-    "score": 200,
+    "score": 140,
     "positions": [
      0,
      1,
@@ -210,11 +219,11 @@
    "fn": "fuzzy",
    "about": "and the other way",
    "args": [
-    "ΛΟΓΟΣ",
-    "ο λογος"
+    "\u039b\u039f\u0393\u039f\u03a3",
+    "\u03bf \u03bb\u03bf\u03b3\u03bf\u03c2"
    ],
    "is": {
-    "score": 199.8,
+    "score": 140,
     "positions": [
      2,
      3,
@@ -240,7 +249,7 @@
     {
      "item": "openai/o4-mini",
      "match": {
-      "score": 189,
+      "score": 104,
       "positions": [
        10,
        11,
@@ -252,7 +261,7 @@
     {
      "item": "openai/gpt-4o-mini",
      "match": {
-      "score": 188.6,
+      "score": 104,
       "positions": [
        14,
        15,
@@ -264,7 +273,7 @@
     {
      "item": "google/gemini-2.5-pro",
      "match": {
-      "score": 139.1,
+      "score": 76,
       "positions": [
        9,
        10,
@@ -291,7 +300,7 @@
     {
      "item": "google/gemini-2.5-pro",
      "match": {
-      "score": 179.3,
+      "score": 84,
       "positions": [
        7,
        8,
@@ -332,6 +341,597 @@
      "match": {
       "score": 0,
       "positions": []
+     }
+    }
+   ]
+  },
+  {
+   "fn": "fuzzy",
+   "about": "fzf's: a capital after a small letter",
+   "args": [
+    "oBZ",
+    "fooBarbaz1"
+   ],
+   "is": {
+    "score": 49,
+    "positions": [
+     2,
+     3,
+     8
+    ]
+   }
+  },
+  {
+   "fn": "fuzzy",
+   "about": "fzf's: word starts after spaces",
+   "args": [
+    "fbb",
+    "foo bar baz"
+   ],
+   "is": {
+    "score": 78,
+    "positions": [
+     0,
+     4,
+     8
+    ]
+   }
+  },
+  {
+   "fn": "fuzzy",
+   "about": "fzf's: a run starting at a capital",
+   "args": [
+    "rdoc",
+    "/AutomatorDocument.icns"
+   ],
+   "is": {
+    "score": 79,
+    "positions": [
+     9,
+     10,
+     11,
+     12
+    ]
+   }
+  },
+  {
+   "fn": "fuzzy",
+   "about": "fzf's: a word start after a slash",
+   "args": [
+    "zshc",
+    "/man1/zshcompctl.1"
+   ],
+   "is": {
+    "score": 109,
+    "positions": [
+     6,
+     7,
+     8,
+     9
+    ]
+   }
+  },
+  {
+   "fn": "fuzzy",
+   "about": "fzf's: word starts after signs and a slash, over a gap",
+   "args": [
+    "zshc",
+    "/.oh-my-zsh/cache"
+   ],
+   "is": {
+    "score": 102,
+    "positions": [
+     8,
+     9,
+     10,
+     12
+    ]
+   }
+  },
+  {
+   "fn": "fuzzy",
+   "about": "fzf's: a sign at the start is a word start",
+   "args": [
+    ".vimrc",
+    ".vimrc"
+   ],
+   "is": {
+    "score": 166,
+    "positions": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5
+    ]
+   }
+  },
+  {
+   "fn": "fuzzy",
+   "about": "fzf's: a sign after a slash takes the slash's bonus",
+   "args": [
+    ".vimrc",
+    "/.vimrc"
+   ],
+   "is": {
+    "score": 159,
+    "positions": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "fn": "fuzzy",
+   "about": "fzf's: a sign within a word",
+   "args": [
+    ".vimrc",
+    "a.vimrc"
+   ],
+   "is": {
+    "score": 152,
+    "positions": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "fn": "fuzzy",
+   "about": "fzf's: digits after letters",
+   "args": [
+    "12356",
+    "ab0123 456"
+   ],
+   "is": {
+    "score": 88,
+    "positions": [
+     3,
+     4,
+     5,
+     8,
+     9
+    ]
+   }
+  },
+  {
+   "fn": "fuzzy",
+   "about": "fzf's: digits after letters, the first a word start",
+   "args": [
+    "12356",
+    "abc123 456"
+   ],
+   "is": {
+    "score": 108,
+    "positions": [
+     3,
+     4,
+     5,
+     8,
+     9
+    ]
+   }
+  },
+  {
+   "fn": "fuzzy",
+   "about": "fzf's: word starts after slashes",
+   "args": [
+    "fbb",
+    "foo/bar/baz"
+   ],
+   "is": {
+    "score": 76,
+    "positions": [
+     0,
+     4,
+     8
+    ]
+   }
+  },
+  {
+   "fn": "fuzzy",
+   "about": "fzf's: capitals within a word",
+   "args": [
+    "fbb",
+    "fooBarBaz"
+   ],
+   "is": {
+    "score": 74,
+    "positions": [
+     0,
+     3,
+     6
+    ]
+   }
+  },
+  {
+   "fn": "fuzzy",
+   "about": "fzf's: the best of two places",
+   "args": [
+    "fbb",
+    "foo barbaz"
+   ],
+   "is": {
+    "score": 69,
+    "positions": [
+     0,
+     4,
+     7
+    ]
+   }
+  },
+  {
+   "fn": "fuzzy",
+   "about": "fzf's: letters together past a capital",
+   "args": [
+    "foob",
+    "fooBar Baz"
+   ],
+   "is": {
+    "score": 114,
+    "positions": [
+     0,
+     1,
+     2,
+     3
+    ]
+   }
+  },
+  {
+   "fn": "fuzzy",
+   "about": "fzf's: letters together across a dash",
+   "args": [
+    "foo-b",
+    "xFoo-Bar Baz"
+   ],
+   "is": {
+    "score": 124,
+    "positions": [
+     1,
+     2,
+     3,
+     4,
+     5
+    ]
+   }
+  },
+  {
+   "fn": "fuzzy",
+   "about": "fzf's: a run keeps its first letter's bonus",
+   "args": [
+    "o-ba",
+    "foo-bar"
+   ],
+   "is": {
+    "score": 88,
+    "positions": [
+     2,
+     3,
+     4,
+     5
+    ]
+   }
+  },
+  {
+   "fn": "rank",
+   "about": "the name typed whole comes before longer names that start with it (fzf's chunk tie-break), whatever the order given",
+   "args": [
+    "web-app",
+    [
+     "web-app-claude",
+     "web-app-mobile",
+     "web-app-ui",
+     "web-app"
+    ]
+   ],
+   "is": [
+    {
+     "item": "web-app",
+     "match": {
+      "score": 192,
+      "positions": [
+       0,
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ]
+     }
+    },
+    {
+     "item": "web-app-ui",
+     "match": {
+      "score": 192,
+      "positions": [
+       0,
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ]
+     }
+    },
+    {
+     "item": "web-app-claude",
+     "match": {
+      "score": 192,
+      "positions": [
+       0,
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ]
+     }
+    },
+    {
+     "item": "web-app-mobile",
+     "match": {
+      "score": 192,
+      "positions": [
+       0,
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "fn": "rank",
+   "about": "within a longer text: the run between spaces around the match decides",
+   "args": [
+    "web-app",
+    [
+     "web-app-claude laptop main",
+     "web-app laptop main"
+    ]
+   ],
+   "is": [
+    {
+     "item": "web-app laptop main",
+     "match": {
+      "score": 192,
+      "positions": [
+       0,
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ]
+     }
+    },
+    {
+     "item": "web-app-claude laptop main",
+     "match": {
+      "score": 192,
+      "positions": [
+       0,
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "fn": "rank",
+   "about": "a dash typed matches the dash in a name",
+   "args": [
+    "app-ui",
+    [
+     "web-app-claude",
+     "web-app-ui",
+     "web-app"
+    ]
+   ],
+   "is": [
+    {
+     "item": "web-app-ui",
+     "match": {
+      "score": 152,
+      "positions": [
+       4,
+       5,
+       6,
+       7,
+       8,
+       9
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "fn": "rank",
+   "about": "an equal score and run: the match ending sooner first (fzf's begin tie-break)",
+   "args": [
+    "relay",
+    [
+     "Roll the relay out",
+     "Relay latency panel"
+    ]
+   ],
+   "is": [
+    {
+     "item": "Relay latency panel",
+     "match": {
+      "score": 140,
+      "positions": [
+       0,
+       1,
+       2,
+       3,
+       4
+      ]
+     }
+    },
+    {
+     "item": "Roll the relay out",
+     "match": {
+      "score": 140,
+      "positions": [
+       9,
+       10,
+       11,
+       12,
+       13
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "fn": "rankNamed",
+   "about": "a match in the name comes before one only in the rest, even scoring less",
+   "args": [
+    "claude",
+    [
+     [
+      "release notes",
+      "Claude Code"
+     ],
+     [
+      "web-claude",
+      "Claude Code"
+     ]
+    ]
+   ],
+   "is": [
+    {
+     "item": [
+      "web-claude",
+      "Claude Code"
+     ],
+     "match": {
+      "score": 166,
+      "positions": [
+       11,
+       12,
+       13,
+       14,
+       15,
+       16
+      ]
+     }
+    },
+    {
+     "item": [
+      "release notes",
+      "Claude Code"
+     ],
+     "match": {
+      "score": 166,
+      "positions": [
+       14,
+       15,
+       16,
+       17,
+       18,
+       19
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "fn": "rankNamed",
+   "about": "the name typed whole first among names that start with it",
+   "args": [
+    "web-app",
+    [
+     [
+      "web-app-ui",
+      "laptop main"
+     ],
+     [
+      "web-app",
+      "laptop main"
+     ],
+     [
+      "notes",
+      "web-app"
+     ]
+    ]
+   ],
+   "is": [
+    {
+     "item": [
+      "web-app",
+      "laptop main"
+     ],
+     "match": {
+      "score": 192,
+      "positions": [
+       0,
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ]
+     }
+    },
+    {
+     "item": [
+      "web-app-ui",
+      "laptop main"
+     ],
+     "match": {
+      "score": 192,
+      "positions": [
+       0,
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ]
+     }
+    },
+    {
+     "item": [
+      "notes",
+      "web-app"
+     ],
+     "match": {
+      "score": 192,
+      "positions": [
+       6,
+       7,
+       8,
+       9,
+       10,
+       11,
+       12
+      ]
      }
     }
    ]

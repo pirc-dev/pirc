@@ -569,6 +569,16 @@ not in `web/`, since they belong to neither client.
   start. ↑ and ↓ choose, Enter runs, Esc closes. Works wherever the focus
   is, and with the letter keys turned off. Not on a phone, where the search
   finds sessions and a chat's actions are one tap.
+- **Every search box matches as fzf does** (`core/fuzzy.ts`, and the app's
+  `core/fuzzy.dart`, held to the same answers by
+  `cases/functions/fuzzy.json`): ⌘K, the list's search, the model and
+  folder pickers and the `/` menu. Each word typed is found by its letters
+  in order, case ignored, scored higher at the start of a word and for
+  letters together. Ties go to the shorter run between spaces around the
+  match, so a session named exactly what is typed comes before those whose
+  names start with it, then to the match ending sooner. A match in a
+  session's name, or a ⌘K item's label, comes before one found only in the
+  rest. Letters far apart still match, last: fzf's choice, kept.
 - **Keys on a computer**: j and k
   move through the rows of the list and Enter opens one; n opens the next
   session waiting for the reader (those asking a question, then those

@@ -2,6 +2,7 @@
 // waiting on the person first, then recent ones; what can be done to the
 // open session; ways to move; and, once something is typed, every session,
 // computer and setting that matches.
+import { rank } from "../../core/fuzzy.ts";
 import type { SessionView } from "../../core/view.ts";
 import { need, type Need } from "./activity.ts";
 
@@ -51,36 +52,12 @@ export function waitingThenRecent(sessions: SessionView[], news: Set<string>, op
     .slice(0, limit);
 }
 
-// How well a choice matches what is typed, or undefined if it does not:
-// the label itself (best), then the label starting with it, then each word
-// typed starting a word of its label, starting a word of the rest, or in
-// it. Words are split as labels are, so "web-app" is two words.
-export function score(c: Pick<Choice, "label" | "sub" | "words">, query: string): number | undefined {
-  const q = query.trim().toLowerCase();
-  if (!q) return 0;
-  const label = c.label.toLowerCase();
-  const text = [label, c.sub, c.words].filter(Boolean).join(" ").toLowerCase();
-  const split = (t: string) => t.split(/[^\p{L}\p{N}]+/u);
-  const own = split(label);
-  const starts = split(text);
-  let total = label === q ? 6 : label.startsWith(q) ? 3 : 0;
-  const words = split(q).filter(Boolean);
-  // Only signs typed: in it, or not.
-  if (!words.length) return text.includes(q) ? total + 1 : undefined;
-  for (const w of words) {
-    if (own.some((x) => x.startsWith(w))) total += 3;
-    else if (starts.some((x) => x.startsWith(w))) total += 2;
-    else if (text.includes(w)) total += 1;
-    else return undefined;
-  }
-  return total;
-}
-
 // The choices that match, by group in the order given, the best first in
-// each.
+// each, as every search box ranks (core/fuzzy.ts): those whose label
+// matches before those found only by the rest.
 export function narrow(choices: Choice[], query: string): Choice[] {
   if (!query.trim()) return choices;
-  const scored = choices.map((c, i) => ({ c, i, s: score(c, query) })).filter((x) => x.s !== undefined);
-  const groups = [...new Set(scored.map((x) => x.c.group))];
-  return groups.flatMap((g) => scored.filter((x) => x.c.group === g).sort((a, b) => b.s! - a.s! || a.i - b.i).map((x) => x.c));
+  const found = rank(query, choices, (c) => [c.label, c.sub, c.words].filter(Boolean).join(" "), (c) => c.label).map((x) => x.item);
+  const groups = [...new Set(found.map((c) => c.group))];
+  return groups.flatMap((g) => found.filter((c) => c.group === g));
 }

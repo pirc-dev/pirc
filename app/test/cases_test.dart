@@ -92,6 +92,11 @@ Object? call(String fn, List<Object?> a) {
       return [
         for (final r in rank(a[0] as String, (a[1] as List).cast<String>(), (t) => t)) {'item': r.item, 'match': r.match.toJson()},
       ];
+    case 'rankNamed':
+      return [
+        for (final r in rank(a[0] as String, [for (final x in a[1] as List) (x as List).cast<String>()], (x) => x.join(' '), name: (x) => x[0]))
+          {'item': r.item, 'match': r.match.toJson()},
+      ];
     case 'imageKey':
       return imageKey(a[0] as String, base64.decode(a[1] as String));
     case 'outcome':

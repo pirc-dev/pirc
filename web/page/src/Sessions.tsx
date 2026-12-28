@@ -111,7 +111,8 @@ function oneGroup(list: SessionView[]): string | undefined {
 
 // What a search reads: the title, the first message, where it runs, its
 // folder and model, and the latest message. A result marks what matched in
-// the two it shows, the title and where it runs.
+// the two it shows, the title and where it runs. Those whose title matches
+// come first.
 const searched = (s: SessionView) => `${title(s)} ${s.first ?? ""} ${where(s)} ${details(s)} ${s.last?.text ?? ""}`;
 
 const hostOf = (s: SessionView) => s.hostLabel || s.hostname;
@@ -347,7 +348,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
   // The machines with a launcher and no sessions, but for a count shown.
   const empty = filter ? [] : launchers.filter((l) => !hosts.has(hostOf(l.session)));
   const why = (h: string, l: Launcher) => setNotice({ text: l.offlineSince ? `Can't start agents on ${h}: it has been offline since ${since(l.offlineSince, now)}.` : `Can't start agents on ${h}: ${l.session.launcherUnavailable}`, bad: true });
-  const found = useMemo(() => (query.trim() ? rank(query, listedHere, searched) : []),
+  const found = useMemo(() => (query.trim() ? rank(query, listedHere, searched, title) : []),
     // listedHere is derived from these.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [query, p.sessions, host, group, filter]);

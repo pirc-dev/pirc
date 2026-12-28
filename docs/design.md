@@ -2028,7 +2028,16 @@ Anything adapted keeps Remote Pi's MIT copyright notice ("Copyright (c) 2026
 Jacob Moura") and is listed here and in a `NOTICE` file, with the upstream
 commit it came from.
 
-Nothing is adapted at present. The patched copy of the Dart package
+Adapted: fzf's matching (github.com/junegunn/fzf, MIT, "Copyright (c)
+2013-2026 Junegunn Choi"), its FuzzyMatchV2 (`src/algo/algo.go`) and its
+chunk and begin tie-breaks (`src/result.go`) at f344eab, ported to
+`web/core/fuzzy.ts` and `app/lib/core/fuzzy.dart`, which every search box
+uses; fzf's own case-insensitive test cases are among
+`cases/functions/fuzzy.json`'s. A proven matcher rather than one written here: its tie-breaks settle
+what a new one tends to miss, such as a name typed whole among longer
+names that start with it.
+
+The patched copy of the Dart package
 `cryptography` (`third_party/dart-cryptography/`) and the test vectors in
 `cases/e2e/` (ed25519-speccheck's, the CFRG's HPKE vector and CPace's
 draft-21 vectors) went with the hosted relay's first cryptography
