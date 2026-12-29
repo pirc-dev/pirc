@@ -5,7 +5,9 @@
 // computer, and Codex does not say which: one is taken as the session's
 // when its command names the session (codex resume <id>), or else when it
 // is the only Codex terminal in the session's folder that names no other
-// session. Otherwise the session has no place, rather than a wrong one.
+// session, or else when it is the only one of those whose screen shows what
+// was last said in the session. Otherwise the session has no place, rather
+// than a wrong one.
 // Its place is then found as pi's is (place.ts), from that process's
 // environment and with that process as the one in the pane.
 import { readFileSync, readlinkSync } from "node:fs";
@@ -13,6 +15,9 @@ import { basename } from "node:path";
 
 import type { Place } from "@pirc/protocol";
 
+import { runTool } from "../launching.ts";
+import { openedOf } from "../opened.ts";
+import { paneOf } from "../pane.ts";
 import { detectPlace, run as runCmd } from "../place.ts";
 
 export type Run = (cmd: string, args: string[], env: NodeJS.ProcessEnv) => Promise<string>;
@@ -48,14 +53,49 @@ export function terminals(procs: Proc[]): Proc[] {
 }
 
 /**
- * The terminal of the session thread, in folder, among Codex's terminals,
- * each with its working folder: undefined when none can be told.
+ * The terminals that may be the session thread's, in folder, among Codex's
+ * terminals, each with its working folder: the ones whose command names
+ * it, or else the ones in its folder that name no session.
  */
-export function terminalOf(thread: string, folder: string, ts: (Proc & { cwd?: string })[]): Proc | undefined {
+export function candidates(thread: string, folder: string, ts: (Proc & { cwd?: string })[]): Proc[] {
   const named = ts.filter((t) => t.args.includes(thread));
-  if (named.length) return named.length === 1 ? named[0] : undefined;
-  const here = ts.filter((t) => t.cwd === folder && !t.args.some((a) => UUID.test(a)));
-  return here.length === 1 ? here[0] : undefined;
+  if (named.length) return named;
+  return ts.filter((t) => t.cwd === folder && !t.args.some((a) => UUID.test(a)));
+}
+
+/** The terminal of the session thread, when only one may be its. */
+export function terminalOf(thread: string, folder: string, ts: (Proc & { cwd?: string })[]): Proc | undefined {
+  const c = candidates(thread, folder, ts);
+  return c.length === 1 ? c[0] : undefined;
+}
+
+// Text as a screen may show it: without spaces, line breaks and the marks
+// a terminal renders Markdown and prompts with, so that a wrapped or styled
+// line still matches.
+const squash = (t: string): string => t.replace(/[\s*`_#>•│|─›❯-]/g, "");
+// Shorter than this, a text may well be on another screen too.
+const SAID_MIN = 16;
+const SAID_PART = 48;
+
+/**
+ * Of several screens, the one that alone shows what was said in the
+ * session: each text's start and end are looked for, and one found on one
+ * screen only names it, unless another names a different one.
+ */
+export function shownOn(said: string[], screens: (string | undefined)[]): number | undefined {
+  const shown = screens.map((x) => (x === undefined ? undefined : squash(x)));
+  let found: number | undefined;
+  for (const text of said) {
+    const t = squash(text);
+    if (t.length < SAID_MIN) continue;
+    for (const part of new Set([t.slice(0, SAID_PART), t.slice(-SAID_PART)])) {
+      const on = shown.flatMap((x, i) => (x?.includes(part) ? [i] : []));
+      if (on.length !== 1) continue;
+      if (found !== undefined && found !== on[0]) return undefined;
+      found = on[0];
+    }
+  }
+  return found;
 }
 
 /** The variables of place among a process's environment as ps -E gives it after the command. */
@@ -83,6 +123,8 @@ export interface Look {
   env(pid: number): Promise<Record<string, string>>;
   /** Its place, from those variables, with pid as the process in the pane. */
   place(env: NodeJS.ProcessEnv, pid: number): Promise<Place | undefined>;
+  /** What its pane shows, from those variables; undefined when it cannot be read. */
+  screen(env: NodeJS.ProcessEnv, pid: number): Promise<string | undefined>;
 }
 
 export const look: Look = {
@@ -118,19 +160,29 @@ export const look: Look = {
     }
   },
   place: (env, pid) => detectPlace(env, undefined, pid),
+  async screen(env, pid) {
+    const o = await openedOf(env, pid).catch(() => undefined);
+    return o ? (await paneOf(o, runTool).read().catch(() => undefined))?.screen : undefined;
+  },
 };
 
 /** Where the session thread, in folder, shows: its terminal's place, when that is known. */
-export async function codexPlace(thread: string, folder: string, l: Look = look): Promise<Place | undefined> {
+export async function codexPlace(thread: string, folder: string, l: Look = look, said: () => string[] = () => []): Promise<Place | undefined> {
   const procs: Proc[] = [];
   for (const line of (await l.run("ps", ["-A", "-ww", "-o", "pid=,ppid=,args="], process.env)).split("\n")) {
     const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
     if (m) procs.push({ pid: Number(m[1]), ppid: Number(m[2]), args: m[3]!.trim().split(/\s+/) });
   }
   const ts = await Promise.all(terminals(procs).map(async (t) => ({ ...t, cwd: await l.cwd(t.pid) })));
-  const t = terminalOf(thread, folder, ts);
-  if (!t) return undefined;
-  const env: NodeJS.ProcessEnv = { ...process.env };
-  for (const k of PLACE_KEYS) delete env[k];
-  return l.place({ ...env, ...(await l.env(t.pid)) }, t.pid);
+  const c = candidates(thread, folder, ts);
+  if (!c.length) return undefined;
+  const base: NodeJS.ProcessEnv = { ...process.env };
+  for (const k of PLACE_KEYS) delete base[k];
+  const envs = await Promise.all(c.map(async (t) => ({ ...base, ...(await l.env(t.pid)) })));
+  let i: number | undefined = 0;
+  if (c.length > 1) {
+    const texts = said();
+    i = texts.length ? shownOn(texts, await Promise.all(c.map((t, j) => l.screen(envs[j]!, t.pid).catch(() => undefined)))) : undefined;
+  }
+  return i === undefined ? undefined : l.place(envs[i]!, c[i]!.pid);
 }

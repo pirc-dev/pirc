@@ -243,6 +243,14 @@ async function bridge(thread: string): Promise<void> {
     },
   );
   let codex: CodexSession | undefined;
+  // The session's last few prompts and replies: what its terminal's screen
+  // shows, when its terminal must be told from others (terminal.ts).
+  const said: string[] = [];
+  const say = (text: string | undefined): void => {
+    if (!text?.trim()) return;
+    said.push(text);
+    if (said.length > 4) said.shift();
+  };
   // Where the session's terminal is, checked every so often.
   let places: PlaceTracker | undefined;
 
@@ -368,8 +376,10 @@ async function bridge(thread: string): Promise<void> {
       for (const item of t.items ?? []) {
         if (item.type === "userMessage") {
           const text = textOf(item.content);
+          say(text);
           if (text) s.history.user(text);
         } else if (item.type === "agentMessage") {
+          say(item.text);
           if (item.text) s.history.assistant(item.text);
         } else {
           const call = tool(item);
@@ -601,6 +611,7 @@ async function bridge(thread: string): Promise<void> {
       // Another session's request is answered by its own bridge.
       return;
     }
+    if (m.method === "item/completed" && p.threadId === thread) say(p.item?.type === "userMessage" ? textOf(p.item.content) : p.item?.type === "agentMessage" ? p.item.text : undefined);
     try {
       if (p.threadId !== undefined && p.threadId !== thread) {
         // A subagent's thread: only what waits on the person comes through.
@@ -719,7 +730,7 @@ async function bridge(thread: string): Promise<void> {
     const p = new PlaceTracker(
       () => codex?.placeChanged(),
       (e) => s.log(`where the terminal is: ${(e as Error).message ?? e}`),
-      () => codexPlace(thread, folder),
+      () => codexPlace(thread, folder, undefined, () => said),
     );
     places = p;
     await p.refresh();
