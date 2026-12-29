@@ -590,6 +590,8 @@ func TestUsersCounted(t *testing.T) {
 	a := startAPI(t, false)
 	h := a.register(map[string]string{"platform": "fcm", "token": "abc:DEF-123_x", "app": "dev.pirc.app"})
 	h2 := a.register(map[string]string{"platform": "fcm", "token": "other-token", "app": "dev.pirc.app"})
+	h3 := a.register(map[string]string{"platform": "fcm", "token": "browser-token", "app": "dev.pirc.app"})
+	gone := a.register(map[string]string{"platform": "apns", "token": apnsTarget.Token, "environment": "development", "app": "dev.pirc.app"})
 	wake := func(handle, agent string) {
 		b, _ := json.Marshal(map[string]string{"handle": handle})
 		req, _ := http.NewRequest("POST", a.srv.URL+"/v1/wake", bytes.NewReader(b))
@@ -605,6 +607,14 @@ func TestUsersCounted(t *testing.T) {
 	wake(h2, "pirc-relay/1.0.0")
 	wake(h2, "pirc-relay/1.0.0")
 	wake("nonsense", "pirc-relay/1.0.0")
+	// A token the push service no longer knows counts nothing, whoever asks.
+	a.apnsSandbox.err = errGone
+	wake(gone, "pirc-relay/1.0.0")
+	wake(gone, "Mozilla/5.0 (Macintosh) Chrome/154")
+	// A client that does not say it is a relay is counted apart.
+	wake(h3, "Mozilla/5.0 (Macintosh) Chrome/154")
+	wake(h3, "curl/8.0")
+	wake("nonsense", "Python-urllib/3.12")
 	// Past the limit (6 a minute per token), a wake counts no relay.
 	for i := 0; i < 8; i++ {
 		wake(h2, "pirc-relay/1.0.0")
@@ -620,6 +630,8 @@ func TestUsersCounted(t *testing.T) {
 		`pirc_gateway_relays_today{relay="other"} 1` + "\n",
 		`pirc_gateway_phones_today{relay="hosted"} 1` + "\n",
 		`pirc_gateway_phones_today{relay="other"} 2` + "\n",
+		`pirc_gateway_relays_today{relay="unknown"} 1` + "\n",
+		`pirc_gateway_phones_today{relay="unknown"} 1` + "\n",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in:\n%s", want, body)

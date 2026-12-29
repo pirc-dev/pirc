@@ -251,8 +251,6 @@ func (g *Gateway) wake(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusGone, "this gateway no longer serves that handle")
 		return
 	}
-	addr, _ := proxy.ClientAddr(r, g.cfg.TrustedProxies)
-	g.sawWake(relayKind(r), addr, t.Platform, t.Token)
 	send := g.sender(t)
 	if send == nil {
 		g.count("wake not served " + t.Platform)
@@ -271,6 +269,8 @@ func (g *Gateway) wake(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusBadGateway, "the push service refused the push")
 	default:
 		g.count("wake sent " + t.Platform)
+		addr, _ := proxy.ClientAddr(r, g.cfg.TrustedProxies)
+		g.sawWake(relayKind(r), addr, t.Platform, t.Token)
 		answer(w, http.StatusOK, map[string]string{})
 	}
 }

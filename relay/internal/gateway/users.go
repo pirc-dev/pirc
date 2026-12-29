@@ -15,6 +15,13 @@ import (
 // that the gateway can count relays run by others apart from them.
 const HostedAgent = "pirc-relay-hosted"
 
+// relayAgent starts the User-Agent of every other relay (server.Software).
+const relayAgent = "pirc-relay/"
+
+// relayKinds are the counts' kinds: the publisher's hosted relays, other
+// relays, and wakes from clients that do not say they are a relay.
+var relayKinds = []string{"hosted", "other", "unknown"}
+
 // maxSeen bounds each day's set of relays or phones seen: past it a day's
 // count stops growing.
 const maxSeen = 1 << 20
@@ -42,8 +49,12 @@ func (s *seen) reset(day int64) {
 	}
 	s.mac = hmac.New(sha256.New, key[:])
 	clear(key[:])
-	s.relays = map[string]map[[16]byte]struct{}{"hosted": {}, "other": {}}
-	s.phones = map[string]map[[16]byte]struct{}{"hosted": {}, "other": {}}
+	s.relays = map[string]map[[16]byte]struct{}{}
+	s.phones = map[string]map[[16]byte]struct{}{}
+	for _, k := range relayKinds {
+		s.relays[k] = map[[16]byte]struct{}{}
+		s.phones[k] = map[[16]byte]struct{}{}
+	}
 }
 
 func (s *seen) mark(set map[[16]byte]struct{}, v string) {
@@ -58,15 +69,20 @@ func (s *seen) mark(set map[[16]byte]struct{}, v string) {
 }
 
 // relayKind is "hosted" for the publisher's hosted relays, "other" for
-// every other relay.
+// every other relay, by its User-Agent, and "unknown" for any other
+// client: a browser, a script or a scanner.
 func relayKind(r *http.Request) string {
-	if strings.HasPrefix(r.UserAgent(), HostedAgent) {
+	switch ua := r.UserAgent(); {
+	case strings.HasPrefix(ua, HostedAgent):
 		return "hosted"
+	case strings.HasPrefix(ua, relayAgent):
+		return "other"
 	}
-	return "other"
+	return "unknown"
 }
 
-// sawWake notes the relay at addr asking to wake the phone holding token.
+// sawWake notes the relay at addr having a wake sent to the phone holding
+// token.
 func (g *Gateway) sawWake(kind, addr, platform, token string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -78,26 +94,27 @@ func (g *Gateway) sawWake(kind, addr, platform, token string) {
 }
 
 // MetricsHandler serves, in Prometheus's text format, how many relays
-// and phones asked for a wake today (UTC), hosted and other: counts alone.
-// Only wakes past the limits and for a handle served count, but anyone
-// can claim to be a relay, or a hosted one: the counts can be inflated.
+// and phones had a wake sent today (UTC), by kind: counts alone. Only
+// wakes the push service took count, so a stale or forged handle counts
+// nothing; but anyone holding a live handle can claim to be a relay, or a
+// hosted one: the counts can be inflated.
 func (g *Gateway) MetricsHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		g.mu.Lock()
 		counts := map[string][2]int{}
 		if day := g.cfg.Now().UTC().Unix() / 86400; day == g.seen.day && g.seen.relays != nil {
-			for _, k := range []string{"hosted", "other"} {
+			for _, k := range relayKinds {
 				counts[k] = [2]int{len(g.seen.relays[k]), len(g.seen.phones[k])}
 			}
 		}
 		g.mu.Unlock()
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
-		fmt.Fprint(w, "# HELP pirc_gateway_relays_today Relays, by internet address, that asked for a wake today (UTC): the publisher's hosted relays, or others. Since the gateway started, if later.\n# TYPE pirc_gateway_relays_today gauge\n")
-		for _, k := range []string{"hosted", "other"} {
+		fmt.Fprint(w, "# HELP pirc_gateway_relays_today Relays, by internet address, that had a wake sent today (UTC): the publisher's hosted relays, other relays, or unknown clients. Since the gateway started, if later.\n# TYPE pirc_gateway_relays_today gauge\n")
+		for _, k := range relayKinds {
 			fmt.Fprintf(w, "pirc_gateway_relays_today{relay=%q} %d\n", k, counts[k][0])
 		}
-		fmt.Fprint(w, "# HELP pirc_gateway_phones_today Phones a relay asked to wake today (UTC), by the relay's kind. Since the gateway started, if later.\n# TYPE pirc_gateway_phones_today gauge\n")
-		for _, k := range []string{"hosted", "other"} {
+		fmt.Fprint(w, "# HELP pirc_gateway_phones_today Phones woken today (UTC), by the kind of relay that asked. Since the gateway started, if later.\n# TYPE pirc_gateway_phones_today gauge\n")
+		for _, k := range relayKinds {
 			fmt.Fprintf(w, "pirc_gateway_phones_today{relay=%q} %d\n", k, counts[k][1])
 		}
 	})

@@ -99,15 +99,18 @@ app version, and wakes by outcome. It learns which relay's address woke
 which push token, and when. It logs a push service's refusals without the
 token.
 
-It also counts, each day (UTC), the relays that asked for a wake, by
-address, and the phones they asked to wake, the publisher's hosted relays
-(`User-Agent` `pirc-relay-hosted`) apart from the others. It holds them in
-memory only as HMACs under a key it makes each day and never stores, and
-serves only the counts, at `/metrics` on `--metrics-addr`
-(`PIRC_GATEWAY_METRICS_ADDR`), plain HTTP: give it an address only
-monitoring reaches. A restart starts the day's counts again. Only wakes
-past the limits and for a handle it serves count; anyone can still claim to
-be a relay, or a hosted one, so the counts can be inflated.
+It also counts, each day (UTC), the relays that had a wake sent, by
+address, and the phones woken, in three kinds by `User-Agent`: the
+publisher's hosted relays (`pirc-relay-hosted`), other relays
+(`pirc-relay/<version>`), and unknown clients (anything else: browsers,
+scripts, scanners). It holds them in memory only as HMACs under a key it
+makes each day and never stores, and serves only the counts, at `/metrics`
+on `--metrics-addr` (`PIRC_GATEWAY_METRICS_ADDR`), plain HTTP: give it an
+address only monitoring reaches. A restart starts the day's counts again.
+Only wakes the push service took count, so a request refused, limited or
+for a token the push service no longer knows counts nothing; anyone holding
+a live handle can still claim to be a relay, or a hosted one, so the counts
+can be inflated.
 
 ## Running it
 
