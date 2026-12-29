@@ -21,7 +21,7 @@ import { ANSWERED, ANSWERED_OUTSIDE, BUSY, FAILED, GONE, INVALID, ModelSession, 
 import { nextNumber, noticeText, plainText } from "../notice.ts";
 import { cutText } from "../pi/items.ts";
 import { placeInfo } from "../place.ts";
-import { choices, footer, inputEmpty, type Choice } from "./screen.ts";
+import { choices, footer, footerModel, inputEmpty, type Choice } from "./screen.ts";
 import { STATUS, TYPE, type Call, type Step } from "./steps.ts";
 
 export const AGENT = { id: "agy", name: "Antigravity" };
@@ -40,8 +40,12 @@ export interface MarkStore {
 export interface Terminal {
   /** The screen, or undefined when the pane has gone; throws when it could not be read. */
   screen(): Promise<string | undefined>;
-  /** Text typed as one paste, then Enter. */
-  type(text: string): Promise<void>;
+  /**
+   * Text typed as one paste, then Enter; while a turn runs the CLI queues
+   * it for after the turn. With `now`, Alt+M instead: sent at the turn's
+   * next step.
+   */
+  type(text: string, now?: boolean): Promise<void>;
   /** A key: "escape", "enter", or a digit. */
   key(k: string): Promise<void>;
 }
@@ -70,10 +74,13 @@ export interface AgyOptions {
 }
 
 // A request open on a waiting step, with the choices it was read from.
-type Open = { id: string; idx: number; choices: Choice[]; answered?: string; question: boolean; other?: string };
+type Open = { id: string; idx: number; choices: Choice[]; answered?: string; question: boolean; other?: string; multi?: boolean };
 
 /** The longest prompt typed: the CLI takes it as one paste. */
 export const PROMPT_MAX = 64 * 1024;
+
+// How often the footer is read for the model while no turn runs.
+const MODEL_EVERY_MS = 2000;
 
 export class AgySession {
   model!: ModelSession;
@@ -96,12 +103,14 @@ export class AgySession {
   // Each tool step's call entry.
   private toolCall = new Map<number, string>();
   // Prompts typed from here whose step the CLI has yet to write.
-  private sent: { client: string; key: string; text: string; attachments: Attachment[] }[] = [];
+  private sent: { client: string; key: string; text: string; attachments: Attachment[]; delivery: number; id: string }[] = [];
   private open: Open | undefined;
   private checking: Promise<void> | undefined;
   private quietSince = 0;
+  private modelReadAt = -Infinity;
   // Rewinds seen: a step index written again starts another generation of ids.
   private gen = 0;
+  private queued = 0;
   // The CLI's conversation: "" until its first prompt makes one.
   private conversation = "";
   private readonly runTag = Math.random().toString(36).slice(2, 10);
@@ -148,7 +157,7 @@ export class AgySession {
       startedAt: BigInt(this.now()),
       state: { status: 1 },
       modelLabel: this.label(this.current),
-      deliveries: [1],
+      deliveries: [1, 2, 3],
       place: placeInfo(this.o.place?.()),
       muted: marks?.muted === true,
       pinned: marks?.pinned ?? 0,
@@ -246,11 +255,48 @@ export class AgySession {
       this.failed = "";
       this.setWorking(true);
     }
-    const mine = past ? undefined : this.sent.find((x) => x.text === text) ?? (this.sent.length ? this.sent[0] : undefined);
-    if (mine) this.sent = this.sent.filter((x) => x !== mine);
-    const [t, cut] = cutText(text);
-    this.model.write([{ id, turnId: this.turnId(), at: BigInt(this.now()), cut, kind: { case: "user", value: { text: t, attachments: mine?.attachments ?? [], from: mine ? 2 : 1, client: mine?.client ?? "", idempotencyKey: mine?.key ?? "" } } }]);
-    this.model.infoChange({ latest: { from: mine ? 2 : 1, text: text.slice(0, 300), at: BigInt(this.now()) } });
+    // The CLI sends what waited in its queue as one message, the texts a
+    // line apart: each part is written as its own entry, a client's as
+    // theirs and the rest as the person's.
+    const parts = past ? [{ text, mine: undefined }] : this.partsOf(text);
+    this.showQueue();
+    parts.forEach((part, i) => {
+      const [t, cut] = cutText(part.text);
+      const m = part.mine;
+      this.model.write([{ id: i ? `${id}.${i}` : id, turnId: this.turnId(), at: BigInt(this.now()), cut, kind: { case: "user", value: { text: t, attachments: m?.attachments ?? [], from: m ? 2 : 1, client: m?.client ?? "", idempotencyKey: m?.key ?? "", delivery: m?.delivery ?? 0 } } }]);
+    });
+    const lastFrom = parts.at(-1)?.mine ? 2 : 1;
+    this.model.infoChange({ latest: { from: lastFrom, text: text.slice(0, 300), at: BigInt(this.now()) } });
+  }
+
+  /** A user step's text as the clients' prompts and the person's text it is made of, taking the clients'. */
+  private partsOf(text: string): { text: string; mine?: AgySession["sent"][number] }[] {
+    const norm = (x: string) => x.replace(/\s+/g, " ").trim();
+    const whole = this.sent.find((x) => norm(x.text) === norm(text));
+    if (whole) {
+      this.sent = this.sent.filter((x) => x !== whole);
+      return [{ text, mine: whole }];
+    }
+    const out: { text: string; mine?: AgySession["sent"][number] }[] = [];
+    let rest = text;
+    let theirs = "";
+    const at = (r: string) => this.sent.find((x) => r.startsWith(x.text) && (r.length === x.text.length || r[x.text.length] === "\n"));
+    while (rest) {
+      const m = at(rest);
+      if (m) {
+        if (theirs) out.push({ text: theirs.trimEnd() });
+        theirs = "";
+        out.push({ text: m.text, mine: m });
+        this.sent = this.sent.filter((x) => x !== m);
+        rest = rest.slice(m.text.length + 1);
+        continue;
+      }
+      const nl = rest.indexOf("\n");
+      theirs += nl < 0 ? rest : rest.slice(0, nl + 1);
+      rest = nl < 0 ? "" : rest.slice(nl + 1);
+    }
+    if (theirs) out.push({ text: theirs.trimEnd() });
+    return out.length ? out : [{ text }];
   }
 
   private reply(s: Step, past: boolean): void {
@@ -364,12 +410,13 @@ export class AgySession {
     if (question) {
       const other = listed.find((c) => /^write.?in/i.test(c.label));
       const opts = listed.filter((c) => c !== other);
-      const multi = /"is_multi_select"\s*:\s*true/.test(call?.args ?? "");
+      // Several are taken where the list has tick boxes.
+      const multi = listed.some((c) => c.ticked !== undefined);
       const text = w!.question!.text || "Antigravity has a question";
-      this.open = { id, idx: s.idx, choices: listed, question: true, other: other?.key };
+      this.open = { id, idx: s.idx, choices: listed, question: true, other: other?.key, multi };
       this.model.request({
-        id, title: text, blocking: true, atComputer: atComputer || multi,
-        kind: { case: "form", value: { questions: [{ id: "q0", text, kind: opts.length ? 4 : 1, other: !!other || !opts.length, required: true, options: opts.map((c) => opt(c.key, c.label, 0)) }] } },
+        id, title: text, blocking: true, atComputer,
+        kind: { case: "form", value: { questions: [{ id: "q0", text, kind: !opts.length ? 1 : multi ? 5 : 4, other: (!!other && !multi) || !opts.length, required: true, options: opts.map((c) => opt(c.key, c.label, 0)) }] } },
       });
       this.notify(3, text);
     } else {
@@ -415,6 +462,7 @@ export class AgySession {
    * or a tool refused.
    */
   tick(): Promise<void> {
+    if (!this.working && this.o.terminal && !this.checking && this.now() - this.modelReadAt >= MODEL_EVERY_MS) return this.readModel();
     if (!this.working || !this.o.terminal || this.checking) return Promise.resolve();
     const active = [...this.seen.values()].some((s) => busy(s.status));
     if (active) {
@@ -429,6 +477,27 @@ export class AgySession {
         const screen = await this.o.terminal!.screen();
         if (screen === undefined) return;
         if (footer(screen) === "idle" && ![...this.seen.values()].some((s) => busy(s.status))) this.endTurn();
+      } catch (e) {
+        this.log(`reading the terminal: ${(e as Error).message}`);
+      } finally {
+        this.checking = undefined;
+      }
+    })();
+    return this.checking;
+  }
+
+  /**
+   * The model the terminal's footer shows, while no turn runs: the one in
+   * use before any reply says, and one changed with /model in the terminal.
+   */
+  private readModel(): Promise<void> {
+    this.modelReadAt = this.now();
+    this.checking = (async () => {
+      try {
+        const screen = await this.o.terminal!.screen();
+        const name = screen && footer(screen) === "idle" ? footerModel(screen, this.models.map((m) => m.name)) : undefined;
+        const id = name && this.models.find((m) => m.name === name)?.id;
+        if (id) this.modelSeen(id);
       } catch (e) {
         this.log(`reading the terminal: ${(e as Error).message}`);
       } finally {
@@ -534,14 +603,21 @@ export class AgySession {
   // --- clients' commands ------------------------------------------------------------------
 
   // The terminal, ready for a line: no turn, nothing waiting, nothing typed.
-  private async idleTerminal(what: string): Promise<Terminal> {
+  // What clients sent that waits in the CLI's queue: the CLI also holds
+  // what was typed at the computer, which is not listed.
+  private showQueue(): void {
+    const waiting = this.sent.filter((x) => x.delivery > 1);
+    this.model.queue({ entries: waiting.map((x) => ({ id: x.id, text: x.text, delivery: x.delivery, editable: false, client: x.client })), complete: false });
+  }
+
+  private async idleTerminal(what: string, duringTurn = false): Promise<Terminal> {
     const t = this.o.terminal;
     if (!t) throw new Refused(NOT_OFFERED, this.o.noTerminal ?? "Antigravity's terminal cannot be typed into from here");
-    if (this.working) throw new Refused(BUSY, `Antigravity is working: ${what} once the turn ends`);
+    if (this.working && !duringTurn) throw new Refused(BUSY, `Antigravity is working: ${what} once the turn ends`);
     if (this.open) throw new Refused(BUSY, "Antigravity is waiting on an answer");
     const screen = await t.screen();
     if (screen === undefined) throw new Refused(GONE, "Antigravity's terminal has gone");
-    if (footer(screen) === "working") throw new Refused(BUSY, `Antigravity is working: ${what} once the turn ends`);
+    if (footer(screen) === "working" && !duringTurn) throw new Refused(BUSY, `Antigravity is working: ${what} once the turn ends`);
     if (choices(screen).length) throw new Refused(BUSY, "Antigravity's terminal shows a choice: answer it there first");
     if (inputEmpty(screen) === false) throw new Refused(BUSY, "something is typed in Antigravity's terminal and not sent: send or clear it there first");
     return t;
@@ -551,9 +627,12 @@ export class AgySession {
     return {
       prompt: async (p, client, key) => {
         if (!p.text.trim() && !p.attachments.length) throw new Refused(INVALID, "an empty prompt");
-        if (p.delivery > 1) throw new Refused(NOT_OFFERED, "Antigravity takes a prompt once a turn has ended");
+        // While a turn runs the CLI queues a prompt for after it (Enter), or
+        // sends it at the turn's next step (Alt+M): queue and steer.
+        if (p.delivery > 3) throw new Refused(NOT_OFFERED, "Antigravity takes a prompt now, into the turn under way, or after it");
         if (p.attachments.length && !this.o.saveFile) throw new Refused(NOT_OFFERED, "Antigravity takes text only here");
-        const t = await this.idleTerminal("send it");
+        const t = await this.idleTerminal("send it", true);
+        const now = this.working && p.delivery === 2;
         let files: Saved[];
         try {
           files = p.attachments.map((at) => this.o.saveFile!(this.model.sessionId, client, at));
@@ -562,14 +641,16 @@ export class AgySession {
         }
         const text = withAttachments(p.text.trim(), files);
         if (text.length > PROMPT_MAX) throw new Refused(INVALID, "too long for Antigravity's terminal");
-        const mine = { client, key, text: cleanUser(text), attachments: files.map(fileShown) };
+        const mine = { client, key, text: cleanUser(text), attachments: files.map(fileShown), delivery: this.working ? (now ? 2 : 3) : 1, id: `q${++this.queued}` };
         this.sent.push(mine);
         try {
-          await t.type(text);
+          await t.type(text, now);
         } catch (e) {
           this.sent = this.sent.filter((x) => x !== mine);
+          this.showQueue();
           throw new Refused(FAILED, (e as Error).message);
         }
+        this.showQueue();
       },
       answer: async (a, r, client) => {
         const o = this.open;
@@ -587,6 +668,26 @@ export class AgySession {
           const no = o.question ? undefined : [...o.choices].reverse().find((c) => optionKind(c.label) >= 4);
           if (!no) throw new Refused(NOT_OFFERED, "this is answered at the computer");
           key = no.key;
+        } else if (o.question && o.multi) {
+          // Each box ticked or not as asked, by its number, then Enter.
+          const f = a.fields.find((x) => x.questionId === "q0");
+          const picked = new Set(f?.optionIds ?? []);
+          if ((f?.text ?? "").trim()) throw new Refused(NOT_OFFERED, "that question takes its choices only from here");
+          if (!picked.size) throw new Refused(INVALID, "no answer");
+          for (const k of picked) if (!now.some((c) => c.key === k && c.ticked !== undefined)) throw new Refused(INVALID, "no such choice");
+          const toggle = now.filter((c) => c.ticked !== undefined && c.ticked !== picked.has(c.key)).map((c) => c.key);
+          o.answered = client;
+          try {
+            for (const k of toggle) await t.key(k);
+            const after = await t.screen();
+            const shown = after ? choices(after) : [];
+            if (!shown.every((c) => c.ticked === undefined || c.ticked === picked.has(c.key))) throw new Error("the terminal did not tick the boxes as asked: answer it there");
+            await t.key("enter");
+          } catch (e) {
+            o.answered = undefined;
+            throw new Refused(FAILED, (e as Error).message);
+          }
+          return;
         } else if (o.question) {
           const f = a.fields.find((x) => x.questionId === "q0");
           const picked = f?.optionIds ?? [];

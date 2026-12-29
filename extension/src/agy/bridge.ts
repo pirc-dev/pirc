@@ -239,7 +239,11 @@ async function bridge(given: string | undefined, agyPid: number, folder: string)
       } catch {
         // Not yet.
       }
-      if (!conv) await new Promise((r) => setTimeout(r, 300));
+      if (!conv) {
+        // The model the terminal shows, until a reply names one.
+        void agy.tick();
+        await new Promise((r) => setTimeout(r, 300));
+      }
     }
     const c = claim(conv);
     // A bridge the hook started first follows it.

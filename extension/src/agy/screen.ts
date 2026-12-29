@@ -7,6 +7,8 @@
 export interface Choice {
   key: string;
   label: string;
+  /** In a list that takes several ("[x] pear"): whether it is ticked. */
+  ticked?: boolean;
 }
 
 const CHOICE = /^\s*(?:[>❯›▸]\s*)?([1-9])\.\s+(.+?)\s*$/;
@@ -30,7 +32,8 @@ export function choices(screen: string): Choice[] {
   for (let i = end - 1; i >= 0; i--) {
     const m = CHOICE.exec(lines[i]!);
     if (!m) break;
-    out.unshift({ key: m[1]!, label: m[2]! });
+    const box = /^\[( |x|X)\]\s+(.*)$/.exec(m[2]!);
+    out.unshift(box ? { key: m[1]!, label: box[2]!, ticked: box[1] !== " " } : { key: m[1]!, label: m[2]! });
   }
   // A list counts up from 1 without a gap.
   return out.every((c, i) => c.key === String(i + 1)) ? out : [];
@@ -41,6 +44,22 @@ export function footer(screen: string): "working" | "idle" | undefined {
   const tail = screen.split("\n").slice(-3).join("\n");
   if (/esc to cancel/.test(tail)) return "working";
   if (/\? for shortcuts/.test(tail)) return "idle";
+  return undefined;
+}
+
+/**
+ * The model the footer names, as "Gemini Neon · high" for the model named
+ * "Gemini Neon (High)": the one of [names] it shows, or undefined.
+ */
+export function footerModel(screen: string, names: string[]): string | undefined {
+  const last = screen.split("\n").filter((l) => l.trim()).at(-1)?.toLowerCase() ?? "";
+  const parts = last.split(/\s+·\s+|\s{2,}/).map((p) => p.trim());
+  for (const name of names) {
+    const m = /^(.*?) \(([^)]+)\)$/.exec(name);
+    const [base, level] = m ? [m[1]!.toLowerCase(), m[2]!.toLowerCase()] : [name.toLowerCase(), undefined];
+    const i = parts.indexOf(base);
+    if (i >= 0 && (level === undefined ? parts[i + 1] === undefined || !/^(minimal|low|medium|high|xhigh)$/.test(parts[i + 1]!) : parts[i + 1] === level)) return name;
+  }
   return undefined;
 }
 

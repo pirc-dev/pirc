@@ -28,11 +28,13 @@ export function terminalOf(p: Pane): Terminal {
     async screen() {
       return (await p.read())?.screen;
     },
-    async type(text) {
+    async type(text, now) {
       // As one paste, so that a newline in it is text, not Enter.
       await p.text(text.includes("\n") ? `\x1b[200~${text}\x1b[201~` : text, false);
       await new Promise((r) => setTimeout(r, 80));
-      await p.key("enter");
+      // Alt+M, as a terminal sends it: ESC, then the letter.
+      if (now) await p.text("\x1bm", false);
+      else await p.key("enter");
     },
     async key(k) {
       if (/^[0-9]$/.test(k)) return p.text(k, false);

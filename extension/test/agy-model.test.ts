@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { emptyState, reduce, SessionCommandSchema, type SessionEvent } from "@pirc/protocol/session";
 
 import { AgySession, cleanUser, optionKind, type Terminal } from "../src/agy/model.ts";
-import { choices, footer, inputEmpty } from "../src/agy/screen.ts";
+import { choices, footer, footerModel, inputEmpty } from "../src/agy/screen.ts";
 import { keepDefault } from "../src/agy/settings.ts";
 import { STATUS, stepOf, TYPE, type Step } from "../src/agy/steps.ts";
 
@@ -107,7 +107,7 @@ function rig(steps: Step[] = []) {
   let t = 1_800_000_000_000;
   const term: Terminal = {
     screen: async () => shown,
-    type: async (x) => void typed.push(`type:${x}`),
+    type: async (x, now) => void typed.push(`type${now ? "!" : ""}:${x}`),
     key: async (k) => void typed.push(`key:${k}`),
   };
   const a = new AgySession({ version: "1.2.3", emit: (b) => sent.push(...b), terminal: term, now: () => (t += 7), quietMs: 0 });
@@ -154,19 +154,44 @@ test("a prompt from a client is typed whole, and its step is the client's; a rep
   assert.equal(s.info?.notice?.kind, 1);
 });
 
-test("nothing is typed while a turn runs, a choice shows, or the person has typed something", async () => {
-  const { a, cmd, typed, show } = rig();
+test("nothing is typed while a choice shows or the person has typed something; mid-turn a prompt is queued, or steered with Alt+M", async () => {
+  const { a, cmd, flush, typed, show } = rig();
+  const why = async (body: any) => String(((await cmd(body)).body.value as any)?.message ?? "");
   show(screen([], "> half typed"));
-  assert.match(String(((await cmd({ case: "prompt", value: { text: "x", delivery: 1 } })).body.value as any)?.message ?? ""), /typed in Antigravity's terminal/);
+  assert.match(await why({ case: "prompt", value: { text: "x", delivery: 1 } }), /typed in Antigravity's terminal/);
   show(APPROVAL);
   assert.equal((await cmd({ case: "prompt", value: { text: "x", delivery: 1 } })).body.case, "rejection");
   show(screen([]));
-  a.steps([user(0, "go")]);
-  assert.match(String(((await cmd({ case: "prompt", value: { text: "x", delivery: 1 } })).body.value as any)?.message ?? ""), /working/);
-  assert.equal((await cmd({ case: "prompt", value: { text: "x", delivery: 2 } })).body.case, "rejection");
   // Esc while idle would start the CLI's rewind.
-  assert.match(String(((await cmd({ case: "action", value: { id: "stop" } })).body.value as any)?.message ?? ""), /nothing is running/);
+  assert.match(await why({ case: "action", value: { id: "stop" } }), /nothing is running/);
   assert.deepEqual(typed, []);
+  a.steps([user(0, "go")]);
+  show(screen([], ">", "esc to cancel                         Gemini Helium · low"));
+  assert.equal((await cmd({ case: "prompt", value: { text: "after it", delivery: 3 } })).body.case, "accepted");
+  assert.equal((await cmd({ case: "prompt", value: { text: "now", delivery: 2 } })).body.case, "accepted");
+  assert.match(await why({ case: "prompt", value: { text: "x", delivery: 4 } }), /now, into the turn under way, or after it/);
+  assert.deepEqual(typed, ["type:after it", "type!:now"]);
+  let s = flush();
+  assert.deepEqual(s.queue?.entries.map((e) => [e.text, e.delivery, e.client]), [["after it", 3, "phone"], ["now", 2, "phone"]]);
+  assert.equal(s.queue?.complete, false);
+  a.steps([reply(1, STATUS.done, "went"), user(2, "now")]);
+  s = flush();
+  assert.deepEqual(s.queue?.entries.map((e) => e.text), ["after it"]);
+  const u = s.entries.find((e) => e.id.endsWith(".u2"))!.kind.value as any;
+  assert.deepEqual([u.from, u.delivery, u.client], [2, 2, "phone"]);
+  // One typed at the computer meanwhile is the person's, not the client's.
+  a.steps([reply(3, STATUS.done, "ok"), user(4, "something else")]);
+  s = flush();
+  assert.equal((s.entries.find((e) => e.id.endsWith(".u4"))!.kind.value as any).from, 1);
+  assert.deepEqual(s.queue?.entries.map((e) => e.text), ["after it"]);
+  // What waited in the CLI's queue goes as one message, a line apart: a part each.
+  show(screen([], ">", "esc to cancel                         Gemini Helium · low"));
+  await cmd({ case: "prompt", value: { text: "two\nlines", delivery: 3 } });
+  a.steps([reply(5, STATUS.done, "ok"), user(6, "after it\nmine at the computer\ntwo\nlines")]);
+  s = flush();
+  const parts = s.entries.filter((e) => /\.u6(\.\d)?$/.test(e.id)).map((e) => [(e.kind.value as any).text, (e.kind.value as any).from]);
+  assert.deepEqual(parts, [["after it", 2], ["mine at the computer", 1], ["two\nlines", 2]]);
+  assert.deepEqual(s.queue?.entries ?? [], []);
 });
 
 test("a tool call runs and ends with its output; a command's exit code is read from it", () => {
@@ -298,4 +323,48 @@ test("a CLI with no conversation yet: a session with no past ID takes its first 
   assert.equal((s.entries[0]!.kind.value as any).from, 2);
   // What was set before the conversation is kept under it.
   assert.ok((kept["c0ffee00-0000-4000-8000-0000000000aa"] as any)?.pinned > 0);
+});
+
+test("the model in use is read from the terminal's footer while no turn runs, before any reply names it", async () => {
+  const names = ["Gemini Helium (Low)", "Gemini Neon (High)", "Gemini Neon (Low)"];
+  assert.equal(footerModel(screen([], ">", "? for shortcuts                       auto · Gemini Neon · high"), names), "Gemini Neon (High)");
+  assert.equal(footerModel(screen([], ">", "? for shortcuts                       Gemini Helium · low"), names), "Gemini Helium (Low)");
+  assert.equal(footerModel(screen([], ">", "? for shortcuts"), names), undefined);
+  const sent: SessionEvent[] = [];
+  let shown = screen([], ">", "? for shortcuts                       auto · Gemini Neon · high");
+  const a = new AgySession({ version: "1", emit: (b) => sent.push(...b), terminal: { screen: async () => shown, type: async () => {}, key: async () => {} }, quietMs: 0 });
+  a.start({ id: "5e551011-0000-4000-8000-000000000001", folder: "/w", pending: true }, [], [{ id: "gemini-helium-low", name: "Gemini Helium (Low)" }, { id: "gemini-4-neon-high", name: "Gemini Neon (High)" }]);
+  await a.tick();
+  let s = reduce(emptyState(), (a.model.flush(), sent));
+  assert.equal(s.info?.modelLabel, "Gemini Neon (High)");
+  assert.equal(s.settings?.settings.find((x) => x.id === "model")?.current, "gemini-4-neon-high");
+  // Changed with /model in the terminal.
+  shown = screen([], ">", "? for shortcuts                       Gemini Helium · low");
+  await a.tick();
+  s = reduce(emptyState(), (a.model.flush(), sent));
+  assert.equal(s.info?.modelLabel, "Gemini Neon (High)", "read again only after a while");
+});
+
+test("a question that takes several: its boxes ticked as asked by number, then Enter", async () => {
+  const box = (ticks: Set<string>) =>
+    ["? Which fruits do you like?", RULE, "Question 1/1: Which fruits do you like?", ...["apple", "pear", "fig"].map((f, i) => `${i ? "  " : "> "}${i + 1}. [${ticks.has(String(i + 1)) ? "x" : " "}] ${f}`), "  4. Write-in...", "  ↑/↓ Navigate · space Toggle · enter Submit · esc Skip", "esc to cancel   auto · Gemini Helium · low"].join("\n");
+  // Ticked at the computer already: pear.
+  const ticks = new Set(["2"]);
+  const keys: string[] = [];
+  const sent: SessionEvent[] = [];
+  const term: Terminal = { screen: async () => box(ticks), type: async () => {}, key: async (k) => { keys.push(k); if (/^\d$/.test(k)) ticks.has(k) ? ticks.delete(k) : ticks.add(k); } };
+  const a = new AgySession({ version: "1", emit: (b) => sent.push(...b), terminal: term, quietMs: 0 });
+  a.start({ id: "c0ffee00-0000-4000-8000-0000000000bb", folder: "/w" }, [user(0, "q")], []);
+  a.steps([reply(1, STATUS.done, "", "", [["c1", "ask_question", '{"questions":[{"is_multi_select":true,"options":["apple","pear","fig"],"question":"Which fruits do you like?"}]}']])]);
+  a.steps([stepOf({ idx: 2, step_type: TYPE.tool, status: STATUS.waiting, step_payload: pb([...META, [56, [[22, [[1, [[1, "Which fruits do you like?"]]]]]]]]) })]);
+  await new Promise((r) => setTimeout(r, 5));
+  a.model.flush();
+  const r = reduce(emptyState(), sent).requests[0]!;
+  const q = (r.kind.value as any).questions[0];
+  assert.deepEqual([r.atComputer, q.kind, q.other, q.options.map((o: any) => o.label)], [false, 5, false, ["apple", "pear", "fig"]]);
+  const answer = (optionIds: string[], text = "") => a.model.command(create(SessionCommandSchema, { idempotencyKey: String(Math.random()), body: { case: "answer", value: { requestId: r.id, revision: r.revision, fields: [{ questionId: "q0", optionIds, text }] } } }), "phone");
+  assert.equal((await answer([], "kiwi")).body.case, "rejection");
+  assert.equal((await answer(["1", "3"])).body.case, "accepted");
+  assert.deepEqual(keys, ["1", "2", "3", "enter"]);
+  assert.deepEqual([...ticks].sort(), ["1", "3"]);
 });
