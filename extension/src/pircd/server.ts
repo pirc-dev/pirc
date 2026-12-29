@@ -410,8 +410,10 @@ export class Pircd {
       this.server?.unref();
       this.server = undefined;
     }
-    // A moment for the stops to be written.
-    setTimeout(() => this.o.exit(code), 200).unref();
+    // A moment for the stops to be written. The timer holds the process:
+    // were it to end first, with nothing left open, it would end with 0,
+    // and a service restarted on failure would stay down.
+    setTimeout(() => this.o.exit(code), 200);
   }
 }
 
