@@ -15,7 +15,7 @@ void main() {
   });
 
   testWidgets('every agent known paints, and one not known', (tester) async {
-    for (final a in [null, 'pi', 'claude-code', 'codex', 'someone-else']) {
+    for (final a in [null, 'pi', 'claude-code', 'codex', 'agy', 'someone-else']) {
       await tester.pumpWidget(Center(child: AgentMark(a, color: const Color(0xFF000000))));
       expect(tester.takeException(), isNull, reason: '$a');
     }
@@ -25,7 +25,7 @@ void main() {
 
   test("Claude Code has Claude's orange; pi and the rest the ink tile", () {
     expect(agentColour('claude-code'), const Color(0xFFD97757));
-    for (final a in [null, 'pi', 'codex', 'someone-else']) {
+    for (final a in [null, 'pi', 'codex', 'agy', 'someone-else']) {
       expect(agentColour(a), isNull, reason: '$a');
     }
   });

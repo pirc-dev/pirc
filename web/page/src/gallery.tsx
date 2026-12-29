@@ -192,7 +192,7 @@ const sessions: SessionView[] = [
   session("studio", "infra", "backups", { name: "Restic check", said: "Checking the repository.", ago: 25, sessionModel: runs("codex", "Codex", { stopReason: 3, error: "Repository is locked by another process" }) }),
   session("studio", "infra", "deploy", { first: "Roll the relay to the new image", said: "Rolling the relay.", ago: 6, sessionModel: runs("claude-code", "Claude Code", { status: 3, waitingFor: 3, waitingText: "five-hour limit, resets at 14:00" }) }),
   session("studio", "infra", "terraform", { first: "Plan the DNS changes for the new relay", compacting: true, usage: { cost: 4.12, contextWindow: 1_000_000 }, said: "Planning 3 changes to dns.tf", ago: 1 }),
-  session("studio", "infra", "grafana", { name: "Relay latency panel", said: "Added the relay latency panel.", ago: 300 }),
+  session("studio", "infra", "grafana", { name: "Relay latency panel", said: "Added the relay latency panel.", ago: 300, sessionModel: runs("agy", "Antigravity", { modelLabel: "Gemini Helium (Low)" }) }),
   session("studio", "notes", "journal", { first: "Add Sunday's entry", said: "Added Sunday's entry.", ago: 60 * 24 }),
   session("laptop", "main", "pirc", { name: "Deploy pipeline", said: "Pushed to master; the deploy is green.", ago: 60, pinned: 1 }),
   session("laptop", "main", "blog", { first: "Draft a post about sleepy sockets", working: true, said: "Writing the post about sleepy sockets.", ago: 0, doing: { kind: 2, summary: "posts/sleepy-sockets.md" } }),

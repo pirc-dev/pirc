@@ -47,7 +47,7 @@ export function forgetSeen(): void {
 // A bridge to another agent says that agent's name where pi says its
 // version (extension/src/agent/standin.ts), which is how a computer that
 // does not speak the session model tells it.
-const BRIDGES: Record<string, string> = { "Claude Code": "claude-code", Codex: "codex" };
+const BRIDGES: Record<string, string> = { "Claude Code": "claude-code", Codex: "codex", Antigravity: "agy" };
 
 /** The agent a bridge says it stands in for, by its id. */
 export const bridged = (s: SessionView) => BRIDGES[s.piVersion];
