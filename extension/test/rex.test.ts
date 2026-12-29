@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { rexBackground, rexHere, rexNewTab, rexStarted, REX_BACKGROUND } from "../src/rex.ts";
+import { NOT_HERE_MS, rexBackground, rexHere, rexNewTab, rexStarted, REX_BACKGROUND } from "../src/rex.ts";
 import { rexPlace } from "../src/place.ts";
 import { RexStandIn } from "./rex-stand-in.ts";
 
@@ -53,6 +53,26 @@ test("not in Rex: a block that runs something else (a tmux server started there)
   // REX_SERVER names the server; one that is not there is not another's.
   assert.equal(await rexHere({ REX_BLOCK: block.id, REX_SERVER: "unix:///elsewhere.sock", PATH: "/bin" }, rex.withPs([706, 500]), find, 706), undefined);
   assert.equal((await rexHere({ REX_BLOCK: block.id, REX_SERVER: rex.endpoint, PATH: "/bin" }, rex.withPs([706, 500]), find, 706))?.session, "work");
+});
+
+test("a block Rex once did not find, or found not running this process, is asked about again a minute later: the place is not lost for good", async () => {
+  const rex = new RexStandIn();
+  const { session, block } = rex.session("work", "api", 500);
+  let t = 1_000_000;
+  const now = () => t;
+  // Restoring, or mid-move: the session does not list the block yet.
+  const windows = session.windows;
+  session.windows = [];
+  assert.equal(await rexHere({ REX_BLOCK: block.id, PATH: "/bin" }, rex.withPs([800, 500]), find, 800, now), undefined);
+  session.windows = windows;
+  // Within the minute: not asked again.
+  const before = rex.calls.length;
+  t += NOT_HERE_MS - 1;
+  assert.equal(await rexHere({ REX_BLOCK: block.id, PATH: "/bin" }, rex.withPs([800, 500]), find, 800, now), undefined);
+  assert.equal(rex.calls.length, before);
+  // After it: found.
+  t += 1;
+  assert.equal((await rexHere({ REX_BLOCK: block.id, PATH: "/bin" }, rex.withPs([800, 500]), find, 800, now))?.session, "work");
 });
 
 test("a new tab: in the block's session, in the background, run directly, with the variables, then labelled", async () => {
