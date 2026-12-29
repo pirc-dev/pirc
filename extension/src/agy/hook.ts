@@ -2,16 +2,18 @@
 //
 //   node hook.mjs     reads the hook's input on standard input; SessionStart
 //                     and PreInvocation start the conversation's bridge
-//                     (bridge.ts) when none runs, Stop says the turn ended
+//                     (bridge.ts) when none runs, or tell the one that took
+//                     the CLI before its first prompt which conversation it
+//                     made; Stop says the turn ended
 //
 // The CLI waits on a hook before going on, so this is kept small: it loads
 // nothing of the bridge's.
 import { spawn } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { ID, running, STATE } from "./files.ts";
+import { agyClaim, conversationFile, ID, running, STATE } from "./files.ts";
 
 async function hook(): Promise<void> {
   let input = "";
@@ -32,6 +34,12 @@ async function hook(): Promise<void> {
     return;
   }
   if (running(conv)) return;
+  // A bridge that took this CLI before its first prompt follows the
+  // conversation that prompt made.
+  if (existsSync(join(STATE, `${agyClaim(process.ppid)}.wait`)) && running(agyClaim(process.ppid))) {
+    writeFileSync(conversationFile(process.ppid), conv, { mode: 0o600 });
+    return;
+  }
   // The CLI runs its hooks itself, in the plugin's folder: the hook's
   // parent is the CLI, and the conversation's folder is the hook's cwd.
   const folder = typeof e.cwd === "string" && e.cwd.startsWith("/") ? e.cwd : "";

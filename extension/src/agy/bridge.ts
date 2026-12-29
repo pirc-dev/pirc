@@ -6,6 +6,9 @@
 //   node hook.mjs                     a hook (hook.ts), which starts this
 //   node bridge.mjs <conversation> <agy's pid> [<folder>]
 //                                     the bridge for one conversation
+//   node bridge.mjs --pending <agy's pid> [<folder>]
+//                                     the bridge for a CLI not yet given its
+//                                     first prompt, which pircd starts
 //
 // The CLI offers another program no way into a conversation its terminal
 // runs: the bridge reads what the conversation holds from the CLI's own
@@ -16,6 +19,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, ren
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { randomUUID } from "node:crypto";
 
 import { create } from "@bufbuild/protobuf";
 import { ManifestSchema } from "@pirc/protocol/local";
@@ -34,7 +38,7 @@ import { AGENT, AgySession, type MarkStore, type Model } from "./model.ts";
 import { keepDefault } from "./settings.ts";
 import { openedOf, terminalOf } from "./terminal.ts";
 import { openStore } from "./store.ts";
-import { ID, running, STATE } from "./files.ts";
+import { agyClaim, claim, conversationFile, ID, STATE } from "./files.ts";
 
 declare const PIRC_VERSION: string;
 const VERSION = typeof PIRC_VERSION === "string" ? PIRC_VERSION : "dev";
@@ -73,50 +77,6 @@ try {
 
 // --- One conversation --------------------------------------------------------------
 
-// One bridge per conversation: a second for the same one leaves.
-function claim(conv: string): (() => void) | undefined {
-  mkdirSync(STATE, { recursive: true, mode: 0o700 });
-  const file = join(STATE, `${conv}.pid`);
-  const take = (): boolean => {
-    try {
-      writeFileSync(file, String(process.pid), { flag: "wx", mode: 0o600 });
-      return true;
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-      return false;
-    }
-  };
-  if (!take()) {
-    if (running(conv)) return undefined;
-    // Left by one that has gone: taken over by whoever makes the lock.
-    const lock = `${file}.lock`;
-    try {
-      if (Date.now() - statSync(lock).mtimeMs > 10_000) rmSync(lock, { recursive: true, force: true });
-    } catch {
-      // None.
-    }
-    try {
-      mkdirSync(lock);
-    } catch {
-      return undefined;
-    }
-    try {
-      if (running(conv)) return undefined;
-      rmSync(file, { force: true });
-      if (!take()) return undefined;
-    } finally {
-      rmSync(lock, { recursive: true, force: true });
-    }
-  }
-  return () => {
-    try {
-      if (Number(readFileSync(file, "utf8")) === process.pid) rmSync(file);
-    } catch {
-      // Already gone.
-    }
-  };
-}
-
 // The CLI's models (agy models), kept for a day.
 function models(agy: string | undefined, log: (s: string) => void): { now: Model[]; fresh: Promise<Model[] | undefined> } {
   const cache = join(STATE, "models.json");
@@ -147,10 +107,32 @@ function models(agy: string | undefined, log: (s: string) => void): { now: Model
   return { now, fresh };
 }
 
-async function bridge(conv: string, agyPid: number, folder: string): Promise<void> {
-  const claimed = claim(conv);
-  if (!claimed) return;
-  const release: () => void = claimed;
+// A bridge follows the conversation its hook named, or, started before the
+// CLI's first prompt (--pending, by pircd), shows a session with none yet
+// and follows the conversation that prompt makes.
+async function bridge(given: string | undefined, agyPid: number, folder: string): Promise<void> {
+  const held: (() => void)[] = [];
+  const release = (): void => {
+    for (const r of held.splice(0).reverse()) r();
+  };
+  const wait = join(STATE, `${agyClaim(agyPid)}.wait`);
+  if (given) {
+    const c = claim(given);
+    if (!c) return;
+    held.push(c);
+    // For a bridge that took the CLI before its first prompt and waits for
+    // the conversation that prompt makes, and that this one has.
+    if (existsSync(wait)) writeFileSync(conversationFile(agyPid), given, { mode: 0o600 });
+  }
+  // Says to pircd that a bridge is at this CLI.
+  const atCli = claim(agyClaim(agyPid));
+  if (atCli) held.push(atCli, () => rmSync(conversationFile(agyPid), { force: true }));
+  else if (!given) return;
+  if (!given) {
+    rmSync(conversationFile(agyPid), { force: true });
+    writeFileSync(wait, String(process.pid), { mode: 0o600 });
+    held.push(() => rmSync(wait, { force: true }));
+  }
   const env = { ...process.env };
   const AGY = onPath("agy", env.PATH ?? "");
 
@@ -202,8 +184,6 @@ async function bridge(conv: string, agyPid: number, folder: string): Promise<voi
     return;
   }
 
-  // The conversation's store: made with its first prompt.
-  const dbPath = join(AGY_HOME, "conversations", `${conv}.db`);
   const alive = () => {
     try {
       process.kill(agyPid, 0);
@@ -212,16 +192,8 @@ async function bridge(conv: string, agyPid: number, folder: string): Promise<voi
       return false;
     }
   };
-  while (!existsSync(dbPath)) {
-    if (!alive()) return release();
-    await new Promise((r) => setTimeout(r, 500));
-  }
-  const store = await openStore(dbPath);
-  const read = () => store.read();
-
   const opened = await openedOf(env, agyPid).catch(() => undefined);
   const pane = opened && paneOf(opened, runTool);
-  log(`conversation ${conv}: ${opened ? `typed into its ${opened.kind} pane` : "followed only, its terminal is not Rex, tmux or herdr"}`);
   const m = models(AGY, log);
   const agy = new AgySession({
     version: VERSION,
@@ -241,6 +213,47 @@ async function bridge(conv: string, agyPid: number, folder: string): Promise<voi
     () => detectPlace(env, undefined, agyPid),
   );
   await places.refresh();
+
+  // The conversation: the hook's, or the one the first prompt makes.
+  let conv = given ?? "";
+  if (!conv) {
+    const sessionId = randomUUID();
+    log(`a CLI with no conversation yet: ${opened ? `typed into its ${opened.kind} pane` : "followed only, its terminal is not Rex, tmux or herdr"}`);
+    agy.start({ id: sessionId, folder, pending: true }, [], m.now);
+    adapter.add(agy.model);
+    places.watch();
+    s.start({ sessionId, cwd: folder, file: "", echo: false });
+    void m.fresh.then((list) => list && agy.setModels(list));
+    const gone = () => {
+      places.stop();
+      agy.ended();
+      adapter.remove(agy.model.sessionId);
+      s.end();
+      release();
+    };
+    while (!conv) {
+      if (!alive()) return gone();
+      try {
+        const c = readFileSync(conversationFile(agyPid), "utf8").trim();
+        if (ID.test(c)) conv = c;
+      } catch {
+        // Not yet.
+      }
+      if (!conv) await new Promise((r) => setTimeout(r, 300));
+    }
+    const c = claim(conv);
+    // A bridge the hook started first follows it.
+    if (!c) return gone();
+    held.push(c);
+    rmSync(wait, { force: true });
+  }
+  const dbPath = join(AGY_HOME, "conversations", `${conv}.db`);
+  while (!existsSync(dbPath)) {
+    if (!alive()) return release();
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  const store = await openStore(dbPath);
+  const read = () => store.read();
 
   // The transcript says which model wrote each reply.
   const transcript = join(AGY_HOME, "brain", conv, ".system_generated", "logs", "transcript_full.jsonl");
@@ -280,11 +293,20 @@ async function bridge(conv: string, agyPid: number, folder: string): Promise<voi
     return model;
   };
 
-  agy.start({ id: conv, folder, model: lastModel() }, read(), m.now);
-  adapter.add(agy.model);
-  places.watch();
-  s.start({ sessionId: conv, cwd: folder, file: "", echo: false });
-  void m.fresh.then((list) => list && agy.setModels(list));
+  if (given) {
+    log(`conversation ${conv}: ${opened ? `typed into its ${opened.kind} pane` : "followed only, its terminal is not Rex, tmux or herdr"}`);
+    agy.start({ id: conv, folder, model: lastModel() }, read(), m.now);
+    adapter.add(agy.model);
+    places.watch();
+    s.start({ sessionId: conv, cwd: folder, file: "", echo: false });
+    void m.fresh.then((list) => list && agy.setModels(list));
+  } else {
+    log(`conversation ${conv}: made by its first prompt`);
+    agy.conversationIs(conv);
+    const model = lastModel();
+    if (model) agy.modelSeen(model);
+    agy.steps(read());
+  }
 
   const stops = join(STATE, `${conv}.stop`);
   let stopAt = 0;
@@ -336,8 +358,8 @@ async function bridge(conv: string, agyPid: number, folder: string): Promise<voi
 }
 
 const arg = process.argv[2];
-if (arg && ID.test(arg) && Number(process.argv[3]) > 0) await bridge(arg, Number(process.argv[3]), process.argv[4] || process.cwd());
+if (arg && (ID.test(arg) || arg === "--pending") && Number(process.argv[3]) > 0) await bridge(arg === "--pending" ? undefined : arg, Number(process.argv[3]), process.argv[4] || process.cwd());
 else {
-  console.error("usage: node bridge.mjs <conversation id> <agy's pid> [<folder>]");
+  console.error("usage: node bridge.mjs <conversation id> | --pending <agy's pid> [<folder>]");
   process.exit(2);
 }

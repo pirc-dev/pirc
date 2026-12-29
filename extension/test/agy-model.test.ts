@@ -274,3 +274,28 @@ test("the CLI's default model is put back after /model saves another", async () 
   await new Promise((r) => setTimeout(r, 300));
   assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { model: "Gemini Neon (High)" });
 });
+
+test("a CLI with no conversation yet: a session with no past ID takes its first prompt, then follows the conversation it made", async () => {
+  const sent: SessionEvent[] = [];
+  const typed: string[] = [];
+  const kept: Record<string, unknown> = {};
+  const term: Terminal = { screen: async () => screen([]), type: async (x) => void typed.push(x), key: async () => {} };
+  const a = new AgySession({ version: "1", emit: (b) => sent.push(...b), terminal: term, quietMs: 0, marks: { read: () => undefined, write: (id, m) => void (kept[id] = m) } });
+  a.start({ id: "5e551011-0000-4000-8000-000000000000", folder: "/w", pending: true }, [], []);
+  let s = reduce(emptyState(), (a.model.flush(), sent));
+  assert.deepEqual([s.info?.sessionId, s.info?.pastId, s.entries.length], ["5e551011-0000-4000-8000-000000000000", "", 0]);
+  const cmd = (body: any) => a.model.command(create(SessionCommandSchema, { idempotencyKey: String(Math.random()), body }), "phone");
+  assert.equal((await cmd({ case: "action", value: { id: "pin" } })).body.case, "accepted");
+  assert.deepEqual(kept, {});
+  assert.equal((await cmd({ case: "prompt", value: { text: "first", delivery: 1 } })).body.case, "accepted");
+  assert.deepEqual(typed, ["first"]);
+  a.conversationIs("c0ffee00-0000-4000-8000-0000000000aa");
+  a.steps([user(0, "first"), reply(1, STATUS.done, "ok")]);
+  a.turnEnded();
+  s = reduce(emptyState(), (a.model.flush(), sent));
+  assert.deepEqual([s.info?.sessionId, s.info?.pastId], ["5e551011-0000-4000-8000-000000000000", "c0ffee00-0000-4000-8000-0000000000aa"]);
+  assert.deepEqual(s.entries.map((e) => e.kind.case), ["user", "agent"]);
+  assert.equal((s.entries[0]!.kind.value as any).from, 2);
+  // What was set before the conversation is kept under it.
+  assert.ok((kept["c0ffee00-0000-4000-8000-0000000000aa"] as any)?.pinned > 0);
+});

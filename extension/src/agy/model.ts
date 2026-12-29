@@ -102,6 +102,8 @@ export class AgySession {
   private quietSince = 0;
   // Rewinds seen: a step index written again starts another generation of ids.
   private gen = 0;
+  // The CLI's conversation: "" until its first prompt makes one.
+  private conversation = "";
   private readonly runTag = Math.random().toString(36).slice(2, 10);
 
   constructor(o: AgyOptions) {
@@ -127,18 +129,21 @@ export class AgySession {
   // --- the session as found ------------------------------------------------------
 
   /** The session from its steps so far, with the CLI's models and the one in use. */
-  start(conv: { id: string; folder: string; name?: string; model?: string }, steps: Step[], models: Model[]): void {
+  start(conv: { id: string; folder: string; name?: string; model?: string; pending?: boolean }, steps: Step[], models: Model[]): void {
     this.models = models;
     this.current = conv.model ?? "";
     this.model = new ModelSession({ sessionId: conv.id, emit: this.o.emit, handler: this.handler(), now: this.o.now });
-    const marks = this.o.marks?.read(conv.id);
+    // A CLI not yet given its first prompt has no conversation: the session
+    // learns it then (conversationIs), and keeps its own ID.
+    this.conversation = conv.pending ? "" : conv.id;
+    const marks = this.conversation ? this.o.marks?.read(this.conversation) : undefined;
     this.model.info({
       agent: { ...AGENT, adapterVersion: this.o.version },
       name: conv.name ?? "",
       launchId: this.o.launchId ?? "",
       folder: conv.folder,
       // The CLI resumes a conversation by its ID (agy --conversation).
-      pastId: conv.id,
+      pastId: this.conversation,
       runsAt: 1,
       startedAt: BigInt(this.now()),
       state: { status: 1 },
@@ -161,6 +166,15 @@ export class AgySession {
     }
     this.state();
     this.actions();
+  }
+
+  /** The conversation a session started without one has now. */
+  conversationIs(id: string): void {
+    if (this.conversation) return;
+    this.conversation = id;
+    this.model.infoChange({ pastId: id });
+    const i = this.model.state.info;
+    if (i?.muted || i?.pinned || i?.hidden) this.o.marks?.write(id, { muted: !!i.muted, pinned: i.pinned ?? 0, hidden: !!i.hidden });
   }
 
   /** The CLI's models, listed afresh. */
@@ -499,7 +513,7 @@ export class AgySession {
   private mark(change: Marks): void {
     const i = this.model.state.info;
     try {
-      this.o.marks?.write(this.model.sessionId, { muted: !!i?.muted, pinned: i?.pinned ?? 0, hidden: !!i?.hidden, ...change });
+      if (this.conversation) this.o.marks?.write(this.conversation, { muted: !!i?.muted, pinned: i?.pinned ?? 0, hidden: !!i?.hidden, ...change });
     } catch (e) {
       throw new Refused(FAILED, `could not keep it: ${e instanceof Error ? e.message : String(e)}`);
     }

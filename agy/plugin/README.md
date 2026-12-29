@@ -44,6 +44,9 @@ from its first prompt. `agy plugin uninstall pirc` turns it off.
 - `hooks.json` runs `bridge/hook.mjs` when a conversation starts
   and before each turn, which starts the conversation's bridge on its own
   when none runs and returns at once, and when a turn ends.
+- No hook runs before an `agy`'s first prompt. `bridge.mjs --pending <agy's pid>`,
+  started for one in a Rex, tmux or herdr pane, shows it on PiRC at once,
+  takes its first prompt from PiRC, and follows the conversation that prompt makes.
 - The bridge reads the conversation from the CLI's store
   (`~/.gemini/antigravity-cli/conversations/<id>.db`), read-only, about ten
   times a second while a turn runs: replies appear as they are written,
