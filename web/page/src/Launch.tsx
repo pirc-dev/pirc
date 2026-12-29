@@ -99,6 +99,9 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
   // Whether to ask the computer for the saved sessions of the agent to
   // start: on its own entry, unless it says it lists none of them.
   const lists = s.startsAgents === true && chosenAgent?.pastSessions !== false;
+  // The agent whose saved sessions are asked for: the one to start, or pi,
+  // as the sheet shows, where the computer lists none of its agents.
+  const pastAgent = agents.length ? agent : "pi";
   const [state, setState] = useState<{ kind: "choosing" } | { kind: "starting"; requestId: string; cwd: string } | { kind: "resuming" } | { kind: "failed"; message: string }>({ kind: "choosing" });
   const opened = useRef(false);
 
@@ -121,17 +124,18 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
         if (r.ok && r.result.kind === "pastSessions") done(r.result.sessions.map((x) => x.cwd));
       });
     const asked = lists
-      ? live.computer(s.id, { pastSessions: { agent, max: 200 } }).then((r) => {
+      ? live.computer(s.id, { pastSessions: { agent: pastAgent, max: 200 } }).then((r) => {
           const out = r.ok ? (r.reply as { pastSessions?: { sessions?: { folder?: string }[] } }).pastSessions : undefined;
           if (out) return done((out.sessions ?? []).map((x) => x.folder ?? "").filter(Boolean));
-          if (!r.ok && r.code === "UNSUPPORTED") return byCommand();
+          // Refused (no link, or an agent it does not list): today's way.
+          if (!r.ok) return byCommand();
         })
       : byCommand();
     asked.then(() => current && setListed(true), () => current && setListed(true));
     return () => {
       current = false;
     };
-  }, [s.id, lists, agent]);
+  }, [s.id, lists, pastAgent]);
 
   const here = sessions.filter((x) => hostOf(x) === hostOf(s) && x.id !== s.id).map((x) => x.cwd);
   const own = s.startsAgents ? [] : [s.cwd];
