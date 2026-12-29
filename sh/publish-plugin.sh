@@ -1,12 +1,12 @@
 #!/bin/bash
-# Publishes a built Claude Code or Codex plugin to its own public
-# repository, from which the agent installs it (claude-code/plugin/README.md,
-# codex/plugin/README.md).
+# Publishes a built Claude Code, Codex or Antigravity CLI plugin to its own
+# public repository, from which the agent installs it
+# (claude-code/plugin/README.md, codex/plugin/README.md, agy/plugin/README.md).
 #
 #   PIRC_MARKETPLACE_URL=<repository-url> sh/build.sh claude-code <plugin-dir>
 #   sh/publish-plugin.sh [--force] <plugin-dir> <checkout>
 #
-# <plugin-dir> is what `sh/build.sh claude-code` or `sh/build.sh codex`
+# <plugin-dir> is what `sh/build.sh claude-code`, `codex` or `agy`
 # wrote, from a release or test tag: a build of any other commit (-dev) or
 # of a changed tree (.dirty) is refused, as pircd never hands over to it.
 # A version not above the published one is refused too, as a build of an
@@ -24,7 +24,7 @@ force=
 dir=$1 checkout=$2
 
 manifest=
-for m in .claude-plugin/plugin.json .codex-plugin/plugin.json; do
+for m in plugin.json .claude-plugin/plugin.json .codex-plugin/plugin.json; do
   [ -f "$dir/$m" ] && manifest=$m
 done
 [ -n "$manifest" ] || die "no plugin in $dir"

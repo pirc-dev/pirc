@@ -203,6 +203,11 @@ $linked"
     mkdir -p "$out/bridge" "$out/third_party"
     agy/build.sh "$version" "$out/bridge"
     echo "$version" >"$out/.pirc-version"
+    if [ -n "${PIRC_MARKETPLACE_URL:-}" ]; then
+      sed -i.bak "s|<marketplace-url>|$PIRC_MARKETPLACE_URL|; s|^In a terminal, with the address of the git\$|In a terminal:|; /^repository this folder is published in:\$/d" "$out/README.md"
+      rm "$out/README.md.bak"
+      ! grep -q '<marketplace-url>' "$out/README.md" || die "the marketplace address was not put in the README"
+    fi
     setversion "$out/plugin.json"
     mit "$out/LICENSE"
     cp NOTICE "$out/"

@@ -30,33 +30,37 @@ terminal as the person would.
 
 ## Install
 
-Get this folder, then in a terminal:
+In a terminal, with the address of the git
+repository this folder is published in:
 
 ```
-agy plugin install <this folder>
+agy plugin install <marketplace-url>
 ```
 
-Every conversation you start in the Antigravity CLI then appears in PiRC
-from its first prompt. `agy plugin uninstall pirc` turns it off.
+The same command updates it. Every conversation you start in the
+Antigravity CLI then appears in PiRC from its first prompt, and one PiRC
+starts appears at once. `agy plugin uninstall pirc` turns it off.
 
 ## How it works
 
 - `hooks.json` runs `bridge/hook.mjs` when a conversation starts
   and before each turn, which starts the conversation's bridge on its own
   when none runs and returns at once, and when a turn ends.
-- No hook runs before an `agy`'s first prompt. `bridge.mjs --pending <agy's pid>`,
-  started for one in a Rex, tmux or herdr pane, shows it on PiRC at once,
-  takes its first prompt from PiRC, and follows the conversation that prompt makes.
+- No hook runs before an `agy`'s first prompt. One PiRC starts runs
+  through a shell that starts `bridge.mjs --pending <its pid>` first, which
+  shows it on PiRC at once, takes its first prompt from PiRC, and follows
+  the conversation that prompt makes.
 - The bridge reads the conversation from the CLI's store
   (`~/.gemini/antigravity-cli/conversations/<id>.db`), read-only, about ten
   times a second while a turn runs: replies appear as they are written,
   tool calls as they run, and what waits on you as it starts waiting.
-- What PiRC's clients ask is typed into the CLI's terminal: a prompt only
-  while no turn runs, nothing waits on an answer and nothing is typed
-  there; Esc to stop, only while a turn runs; an approval or a question
-  answered by the number the terminal shows for that choice, only while it
-  shows it; `/model` to change model, after which the CLI's default model
-  for new conversations is put back as it was.
+- What PiRC's clients ask is typed into the CLI's terminal: a prompt
+  while nothing waits on an answer and nothing is typed there, queued
+  for after the turn (Enter) or sent at its next step (Alt+M) while a
+  turn runs; Esc to stop, only while a turn runs; an approval or a
+  question answered by the number the terminal shows for each choice,
+  only while it shows it; `/model` to change model, after which the CLI's
+  default model for new conversations is put back as it was.
 - The bridge is one more pi to the computer's pircd: it reuses the PiRC
   extension's own code, so the conversation is announced, end-to-end
   encrypted and served as a pi session's is. It never connects to a relay
@@ -68,9 +72,6 @@ from its first prompt. `agy plugin uninstall pirc` turns it off.
 
 ## Limits
 
-- A prompt sent while the CLI works is refused: send it once the turn
-  ends.
-- A question with several answers at once is answered at the computer.
 - A background task the CLI started keeps running after Stop, as in its
   terminal: stop it there (`/tasks`).
 - Rewinding in the terminal leaves the rewound part in PiRC's history.
