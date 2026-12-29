@@ -49,6 +49,9 @@ export interface LaunchAs {
 }
 
 export interface ComputerOptions {
+  // Whether pircd lists this agent's saved sessions itself, with none of
+  // its adapters connected (ModelOptions.listSaved).
+  listsSaved?: (agent: string) => boolean;
   // Restarting and moving agents (Restart, Move, ListGroups); unset where
   // pircd does not launch.
   moves?: Moves;
@@ -91,7 +94,7 @@ const COMPUTER_KEPT_MS = 2000;
 const reject = (code: number, message: string): Rejection => create(RejectionSchema, { code, message });
 
 /** The computer from what its adapters said, its launchers and versions. */
-export function computerOf(o: Pick<ComputerOptions, "name" | "hostname" | "pircdVersion" | "launchers" | "launcher" | "moves">, manifests: Manifest[], known: Manifest[] = []): Computer {
+export function computerOf(o: Pick<ComputerOptions, "name" | "hostname" | "pircdVersion" | "launchers" | "launcher" | "moves" | "listsSaved">, manifests: Manifest[], known: Manifest[] = []): Computer {
   // Each agent once: the manifest of its newest adapter.
   const by = new Map<string, Manifest>();
   for (const m of manifests) {
@@ -104,14 +107,14 @@ export function computerOf(o: Pick<ComputerOptions, "name" | "hostname" | "pircd
     agent: m.agent,
     launch: m.launchCommand.length > 0,
     why: m.launchCommand.length > 0 ? "" : "its adapter cannot start it here",
-    pastSessions: m.catalogueCommand.length > 0 || manifests.some((x) => x.agent?.id === m.agent!.id),
+    pastSessions: m.catalogueCommand.length > 0 || manifests.some((x) => x.agent?.id === m.agent!.id) || (o.listsSaved?.(m.agent!.id) ?? false),
     headless: m.headless,
   }));
   // An agent with none of its adapters connected, known from before and
   // still installed: offered to start, its past sessions by its catalogue.
   for (const m of known) {
     if (by.has(m.agent?.id ?? "") || !m.agent?.id) continue;
-    agents.push({ agent: m.agent, launch: true, why: "", pastSessions: m.catalogueCommand.length > 0, headless: m.headless });
+    agents.push({ agent: m.agent, launch: true, why: "", pastSessions: m.catalogueCommand.length > 0 || (o.listsSaved?.(m.agent.id) ?? false), headless: m.headless });
   }
   const parts = [{ name: "pircd", version: o.pircdVersion, status: 1, why: "" }];
   for (const m of by.values()) {

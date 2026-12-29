@@ -5,8 +5,8 @@
 // clients' requests to the pi that runs the session named.
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { accepted, errorReply, ErrorCode, messageRequestId, SessionOrigin, SessionAnnouncementSchema, SessionMessageSchema, type SessionAnnouncement, type SessionMessage } from "@pirc/protocol";
-import { RelayMode, RelayStateSchema, type LaunchReport, type PiFrame, type RelayState } from "@pirc/protocol/local";
-import { findEntry, SessionReplySchema, type Attachment, type ComputerReply, type Entry, type Rejection, type SessionState } from "@pirc/protocol/v2";
+import { RelayMode, RelayStateSchema, type LaunchReport, type Manifest, type PiFrame, type RelayState } from "@pirc/protocol/local";
+import { findEntry, PastSessionsSchema, RejectionSchema, SessionReplySchema, type Attachment, type ComputerReply, type Entry, type ListPastSessions, type PastSessions, type Rejection, type SessionState } from "@pirc/protocol/v2";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -17,10 +17,11 @@ import { Hosted, HOSTED_PAYLOAD_BYTES, type Carried, type HostedStatus } from ".
 import { runTool, type Opened, type Report } from "../launching.ts";
 import { paneOf } from "../pane.ts";
 import { PendingLaunches } from "./pending.ts";
-import type { Machine, Reporter } from "./machine.ts";
+import { listThroughPi, type Machine, type Reporter } from "./machine.ts";
+import { page } from "../model/past.ts";
 import { LAUNCH_ENV, launchName } from "../launch.ts";
 import { checkFolder, ComputerService, type AgentLaunch } from "./computer.ts";
-import { clientName, DEDUPE_MS, ModelHost, type SessionChange } from "./model.ts";
+import { clientName, DEDUPE_MS, ModelHost, NOT_OFFERED, type SessionChange } from "./model.ts";
 import { KnownAgents } from "./known.ts";
 import { ReadMarks } from "./reads.ts";
 import { Derivation } from "./derive.ts";
@@ -177,6 +178,7 @@ export class Carry {
         this.model.computerChanged();
       },
       catalogue: (agent) => this.catalogue(agent),
+      listSaved: (list) => this.listSaved(list),
       onSession: (e) => this.modelSession(e),
       accepted: (i, s, cmd) => this.moves?.renamed(i, s, cmd),
       log: o.log,
@@ -224,6 +226,7 @@ export class Carry {
       launch: (l) => this.launchAgent(l),
       newLaunchId: () => randomBytes(8).toString("hex"),
       known: () => this.known.list(),
+      listsSaved: (agent) => this.savedPi(agent) !== undefined,
     });
   }
 
@@ -506,6 +509,23 @@ export class Carry {
     }
     if (!this.o.machine) throw new Error("this pircd does not launch");
     return this.o.machine.launchAgent(this.reportBeside(l.beside), l.launcher, command, { ...m.launchEnv }, { cwd: l.path, name: launchName(l.name), launchId: l.launchId });
+  }
+
+  // pi's manifest, with the command that runs it, for listing its saved
+  // sessions with pi's own package while no pi runs.
+  private savedPi(agent: string): Manifest | undefined {
+    if (agent !== "pi") return undefined;
+    return [...this.model.agents(), ...this.known.list()].find((x) => x.agent?.id === "pi" && x.launchCommand.length > 0);
+  }
+
+  // pi's saved sessions, while no pi runs to ask.
+  private listSaved(list: ListPastSessions): Promise<PastSessions | Rejection> | undefined {
+    const m = this.savedPi(list.agent);
+    if (!m) return undefined;
+    return piSavedSessions(m.launchCommand, { ...m.launchEnv }, list).catch((e: unknown) => {
+      this.o.log(`pi's saved sessions: ${(e as Error).message}`);
+      return create(RejectionSchema, { code: NOT_OFFERED, message: `pi's saved sessions could not be read here: ${(e as Error).message}` });
+    });
   }
 
   // Runs an agent's catalogue to list its past sessions: false if no
@@ -835,4 +855,17 @@ function pathOf(s: SessionState, paged: Map<string, Entry>): { entries: Entry[];
     id = e.parent;
   }
   return { entries: out.reverse(), missing: "" };
+}
+
+/**
+ * pi's saved sessions, read with pi's own package from the command that
+ * runs it (machine.ts listThroughPi), as a running pi lists them (host.ts
+ * pastSessions): a page, newest change first.
+ */
+export async function piSavedSessions(command: string[], env: Record<string, string>, list: ListPastSessions, read = listThroughPi): Promise<PastSessions> {
+  const ms = (d: unknown) => BigInt(new Date(d as string).getTime() || 0);
+  const all = (await read(command, env, true))
+    .filter((x) => !list.folder || x.cwd === list.folder)
+    .map((x) => ({ id: x.path, sessionId: x.id, title: x.name ?? "", folder: x.cwd, firstPrompt: typeof x.firstMessage === "string" ? x.firstMessage : "", createdAt: ms(x.created), modifiedAt: ms(x.modified), messages: x.messageCount }));
+  return create(PastSessionsSchema, { agent: "pi", ...page(all, list) });
 }

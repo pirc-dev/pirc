@@ -275,6 +275,9 @@ export interface ModelOptions {
   // Starts an agent's catalogue (Manifest.catalogue_command) to list its
   // past sessions while none of its sessions runs; false if it has none.
   catalogue?: (agent: string) => boolean;
+  // Lists an agent's saved sessions with none of its adapters connected,
+  // by reading them itself; undefined where it cannot, for that agent.
+  listSaved?: (list: ListPastSessions) => Promise<PastSessions | Rejection> | undefined;
   // Where uploads are written as their parts come, and the bytes free on
   // its disk; by default under the attachments' directory (attachments.ts).
   uploadsDir?: () => string;
@@ -878,6 +881,8 @@ export class ModelHost {
   pastSessions(list: ListPastSessions): Promise<PastSessions | Rejection> {
     return new Promise((done) => {
       for (const [a, m] of this.manifests) if (m.agent?.id === list.agent && this.adapters.get(a.instance) === a) return this.askPast(a, list, done);
+      const saved = this.o.listSaved?.(list);
+      if (saved) return void saved.then(done);
       if (!this.o.catalogue?.(list.agent)) return done(rejection(NOT_OFFERED, `${list.agent}'s past sessions are listed only while one of its sessions runs`));
       const timer = setTimeout(() => {
         const w = this.cataloguing.get(list.agent);
