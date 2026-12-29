@@ -58,6 +58,7 @@ import 'keys.dart';
 import 'keyboard_drag.dart';
 import 'launch.dart';
 import 'adaptive.dart';
+import 'thinking_open.dart';
 
 part 'subagent_screen.dart';
 
@@ -1712,6 +1713,9 @@ class _Thinking extends StatefulWidget {
 class _ThinkingState extends State<_Thinking> with _Remembered {
   @override
   String get fold => widget.fold;
+
+  @override
+  bool get auto => thinkingOpen.value;
 
   @override
   Widget build(BuildContext context) {

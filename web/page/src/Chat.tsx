@@ -28,6 +28,7 @@ import { ToolsView } from "./Tools.tsx";
 import { Composer } from "./Composer.tsx";
 import { CopyButton } from "./Copy.tsx";
 import { saveDraft, takeDraft } from "./drafts.ts";
+import { useThinkingOpen } from "./thinking.ts";
 import type { Attachment, PickedFile } from "./attach.ts";
 import { Uploads } from "./Upload.tsx";
 import { dots, groupOf, takeEntering, useSwipe } from "./swipe.ts";
@@ -1164,6 +1165,7 @@ function useUploadRate(x: Pending): number | undefined {
 // A reply, said to a screen reader as pi's; one that ends a turn can be
 // copied, as the Markdown it was written in.
 function Assistant(p: { item: AssistantItem }) {
+  const thinking = useThinkingOpen();
   const it = p.item;
   const agent = useAgentName();
   const markdown = useMarkdown();
@@ -1176,7 +1178,7 @@ function Assistant(p: { item: AssistantItem }) {
         if (!b.text) return null;
         if (b.kind === "thinking") {
           return (
-            <details key={i} className="group">
+            <details key={`${i} ${thinking}`} open={thinking} className="group">
               <summary className="hit relative inline-flex cursor-pointer list-none items-center gap-1.5 font-read [&::-webkit-details-marker]:hidden min-h-[30px] rounded-full bg-wash px-3 text-ink3 not-italic text-sm font-medium">
                 <Icon name="think" className="size-3.5" />Thinking<Icon name="chevron" className="size-3 transition-transform group-open:rotate-90" />
               </summary>

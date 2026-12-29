@@ -12,6 +12,7 @@ import { Icon } from "./icons.tsx";
 import { SideToggle } from "./SideToggle.tsx";
 import { free, setKeys, useKey, useKeyboard, useKeys } from "./keys.ts";
 import { SCHEMES, setScheme, useScheme } from "./look.ts";
+import { setThinkingOpen, useThinkingOpen } from "./thinking.ts";
 import { live } from "./live.ts";
 import { unblock, unsubscribe, useNotify } from "./Notify.tsx";
 
@@ -52,6 +53,7 @@ export function Settings(p: { back: () => void; wide: boolean; devices: DeviceVi
         {hosted ? (
           <Section title="This browser" sub="Kept here: each browser has its own.">
             <SchemeChoice />
+            <Thinking />
             <Keys />
             {hosted.note && <Row label="Keep this browser" sub={hosted.note} />}
             <Leave leave={hosted.leave} />
@@ -60,6 +62,7 @@ export function Settings(p: { back: () => void; wide: boolean; devices: DeviceVi
           <Section title="This browser" sub="Kept here: each browser has its own.">
             <Notifications />
             <SchemeChoice />
+            <Thinking />
             <Keys />
             <SignOut />
           </Section>
@@ -222,6 +225,20 @@ function SchemeChoice() {
           ))}
         </div>
       }
+    />
+  );
+}
+
+// Whether replies show their thinking open, or folded under "Thinking".
+function Thinking() {
+  const on = useThinkingOpen();
+  const label = useId();
+  return (
+    <Row
+      label="Show thinking"
+      labelId={label}
+      sub={on ? "Open on every reply." : "Off: folded under Thinking."}
+      end={<Switch on={on} labelledBy={label} set={setThinkingOpen} />}
     />
   );
 }

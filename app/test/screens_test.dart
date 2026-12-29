@@ -49,6 +49,7 @@ import 'package:pirc/ui/lock_screen.dart';
 import 'package:pirc/ui/scan_screen.dart';
 import 'package:pirc/ui/selectable.dart';
 import 'package:pirc/ui/spend_shown.dart';
+import 'package:pirc/ui/thinking_open.dart';
 import 'package:pirc/ui/usage.dart' show ContextMeter, ContextRing, Spend, SpendButton, showUsage;
 import 'package:pirc/ui/devices.dart';
 import 'package:pirc/ui/hosts.dart';
@@ -4949,6 +4950,22 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('with Show thinking on, the thinking opens by itself, and a tap still closes it', (tester) async {
+    await phone(tester);
+    thinkingOpen.value = true;
+    addTearDown(() => thinkingOpen.value = false);
+    final semantics = tester.ensureSemantics();
+    final model = await fixture(tester);
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i1'), still: true));
+    await tester.pump();
+    FinderBase<SemanticsNode> button(String label) => find.semantics.byPredicate((n) => n.label.startsWith(label) && n.getSemanticsData().flagsCollection.isButton);
+    expect(button('Thinking').evaluate().single.getSemanticsData().flagsCollection.isExpanded, ui.Tristate.isTrue);
+    tester.semantics.tap(button('Thinking'));
+    await tester.pumpAndSettle();
+    expect(button('Thinking').evaluate().single.getSemanticsData().flagsCollection.isExpanded, ui.Tristate.isFalse);
+    semantics.dispose();
+  });
+
   testWidgets("a run's view follows its calls: a running one's output as it comes and its result, while the chat goes on", (tester) async {
     await phone(tester);
     final model = await fixture(tester);
@@ -5936,7 +5953,7 @@ void main() {
     testWidgets('an app removed after Remove? / Back / Remove; a refusal said', (tester) async {
       await phone(tester);
       final model = await open(tester);
-      await tester.ensureVisible(find.text('pixel'));
+      await tester.dragUntilVisible(find.text('pixel'), find.byType(Scrollable).first, const Offset(0, -200));
       await tester.pumpAndSettle();
       await tester.tap(find.text('pixel'));
       await tester.pumpAndSettle();
@@ -6363,6 +6380,32 @@ void main() {
         await tester.pump();
       }
       expect(spendShown.value, isTrue);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(minutes: 31));
+    });
+
+    testWidgets('Show thinking turned on in Settings, and kept', (tester) async {
+      addTearDown(() => thinkingOpen.value = false);
+      final store = await app(tester);
+      await openSettings(tester);
+      final toggle = find.descendant(of: find.ancestor(of: find.text('Show thinking'), matching: find.byType(Row)).first, matching: find.byType(Toggle));
+      expect(tester.widget<Toggle>(toggle).value, isFalse, reason: 'off, the default');
+      expect(find.text('Off: folded under Thinking.'), findsOneWidget);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Toggle>(toggle).value, isTrue);
+      expect(find.text('Open on every reply.'), findsOneWidget);
+      expect(thinkingOpen.value, isTrue);
+      expect(await prefs.thinksOpen(), isTrue);
+      // Opened again: on from the start.
+      thinkingOpen.value = false;
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(PircApp(store: store, prefs: prefs, fontFamily: font));
+      for (var i = 0; i < 5 && find.byType(SessionsScreen).evaluate().isEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump();
+      }
+      expect(thinkingOpen.value, isTrue);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(minutes: 31));
     });

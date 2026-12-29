@@ -10,6 +10,7 @@ import '../relay/keys.dart';
 import 'app.dart';
 import 'outside.dart';
 import '../ui/spend_shown.dart';
+import '../ui/thinking_open.dart';
 
 // How long an unlocked key may be held, as the switch offers them.
 const holds = [Duration.zero, Duration(minutes: 5), Duration(minutes: 30), Duration(hours: 1), Duration(hours: 4)];
@@ -29,6 +30,7 @@ class PhoneSettings extends ChangeNotifier {
       biometry = 'none';
     }
     spendShown.value = await prefs.spends();
+    thinkingOpen.value = await prefs.thinksOpen();
     return PhoneSettings._(store, prefs, push, resync ?? () {}, protect && await prefs.locks(), await prefs.hold(), await prefs.notifies(), await prefs.scheme(), biometry);
   }
 
@@ -133,6 +135,15 @@ class PhoneSettings extends ChangeNotifier {
     spendShown.value = on;
     notifyListeners();
     await prefs.setSpends(on);
+  }
+
+  // Whether replies show their thinking open (thinking_open.dart).
+  bool get thinking => thinkingOpen.value;
+  Future<void> setThinking(bool on) async {
+    if (on == thinkingOpen.value) return;
+    thinkingOpen.value = on;
+    notifyListeners();
+    await prefs.setThinksOpen(on);
   }
 
   Future<void> setScheme(Scheme s) async {

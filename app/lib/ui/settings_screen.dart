@@ -141,6 +141,11 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     below: _Choice(values: Scheme.values, chosen: s.scheme, set: s.setScheme, name: (x) => '${x.name[0].toUpperCase()}${x.name.substring(1)}'),
                   ),
                   _Row(
+                    label: 'Show thinking',
+                    sub: s.thinking ? 'Open on every reply.' : 'Off: folded under Thinking.',
+                    end: _Switch(on: s.thinking, set: s.setThinking),
+                  ),
+                  _Row(
                     label: 'Context and cost in the list',
                     sub: s.spend ? 'On each session in the list.' : "Off: in the chat, under the session's name.",
                     end: _Switch(on: s.spend, set: s.setSpend),

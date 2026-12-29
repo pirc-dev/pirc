@@ -148,6 +148,10 @@ abstract class AppPrefs implements KeyValues {
   Future<bool> spends() async => await get('spend') == 'on';
   Future<void> setSpends(bool on) => set('spend', on ? 'on' : null);
 
+  // Whether replies show their thinking open, off unless turned on.
+  Future<bool> thinksOpen() async => await get('thinking') == 'open';
+  Future<void> setThinksOpen(bool on) => set('thinking', on ? 'open' : null);
+
   // A purchase waiting for approval (Ask to Buy, or the bank's own check),
   // which the store does not say, for the paywall to say across restarts.
   Future<bool> buyWaiting() async => await get('store.waiting') != null;
