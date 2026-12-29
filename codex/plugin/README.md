@@ -51,7 +51,12 @@ A session shows in PiRC under the name Codex gives it.
   requests: a prompt starts a turn or steers the one under way, stop
   interrupts it, an approval is answered as the terminal would answer it.
 - Codex sends an approval to the terminal and every client at once and
-  takes the first answer; the others close.
+  takes the first answer; the others close. An approval offers Codex's own
+  answers, its rules for a command or a network host included.
+- Codex's questions to the person (plan mode's) are a form in PiRC,
+  answered with the same message Codex's terminal sends; a plan is
+  offered to carry out as the terminal offers it, and Codex's checklist
+  shows as the session's plan.
 - The bridge is one more pi to the computer's pircd: it reuses the PiRC
   extension's own code with a stand-in for pi, so the session is
   announced, end-to-end encrypted and served as a pi's is. It never
@@ -73,13 +78,10 @@ A session shows in PiRC under the name Codex gives it.
   process that names it, or, with several Codex terminals in one folder, by
   which screen shows its latest messages. Until one does, it shows without
   a place.
-- PiRC's apps still offer pi's own actions for these sessions (reload,
-  clone, resume, clear, branches); the session refuses them.
-- Plans and diffs show as the tool calls that made them, not as plans and
-  diffs of their own; Codex's own questions to the person
-  (`request_user_input`) are not passed on yet.
-- An approval answered from PiRC is "Yes", "Yes, for this session" or "No";
-  Codex's rules for commands and network hosts are not offered.
+- "Yes, clear context and implement", offered by Codex's terminal for a
+  plan, is not offered from PiRC: it starts a new session.
+- Codex's terminal keeps its own "Implement this plan?" open after the plan
+  is carried out from PiRC; Esc closes it.
 
 ## Source and building
 

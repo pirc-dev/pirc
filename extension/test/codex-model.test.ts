@@ -377,3 +377,130 @@ test("a first turn already over when caught up ends the turn", () => {
   assert.equal(s.info?.state?.status, 1);
   assert.equal(s.info?.latest?.text, "Hello.");
 });
+
+// Codex 0.180's request_user_input_async, as it came from a real session:
+// the questions on the reply, the answer a message of the person's.
+const ASKED = { type: "agentMessage", id: "call_44", text: "Which language should the script use?\n- Python\n- Go\n\nWhat greeting should the script print?", phase: "final_answer", delivery: "async", questions: [{ title: "Which language should the script use?", options: ["Python", "Go"] }, { title: "What greeting should the script print?", options: null }] };
+const replyOf = (n: number, question: string, answer: string) => ({ type: "userMessage", id: `u${n}`, content: [{ type: "text", text: `<send_user_message_question_reply>\n[{"answer":${JSON.stringify(answer)},"question":${JSON.stringify(question)},"questionItemId":${JSON.stringify(JSON.stringify(["request_user_input_async", "call_44", n]))}}]\n</send_user_message_question_reply>`, text_elements: [] }] });
+
+test("Codex's questions in its reply are a form; answered here, they go as the message Codex's terminal sends, and close when Codex has it", async () => {
+  const { n, cmd, flush, rpcs } = rig();
+  n("turn/started", { turn: { id: "turn-1" } });
+  n("item/completed", { item: ASKED });
+  let s = flush();
+  const r = s.requests[0];
+  assert.ok(r?.kind.case === "form");
+  assert.deepEqual(r.kind.value.questions.map((q) => [q.text, q.kind, q.other, q.options.map((o) => o.label)]), [["Which language should the script use?", 4, true, ["Python", "Go"]], ["What greeting should the script print?", 1, true, []]]);
+  assert.deepEqual([s.info?.state?.status, s.info?.state?.waitingFor], [3, 1]);
+  const rep = await cmd({ case: "answer", value: { requestId: r.id, revision: r.revision, fields: [{ questionId: "q0", optionIds: ["o1"] }, { questionId: "q1", text: "Hi $you" }] } });
+  assert.equal(rep.body.case, "accepted");
+  const [method, params] = rpcs.at(-1)!;
+  assert.equal(method, "turn/steer");
+  const text = params.input[0].text as string;
+  assert.equal(text, `<send_user_message_question_reply>\n[{"answer":"Go","question":"Which language should the script use?","questionItemId":"[\\"request_user_input_async\\",\\"call_44\\",0]"},{"answer":"Hi $you","question":"What greeting should the script print?","questionItemId":"[\\"request_user_input_async\\",\\"call_44\\",1]"}]\n</send_user_message_question_reply>`);
+  // Still open until Codex has the message.
+  assert.equal(flush().requests.length, 1);
+  n("item/completed", { item: { type: "userMessage", id: "u9", content: [{ type: "text", text, text_elements: [] }] } });
+  s = flush();
+  assert.equal(s.requests.length, 0);
+  const said = s.entries.filter((e) => e.kind.case === "user").at(-1);
+  assert.ok(said?.kind.case === "user");
+  assert.deepEqual([said.kind.value.text, said.kind.value.from, said.kind.value.client], ["> Which language should the script use?\n\nGo\n\n> What greeting should the script print?\n\nHi $you", 2, "phone"]);
+});
+
+test("Codex's questions answered at its terminal one at a time: the form keeps those left; a later turn or a stop takes them away", async () => {
+  const { n, flush, rpcs } = rig();
+  n("turn/started", { turn: { id: "turn-1" } });
+  n("item/completed", { item: ASKED });
+  n("item/completed", { item: replyOf(0, "Which language should the script use?", "Go") });
+  let s = flush();
+  assert.equal(s.requests.length, 1);
+  const r = s.requests[0];
+  assert.ok(r?.kind.case === "form");
+  assert.deepEqual(r.kind.value.questions.map((q) => q.text), ["What greeting should the script print?"]);
+  // The turn ends: they stay, for the person to answer.
+  n("turn/completed", { turn: { id: "turn-1", status: "completed" } });
+  assert.equal(flush().requests.length, 1);
+  // A later turn that does not answer them leaves them.
+  n("turn/started", { turn: { id: "turn-2" } });
+  n("item/completed", { item: { type: "userMessage", id: "u5", content: [{ type: "text", text: "never mind" }] } });
+  assert.equal(flush().requests.length, 0);
+  // A turn stopped takes its own.
+  n("item/completed", { item: { ...ASKED, id: "call_45" } });
+  assert.equal(flush().requests.length, 1);
+  n("turn/completed", { turn: { id: "turn-2", status: "interrupted" } });
+  s = flush();
+  assert.equal(s.requests.length, 0);
+  assert.equal(rpcs.length, 0);
+});
+
+test("Codex's questions put aside here tell Codex nothing; those still open when the bridge comes are asked again, the answered ones not", async () => {
+  const { cmd, flush, rpcs } = rig([
+    { id: "turn-1", status: "completed", items: [{ type: "userMessage", id: "u1", content: [{ type: "text", text: "plan it" }] }, ASKED, replyOf(0, "Which language should the script use?", "Go")] },
+  ]);
+  const s = flush();
+  assert.equal(s.entries.filter((e) => e.kind.case === "user").at(-1)?.kind.value && (s.entries.filter((e) => e.kind.case === "user").at(-1)!.kind.value as { text: string }).text, "> Which language should the script use?\n\nGo");
+  const r = s.requests[0];
+  assert.ok(r?.kind.case === "form");
+  assert.deepEqual(r.kind.value.questions.map((q) => q.text), ["What greeting should the script print?"]);
+  assert.equal((await cmd({ case: "answer", value: { requestId: r.id, revision: r.revision, dismiss: true } })).body.case, "accepted");
+  assert.equal(flush().requests.length, 0);
+  assert.equal(rpcs.length, 0);
+});
+
+test("Codex's plan mode: the plan is a reply, and when the turn ends the person is asked to carry it out, as Codex's terminal asks", async () => {
+  const { n, cmd, flush, rpcs } = rig();
+  n("turn/started", { turn: { id: "turn-1" } });
+  n("item/plan/delta", { itemId: "p1", delta: "# Go Hello" });
+  n("item/completed", { item: { type: "plan", id: "p1", text: "# Go Hello World\n\n- Create `main.go`.\n" } });
+  let s = flush();
+  const said = s.entries.filter((e) => e.kind.case === "agent").at(-1);
+  assert.ok(said?.kind.case === "agent");
+  assert.equal(said.kind.value.blocks[0]?.text, "# Go Hello World\n\n- Create `main.go`.");
+  assert.equal(s.requests.length, 0);
+  n("turn/completed", { turn: { id: "turn-1", status: "completed" } });
+  s = flush();
+  const r = s.requests[0];
+  assert.ok(r?.kind.case === "planReview");
+  assert.deepEqual([r.title, r.kind.value.plan, r.kind.value.takesReply, r.kind.value.options.map((o) => o.label)], ["Implement this plan?", "# Go Hello World\n\n- Create `main.go`.", true, ["Yes, implement this plan", "No, stay in Plan mode"]]);
+  assert.equal((await cmd({ case: "answer", value: { requestId: r.id, revision: r.revision, optionId: "implement" } })).body.case, "accepted");
+  assert.deepEqual(rpcs.at(-1), ["turn/start", { threadId: T, input: [{ type: "text", text: "Implement the plan.", text_elements: [] }], model: "gpt-6.3-astra", effort: "medium", collaborationMode: { mode: "default", settings: { model: "gpt-6.3-astra", reasoning_effort: "medium", developer_instructions: null } } }]);
+  assert.equal(flush().requests.length, 0);
+});
+
+test("a plan kept planning: words go as a prompt in plan mode; a plan answered at the terminal closes when the next turn starts", async () => {
+  const { n, cmd, flush, rpcs } = rig();
+  n("turn/started", { turn: { id: "turn-1" } });
+  n("item/completed", { item: { type: "plan", id: "p1", text: "A plan" } });
+  n("turn/completed", { turn: { id: "turn-1", status: "completed" } });
+  let r = flush().requests[0]!;
+  assert.equal((await cmd({ case: "answer", value: { requestId: r.id, revision: r.revision, reply: "use Rust instead" } })).body.case, "accepted");
+  assert.deepEqual(rpcs.at(-1)?.[1].input, [{ type: "text", text: "use Rust instead", text_elements: [] }]);
+  assert.equal(rpcs.at(-1)?.[1].collaborationMode, undefined);
+  n("turn/started", { turn: { id: "turn-2" } });
+  n("item/completed", { item: { type: "plan", id: "p2", text: "Another plan" } });
+  n("turn/completed", { turn: { id: "turn-2", status: "completed" } });
+  r = flush().requests[0]!;
+  assert.equal(r.kind.case, "planReview");
+  n("turn/started", { turn: { id: "turn-3" } });
+  const s = flush();
+  assert.equal(s.requests.length, 0);
+  assert.equal(rpcs.length, 1);
+});
+
+test("Codex's checklist is the session's plan, as it stands", () => {
+  const { n, flush } = rig();
+  n("turn/plan/updated", { turnId: "turn-1", explanation: null, plan: [{ step: "Read", status: "completed" }, { step: "Fix", status: "inProgress" }, { step: "Test", status: "pending" }] });
+  const plans = flush().live?.plans ?? [];
+  assert.deepEqual(plans.map((p) => p.steps.map((x) => [x.text, x.status])), [[["Read", 3], ["Fix", 2], ["Test", 1]]]);
+});
+
+test("a plan the latest turn ended on is offered again when the bridge comes; an older one is not", () => {
+  const { flush } = rig([
+    { id: "turn-1", status: "completed", items: [{ type: "plan", id: "p0", text: "Old plan" }] },
+    { id: "turn-2", status: "completed", items: [{ type: "userMessage", id: "u1", content: [{ type: "text", text: "plan it" }] }, { type: "plan", id: "p1", text: "# The plan" }] },
+  ]);
+  const s = flush();
+  assert.deepEqual(s.requests.map((r) => [r.kind.case, r.kind.case === "planReview" && r.kind.value.plan]), [["planReview", "# The plan"]]);
+  assert.equal(s.entries.filter((e) => e.kind.case === "agent").map((e) => e.kind.case === "agent" && e.kind.value.blocks[0]?.text).join("|"), "Old plan|# The plan");
+});

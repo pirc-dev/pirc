@@ -55,8 +55,67 @@ export interface CodexOptions {
 }
 
 // What one of Codex's requests waits on, kept to answer it.
-type Pending = { rpcId: number | string; answers: Map<string, unknown>; questions?: Q[]; answered?: string };
+// A question Codex asked in its reply (request_user_input_async) is answered
+// by a message (asked), not by a reply to a request.
+type Pending = { rpcId: number | string; answers: Map<string, unknown>; questions?: Q[]; answered?: string; asked?: Asked; plan?: boolean };
+type Asked = { itemId: string; turn: string; open: number[]; all: Item[]; stale?: boolean };
 type Q = { id: string; header: string; question: string; isOther?: boolean; isSecret?: boolean; options?: { label: string; description: string }[] | null };
+
+// The message that answers Codex's questions, as its terminal sends it.
+const REPLY_START = "<send_user_message_question_reply>";
+const REPLY_END = "</send_user_message_question_reply>";
+
+/** A question's item ID in Codex's reply: the tool, its reply's ID, its place. */
+function formQuestions(qs: Q[]) {
+  return qs.map((q, i) => ({
+    id: `q${i}`, header: q.header ?? "", text: q.question, kind: q.options?.length ? 4 : 1, other: q.isOther === true || !q.options?.length, secret: q.isSecret === true, required: true,
+    options: (q.options ?? []).map((o, j) => opt(`o${j}`, o.label, 0, { description: o.description ?? "" })),
+  }));
+}
+
+export function questionItemId(itemId: string, n: number): string {
+  return JSON.stringify(["request_user_input_async", itemId, n]);
+}
+
+/** The message that answers questions of Codex's, as Codex's terminal writes it. */
+export function questionReply(answers: { itemId: string; n: number; question: string; answer: string }[]): string {
+  const field = (v: string) => JSON.stringify(v).replaceAll("$", "\\u0024").replaceAll("@", "\\u0040");
+  const entries = answers.map((a) => {
+    let q = a.question.replace(/[\r\n]/g, " ");
+    while (new TextEncoder().encode(q).length > 512) q = [...q].slice(0, -1).join("");
+    return `{"answer":${JSON.stringify(a.answer)},"question":${field(q)},"questionItemId":${field(questionItemId(a.itemId, a.n))}}`;
+  });
+  return `${REPLY_START}\n[${entries.join(",")}]\n${REPLY_END}`;
+}
+
+/** The answers a message carries, when it is a reply to Codex's questions. */
+export function repliesOf(text: string): { itemId: string; n: number; question: string; answer: string }[] | undefined {
+  const t = text.trim();
+  if (!t.startsWith(REPLY_START) || !t.endsWith(REPLY_END)) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(t.slice(REPLY_START.length, -REPLY_END.length));
+  } catch {
+    return undefined;
+  }
+  const list = (Array.isArray(parsed) ? parsed : [parsed]) as Item[];
+  const out = list.map((r) => {
+    let id: unknown;
+    try {
+      id = JSON.parse(String(r?.questionItemId ?? ""));
+    } catch {
+      id = undefined;
+    }
+    const [, itemId, n] = Array.isArray(id) ? id : [];
+    return { itemId: typeof itemId === "string" ? itemId : "", n: typeof n === "number" ? n : -1, question: String(r?.question ?? ""), answer: String(r?.answer ?? "") };
+  });
+  return out.length ? out : undefined;
+}
+
+/** A reply to Codex's questions as the person reads it. */
+export function shownReply(replies: { question: string; answer: string }[]): string {
+  return replies.map((r) => `${r.question.split("\n").map((l) => `> ${l}`).join("\n")}\n\n${r.answer}`).join("\n\n");
+}
 
 export class CodexSession {
   model!: ModelSession;
@@ -74,6 +133,8 @@ export class CodexSession {
   private name = "";
   private lastReply = "";
   private noticeNumber: bigint | undefined;
+  // The plan this turn wrote (Codex's plan mode), to offer to carry out.
+  private planned = "";
   // What Codex says while it tries a request again (a stream cut, a server
   // busy), shown as the terminal shows it until the turn moves on.
   private retrying = "";
@@ -179,8 +240,41 @@ export class CodexSession {
       this.turn = last.id;
       this.working = true;
     }
+    this.reask((t.turns ?? []) as { id: string; status: string; items: Item[] }[]);
     this.state();
     this.actions();
+  }
+
+  // Codex's questions of the latest turn that no message has answered yet,
+  // asked again, as Codex's terminal keeps them.
+  private reask(turns: { id: string; status: string; items: Item[] }[]): void {
+    const last = turns.at(-1);
+    if (!last || last.status === "failed" || last.status === "interrupted") return;
+    const answered = new Set<string>();
+    for (const item of last.items ?? []) {
+      if (item.type !== "userMessage") continue;
+      for (const r of repliesOf(this.userContent(item.content).text) ?? []) answered.add(`${r.itemId} ${r.n}`);
+    }
+    for (const item of last.items ?? []) {
+      if (item.type !== "agentMessage" || !Array.isArray(item.questions) || !item.questions.length) continue;
+      const open = (item.questions as Item[]).map((_, n) => n).filter((n) => !answered.has(`${item.id} ${n}`));
+      if (open.length) this.asked(String(item.id), item.questions as Item[], last.id, open);
+    }
+    // A plan the latest turn ended on, not yet carried out.
+    const plan = last.status === "completed" ? (last.items ?? []).filter((i) => i.type === "plan").at(-1) : undefined;
+    if (plan?.text && String(plan.text).trim()) this.offerPlan(last.id, String(plan.text).trim());
+  }
+
+  // Codex's terminal asks whether to carry out a plan its turn wrote, unless
+  // the turn left questions open.
+  private offerPlan(turn: string, plan: string): void {
+    if ([...this.pending.values()].some((q) => q.asked)) return;
+    const id = this.id(`p.${turn}`);
+    if (this.pending.has(id)) return;
+    this.pending.set(id, { rpcId: "", answers: new Map(), plan: true });
+    const options = [opt("implement", "Yes, implement this plan", 1, { description: "Switch to Default and start coding" }), opt("stay", "No, stay in Plan mode", 4, { description: "Continue planning with the model" })];
+    this.model.request({ id, title: "Implement this plan?", blocking: true, kind: { case: "planReview", value: { plan: cutText(plan)[0], takesReply: true, options } } });
+    this.notify(5, "Codex's plan is ready");
   }
 
   private history(turns: { id: string; status: string; items: Item[] }[]): void {
@@ -193,9 +287,11 @@ export class CodexSession {
         // When it began, as Codex keeps it.
         const at = BigInt(Math.max(0, Math.floor(Number(item.startedAtMs ?? item.completedAtMs ?? 0)) || 0));
         if (item.type === "userMessage") {
-          const { text, attachments } = this.userContent(item.content);
+          let { text, attachments } = this.userContent(item.content);
+          const replies = repliesOf(text);
+          if (replies) text = shownReply(replies);
           if (text || attachments.length) out.push({ id: id(), turnId, at, ...this.cut(text, (x) => ({ kind: { case: "user" as const, value: { text: x, attachments } } })) });
-        } else if (item.type === "agentMessage") {
+        } else if (item.type === "agentMessage" || item.type === "plan") {
           if (item.text) out.push({ id: id(), turnId, at, ...this.cut(item.text, (x) => ({ kind: { case: "agent" as const, value: { blocks: [{ kind: 1, text: x }], stopReason: 1 } } })) });
         } else if (item.type === "reasoning") {
           const text = reasoningText(item);
@@ -238,6 +334,12 @@ export class CodexSession {
       case "turn/started":
         this.turn = String(p.turn?.id ?? "");
         this.turns++;
+        // Codex's questions belong to their turn: a later one leaves them,
+        // once its first message has said whether it answers them.
+        for (const q of this.pending.values()) if (q.asked && q.asked.turn !== this.turn) q.asked.stale = true;
+        // A plan's question is answered by whatever starts the next turn.
+        this.planned = "";
+        this.closePlans();
         this.stopped = false;
         this.failed = "";
         return this.setWorking(true);
@@ -266,6 +368,9 @@ export class CodexSession {
       case "item/agentMessage/delta":
         this.retried();
         return this.delta(String(p.itemId), 1, String(p.delta ?? ""));
+      case "item/plan/delta":
+        this.retried();
+        return this.delta(String(p.itemId), 1, String(p.delta ?? ""));
       case "item/reasoning/summaryTextDelta":
         this.retried();
         return this.delta(String(p.itemId), 2, String(p.delta ?? ""));
@@ -279,6 +384,11 @@ export class CodexSession {
       }
       case "thread/tokenUsage/updated":
         return this.usage(p.tokenUsage ?? {});
+      case "turn/plan/updated": {
+        // Codex's checklist (update_plan), as it stands.
+        const steps = ((p.plan ?? []) as Item[]).map((x) => ({ text: String(x.step ?? ""), status: x.status === "completed" ? 3 : x.status === "inProgress" ? 2 : 1 }));
+        return this.model.setPlans(steps.length ? [{ planId: "codex", steps }] : []);
+      }
       case "thread/name/updated": {
         const name = String(p.threadName ?? "");
         if (name && name !== this.name) {
@@ -332,6 +442,8 @@ export class CodexSession {
     this.stopped = status === "interrupted";
     this.failed = status === "failed" ? turnError(t) : "";
     this.stopping = false;
+    // A turn stopped or failed takes its questions with it.
+    if (this.stopped || this.failed) this.withdrawAsked((a) => a.turn === String(t.id ?? this.turn));
     // A call still going ends cancelled, a reply still streaming stopped.
     const tools = this.model.state.live?.tools ?? {};
     const open = Object.keys(tools).filter((id) => this.model.entry(id) && !this.model.entry(`${id}:r`));
@@ -346,6 +458,9 @@ export class CodexSession {
     if (this.failed) this.notify(2, `The turn failed: ${this.failed}`);
     else if (!this.stopped && this.lastReply) this.notify(1, this.lastReply);
     this.lastReply = "";
+    // A plan written, as Codex's terminal asks: carry it out?
+    if (status === "completed" && this.planned) this.offerPlan(String(t.id ?? this.turns), this.planned);
+    this.planned = "";
     this.turn = "";
     this.setWorking(false);
   }
@@ -365,10 +480,19 @@ export class CodexSession {
       case "userMessage":
         return this.userMessage(item);
       case "agentMessage":
-        return this.replyDone(item.id, item.text ? [{ kind: 1, text: String(item.text) }] : [], 1);
+        this.replyDone(item.id, item.text ? [{ kind: 1, text: String(item.text) }] : [], 1);
+        if (Array.isArray(item.questions) && item.questions.length) this.asked(String(item.id), item.questions as Item[], this.turn);
+        return;
       case "reasoning": {
         const text = reasoningText(item);
         return this.replyDone(item.id, text ? [{ kind: 2, text }] : [], 2);
+      }
+      case "plan": {
+        // The plan of Codex's plan mode: a reply of its own, offered to
+        // carry out when the turn ends.
+        const text = String(item.text ?? "").trim();
+        if (text) this.planned = text;
+        return this.replyDone(item.id, text ? [{ kind: 1, text }] : [], 1);
       }
       case "contextCompaction":
         this.model.write([{ id: this.id(`k.${item.id}`), at: BigInt(this.now()), title: "Compacted", kind: { case: "compacted", value: { trigger: 1 } } }]);
@@ -467,7 +591,13 @@ export class CodexSession {
 
   // A message to Codex: one sent from here carries who sent it.
   private userMessage(item: Item): void {
-    const { text, attachments } = this.userContent(item.content);
+    let { text, attachments } = this.userContent(item.content);
+    const replies = repliesOf(text);
+    if (replies) {
+      this.answeredAsked(replies);
+      text = shownReply(replies);
+    }
+    this.withdrawAsked((a) => !!a.stale);
     if (!text && !attachments.length) return;
     const mine = this.sent.shift();
     const id = this.id(`u${this.userN++}`);
@@ -657,16 +787,62 @@ export class CodexSession {
       id, title: first, blocking: true,
       kind: {
         case: "form",
-        value: {
-          questions: qs.map((q, i) => ({
-            id: `q${i}`, header: q.header ?? "", text: q.question, kind: q.options?.length ? 4 : 1, other: q.isOther === true || !q.options?.length, secret: q.isSecret === true, required: true,
-            options: (q.options ?? []).map((o, j) => opt(`o${j}`, o.label, 0, { description: o.description ?? "" })),
-          })),
-        },
+        value: { questions: formQuestions(qs) },
       },
     });
     this.notify(3, first);
     this.state();
+  }
+
+  // Questions Codex asked in its reply (request_user_input_async): open
+  // until a message answers them, from here or from its terminal.
+  private asked(itemId: string, all: Item[], turn: string, open = all.map((_, n) => n)): void {
+    const questions: Q[] = open.map((n) => {
+      const q = all[n] ?? {};
+      const options = Array.isArray(q.options) ? (q.options as unknown[]).map((o) => ({ label: String(o), description: "" })) : null;
+      return { id: String(n), header: "", question: String(q.title ?? q.question ?? ""), isOther: true, options };
+    });
+    const id = this.id(`q.${itemId}.${open.join("-")}`);
+    if (this.pending.has(id)) return;
+    this.pending.set(id, { rpcId: "", answers: new Map(), questions, asked: { itemId, turn, open, all } });
+    const first = questions[0]?.question || "Codex has a question";
+    this.model.request({ id, title: first, blocking: true, kind: { case: "form", value: { questions: formQuestions(questions) } } });
+    this.notify(3, first);
+    this.state();
+  }
+
+  // Answers in a message, from here or from Codex's terminal: the questions
+  // they answer close; those of the same reply left unanswered stay open.
+  private answeredAsked(replies: { itemId: string; n: number }[]): void {
+    for (const [id, p] of [...this.pending]) {
+      const a = p.asked;
+      if (!a) continue;
+      const left = a.open.filter((n) => !replies.some((r) => r.itemId === a.itemId && r.n === n));
+      if (left.length === a.open.length) continue;
+      this.pending.delete(id);
+      this.model.closeRequest(id, p.answered !== undefined ? ANSWERED : ANSWERED_OUTSIDE, p.answered);
+      if (left.length) this.asked(a.itemId, a.all, a.turn, left);
+    }
+    this.state();
+  }
+
+  private closePlans(): void {
+    for (const [id, p] of [...this.pending]) {
+      if (!p.plan) continue;
+      this.pending.delete(id);
+      this.model.closeRequest(id, ANSWERED_OUTSIDE);
+    }
+  }
+
+  private withdrawAsked(which: (a: Asked) => boolean): void {
+    let any = false;
+    for (const [id, p] of [...this.pending]) {
+      if (!p.asked || !which(p.asked)) continue;
+      this.pending.delete(id);
+      this.model.closeRequest(id, WITHDRAWN);
+      any = true;
+    }
+    if (any) this.state();
   }
 
   // The answer Codex takes for a client's.
@@ -674,7 +850,7 @@ export class CodexSession {
     const p = this.pending.get(r.id);
     if (!p) throw new Refused(GONE, "that question is no longer open");
     if (p.questions) {
-      if (a.dismiss) return { pending: p, result: { answers: {} }, stop: true };
+      if (a.dismiss) return { pending: p, result: { answers: {} }, stop: !p.asked };
       const answers: Record<string, { answers: string[] }> = {};
       p.questions.forEach((q, i) => {
         const f = a.fields.find((x) => x.questionId === `q${i}`);
@@ -736,8 +912,55 @@ export class CodexSession {
         }
       },
       answer: async (a, r, client) => {
+        const plan = this.pending.get(r.id);
+        if (plan?.plan) {
+          // Carried out as Codex's terminal does: "Implement the plan." in
+          // Default mode; words go as a prompt, still planning.
+          const go = !a.dismiss && a.optionId === "implement";
+          const said = !a.dismiss && !a.optionId ? a.reply.trim() : "";
+          if (!a.dismiss && !go && a.optionId !== "stay" && !said) throw new Refused(INVALID, "no such choice");
+          if (this.working) throw new Refused(BUSY, "Codex is working");
+          this.pending.delete(r.id);
+          this.model.closeRequest(r.id, a.dismiss ? DISMISSED : ANSWERED, a.dismiss ? "" : client);
+          this.state();
+          if (!go && !said) return;
+          const mine = { client, key: "", attachments: [] };
+          this.sent.push(mine);
+          const mode = go ? { collaborationMode: { mode: "default", settings: { model: this.current?.id ?? "", reasoning_effort: this.effort || null, developer_instructions: null } } } : {};
+          try {
+            await rpc("turn/start", { threadId: this.thread, input: [{ type: "text", text: go ? "Implement the plan." : said, text_elements: [] }], ...(this.current ? { model: this.current.id } : {}), ...(this.effort ? { effort: this.effort } : {}), ...mode });
+          } catch (e) {
+            this.sent = this.sent.filter((x) => x !== mine);
+            throw e;
+          }
+          return;
+        }
         const { pending, result, stop } = this.decide(r, a);
         if (pending.answered !== undefined) throw new Refused(BUSY, "an answer to that is already on its way");
+        const asked = pending.asked;
+        if (asked) {
+          // Put aside here: Codex is told nothing, as its terminal's skip.
+          if (a.dismiss) {
+            this.pending.delete(r.id);
+            this.model.closeRequest(r.id, DISMISSED, "");
+            return this.state();
+          }
+          const answers = (result as { answers: Record<string, { answers: string[] }> }).answers;
+          const text = questionReply(pending.questions!.map((q) => ({ itemId: asked.itemId, n: Number(q.id), question: q.question, answer: answers[q.id]!.answers[0]! })));
+          const input = [{ type: "text", text, text_elements: [] }];
+          const mine = { client, key: "", attachments: [] };
+          pending.answered = client;
+          this.sent.push(mine);
+          try {
+            if (this.working && this.turn) await rpc("turn/steer", { threadId: this.thread, expectedTurnId: this.turn, input });
+            else await rpc("turn/start", { threadId: this.thread, input, ...(this.current ? { model: this.current.id } : {}), ...(this.effort ? { effort: this.effort } : {}) });
+          } catch (e) {
+            pending.answered = undefined;
+            this.sent = this.sent.filter((x) => x !== mine);
+            throw e;
+          }
+          return;
+        }
         pending.answered = a.dismiss ? "" : client;
         if (stop) this.stopping = true;
         this.o.respond(pending.rpcId, result);
