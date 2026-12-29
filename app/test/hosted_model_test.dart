@@ -477,6 +477,43 @@ void main() {
     expect(sessions.modelOf(client.refOf(a.id)!), isNotNull, reason: 'carried over v2');
   });
 
+  test('a typed folder asked of the computer\'s own entry, which the link never lists as a session, is answered', () async {
+    late final Client client;
+    late final HostedSessions sessions;
+    final conn = HostedConnection(
+      origin: account.origin,
+      accountId: account.accountId,
+      publicKey: main.signing.publicKey,
+      sign: (m) async => main.sign(m),
+      listCounter: () => account.newest.counter,
+      onFrame: (f) => sessions.onFrame(f),
+      onState: (s) => sessions.onState(s),
+      minBackoff: const Duration(milliseconds: 50),
+    );
+    sessions = HostedSessions(
+      e2e: e2e,
+      account: account,
+      main: main,
+      sendRelay: conn.send,
+      toClient: (f) => client.onFrame(f),
+      relayState: (r) => client.onState(r),
+      model: true,
+    );
+    client = Client(send: sessions.fromClient, onEvent: (_) {}, publicKey: main.signing.publicKey);
+    conn.start();
+    addTearDown(() {
+      sessions.dispose();
+      conn.stop();
+    });
+
+    final c = await until('computer listed', () => client.snapshot().sessions.where((s) => s.startsAgents == true).firstOrNull);
+    final home = Platform.environment['HOME']!;
+    final ok = await client.ask(c.id, v1.SessionMessage(checkFolder: v1.CheckFolder(requestId: 'f1', path: home))).timeout(const Duration(seconds: 10));
+    expect(ok.hasAccepted(), isTrue, reason: ok.error.message);
+    final no = await client.ask(c.id, v1.SessionMessage(checkFolder: v1.CheckFolder(requestId: 'f2', path: '$home/no-such-folder-here'))).timeout(const Duration(seconds: 10));
+    expect(no.hasError(), isTrue);
+  });
+
   test('the list shows each session\'s agent before any chat is opened: the computer\'s channel opens to learn it', () async {
     late final Client client;
     late final ModelChats chats;

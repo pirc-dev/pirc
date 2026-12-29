@@ -935,12 +935,14 @@ class HostedSessions implements ChannelEvents {
     final link = p.model;
     if (link == null || link.closed) return;
     for (final h in [...p.held]) {
-      if (!_listed(link, h.instanceId, h.sessionId)) continue;
-      p.held.remove(h);
       sp.SessionMessage? sm;
       try {
         sm = sp.SessionMessage.fromBuffer(h.message);
       } catch (_) {}
+      // A typed folder is the computer's to check, listed or not, as when sent.
+      final computers = sm != null && sm.whichBody() == sp.SessionMessage_Body.checkFolder;
+      if (!computers && !_listed(link, h.instanceId, h.sessionId)) continue;
+      p.held.remove(h);
       // Answered here, not by the channel: no longer waited for there.
       if (sm != null) p.asked.remove(requestIdOf(bodyOf(sm)));
       if (sm != null && !h.history) _carry(p, h.instanceId, h.sessionId, sm);
@@ -1270,7 +1272,10 @@ class HostedSessions implements ChannelEvents {
         // the link does not list yet is held until it does.
         final link = p.model;
         final v2 = link != null && !link.closed;
-        if (sm != null && v2 && _listed(link, ref.instanceId, ref.sessionId)) {
+        // A typed folder is the computer's to check, whichever entry asks:
+        // the computer's own, which the link never lists as a session, too.
+        final computers = sm != null && sm.whichBody() == sp.SessionMessage_Body.checkFolder;
+        if (sm != null && v2 && (computers || _listed(link, ref.instanceId, ref.sessionId))) {
           if (!history) p.used = ++_uses;
           _carry(p, ref.instanceId, ref.sessionId, sm);
           return true;

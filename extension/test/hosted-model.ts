@@ -57,7 +57,7 @@ try {
 const folder = mkdtempSync(join(tmpdir(), "pirc-pircd-"));
 writeAccount(join(folder, "account"), joined.secrets, joined.info, joined.lists);
 const config = join(folder, "host.json");
-writeFileSync(config, JSON.stringify({ pircd: true, pircdIdleSeconds: 3, pircdSocketDir: join(folder, "run"), pircdStateDir: join(folder, "state"), label: "model box", model: true }));
+writeFileSync(config, JSON.stringify({ pircd: true, pircdIdleSeconds: 3, pircdSocketDir: join(folder, "run"), pircdStateDir: join(folder, "state"), label: "model box", model: true, launcher: true }));
 const paths = pircdPaths(config, pircdSettings(config));
 out("joined");
 
