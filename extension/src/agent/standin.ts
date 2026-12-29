@@ -15,7 +15,7 @@
 import type { Builtin } from "../pi/commands.ts";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { userInfo } from "node:os";
+import { homedir } from "node:os";
 
 import { requestName } from "@pirc/protocol";
 import { RelayMode, type PircdFrame, type PircdWelcome } from "@pirc/protocol/local";
@@ -463,7 +463,7 @@ export function standIn(agent: Agent, first: Model) {
     let mode = RelayMode.UNSPECIFIED;
     const l: PircdLink = new PircdLink({
       paths: pircdPaths(config, pircdSettings(config)),
-      uid: userInfo().uid,
+      uid: process.getuid?.() ?? -1,
       instanceId: host.instanceId,
       version: agent.version,
       expected: () => {
@@ -481,8 +481,8 @@ export function standIn(agent: Agent, first: Model) {
       ...(agent.model && pircdSettings(config).model ? { maxVersion: 5 } : {}),
       // The model's settings reach the pircd it starts only with the model on.
       env: cleanEnv(process.env, !!agent.model && pircdSettings(config).model),
-      systemd: process.platform === "linux" && existsSync(`/run/user/${userInfo().uid}/systemd/private`),
-      cwd: userInfo().homedir,
+      systemd: process.platform === "linux" && existsSync(`/run/user/${(process.getuid?.() ?? -1)}/systemd/private`),
+      cwd: homedir(),
       log: (line) => host.log(line),
       say: (text) => process.stderr.write(`pirc: ${text}\n`),
       onState: (st) => {

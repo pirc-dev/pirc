@@ -25,7 +25,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { linkSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import { userInfo } from "node:os";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
 export const SOCKET_NAME = "pircd.sock";
@@ -58,11 +58,12 @@ export interface Platform {
 }
 
 export function thisPlatform(): Platform {
-  const u = userInfo();
+  // process.getuid() and homedir() ($HOME, which pircd is always started
+  // with) need no passwd lookup, which can fail for a while on macOS.
   return {
     platform: process.platform,
-    uid: u.uid,
-    home: u.homedir,
+    uid: process.getuid?.() ?? -1,
+    home: homedir(),
     darwinTemp: () => execFileSync("/usr/bin/getconf", ["DARWIN_USER_TEMP_DIR"], { encoding: "utf8" }).trim(),
     ownsDir: (path, uid) => {
       try {

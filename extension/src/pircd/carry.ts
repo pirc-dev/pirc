@@ -10,7 +10,7 @@ import { findEntry, PastSessionsSchema, RejectionSchema, SessionReplySchema, typ
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { hostname, userInfo } from "node:os";
+import { homedir, hostname } from "node:os";
 
 import { ATTACHMENTS_MAX } from "../attachments.ts";
 import { Hosted, HOSTED_PAYLOAD_BYTES, type Carried, type HostedStatus } from "../hosted.ts";
@@ -196,7 +196,7 @@ export class Carry {
     const machine = o.machine;
     if (machine) {
       this.moves = new Moves({
-        relocator: new Relocator({ home: userInfo().homedir, log: o.log }),
+        relocator: new Relocator({ home: homedir(), log: o.log }),
         state: (i, s) => this.model.state(i, s),
         report: (i) => this.current(i)?.report,
         reports: () => [...this.pis].flatMap((p) => (p.report ? [p.report] : [])),

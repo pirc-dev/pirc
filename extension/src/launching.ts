@@ -23,7 +23,7 @@
 // The command's interface is fixed: fields may be added, never removed or
 // changed; a break would be "v": 2, with 1 kept.
 import { execFile, spawn as spawnChild, type ChildProcess, type SpawnOptions } from "node:child_process";
-import { userInfo } from "node:os";
+import { homedir } from "node:os";
 
 import { configPath } from "./config.ts";
 import { LAUNCH_ENV, launchFolder, onPath, STARTED_MS } from "./launch.ts";
@@ -155,7 +155,7 @@ export class Launching {
   private readonly rexUp = new Map<string, { at: number; up: boolean; asking?: Promise<boolean> }>();
 
   constructor(private readonly o: LaunchingOptions = {}) {
-    this.home = o.home ?? userInfo().homedir;
+    this.home = o.home ?? homedir();
   }
 
   private find(name: string, path: string): string | undefined {

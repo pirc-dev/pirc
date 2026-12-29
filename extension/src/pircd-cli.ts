@@ -14,7 +14,6 @@
 const DAY_MS = 24 * 60 * 60 * 1000;
 import { spawn } from "node:child_process";
 import { existsSync, realpathSync, statSync } from "node:fs";
-import { userInfo } from "node:os";
 
 import { accountDir, hasAccount, readInfo, readSecrets, signingKeyOf } from "./account.ts";
 import { configPath, defaultConfigPath, loadConfig, pircdSettings, saveRemoved, selfHostedPircd, updateConfigAsync } from "./config.ts";
@@ -44,7 +43,10 @@ function main(): void {
   process.umask(0o077);
   const config = configPath();
   const settings = pircdSettings(config);
-  const uid = userInfo().uid;
+  // Not os.userInfo(): it asks the directory service for the passwd entry,
+  // and a lookup that briefly fails (seen at macOS login) makes every start
+  // throw. The uid needs no lookup.
+  const uid = process.getuid?.() ?? -1;
   const paths = pircdPaths(config, settings);
   privateDir(paths.stateDir, uid);
   const log = fileLog(paths.stateDir);

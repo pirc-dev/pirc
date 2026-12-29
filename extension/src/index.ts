@@ -3,7 +3,7 @@ import { create } from "@bufbuild/protobuf";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { userInfo } from "node:os";
+import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { relayURL } from "@pirc/relay-client";
@@ -182,7 +182,7 @@ function linkPircd(root: string, again = false): void {
       (list) => proc.host.pastSessions(list),
     ));
   const carried = (welcome: PircdWelcome) => ({ kind: "carried" as const, send: (k: PiFrameKind) => link.sendFrame(k), signingKey: welcome.signingKey, ...(welcome.version >= 4 ? { model: adapter() } : {}) });
-  const uid = userInfo().uid;
+  const uid = process.getuid?.() ?? -1;
   const node = existsSync(process.execPath) ? process.execPath : (onPath("node", process.env.PATH) ?? "node");
   const link = new PircdLink({
     paths: pircdPaths(config, settings),
@@ -205,7 +205,7 @@ function linkPircd(root: string, again = false): void {
     // agents' other packages share.
     ...(settings.model ? { build: { version: EXTENSION_VERSION, file: join(root, "pircd.js") } } : {}),
     env: cleanEnv(process.env, settings.model),
-    cwd: userInfo().homedir,
+    cwd: homedir(),
     systemd: process.platform === "linux" && existsSync(`/run/user/${uid}/systemd/private`),
     startService: async () => {
       const id = pircdPaths(config, pircdSettings(config)).id;
