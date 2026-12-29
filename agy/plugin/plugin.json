@@ -1,0 +1,10 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "pirc",
+  "displayName": "PiRC",
+  "version": "0.1.0",
+  "description": "Puts your Antigravity CLI conversations on PiRC beside your pi sessions, to follow and drive them from a phone or a browser. Experimental.",
+  "author": { "name": "Justino Ltd", "url": "https://pirc.dev" },
+  "homepage": "https://pirc.dev",
+  "license": "MIT"
+}

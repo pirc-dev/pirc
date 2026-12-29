@@ -2,7 +2,7 @@
 # Builds one part of PiRC at HEAD into a directory, ready to install
 # (docs/design.md, section 12, step 9; docs/self-hosting.md).
 #
-#   sh/build.sh relay|gateway|web|web-hosted|extension|claude-code|codex <out-dir>
+#   sh/build.sh relay|gateway|web|web-hosted|extension|claude-code|codex|agy <out-dir>
 #   sh/build.sh version      prints the version a build would have
 #
 # The relay and the gateway are built for this machine (or for GOOS and GOARCH, when set).
@@ -19,7 +19,7 @@ cd "$(dirname "$0")/.."
 
 die() { echo "build: $*" >&2; exit 1; }
 
-usage="usage: sh/build.sh relay|gateway|web|web-hosted|extension|claude-code|codex <out-dir>, or sh/build.sh version"
+usage="usage: sh/build.sh relay|gateway|web|web-hosted|extension|claude-code|codex|agy <out-dir>, or sh/build.sh version"
 [ $# -ge 1 ] || die "$usage"
 what=$1
 
@@ -190,6 +190,20 @@ $linked"
       rm "$out/README.md.bak"
       ! grep -q '<marketplace-url>' "$out/README.md" || die "the marketplace address was not put in the README"
     fi
+    mit "$out/LICENSE"
+    cp NOTICE "$out/"
+    for d in "${js_dirs[@]}"; do cp -R "third_party/$d" "$out/third_party/"; done
+    ;;
+
+  agy)
+    # The Antigravity CLI plugin: the folder agy plugin install takes
+    # (agy/plugin/README.md), its bridge built in, with the version,
+    # licences and third-party notices.
+    (cd agy/plugin && tar -cf - --exclude bridge .) | (cd "$out" && tar -xf -)
+    mkdir -p "$out/bridge" "$out/third_party"
+    agy/build.sh "$version" "$out/bridge"
+    echo "$version" >"$out/.pirc-version"
+    setversion "$out/plugin.json"
     mit "$out/LICENSE"
     cp NOTICE "$out/"
     for d in "${js_dirs[@]}"; do cp -R "third_party/$d" "$out/third_party/"; done
