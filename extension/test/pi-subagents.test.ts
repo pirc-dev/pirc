@@ -288,3 +288,14 @@ test("agents that ended in earlier runs come from pi-subagents' records on the b
   assert.equal(r.body.case, "rejection");
   rmSync(dir, { recursive: true });
 });
+
+test("a task whose status says it has ended, before its end event: kept as ended throughout, its end event's details added", () => {
+  const bus = new FakeBus();
+  const { s } = tracker(bus);
+  bus.emit("subagents:started", agent("a1", { description: "Helper two" }));
+  bus.emit("subagents:compacted", agent("a1", { status: "completed", description: "Helper two" }));
+  assert.deepEqual(s.list(), []);
+  assert.deepEqual(s.ended().map((e) => [e.id, e.title, e.outcome]), [["a1", "Helper two", 1]], "ended at once, never neither running nor ended");
+  bus.emit("subagents:completed", agent("a1", { status: "completed", description: "Helper two", alias: "general-purpose-2", result: "done it" }));
+  assert.deepEqual(s.ended().map((e) => [e.id, e.title, e.handle, e.result]), [["a1", "Helper two", "general-purpose-2", "done it"]]);
+});

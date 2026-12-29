@@ -281,7 +281,9 @@ export class Subagents {
     }
     const held = this.kids.get(id);
     const status = str(d.status);
-    if (status && status !== "running" && status !== "queued") return this.remove(id, tell);
+    // Ended, by its status, before its end event: ended from now, so that
+    // it is never neither running nor ended.
+    if (status && status !== "running" && status !== "queued") return held?.kind === 1 && tell ? this.agentEnded(d) : this.remove(id, tell);
     // An event may carry only some fields (the steer_subagent tool's
     // carries the id and message alone): the rest are as held.
     const k: Subagent = {
@@ -313,18 +315,21 @@ export class Subagents {
     if (this.owner.delete(id)) return;
     // Agents below it end before it does, or are let go with it.
     for (const [nested, task] of this.owner) if (task === id) this.owner.delete(nested);
-    const k = this.kids.get(id);
-    if (k?.kind === 1) {
+    const held = this.kids.get(id);
+    // Ended already by its status: its end event adds what it says.
+    const was = this.gone.get(id);
+    const k = held?.kind === 1 ? held : was;
+    if (k) {
       this.gone.delete(id);
       this.gone.set(id, {
         id,
         title: str(d.description) || k.title,
         detail: str(d.type) || k.detail,
         outcome: outcomeOf(str(d.status)),
-        error: str(d.error),
-        result: str(d.result),
+        error: str(d.error) || was?.error || "",
+        result: str(d.result) || was?.result || "",
         startedAt: ms(d.startedAt) || k.startedAt,
-        endedAt: ms(d.completedAt) || Date.now(),
+        endedAt: ms(d.completedAt) || was?.endedAt || Date.now(),
         model: k.model,
         cost: costOf(d.usage) ?? k.cost,
         toolUses: typeof d.toolUses === "number" ? d.toolUses : k.toolUses,
