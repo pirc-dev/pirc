@@ -1275,3 +1275,24 @@ test("without a place for files, Claude Code takes photos only", async () => {
   const no = await cmd({ case: "prompt", value: { text: "x", attachments: [{ name: "a.pdf", mediaType: "application/pdf", size: 1n, inline: new Uint8Array([1]) }] } });
   assert.equal(no.body.case === "rejection" && no.body.value.code, 8);
 });
+
+test("a background agent's dialog raised while the turn ran waits on after it, until Claude Code says it no longer waits", () => {
+  const { c, flush } = rig();
+  const at = () => {
+    const st = flush().info?.state;
+    return st && [st.status, st.waitingFor, st.waitingText];
+  };
+  c.onLine({ t: "turn_start" });
+  c.onLine({ t: "state", status: "busy" });
+  c.onLine({ t: "user", text: "start the agent, then read the files", images: 0, origin: "composer" });
+  // The agent's permission prompt shows in the terminal while the turn runs.
+  c.onLine({ t: "state", status: "waiting", waitingFor: "permission prompt" });
+  assert.deepEqual(at(), [3, 2, "permission prompt"]);
+  // The turn ends; Claude Code still waits, and says nothing more.
+  c.onLine({ t: "step_end", answer: "Started it.", stopReason: "end_turn", usage: {} });
+  c.onLine({ t: "turn_end", aborted: false, reason: "answer" });
+  assert.deepEqual(at(), [3, 2, "permission prompt"]);
+  // Answered at the terminal.
+  c.onLine({ t: "state", status: "idle" });
+  assert.deepEqual(at()?.slice(0, 2), [1, 0]);
+});

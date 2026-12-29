@@ -691,7 +691,9 @@ export class ClaudeSession {
 
   private setWorking(on: boolean): void {
     this.working = on;
-    if (!on) this.waitingOn = "";
+    // A dialog stays after the turn: a background agent's permission
+    // prompt, raised while the turn ran, waits on at the terminal. Claude
+    // Code says when it no longer waits (session.state).
     this.state();
     this.actions();
   }
