@@ -81,6 +81,10 @@ export const PROMPT_MAX = 64 * 1024;
 
 // How often the footer is read for the model while no turn runs.
 const MODEL_EVERY_MS = 2000;
+// How often, and how many times, a waiting step's screen is read for its
+// choices before the dialog counts as one only the terminal answers.
+const WAIT_EVERY = 150;
+const WAIT_READS = 20;
 
 export class AgySession {
   model!: ModelSession;
@@ -393,14 +397,21 @@ export class AgySession {
   private async waiting(s: Step): Promise<void> {
     const w = s.waiting;
     const question = !!w?.question;
-    let screen: string | undefined;
-    try {
-      screen = await this.o.terminal?.screen();
-    } catch (e) {
-      this.log(`reading the terminal: ${(e as Error).message}`);
+    // The CLI records the wait a moment before it draws the dialog: the
+    // screen is read again until its choices show, for a while.
+    let listed: Choice[] = [];
+    for (let n = 0; this.o.terminal && n < WAIT_READS; n++) {
+      if (n) await new Promise((r) => setTimeout(r, WAIT_EVERY));
+      if (this.seen.get(s.idx)?.status !== STATUS.waiting) return;
+      try {
+        const screen = await this.o.terminal.screen();
+        listed = screen ? choices(screen) : [];
+      } catch (e) {
+        this.log(`reading the terminal: ${(e as Error).message}`);
+      }
+      if (listed.length) break;
     }
     if (this.seen.get(s.idx)?.status !== STATUS.waiting) return;
-    const listed = screen ? choices(screen) : [];
     const sig = listed.map((c) => `${c.key}${c.label}`).join("|");
     if (this.open && this.open.idx === s.idx && this.open.choices.map((c) => `${c.key}${c.label}`).join("|") === sig) return;
     if (this.open) this.closeOpen();

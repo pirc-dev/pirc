@@ -233,6 +233,19 @@ test("an approval: its choices from the terminal, answered by number; a refusal 
   assert.deepEqual([s.info?.state?.status, s.info?.state?.stopReason], [1, 2]);
 });
 
+test("an approval recorded before the terminal draws it: the screen is read again until its choices show", async () => {
+  const { a, flush, show } = rig([user(0, "run ls")]);
+  a.steps([reply(1, STATUS.done, "", "", [["c1", "run_command", '{"CommandLine":"ls -la"}']])]);
+  // The step waits; the dialog is not on the screen yet.
+  a.steps([stepOf({ idx: 2, step_type: TYPE.tool, status: STATUS.waiting, step_payload: pb([...META, [56, [[21, [[1, [[1, "command"], [2, "ls -la"]]], [5, "List directory contents"]]]]], [140, [[1, [[1, "CommandLine"], [2, "ls -la"]]]]]]) })]);
+  await new Promise((r) => setTimeout(r, 40));
+  show(APPROVAL);
+  await new Promise((r) => setTimeout(r, 400));
+  const r = flush().requests[0]!;
+  assert.equal(r.atComputer, false);
+  assert.deepEqual((r.kind.value as any).options.map((o: any) => o.id), ["1", "2", "3", "4"]);
+});
+
 test("an answer is refused once the terminal no longer shows its question", async () => {
   const { a, cmd, flush, typed, show, tick } = rig([user(0, "q")]);
   a.steps([reply(1, STATUS.done, "", "", [["c1", "ask_question", '{"questions":[{"is_multi_select":false,"options":["Red","Blue"],"question":"Which colour do you prefer?"}]}']])]);
