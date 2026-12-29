@@ -1195,6 +1195,35 @@ void main() {
     expect(find.textContaining('has not connected yet'), findsOneWidget);
   }, skip: !drawsGoldens, variant: ios);
 
+  testWidgets("a computer with no agents running: the sheet's recent folders are the picked agent's saved sessions, asked of the computer", (tester) async {
+    await phone(tester);
+    final model = await fixture(tester);
+    model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: entry('l1', 'nas', SessionAnnouncement(
+      cwd: '/home/me', hostname: 'nas.local', startsAgents: true, launcher: 'tmux', launcherLabel: 'new tmux window',
+      requests: ['launch', 'list_past_sessions', 'check_folder'],
+    )))));
+    model.client.modelAgents(hostKey, [
+      (id: 'pi', name: 'pi', launch: true, why: ''),
+      (id: 'claude-code', name: 'Claude Code', launch: true, why: ''),
+    ]);
+    final asked = <String>[];
+    model.client.pastFolders = (ref, agent) async {
+      asked.add('${ref.instanceId} $agent');
+      return agent == 'pi' ? ['/home/me/src/pirc', '/home/me/notes'] : ['/home/me/src/site'];
+    };
+    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, folded: const {'h:server'}), still: true));
+    await tester.pump();
+    await tester.tap(find.bySemanticsLabel('Start an agent on nas'));
+    await tester.pumpAndSettle();
+    expect(asked, ['l1 pi']);
+    expect(find.text('/home/me/src/pirc'), findsWidgets, reason: 'the newest, chosen');
+    await tester.tap(find.text('Claude Code'));
+    await tester.pumpAndSettle();
+    expect(asked, ['l1 pi', 'l1 claude-code'], reason: 'asked again for the agent picked');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: connectMs));
+  });
+
   testWidgets("a machine's launcher: not a session, its machine listed with no agents, a new agent through it, a typed folder checked, and away", (tester) async {
     await phone(tester);
     final model = await fixture(tester);

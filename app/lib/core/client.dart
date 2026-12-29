@@ -771,6 +771,21 @@ class Client {
   /// The groups a session's agent can move to (ListGroups), or why not.
   Future<({List<GroupHere>? groups, String? error})> Function(SessionRef ref)? listGroups;
 
+  /// The folders of an agent's saved sessions on a session's computer
+  /// (ComputerRequest.past_sessions), newest first, or null when they
+  /// could not be listed. pircd answers it with no agent running, from
+  /// the agent's own saved sessions.
+  Future<List<String>?> Function(SessionRef ref, String agent)? pastFolders;
+
+  /// The folders of [agent]'s saved sessions on the computer of the session
+  /// with this view ID, newest first; null when they cannot be had.
+  Future<List<String>?> pastFoldersOn(String id, String agent) async {
+    final ref = refOf(id);
+    final f = pastFolders;
+    if (ref == null || f == null) return null;
+    return f(ref, agent);
+  }
+
   bool relocates(String id) {
     final ref = refOf(id);
     final f = relocatable;

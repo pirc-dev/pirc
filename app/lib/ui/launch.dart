@@ -206,11 +206,30 @@ class _LaunchSheetState extends State<LaunchSheet> {
     _name.addListener(() => setState(() {}));
   }
 
+  // Whether it opens on a computer's own entry that speaks the session
+  // model (its agents known), where past sessions are the computer's to list.
+  bool get _onComputer => _beside.startsAgents == true && _agents.isNotEmpty;
+
   // The folders of the host's saved sessions, newest first; quietly.
   void _askPast() {
     final from = _beside.id;
     _past = const [];
     _listed = false;
+    // A computer's own entry on the session model has no agent of its own
+    // to ask: the agent picked is asked of the computer, which answers with
+    // none running.
+    if (_onComputer) {
+      final agent = _agent;
+      widget.model.client.pastFoldersOn(from, agent).then((folders) {
+        if (!mounted || _beside.id != from || _agent != agent) return;
+        setState(() {
+          _listed = true;
+          _past = folders ?? const [];
+          if (_chosen.isEmpty && _past.isNotEmpty) _chosen = _past.first;
+        });
+      });
+      return;
+    }
     widget.model.act(from, (r) => SessionMessage(listPastSessions: ListPastSessions(requestId: r, allFolders: true))).then((o) {
       if (!mounted || _beside.id != from) return;
       if (!o.ok || o.result?['kind'] != 'pastSessions') return setState(() => _listed = true);
@@ -544,7 +563,11 @@ class _LaunchSheetState extends State<LaunchSheet> {
               sub: a.launch ? null : 'Cannot start here: ${a.why}',
               checked: a.id == _agent,
               disabled: starting || !a.launch,
-              onTap: () => setState(() => _picked = a.id),
+              onTap: () {
+                final was = _agent;
+                setState(() => _picked = a.id);
+                if (_onComputer && _agent != was) _askPast();
+              },
             ),
         ]),
         const SizedBox(height: 12),

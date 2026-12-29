@@ -16,7 +16,7 @@ import '../core/protocol.dart' show hex, thinkingNames;
 import '../core/session_state.dart';
 import '../core/view.dart';
 import '../gen/pirc/v1alpha1/common.pb.dart' as common;
-import '../gen/pirc/v2alpha1/computer.pb.dart' show AnswerLaunch, ComputerRequest, ForgetLaunch, Group, Launch, ListGroups, Move, Restart;
+import '../gen/pirc/v2alpha1/computer.pb.dart' show AnswerLaunch, ComputerRequest, ForgetLaunch, Group, Launch, ListGroups, ListPastSessions, Move, Restart;
 import '../gen/pirc/v2alpha1/session.pb.dart';
 import 'model_link.dart';
 import 'model_requests.dart' show questionOf;
@@ -226,6 +226,7 @@ class ModelChats {
     client.restartAgent = (ref) => _launched(ref, ComputerRequest(restart: Restart(instance: ref.instanceId, session: ref.sessionId)));
     client.moveAgent = (ref, group) => _launched(ref, ComputerRequest(move: Move(instance: ref.instanceId, session: ref.sessionId, group: group)));
     client.listGroups = _groups;
+    client.pastFolders = _pastFolders;
     client.answerLaunch = _answerLaunch;
     client.thinkingLevels = _thinkingLevels;
   }
@@ -357,6 +358,18 @@ class ModelChats {
     final no = r.rejection;
     if (no != null) return (groups: null, error: no.message.isEmpty ? 'they were not listed' : no.message);
     return (groups: [for (final g in r.reply?.groups.groups ?? <Group>[]) (id: g.id, kind: g.kind, name: g.name)], error: null);
+  }
+
+  // The folders of an agent's saved sessions on the computer, newest
+  // first, each once; null when they could not be listed.
+  Future<List<String>?> _pastFolders(common.SessionRef ref, String agent) async {
+    final link = _links[hex(ref.hostKey)];
+    if (link == null || link.closed) return null;
+    final r = await link.computerRequest(ComputerRequest(pastSessions: ListPastSessions(agent: agent, max: 200)));
+    final reply = r.reply;
+    if (r.rejection != null || reply == null || !reply.hasPastSessions()) return null;
+    final past = [...reply.pastSessions.sessions]..sort((a, b) => b.modifiedAt.compareTo(a.modifiedAt));
+    return {for (final p in past) if (p.folder.isNotEmpty) p.folder}.toList();
   }
 
   // Stops a child of a session (ChildCommand change 1): why not, or null.
