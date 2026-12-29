@@ -126,7 +126,7 @@ export class PiModel {
   private callOf = new Map<string, string>();
   // The notifications pi showed, latest last: pi does not keep them, so
   // they are beside the conversation, not in it.
-  private notices: { id: string; severity: number; text: string }[] = [];
+  private notices: { id: string; severity: number; text: string; at: number }[] = [];
   private ui: { widgets: { key: string; lines: string[]; placement: number }[]; statuses: { key: string; text: string }[] } = { widgets: [], statuses: [] };
   private commandNames = new Set<string>();
   private questions = new Map<string, Question>();
@@ -311,7 +311,7 @@ export class PiModel {
   }
 
   private panels(): void {
-    this.model.panels({ ...this.ui, notices: this.notices.map((n) => ({ id: n.id, severity: n.severity, title: "", text: n.text })) });
+    this.model.panels({ ...this.ui, notices: this.notices.map((n) => ({ id: n.id, severity: n.severity, title: "", text: n.text, at: BigInt(n.at) })) });
   }
 
   private hasResult(callEntryId: string): boolean {
@@ -321,9 +321,10 @@ export class PiModel {
   private item(c: ConversationItem): void {
     const b = c.body;
     if (b.case === "notification") {
-      // Shown in pi's terminal and not kept: beside the conversation, the
-      // latest few.
-      this.notices.push({ id: b.value.id, severity: b.value.level === 3 ? 3 : b.value.level === 2 ? 2 : 1, text: b.value.text });
+      // Shown in pi's terminal and not kept by pi: the latest few, with
+      // when, for clients to show in the conversation at that moment.
+      const at = c.at ? timestampMs(c.at) : Date.now();
+      this.notices.push({ id: b.value.id, severity: b.value.level === 3 ? 3 : b.value.level === 2 ? 2 : 1, text: b.value.text, at });
       if (this.notices.length > NOTICES_KEPT) this.notices.splice(0, this.notices.length - NOTICES_KEPT);
       return this.panels();
     }

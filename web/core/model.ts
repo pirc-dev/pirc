@@ -290,6 +290,8 @@ export function sessionModel(s: SessionState, client = "", closed: { requestId: 
     })),
     commands: (s.commands?.commands ?? []).map((c) => ({ name: c.name, description: c.description, kind: c.kind, argumentHint: c.argumentHint, atComputer: c.atComputer, action: c.action })),
     limits: (s.usage?.limits ?? []).map((l) => ({ window: l.window, usedPercent: l.usedPercent, resetsAt: Number(l.resetsAt), status: l.status })),
-    notices: (s.panels?.notices ?? []).map((n) => ({ id: n.id, severity: n.severity, title: n.title, text: n.text })),
+    // Those from a host that says when they were shown are in the chat at
+    // that moment (logderive.ts, noticeItem); these are the rest.
+    notices: (s.panels?.notices ?? []).filter((n) => !n.at).map((n) => ({ id: n.id, severity: n.severity, title: n.title, text: n.text })),
   };
 }

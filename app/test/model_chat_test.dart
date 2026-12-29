@@ -72,6 +72,24 @@ void main() {
     expect(live.blocks.single.text, 'so far');
   });
 
+  test('the notices the agent showed are in the conversation at the moment shown; one with no time is left out', () {
+    final s = SessionState(
+      leaf: 'u2',
+      entries: [
+        Entry(id: 'u1', at: Int64(1000), user: UserMessage(text: 'one')),
+        Entry(id: 'u2', parent: 'u1', at: Int64(3000), user: UserMessage(text: 'two')),
+      ],
+      panels: Panels(notices: [
+        PanelNotice(id: 'n1', severity: 2, text: 'forum: 3 members', at: Int64(2000)),
+        PanelNotice(id: 'bare', severity: 1, text: 'no time'),
+      ]),
+    );
+    final items = chatOf(s, keep).items;
+    expect(items.map((i) => i.id), ['e-u1', 'n-n1', 'e-u2']);
+    final n = items[1] as NotificationItem;
+    expect([n.level, n.text, n.at], ['warning', 'forum: 3 members', 2000]);
+  });
+
   test("a user message no person sent is a quiet line, not the user's", () {
     final s = SessionState(leaf: 'e2', entries: [
       Entry(id: 'e1', user: UserMessage(text: 'hi', from: 2)),

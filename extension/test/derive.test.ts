@@ -662,3 +662,25 @@ test("commands: an old app's list holds only what runs as itself; `all` gives ev
     ["model", "", false, "", [], 1, "model"],
   ]);
 });
+
+test("an agent's notices (pi's notify) are notifications in the conversation at the moment shown, each sent once; one with no time stays out", () => {
+  const d = new Derivation("pi-1", "s1", { computer: () => computer, budget: () => 1 << 20 }, 0n);
+  const at = (id: string, parent: string, ms: number) => ({ ...user(id, parent), at: String(ms) });
+  const s = state({ ...(START as object), entries: [at("u1", "", 1000), at("u2", "u1", 3000)], leaf: "u2", panels: { notices: [{ id: "old", severity: 1, text: "before", at: "500" }] } });
+  d.start(s);
+  // Held at the start: not sent again live.
+  const panels = (notices: JsonValue[]): JsonValue => ({ panels: { notices } });
+  const n1 = { id: "n1", severity: 1, text: "forum: 3 members", at: "2000" };
+  const bare = { id: "bare", severity: 2, text: "no time" };
+  const live = derive(d, s, [panels([{ id: "old", severity: 1, text: "before", at: "500" }, n1, bare])]);
+  const notes = live.flatMap((m) => (m.body.case === "event" && m.body.value.body.case === "item" && m.body.value.body.value.body.case === "notification" ? [m.body.value.body.value.body.value] : []));
+  assert.deepEqual(notes.map((n) => [n.id, n.text]), [["n1", "forum: 3 members"]]);
+  assert.deepEqual(derive(d, s, [panels([n1, bare])]).filter((m) => m.body.case === "event" && m.body.value.body.case === "item"), []);
+  // The history: each notice after the entries before its time.
+  const h = d.history(s, "h1", 0, "");
+  assert.ok(h.body.case === "history");
+  assert.deepEqual(
+    h.body.value.items.map((i) => (i.body.case === "notification" ? `note ${i.body.value.id}` : i.entryId)),
+    ["u1", "note n1", "u2"],
+  );
+});

@@ -821,8 +821,8 @@ message Action {
 message Panels {
   repeated Widget widgets = 1;
   repeated Status statuses = 2;
-  // Notices the agent shows beside the conversation and keeps out of its
-  // history (ACP's notice), current ones only.
+  // Notices the agent showed and keeps out of its history (ACP's notice,
+  // pi's notify), the latest few.
   repeated PanelNotice notices = 3;
 }
 
@@ -832,6 +832,10 @@ message PanelNotice {
   uint32 severity = 2;
   string title = 3;
   string text = 4;
+  // When it was shown, Unix milliseconds: clients show it in the
+  // conversation at that moment, as the agent's terminal does. Absent
+  // (0) from older hosts, whose notices clients keep beside it.
+  int64 at = 5;
 }
 
 message Widget {

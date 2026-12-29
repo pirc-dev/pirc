@@ -7,7 +7,8 @@
 // change, take back or send now where the agent allows. Messages queued
 // from this device show already as its own pending ones. And a line for a
 // question that closed other than by this device's answer, and the notices
-// the agent keeps beside the conversation, current ones only.
+// of a host that does not say when they were shown (the rest are in the
+// chat).
 import { createContext, useContext, useState } from "react";
 
 import type { ChildView, SessionModel } from "../../core/model.ts";

@@ -5,8 +5,8 @@
 // and what is still happening is Live.
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
-import { ConversationItemSchema, SessionMessageSchema, StopReason, type ConversationItem, type SessionMessage } from "@pirc/protocol";
-import type { Entry, Live, Panels, SessionEvent } from "@pirc/protocol/v2";
+import { ConversationItemSchema, NotificationLevel, SessionMessageSchema, StopReason, type ConversationItem, type SessionMessage } from "@pirc/protocol";
+import type { Entry, Live, PanelNotice, Panels, SessionEvent } from "@pirc/protocol/v2";
 import { clip, fitItem, fitting } from "../fit.ts";
 
 const STOP: Record<number, StopReason> = { 1: StopReason.STOP, 2: StopReason.TOOL_USE, 3: StopReason.ABORTED, 4: StopReason.LENGTH, 5: StopReason.ERROR };
@@ -28,6 +28,38 @@ export function splitModel(id: string, label: string) {
 const extensionUiOf = (p: Panels) => ({ widgets: p.widgets.map((w) => ({ key: w.key, lines: w.lines, belowEditor: w.placement === 2 })), statuses: p.statuses.map((x) => ({ key: x.key, text: x.text })) });
 
 type ItemInit = MessageInitShape<typeof ConversationItemSchema>;
+
+// A notification's text, at most, as pi's own are sent (live.ts).
+const NOTE_MAX = 2000;
+const LEVEL: Record<number, NotificationLevel> = { 1: NotificationLevel.INFO, 2: NotificationLevel.WARNING, 3: NotificationLevel.ERROR };
+
+/**
+ * A notice the agent showed as today's notification, at the moment it
+ * was shown; none for one from a host that does not say when, which
+ * clients keep beside the conversation.
+ */
+export function noticeItem(n: PanelNotice): ConversationItem | undefined {
+  if (!n.at) return undefined;
+  return create(ConversationItemSchema, {
+    at: ms(Number(n.at)),
+    body: { case: "notification", value: { id: n.id, level: LEVEL[n.severity] ?? NotificationLevel.INFO, text: clip([n.title, n.text].filter(Boolean).join("\n"), NOTE_MAX) } },
+  });
+}
+
+/** Items and the notices among them, each notice after the items before its time. */
+export function withNotices(items: ConversationItem[], notices: PanelNotice[]): ConversationItem[] {
+  const notes = notices.flatMap((n) => noticeItem(n) ?? []);
+  if (!notes.length) return items;
+  const time = (i: ConversationItem) => (i.at ? Number(i.at.seconds) * 1000 + Math.floor(i.at.nanos / 1e6) : 0);
+  const out = [...items];
+  for (const n of notes) {
+    const t = time(n);
+    let i = out.length;
+    while (i > 0 && time(out[i - 1]) > t) i--;
+    out.splice(i, 0, n);
+  }
+  return out;
+}
 export type EventBody = Extract<MessageInitShape<typeof SessionMessageSchema>["body"], { case: "event" }>["value"]["body"];
 
 /**
@@ -157,10 +189,13 @@ export function historyOf(
   const budget = o.budget - 1024;
   const p = o.panels;
   const extensionUi = p ? extensionUiOf(p) : undefined;
-  const all = entries.flatMap((e) => {
-    const it = itemOf(e);
-    return it ? [fitItem(create(ConversationItemSchema, it), budget - 256)] : [];
-  });
+  const all = withNotices(
+    entries.flatMap((e) => {
+      const it = itemOf(e);
+      return it ? [fitItem(create(ConversationItemSchema, it), budget - 256)] : [];
+    }),
+    p?.notices ?? [],
+  );
   const build = (items: ConversationItem[], fromEntry: boolean, truncated: boolean) =>
     create(SessionMessageSchema, { body: { case: "history", value: { requestId: o.requestId, items, seq: o.seq, truncated, fromEntry, extensionUi } } });
   const at = o.afterEntryId ? all.findLastIndex((i) => i.entryId === o.afterEntryId) : -1;

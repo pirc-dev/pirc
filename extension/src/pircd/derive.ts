@@ -41,7 +41,7 @@ import {
   type State,
   type Setting,
 } from "@pirc/protocol/v2";
-import { eventsOf, historyOf, splitModel, V1_KEY } from "./logderive.ts";
+import { eventsOf, historyOf, noticeItem, splitModel, V1_KEY } from "./logderive.ts";
 
 // Rejection codes (session.proto) as today's error codes.
 const ERROR_OF: Record<number, ErrorCode> = { 1: ErrorCode.INVALID, 2: ErrorCode.BUSY, 3: ErrorCode.TIMEOUT, 4: ErrorCode.SESSION_GONE, 5: ErrorCode.PI_FAILED, 6: ErrorCode.CONFLICT, 7: ErrorCode.RATE_LIMITED, 8: ErrorCode.INVALID };
@@ -145,6 +145,8 @@ export class Derivation {
   private working = false;
   // The session's leaf as today's clients last heard it.
   private leaf = "";
+  // The notices given already, by id: each goes as a notification once.
+  private notices = new Set<string>();
   // The ID of today's request that sent each prompt, by its key.
   origin = SessionOrigin.UNSPECIFIED;
 
@@ -162,6 +164,7 @@ export class Derivation {
     this.live = create(SessionStateSchema, { live: s.live ? clone(LiveSchema, s.live) : undefined });
     this.working = turning(s.info?.state);
     this.leaf = s.leaf;
+    this.notices = new Set(s.panels?.notices.map((n) => n.id));
   }
 
   // --- The announcement -------------------------------------------------------
@@ -283,6 +286,15 @@ export class Derivation {
         this.leaf = leaf;
       }
       if (b.case === "moved" && !b.value.childId) this.leaf = b.value.leaf;
+      if (b.case === "panels") {
+        for (const n of b.value.notices) {
+          if (this.notices.has(n.id)) continue;
+          this.notices.add(n.id);
+          const it = noticeItem(n);
+          if (it) out.push(this.event({ case: "item", value: it }, Number(n.at)));
+        }
+        this.notices = new Set(b.value.notices.map((n) => n.id));
+      }
       if (b.case === "live" || b.case === "replyText") applyEvent(this.live, e);
       else if (b.case === "appended" && b.value.live) this.live.live = clone(LiveSchema, b.value.live);
     }

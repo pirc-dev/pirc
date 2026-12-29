@@ -150,9 +150,9 @@ ChatView chatOf(SessionState s, PutImage put, {FetchPhoto? photo}) {
   final r = rows(s);
   final tools = s.hasLive() ? s.live.tools : const <String, LiveTool>{};
   return ChatView(
-    items: [
+    items: withNotices([
       for (final row in r.rows) ?itemOf(row, put, live: tools[row.entry.id], photo: photo),
-    ],
+    ], s.hasPanels() ? s.panels.notices : const []),
     truncated: r.missing.isNotEmpty,
     loading: false,
     children: [
@@ -163,6 +163,27 @@ ChatView chatOf(SessionState s, PutImage put, {FetchPhoto? photo}) {
           if (childView(c) case final v when v.running || v.failed || v.kind == 1 || v.kind == 2) v,
     ],
   );
+}
+
+const _levels = {2: 'warning', 3: 'error'};
+
+/// The items with the notices the agent showed (pi's notify), each in the
+/// conversation at the moment it was shown, as the agent's terminal shows
+/// it; extension/src/pircd/logderive.ts, withNotices, does the same. A
+/// notice from a host that does not say when is left out.
+List<ChatItem> withNotices(List<ChatItem> items, List<PanelNotice> notices) {
+  final out = [...items];
+  for (final n in notices) {
+    if (n.at == 0) continue;
+    final at = n.at.toInt();
+    var i = out.length;
+    while (i > 0 && out[i - 1].at > at) {
+      i--;
+    }
+    final text = [n.title, n.text].where((x) => x.isNotEmpty).join('\n');
+    out.insert(i, NotificationItem(id: 'n-${n.id}', turnId: '', at: at, level: _levels[n.severity] ?? 'info', text: text));
+  }
+  return out;
 }
 
 /// Whether a session works, and what it asks, as its v2 link says: working
