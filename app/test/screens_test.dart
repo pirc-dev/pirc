@@ -1211,9 +1211,9 @@ void main() {
       asked.add('${ref.instanceId} $agent');
       return agent == 'pi' ? ['/home/me/src/pirc', '/home/me/notes'] : ['/home/me/src/site'];
     };
-    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, folded: const {'h:server'}), still: true));
+    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, host: 'nas'), still: true));
     await tester.pump();
-    await tester.tap(find.bySemanticsLabel('Start an agent on nas'));
+    await tester.tap(find.bySemanticsLabel('New agent on nas'));
     await tester.pumpAndSettle();
     expect(asked, ['l1 pi']);
     expect(find.text('/home/me/src/pirc'), findsWidgets, reason: 'the newest, chosen');
@@ -1224,7 +1224,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: connectMs));
   });
 
-  testWidgets("a machine's launcher: not a session, its machine listed with no agents, a new agent through it, a typed folder checked, and away", (tester) async {
+  testWidgets("a machine's launcher: not a session, its machine not listed without sessions, a new agent through it, a typed folder checked, and away", (tester) async {
     await phone(tester);
     final model = await fixture(tester);
     sent.clear();
@@ -1240,18 +1240,9 @@ void main() {
     await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, folded: const {'h:server'}), still: true));
     await tester.pump();
     expect(find.bySemanticsLabel('Activity, 1 asking'), findsOneWidget, reason: 'not counted');
-    expect(find.text(hostLine('nas')), findsOneWidget);
-    final row = find.bySemanticsLabel('Start an agent on nas');
-    expect(row, findsOneWidget);
-    expect(find.text('No agents. Start one', findRichText: true), findsOneWidget);
-    expect(tester.getSize(row).height, greaterThanOrEqualTo(onAndroid ? 48 : 44));
-    expect(tester.getSize(row).width, 390 - 2 * 14, reason: "its card's width");
+    expect(find.text(hostLine('nas')), findsNothing, reason: 'New starts agents there');
+    expect(find.text('nas'), findsNothing);
     expect(find.text('launcher', findRichText: true), findsNothing);
-    if (drawsGoldens) {
-      await tester.ensureVisible(row);
-      await tester.pumpAndSettle();
-      await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('launcher_none_light.png')));
-    }
 
     // From the counts: the machine's groups first, then the launcher.
     sent.clear();
@@ -1350,13 +1341,12 @@ void main() {
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
 
-    // Away: still listed, its + dimmed but saying why.
+    // Away: its page's New agent dimmed but saying why.
     model.client.onFrame(Frame(sessionEnded: SessionEnded(session: ref)));
     await tester.pump(const Duration(milliseconds: endGraceMs));
-    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, folded: const {'h:server'}), still: true));
+    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, host: 'nas'), still: true));
     await tester.pump();
-    expect(find.textContaining("No agents. Can't start one: offline since ", findRichText: true), findsOneWidget);
-    final away = find.bySemanticsLabel(RegExp(r'^Start an agent on nas, unavailable: offline since '));
+    final away = find.bySemanticsLabel(RegExp(r'^New agent on nas, unavailable: offline since '));
     expect(away, findsOneWidget);
     await tester.tap(away);
     await tester.pumpAndSettle();

@@ -400,12 +400,11 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
         }
         final query = _query.text.trim();
         // The launchers of the machines in view (none on a group's page),
-        // each a way to start agents there; a machine with one and no
-        // sessions is listed as having none, but for a count shown.
+        // each a way to start agents there, from New; a machine with no
+        // sessions is not listed.
         final launchers = group != null ? const <Launcher>[] : [for (final l in model.launchers) if (host == null || machineOf(l.session) == host) l];
         final liveLaunchers = connected(launchers);
         final mine = host == null ? null : launchers.where((l) => machineOf(l.session) == host).firstOrNull;
-        final empty = _filter || query.isNotEmpty ? const <Launcher>[] : [for (final l in launchers) if (!hosts.containsKey(machineOf(l.session))) l];
         final found = query.isEmpty ? const <({SessionView item, FuzzyMatch match})>[] : rank(query, sessions, _searched, name: title);
         // With Activity on, a failed turn's row says its error, in red, and
         // a working one what it is doing now.
@@ -493,7 +492,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                         ]),
                       ),
                     )
-                  else if (all.isEmpty && empty.isEmpty && host == null && model.relay.state == 'ready' && (widget.noComputers?.call() ?? false))
+                  else if (all.isEmpty && host == null && model.relay.state == 'ready' && (widget.noComputers?.call() ?? false))
                     SliverFillRemaining(
                       hasScrollBody: false,
                       child: Padding(
@@ -501,7 +500,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                         child: _AddFirstComputer(add: widget.addComputer == null ? null : () => widget.addComputer!(context)),
                       ),
                     )
-                  else if (all.isEmpty && empty.isEmpty && model.relay.state == 'ready')
+                  else if (all.isEmpty && model.relay.state == 'ready')
                     SliverFillRemaining(
                       hasScrollBody: false,
                       child: Padding(
@@ -546,11 +545,8 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                     if (nothing && _filter) SliverToBoxAdapter(child: _nothing(look, host)),
                     if (pinned.isNotEmpty) _pinnedSection(look, pinned, row),
                     // The hosts by name.
-                    for (final MapEntry(key: host, value: list) in ([...hosts.entries, for (final l in empty) MapEntry(machineOf(l.session), const <SessionView>[])]
-                      ..sort((a, b) => a.key.compareTo(b.key))))
-                      list.isEmpty
-                          ? SliverToBoxAdapter(child: _none(look, host, empty.firstWhere((l) => machineOf(l.session) == host)))
-                          : _host(look, host, list, news, row),
+                    for (final MapEntry(key: host, value: list) in ([...hosts.entries]..sort((a, b) => a.key.compareTo(b.key))))
+                      _host(look, host, list, news, row),
                   ],
                   if (act.on && act.byPlace && quiet.isNotEmpty && query.isEmpty && !_searching) SliverToBoxAdapter(child: _quietLine(look, act, quiet.length)),
                   // The list's end clears the foot's controls, as the web
@@ -863,45 +859,6 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
       title: Text("Can't start agents on $host"),
       content: Text(l.offlineSince != null ? 'It has been offline since ${_since(context, l.offlineSince!, widget.model.now())}.' : _capital(l.session.launcherUnavailable ?? '')),
       actions: const [AlertAction('OK', null, primary: true)]);
-
-  // A machine with no sessions whose launcher starts agents: its name,
-  // which opens its page, over one row the list's width.
-  Widget _none(Look look, String host, Launcher l) {
-    final off = !l.usable;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Align(
-          alignment: Alignment.centerLeft,
-          child: Semantics(
-            button: true,
-            label: 'Open $host',
-            excludeSemantics: true,
-            onTap: () => _go(host),
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => _go(host),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 44),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
-                  child: _hostName(look, host),
-                ),
-              ),
-            ),
-          ),
-        ),
-        _Card([
-          _NoAgents(
-            label: off ? 'Start an agent on $host, unavailable: ${_unusable(context, l, widget.model.now())}' : 'Start an agent on $host',
-            state: _starts(context, l, widget.model.now()),
-            off: off,
-            onTap: () => off ? _why(host, l) : _launchFrom(const [], _startOn(host)),
-          ),
-        ]),
-      ]),
-    );
-  }
 
   // A host: its name, its counts, and when open the sessions in no group,
   // then its groups, each folding. Its name stays at the top while its
@@ -1769,57 +1726,6 @@ class _SearchBar extends StatelessWidget {
       );
 }
 
-
-// A machine with no agents, as a row of the list: "No agents", what its
-// launcher can do, and a +, dimmed while the launcher is away yet still
-// answering, to say why.
-class _NoAgents extends StatefulWidget {
-  const _NoAgents({required this.label, required this.state, required this.off, required this.onTap});
-  final String label;
-  final String state;
-  final bool off;
-  final VoidCallback onTap;
-
-  @override
-  State<_NoAgents> createState() => _NoAgentsState();
-}
-
-class _NoAgentsState extends State<_NoAgents> {
-  var _down = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final look = Look.of(context);
-    final w = widget;
-    return Semantics(
-      button: true,
-      label: w.label,
-      excludeSemantics: true,
-      onTap: w.onTap,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: (_) => setState(() => _down = true),
-        onTapCancel: () => setState(() => _down = false),
-        onTapUp: (_) => setState(() => _down = false),
-        onTap: w.onTap,
-        // A plain grey line under the machine's name: no agents, and
-        // Start one, or why it can't.
-        child: Container(
-          color: _down ? look.wash : null,
-          constraints: BoxConstraints(minHeight: onAndroid ? 48 : 44),
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
-          alignment: Alignment.centerLeft,
-          child: Text.rich(
-            TextSpan(children: [
-              TextSpan(text: 'No agents. ', style: look.text(size: TextSize.footnote, color: look.ink3)),
-              TextSpan(text: w.off ? _capital(w.state) : 'Start one', style: look.text(size: TextSize.footnote, color: w.off ? look.ink3 : look.ink)),
-            ]),
-          ),
-        ),
-      ),
-    );
-  }
-}
 
 // New agent on a machine's own page while none runs there: drawn dimmed
 // while its launcher is away, still answering, to say why.

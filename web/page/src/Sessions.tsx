@@ -346,8 +346,6 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
   };
   const hosts = new Map<string, SessionView[]>();
   for (const s of listedHere) if (!pinnedIds.has(s.id)) hosts.set(hostOf(s), [...(hosts.get(hostOf(s)) ?? []), s]);
-  // The machines with a launcher and no sessions, but for a count shown.
-  const empty = filter ? [] : launchers.filter((l) => !hosts.has(hostOf(l.session)));
   const why = (h: string, l: Launcher) => setNotice({ text: l.offlineSince ? `Can't start agents on ${h}: it has been offline since ${since(l.offlineSince, now)}.` : `Can't start agents on ${h}: ${l.session.launcherUnavailable}`, bad: true });
   const found = useMemo(() => (query.trim() ? rank(query, listedHere, searched, title) : []),
     // listedHere is derived from these.
@@ -496,7 +494,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
           </button>
         </div>
       )}
-      {shown.length === 0 && (p.listing ?? "listed") === "listed" && !(host && launcherOf(host)) && empty.length === 0 && (
+      {shown.length === 0 && (p.listing ?? "listed") === "listed" && !(host && launcherOf(host)) && (
         <div className="flex flex-col gap-2.5 px-8 py-20">
           <h2 className="font-read text-2xl">{host ? `No sessions ${group ? `in ${group}` : `on ${host}`} now.` : hostedMode() ? "Add your first computer" : "No sessions are running."}</h2>
           {!host && (hostedMode() ? <FirstComputer /> : <p className="max-w-[30ch] font-read leading-relaxed text-ink2">Start pi or Claude Code with PiRC on any of your machines and its sessions appear here.</p>)}
@@ -653,21 +651,8 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
       </ul>
     </section>
   );
-  const pad = dense ? "px-4" : "px-4";
-  const machines = [...hosts.entries(), ...empty.map((l) => [hostOf(l.session), [] as SessionView[]] as const)].sort(([a], [b]) => a.localeCompare(b)).map(([h, list]) => {
-    const idle = list.length === 0 && launcherOf(h);
-    if (idle) {
-      return (
-        <section key={h}>
-          <h2 className={dense ? "mt-2 pl-5 text-[15px] leading-9 font-semibold tracking-[-0.015em]" : "mt-3 pl-6 text-[18px] leading-[48px] font-semibold tracking-[-0.015em]"}>{h}</h2>
-          <p className={`${pad} ${dense ? "pl-5 text-[12.5px]" : "pl-6 text-[14px]"} pb-1 text-ink3`}>
-            {off(idle)
-              ? `Can't start one: ${unavailableWord(idle, now)}`
-              : <>No agents. <button className="hit relative text-accent hover:underline font-medium underline decoration-ink3 underline-offset-[3px]" onClick={() => launchFrom([], startOn(h))} aria-label={`Start an agent on ${h}`}>Start one</button></>}
-          </p>
-        </section>
-      );
-    }
+  // The machines with sessions; one without is reached from New.
+  const machines = [...hosts.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([h, list]) => {
     const hostKey = `h:${h}`;
     // While a count shows, those hidden show with the rest.
     const away = filter ? [] : list.filter((s) => s.hidden);
