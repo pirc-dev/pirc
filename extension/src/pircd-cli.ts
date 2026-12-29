@@ -252,6 +252,9 @@ function selfHosted(host: ReturnType<typeof loadConfig>, machineFor: (instanceId
   const stop = (code: number, why: string) => {
     log(`stopping: ${why}`);
     s.stop();
+    // Its status even if nothing is left open before the timer: a service
+    // restarted on failure restarts it on EXIT_RESTART.
+    process.exitCode = code;
     setTimeout(() => process.exit(code), 200).unref();
   };
   setInterval(() => {
