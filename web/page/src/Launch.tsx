@@ -114,17 +114,20 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
       setPast(cwds);
       setChosen((c) => c || cwds[0] || "");
     };
+    // Through today's protocol: a computer without the session model's
+    // link answers it as a launcher, from the saved sessions.
+    const byCommand = () =>
+      live.command(s.id, "past", { allFolders: true }).then((r) => {
+        if (r.ok && r.result.kind === "pastSessions") done(r.result.sessions.map((x) => x.cwd));
+      });
     const asked = lists
       ? live.computer(s.id, { pastSessions: { agent, max: 200 } }).then((r) => {
-          if (current) setListed(true);
           const out = r.ok ? (r.reply as { pastSessions?: { sessions?: { folder?: string }[] } }).pastSessions : undefined;
-          if (out) done((out.sessions ?? []).map((x) => x.folder ?? "").filter(Boolean));
+          if (out) return done((out.sessions ?? []).map((x) => x.folder ?? "").filter(Boolean));
+          if (!r.ok && r.code === "UNSUPPORTED") return byCommand();
         })
-      : live.command(s.id, "past", { allFolders: true }).then((r) => {
-          if (current) setListed(true);
-          if (r.ok && r.result.kind === "pastSessions") done(r.result.sessions.map((x) => x.cwd));
-        });
-    asked.catch(() => current && setListed(true));
+      : byCommand();
+    asked.then(() => current && setListed(true), () => current && setListed(true));
     return () => {
       current = false;
     };
