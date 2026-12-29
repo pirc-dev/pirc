@@ -14,6 +14,7 @@ import 'package:pirc/core/client.dart' show relayLost;
 import 'package:pirc/core/protocol.dart';
 import 'package:pirc/core/view.dart';
 import 'package:pirc/ui/files.dart';
+import 'package:pirc/ui/images.dart' show videoName;
 
 import 'screens_test.dart' as screens show frame, phone;
 
@@ -187,6 +188,13 @@ void main() {
     expect(sizeText(3200 * 1000), '3.2 MB');
     expect(sizeText(3100 * 1000 * 1000), '3.1 GB');
     expect(sizeText(attachmentsMax), '512 MB');
+  });
+
+  test("a video from the photos named by when it was picked, not the picker's copy; its type kept, several numbered", () {
+    final at = DateTime(2026, 12, 29, 14, 2);
+    expect(videoName('image_picker_4ACE0B1C.MOV', at), 'video-2026-12-29-1402.mov');
+    expect(videoName('25.mp4', at, 2), 'video-2026-12-29-1402-2.mp4');
+    expect(videoName('25', at), 'video-2026-12-29-1402.mp4');
   });
 
   group('to a v2 computer', () {

@@ -66,13 +66,25 @@ Future<({List<StoredImage> images, String? problem})> pickImages(int room, {Imag
 Future<({List<StoredImage> images, List<OutgoingFile> files, String? problem})> pickMedia(int room, int fileRoom, {ImagePicker? picker}) async {
   final picked = await goingOutside(() => (picker ?? ImagePicker()).pickMultipleMedia(maxWidth: imageSide, maxHeight: imageSide, imageQuality: 85));
   final stills = [for (final f in picked) if (!isVideo(f)) f];
+  final at = DateTime.now();
+  final moving = [for (final f in picked) if (isVideo(f)) f];
   final videos = [
-    for (final f in picked)
-      if (isVideo(f)) <Object?, Object?>{'name': f.name, 'mimeType': f.mimeType ?? videoType(f.name), 'path': f.path, 'size': await f.length()},
+    for (final (i, f) in moving.indexed)
+      <Object?, Object?>{'name': videoName(f.name, at, moving.length > 1 ? i + 1 : 0), 'mimeType': f.mimeType ?? videoType(f.name), 'path': f.path, 'size': await f.length()},
   ];
   final r = stills.isEmpty ? (images: const <StoredImage>[], problem: null) : await _checked(stills, room);
   final v = fitFiles(videos, fileRoom);
   return (images: r.images, files: await withPreviews(v.files), problem: v.problem ?? r.problem);
+}
+
+// A video from the photos by when it was picked: the picker gives no name
+// of the phone's own (a copy's on iOS, image_picker_<id>; a number on
+// Android), and the agent sees the name. Its type's extension kept; the
+// nth of several numbered.
+String videoName(String picked, DateTime at, [int n = 0]) {
+  String two(int x) => x.toString().padLeft(2, '0');
+  final ext = _extension(picked) ?? 'mp4';
+  return 'video-${at.year}-${two(at.month)}-${two(at.day)}-${two(at.hour)}${two(at.minute)}${n > 0 ? '-$n' : ''}.$ext';
 }
 
 const _videoTypes = {'mov': 'video/quicktime', 'mp4': 'video/mp4', 'm4v': 'video/x-m4v', '3gp': 'video/3gpp', 'webm': 'video/webm', 'mkv': 'video/x-matroska', 'avi': 'video/x-msvideo'};
