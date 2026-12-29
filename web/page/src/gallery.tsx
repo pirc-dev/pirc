@@ -137,7 +137,7 @@ const PI_SETTINGS: SessionModel["settings"] = [
 ];
 
 // The agents a v2 computer has: one cannot start there.
-const AGENTS_HERE: SessionModel["agentsHere"] = [{ id: "pi", name: "pi", launch: true, why: "", headless: false }, { id: "claude-code", name: "Claude Code", launch: true, why: "", headless: false }, { id: "codex", name: "Codex", launch: false, why: "codex is not on the PATH", headless: false }];
+const AGENTS_HERE: SessionModel["agentsHere"] = [{ id: "pi", name: "pi", launch: true, why: "", headless: false, pastSessions: true }, { id: "claude-code", name: "Claude Code", launch: true, why: "", headless: false, pastSessions: true }, { id: "codex", name: "Codex", launch: false, why: "codex is not on the PATH", headless: false, pastSessions: false }];
 
 // What Claude Code started beside the turn.
 const child = (id: string, kind: number, title: string, o: Partial<SessionModel["children"][number]> = {}) => ({ id, parentId: "", kind, title, detail: "", status: 2, stopReason: 0, model: "", canStop: true, canMessage: false, hasEntries: false, ...o });

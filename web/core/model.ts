@@ -56,7 +56,7 @@ export interface SessionModel {
   noPerson?: string[];
   // The agents its computer has, and whether each can be started there
   // (computer.proto, AgentInfo).
-  agentsHere: { id: string; name: string; launch: boolean; why: string; headless: boolean }[];
+  agentsHere: { id: string; name: string; launch: boolean; why: string; headless: boolean; pastSessions: boolean }[];
   // Whether its computer can stop its agent and start it again on the same
   // session (computer.proto, Restart), or move it to another Rex session,
   // tmux session or herdr workspace (Move): it runs in one of them, says
@@ -252,7 +252,7 @@ export function sessionModel(s: SessionState, client = "", closed: { requestId: 
     queue: s.queue ? { entries: s.queue.entries.map((e) => ({ id: e.id, text: e.text, delivery: e.delivery, editable: e.editable, mine: !!client && e.client === client })), complete: s.queue.complete } : undefined,
     actions: (s.actions?.actions ?? []).map((a) => ({ id: a.id, label: a.label, available: a.available, unavailableReason: a.unavailableReason, atComputer: a.atComputer, takes: [...a.takes] })),
     closed: closed.map((c) => ({ requestId: c.requestId, title: c.title, outcome: c.outcome, mine: !!client && c.answeredBy === client, reason: c.reason, at: c.at })),
-    agentsHere: (computer?.agents ?? []).map((a) => ({ id: a.agent?.id ?? "", name: a.agent?.name ?? "", launch: a.launch, why: a.why, headless: a.headless })),
+    agentsHere: (computer?.agents ?? []).map((a) => ({ id: a.agent?.id ?? "", name: a.agent?.name ?? "", launch: a.launch, why: a.why, headless: a.headless, pastSessions: a.pastSessions })),
     relocates: !!computer?.moves && !!info?.pastId && ["rex", "tmux", "herdr"].includes(info?.place?.kind ?? ""),
     ...(computer?.pending.length ? { pendingLaunches: computer.pending.map((p) => ({ launchId: p.launchId, agent: p.agent, folder: p.folder, name: p.name, state: p.state, screen: p.screen, openedAt: Number(p.openedAt), screenAt: Number(p.screenAt), why: p.why })) } : {}),
     photos: photos(s),

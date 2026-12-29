@@ -96,25 +96,40 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
   const [picked, setAgent] = useState(p.resume ? agentOf(p.resume) : s.startsAgents ? "pi" : agentOf(s));
   const agent = p.resume || agents.some((a) => a.id === picked && a.launch) ? picked : agents.find((a) => a.launch)?.id ?? picked;
   const chosenAgent = agents.find((a) => a.id === agent);
+  // Whether to ask the computer for the saved sessions of the agent to
+  // start: on its own entry, unless it says it lists none of them.
+  const lists = s.startsAgents === true && chosenAgent?.pastSessions !== false;
   const [state, setState] = useState<{ kind: "choosing" } | { kind: "starting"; requestId: string; cwd: string } | { kind: "resuming" } | { kind: "failed"; message: string }>({ kind: "choosing" });
   const opened = useRef(false);
 
   // The folders of the host's sessions, live, then saved, newest first.
+  // A computer's own entry runs no agent to ask: the computer lists the
+  // saved sessions of the agent to start, running or not.
   useEffect(() => {
     let current = true;
     setPast([]);
     setListed(false);
-    live.command(s.id, "past", { allFolders: true }).then((r) => {
-      if (current) setListed(true);
-      if (!current || !r.ok || r.result.kind !== "pastSessions") return;
-      const cwds = r.result.sessions.map((x) => x.cwd);
+    const done = (cwds: string[]) => {
+      if (!current) return;
       setPast(cwds);
       setChosen((c) => c || cwds[0] || "");
-    }, () => current && setListed(true));
+    };
+    const asked = lists
+      ? live.computer(s.id, { pastSessions: { agent, max: 200 } }).then((r) => {
+          if (current) setListed(true);
+          const out = r.ok ? (r.reply as { pastSessions?: { sessions?: { folder?: string }[] } }).pastSessions : undefined;
+          if (out) done((out.sessions ?? []).map((x) => x.folder ?? "").filter(Boolean));
+        })
+      : live.command(s.id, "past", { allFolders: true }).then((r) => {
+          if (current) setListed(true);
+          if (r.ok && r.result.kind === "pastSessions") done(r.result.sessions.map((x) => x.cwd));
+        });
+    asked.catch(() => current && setListed(true));
     return () => {
       current = false;
     };
-  }, [s.id]);
+  }, [s.id, lists, agent]);
+
   const here = sessions.filter((x) => hostOf(x) === hostOf(s) && x.id !== s.id).map((x) => x.cwd);
   const own = s.startsAgents ? [] : [s.cwd];
   const folders = [...new Set([p.cwd ?? own[0], ...own, ...here, ...past].filter(Boolean))];
