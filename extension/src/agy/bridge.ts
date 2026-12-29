@@ -37,6 +37,7 @@ import { MODEL_MINOR } from "../pircd/wire.ts";
 import { AGENT, AgySession, type MarkStore, type Model } from "./model.ts";
 import { keepDefault } from "./settings.ts";
 import { openedOf, terminalOf } from "./terminal.ts";
+import { launchCommand } from "./launch.ts";
 import { agyPastSessions } from "./past.ts";
 import { openStore } from "./store.ts";
 import { agyClaim, claim, conversationFile, ID, STATE } from "./files.ts";
@@ -116,6 +117,13 @@ async function bridge(given: string | undefined, agyPid: number, folder: string)
   const release = (): void => {
     for (const r of held.splice(0).reverse()) r();
   };
+  // A signal (a stop, or the terminal closing: the bridge pircd's launch
+  // starts is in the CLI's process group) lets go of what it holds.
+  let stop = (): void => {
+    release();
+    process.exit(0);
+  };
+  for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(sig, () => stop());
   const wait = join(STATE, `${agyClaim(agyPid)}.wait`);
   if (given) {
     const c = claim(given);
@@ -142,7 +150,7 @@ async function bridge(given: string | undefined, agyPid: number, folder: string)
     { sendFrame: (f) => toPircd?.(f as PiFrameKind) ?? false },
     () => create(ManifestSchema, {
       agent: { ...AGENT, adapterVersion: VERSION },
-      launchCommand: AGY ? [AGY] : [],
+      launchCommand: AGY ? launchCommand(AGY, process.execPath, join(HERE, "bridge.mjs")) : [],
       resumeArgs: ["--conversation", "{}"],
       minor: MODEL_MINOR,
     }),
@@ -334,8 +342,7 @@ async function bridge(given: string | undefined, agyPid: number, folder: string)
     release();
     setTimeout(() => process.exit(0), 500).unref();
   };
-  process.on("SIGTERM", quit);
-  process.on("SIGINT", quit);
+  stop = quit;
   let beat = 0;
   const tick = () => {
     if (closed) return;
