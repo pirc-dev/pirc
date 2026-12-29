@@ -37,6 +37,7 @@ import { MODEL_MINOR } from "../pircd/wire.ts";
 import { AGENT, AgySession, type MarkStore, type Model } from "./model.ts";
 import { keepDefault } from "./settings.ts";
 import { openedOf, terminalOf } from "./terminal.ts";
+import { agyPastSessions } from "./past.ts";
 import { openStore } from "./store.ts";
 import { agyClaim, claim, conversationFile, ID, STATE } from "./files.ts";
 
@@ -146,6 +147,8 @@ async function bridge(given: string | undefined, agyPid: number, folder: string)
       minor: MODEL_MINOR,
     }),
     (line) => s.host.log(`Antigravity: ${line}`),
+    // Every one but the conversation this bridge follows.
+    (list) => agyPastSessions(list, AGY_HOME, (id) => id === conv),
   );
   const s = standIn(
     {
