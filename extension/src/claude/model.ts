@@ -966,6 +966,16 @@ export class ClaudeSession {
           await must({ c: "run", command: p.command, args: p.text });
           return this.user(`/${p.command}${p.text ? ` ${p.text}` : ""}`, 2, client, key);
         }
+        // Text Claude Code reads as a command it did not list (one added
+        // since, or none): run as one, as the terminal would; Claude Code
+        // takes no such text as a prompt.
+        const typed = /^\/([a-z][\w:-]*)(?:\s+([\s\S]*))?$/i.exec(p.text.trim());
+        if (typed) {
+          if (p.attachments.length) throw new Refused(INVALID, "a command takes no files");
+          const r = await plugin({ c: "run", command: typed[1], args: (typed[2] ?? "").trim() });
+          if (!r.ok) throw new Refused(NOT_OFFERED, r.text?.startsWith("blocked: ") ? r.text.slice(9) : `Claude Code has no /${typed[1]} command`);
+          return this.user(p.text.trim(), 2, client, key);
+        }
         // Claude reads each photo and file from its own file, named in the
         // prompt; the chat shows the photo, and the file by its name.
         let files: Saved[];

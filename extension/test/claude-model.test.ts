@@ -456,6 +456,26 @@ test("Claude Code's built-ins typed run as their actions and settings, and show 
   assert.deepEqual(login.body.case === "rejection" && login.body.value.message, "/login runs only in the terminal");
 });
 
+test("a command typed that Claude Code did not list runs as one, and one it has not is refused as such, never sent as a prompt", async () => {
+  const { c, cmd, plugin, flush } = rig();
+  c.onLine({ t: "hello", sessionId: "s1", cwd: "/w", transcript: "/t.jsonl", model: "claude-sonnet-5-5", history: [], commands: [{ name: "deploy", description: "Ship it", source: "user" }] });
+  flush();
+  // Listed since the list was sent: Claude Code runs it.
+  assert.equal((await cmd({ case: "prompt", value: { text: "/relisten" } })).body.case, "accepted");
+  assert.deepEqual(plugin.at(-1), { c: "run", command: "relisten", args: "" });
+  assert.equal(users(flush()).at(-1)?.text, "/relisten");
+  // None by that name: refused, and no prompt goes.
+  (c as any).o.command = async (x: Record<string, unknown>) => (plugin.push(x), x.c === "run" ? { ok: false, text: "Unknown command: forum" } : { ok: true, text: "" });
+  const r = await cmd({ case: "prompt", value: { text: "/forum worms-blast" } });
+  assert.deepEqual(r.body.case === "rejection" && [r.body.value.code, r.body.value.message], [8, "Claude Code has no /forum command"]);
+  assert.deepEqual(plugin.at(-1), { c: "run", command: "forum", args: "worms-blast" });
+  assert.ok(!plugin.some((x) => x.c === "prompt"));
+  // A path is words.
+  (c as any).o.command = async (x: Record<string, unknown>) => (plugin.push(x), { ok: true, text: "" });
+  assert.equal((await cmd({ case: "prompt", value: { text: "/tmp/x is full" } })).body.case, "accepted");
+  assert.equal(plugin.at(-1)?.c, "prompt");
+});
+
 test("a call says what the agent says it is for; an edit and a write carry their files with a patch, a write made or updated as its result says", () => {
   const { c, flush } = rig();
   c.onLine({ t: "turn_start" });
