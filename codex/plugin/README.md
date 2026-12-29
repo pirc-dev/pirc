@@ -69,9 +69,10 @@ A session shows in PiRC under the name Codex gives it.
 
 - A Codex terminal started with `--no-daemon` has no app server to attach
   to: its sessions are not shared.
-- Sessions are not placed under their terminal (tmux, Rex) in PiRC: Codex's
-  app server runs hooks with the environment of whichever terminal started
-  it, so the bridge cannot tell.
+- A session is placed under its terminal (tmux, Rex, herdr) by the Codex
+  process that names it, or, with several Codex terminals in one folder, by
+  which screen shows its latest messages. Until one does, it shows without
+  a place.
 - PiRC's apps still offer pi's own actions for these sessions (reload,
   clone, resume, clear, branches); the session refuses them.
 - Plans and diffs show as the tool calls that made them, not as plans and
