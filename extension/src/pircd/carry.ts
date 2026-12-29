@@ -19,6 +19,8 @@ import { paneOf } from "../pane.ts";
 import { PendingLaunches } from "./pending.ts";
 import { listThroughPi, type Machine, type Reporter } from "./machine.ts";
 import { page } from "../model/past.ts";
+import { agyPastSessions } from "../agy/past.ts";
+import { agyInstalled, FIND_MS, findAgys, systemFinder } from "./agy-find.ts";
 import { LAUNCH_ENV, launchName } from "../launch.ts";
 import { checkFolder, ComputerService, type AgentLaunch } from "./computer.ts";
 import { clientName, DEDUPE_MS, ModelHost, NOT_OFFERED, type SessionChange } from "./model.ts";
@@ -86,6 +88,9 @@ export interface CarryOptions {
   // carries the model's sessions there, each instance on a connection of
   // its own, and the computer's session always.
   selfHosted?: HostConfig;
+  // Looks for Antigravity CLIs started by hand (agy-find.ts): the real
+  // pircd only, never a test's.
+  agyFind?: boolean;
   // That relay removed this computer: recorded in host.json, so that
   // nothing asks to join again until the person enrols it again.
   removed?: (at: Date) => void;
@@ -127,6 +132,7 @@ export class Carry {
   // request of this one.
   private nextId = BigInt(Date.now()) << 16n;
   private stopped = false;
+  private agyTimer: ReturnType<typeof setInterval> | undefined;
   private seq = 0;
   // Whether the machine's own session is announced now.
   private ownAnnounced = false;
@@ -226,11 +232,25 @@ export class Carry {
       launch: (l) => this.launchAgent(l),
       newLaunchId: () => randomBytes(8).toString("hex"),
       known: () => this.known.list(),
-      listsSaved: (agent) => this.savedPi(agent) !== undefined,
+      listsSaved: (agent) => (agent === "agy" ? agyInstalled() : this.savedPi(agent) !== undefined),
     });
   }
 
   async start(): Promise<void> {
+    // Antigravity CLIs started by hand, shown before their first prompt.
+    if (this.o.machine && this.o.agyFind) {
+      const finder = systemFinder(this.o.log);
+      const tried = new Map<number, number>();
+      let looking = false;
+      this.agyTimer = setInterval(() => {
+        if (looking) return;
+        looking = true;
+        void findAgys(finder, tried)
+          .catch((e: unknown) => this.o.log(`agy: ${(e as Error).message}`))
+          .finally(() => (looking = false));
+      }, FIND_MS);
+      this.agyTimer.unref?.();
+    }
     if (this.o.selfHosted) {
       const r = new SelfRelay(this.o.selfHosted, this.o.version ?? "dev", {
         instanceId: this.o.instanceId,
@@ -271,6 +291,7 @@ export class Carry {
   /** Lets go of the relay: logging out ends every session; otherwise the relay keeps them 10 seconds. */
   stop(logout: boolean): void {
     this.launches?.close();
+    if (this.agyTimer) clearInterval(this.agyTimer);
     if (this.stopped) return;
     this.stopped = true;
     this.reads.flush();
@@ -520,6 +541,16 @@ export class Carry {
 
   // pi's saved sessions, while no pi runs to ask.
   private listSaved(list: ListPastSessions): Promise<PastSessions | Rejection> | undefined {
+    if (list.agent === "agy") {
+      if (!agyInstalled()) return undefined;
+      return agyPastSessions(list).then(
+        (v) => create(PastSessionsSchema, v),
+        (e: unknown) => {
+          this.o.log(`agy's past sessions: ${(e as Error).message}`);
+          return create(RejectionSchema, { code: NOT_OFFERED, message: `agy's past sessions could not be read here: ${(e as Error).message}` });
+        },
+      );
+    }
     const m = this.savedPi(list.agent);
     if (!m) return undefined;
     return piSavedSessions(m.launchCommand, { ...m.launchEnv }, list).catch((e: unknown) => {

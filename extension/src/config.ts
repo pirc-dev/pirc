@@ -32,7 +32,12 @@ function configDir(): string {
 }
 
 export function configPath(): string {
-  return process.env.PIRC_CONFIG || join(configDir(), "host.json");
+  return process.env.PIRC_CONFIG || defaultConfigPath();
+}
+
+/** Where the config is when PIRC_CONFIG names none. */
+export function defaultConfigPath(): string {
+  return join(configDir(), "host.json");
 }
 
 export interface FileConfig {
