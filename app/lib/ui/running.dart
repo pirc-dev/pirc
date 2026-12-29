@@ -97,8 +97,8 @@ bool opensAsChat(ChildView c) => c.hasEntries && (c.kind == 1 || c.kind == 2);
 /// How its box and notes call it: its name when short, else what it is.
 String callOf(ChildView c, String name) => name.length <= 24 ? name : c.kind == 2 ? 'the teammate' : 'the subagent';
 
-/// A subagent's name: what it is addressed by, else what it does.
-String childName(ChildView c) => c.handle.isNotEmpty ? c.handle : taskName(c);
+/// A subagent's name: what it was asked to do, else what it is addressed by.
+String childName(ChildView c) => c.title.trim().isNotEmpty || c.handle.isEmpty ? taskName(c) : c.handle;
 
 /// What its box says while it runs and takes messages; null otherwise.
 ({String placeholder, String hint})? boxWords(ChildView c, String call) {

@@ -21,7 +21,8 @@ test("the box talks to it while it runs and takes messages; once ended a line sa
   assert.equal(boxWords(child({ canMessage: false }), "scout"), undefined);
   assert.equal(callOf(child(), "scout"), "scout");
   assert.equal(callOf(child(), "Explore how the relay closes idle sockets"), "the subagent");
-  assert.equal(childName(child({ handle: "scout", title: "Explore the relay" })), "scout");
+  assert.equal(childName(child({ handle: "general-purpose-2", title: "Helper two" })), "Helper two", "the title, over the alias");
+  assert.equal(childName(child({ handle: "scout", title: "" })), "scout");
   assert.equal(childName(child({ title: "explore the relay" })), "Explore the relay");
   assert.equal(endedWords(child({ status: 1, stopReason: 1 }), "scout", "pi"), "Scout has finished. Its answer went to pi.");
   assert.equal(endedWords(child({ status: 1, stopReason: 3, error: "rate limited (429)" }), "scout", "pi"), "Scout failed: rate limited (429). pi was told.");

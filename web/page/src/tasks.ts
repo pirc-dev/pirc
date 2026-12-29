@@ -102,8 +102,8 @@ export const SideChildren = createContext<{ open: (sessionId: string, childId: s
 export const chatChildren = (all: ChildView[]) =>
   all.filter((c) => !c.parentId && c.hasEntries && (c.kind === 1 || c.kind === 2)).reverse().sort((a, b) => Number(running(b)) - Number(running(a)));
 
-/** A subagent's name: what it is addressed by, else what it does. */
-export const childName = (c: ChildView) => c.handle || taskName(c);
+/** A subagent's name: what it was asked to do, else what it is addressed by. */
+export const childName = (c: ChildView) => (c.title.trim() ? taskName(c) : c.handle || taskName(c));
 
 /** What the box says while it runs and takes messages; none otherwise. */
 export function boxWords(c: ChildView, name: string): { placeholder: string; hint: string } | undefined {

@@ -3168,7 +3168,7 @@ void main() {
   // Subagents with logs of their own: one running, one finished, one failed.
   final at = DateTime.now().millisecondsSinceEpoch;
   final subs = [
-    ChildView(id: 's1', kind: 1, title: 'Find where the relay closes idle sockets', handle: 'scout', model: 'haiku', status: 2, canStop: true, canMessage: true, hasEntries: true, cost: 0.04, startedAt: at - 120000),
+    ChildView(id: 's1', kind: 1, title: '', task: 'Find where the relay closes idle sockets', handle: 'scout', model: 'haiku', status: 2, canStop: true, canMessage: true, hasEntries: true, cost: 0.04, startedAt: at - 120000),
     const ChildView(id: 's2', kind: 1, title: 'Review last week\'s auth change', model: 'sonnet', status: 1, stopReason: 1, hasEntries: true, cost: 0.11),
     const ChildView(id: 's3', kind: 1, title: 'tests', model: 'haiku', status: 1, stopReason: 3, hasEntries: true, error: 'rate limited (429)', task: 'Run the app tests.'),
   ];
@@ -3182,7 +3182,8 @@ void main() {
     expect(childState(subs[2]), (text: 'Failed', running: false, bad: true));
     expect(boxWords(subs[0], 'scout')?.placeholder, 'Message scout');
     expect(boxWords(subs[1], 'it'), isNull, reason: 'it takes nothing once ended');
-    expect(childName(subs[0]), 'scout', reason: 'what it is addressed by');
+    expect(childName(subs[0]), 'scout', reason: 'what it is addressed by, with no title');
+    expect(childName(const ChildView(id: 'x', kind: 1, title: 'Helper two', handle: 'general-purpose-2', status: 1)), 'Helper two', reason: 'the title, over the alias');
     expect(childName(subs[2]), 'Tests');
     expect(endedWords(subs[1], 'the subagent', 'pi'), 'The subagent has finished. Its answer went to pi.');
     expect(foldWords([subs[1], subs[2]]), '1 finished · 1 failed');
@@ -3239,10 +3240,17 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Send to scout'));
     await tester.pump();
     expect(sent, ['s1 Also the timer']);
+    // Let go of for a moment as it ends, then listed again: asked for again.
+    model.client.modelChat(ref, ChatView(items: items, truncated: false, loading: false, children: [subs[1], subs[2]]));
+    await tester.pump();
+    model.client.modelChat(ref, ChatView(items: items, truncated: false, loading: false, children: subs));
+    await tester.pump();
+    expect(expanded, ['s1 true', 's1 true'], reason: 'its log asked for again');
+    expect(find.text('PI ASKED SCOUT'), findsOneWidget);
     await tester.tap(find.bySemanticsLabel('Back to ${title(model.session(id)!)}'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
-    expect(expanded, ['s1 true', 's1 false'], reason: 'let go as it closes');
+    expect(expanded, ['s1 true', 's1 true', 's1 false'], reason: 'let go as it closes');
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 1));
   }, variant: ios);

@@ -166,11 +166,14 @@ export function LiveSubagent(p: { parent: SessionView; childId: string; wide?: b
   const logs = childLogs();
   const sid = p.parent.id;
   const child = p.parent.sessionModel?.children.find((c) => c.id === p.childId);
+  // Asked for again when it is listed again: a child let go of drops its
+  // log, as one does for a moment as it ends.
+  const listed = child !== undefined;
   useEffect(() => {
-    if (!logs) return;
+    if (!logs || !listed) return;
     void logs.expand(sid, p.childId, true);
     return () => void logs.expand(sid, p.childId, false);
-  }, [logs, sid, p.childId]);
+  }, [logs, sid, p.childId, listed]);
   const held = logs?.chat(sid, p.childId);
   // Its leaf changes as the log grows: a new copy then, the same one else.
   const leaf = child?.leaf;
