@@ -123,23 +123,28 @@ export async function ancestry(run: Run, env: NodeJS.ProcessEnv, pid = process.p
 }
 
 // Blocks already looked at, by server and block: the server's address
-// when the block runs this process, null when it does not. Neither
-// changes while this process runs.
-const verified = new Map<string, string | null>();
+// when the block runs this process, which does not change while it runs;
+// when it does not, the time that was found. A block not found, or not
+// running this process, is asked about again after NOT_HERE_MS: Rex may
+// answer so for a moment (restoring its sessions, moving a tab), and one
+// answer must not lose the place for the process's life.
+const verified = new Map<string, string | number>();
+export const NOT_HERE_MS = 60_000;
 
 /**
  * Where this process runs in Rex, when it does: its block is on the
  * server, and the block's program is this process or an ancestor of it.
  */
-export async function rexHere(env: NodeJS.ProcessEnv, run: Run, find?: (name: string, path: string) => string | undefined, pid = process.pid): Promise<RexAt | undefined> {
+export async function rexHere(env: NodeJS.ProcessEnv, run: Run, find?: (name: string, path: string) => string | undefined, pid = process.pid, now: () => number = Date.now): Promise<RexAt | undefined> {
   const block = env.REX_BLOCK;
   if (!block?.startsWith("block:")) return undefined;
   const rex = rexBin(env, find);
   if (!rex) return undefined;
   const given = env.REX_SERVER || undefined;
   const key = `${given ?? ""}\0${block}\0${pid}`;
-  let server = verified.get(key);
-  if (server === null) return undefined;
+  const had = verified.get(key);
+  if (typeof had === "number" && now() - had < NOT_HERE_MS) return undefined;
+  let server = typeof had === "string" ? had : undefined;
   if (server === undefined) {
     let endpoint: string;
     try {
@@ -153,19 +158,19 @@ export async function rexHere(env: NodeJS.ProcessEnv, run: Run, find?: (name: st
       child = await rexChild(run, rex, env, endpoint, block);
     } catch (e) {
       if (!/not found/i.test((e as Error).message)) throw e;
-      verified.set(key, null);
+      verified.set(key, now());
       return undefined;
     }
     if (!child.pid || !(await ancestry(run, env, pid)).has(child.pid)) {
-      verified.set(key, null);
+      verified.set(key, now());
       return undefined;
     }
     verified.set(key, endpoint);
     server = endpoint;
   }
   const at = await rexWhere(run, rex, env, server, block);
-  // Closed since: it never comes back.
-  if (!at) verified.set(key, null);
+  // Not found in its session: closed, or in the middle of a move.
+  if (!at) verified.set(key, now());
   return at && { server, ...at };
 }
 
