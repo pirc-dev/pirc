@@ -68,7 +68,7 @@ A session shows in PiRC under the name Codex gives it.
   it as current as pi's extension.
 - A photo from PiRC is saved under the system's temporary folder and given
   to Codex as a local image.
-- The session leaves PiRC when Codex closes its thread.
+- The session leaves PiRC when Codex closes, archives or deletes its thread.
 
 ## Limits
 

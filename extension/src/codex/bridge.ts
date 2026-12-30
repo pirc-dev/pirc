@@ -38,7 +38,7 @@ import { INVALID, Refused } from "../model/session.ts";
 import { PlaceTracker } from "../place.ts";
 import type { PiFrameKind } from "../pircd/wire.ts";
 import { MODEL_MINOR } from "../pircd/wire.ts";
-import { CodexSession, EFFORTS, pastOf, type MarkStore, type Model as CodexModel } from "./model.ts";
+import { CodexSession, EFFORTS, pastOf, THREAD_GONE, type MarkStore, type Model as CodexModel } from "./model.ts";
 import { codexPlace, PLACE_KEYS } from "./terminal.ts";
 
 declare const PIRC_VERSION: string;
@@ -673,9 +673,8 @@ async function bridge(thread: string): Promise<void> {
           return void elicitation(m.id, p);
         case "serverRequest/resolved":
           return closeAll(String(p.requestId));
-        case "thread/closed":
-          return quit();
       }
+      if (THREAD_GONE.has(m.method)) return quit();
     } catch (err) {
       s.host.fail(`codex ${m.method}`, err);
     }

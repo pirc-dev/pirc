@@ -22,6 +22,10 @@ export type Model = { provider: string; id: string; name: string; reasoning: boo
 // Codex's reasoning efforts, as it names them.
 export const EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh"];
 
+// What Codex sends when a thread is gone from its server: closed, archived
+// or deleted. Archiving and deleting unload it without a thread/closed.
+export const THREAD_GONE = new Set(["thread/closed", "thread/archived", "thread/deleted"]);
+
 type Item = Record<string, any>;
 
 /** What the person set on a session, which every client shares. */
@@ -397,9 +401,8 @@ export class CodexSession {
         }
         return;
       }
-      case "thread/closed":
-        return this.model.ended(1);
     }
+    if (THREAD_GONE.has(method)) this.model.ended(1);
   }
 
   /** One of the app server's requests: an approval or a question. */

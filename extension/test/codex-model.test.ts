@@ -504,3 +504,15 @@ test("a plan the latest turn ended on is offered again when the bridge comes; an
   assert.deepEqual(s.requests.map((r) => [r.kind.case, r.kind.case === "planReview" && r.kind.value.plan]), [["planReview", "# The plan"]]);
   assert.equal(s.entries.filter((e) => e.kind.case === "agent").map((e) => e.kind.case === "agent" && e.kind.value.blocks[0]?.text).join("|"), "Old plan|# The plan");
 });
+
+test("the session ends when Codex closes, archives or deletes its thread; not for another thread's", () => {
+  for (const method of ["thread/closed", "thread/archived", "thread/deleted"]) {
+    const { c, n, sent } = rig();
+    c.onNotification(method, { threadId: "thr-other" });
+    c.model.flush();
+    assert.equal(sent.filter((e) => e.body.case === "ended").length, 0, `${method} of another thread`);
+    n(method, {});
+    c.model.flush();
+    assert.equal(sent.filter((e) => e.body.case === "ended").length, 1, method);
+  }
+});
