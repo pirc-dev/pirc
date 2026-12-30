@@ -307,13 +307,11 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   // A pi that only starts agents, kept by the launcher's service
   // (launcher.ts).
   pi.registerFlag(LAUNCHER_FLAG, { description: "PiRC: only start agents for clients, with no conversation (the launcher's service runs this)", type: "boolean", default: false });
-  // /reload after an update loads new code into a process whose host the
-  // old code made (any version, also those from before LOAD was kept): the
-  // new code takes its session over, else it would run on the old code
-  // until pi restarts. In the factory, not when the module is evaluated,
-  // so that a copy that does not run never takes the host.
-  if (!proc.host || proc.load !== LOAD) {
-    proc.host = Host.succeeding(proc.host, randomBytes(8).toString("hex"), { pi: piVersion(), extension: EXTENSION_VERSION });
+  // The first load in a process makes its host. In the factory, not when
+  // the module is evaluated, so that a copy that does not run never makes
+  // one.
+  if (!proc.host) {
+    proc.host = Host.succeeding(undefined, randomBytes(8).toString("hex"), { pi: piVersion(), extension: EXTENSION_VERSION });
     proc.load = LOAD;
   }
   // Only interactive sessions are put on the relay; `pi -p` runs are not.
@@ -349,6 +347,17 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   pi.on("session_start", (e, ctx: ExtensionContext) => {
     if (ctx.mode !== "tui") return;
     active = true;
+    // /reload after an update loads new code into a process whose host the
+    // old code made (any version, also those from before LOAD was kept): the
+    // new code takes its session over, else it would run on the old code
+    // until pi restarts. Only here, as the interactive session starts: other
+    // loads in the same process (a subagent's session, which pi-subagents
+    // loads from disk in print mode) never bind the session, and taking the
+    // host there would drop the session's events from then on.
+    if (proc.load !== LOAD) {
+      proc.host = Host.succeeding(proc.host, randomBytes(8).toString("hex"), { pi: piVersion(), extension: EXTENSION_VERSION });
+      proc.load = LOAD;
+    }
     try {
       listenOn(pi.events);
       proc.host.startsAgents = pi.getFlag(LAUNCHER_FLAG) === true;
