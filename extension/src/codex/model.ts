@@ -16,6 +16,7 @@ import { ANSWERED, ANSWERED_OUTSIDE, BUSY, DISMISSED, FAILED, GONE, INVALID, Mod
 import { nextNumber, noticeText, plainText } from "../notice.ts";
 import { cutText, diffCounts, images, tailText } from "../pi/items.ts";
 import { placeInfo } from "../place.ts";
+import { ownCommands, skillCommands, type CodexCommand } from "./commands.ts";
 
 export type Model = { provider: string; id: string; name: string; reasoning: boolean; contextWindow: number; input: string[]; efforts?: string[] };
 
@@ -51,10 +52,19 @@ export interface CodexOptions {
   saveFile?: (sessionId: string, client: string, a: { name: string; mediaType: string; inline: Uint8Array; path: string }) => Saved;
   /** The launch that started Codex (PIRC_LAUNCH). */
   launchId?: string;
+  /** The session this one took the place of (a new chat started from PiRC). */
+  replaces?: string;
   /** What the person set on each session, kept across restarts, by session ID. */
   marks?: MarkStore;
   /** Where the session's terminal is (terminal.ts), if known. */
   place?: () => Place | undefined;
+  /**
+   * The Codex terminal that shows this session, to type into: undefined
+   * when none does; a string when one may, but which is not known.
+   */
+  terminal?: () => Promise<CodexTerminal | string | undefined>;
+  /** Ends the bridge's session: quit (1), or replaced by another thread. */
+  end?: (reason: number, replacedBy?: string) => void;
   now?: () => number;
 }
 
@@ -121,6 +131,40 @@ export function shownReply(replies: { question: string; answer: string }[]): str
   return replies.map((r) => `${r.question.split("\n").map((l) => `> ${l}`).join("\n")}\n\n${r.answer}`).join("\n\n");
 }
 
+/** A Codex terminal as the adapter types into it. */
+export interface CodexTerminal {
+  pid: number;
+  screen(): Promise<string | undefined>;
+  /** Types text, then Enter unless told not to. */
+  type(text: string, enter?: boolean): Promise<void>;
+  key(k: "enter" | "escape"): Promise<void>;
+  /** Whether its process still runs. */
+  alive(): boolean;
+}
+
+// The composer's hints while nothing is typed in it, as codex 0.180 shows
+// them: anything else on its line is text the person typed.
+const EMPTY_COMPOSER = ["Ask Codex to do anything", "Explain this codebase", "Summarize recent commits", "Implement {feature}", "Find and fix a bug in @filename", "Write tests for @filename", "Improve documentation in @filename", "Run /review on my current changes", "Use /skills to list available skills"];
+
+/** A collaboration mode's kind, as the Mode setting has it: "" when not known. */
+export function modeOf(m: unknown): string {
+  const kind = (m as { mode?: unknown } | null | undefined)?.mode;
+  return kind === "plan" || kind === "default" ? kind : "";
+}
+
+/** Whether a Codex terminal's composer is empty: true, false, or undefined when it shows none. */
+export function composerEmpty(screen: string): boolean | undefined {
+  const lines = screen.split("\n");
+  // The composer: the line after the last rule but one, "› " and its text.
+  const rules = lines.flatMap((l, i) => (/^─{20,}/.test(l) ? [i] : []));
+  if (rules.length < 2) return undefined;
+  const line = lines[rules.at(-2)! + 1] ?? "";
+  const m = /^›\s?(.*)$/.exec(line.trimEnd());
+  if (!m) return undefined;
+  const text = m[1]!.trim();
+  return text === "" || EMPTY_COMPOSER.includes(text);
+}
+
 export class CodexSession {
   model!: ModelSession;
   private o: CodexOptions;
@@ -158,6 +202,24 @@ export class CodexSession {
   private output = new Map<string, string>();
   private tokens = { inputTokens: 0n, outputTokens: 0n, cacheReadTokens: 0n, cacheWriteTokens: 0n };
   private userN = 0;
+  // The mode set from here, sent with each turn started from here (Codex's
+  // collaboration mode); "" until set, when a turn takes the thread's own.
+  private mode = "";
+  // Prompts to send once the turn under way ends.
+  // Prompts queued from here in Codex's own queue, by the id Codex gives
+  // back on the message once it runs (clientUserMessageId).
+  private queued = new Map<string, { client: string; key: string; attachments: Attachment[] }>();
+  private queueN = 0;
+  // Subagents, by their thread: what started each, and how it stands.
+  private kids = new Map<string, { title: string; detail: string; task: string; model: string; turn: string; startedAt: number; endedAt: number; stopReason: number; error: string; stopping: boolean }>();
+  // A /new or /exit typed from here, until Codex's terminal does it.
+  private typed: { what: "clear" | "quit"; at: number } | undefined;
+  private skills: CodexCommand[] = [];
+  // Commands left running in the background (Codex's background terminals),
+  // by "bg.<thread>.<process id>".
+  private terminals = new Map<string, { thread: string; process: string; command: string; cwd: string; startedAt: number; stopping: boolean }>();
+  private looking = false;
+  private lookedOnce = false;
   // Ids of this run, so that history read again names no entry twice.
   private readonly runTag = Math.random().toString(36).slice(2, 10);
 
@@ -213,14 +275,16 @@ export class CodexSession {
     this.models = models;
     this.current = models.find((m) => m.id === resumed.model) ?? models[0];
     this.effort = EFFORTS.includes(resumed.reasoningEffort) ? resumed.reasoningEffort : "";
+    this.mode = modeOf(resumed.collaborationMode);
     const t = (resumed.thread ?? {}) as Item;
     this.name = typeof t.name === "string" ? t.name : "";
     this.model = new ModelSession({ sessionId: thread, emit: this.o.emit, handler: this.handler(), now: this.o.now });
-    const marks = this.o.marks?.read(thread);
+    const marks = this.o.marks?.read(thread) ?? (this.o.replaces ? this.o.marks?.read(this.o.replaces) : undefined);
     this.model.info({
       agent: { id: "codex", name: "Codex", adapterVersion: this.o.version },
       name: this.name,
       launchId: this.o.launchId ?? "",
+      replaces: this.o.replaces ?? "",
       folder: String(t.cwd ?? resumed.cwd ?? ""),
       // Codex resumes a session by its ID (codex resume).
       pastId: thread,
@@ -229,7 +293,7 @@ export class CodexSession {
       state: { status: 1 },
       modelLabel: this.current?.name ?? String(resumed.model ?? ""),
       effortLabel: this.effort,
-      deliveries: [1, 2],
+      deliveries: [1, 2, 3],
       place: placeInfo(this.o.place?.()),
       muted: marks?.muted === true,
       pinned: marks?.pinned ?? 0,
@@ -247,6 +311,7 @@ export class CodexSession {
     this.reask((t.turns ?? []) as { id: string; status: string; items: Item[] }[]);
     this.state();
     this.actions();
+    this.listCommands();
   }
 
   // Codex's questions of the latest turn that no message has answered yet,
@@ -276,7 +341,11 @@ export class CodexSession {
     const id = this.id(`p.${turn}`);
     if (this.pending.has(id)) return;
     this.pending.set(id, { rpcId: "", answers: new Map(), plan: true });
-    const options = [opt("implement", "Yes, implement this plan", 1, { description: "Switch to Default and start coding" }), opt("stay", "No, stay in Plan mode", 4, { description: "Continue planning with the model" })];
+    const options = [
+      opt("implement", "Yes, implement this plan", 1, { description: "Switch to Default and start coding" }),
+      opt("fresh", "Yes, clear context and implement", 1, { description: "Start a fresh chat with the plan, in Codex's terminal" }),
+      opt("stay", "No, stay in Plan mode", 4, { description: "Continue planning with the model" }),
+    ];
     this.model.request({ id, title: "Implement this plan?", blocking: true, kind: { case: "planReview", value: { plan: cutText(plan)[0], takesReply: true, options } } });
     this.notify(5, "Codex's plan is ready");
   }
@@ -329,10 +398,11 @@ export class CodexSession {
     if (method === "thread/started" && p.thread?.parentThreadId && this.family.has(p.thread.parentThreadId)) this.family.add(p.thread.id);
     if (p.item?.type === "collabAgentToolCall") for (const t of (p.item.receiverThreadIds ?? []) as string[]) this.family.add(t);
     if (method === "serverRequest/resolved") return this.resolved(String(p.requestId));
-    // A subagent's thread: only what waits on the person comes through.
+    if (method === "thread/started" && p.thread?.parentThreadId && this.family.has(p.thread.parentThreadId)) this.kidStarted(p.thread);
+    // A subagent's thread: a task of the session's, with its own log.
     if (p.threadId != null && p.threadId !== this.thread) {
       if (method === "item/started" && p.item?.type === "fileChange") this.changing.set(p.item.id, p.item.changes ?? []);
-      return;
+      return this.kidNotification(String(p.threadId), method, p);
     }
     switch (method) {
       case "turn/started":
@@ -355,6 +425,10 @@ export class CodexSession {
       case "warning":
       case "guardianWarning":
         return this.warn(String(p.message ?? ""));
+      case "thread/queue/changed":
+        return void this.showQueue();
+      case "thread/settings/updated":
+        return this.settingsSaid(p.threadSettings ?? {});
       case "configWarning":
       case "deprecationNotice":
         return this.warn([String(p.summary ?? ""), p.path ? `In ${p.path}.` : "", String(p.details ?? "")].filter((x) => x.trim()).join("\n\n"));
@@ -459,7 +533,7 @@ export class CodexSession {
     // shows them: on the reply it cut, else on their own.
     if (this.failed && !told) this.model.write([{ id: this.id(`f.${t.id ?? this.turns}`), turnId: this.turnId(), at, kind: { case: "agent", value: { blocks: [], stopReason: 5, error: this.failed } } }]);
     if (this.failed) this.notify(2, `The turn failed: ${this.failed}`);
-    else if (!this.stopped && this.lastReply) this.notify(1, this.lastReply);
+    else if (!this.stopped && this.lastReply && !this.model.state.queue?.entries.length) this.notify(1, this.lastReply);
     this.lastReply = "";
     // A plan written, as Codex's terminal asks: carry it out?
     if (status === "completed" && this.planned) this.offerPlan(String(t.id ?? this.turns), this.planned);
@@ -469,6 +543,7 @@ export class CodexSession {
   }
 
   private itemStarted(item: Item): void {
+    if (item.type === "collabAgentToolCall") this.kidsOf(item);
     if (item.type === "fileChange") this.changing.set(item.id, item.changes ?? []);
     const call = toolOf(item);
     if (!call) return;
@@ -479,6 +554,8 @@ export class CodexSession {
   }
 
   private itemCompleted(item: Item): void {
+    if (item.type === "collabAgentToolCall") this.kidsOf(item);
+    if (item.type === "subAgentActivity") this.kidActivity(item);
     switch (item.type) {
       case "userMessage":
         return this.userMessage(item);
@@ -602,7 +679,9 @@ export class CodexSession {
     }
     this.withdrawAsked((a) => !!a.stale);
     if (!text && !attachments.length) return;
-    const mine = this.sent.shift();
+    const cid = String(item.clientId ?? "");
+    const mine = this.queued.get(cid) ?? this.sent.shift();
+    this.queued.delete(cid);
     const id = this.id(`u${this.userN++}`);
     const shown = mine?.attachments.length ? mine.attachments : attachments;
     this.model.write([{ id, turnId: this.turnId(), at: BigInt(this.now()), ...this.cut(text, (x) => ({ kind: { case: "user" as const, value: { text: x, attachments: shown, from: mine ? 2 : 1, client: mine?.client ?? "", idempotencyKey: mine?.key ?? "" } } })) }]);
@@ -685,6 +764,7 @@ export class CodexSession {
           values: this.models.map((m) => ({ id: m.id, label: m.name, reasoning: m.reasoning, contextWindow: BigInt(m.contextWindow), images: m.input.includes("image") })),
         },
         { id: "effort", name: "Effort", category: 2, scope: 1, kind: 1, known: this.effort !== "", current: this.effort, values: efforts.map((id) => ({ id, label: id })) },
+        { id: "mode", name: "Mode", category: 3, scope: 1, kind: 1, known: this.mode !== "", current: this.mode, values: [{ id: "default", label: "Default" }, { id: "plan", label: "Plan" }] },
       ],
     });
   }
@@ -695,6 +775,8 @@ export class CodexSession {
       actions: [
         { id: "stop", label: "Stop", available: this.working, unavailableReason: this.working ? "" : "nothing is running" },
         { id: "compact", label: "Compact", available: !this.working, unavailableReason: this.working ? "stop the turn first" : "" },
+        { id: "clear", label: "New chat", available: !this.working, unavailableReason: this.working ? "stop the turn first" : "" },
+        { id: "quit", label: "Quit Codex", available: !this.working, unavailableReason: this.working ? "stop the turn first" : "" },
         { id: "rename", label: "Rename", available: true, takes: [2] },
         { id: "mute", label: "Mute", available: !info?.muted },
         { id: "unmute", label: "Unmute", available: !!info?.muted },
@@ -876,24 +958,436 @@ export class CodexSession {
     return { pending: p, result, stop: a.optionId === "stop" };
   }
 
+  /** The model, effort and mode a resume of the thread answered with. */
+  resumedWith(r: Item): void {
+    this.settingsSaid({ model: r.model, effort: r.reasoningEffort, collaborationMode: r.collaborationMode });
+  }
+
+  // The thread's model, effort and mode as Codex now has them, whoever set them.
+  private settingsSaid(t: Item): void {
+    const model = this.models.find((m) => m.id === t.model);
+    const effort = EFFORTS.includes(t.effort) ? String(t.effort) : this.effort;
+    const mode = modeOf(t.collaborationMode) || this.mode;
+    if (model === undefined && effort === this.effort && mode === this.mode) return;
+    if (model && model !== this.current) {
+      this.current = model;
+      this.model.infoChange({ modelLabel: model.name });
+    }
+    this.effort = effort;
+    this.mode = mode;
+    this.settings();
+  }
+
+  // --- turns, the queue and commands -------------------------------------------
+
+  // A turn/start's params: the model, effort and mode set from here.
+  private startParams(input: Item[]): Item {
+    return {
+      threadId: this.thread,
+      input,
+      ...(this.current ? { model: this.current.id } : {}),
+      ...(this.effort ? { effort: this.effort } : {}),
+      ...(this.mode ? { collaborationMode: { mode: this.mode, settings: { model: this.current?.id ?? "", reasoning_effort: this.effort || null, developer_instructions: null } } } : {}),
+    };
+  }
+
+  // Codex's queue for the thread, from whichever client queued each.
+  private async showQueue(): Promise<void> {
+    let page: Item;
+    try {
+      page = await this.o.rpc("thread/queue/list", { threadId: this.thread });
+    } catch {
+      return;
+    }
+    const entries = ((page.data ?? []) as Item[]).map((q) => {
+      const mine = this.queued.get(String(q.clientUserMessageId ?? ""));
+      const text = ((q.input ?? []) as Item[]).filter((x) => x.type === "text").map((x) => String(x.text ?? "")).join("\n");
+      return { id: String(q.id), text: this.userContent(q.input).text || text, delivery: 3, editable: false, client: mine?.client ?? "" };
+    });
+    this.model.queue({ entries, complete: !page.nextCursor });
+  }
+
+  /** Codex's commands as PiRC offers them: its own, then the folder's skills. */
+  listCommands(): void {
+    if (!this.model) return;
+    this.model.commands({
+      commands: [...ownCommands(), ...this.skills].map((c) => ({ name: c.name, description: c.description, kind: c.kind, argumentHint: c.argumentHint ?? "", atComputer: !!c.atComputer, action: c.action ?? "", setting: c.setting ?? "" })),
+    });
+  }
+
+  /** The skills Codex's app server has for the session's folder. */
+  async refreshSkills(): Promise<void> {
+    const folder = this.model?.state.info?.folder ?? "";
+    try {
+      this.skills = skillCommands(await this.o.rpc("skills/list", folder ? { cwds: [folder] } : {}));
+    } catch {
+      // None, then: the commands are listed without.
+    }
+    this.listCommands();
+  }
+
+  private async runCommand(name: string, text: string, files: boolean, client: string, key: string): Promise<void> {
+    if (files) throw new Refused(INVALID, "a command takes no files");
+    const c = ownCommands().find((x) => x.name === name) ?? this.skills.find((x) => x.name === name);
+    if (!c) throw new Refused(INVALID, `Codex has no /${name} command`);
+    if (c.atComputer || c.action || c.setting) throw new Refused(NOT_OFFERED, `/${name} runs in Codex's terminal: use it there`);
+    const arg = text.trim();
+    if (this.working) throw new Refused(BUSY, `Codex is working: /${name} once the turn ends`);
+    const mine = { client, key, attachments: [] as Attachment[] };
+    let input: Item[];
+    if (name === "review") {
+      await this.o.rpc("review/start", { threadId: this.thread, target: arg ? { type: "custom", instructions: arg } : { type: "uncommittedChanges" } });
+      return;
+    }
+    if (name === "plan") {
+      this.mode = "plan";
+      this.settings();
+      if (!arg) return;
+      input = [{ type: "text", text: arg, text_elements: [] }];
+    } else if (c.kind === 3 && c.path) {
+      // A skill, as Codex's terminal sends one: named in the text, and its file.
+      input = [{ type: "text", text: `$${name}${arg ? ` ${arg}` : ""}`, text_elements: [] }, { type: "skill", name, path: c.path }];
+    } else throw new Refused(NOT_OFFERED, `/${name} runs in Codex's terminal: use it there`);
+    this.sent.push(mine);
+    try {
+      await this.o.rpc("turn/start", this.startParams(input));
+    } catch (e) {
+      this.sent = this.sent.filter((x) => x !== mine);
+      throw e;
+    }
+  }
+
+  // --- Codex's terminal ----------------------------------------------------------
+
+  // Types /new or /exit into the terminal that shows the session, as the
+  // person would: only while no turn runs and nothing is typed there.
+  private async typeCommand(what: "clear" | "quit"): Promise<void> {
+    if (this.working) throw new Refused(BUSY, "Codex is working: stop the turn first");
+    const t = await this.o.terminal?.();
+    if (typeof t === "string") throw new Refused(NOT_OFFERED, t);
+    if (!t) {
+      // No terminal shows it: the session runs in Codex's server alone,
+      // and quitting it is ending it here.
+      if (what === "quit") return this.o.end?.(1);
+      throw new Refused(NOT_OFFERED, "no Codex terminal shows this session: start a new chat in one");
+    }
+    const screen = await t.screen();
+    if (screen === undefined) throw new Refused(GONE, "Codex's terminal has gone");
+    const empty = composerEmpty(screen);
+    if (empty === false) throw new Refused(BUSY, "something is typed in Codex's terminal and not sent: send or clear it there first");
+    if (empty === undefined) throw new Refused(BUSY, "Codex's terminal shows a menu or a dialog: close it there first");
+    this.typed = { what, at: this.now() };
+    await t.type(what === "quit" ? "/exit" : "/new");
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    if (what === "quit") {
+      for (let i = 0; i < 50 && t.alive(); i++) await sleep(100);
+      this.typed = undefined;
+      if (t.alive()) throw new Refused(FAILED, "Codex's terminal did not exit: quit it there");
+      return this.o.end?.(1);
+    }
+    // In a git repository Codex asks where the new chat runs: here, as a
+    // new chat in the same session's place.
+    for (let i = 0; i < 30 && this.typed; i++) {
+      const s = await t.screen();
+      if (s && /Where should the new conversation run\?/.test(s)) {
+        if (/›\s*1\.\s*Use current/.test(s)) await t.key("enter");
+        else throw new Refused(FAILED, "Codex asks where the new chat runs: answer it there");
+        return;
+      }
+      await sleep(100);
+    }
+  }
+
+  // Chooses "Yes, clear context and implement" in the plan question Codex's
+  // terminal shows: Codex starts a new chat with the plan, which then takes
+  // this session's place (newChat).
+  private async freshFromPlan(): Promise<void> {
+    if (this.working) throw new Refused(BUSY, "Codex is working");
+    const t = await this.o.terminal?.();
+    if (typeof t === "string") throw new Refused(NOT_OFFERED, t);
+    if (!t) throw new Refused(NOT_OFFERED, "no Codex terminal shows this session: start it fresh there");
+    const screen = (await t.screen()) ?? "";
+    const n = /(\d)\.\s+Yes, clear context and implement/.exec(screen)?.[1];
+    if (!n) throw new Refused(NOT_OFFERED, "Codex's terminal does not show its plan question: answer it there");
+    this.typed = { what: "clear", at: this.now() };
+    await t.type(n, false);
+    await new Promise((r) => setTimeout(r, 400));
+    if (/Yes, clear context and implement/.test((await t.screen()) ?? "")) await t.key("enter");
+  }
+
+  /**
+   * The terminal's "Implement this plan?", while it shows it: a choice is
+   * typed as its number there, and Codex carries it out as when chosen in
+   * the terminal; none (a prompt with words instead, or put aside) closes
+   * it with Esc. Whether the terminal took the choice.
+   */
+  private async planAnsweredThere(choice: "implement" | "stay" | undefined): Promise<boolean> {
+    const t = await this.o.terminal?.();
+    if (!t || typeof t === "string") return false;
+    const screen = (await t.screen()) ?? "";
+    if (!/Implement this plan\?/.test(screen)) return false;
+    const label = choice === "implement" ? "Yes, implement this plan" : choice === "stay" ? "No, stay in Plan mode" : undefined;
+    const n = label ? new RegExp(`(\\d)\\.\\s+${label}`).exec(screen)?.[1] : undefined;
+    if (n) {
+      await t.type(n, false);
+      await new Promise((r) => setTimeout(r, 400));
+      if (/Implement this plan\?/.test((await t.screen()) ?? "")) await t.key("enter");
+    } else {
+      await t.key("escape");
+    }
+    await new Promise((r) => setTimeout(r, 300));
+    return !!n && !/Implement this plan\?/.test((await t.screen()) ?? "");
+  }
+
+  /**
+   * A new thread of Codex's started: whether it is the new chat typed from
+   * here (/new), in this session's folder, which then takes its place.
+   */
+  newChat(cwd: string): boolean {
+    const t = this.typed;
+    if (t?.what !== "clear" || this.now() - t.at > 30_000 || cwd !== (this.model.state.info?.folder ?? "")) return false;
+    this.typed = undefined;
+    return true;
+  }
+
+  // --- background terminals -----------------------------------------------------
+
+  /**
+   * Codex's background terminals of the session and its subagents, as
+   * tasks: the bridge asks every few seconds while a turn runs or any are
+   * known (Codex says nothing when one starts or ends).
+   */
+  async lookAtTerminals(): Promise<void> {
+    if (this.looking || !this.model) return;
+    if (this.lookedOnce && !this.working && !this.terminals.size && ![...this.kids.values()].some((k) => !k.endedAt)) return;
+    this.looking = true;
+    this.lookedOnce = true;
+    try {
+      const seen = new Set<string>();
+      for (const thread of [this.thread, ...this.kids.keys()]) {
+        let page: Item;
+        try {
+          page = await this.o.rpc("thread/backgroundTerminals/list", { threadId: thread });
+        } catch {
+          continue;
+        }
+        for (const t of (page.data ?? []) as Item[]) {
+          const id = `bg.${thread}.${t.processId}`;
+          seen.add(id);
+          if (this.terminals.has(id)) continue;
+          this.terminals.set(id, { thread, process: String(t.processId), command: String(t.command ?? ""), cwd: String(t.cwd ?? ""), startedAt: this.now(), stopping: false });
+          this.writeTerminal(id);
+        }
+      }
+      for (const [id, t] of this.terminals) {
+        if (seen.has(id)) continue;
+        this.terminals.delete(id);
+        this.writeTerminal(id, t, t.stopping ? 2 : 1);
+      }
+    } finally {
+      this.looking = false;
+    }
+  }
+
+  private writeTerminal(id: string, t = this.terminals.get(id)!, stopReason = 0): void {
+    const [cut] = cutText(t.command);
+    this.model.child({
+      id,
+      parentId: t.thread === this.thread ? "" : t.thread,
+      kind: 3,
+      title: cut.split("\n")[0]!.slice(0, 200),
+      detail: t.cwd,
+      task: cut,
+      state: stopReason ? { status: 1, stopReason } : { status: 2 },
+      canStop: !stopReason,
+      startedAt: BigInt(t.startedAt),
+      endedAt: stopReason ? BigInt(this.now()) : 0n,
+    });
+  }
+
+  private async stopTerminal(id: string): Promise<void> {
+    const t = this.terminals.get(id);
+    if (!t) throw new Refused(GONE, "that command has ended");
+    t.stopping = true;
+    let r: Item;
+    try {
+      r = await this.o.rpc("thread/backgroundTerminals/terminate", { threadId: t.thread, processId: t.process });
+    } catch (e) {
+      t.stopping = false;
+      throw e;
+    }
+    if (!r?.terminated) {
+      t.stopping = false;
+      throw new Refused(GONE, "Codex no longer runs that command");
+    }
+    await this.lookAtTerminals();
+  }
+
+  // --- subagents -----------------------------------------------------------------
+
+  // Codex's spawn calls name the subagents' threads, with what each was
+  // asked and how each stands.
+  private kidsOf(item: Item): void {
+    for (const id of (item.receiverThreadIds ?? []) as string[]) {
+      this.family.add(id);
+      let k = this.kids.get(id);
+      if (!k && item.tool !== "spawnAgent") continue;
+      if (!k) {
+        k = { title: "Subagent", detail: "", task: String(item.prompt ?? ""), model: String(item.model ?? ""), turn: "", startedAt: this.now(), endedAt: 0, stopReason: 0, error: "", stopping: false };
+        this.kids.set(id, k);
+      }
+      const st = (item.agentsStates ?? {})[id] as Item | undefined;
+      if (st?.status && !["pendingInit", "running"].includes(st.status) && !k.endedAt) {
+        k.endedAt = this.now();
+        k.stopReason = st.status === "completed" ? 1 : st.status === "interrupted" || st.status === "shutdown" ? 2 : 3;
+        k.error = st.status === "errored" ? String(st.message ?? "") : "";
+      } else if (st?.status === "running" && k.endedAt) {
+        k.endedAt = 0;
+        k.stopReason = 0;
+      }
+      this.writeKid(id);
+    }
+  }
+
+  // Codex's own account of a subagent (multi-agent v2): started, and how it
+  // ended; its path ("/root/<task name>") names it.
+  private kidActivity(item: Item): void {
+    const id = String(item.agentThreadId ?? "");
+    if (!id) return;
+    this.family.add(id);
+    let k = this.kids.get(id);
+    if (!k) {
+      k = { title: "Subagent", detail: "", task: "", model: String(item.model ?? ""), turn: "", startedAt: this.now(), endedAt: 0, stopReason: 0, error: "", stopping: false };
+      this.kids.set(id, k);
+    }
+    const name = String(item.agentPath ?? "").split("/").filter(Boolean).at(-1);
+    if (name && k.title === "Subagent") k.title = name.replace(/_/g, " ");
+    if (item.kind === "completed" || item.kind === "interrupted") {
+      k.endedAt ||= this.now();
+      k.stopReason ||= item.kind === "completed" ? 1 : 2;
+      k.turn = "";
+    }
+    this.writeKid(id);
+  }
+
+  private kidStarted(t: Item): void {
+    const id = String(t.id ?? "");
+    if (!id) return;
+    this.family.add(id);
+    const k = this.kids.get(id) ?? { title: "Subagent", detail: "", task: "", model: String(t.model ?? ""), turn: "", startedAt: this.now(), endedAt: 0, stopReason: 0, error: "", stopping: false };
+    const name = String(t.agentNickname ?? "") || String(t.agentRole ?? "");
+    if (name) k.title = name;
+    if (t.agentRole) k.detail = String(t.agentRole);
+    this.kids.set(id, k);
+    this.writeKid(id);
+  }
+
+  private kidNotification(id: string, method: string, p: Item): void {
+    const k = this.kids.get(id);
+    if (!k) return;
+    switch (method) {
+      case "turn/started":
+        k.turn = String(p.turn?.id ?? "");
+        k.endedAt = 0;
+        k.stopReason = 0;
+        k.error = "";
+        return this.writeKid(id);
+      case "turn/completed": {
+        const st = String(p.turn?.status ?? "completed");
+        k.turn = "";
+        k.endedAt = this.now();
+        k.stopReason = st === "interrupted" || k.stopping ? 2 : st === "failed" ? 3 : 1;
+        k.error = st === "failed" ? turnError(p.turn ?? {}) : "";
+        k.stopping = false;
+        return this.writeKid(id);
+      }
+      case "item/completed":
+        return this.kidItem(id, p.item ?? {});
+    }
+  }
+
+  // A subagent's item, in its own log once done.
+  private kidItem(kid: string, item: Item): void {
+    const base = this.id(`k.${kid}.${item.id}`);
+    if (this.model.entry(base) || this.model.entry(`${base}:r`)) return;
+    const at = BigInt(this.now());
+    const out: MessageInitShape<typeof EntrySchema>[] = [];
+    if (item.type === "userMessage") {
+      const { text } = this.userContent(item.content);
+      const [t, cut] = cutText(text);
+      out.push({ id: base, at, cut, kind: { case: "user", value: { text: t, from: 4 } } });
+    } else if (item.type === "agentMessage") {
+      const [t] = cutText(String(item.text ?? ""));
+      if (t) out.push({ id: base, at, kind: { case: "agent", value: { blocks: [{ kind: 1, text: t }], stopReason: 1 } } });
+    } else if (item.type === "reasoning") {
+      const text = reasoningText(item);
+      if (text) out.push({ id: base, at, kind: { case: "agent", value: { blocks: [{ kind: 2, text: cutText(text)[0] }], stopReason: 1 } } });
+    } else {
+      const call = toolOf(item);
+      if (!call) return;
+      out.push(this.callEntry(base, call, "", at), this.resultEntry(base, item, "", at));
+    }
+    if (out.length) this.model.write(out, { childId: kid });
+  }
+
+  private writeKid(id: string): void {
+    const k = this.kids.get(id)!;
+    this.model.child({
+      id,
+      kind: 1,
+      title: k.title,
+      detail: k.detail,
+      task: k.task.slice(0, 16 * 1024),
+      model: k.model,
+      state: k.endedAt ? { status: 1, stopReason: k.stopReason, error: k.error } : { status: 2 },
+      canStop: !k.endedAt && !!k.turn,
+      hasEntries: true,
+      startedAt: BigInt(k.startedAt),
+      endedAt: BigInt(k.endedAt),
+    });
+  }
+
+  // Stops a subagent's turn, as Codex's own interruptAgent does.
+  private async stopKid(id: string): Promise<void> {
+    const k = this.kids.get(id);
+    if (!k) throw new Refused(GONE, "that task has ended");
+    if (k.endedAt || !k.turn) throw new Refused(GONE, "that subagent is not working");
+    k.stopping = true;
+    try {
+      await this.o.rpc("turn/interrupt", { threadId: id, turnId: k.turn });
+    } catch (e) {
+      k.stopping = false;
+      throw e;
+    }
+  }
+
   // --- clients' commands --------------------------------------------------------
 
   private handler(): Handler {
     const rpc = (method: string, params: object) => this.o.rpc(method, params);
     return {
       other: async (c) => {
+        if (c.body.case === "child") {
+          const { childId, change } = c.body.value;
+          if (change !== 1) throw new Refused(NOT_OFFERED, "a Codex subagent is told things by Codex, not from here");
+          return childId.startsWith("bg.") ? this.stopTerminal(childId) : this.stopKid(childId);
+        }
         const { ref, offset } = bytesAsked(c);
         const path = this.photos.get(ref);
         return bytesReply(path ? this.o.readPhoto?.(path) : undefined, path ? photoType(path) : "", offset);
       },
       prompt: async (p, client, key) => {
+        // One of Codex's commands that runs here (an action's or a
+        // setting's is run as that by the session).
+        if (p.command) return this.runCommand(p.command, p.text, p.attachments.length > 0, client, key);
         const photos = p.attachments.filter((at) => at.mediaType.startsWith("image/") && !at.path);
         const others = p.attachments.filter((at) => !at.mediaType.startsWith("image/") || at.path);
         if (others.length && !this.o.saveFile) throw new Refused(NOT_OFFERED, "Codex takes photos only here");
         if (!p.text.trim() && !p.attachments.length) throw new Refused(INVALID, "an empty prompt");
-        if (p.delivery > 2) throw new Refused(NOT_OFFERED, "Codex takes a prompt now or into the turn under way");
+        if (p.delivery > 3) throw new Refused(NOT_OFFERED, "Codex takes a prompt now, into the turn under way, or after it");
         const steer = p.delivery === 2;
-        if (this.working && !steer) throw new Refused(BUSY, "Codex is working: steer, or wait for the turn to end");
+        const later = p.delivery === 3 && this.working;
+        if (this.working && !steer && !later) throw new Refused(BUSY, "Codex is working: steer, queue it for after the turn, or wait for the turn to end");
         let files: Saved[];
         try {
           files = others.map((at) => this.o.saveFile!(this.model.sessionId, client, at));
@@ -905,10 +1399,24 @@ export class CodexSession {
         const input = [...(text ? [{ type: "text", text, text_elements: [] }] : []), ...paths.map((path) => ({ type: "localImage", path }))];
         const shown = [...images(photos.map((a) => ({ mimeType: a.mediaType, data: a.inline })), (i) => this.photoRef(paths[i]!)), ...files.map(fileShown)];
         const mine = { client, key, attachments: shown };
+        if (later) {
+          // Held here, and sent as the turn ends, as Codex's terminal queues one.
+          // Into Codex's own queue, which runs it once the turn ends, as
+          // its terminal's queue does.
+          const cid = `pirc-${this.o.version}-${this.now()}-${this.queueN++}`;
+          this.queued.set(cid, mine);
+          try {
+            await rpc("thread/queue/add", { threadId: this.thread, clientUserMessageId: cid, input });
+          } catch (e) {
+            this.queued.delete(cid);
+            throw e;
+          }
+          return void this.showQueue();
+        }
         this.sent.push(mine);
         try {
           if (this.working && this.turn) await rpc("turn/steer", { threadId: this.thread, expectedTurnId: this.turn, input });
-          else await rpc("turn/start", { threadId: this.thread, input, ...(this.current ? { model: this.current.id } : {}), ...(this.effort ? { effort: this.effort } : {}) });
+          else await rpc("turn/start", this.startParams(input));
         } catch (e) {
           this.sent = this.sent.filter((x) => x !== mine);
           throw e;
@@ -919,6 +1427,13 @@ export class CodexSession {
         if (plan?.plan) {
           // Carried out as Codex's terminal does: "Implement the plan." in
           // Default mode; words go as a prompt, still planning.
+          if (!a.dismiss && a.optionId === "fresh") {
+            await this.freshFromPlan();
+            this.pending.delete(r.id);
+            this.model.closeRequest(r.id, ANSWERED, client);
+            this.state();
+            return;
+          }
           const go = !a.dismiss && a.optionId === "implement";
           const said = !a.dismiss && !a.optionId ? a.reply.trim() : "";
           if (!a.dismiss && !go && a.optionId !== "stay" && !said) throw new Refused(INVALID, "no such choice");
@@ -926,8 +1441,19 @@ export class CodexSession {
           this.pending.delete(r.id);
           this.model.closeRequest(r.id, a.dismiss ? DISMISSED : ANSWERED, a.dismiss ? "" : client);
           this.state();
-          if (!go && !said) return;
           const mine = { client, key: "", attachments: [] };
+          if (go) this.sent.push(mine);
+          // The terminal's own question, answered there when it shows it.
+          // Put aside here, it stays open there. Should typing fail, the
+          // app server carries the choice out, as with no terminal.
+          const there = !a.dismiss && await this.planAnsweredThere(go ? "implement" : said ? undefined : "stay").catch(() => false);
+          if (go && this.mode) {
+            this.mode = "default";
+            this.settings();
+          }
+          if (there && go) return;
+          if (go) this.sent = this.sent.filter((x) => x !== mine);
+          if (!go && !said) return;
           this.sent.push(mine);
           const mode = go ? { collaborationMode: { mode: "default", settings: { model: this.current?.id ?? "", reasoning_effort: this.effort || null, developer_instructions: null } } } : {};
           try {
@@ -956,7 +1482,7 @@ export class CodexSession {
           this.sent.push(mine);
           try {
             if (this.working && this.turn) await rpc("turn/steer", { threadId: this.thread, expectedTurnId: this.turn, input });
-            else await rpc("turn/start", { threadId: this.thread, input, ...(this.current ? { model: this.current.id } : {}), ...(this.effort ? { effort: this.effort } : {}) });
+            else await rpc("turn/start", this.startParams(input));
           } catch (e) {
             pending.answered = undefined;
             this.sent = this.sent.filter((x) => x !== mine);
@@ -973,6 +1499,9 @@ export class CodexSession {
         if (id === "model") {
           this.current = this.models.find((m) => m.id === value) ?? this.current;
           this.model.infoChange({ modelLabel: this.current?.name ?? value });
+        } else if (id === "mode") {
+          if (value !== "default" && value !== "plan") throw new Refused(INVALID, "no such mode");
+          this.mode = value;
         } else {
           this.effort = value;
           this.model.infoChange({ effortLabel: value });
@@ -992,6 +1521,10 @@ export class CodexSession {
           case "compact":
             await rpc("thread/compact/start", { threadId: this.thread });
             return;
+          case "clear":
+            return this.typeCommand("clear");
+          case "quit":
+            return this.typeCommand("quit");
           case "rename": {
             const name = a.text.trim();
             if (!name) throw new Refused(INVALID, "a name, please");

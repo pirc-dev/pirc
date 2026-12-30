@@ -2,9 +2,11 @@
 
 A plugin for Codex: it puts your Codex sessions on [PiRC](https://pirc.dev),
 beside your pi sessions: follow one from your phone or a browser, send it a
-prompt or a photo, steer or stop a turn, answer its approvals, switch its
-model or reasoning effort for the next turn, rename or compact it, and see
-how full its context is.
+prompt or a photo, steer or stop a turn or queue a prompt for after it,
+answer its approvals, switch its model, reasoning effort or plan mode, run
+its commands and skills, rename or compact it, start a new chat or quit it,
+follow its subagents and background commands and stop them, and see how
+full its context is.
 
 Experimental: it is a client of Codex's app server, which Codex marks
 experimental and may change between releases.
@@ -56,7 +58,8 @@ A session shows in PiRC under the name Codex gives it.
 - Codex's questions to the person (plan mode's) are a form in PiRC,
   answered with the same message Codex's terminal sends; a plan is
   offered to carry out as the terminal offers it, and Codex's checklist
-  shows as the session's plan.
+  shows as the session's plan. While the session's terminal shows its own
+  plan question, a choice made in PiRC is made there.
 - The bridge is one more pi to the computer's pircd: it reuses the PiRC
   extension's own code with a stand-in for pi, so the session is
   announced, end-to-end encrypted and served as a pi's is. It never
@@ -68,6 +71,20 @@ A session shows in PiRC under the name Codex gives it.
   it as current as pi's extension.
 - A photo from PiRC is saved under the system's temporary folder and given
   to Codex as a local image.
+- A prompt queued for after the turn goes into Codex's own queue, which
+  the terminal shows too and runs when the turn ends.
+- Codex's commands are listed as its terminal lists them. `/review` and a
+  skill run from PiRC; those that change a setting or run an action (such
+  as `/model`, `/compact`, `/rename`, `/new`, `/exit`) do that; those that
+  open something in the terminal (such as `/status` or `/ps`) say so.
+- A subagent is a task of its session, with its own log; stopping it
+  interrupts its turn, as Esc does in the terminal. A command Codex left
+  running in the background (its background terminals) is a task too,
+  stopped as `/ps` stops it.
+- New chat and Quit are typed into the session's terminal (`/new`, `/exit`),
+  only while it is idle with nothing typed in it; a session with no
+  terminal quits by leaving PiRC. A new chat, from PiRC or typed in the
+  terminal, takes the place of the session it left.
 - The session leaves PiRC when Codex closes, archives or deletes its thread.
 
 ## Limits
@@ -78,10 +95,12 @@ A session shows in PiRC under the name Codex gives it.
   process that names it, or, with several Codex terminals in one folder, by
   which screen shows its latest messages. Until one does, it shows without
   a place.
-- "Yes, clear context and implement", offered by Codex's terminal for a
-  plan, is not offered from PiRC: it starts a new session.
-- Codex's terminal keeps its own "Implement this plan?" open after the plan
-  is carried out from PiRC; Esc closes it.
+- New chat, Quit and "Yes, clear context and implement" type into the
+  session's terminal, so they need it in tmux, Rex or herdr; with several
+  Codex terminals in one folder, the one whose screen shows the session's
+  latest messages.
+- A new chat typed in the terminal is noticed when Codex closes the chat it
+  left, a minute later.
 
 ## Source and building
 

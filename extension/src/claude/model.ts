@@ -6,8 +6,8 @@
 import { create } from "@bufbuild/protobuf";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { Place } from "@pirc/protocol";
-import type { Attachment, EntrySchema, FileChange, Option, Request } from "@pirc/protocol/session";
-import { AttachmentSchema, OptionSchema } from "@pirc/protocol/session";
+import type { Attachment, EntrySchema, FileChange, Option, Prompt, Request } from "@pirc/protocol/session";
+import { AttachmentSchema, OptionSchema, PromptSchema } from "@pirc/protocol/session";
 
 import { cutText, fileChange, images } from "../pi/items.ts";
 import { placeInfo } from "../place.ts";
@@ -111,6 +111,10 @@ export class ClaudeSession {
   private current: Model;
   private effort = "";
   private working = false;
+  // Prompts to send once the turn under way ends, as the terminal's queue.
+  private later: { p: Prompt; client: string; key: string; id: string }[] = [];
+  private laterN = 0;
+  private promptNow?: (p: Prompt, client: string, key: string) => Promise<string | void>;
   private aborted = false;
   // A stop asked for and taken, until the turn ends: asks given up on
   // meanwhile are withdrawn.
@@ -256,7 +260,7 @@ export class ClaudeSession {
         // failed one as failed; one that said nothing, none.
         if (e.aborted !== true) {
           if (e.reason === "error" || e.reason === "refusal") this.notify(2, this.lastReply || (e.reason === "refusal" ? "Claude declined" : "The turn failed"));
-          else if (this.lastReply) this.notify(1, this.lastReply);
+          else if (this.lastReply && !this.later.length) this.notify(1, this.lastReply);
         }
         this.lastReply = "";
         this.rename();
@@ -356,7 +360,7 @@ export class ClaudeSession {
       state: { status: 1 },
       modelLabel: this.current.name,
       effortLabel: this.effort,
-      deliveries: [1, 2],
+      deliveries: [1, 2, 3],
       currency: "USD",
       // The plugin left the oldest rows out, or all of them.
       historyPartial: h.historyPartial === true,
@@ -691,6 +695,7 @@ export class ClaudeSession {
 
   private setWorking(on: boolean): void {
     this.working = on;
+    if (!on) void this.sendLater();
     // A dialog stays after the turn: a background agent's permission
     // prompt, raised while the turn ran, waits on at the terminal. Claude
     // Code says when it no longer waits (session.state).
@@ -927,6 +932,23 @@ export class ClaudeSession {
 
   // --- clients' commands ----------------------------------------------------
 
+  private showLater(): void {
+    this.model.queue({ entries: this.later.map((x) => ({ id: x.id, text: x.p.text.trim(), delivery: 3, editable: false, client: x.client })), complete: false });
+  }
+
+  // The first prompt queued, once the turn has ended; the next after its turn.
+  private async sendLater(): Promise<void> {
+    await Promise.resolve();
+    if (this.working || !this.later.length || !this.promptNow) return;
+    const x = this.later.shift()!;
+    this.showLater();
+    try {
+      await this.promptNow(create(PromptSchema, { ...x.p, delivery: 1 }), x.client, x.key);
+    } catch (e) {
+      this.notify(2, `A prompt queued for after the turn was not sent: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
   private handler(): Handler {
     const plugin: PluginCommand = (c) => this.o.command(c);
     const must = async (c: Record<string, unknown>) => {
@@ -935,7 +957,7 @@ export class ClaudeSession {
       if (!r.ok) throw new Error(r.text || "Claude Code refused it");
       return r;
     };
-    return {
+    const h: Handler = {
       other: async (c) => {
         // A background task stopped: Claude Code's TaskStop.
         if (c.body.case === "child") {
@@ -957,9 +979,14 @@ export class ClaudeSession {
         const others = p.attachments.filter((at) => !at.mediaType.startsWith("image/") || at.path);
         if (others.length && !this.o.saveFile) throw new Refused(NOT_OFFERED, "Claude Code takes photos only here");
         if (!p.command && !p.text.trim() && !p.attachments.length) throw new Refused(INVALID, "an empty prompt");
-        if (p.delivery > 2) throw new Refused(NOT_OFFERED, "Claude Code takes a prompt now or into the turn under way");
+        if (p.delivery > 3) throw new Refused(NOT_OFFERED, "Claude Code takes a prompt now, into the turn under way, or after it");
+        if (p.delivery === 3 && this.working) {
+          // Held here, and sent as the turn ends.
+          this.later.push({ p, client, key, id: `later${++this.laterN}` });
+          return this.showLater();
+        }
         const steer = p.delivery === 2;
-        if (this.working && !steer) throw new Refused(BUSY, "Claude is working: steer, or wait for the turn to end");
+        if (this.working && !steer) throw new Refused(BUSY, "Claude is working: steer, queue it for after the turn, or wait for the turn to end");
         // A listed command (ModelSession checked it runs from here).
         if (p.command) {
           if (p.attachments.length) throw new Refused(INVALID, "a command takes no files");
@@ -1101,6 +1128,8 @@ export class ClaudeSession {
         return !!name && (!this.commandNames || this.commandNames.has(name));
       },
     };
+    this.promptNow = h.prompt;
+    return h;
   }
 }
 

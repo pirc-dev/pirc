@@ -16,6 +16,7 @@ export class Store {
   private gen;
   private genSeen = new Map<number, number>();
   private genUsed = new Map<number, GenUsage>();
+  private gone: number | undefined;
 
   constructor(private readonly db: Db) {
     this.list = db.prepare("SELECT idx, step_type, status, length(step_payload) AS n, length(error_details) AS e FROM steps ORDER BY idx");
@@ -64,8 +65,19 @@ export class Store {
     }
     // Rows gone (a rewind): read again when written.
     const now = new Set(rows.map((r) => r.idx));
-    for (const idx of [...this.seen.keys()]) if (!now.has(idx)) this.seen.delete(idx);
+    for (const idx of [...this.seen.keys()]) {
+      if (now.has(idx)) continue;
+      this.seen.delete(idx);
+      this.gone = Math.min(this.gone ?? idx, idx);
+    }
     return out;
+  }
+
+  /** The first step gone from the store since last asked (the CLI rewound to before it), if any. */
+  takeGone(): number | undefined {
+    const g = this.gone;
+    this.gone = undefined;
+    return g;
   }
 
   close(): void {

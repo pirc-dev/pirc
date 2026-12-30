@@ -65,7 +65,7 @@ test("the session as resumed: its info, settings and history from the thread's t
   assert.equal(s.info?.pastId, T);
   assert.equal(s.info?.modelLabel, "GPT-6.3 Astra");
   const set = s.settings?.settings ?? [];
-  assert.deepEqual(set.map((x) => [x.id, x.current]), [["model", "gpt-6.3-astra"], ["effort", "medium"]]);
+  assert.deepEqual(set.map((x) => [x.id, x.current]), [["model", "gpt-6.3-astra"], ["effort", "medium"], ["mode", ""]]);
   assert.deepEqual(set[1].values.map((v) => v.id), ["low", "medium", "high"]);
   assert.deepEqual(
     s.entries.map((e) => e.kind.case),
@@ -462,7 +462,7 @@ test("Codex's plan mode: the plan is a reply, and when the turn ends the person 
   s = flush();
   const r = s.requests[0];
   assert.ok(r?.kind.case === "planReview");
-  assert.deepEqual([r.title, r.kind.value.plan, r.kind.value.takesReply, r.kind.value.options.map((o) => o.label)], ["Implement this plan?", "# Go Hello World\n\n- Create `main.go`.", true, ["Yes, implement this plan", "No, stay in Plan mode"]]);
+  assert.deepEqual([r.title, r.kind.value.plan, r.kind.value.takesReply, r.kind.value.options.map((o) => o.label)], ["Implement this plan?", "# Go Hello World\n\n- Create `main.go`.", true, ["Yes, implement this plan", "Yes, clear context and implement", "No, stay in Plan mode"]]);
   assert.equal((await cmd({ case: "answer", value: { requestId: r.id, revision: r.revision, optionId: "implement" } })).body.case, "accepted");
   assert.deepEqual(rpcs.at(-1), ["turn/start", { threadId: T, input: [{ type: "text", text: "Implement the plan.", text_elements: [] }], model: "gpt-6.3-astra", effort: "medium", collaborationMode: { mode: "default", settings: { model: "gpt-6.3-astra", reasoning_effort: "medium", developer_instructions: null } } }]);
   assert.equal(flush().requests.length, 0);

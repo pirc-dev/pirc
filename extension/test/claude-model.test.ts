@@ -1316,3 +1316,21 @@ test("a background agent's dialog raised while the turn ran waits on after it, u
   c.onLine({ t: "state", status: "idle" });
   assert.deepEqual(at()?.slice(0, 2), [1, 0]);
 });
+
+test("a prompt queued for after the turn is held here, shown queued, and sent once the turn ends", async () => {
+  const { c, plugin, cmd, flush } = rig();
+  c.onLine({ t: "turn_start" });
+  const r = await cmd({ case: "prompt", value: { text: "then this", delivery: 3 } }, "q1");
+  assert.equal(r.body.case, "accepted");
+  assert.equal(plugin.filter((x) => x.c === "prompt").length, 0);
+  assert.deepEqual(flush().queue?.entries.map((e) => [e.text, e.delivery, e.client]), [["then this", 3, "phone"]]);
+  c.onLine({ t: "turn_end" });
+  await new Promise((res) => setTimeout(res, 5));
+  assert.deepEqual(plugin.filter((x) => x.c === "prompt"), [{ c: "prompt", text: "then this", wait: undefined }]);
+  const s = flush();
+  assert.equal(s.queue?.entries.length, 0);
+  assert.ok(s.entries.some((e) => e.kind.case === "user" && e.kind.value.text === "then this" && e.kind.value.idempotencyKey === "q1"));
+  // Not working: it goes at once.
+  await cmd({ case: "prompt", value: { text: "now", delivery: 3 } });
+  assert.deepEqual(plugin.at(-1), { c: "prompt", text: "now", wait: undefined });
+});

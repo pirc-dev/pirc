@@ -144,6 +144,11 @@ export class AgySession {
     return (this.o.now ?? Date.now)();
   }
 
+  /** When a step was written: the CLI's own time, else now. */
+  private atOf(s: Step): bigint {
+    return BigInt(s.at ?? this.now());
+  }
+
   private id(local: string): string {
     return `${this.runTag}.${this.gen}.${local}`;
   }
@@ -262,7 +267,24 @@ export class AgySession {
     this.tool(s, past);
   }
 
+  /** Steps from `from` on are gone from the CLI's store: it rewound to before them. */
+  rewoundTo(from: number): void {
+    if (![...this.seen.keys()].some((idx) => idx >= from)) return;
+    this.rewound(from);
+    this.state();
+  }
+
+  // The CLI rewound: what it did from step `from` on is no longer the
+  // conversation. The log goes back to the last entry before it; what comes
+  // next branches from there, the rest kept off the branch.
   private rewound(from: number): void {
+    let back = "";
+    for (const e of this.model.state.entries) {
+      if (e.childId) continue;
+      const idx = Number(/\.[uacq](\d+)(?:[.:][\w.:]*)?$/.exec(e.id)?.[1] ?? NaN);
+      if (idx < from) back = e.id;
+    }
+    this.model.move(back);
     this.gen++;
     for (const idx of [...this.seen.keys()]) if (idx >= from) this.seen.delete(idx);
     for (const idx of [...this.live.keys()]) if (idx >= from) this.live.delete(idx);
@@ -288,10 +310,10 @@ export class AgySession {
     parts.forEach((part, i) => {
       const [t, cut] = cutText(part.text);
       const m = part.mine;
-      this.model.write([{ id: i ? `${id}.${i}` : id, turnId: this.turnId(), at: BigInt(this.now()), cut, kind: { case: "user", value: { text: t, attachments: m?.attachments ?? [], from: m ? 2 : 1, client: m?.client ?? "", idempotencyKey: m?.key ?? "", delivery: m?.delivery ?? 0 } } }]);
+      this.model.write([{ id: i ? `${id}.${i}` : id, turnId: this.turnId(), at: this.atOf(s), cut, kind: { case: "user", value: { text: t, attachments: m?.attachments ?? [], from: m ? 2 : 1, client: m?.client ?? "", idempotencyKey: m?.key ?? "", delivery: m?.delivery ?? 0 } } }]);
     });
     const lastFrom = parts.at(-1)?.mine ? 2 : 1;
-    this.model.infoChange({ latest: { from: lastFrom, text: parts.map((p) => p.text).join("\n").slice(0, 300), at: BigInt(this.now()) } });
+    this.model.infoChange({ latest: { from: lastFrom, text: parts.map((p) => p.text).join("\n").slice(0, 300), at: this.atOf(s) } });
   }
 
   /** A user step's text as the clients' prompts and the person's text it is made of, taking the clients'. */
@@ -337,7 +359,7 @@ export class AgySession {
       if (!l) {
         l = { id, kinds: [], sent: [] };
         this.live.set(s.idx, l);
-        this.model.setReply(id, { turnId: this.turnId(), at: BigInt(this.now()), kind: { case: "agent", value: { model: this.current } } });
+        this.model.setReply(id, { turnId: this.turnId(), at: this.atOf(s), kind: { case: "agent", value: { model: this.current } } });
       }
       for (const [kind, all] of [[2, thinking], [1, text]] as const) {
         if (!all) continue;
@@ -365,18 +387,18 @@ export class AgySession {
     if (blocks.length) {
       const cut = blocks.some((b) => cutText(b.text)[1]);
       this.model.write(
-        [{ id, turnId: past ? "" : this.turnId(), at: BigInt(this.now()), cut, kind: { case: "agent", value: { blocks: blocks.map((b) => ({ kind: b.kind, text: cutText(b.text)[0] })), model: this.current, stopReason } } }],
+        [{ id, turnId: past ? "" : this.turnId(), at: this.atOf(s), cut, kind: { case: "agent", value: { blocks: blocks.map((b) => ({ kind: b.kind, text: cutText(b.text)[0] })), model: this.current, stopReason } } }],
         { endReply: id },
       );
       if (text) {
         this.lastReply = text;
-        this.model.infoChange({ latest: { from: 0, text: text.slice(0, 300), at: BigInt(this.now()) } });
+        this.model.infoChange({ latest: { from: 0, text: text.slice(0, 300), at: this.atOf(s) } });
       }
     } else if (this.model.reply(id)) this.model.setReply(id, undefined);
     calls.forEach((c, n) => {
       const entry = this.id(`c${s.idx}.${n}`);
       this.calls.push({ entry, call: c });
-      this.model.write([callEntry(entry, c, past ? "" : this.turnId(), BigInt(this.now()))]);
+      this.model.write([callEntry(entry, c, past ? "" : this.turnId(), this.atOf(s))]);
       if (!past && s.status === STATUS.done) this.model.setTool(entry, { status: 2, cancellable: true, turnId: this.turnId() });
     });
   }
@@ -389,7 +411,7 @@ export class AgySession {
       else {
         // A step with no call seen for it: its own.
         entry = this.id(`c${s.idx}`);
-        this.model.write([callEntry(entry, { id: "", name: "tool", args: JSON.stringify(s.args ?? {}) }, past ? "" : this.turnId(), BigInt(this.now()))]);
+        this.model.write([callEntry(entry, { id: "", name: "tool", args: JSON.stringify(s.args ?? {}) }, past ? "" : this.turnId(), this.atOf(s))]);
       }
       this.toolCall.set(s.idx, entry);
     }
@@ -420,7 +442,7 @@ export class AgySession {
     const exit = /Command exited with code (-?\d+)/.exec(out);
     const [output, outputCut] = cutText(out);
     this.model.write(
-      [{ id: result, turnId: past ? "" : this.turnId(), at: BigInt(this.now()), kind: { case: "result", value: { callId: entry, status: exit && exit[1] !== "0" ? 4 : status, output, outputCut, ...(exit ? { exitCode: Number(exit[1]) } : {}) } } }],
+      [{ id: result, turnId: past ? "" : this.turnId(), at: this.atOf(s), kind: { case: "result", value: { callId: entry, status: exit && exit[1] !== "0" ? 4 : status, output, outputCut, ...(exit ? { exitCode: Number(exit[1]) } : {}) } } }],
       { endTools: [entry] },
     );
     const call = this.model.entry(entry);

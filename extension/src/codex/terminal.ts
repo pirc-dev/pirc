@@ -168,6 +168,16 @@ export const look: Look = {
 
 /** Where the session thread, in folder, shows: its terminal's place, when that is known. */
 export async function codexPlace(thread: string, folder: string, l: Look = look, said: () => string[] = () => []): Promise<Place | undefined> {
+  const t = await codexTerminalProc(thread, folder, l, said);
+  return t && typeof t !== "string" ? l.place(t.env, t.pid) : undefined;
+}
+
+/**
+ * The terminal process of the session thread, in folder, with its
+ * variables of place: undefined when no Codex terminal may show it, a
+ * reason when several may and which does is not known.
+ */
+export async function codexTerminalProc(thread: string, folder: string, l: Look = look, said: () => string[] = () => []): Promise<{ pid: number; env: NodeJS.ProcessEnv } | string | undefined> {
   const procs: Proc[] = [];
   for (const line of (await l.run("ps", ["-A", "-ww", "-o", "pid=,ppid=,args="], process.env)).split("\n")) {
     const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
@@ -184,5 +194,33 @@ export async function codexPlace(thread: string, folder: string, l: Look = look,
     const texts = said();
     i = texts.length ? shownOn(texts, await Promise.all(c.map((t, j) => l.screen(envs[j]!, t.pid).catch(() => undefined)))) : undefined;
   }
-  return i === undefined ? undefined : l.place(envs[i]!, c[i]!.pid);
+  if (i === undefined) return "several Codex terminals in this folder may show this session: do it in its own";
+  return { pid: c[i]!.pid, env: envs[i]! };
+}
+
+/** The Codex terminal of a process, as the adapter types into it (model.ts). */
+export async function codexTerminal(pid: number, env: NodeJS.ProcessEnv): Promise<import("./model.ts").CodexTerminal | string> {
+  const o = await openedOf(env, pid).catch(() => undefined);
+  if (!o) return "Codex's terminal is not in Rex, tmux or herdr, which PiRC can type into";
+  const p = paneOf(o, runTool);
+  return {
+    pid,
+    screen: async () => (await p.read().catch(() => undefined))?.screen,
+    async type(text, enter = true) {
+      await p.text(text, false);
+      if (!enter) return;
+      // Codex's menu follows what is typed: Enter once it shows the command.
+      await new Promise((r) => setTimeout(r, 400));
+      await p.key("enter");
+    },
+    key: (k) => p.key(k),
+    alive() {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  };
 }

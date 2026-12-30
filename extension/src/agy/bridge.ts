@@ -448,6 +448,8 @@ async function bridge(given: string | undefined, agyPid: number, folder: string,
     try {
       const changed = read();
       if (changed.length) agy.steps(changed);
+      const gone = store.takeGone();
+      if (gone !== undefined) agy.rewoundTo(gone);
       const model = lastModel();
       if (model) agy.modelSeen(model);
       let size = 0;

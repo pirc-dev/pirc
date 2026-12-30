@@ -5,7 +5,10 @@
 //   node bridge.mjs --hook          the hook: reads the hook's input on
 //                                   standard input, starts the bridge for
 //                                   its session on its own and returns
-//   node bridge.mjs <thread id>     the bridge for one session
+//   node bridge.mjs <thread id> [<thread it replaces>]
+//                                   the bridge for one session; one that
+//                                   took another's place (a new chat
+//                                   started from PiRC) names it
 //
 // The bridge is a client of Codex's own app server, the background server a
 // Codex terminal starts and attaches to ($CODEX_HOME/app-server-control/):
@@ -39,7 +42,7 @@ import { PlaceTracker } from "../place.ts";
 import type { PiFrameKind } from "../pircd/wire.ts";
 import { MODEL_MINOR } from "../pircd/wire.ts";
 import { CodexSession, EFFORTS, pastOf, THREAD_GONE, type MarkStore, type Model as CodexModel } from "./model.ts";
-import { codexPlace, PLACE_KEYS } from "./terminal.ts";
+import { codexPlace, codexTerminal, codexTerminalProc, PLACE_KEYS } from "./terminal.ts";
 
 declare const PIRC_VERSION: string;
 const VERSION = typeof PIRC_VERSION === "string" ? PIRC_VERSION : "dev";
@@ -104,10 +107,14 @@ async function hook(): Promise<void> {
 }
 
 // The bridge for a session, on its own; one already there keeps it (claim).
-function startBridge(thread: string): void {
-  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), thread], { detached: true, stdio: "ignore", env: process.env });
+function startBridge(thread: string, replaces?: string): void {
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), thread, ...(replaces ? [replaces] : [])], { detached: true, stdio: "ignore", env: process.env });
   child.unref();
 }
+
+// Says that a bridge for this thread is connected to pircd, for the one
+// whose session it took the place of.
+const upFile = (thread: string) => join(tmpdir(), "pirc-codex-up", `${thread}.up`);
 
 // --- One session ------------------------------------------------------------
 
@@ -189,11 +196,12 @@ type Item = Record<string, any>;
 // Codex's server runs its hooks with the environment of the terminal that
 // started it, which may not be the session's own: the session's terminal
 // is found by itself (terminal.ts), and the bridge's own says nothing.
-async function bridge(thread: string): Promise<void> {
+async function bridge(thread: string, replaces?: string): Promise<void> {
   for (const k of PLACE_KEYS) delete process.env[k];
   const claimed = claim(thread);
   if (!claimed) return;
   const release: () => void = claimed;
+  let terminalsTimer: ReturnType<typeof setInterval> | undefined;
   const socket = join(CODEX_HOME, "app-server-control", "app-server-control.sock");
   if (!existsSync(socket)) {
     release();
@@ -302,6 +310,7 @@ async function bridge(thread: string): Promise<void> {
         connected: (sendFrame, version) => {
           toPircd = sendFrame;
           adapter.onConnected(version);
+          markUp();
         },
         lost: () => {
           toPircd = undefined;
@@ -517,6 +526,20 @@ async function bridge(thread: string): Promise<void> {
     return choose(id, `MCP server ${p.serverName}: ${what} (answer it at the computer)`, [{ label: "Decline", reply: { action: "decline" } }]);
   }
 
+  // Follows the thread, its turns read page by page (Codex warns against
+  // having them all come with the resume).
+  async function resume(): Promise<Item> {
+    const r = await request<Item>("thread/resume", { threadId: thread, excludeTurns: true });
+    const turns: Item[] = [];
+    let cursor: string | null = null;
+    do {
+      const page: Item = await request("thread/turns/list", { threadId: thread, cursor, limit: 100, sortDirection: "asc", itemsView: "full" });
+      turns.push(...((page.data ?? []) as Item[]));
+      cursor = page.nextCursor ?? null;
+    } while (cursor);
+    return { ...r, thread: { ...(r.thread ?? {}), turns } };
+  }
+
   // The session as read, Codex having yet to save it, until followed.
   let unsaved = false;
   let following: Promise<void> | undefined;
@@ -525,7 +548,7 @@ async function bridge(thread: string): Promise<void> {
       for (let i = 0; i < 60 && unsaved && !closed; i++) {
         let r: Item;
         try {
-          r = await request("thread/resume", { threadId: thread });
+          r = await resume();
         } catch (e) {
           if (!/no rollout/.test((e as Error).message)) return quit();
           await new Promise((res) => setTimeout(res, 500));
@@ -533,6 +556,7 @@ async function bridge(thread: string): Promise<void> {
         }
         unsaved = false;
         s.log("followed from its first turn");
+        codex?.resumedWith(r);
         const turns = ((r.thread as Item | undefined)?.turns ?? []) as { id: string; status: string; items: Item[] }[];
         codex?.catchUp(turns);
         loadHistory(turns);
@@ -548,12 +572,14 @@ async function bridge(thread: string): Promise<void> {
   }
 
   let closed = false;
-  function quit(): void {
+  function quit(reason = 1, replacedBy = ""): void {
     if (closed) return;
     closed = true;
     places?.stop();
+    clearInterval(terminalsTimer);
+    rmSync(upFile(thread), { force: true });
     if (codex) {
-      codex.model.ended(1);
+      codex.model.ended(reason, replacedBy);
       adapter.remove(codex.model.sessionId);
     }
     s.end();
@@ -577,6 +603,87 @@ async function bridge(thread: string): Promise<void> {
     }
   }
 
+  // A new chat started from here (/new typed into the session's terminal):
+  // the new thread's bridge first, and this session ends as replaced by it
+  // once pircd has that one's.
+  async function handOver(next: string): Promise<void> {
+    rmSync(upFile(next), { force: true });
+    startBridge(next, thread);
+    for (let i = 0; i < 50 && !closed && !existsSync(upFile(next)); i++) await new Promise((r) => setTimeout(r, 100));
+    await request("thread/unsubscribe", { threadId: thread }).catch(() => undefined);
+    quit(2, next);
+  }
+
+  // A new thread in this session's folder, from a terminal: whether this
+  // session's terminal left it for that one (its /new, /fork). Codex says
+  // nothing of who follows a thread, but closes one no client follows, a
+  // minute after the last lets go: this bridge lets go of the thread, and
+  // Codex closing it says the terminal had left (thread/closed, then this
+  // session is replaced). Meanwhile the thread is watched by reading it, and
+  // followed again as soon as anything runs on it or anything is sent from
+  // here. Only while no turn runs, and only when a Codex terminal is in the
+  // folder at all (one without any runs in Codex's server alone, and stays).
+  let probing = "";
+  let probedFrom = "";
+  let rejoining: Promise<void> | undefined;
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  function rejoin(): Promise<void> {
+    if (!probing) return rejoining ?? Promise.resolve();
+    probing = "";
+    rejoining ??= (async () => {
+      try {
+        const r = await resume();
+        const turns = (((r.thread as Item | undefined)?.turns ?? []) as { id: string; status: string; items: Item[] }[]);
+        const since = turns.findIndex((t) => t.id === probedFrom);
+        codex?.catchUp(since >= 0 ? turns.slice(since + 1) : probedFrom ? [] : turns);
+      } catch (e) {
+        s.log(`following the session again: ${(e as Error).message}`);
+        quit();
+      } finally {
+        rejoining = undefined;
+      }
+    })();
+    return rejoining;
+  }
+  async function leftFor(next: string): Promise<void> {
+    if (probing || rejoining || closed || turn) return;
+    await sleep(2000);
+    if (probing || rejoining || closed || turn) return;
+    const t = await codexTerminalProc(thread, folderOf(), undefined, () => said).catch(() => undefined);
+    if (t === undefined) return;
+    const last = await request<Item>("thread/turns/list", { threadId: thread, limit: 1, sortDirection: "desc", itemsView: "notLoaded" }).catch(() => undefined);
+    probedFrom = String((last?.data ?? [])[0]?.id ?? "");
+    probing = next;
+    try {
+      const r = await request<{ status?: string }>("thread/unsubscribe", { threadId: thread });
+      if (r?.status !== "unsubscribed") {
+        probing = "";
+        return;
+      }
+      for (let i = 0; i < 75 && !closed && probing === next; i++) {
+        await sleep(1000);
+        const st = (await request<{ thread?: Item }>("thread/read", { threadId: thread, includeTurns: false }).catch(() => undefined))?.thread?.status?.type;
+        if (st === "active") break;
+      }
+      if (!closed && probing === next) await rejoin();
+    } catch (e) {
+      s.log(`whether the terminal left: ${(e as Error).message}`);
+      await rejoin();
+    }
+  }
+  let folderOf = (): string => "";
+  // For the bridge whose session this one took the place of: pircd has
+  // this one's, once connected with the session added.
+  function markUp(): void {
+    if (!toPircd || !codex) return;
+    try {
+      mkdirSync(dirname(upFile(thread)), { recursive: true, mode: 0o700 });
+      writeFileSync(upFile(thread), String(process.pid), { mode: 0o600 });
+    } catch {
+      // The one waiting gives up after a while.
+    }
+  }
+
   ws.on("message", (data) => {
     let m: Item;
     try {
@@ -596,12 +703,20 @@ async function bridge(thread: string): Promise<void> {
     // once its first turn begins: each bridge starts the bridge of one
     // (a session's own, not a subagent's nor a passing one such as the
     // naming of a session).
-    if (m.method === "thread/started" && p.thread && !p.thread.ephemeral && !p.thread.parentThreadId && typeof p.thread.id === "string" && p.thread.id !== thread) startBridge(p.thread.id);
+    if (m.method === "thread/started" && p.thread && !p.thread.ephemeral && !p.thread.parentThreadId && typeof p.thread.id === "string" && p.thread.id !== thread) {
+      const cwd = String(p.thread.cwd ?? "");
+      if (codex?.newChat(cwd)) void handOver(p.thread.id);
+      else {
+        startBridge(p.thread.id);
+        if (cwd === folderOf()) void leftFor(p.thread.id);
+      }
+    }
     if (unsaved && m.method === "thread/status/changed" && p.threadId === thread && p.status?.type === "active") void follow();
     try {
       if (codex) {
         if (m.id !== undefined) codex.onRequest(m.id, m.method, p);
-        else codex.onNotification(m.method, p);
+        // Closed while this bridge had let go of it: replaced, which quit() below says.
+        else if (!(m.method === "thread/closed" && probing)) codex.onNotification(m.method, p);
       }
     } catch (err) {
       s.host.fail(`codex model ${m.method}`, err);
@@ -674,6 +789,8 @@ async function bridge(thread: string): Promise<void> {
         case "serverRequest/resolved":
           return closeAll(String(p.requestId));
       }
+      // Closed while this bridge had let go of it (leftFor): its terminal left it for that chat.
+      if (m.method === "thread/closed" && probing) return quit(2, probing);
       if (THREAD_GONE.has(m.method)) return quit();
     } catch (err) {
       s.host.fail(`codex ${m.method}`, err);
@@ -690,7 +807,7 @@ async function bridge(thread: string): Promise<void> {
   // and followed once its first turn begins (follow).
   let resumed: Item | undefined;
   try {
-    resumed = await request("thread/resume", { threadId: thread });
+    resumed = await resume();
   } catch (e) {
     if (!/no rollout/.test((e as Error).message)) throw e;
   }
@@ -736,18 +853,34 @@ async function bridge(thread: string): Promise<void> {
     const c = new CodexSession({
       version: VERSION,
       emit: (b) => adapter.emitter(c.model.sessionId)(b),
-      rpc: request,
+      // Followed again first, should the bridge have let go of it (leftFor).
+      rpc: async (method, params) => {
+        if (probing || rejoining) await rejoin();
+        return request(method, params);
+      },
       respond: (id, result) => send({ id, result }),
       savePhoto,
       readPhoto,
       saveFile: (sessionId, client, a) => (a.path ? files.takeFile(sessionId || "session", client, a.name, a.mediaType, a.path) : files.saveWhole(sessionId || "session", client, a.name, a.mediaType, a.inline)),
-      launchId: process.env[LAUNCH_ENV],
+      launchId: replaces ? "" : process.env[LAUNCH_ENV],
+      replaces,
       marks,
       place: () => p.current,
+      terminal: async () => {
+        const t = await codexTerminalProc(thread, folder, undefined, () => said).catch(() => undefined);
+        return t && typeof t !== "string" ? codexTerminal(t.pid, t.env) : t;
+      },
+      end: (reason, replacedBy) => {
+        void request("thread/unsubscribe", { threadId: thread }).catch(() => undefined).finally(() => quit(reason, replacedBy ?? ""));
+      },
     });
     c.start(thread, resumed, codexModels);
     codex = c;
+    folderOf = () => folder;
+    void c.refreshSkills();
     adapter.add(c.model);
+    markUp();
+    terminalsTimer = setInterval(() => void c.lookAtTerminals().catch((e: Error) => s.log(`background terminals: ${e.message}`)), 3000);
     p.watch();
   }
   s.start({ sessionId: thread, cwd: t.cwd ?? resumed.cwd, file: t.path ?? "", name: t.name ?? undefined, echo: false });
@@ -772,8 +905,9 @@ async function bridge(thread: string): Promise<void> {
 }
 
 const arg = process.argv[2];
+const replacing = process.argv[3];
 if (arg === "--hook") await hook();
-else if (arg) await bridge(arg);
+else if (arg) await bridge(arg, replacing && /^[\w-]+$/.test(replacing) ? replacing : undefined);
 else {
   console.error("usage: node bridge.mjs --hook | <thread id>");
   process.exit(2);

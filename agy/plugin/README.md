@@ -86,8 +86,12 @@ starts appears at once. `agy plugin uninstall pirc` turns it off.
 - `bridge/pircd.mjs` is the PiRC extension's pircd, the computer's one
   connection to the relay. A conversation starts it when none runs; it
   stops a minute after the last session has gone.
+- `/rewind` in the terminal takes the rewound turns out of the
+  conversation in PiRC as well; what follows branches from where it went
+  back to.
 - The bridge ends with the CLI.
 
 ## Limits
 
-- Rewinding in the terminal leaves the rewound part in PiRC's history.
+- Typing into the CLI (a prompt, a command, an answer, a setting) needs it
+  in tmux, Rex or herdr; in a plain terminal its session is followed only.

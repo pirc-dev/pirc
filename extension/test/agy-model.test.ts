@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { emptyState, reduce, SessionCommandSchema, type SessionEvent } from "@pirc/protocol/session";
+import { conversation, emptyState, reduce, SessionCommandSchema, type SessionEvent } from "@pirc/protocol/session";
 
 import { AgySession, cleanUser, optionKind, type Terminal } from "../src/agy/model.ts";
 import { cursorLine, panelShown, rows, spawnedOf } from "../src/agy/agents.ts";
@@ -302,7 +302,30 @@ test("a rewind writes the same step index again: what follows is new", () => {
   a.steps([user(0, "uno")]);
   a.steps([reply(1, STATUS.done, "un")]);
   const s = flush();
-  assert.deepEqual(s.entries.map((e) => (e.kind.value as any).text ?? (e.kind.value as any).blocks?.[0]?.text), ["one", "1", "uno", "un"]);
+  const text = (e: any) => (e.kind.value as any).text ?? (e.kind.value as any).blocks?.[0]?.text;
+  assert.deepEqual(s.entries.map(text), ["one", "1", "uno", "un"]);
+  // The conversation now is the new branch alone.
+  assert.deepEqual(conversation(s).entries.map(text), ["uno", "un"]);
+});
+
+test("entries carry the time the CLI wrote each step, not when the bridge read it", () => {
+  const { flush } = rig([user(0, "one"), reply(1, STATUS.done, "1")]);
+  assert.deepEqual(flush().entries.map((e) => e.at), [1798482277000n, 1798482277000n]);
+});
+
+test("a rewind in the terminal takes the rewound turns off the conversation at once; what follows branches from before them", () => {
+  const { a, flush } = rig([user(0, "one"), reply(1, STATUS.done, "1"), user(2, "two"), reply(3, STATUS.done, "2")]);
+  const text = (e: any) => (e.kind.value as any).text ?? (e.kind.value as any).blocks?.[0]?.text;
+  a.rewoundTo(2);
+  assert.deepEqual(conversation(flush()).entries.map(text), ["one", "1"]);
+  a.steps([user(2, "three")]);
+  a.steps([reply(3, STATUS.done, "3")]);
+  const s = flush();
+  assert.deepEqual(conversation(s).entries.map(text), ["one", "1", "three", "3"]);
+  assert.ok(s.entries.some((e) => text(e) === "two"), "the rewound turn is kept, off the branch");
+  // Steps it never had: nothing moves.
+  a.rewoundTo(9);
+  assert.deepEqual(conversation(flush()).entries.map(text), ["one", "1", "three", "3"]);
 });
 
 test("the CLI's default model is put back after /model saves another", async () => {

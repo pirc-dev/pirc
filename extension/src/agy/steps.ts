@@ -62,6 +62,8 @@ export interface Step {
   output?: string;
   error?: string;
   waiting?: Waiting;
+  /** When the CLI wrote it, in milliseconds (5.1, a protobuf Timestamp). */
+  at?: number;
 }
 
 // --- protobuf's wire format ------------------------------------------------------
@@ -145,6 +147,9 @@ export interface Row {
 export function stepOf(r: Row): Step {
   const p = r.step_payload ?? undefined;
   const s: Step = { idx: Number(r.idx), type: Number(r.step_type), status: Number(r.status) };
+  const ts = all(p, 5, 1)[0];
+  const sec = num(ts, 1);
+  if (sec) s.at = Number(sec) * 1000 + Math.floor(Number(num(ts, 2) ?? 0n) / 1e6);
   if (s.type === TYPE.user) {
     s.user = str(p, 19, 2) ?? "";
   } else if (s.type === TYPE.reply) {
