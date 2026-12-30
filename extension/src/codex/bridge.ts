@@ -48,6 +48,8 @@ declare const PIRC_VERSION: string;
 const VERSION = typeof PIRC_VERSION === "string" ? PIRC_VERSION : "dev";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CODEX_HOME = process.env.CODEX_HOME || join(homedir(), ".codex");
+// How often the bridge looks whether its session's terminal is still there.
+const LEFT_MS = 10_000;
 
 // What the person set on each session (mute, pin, hide), a file per
 // session beside host.json, so that a restart or a resume keeps it.
@@ -202,6 +204,7 @@ async function bridge(thread: string, replaces?: string): Promise<void> {
   if (!claimed) return;
   const release: () => void = claimed;
   let terminalsTimer: ReturnType<typeof setInterval> | undefined;
+  let leftTimer: ReturnType<typeof setInterval> | undefined;
   const socket = join(CODEX_HOME, "app-server-control", "app-server-control.sock");
   if (!existsSync(socket)) {
     release();
@@ -577,6 +580,7 @@ async function bridge(thread: string, replaces?: string): Promise<void> {
     closed = true;
     places?.stop();
     clearInterval(terminalsTimer);
+    clearInterval(leftTimer);
     rmSync(upFile(thread), { force: true });
     if (codex) {
       codex.model.ended(reason, replacedBy);
@@ -625,6 +629,8 @@ async function bridge(thread: string, replaces?: string): Promise<void> {
   // folder at all (one without any runs in Codex's server alone, and stays).
   let probing = "";
   let probedFrom = "";
+  // probing's value while it is not for a new chat (terminalLeft).
+  const LEFT = " left";
   let rejoining: Promise<void> | undefined;
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   function rejoin(): Promise<void> {
@@ -651,25 +657,49 @@ async function bridge(thread: string, replaces?: string): Promise<void> {
     if (probing || rejoining || closed || turn) return;
     const t = await codexTerminalProc(thread, folderOf(), undefined, () => said).catch(() => undefined);
     if (t === undefined) return;
+    await probe(next);
+  }
+  // Lets go of the thread for a while, as `marker` (leftFor's next thread,
+  // or LEFT): Codex closing it meanwhile says no other client follows it.
+  async function probe(marker: string): Promise<void> {
     const last = await request<Item>("thread/turns/list", { threadId: thread, limit: 1, sortDirection: "desc", itemsView: "notLoaded" }).catch(() => undefined);
     probedFrom = String((last?.data ?? [])[0]?.id ?? "");
-    probing = next;
+    probing = marker;
     try {
       const r = await request<{ status?: string }>("thread/unsubscribe", { threadId: thread });
       if (r?.status !== "unsubscribed") {
         probing = "";
         return;
       }
-      for (let i = 0; i < 75 && !closed && probing === next; i++) {
+      for (let i = 0; i < 75 && !closed && probing === marker; i++) {
         await sleep(1000);
         const st = (await request<{ thread?: Item }>("thread/read", { threadId: thread, includeTurns: false }).catch(() => undefined))?.thread?.status?.type;
         if (st === "active") break;
       }
-      if (!closed && probing === next) await rejoin();
+      if (!closed && probing === marker) await rejoin();
     } catch (e) {
       s.log(`whether the terminal left: ${(e as Error).message}`);
       await rejoin();
     }
+  }
+  // The session's terminal quit (its /quit, its window closed): this bridge
+  // alone holding the thread would keep it open in Codex for good, so it
+  // lets go as leftFor does, and the session ends if Codex closes it. A
+  // terminal seen once and then none: another client (a terminal that
+  // resumed it, the Codex app) keeps it, and this bridge follows it again.
+  let terminalSeen = false;
+  let sessionFolder = "";
+  async function terminalLeft(): Promise<void> {
+    if (probing || rejoining || closed || !sessionFolder) return;
+    const t = await codexTerminalProc(thread, sessionFolder, undefined, () => said).catch(() => null);
+    if (t === null) return;
+    if (t !== undefined) {
+      terminalSeen = true;
+      return;
+    }
+    if (!terminalSeen || turn) return;
+    terminalSeen = false;
+    await probe(LEFT);
   }
   let folderOf = (): string => "";
   // For the bridge whose session this one took the place of: pircd has
@@ -789,8 +819,9 @@ async function bridge(thread: string, replaces?: string): Promise<void> {
         case "serverRequest/resolved":
           return closeAll(String(p.requestId));
       }
-      // Closed while this bridge had let go of it (leftFor): its terminal left it for that chat.
-      if (m.method === "thread/closed" && probing) return quit(2, probing);
+      // Closed while this bridge had let go of it: its terminal quit
+      // (terminalLeft), or left it for that chat (leftFor).
+      if (m.method === "thread/closed" && probing) return probing === LEFT ? quit() : quit(2, probing);
       if (THREAD_GONE.has(m.method)) return quit();
     } catch (err) {
       s.host.fail(`codex ${m.method}`, err);
@@ -832,6 +863,9 @@ async function bridge(thread: string, replaces?: string): Promise<void> {
   if (resumed.reasoningEffort) s.state.thinking = Object.entries(EFFORT).find(([, v]) => v === resumed!.reasoningEffort)?.[0] ?? "medium";
 
   const t = resumed.thread as Item;
+  sessionFolder = String(t.cwd ?? resumed.cwd ?? "");
+  void terminalLeft();
+  leftTimer = setInterval(() => void terminalLeft(), LEFT_MS);
   // Codex's models as the session model offers them, with each one's efforts.
   const codexModels: CodexModel[] = models.map((m) => {
     const l = listed.find((x) => (x.model ?? x.id) === m.id);

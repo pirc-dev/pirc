@@ -85,7 +85,10 @@ A session shows in PiRC under the name Codex gives it.
   only while it is idle with nothing typed in it; a session with no
   terminal quits by leaving PiRC. A new chat, from PiRC or typed in the
   terminal, takes the place of the session it left.
-- The session leaves PiRC when Codex closes, archives or deletes its thread.
+- The session leaves PiRC when Codex closes, archives or deletes its thread,
+  and about a minute after its terminal quits, once Codex closes the thread
+  no other client holds. A thread another client still holds (a terminal
+  that resumed it, the Codex app) stays.
 
 ## Limits
 
