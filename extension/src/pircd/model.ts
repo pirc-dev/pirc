@@ -769,6 +769,12 @@ export class ModelHost {
   // A session ends: every client is told, and sends to it are refused.
   private end(h: Held, reason: number, replacedBy: string): void {
     this.sessions.delete(h.key);
+    // The session in its place: of the same instance most often; an agent
+    // that runs one adapter per session (Antigravity's) has it in another.
+    let to = replacedBy ? h.instance : "";
+    if (replacedBy && ![...this.sessions.values()].some((x) => x.instance === h.instance && x.session === replacedBy)) {
+      to = [...this.sessions.values()].find((x) => x.session === replacedBy)?.instance ?? h.instance;
+    }
     clearTimeout(h.doingTimer);
     this.o.onSession?.({ kind: "ended", instance: h.instance, session: h.session, state: h.state, reason, replacedBy });
     this.ended.set(h.key, h.seq);
@@ -777,7 +783,7 @@ export class ModelHost {
       c.subs.delete(h.key);
       c.left.delete(h.key);
       c.reasons.delete(h.key);
-      c.ch.sendV2(h.key, host({ case: "gone", value: { ref: { instance: h.instance, session: h.session }, reason, replacedBy: replacedBy ? { instance: h.instance, session: replacedBy } : undefined } }));
+      c.ch.sendV2(h.key, host({ case: "gone", value: { ref: { instance: h.instance, session: h.session }, reason, replacedBy: replacedBy ? { instance: to, session: replacedBy } : undefined } }));
     }
     // Replaced, its agent still answers what it was asked (the request that
     // replaced it, most often), for a while; ended, nothing more comes.

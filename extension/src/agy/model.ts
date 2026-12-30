@@ -21,13 +21,16 @@ import { ANSWERED, ANSWERED_OUTSIDE, BUSY, FAILED, GONE, INVALID, ModelSession, 
 import { nextNumber, noticeText, plainText } from "../notice.ts";
 import { cutText } from "../pi/items.ts";
 import { placeInfo } from "../place.ts";
-import { choices, footer, footerModel, inputEmpty, type Choice } from "./screen.ts";
+import { AGENTS, cursorLine, labelOf, type Panel, showsCommand, spawnedOf, TASKS, type Spawned } from "./agents.ts";
+import { choices, footer, footerMode, footerModel, inputEmpty, MODES, type Choice, type Mode } from "./screen.ts";
 import { STATUS, TYPE, type Call, type Step } from "./steps.ts";
 
 export const AGENT = { id: "agy", name: "Antigravity" };
 
 /** A model the CLI offers (agy models): its id and its name. */
 export type Model = { id: string; name: string };
+/** A command the CLI's terminal lists: kind 1 built in, 3 a skill, 4 a plugin's. */
+export type AgyCommand = { name: string; description: string; kind: number; atComputer?: boolean; action?: string; setting?: string };
 
 /** What the person set on a session, which every client shares. */
 export type Marks = { muted?: boolean; pinned?: number; hidden?: boolean };
@@ -46,7 +49,7 @@ export interface Terminal {
    * next step.
    */
   type(text: string, now?: boolean): Promise<void>;
-  /** A key: "escape", "enter", or a digit. */
+  /** A key: "escape", "enter", "up", "down", "btab" (Shift+Tab), a digit, or "k". */
   key(k: string): Promise<void>;
 }
 
@@ -65,9 +68,13 @@ export interface AgyOptions {
    */
   keepDefault?: <T>(change: () => Promise<T>) => Promise<T>;
   launchId?: string;
+  /** The conversation this one took the place of in the CLI (/clear, /resume, /fork). */
+  replaces?: string;
   marks?: MarkStore;
   place?: () => Place | undefined;
   now?: () => number;
+  /** The CLI's commands as its terminal lists them (commands.ts). */
+  commands?: () => AgyCommand[];
   /** How long a turn may show no step at work before the screen is asked whether it ended. */
   quietMs?: number;
   log?: (s: string) => void;
@@ -112,6 +119,16 @@ export class AgySession {
   private checking: Promise<void> | undefined;
   private quietSince = 0;
   private modelReadAt = -Infinity;
+  // The subagents its calls made, by their conversation: each one's entries
+  // as written, and whether it ended.
+  private subagents = new Map<string, Spawned & { call: string; startedAt: number; endedAt: number; stopped: boolean; written: Map<number, string> }>();
+  // Its commands still running, by step: once the turn they ran in ends,
+  // each is a background command, shown as a child.
+  private background = new Map<number, { command: string; child: string; startedAt: number; endedAt: number; stopped: boolean }>();
+  // The last command typed from here that may put another conversation in this one's place.
+  private typed: "clear" | "fork" | undefined;
+  // The mode the footer shows, once read.
+  private mode: Mode | undefined;
   // Rewinds seen: a step index written again starts another generation of ids.
   private gen = 0;
   private queued = 0;
@@ -149,11 +166,14 @@ export class AgySession {
     // A CLI not yet given its first prompt has no conversation: the session
     // learns it then (conversationIs), and keeps its own ID.
     this.conversation = conv.pending ? "" : conv.id;
-    const marks = this.conversation ? this.o.marks?.read(this.conversation) : undefined;
+    // One that took another's place keeps that one's marks until it has its own.
+    const marks = (this.conversation ? this.o.marks?.read(this.conversation) : undefined) ?? (this.o.replaces ? this.o.marks?.read(this.o.replaces) : undefined);
     this.model.info({
       agent: { ...AGENT, adapterVersion: this.o.version },
       name: conv.name ?? "",
-      launchId: this.o.launchId ?? "",
+      // The launch's ID names the conversation the CLI started with.
+      launchId: this.o.replaces ? "" : (this.o.launchId ?? ""),
+      replaces: this.o.replaces ?? "",
       folder: conv.folder,
       // The CLI resumes a conversation by its ID (agy --conversation).
       pastId: this.conversation,
@@ -168,6 +188,7 @@ export class AgySession {
       hidden: marks?.hidden === true,
     });
     this.settings();
+    this.listCommands();
     // What is done is history; a step still at work comes live, as does a
     // turn under way.
     for (const s of [...steps].sort((a, b) => a.idx - b.idx)) this.step(s, true);
@@ -270,16 +291,18 @@ export class AgySession {
       this.model.write([{ id: i ? `${id}.${i}` : id, turnId: this.turnId(), at: BigInt(this.now()), cut, kind: { case: "user", value: { text: t, attachments: m?.attachments ?? [], from: m ? 2 : 1, client: m?.client ?? "", idempotencyKey: m?.key ?? "", delivery: m?.delivery ?? 0 } } }]);
     });
     const lastFrom = parts.at(-1)?.mine ? 2 : 1;
-    this.model.infoChange({ latest: { from: lastFrom, text: text.slice(0, 300), at: BigInt(this.now()) } });
+    this.model.infoChange({ latest: { from: lastFrom, text: parts.map((p) => p.text).join("\n").slice(0, 300), at: BigInt(this.now()) } });
   }
 
   /** A user step's text as the clients' prompts and the person's text it is made of, taking the clients'. */
   private partsOf(text: string): { text: string; mine?: AgySession["sent"][number] }[] {
     const norm = (x: string) => x.replace(/\s+/g, " ").trim();
-    const whole = this.sent.find((x) => norm(x.text) === norm(text));
+    // In plan mode the CLI writes a prompt as "/plan <prompt>".
+    const bare = text.replace(/^\/plan\s+/, "");
+    const whole = this.sent.find((x) => norm(x.text) === norm(text)) ?? this.sent.find((x) => norm(x.text) === norm(bare));
     if (whole) {
       this.sent = this.sent.filter((x) => x !== whole);
-      return [{ text, mine: whole }];
+      return [{ text: norm(whole.text) === norm(text) ? text : whole.text, mine: whole }];
     }
     const out: { text: string; mine?: AgySession["sent"][number] }[] = [];
     let rest = text;
@@ -379,7 +402,18 @@ export class AgySession {
     if (this.open?.idx === s.idx) this.closeOpen();
     if (busy(s.status)) {
       if (!past) this.model.setTool(entry, { status: 2, cancellable: true, turnId: this.turnId() });
+      const command = typeof s.args?.CommandLine === "string" ? s.args.CommandLine : "";
+      if (command && !this.background.has(s.idx)) this.background.set(s.idx, { command, child: "", startedAt: this.now(), endedAt: 0, stopped: false });
+      if (!this.working) this.backgrounded();
       return;
+    }
+    const bg = this.background.get(s.idx);
+    if (bg) {
+      this.background.delete(s.idx);
+      if (bg.child) {
+        bg.endedAt = this.now();
+        this.backgroundChild(bg, s.status === STATUS.done ? (bg.stopped ? 2 : 1) : s.status === STATUS.cancelled ? 2 : 3);
+      }
     }
     const status = s.status === STATUS.done ? 3 : s.status === STATUS.cancelled ? 5 : 4;
     const out = s.status === STATUS.error && s.error ? s.error : (s.output ?? "");
@@ -389,6 +423,179 @@ export class AgySession {
       [{ id: result, turnId: past ? "" : this.turnId(), at: BigInt(this.now()), kind: { case: "result", value: { callId: entry, status: exit && exit[1] !== "0" ? 4 : status, output, outputCut, ...(exit ? { exitCode: Number(exit[1]) } : {}) } } }],
       { endTools: [entry] },
     );
+    const call = this.model.entry(entry);
+    if (s.status === STATUS.done && call?.kind.case === "call" && call.kind.value.name === "invoke_subagent") {
+      const made = spawnedOf(call.kind.value.input, out);
+      if (made) this.spawned(made, entry);
+    }
+  }
+
+  // --- subagents -------------------------------------------------------------------------
+
+  private spawned(made: Spawned, call: string): void {
+    if (this.subagents.has(made.conversation)) return;
+    this.subagents.set(made.conversation, { ...made, call, startedAt: this.now(), endedAt: 0, stopped: false, written: new Map() });
+    this.child(made.conversation);
+  }
+
+  private child(id: string): void {
+    const k = this.subagents.get(id)!;
+    this.model.child({
+      id,
+      kind: 1,
+      title: k.role || "Subagent",
+      detail: k.type,
+      task: k.task.slice(0, 16 * 1024),
+      state: k.endedAt ? { status: 1, stopReason: k.stopped ? 2 : 1 } : { status: 2 },
+      canStop: !k.endedAt && !!this.o.terminal,
+      hasEntries: true,
+      startedAt: BigInt(k.startedAt),
+      endedAt: BigInt(k.endedAt),
+    });
+  }
+
+  // The commands still running once their turn ended: background ones.
+  private backgrounded(): void {
+    for (const [idx, b] of this.background) {
+      if (b.child) continue;
+      b.child = `bg.${idx}`;
+      this.backgroundChild(b, 0);
+    }
+  }
+
+  private backgroundChild(b: { command: string; child: string; startedAt: number; endedAt: number }, stopReason: number): void {
+    const first = b.command.split("\n")[0]!;
+    this.model.child({
+      id: b.child,
+      kind: 3,
+      title: first.length > 80 ? `${first.slice(0, 79)}…` : first,
+      detail: b.command.slice(0, 4096),
+      state: b.endedAt ? { status: 1, stopReason } : { status: 2 },
+      canStop: !b.endedAt && !!this.o.terminal,
+      startedAt: BigInt(b.startedAt),
+      endedAt: BigInt(b.endedAt),
+    });
+  }
+
+  /** The subagents the bridge reads the conversations of. */
+  subagentIds(): string[] {
+    return [...this.subagents.keys()];
+  }
+
+  /** Whether a subagent still works, as the CLI's summaries say. */
+  subagentRunning(id: string, running: boolean): void {
+    const k = this.subagents.get(id);
+    if (!k || running === !k.endedAt) return;
+    k.endedAt = running ? 0 : this.now();
+    this.child(id);
+  }
+
+  /** A subagent's steps, its log's entries once each is done. */
+  subagentSteps(id: string, steps: Step[]): void {
+    const k = this.subagents.get(id);
+    if (!k) return;
+    for (const st of [...steps].sort((a, b) => a.idx - b.idx)) {
+      if (busy(st.status) || st.type === TYPE.system) continue;
+      const sig = `${st.status}.${st.text?.length ?? 0}.${st.output?.length ?? 0}`;
+      if (k.written.get(st.idx) === sig) continue;
+      k.written.set(st.idx, sig);
+      const at = BigInt(this.now());
+      const base = `k.${id}.${st.idx}`;
+      const out: MessageInitShape<typeof EntrySchema>[] = [];
+      if (st.type === TYPE.user) {
+        const [t, cut] = cutText(cleanUser(st.user ?? ""));
+        out.push({ id: base, at, cut, kind: { case: "user", value: { text: t, from: 4 } } });
+      } else if (st.type === TYPE.reply) {
+        const blocks = [...(st.thinking ? [{ kind: 2, text: cutText(st.thinking)[0] }] : []), ...(st.text ? [{ kind: 1, text: cutText(st.text)[0] }] : [])];
+        if (blocks.length) out.push({ id: base, at, kind: { case: "agent", value: { blocks, stopReason: st.calls?.length ? 2 : 1 } } });
+        (st.calls ?? []).forEach((c, n) => out.push(callEntry(`${base}.c${n}`, c, "", at)));
+      } else {
+        const callId = `${base}.call`;
+        out.push(callEntry(callId, { id: "", name: "tool", args: JSON.stringify(st.args ?? {}) }, "", at));
+        const [output, outputCut] = cutText(st.status === STATUS.error && st.error ? st.error : (st.output ?? ""));
+        out.push({ id: `${base}.r`, at, kind: { case: "result", value: { callId, status: st.status === STATUS.done ? 3 : st.status === STATUS.cancelled ? 5 : 4, output, outputCut } } });
+      }
+      if (out.length && !this.model.entry(out[0]!.id!)) this.model.write(out, { childId: id });
+    }
+  }
+
+  // Stops a subagent at work as its terminal does: in the /agents panel,
+  // with the cursor on its line, "k".
+  private async stopSubagent(id: string): Promise<void> {
+    const k = this.subagents.get(id);
+    if (!k) throw new Refused(GONE, "that task has ended");
+    if (k.endedAt) throw new Refused(GONE, "that subagent has ended");
+    const label = labelOf(k);
+    k.stopped = true;
+    try {
+      await this.killInPanel(AGENTS, "that subagent", (r) => r.label === label && r.active, async (read) => !!(await read((s) => AGENTS.rows(s).some((r) => r.label === label && !r.active))));
+    } catch (e) {
+      k.stopped = false;
+      throw e;
+    }
+    this.subagentRunning(id, false);
+  }
+
+  // Stops a background command as its terminal does: in the /tasks panel,
+  // with the cursor on its line, "k"; the store then says it ended.
+  private async stopBackground(id: string): Promise<void> {
+    const b = [...this.background.values()].find((x) => x.child === id);
+    if (!b || b.endedAt) throw new Refused(GONE, "that command has ended");
+    b.stopped = true;
+    try {
+      await this.killInPanel(TASKS, "that command", (r) => r.active && showsCommand(r.label, b.command), async () => {
+        for (let i = 0; i < 40 && !b.endedAt; i++) await new Promise((r) => setTimeout(r, 100));
+        return !!b.endedAt;
+      });
+    } catch (e) {
+      b.stopped = false;
+      throw e;
+    }
+  }
+
+  // Opens a panel, takes its cursor to the one row `pick` names, presses
+  // "k", and waits for `ended`; the panel is closed after with Esc, only
+  // while it shows (Esc otherwise stops the turn).
+  private async killInPanel(panel: Panel, what: string, pick: (r: { label: string; active: boolean }) => boolean, ended: (read: (until: (s: string) => boolean) => Promise<string | undefined>) => Promise<boolean>): Promise<void> {
+    const t = this.o.terminal;
+    if (!t) throw new Refused(NOT_OFFERED, this.o.noTerminal ?? "Antigravity's terminal cannot be typed into from here");
+    if (this.open) throw new Refused(BUSY, "Antigravity is waiting on an answer");
+    let screen = await t.screen();
+    if (screen === undefined) throw new Refused(GONE, "Antigravity's terminal has gone");
+    if (AGENTS.shown(screen) || TASKS.shown(screen)) throw new Refused(BUSY, "Antigravity's terminal shows a panel: close it there first");
+    if (choices(screen).length) throw new Refused(BUSY, "Antigravity's terminal shows a choice: answer it there first");
+    if (inputEmpty(screen) === false) throw new Refused(BUSY, "something is typed in Antigravity's terminal and not sent: send or clear it there first");
+    if (footer(screen) === "working" && !this.working) throw new Refused(BUSY, "Antigravity's terminal has a menu or dialog open: close it there first");
+    const read = async (until: (s: string) => boolean): Promise<string | undefined> => {
+      for (let i = 0; i < 20; i++) {
+        const s = await t.screen();
+        if (s !== undefined && until(s)) return s;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      return undefined;
+    };
+    await t.type(panel.command);
+    try {
+      screen = await read(panel.shown);
+      if (!screen) throw new Refused(FAILED, `Antigravity's ${panel.command} panel did not open`);
+      const target = () => panel.rows(screen!).filter(pick);
+      const one = () => {
+        const n = target().length;
+        if (n !== 1) throw new Refused(FAILED, n ? `the ${panel.command} panel shows several like ${what}: stop it there` : `the ${panel.command} panel does not show ${what} at work`);
+        return target()[0]!.line;
+      };
+      for (let i = 0; i < 40 && cursorLine(screen) !== one(); i++) {
+        const at = cursorLine(screen);
+        await t.key(at >= 0 && at < one() ? "down" : "up");
+        screen = (await t.screen()) ?? screen;
+      }
+      if (cursorLine(screen) !== one()) throw new Refused(FAILED, `the ${panel.command} panel's cursor did not reach it: stop it there`);
+      await t.key("k");
+      if (!(await ended(read))) throw new Refused(FAILED, `Antigravity did not stop it: stop it in its ${panel.command} panel`);
+    } finally {
+      const s = await t.screen();
+      if (s && panel.shown(s)) await t.key("escape");
+    }
   }
 
   // --- what waits on the person ---------------------------------------------------------
@@ -509,6 +716,11 @@ export class AgySession {
         const name = screen && footer(screen) === "idle" ? footerModel(screen, this.models.map((m) => m.name)) : undefined;
         const id = name && this.models.find((m) => m.name === name)?.id;
         if (id) this.modelSeen(id);
+        const mode = screen && footer(screen) === "idle" ? footerMode(screen) : undefined;
+        if (mode && mode !== this.mode) {
+          this.mode = mode;
+          this.settings();
+        }
       } catch (e) {
         this.log(`reading the terminal: ${(e as Error).message}`);
       } finally {
@@ -548,6 +760,7 @@ export class AgySession {
   private setWorking(on: boolean): void {
     if (this.working === on) return;
     this.working = on;
+    if (!on) this.backgrounded();
     this.quietSince = 0;
     this.state();
     this.actions();
@@ -571,6 +784,11 @@ export class AgySession {
           id: "model", name: "Model", category: 1, scope: 1, kind: 1, known: !!this.current, current: this.current,
           values: this.models.map((m) => ({ id: m.id, label: m.name, reasoning: true, images: true })),
         },
+        {
+          // Shift+Tab steps through the modes at the terminal; the footer names the one in use.
+          id: "mode", name: "Mode", category: 3, scope: 1, kind: 1, known: this.mode !== undefined, current: this.mode ?? "",
+          values: MODES.map((m) => ({ id: m, label: MODE_LABEL[m] })),
+        },
       ],
     });
   }
@@ -580,6 +798,7 @@ export class AgySession {
     this.model.actions({
       actions: [
         { id: "stop", label: "Stop", available: this.working && !!this.o.terminal, unavailableReason: !this.o.terminal ? (this.o.noTerminal ?? "") : this.working ? "" : "nothing is running" },
+        ...TYPED.map((t) => ({ id: t.id, label: t.label, takes: t.id === "rename" ? [2] : [], available: !!this.o.terminal && !this.working, unavailableReason: !this.o.terminal ? (this.o.noTerminal ?? "") : this.working ? "stop the turn first" : "" })),
         { id: "mute", label: "Mute", available: !info?.muted },
         { id: "unmute", label: "Unmute", available: !!info?.muted },
         { id: "pin", label: "Pin", available: true },
@@ -606,9 +825,20 @@ export class AgySession {
     this.model.infoChange({ notice: { number: this.noticeNumber, kind, text: noticeText(plainText(text)) } });
   }
 
-  /** The conversation has gone (its terminal closed). */
-  ended(): void {
-    if (this.model) this.model.ended(1);
+  /** The conversation has gone: its terminal closed (1), or another took its place in the CLI. */
+  ended(reason = 1, replacedBy = ""): void {
+    if (this.model) this.model.ended(reason, replacedBy);
+  }
+
+  /**
+   * Why the CLI holds another conversation now: 2 cleared, 3 resumed, 6
+   * forked. What was typed from here says, else whether the other holds a
+   * prompt already (a /clear's does not).
+   */
+  endingAs(hasPrompt: boolean): number {
+    if (this.typed === "clear") return 2;
+    if (this.typed === "fork") return 6;
+    return hasPrompt ? 3 : 2;
   }
 
   // --- clients' commands ------------------------------------------------------------------
@@ -628,15 +858,66 @@ export class AgySession {
     if (this.open) throw new Refused(BUSY, "Antigravity is waiting on an answer");
     const screen = await t.screen();
     if (screen === undefined) throw new Refused(GONE, "Antigravity's terminal has gone");
-    if (footer(screen) === "working" && !duringTurn) throw new Refused(BUSY, `Antigravity is working: ${what} once the turn ends`);
+    // The footer says "esc to cancel" while a menu or dialog is open too.
+    if (footer(screen) === "working" && !duringTurn) throw new Refused(BUSY, this.working ? `Antigravity is working: ${what} once the turn ends` : "Antigravity's terminal has a menu or dialog open: close it there first");
     if (choices(screen).length) throw new Refused(BUSY, "Antigravity's terminal shows a choice: answer it there first");
     if (inputEmpty(screen) === false) throw new Refused(BUSY, "something is typed in Antigravity's terminal and not sent: send or clear it there first");
     return t;
   }
 
+  // A mode set by Shift+Tab, as many times as the footer says it takes,
+  // checked on the footer after.
+  private async setMode(value: string): Promise<void> {
+    const want = MODES.find((m) => m === value);
+    if (!want) throw new Refused(INVALID, "no such mode");
+    const t = await this.idleTerminal("change it");
+    const screen = await t.screen();
+    const now = screen ? footerMode(screen) : undefined;
+    if (!now) throw new Refused(FAILED, "Antigravity's terminal does not show its mode");
+    const steps = (MODES.indexOf(want) - MODES.indexOf(now) + MODES.length) % MODES.length;
+    for (let i = 0; i < steps; i++) await t.key("btab");
+    await new Promise((r) => setTimeout(r, 300));
+    const after = await t.screen();
+    const got = after ? footerMode(after) : undefined;
+    if (got) this.mode = got;
+    this.settings();
+    if (got !== want) throw new Refused(FAILED, `Antigravity's terminal shows ${got ? MODE_LABEL[got] : "no mode"}: change it there`);
+  }
+
+  /** What the session used, from the CLI's store: its context and its tokens. */
+  usage(u: { context: bigint; window: bigint; input: bigint; output: bigint; cacheRead: bigint } | undefined): void {
+    if (!u || !this.model) return;
+    this.model.usage({ contextTokens: u.context, contextWindow: u.window, currency: "", wholeSession: true, inputTokens: u.input, outputTokens: u.output, cacheReadTokens: u.cacheRead });
+  }
+
+  /** The CLI's commands, listed afresh. */
+  listCommands(): void {
+    const list = this.o.commands?.();
+    if (!list || !this.model) return;
+    this.model.commands({ commands: list.map((c) => ({ name: c.name, description: c.description, kind: c.kind, atComputer: !!c.atComputer || !this.o.terminal, action: c.action ?? "", setting: c.setting ?? "" })) });
+  }
+
   private handler(): Handler {
     return {
+      other: async (c) => {
+        if (c.body.case !== "child") throw new Refused(NOT_OFFERED, "not offered by this agent");
+        const { childId, change } = c.body.value;
+        if (change !== 1) throw new Refused(NOT_OFFERED, "Antigravity's subagents and commands take no messages");
+        return childId.startsWith("bg.") ? this.stopBackground(childId) : this.stopSubagent(childId);
+      },
       prompt: async (p, client, key) => {
+        if (p.command) {
+          if (p.attachments.length) throw new Refused(INVALID, "a command takes no files");
+          const line = `/${p.command}${p.text.trim() ? ` ${p.text.trim()}` : ""}`;
+          if (/[\p{Cc}]/u.test(line)) throw new Refused(INVALID, "one line, please");
+          const t = await this.idleTerminal("run it");
+          // /effort, as /model, saves the CLI's default too.
+          if (p.command === "fork" || p.command === "branch") this.typed = "fork";
+          if (p.command === "clear" || p.command === "new") this.typed = "clear";
+          const run = () => t.type(line);
+          await (p.command === "effort" && this.o.keepDefault ? this.o.keepDefault(run) : run());
+          return;
+        }
         if (!p.text.trim() && !p.attachments.length) throw new Refused(INVALID, "an empty prompt");
         // While a turn runs the CLI queues a prompt for after it (Enter), or
         // sends it at the turn's next step (Alt+M): queue and steer.
@@ -728,6 +1009,7 @@ export class AgySession {
         }
       },
       setSetting: async (id, value) => {
+        if (id === "mode") return this.setMode(value);
         if (id !== "model") throw new Refused(NOT_OFFERED, "no such setting");
         if (!this.models.some((m) => m.id === value)) throw new Refused(INVALID, "no such model");
         const t = await this.idleTerminal("change it");
@@ -750,6 +1032,23 @@ export class AgySession {
             await t.key("escape");
             return;
           }
+          case "quit":
+          case "clear":
+          case "compact":
+          case "rename": {
+            const t = await this.idleTerminal(a.id === "quit" ? "quit" : a.id);
+            if (a.id === "rename") {
+              const name = a.text.trim();
+              if (!name) throw new Refused(INVALID, "a name, please");
+              if (/[\p{Cc}]/u.test(name)) throw new Refused(INVALID, "one line, please");
+              await t.type(`/rename ${name}`);
+              this.model.infoChange({ name });
+              return;
+            }
+            if (a.id === "clear") this.typed = "clear";
+            await t.type(`/${a.id === "quit" ? "exit" : a.id}`);
+            return;
+          }
           case "mute":
           case "unmute":
             return this.mark({ muted: a.id === "mute" });
@@ -765,6 +1064,16 @@ export class AgySession {
     };
   }
 }
+
+// The actions run by typing the CLI's own command.
+const TYPED = [
+  { id: "quit", label: "Quit" },
+  { id: "clear", label: "Clear" },
+  { id: "compact", label: "Compact" },
+  { id: "rename", label: "Rename" },
+] as const;
+
+const MODE_LABEL: Record<Mode, string> = { auto: "Auto", plan: "Plan", default: "Default", "accept-edits": "Accept edits" };
 
 // --- the CLI's steps as entries ---------------------------------------------------------
 

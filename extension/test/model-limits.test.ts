@@ -400,3 +400,13 @@ test("a snapshot in parts: the first part holds no entry when what it carries be
   for (const f of parts) assert.ok(toBinary(HostFrameSchema, f).length <= 200 * 1024 - 64 * 1024, `${toBinary(HostFrameSchema, f).length}`);
   assert.equal(parts.flatMap((f) => (f.body.case === "snapshot" ? f.body.value.state!.entries : [])).length, 4);
 });
+
+test("a session ended for one an adapter of another instance holds (Antigravity's /clear) names that one, in its instance", () => {
+  const { m, a, got } = setup();
+  const b = { instance: "j", send: () => {} };
+  m.adapterConnected(b);
+  m.adapterFrame(b, pi({ snapshot: { sessionId: "s2", state: { info: { sessionId: "s2", replaces: "s" } } } }));
+  m.adapterFrame(a, pi({ events: { sessionId: "s", events: [{ ended: { reason: 2, replacedBy: "s2" } }] } }));
+  const v = got.map((f) => f.body).find((b) => b.case === "gone")!.value as any;
+  assert.deepEqual([v.ref.instance, v.ref.session, v.replacedBy.instance, v.replacedBy.session], ["i", "s", "j", "s2"]);
+});

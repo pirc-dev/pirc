@@ -2,9 +2,10 @@
 
 A plugin for the Antigravity CLI (`agy`): it puts your Antigravity
 conversations on [PiRC](https://pirc.dev), beside your pi sessions. Follow
-one from your phone or a browser as it is written, send it a prompt or a
-file, stop a turn, answer its approvals and its questions, and switch its
-model.
+one from your phone or a browser as it is written, send it a prompt, a
+file or one of its slash commands, stop a turn, answer its approvals and
+its questions, switch its model and its mode, see its subagents and
+background commands and stop them, and rename, compact, clear or quit it.
 
 Experimental: the CLI offers another program no way into a conversation
 its terminal runs, so the plugin reads the conversation from the CLI's own
@@ -60,7 +61,24 @@ starts appears at once. `agy plugin uninstall pirc` turns it off.
   turn runs; Esc to stop, only while a turn runs; an approval or a
   question answered by the number the terminal shows for each choice,
   only while it shows it; `/model` to change model, after which the CLI's
-  default model for new conversations is put back as it was.
+  default model for new conversations is put back as it was; Shift+Tab to
+  change mode, until the CLI's footer shows the one asked; `/rename`,
+  `/compact`, `/clear` and `/exit` for those actions, and a slash command
+  as typed, only while no turn runs; `/agents` or `/tasks` and `k`, with the
+  cursor on its line, to stop a subagent or a background command.
+- The bridge lists the CLI's slash commands as its menu shows them: its
+  own, its workflows, and the skills of `~/.gemini/skills` and of its
+  plugins. Those that open a menu or a dialog in the terminal are offered
+  at the computer.
+- Context used comes from the CLI's own figures in the conversation's
+  store, as its `/context` shows them.
+- A subagent runs in a conversation of its own, read as the session's is
+  and shown as a task of it, not as a session. A command still running
+  when its turn ends is shown as a background command.
+- `/clear`, `/resume` or `/fork`, typed here or in the terminal, put
+  another conversation in the CLI: the bridge sees which one it holds
+  (its lock in `~/.gemini/antigravity-cli/presence/`), starts that one's
+  bridge, and ends its own session as replaced by it.
 - The bridge is one more pi to the computer's pircd: it reuses the PiRC
   extension's own code, so the conversation is announced, end-to-end
   encrypted and served as a pi session's is. It never connects to a relay
@@ -72,6 +90,4 @@ starts appears at once. `agy plugin uninstall pirc` turns it off.
 
 ## Limits
 
-- A background task the CLI started keeps running after Stop, as in its
-  terminal: stop it there (`/tasks`).
 - Rewinding in the terminal leaves the rewound part in PiRC's history.

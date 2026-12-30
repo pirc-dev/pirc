@@ -3,16 +3,20 @@
 // typed into that terminal for each client's command.
 import { create } from "@bufbuild/protobuf";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { emptyState, reduce, SessionCommandSchema, type SessionEvent } from "@pirc/protocol/session";
 
 import { AgySession, cleanUser, optionKind, type Terminal } from "../src/agy/model.ts";
-import { choices, footer, footerModel, inputEmpty } from "../src/agy/screen.ts";
+import { cursorLine, panelShown, rows, spawnedOf } from "../src/agy/agents.ts";
+import { ownConversation } from "../src/agy/held.ts";
+import { agyCommands, skillOf } from "../src/agy/commands.ts";
+import { heldIn } from "../src/agy/held.ts";
+import { choices, footer, footerMode, footerModel, inputEmpty, MODES } from "../src/agy/screen.ts";
 import { keepDefault } from "../src/agy/settings.ts";
-import { STATUS, stepOf, TYPE, type Step } from "../src/agy/steps.ts";
+import { genUsage, STATUS, stepOf, TYPE, type Step } from "../src/agy/steps.ts";
 
 // --- protobuf, as the CLI writes it -----------------------------------------------------
 
@@ -110,7 +114,8 @@ function rig(steps: Step[] = []) {
     type: async (x, now) => void typed.push(`type${now ? "!" : ""}:${x}`),
     key: async (k) => void typed.push(`key:${k}`),
   };
-  const a = new AgySession({ version: "1.2.3", emit: (b) => sent.push(...b), terminal: term, now: () => (t += 7), quietMs: 0 });
+  const cmds = agyCommands(mkdtempSync(join(tmpdir(), "agy-home-")));
+  const a = new AgySession({ version: "1.2.3", emit: (b) => sent.push(...b), terminal: term, now: () => (t += 7), quietMs: 0, commands: () => cmds });
   a.start({ id: "c0ffee00-0000-4000-8000-000000000000", folder: "/w", model: "gemini-helium-low" }, steps, [{ id: "gemini-helium-low", name: "Gemini Helium (Low)" }, { id: "gemini-4-hydrogen-low", name: "Gemini Hydrogen (Low)" }]);
   const cmd = (body: any) => a.model.command(create(SessionCommandSchema, { idempotencyKey: String(Math.random()), body }), "phone");
   const flush = () => {
@@ -380,4 +385,277 @@ test("a question that takes several: its boxes ticked as asked by number, then E
   assert.equal((await answer(["1", "3"])).body.case, "accepted");
   assert.deepEqual(keys, ["1", "2", "3", "enter"]);
   assert.deepEqual([...ticks].sort(), ["1", "3"]);
+});
+
+test("quit, clear, compact and rename type the CLI's own command, only while nothing runs and nothing is typed", async () => {
+  const { a, cmd, flush, typed, show } = rig([user(0, "hi"), reply(1, STATUS.done, "hello")]);
+  let s = flush();
+  const offered = (id: string) => s.actions?.actions.find((x) => x.id === id);
+  for (const id of ["quit", "clear", "compact", "rename"]) assert.equal(offered(id)?.available, true, id);
+  assert.deepEqual(offered("rename")?.takes, [2]);
+  assert.equal((await cmd({ case: "action", value: { id: "rename", text: "worms" } })).body.case, "accepted");
+  assert.equal((await cmd({ case: "action", value: { id: "compact" } })).body.case, "accepted");
+  assert.equal((await cmd({ case: "action", value: { id: "clear" } })).body.case, "accepted");
+  assert.equal((await cmd({ case: "action", value: { id: "quit" } })).body.case, "accepted");
+  assert.deepEqual(typed, ["type:/rename worms", "type:/compact", "type:/clear", "type:/exit"]);
+  s = flush();
+  assert.equal(s.info?.name, "worms");
+  // Cleared from here: the session ends as cleared, whatever the next one holds.
+  assert.equal(a.endingAs(true), 2);
+  // Something half typed at the computer: nothing is typed over it.
+  show(screen([], "> half a thought"));
+  assert.equal((await cmd({ case: "action", value: { id: "quit" } })).body.case, "rejection");
+  assert.equal((await cmd({ case: "action", value: { id: "rename", text: "a\nb" } })).body.case, "rejection");
+  // During a turn: not offered.
+  show(screen([]));
+  a.steps([user(2, "again")]);
+  s = flush();
+  assert.equal(offered("quit")?.available, false);
+  assert.equal(offered("quit")?.unavailableReason, "stop the turn first");
+  assert.equal(typed.length, 4);
+});
+
+test("another conversation in this one's place: resumed when it holds a prompt, cleared when it does not, forked when /fork was typed here", async () => {
+  const { a, cmd } = rig([user(0, "hi"), reply(1, STATUS.done, "hello")]);
+  assert.equal(a.endingAs(true), 3);
+  assert.equal(a.endingAs(false), 2);
+  assert.equal((await cmd({ case: "prompt", value: { text: "", command: "fork", delivery: 1 } })).body.case, "accepted");
+  assert.equal(a.endingAs(true), 6);
+  assert.equal(heldIn("p123\nf31\nn/Users/x/.gemini/antigravity-cli/presence/3d682518-f232-43b9-901f-9cea2a2b8045.lock\nf13\nn/Users/x/.gemini/antigravity-cli/conversations/3d682518-f232-43b9-901f-9cea2a2b8045.db\n"), "3d682518-f232-43b9-901f-9cea2a2b8045");
+  assert.equal(heldIn("p123\nf13\nn/tmp/x\n"), undefined);
+});
+
+test("the mode: read from the idle footer, and set by Shift+Tab as many times as it takes, checked after", async () => {
+  const foot = (m: string) => screen([], ">", `? for shortcuts                       ${m ? `${m} · ` : ""}Gemini Neon · high`);
+  assert.equal(footerMode(foot("auto")), "auto");
+  assert.equal(footerMode(foot("plan")), "plan");
+  assert.equal(footerMode(foot("accept-edits")), "accept-edits");
+  assert.equal(footerMode(foot("")), "default");
+  assert.equal(footerMode(screen([], ">", "? for shortcuts")), undefined);
+  assert.equal(footerMode(screen([], ">", "esc to cancel                    auto · Gemini Neon · high")), undefined);
+  let at = 0;
+  const keys: string[] = [];
+  const sent: SessionEvent[] = [];
+  const name = (i: number) => (MODES[i] === "default" ? "" : MODES[i]!);
+  const a = new AgySession({
+    version: "1", emit: (b) => sent.push(...b), quietMs: 0,
+    terminal: { screen: async () => foot(name(at)), type: async () => {}, key: async (k) => void (keys.push(k), k === "btab" && (at = (at + 1) % MODES.length)) },
+  });
+  a.start({ id: "5e551011-0000-4000-8000-000000000002", folder: "/w" }, [], [{ id: "gemini-4-neon-high", name: "Gemini Neon (High)" }]);
+  await a.tick();
+  let s = reduce(emptyState(), (a.model.flush(), sent));
+  assert.equal(s.settings?.settings.find((x) => x.id === "mode")?.current, "auto");
+  const set = (value: string) => a.model.command(create(SessionCommandSchema, { idempotencyKey: String(Math.random()), body: { case: "setSetting", value: { id: "mode", value } } }), "phone");
+  assert.equal((await set("accept-edits")).body.case, "accepted");
+  assert.deepEqual(keys, ["btab", "btab", "btab"]);
+  assert.equal((await set("auto")).body.case, "accepted");
+  assert.equal(keys.length, 4);
+  s = reduce(emptyState(), (a.model.flush(), sent));
+  assert.equal(s.settings?.settings.find((x) => x.id === "mode")?.current, "auto");
+  assert.equal((await set("yolo")).body.case, "rejection");
+});
+
+test("usage: the latest generation's context and window, as /context shows them, and every generation's tokens summed", () => {
+  const gen = (context: number, input: number, output: number, cache?: number): Uint8Array =>
+    pb([[1, [[3, 1532], [4, [[1, 1532], [2, input], [3, output], ...(cache ? ([[5, cache]] as F[]) : [])]], [9, [[10, [[1, context], [4, 512000]]]]]]]]);
+  assert.deepEqual(genUsage(gen(18543, 13351, 21)), { context: 18543n, window: 512000n, input: 13351n, output: 21n });
+  assert.deepEqual(genUsage(gen(454257, 3492, 744, 448771)).cacheRead, 448771n);
+  assert.deepEqual(genUsage(new Uint8Array([0xff])), {});
+  const { a, flush } = rig([user(0, "hi")]);
+  a.usage({ context: 18543n, window: 512000n, input: 20000n, output: 300n, cacheRead: 5n });
+  const u = flush().usage!;
+  assert.deepEqual([u.contextTokens, u.contextWindow, u.inputTokens, u.outputTokens, u.cacheReadTokens], [18543n, 512000n, 20000n, 300n, 5n]);
+});
+
+test("the CLI's commands as its menu lists them: its own, then every skill by name; one that opens a panel runs at the computer, a listed one typed from here", async () => {
+  const home = mkdtempSync(join(tmpdir(), "agy-cmds-"));
+  const skill = (dir: string, md: string) => (mkdirSync(dir, { recursive: true }), writeFileSync(join(dir, "SKILL.md"), md));
+  skill(join(home, "skills", "rex"), "---\nname: rex\ndescription: Use the rex CLI\n---\nbody");
+  skill(join(home, "skills", "hidden"), "---\nname: hidden\ndescription: x\ndisable-slash-command: true\n---\n");
+  skill(join(home, "config", "plugins", "forum", "skills", "forums"), "---\nname: forums\ndescription: >-\n  List every local agent forum.\n  Handled directly.\n---\n");
+  const list = agyCommands(home);
+  const names = list.map((c) => c.name);
+  assert.equal(names[0], "add-dir");
+  assert.ok(!names.includes("hidden"));
+  const skills = names.slice(names.indexOf("boost") + 1);
+  assert.deepEqual(skills, ["agy-customizations", "antigravity-guide", "forum:forums", "rex", "run-workflow", "swarm"]);
+  assert.equal(list.find((c) => c.name === "forum:forums")?.description, "List every local agent forum. Handled directly.");
+  assert.equal(list.find((c) => c.name === "forum:forums")?.kind, 4);
+  assert.equal(list.find((c) => c.name === "config")?.atComputer, true);
+  assert.equal(list.find((c) => c.name === "clear")?.action, "clear");
+  assert.equal(list.find((c) => c.name === "model")?.setting, "model");
+  assert.equal(skillOf("no front matter"), undefined);
+  // On the session; a listed one runs typed into the terminal.
+  const sent: SessionEvent[] = [];
+  const typed: string[] = [];
+  const a = new AgySession({ version: "1", emit: (b) => sent.push(...b), commands: () => list, terminal: { screen: async () => screen([]), type: async (x) => void typed.push(x), key: async () => {} } });
+  a.start({ id: "5e551011-0000-4000-8000-000000000003", folder: "/w" }, [], []);
+  const s = reduce(emptyState(), (a.model.flush(), sent));
+  assert.equal(s.commands?.commands.find((c) => c.name === "context")?.atComputer, true);
+  const r = await a.model.command(create(SessionCommandSchema, { idempotencyKey: "k", body: { case: "prompt", value: { text: "tidy the README", command: "goal", delivery: 1 } } }), "phone");
+  assert.equal(r.body.case, "accepted");
+  assert.deepEqual(typed, ["/goal tidy the README"]);
+});
+
+test("a prompt sent in plan mode, which the CLI writes as /plan and the prompt, is still the client's", async () => {
+  const { a, cmd, flush } = rig([user(0, "hi"), reply(1, STATUS.done, "hello")]);
+  assert.equal((await cmd({ case: "prompt", value: { text: "Reply with just the word ok.", delivery: 1 } })).body.case, "accepted");
+  a.steps([user(2, "/plan Reply with just the word  ok.")]);
+  const s = flush();
+  const u = s.entries.at(-1)!.kind.value as any;
+  assert.deepEqual([u.text, u.from, u.client], ["Reply with just the word ok.", 2, "phone"]);
+  assert.equal(s.info?.latest?.text, "Reply with just the word ok.", "the list's line shows it as the chat does");
+});
+
+test("a conversation that took another's place names it, keeps its marks until it has its own, and not the launch that started the other", () => {
+  const sent: SessionEvent[] = [];
+  const kept = new Map<string, { muted: boolean; pinned: number; hidden: boolean }>([["c0ffee00-0000-4000-8000-0000000000aa", { muted: true, pinned: 7, hidden: false }]]);
+  const a = new AgySession({ version: "1", emit: (b) => sent.push(...b), replaces: "c0ffee00-0000-4000-8000-0000000000aa", launchId: "L1", marks: { read: (id) => kept.get(id), write: () => {} } });
+  a.start({ id: "c0ffee00-0000-4000-8000-0000000000bb", folder: "/w" }, [], []);
+  const i = reduce(emptyState(), (a.model.flush(), sent)).info!;
+  assert.deepEqual([i.replaces, i.muted, i.pinned, i.launchId], ["c0ffee00-0000-4000-8000-0000000000aa", true, 7, ""]);
+});
+
+const SUB = "71fa3518-e3c2-4c7c-9f37-a12444e63e3c";
+const SPAWN_ARGS = JSON.stringify({ Prompt: "Run sleep 90", Role: "Shell Runner", TypeName: "self" });
+const SPAWN_OUT = `Created the following subagent:\n{\n  "conversationId":  "${SUB}",\n  "logAbsoluteUri":  "file:///x"\n}`;
+const panel = (cursor: "default" | "runner" | "group", state = "Waiting for 1 background task · 18s") =>
+  [
+    "> /agents",
+    RULE,
+    ">",
+    RULE,
+    "Create New Agents",
+    "  Workspace: /w/.agents/agents/{agent_name}/agent.md",
+    `${cursor === "group" ? ">" : " "} ▾ Use invoke_subagent: have a subagent run the shell...  (1 running, 0 done)`,
+    `${cursor === "runner" ? ">" : " "}   |_ * Agent(self: Shell Runner) · Gemini Neon  ${state}`,
+    "  ▸ Use the invoke_subagent tool to have a subagent co...  (1 done)",
+    "Available Agents",
+    `${cursor === "default" ? ">" : " "} ● default  Default agent`,
+    "Tip: Press enter on a subagent to view details.",
+    "Keyboard: ↑/↓ Navigate  enter Select / Toggle  k Kill Active Subagent  esc Go Back",
+  ].join("\n");
+
+test("the /agents panel as the CLI draws it: its subagents, which still work, and the cursor's line", () => {
+  assert.deepEqual(spawnedOf(SPAWN_ARGS, SPAWN_OUT), { conversation: SUB, role: "Shell Runner", type: "self", task: "Run sleep 90" });
+  assert.equal(spawnedOf(SPAWN_ARGS, "no subagent"), undefined);
+  const p = panel("default");
+  assert.ok(panelShown(p));
+  assert.ok(!panelShown(screen([])));
+  assert.deepEqual(rows(p).map((r) => [r.label, r.active, r.cursor]), [["self: Shell Runner", true, false]]);
+  assert.deepEqual(rows(panel("runner", "Killed · worked 11s")).map((r) => [r.active, r.cursor]), [[false, true]]);
+  assert.deepEqual(rows(panel("runner", "Done · worked 16s"))[0]!.active, false);
+  assert.equal(cursorLine(p), 10);
+  assert.equal(cursorLine(panel("runner")), 7);
+});
+
+test("a subagent: a task under the session with its own log, ended as the CLI's summaries say", () => {
+  const { a, flush } = rig([user(0, "go")]);
+  a.steps([reply(1, STATUS.done, "", "", [["c1", "invoke_subagent", SPAWN_ARGS]]), tool(2, STATUS.done, JSON.parse(SPAWN_ARGS), [[2, [[1, SPAWN_OUT]]]])]);
+  let s = flush();
+  const k = s.children.find((c) => c.id === SUB)!;
+  assert.deepEqual([k.kind, k.title, k.detail, k.task, k.state?.status, k.canStop, k.hasEntries], [1, "Shell Runner", "self", "Run sleep 90", 2, true, true]);
+  assert.deepEqual(a.subagentIds(), [SUB]);
+  a.subagentSteps(SUB, [user(0, "Run sleep 90"), reply(1, STATUS.generating, "half"), tool(2, STATUS.done, { CommandLine: "ls" }, [[2, [[1, "a b"]]]])]);
+  s = flush();
+  const mine = s.entries.filter((e) => e.childId === SUB);
+  assert.deepEqual(mine.map((e) => e.kind.case), ["user", "call", "result"], "a step still at work is written once done");
+  assert.equal((mine[0]!.kind.value as any).from, 4);
+  a.subagentRunning(SUB, false);
+  s = flush();
+  assert.deepEqual([s.children[0]!.state?.status, s.children[0]!.state?.stopReason, s.children[0]!.canStop], [1, 1, false]);
+});
+
+test("a subagent stopped from here: /agents, the cursor taken to its line, k, and the panel closed with Esc only while it shows", async () => {
+  const keys: string[] = [];
+  let at: "default" | "runner" | "group" | "closed" = "closed";
+  let killed = false;
+  const order = ["group", "runner", "default"] as const;
+  const sent: SessionEvent[] = [];
+  const a = new AgySession({
+    version: "1", emit: (b) => sent.push(...b), quietMs: 0,
+    terminal: {
+      screen: async () => (at === "closed" ? screen([]) : panel(at, killed ? "Killed · worked 11s" : "Waiting for 1 background task · 18s")),
+      type: async (x) => void (keys.push(`type:${x}`), x === "/agents" && (at = "default")),
+      key: async (k) => {
+        keys.push(k);
+        if (at === "closed") return;
+        const i = order.indexOf(at as never);
+        if (k === "up") at = order[Math.max(0, i - 1)]!;
+        if (k === "down") at = order[Math.min(order.length - 1, i + 1)]!;
+        if (k === "k" && at === "runner") killed = true;
+        if (k === "escape") at = "closed";
+      },
+    },
+  });
+  a.start({ id: "5e551011-0000-4000-8000-000000000004", folder: "/w" }, [user(0, "go"), reply(1, STATUS.done, "", "", [["c1", "invoke_subagent", SPAWN_ARGS]]), tool(2, STATUS.done, JSON.parse(SPAWN_ARGS), [[2, [[1, SPAWN_OUT]]]]), reply(3, STATUS.done, "started it")], []);
+  const stop = () => a.model.command(create(SessionCommandSchema, { idempotencyKey: String(Math.random()), body: { case: "child", value: { childId: SUB, change: 1 } } }), "phone");
+  const r = await stop();
+  assert.equal(r.body.case, "accepted", JSON.stringify(r.body.value));
+  assert.deepEqual(keys, ["type:/agents", "up", "k", "escape"]);
+  const s = reduce(emptyState(), (a.model.flush(), sent));
+  assert.deepEqual([s.children[0]!.state?.status, s.children[0]!.state?.stopReason], [1, 2]);
+  // Ended: refused, and nothing typed.
+  assert.equal((await stop()).body.case, "rejection");
+  assert.equal(keys.length, 4);
+});
+
+test("a subagent the panel does not show at work is not stopped, and Esc is pressed only while the panel shows", async () => {
+  const keys: string[] = [];
+  let open = false;
+  const a = new AgySession({
+    version: "1", emit: () => {}, quietMs: 0,
+    terminal: {
+      screen: async () => (open ? panel("default", "Done · worked 3s") : screen([])),
+      type: async (x) => void (keys.push(`type:${x}`), (open = x === "/agents")),
+      key: async (k) => void (keys.push(k), k === "escape" && (open = false)),
+    },
+  });
+  a.start({ id: "5e551011-0000-4000-8000-000000000005", folder: "/w" }, [user(0, "go"), reply(1, STATUS.done, "", "", [["c1", "invoke_subagent", SPAWN_ARGS]]), tool(2, STATUS.done, JSON.parse(SPAWN_ARGS), [[2, [[1, SPAWN_OUT]]]]), reply(3, STATUS.done, "ok")], []);
+  const r = await a.model.command(create(SessionCommandSchema, { idempotencyKey: "s", body: { case: "child", value: { childId: SUB, change: 1 } } }), "phone");
+  assert.equal(r.body.case, "rejection");
+  assert.match(String((r.body.value as any).message), /does not show that subagent at work/);
+  assert.deepEqual(keys, ["type:/agents", "escape"]);
+});
+
+test("a subagent's conversation is not a session: its summary names a parent; undecided, it counts as the CLI's own", async () => {
+  // This test's own process holds no presence lock.
+  assert.equal(await ownConversation(SUB, process.pid, () => "1b4a2d50-0c9b-4ac0-ab26-4a2a6fc88066", 0), false);
+  assert.equal(await ownConversation(SUB, process.pid, () => undefined, 0), true);
+  let n = 0;
+  assert.equal(await ownConversation(SUB, process.pid, () => (++n > 2 ? "1b4a2d50-0c9b-4ac0-ab26-4a2a6fc88066" : undefined), 5000), false, "the parent named a little later");
+});
+
+test("a command still running when its turn ends is a background command, stopped from /tasks, ended when its step says so", async () => {
+  const keys: string[] = [];
+  let open = false;
+  let at = 0;
+  const RUN = { CommandLine: "sleep 300", WaitMsBeforeAsync: "500" };
+  const tasks = () =>
+    [RULE, ">", RULE, "Tasks", "Agent Backgrounded", `${at === 0 ? ">" : " "} ● [04:30:10] sleep 300                       cancelled`, `${at === 1 ? ">" : " "} ● [04:30:14] sleep 300                         running`, "Keyboard: ↑/↓ Navigate  ←/→ Page  enter View output  k Kill Task  x Remove Task From List"].join("\n");
+  const sent: SessionEvent[] = [];
+  const a = new AgySession({
+    version: "1", emit: (b) => sent.push(...b), quietMs: 0,
+    terminal: {
+      screen: async () => (open ? tasks() : screen([])),
+      type: async (x) => void (keys.push(`type:${x}`), (open = x === "/tasks")),
+      key: async (k) => {
+        keys.push(k);
+        if (k === "down") at = Math.min(1, at + 1);
+        if (k === "up") at = Math.max(0, at - 1);
+        if (k === "escape") open = false;
+        if (k === "k" && at === 1) setTimeout(() => a.steps([tool(2, STATUS.cancelled, RUN, [[2, [[1, "Command was terminated by signal or canceled."]]]])]), 50);
+      },
+    },
+  });
+  a.start({ id: "5e551011-0000-4000-8000-000000000006", folder: "/w" }, [user(0, "go"), reply(1, STATUS.done, "", "", [["c1", "run_command", JSON.stringify(RUN)]]), tool(2, STATUS.running, RUN), reply(3, STATUS.done, "started")], []);
+  a.turnEnded();
+  let s = reduce(emptyState(), (a.model.flush(), sent));
+  const k = s.children.find((c) => c.id === "bg.2")!;
+  assert.deepEqual([k.kind, k.title, k.state?.status, k.canStop], [3, "sleep 300", 2, true]);
+  const r = await a.model.command(create(SessionCommandSchema, { idempotencyKey: "bg", body: { case: "child", value: { childId: "bg.2", change: 1 } } }), "phone");
+  assert.equal(r.body.case, "accepted", JSON.stringify(r.body.value));
+  assert.deepEqual(keys, ["type:/tasks", "down", "k", "escape"]);
+  s = reduce(emptyState(), (a.model.flush(), sent));
+  assert.deepEqual([s.children[0]!.state?.status, s.children[0]!.state?.stopReason, s.children[0]!.canStop], [1, 2, false]);
 });

@@ -175,3 +175,41 @@ function waitingOf(p: Uint8Array | undefined): Waiting {
   if (q) w.question = { text: str(q, 1) ?? "", options: all(q, 2).map((o) => str(o, 2) ?? "") };
   return w;
 }
+
+// --- a generation's tokens ------------------------------------------------------------
+
+/** What one generation used (table `gen_metadata`), as far as it says. */
+export interface GenUsage {
+  /** The context as the generation sent it, and the model's window. */
+  context?: bigint;
+  window?: bigint;
+  input?: bigint;
+  output?: bigint;
+  cacheRead?: bigint;
+}
+
+function num(b: Uint8Array | undefined, n: number): bigint | undefined {
+  const f = tryFields(b).find((x) => x.n === n && x.wire === 0);
+  return f ? (f.v as bigint) : undefined;
+}
+
+/**
+ * A generation's tokens: 1.4 holds the tokens sent (2), written (3) and read
+ * from the cache (5); 1.9.10 the context's size (1) and the window (4), the
+ * figures the CLI's /context shows.
+ */
+export function genUsage(data: Uint8Array | null | undefined): GenUsage {
+  const g = all(data ?? undefined, 1)[0];
+  const t = all(g, 4)[0];
+  const c = all(g, 9, 10)[0];
+  const u: GenUsage = {};
+  const set = (k: keyof GenUsage, v: bigint | undefined) => {
+    if (v !== undefined) u[k] = v;
+  };
+  set("context", num(c, 1));
+  set("window", num(c, 4));
+  set("input", num(t, 2));
+  set("output", num(t, 3));
+  set("cacheRead", num(t, 5));
+  return u;
+}

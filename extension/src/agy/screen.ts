@@ -81,3 +81,23 @@ export function inputEmpty(screen: string): boolean | undefined {
   // The placeholder the CLI shows in an empty line, in its words.
   return typed === "" || /^[\w-]+ mode: .*\(shift\+tab to cycle\)$/.test(typed);
 }
+
+/** The CLI's modes, in the order Shift+Tab steps through them. */
+export const MODES = ["auto", "plan", "default", "accept-edits"] as const;
+export type Mode = (typeof MODES)[number];
+
+/**
+ * The mode the idle footer names ("? for shortcuts  plan · Gemini Neon ·
+ * low"): the default mode is named by none. Undefined when the footer is
+ * not the idle one, or names nothing (as before a new conversation's first
+ * reply).
+ */
+export function footerMode(screen: string): Mode | undefined {
+  const last = screen.split("\n").filter((l) => l.trim()).at(-1) ?? "";
+  if (!/\? for shortcuts/.test(last)) return undefined;
+  const parts = last.replace(/^.*?\? for shortcuts/, "").split(/\s+·\s+|\s{2,}/).map((p) => p.trim()).filter(Boolean);
+  // A footer that names no model either says nothing of the mode.
+  if (!parts.length) return undefined;
+  const named = MODES.find((m) => m !== "default" && parts[0] === m);
+  return named ?? "default";
+}

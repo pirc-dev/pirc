@@ -4,8 +4,10 @@
 // The PiRC plugin for agy runs this from the CLI's hooks:
 //
 //   node hook.mjs                     a hook (hook.ts), which starts this
-//   node bridge.mjs <conversation> <agy's pid> [<folder>]
-//                                     the bridge for one conversation
+//   node bridge.mjs <conversation> <agy's pid> [<folder> [<replaced>]]
+//                                     the bridge for one conversation; one
+//                                     that took another's place in the CLI
+//                                     (/clear, /resume, /fork) names it
 //   node bridge.mjs --pending <agy's pid> [<folder>]
 //                                     the bridge for a CLI not yet given its
 //                                     first prompt, which pircd starts
@@ -20,6 +22,9 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
+import { spawn } from "node:child_process";
+
+import { DatabaseSync } from "node:sqlite";
 
 import { create } from "@bufbuild/protobuf";
 import { ManifestSchema } from "@pirc/protocol/local";
@@ -40,6 +45,8 @@ import { openedOf, terminalOf } from "./terminal.ts";
 import { launchCommand } from "./launch.ts";
 import { agyPastSessions } from "./past.ts";
 import { openStore } from "./store.ts";
+import { agyCommands } from "./commands.ts";
+import { heldConversation, ownConversation } from "./held.ts";
 import { agyClaim, claim, conversationFile, ID, STATE } from "./files.ts";
 
 declare const PIRC_VERSION: string;
@@ -112,7 +119,25 @@ function models(agy: string | undefined, log: (s: string) => void): { now: Model
 // A bridge follows the conversation its hook named, or, started before the
 // CLI's first prompt (--pending, by pircd), shows a session with none yet
 // and follows the conversation that prompt makes.
-async function bridge(given: string | undefined, agyPid: number, folder: string): Promise<void> {
+// Says that a bridge for this conversation is connected to pircd.
+const upFile = (conv: string) => join(STATE, `${conv}.up`);
+
+// The conversation that started this one as its subagent, from the CLI's summaries.
+function parentOf(conv: string): string | undefined {
+  try {
+    const db = new DatabaseSync(join(AGY_HOME, "conversation_summaries.db"), { readOnly: true });
+    try {
+      const r = db.prepare("SELECT parent_conversation_id AS p FROM conversation_summaries WHERE conversation_id = ?").get(conv) as { p?: string } | undefined;
+      return r?.p || undefined;
+    } finally {
+      db.close();
+    }
+  } catch {
+    return undefined;
+  }
+}
+
+async function bridge(given: string | undefined, agyPid: number, folder: string, replaces?: string): Promise<void> {
   const held: (() => void)[] = [];
   const release = (): void => {
     for (const r of held.splice(0).reverse()) r();
@@ -125,6 +150,9 @@ async function bridge(given: string | undefined, agyPid: number, folder: string)
   };
   for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(sig, () => stop());
   const wait = join(STATE, `${agyClaim(agyPid)}.wait`);
+  // A subagent's conversation runs its hooks too: it is shown as a task of
+  // its parent's session (model.ts), not as a session.
+  if (given && !(await ownConversation(given, agyPid, parentOf))) return;
   if (given) {
     const c = claim(given);
     if (!c) return;
@@ -134,9 +162,16 @@ async function bridge(given: string | undefined, agyPid: number, folder: string)
     if (existsSync(wait)) writeFileSync(conversationFile(agyPid), given, { mode: 0o600 });
   }
   // Says to pircd that a bridge is at this CLI.
-  const atCli = claim(agyClaim(agyPid));
+  // One that takes a conversation from another bridge (a /clear) gets it
+  // once that one lets go: tried again on each tick.
+  let atCli = claim(agyClaim(agyPid));
   if (atCli) held.push(atCli, () => rmSync(conversationFile(agyPid), { force: true }));
   else if (!given) return;
+  const takeCli = () => {
+    if (atCli) return;
+    atCli = claim(agyClaim(agyPid));
+    if (atCli) held.push(atCli, () => rmSync(conversationFile(agyPid), { force: true }));
+  };
   if (!given) {
     rmSync(conversationFile(agyPid), { force: true });
     writeFileSync(wait, String(process.pid), { mode: 0o600 });
@@ -178,6 +213,8 @@ async function bridge(given: string | undefined, agyPid: number, folder: string)
         connected: (sendFrame, version) => {
           toPircd = sendFrame;
           adapter.onConnected(version);
+          // For the bridge whose conversation this one took: pircd has it now.
+          if (conv) writeFileSync(upFile(conv), String(process.pid), { mode: 0o600 });
         },
         lost: () => {
           toPircd = undefined;
@@ -214,8 +251,10 @@ async function bridge(given: string | undefined, agyPid: number, folder: string)
     saveFile: (sessionId, client, a) => (a.path ? files.takeFile(sessionId, client, a.name, a.mediaType, a.path) : files.saveWhole(sessionId, client, a.name, a.mediaType, a.inline)),
     keepDefault: (change) => keepDefault(join(AGY_HOME, "settings.json"), change),
     launchId: env[LAUNCH_ENV],
+    replaces,
     marks,
     place: () => places.current,
+    commands: () => agyCommands(),
     log,
   });
   const places = new PlaceTracker(
@@ -313,6 +352,7 @@ async function bridge(given: string | undefined, agyPid: number, folder: string)
     agy.start({ id: conv, folder, model: lastModel() }, read(), m.now);
     adapter.add(agy.model);
     places.watch();
+    held.push(() => rmSync(upFile(conv), { force: true }));
     s.start({ sessionId: conv, cwd: folder, file: "", echo: false });
     void m.fresh.then((list) => list && agy.setModels(list));
   } else {
@@ -331,21 +371,80 @@ async function bridge(given: string | undefined, agyPid: number, folder: string)
     // None yet.
   }
   let closed = false;
-  const quit = () => {
+  const quit = (reason = 1, replacedBy = "") => {
     if (closed) return;
     closed = true;
     places.stop();
-    agy.ended();
+    agy.ended(reason, replacedBy);
     adapter.remove(agy.model.sessionId);
     s.end();
     store.close();
+    for (const st of subStores.values()) st.close();
     release();
     setTimeout(() => process.exit(0), 500).unref();
   };
-  stop = quit;
+  stop = () => quit();
   let beat = 0;
+  // Its subagents' conversations, each read as the session's own is, and
+  // whether each still runs, as the CLI's summaries say.
+  const subStores = new Map<string, Awaited<ReturnType<typeof openStore>>>();
+  const opening = new Set<string>();
+  const subagents = () => {
+    const ids = agy.subagentIds();
+    if (!ids.length) return;
+    let running = new Map<string, boolean>();
+    try {
+      const db = new DatabaseSync(join(AGY_HOME, "conversation_summaries.db"), { readOnly: true });
+      try {
+        const rows = db.prepare(`SELECT conversation_id AS id, status, not_fully_idle AS busy FROM conversation_summaries WHERE conversation_id IN (${ids.map(() => "?").join(",")})`).all(...ids) as { id: string; status: string; busy: number }[];
+        running = new Map(rows.map((r) => [r.id, r.status !== "CASCADE_RUN_STATUS_IDLE" || !!Number(r.busy)]));
+      } finally {
+        db.close();
+      }
+    } catch (e) {
+      log(`the CLI's summaries: ${(e as Error).message}`);
+    }
+    for (const id of ids) {
+      const path = join(AGY_HOME, "conversations", `${id}.db`);
+      const st = subStores.get(id);
+      if (!st && !opening.has(id) && existsSync(path)) {
+        opening.add(id);
+        void openStore(path).then(
+          (x) => (closed ? x.close() : subStores.set(id, x)),
+          (e: Error) => log(`subagent ${id}: ${e.message}`),
+        ).finally(() => opening.delete(id));
+        continue;
+      }
+      if (st) agy.subagentSteps(id, st.read());
+      if (running.has(id)) agy.subagentRunning(id, running.get(id)!);
+    }
+  };
+  // The conversation the CLI holds: another than this one once /clear,
+  // /resume or /fork has put one in its place, which a bridge of its own
+  // then follows.
+  let asking = false;
+  const switched = async () => {
+    asking = true;
+    try {
+      const now = await heldConversation(agyPid);
+      if (closed || !now || now === conv) return;
+      const reason = agy.endingAs(existsSync(join(AGY_HOME, "conversations", `${now}.db`)) && hasPrompt(join(AGY_HOME, "conversations", `${now}.db`)));
+      log(`conversation ${conv}: the CLI now holds ${now}`);
+      // The new conversation's bridge first, and this one ends once pircd
+      // has that one's session, so that the end names a session there.
+      rmSync(upFile(now), { force: true });
+      if (alive()) spawn(process.execPath, [join(HERE, "bridge.mjs"), now, String(agyPid), folder, conv], { detached: true, stdio: "ignore", env, cwd: folder || undefined }).unref();
+      for (let i = 0; i < 50 && !closed && !existsSync(upFile(now)); i++) await new Promise((r) => setTimeout(r, 100));
+      quit(reason, now);
+    } catch (e) {
+      log(`which conversation the CLI holds: ${(e as Error).message}`);
+    } finally {
+      asking = false;
+    }
+  };
   const tick = () => {
     if (closed) return;
+    takeCli();
     try {
       const changed = read();
       if (changed.length) agy.steps(changed);
@@ -362,7 +461,12 @@ async function bridge(given: string | undefined, agyPid: number, folder: string)
         agy.turnEnded();
       }
       void agy.tick();
-      if (++beat % 20 === 0 && !alive()) return quit();
+      ++beat;
+      if (beat % 10 === 0) agy.usage(store.usage());
+      if (beat % 10 === 5 && !asking) void switched();
+      if (beat % 200 === 0) agy.listCommands();
+      if (beat % 5 === 2) subagents();
+      if (beat % 20 === 0 && !alive()) return quit();
     } catch (e) {
       log(`reading the conversation: ${(e as Error).message}`);
     }
@@ -371,9 +475,25 @@ async function bridge(given: string | undefined, agyPid: number, folder: string)
   tick();
 }
 
+// Whether a conversation's store holds a prompt: one resumed or forked
+// does, one /clear made does not.
+function hasPrompt(path: string): boolean {
+  try {
+    const db = new DatabaseSync(path, { readOnly: true });
+    try {
+      return !!db.prepare("SELECT 1 FROM steps WHERE step_type = 14 LIMIT 1").get();
+    } finally {
+      db.close();
+    }
+  } catch {
+    return false;
+  }
+}
+
 const arg = process.argv[2];
-if (arg && (ID.test(arg) || arg === "--pending") && Number(process.argv[3]) > 0) await bridge(arg === "--pending" ? undefined : arg, Number(process.argv[3]), process.argv[4] || process.cwd());
+const replaced = process.argv[5];
+if (arg && (ID.test(arg) || arg === "--pending") && Number(process.argv[3]) > 0) await bridge(arg === "--pending" ? undefined : arg, Number(process.argv[3]), process.argv[4] || process.cwd(), replaced && ID.test(replaced) ? replaced : undefined);
 else {
-  console.error("usage: node bridge.mjs <conversation id> | --pending <agy's pid> [<folder>]");
+  console.error("usage: node bridge.mjs <conversation id> | --pending <agy's pid> [<folder> [<conversation it replaces>]]");
   process.exit(2);
 }

@@ -14,6 +14,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { agyClaim, conversationFile, ID, running, STATE } from "./files.ts";
+import { heldConversationSync } from "./held.ts";
 
 async function hook(): Promise<void> {
   let input = "";
@@ -37,6 +38,9 @@ async function hook(): Promise<void> {
   // A bridge that took this CLI before its first prompt follows the
   // conversation that prompt made.
   if (existsSync(join(STATE, `${agyClaim(process.ppid)}.wait`)) && running(agyClaim(process.ppid))) {
+    // Not a subagent's: the CLI holds the lock of its own conversation.
+    const held = heldConversationSync(process.ppid);
+    if (held && held !== conv) return;
     writeFileSync(conversationFile(process.ppid), conv, { mode: 0o600 });
     return;
   }
