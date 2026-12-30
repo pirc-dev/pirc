@@ -37,7 +37,8 @@ export function pendingOn(sessions: SessionView[], host: string): { launch: Pend
   const out = new Map<string, { launch: PendingLaunchView; via: SessionView }>();
   for (const s of sessions) {
     if (hostOf(s) !== host) continue;
-    for (const l of s.sessionModel?.pendingLaunches ?? []) {
+    // A session's, or a launcher's where the computer runs none.
+    for (const l of s.sessionModel?.pendingLaunches ?? s.pendingLaunches ?? []) {
       const had = out.get(l.launchId);
       if (!had || l.screenAt > had.launch.screenAt) out.set(l.launchId, { launch: l, via: s });
     }
@@ -51,8 +52,12 @@ export function pendingFor(sessions: SessionView[], beside: SessionView, launchI
   return pendingOn([beside, ...sessions], hostOf(beside)).find((x) => x.launch.launchId === launchId);
 }
 
+// The agents' own names, for a computer that has not said them (one that
+// runs no session).
+const NAMES: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", agy: "Antigravity", pi: "pi" };
+
 function agentLabel(l: PendingLaunchView, via: SessionView): string {
-  return via.sessionModel?.agentsHere.find((a) => a.id === l.agent)?.name || l.agent || "The agent";
+  return via.sessionModel?.agentsHere.find((a) => a.id === l.agent)?.name || NAMES[l.agent] || l.agent || "The agent";
 }
 
 const key = "min-w-11 h-10 rounded-[10px] border border-rule bg-card px-2.5 text-[14px] font-medium text-ink disabled:opacity-40 active:bg-wash";

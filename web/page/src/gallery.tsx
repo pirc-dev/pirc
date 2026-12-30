@@ -624,6 +624,11 @@ if (screen === "pending") sessions[0] = {
     ],
   }),
 };
+// screen=waiting: Claude Code launched on nas, which runs no session,
+// waiting at a question in its terminal.
+if (screen === "waiting") launchers[0] = { session: { ...launchers[0]!.session, pendingLaunches: [
+  { launchId: "L3", agent: "claude-code", folder: "~/untrusted", name: "", state: 1, openedAt: now - 20_000, screenAt: now, why: "", screen: " Do you trust the files in this folder?\n\n ~/untrusted\n\n ❯ 1. Yes, I trust this folder\n   2. No, exit" },
+] } };
 // The chat a question holds up: its command, not yet run.
 const planned = tool("plan_mode_complete", {}, "## Tiny todo app\n\nA single-file Python CLI that keeps todos in `todo.json`.\n\n### Commands\n\n- `add <text>` adds a task\n- `list` shows them, open first\n- `done <id>` marks one done\n- `rm <id>` removes one\n\n### Storage\n\n`todo.json` in the current folder, written whole on each change; a missing file is an empty list.\n\n### Checks\n\nRun each command in a scratch folder and compare the output.");
 const waiting: ChatItem[] = [
@@ -642,7 +647,8 @@ function Gallery() {
   const [open, setOpen] = useState<string>();
   // A subagent's chat, opened from the background tasks (&child=a1|r1|t1).
   const [child, setChild] = useState<string | undefined>(new URLSearchParams(location.search).get("child") ?? undefined);
-  const [scope, setScope] = useState<Scope>({});
+  // &host=<name>: that machine's own page.
+  const [scope, setScope] = useState<Scope>(() => { const h = new URLSearchParams(location.search).get("host"); return h ? { host: h } : {}; });
   const [settings, setSettings] = useState(screen === "settings");
   const relay = sessions[3];
   if (new URLSearchParams(location.search).get("pi") === "settings" && relay.sessionModel) relay.sessionModel.settings = PI_SETTINGS;

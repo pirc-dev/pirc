@@ -346,6 +346,9 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
   };
   const hosts = new Map<string, SessionView[]>();
   for (const s of listedHere) if (!pinnedIds.has(s.id)) hosts.set(hostOf(s), [...(hosts.get(hostOf(s)) ?? []), s]);
+  // A machine with no sessions is listed while an agent waits there at
+  // startup, for its card.
+  if (!host && !group) for (const l of liveLaunchers) if (!hosts.has(hostOf(l)) && pendingOn([l], hostOf(l)).length) hosts.set(hostOf(l), []);
   const why = (h: string, l: Launcher) => setNotice({ text: l.offlineSince ? `Can't start agents on ${h}: it has been offline since ${since(l.offlineSince, now)}.` : `Can't start agents on ${h}: ${l.session.launcherUnavailable}`, bad: true });
   const found = useMemo(() => (query.trim() ? rank(query, listedHere, searched, title) : []),
     // listedHere is derived from these.
@@ -481,6 +484,8 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
       {/* None yet is not none: grey rows while the list comes, and
           nothing while the relay is out of reach (the banner says why). */}
       {shown.length === 0 && p.listing === "loading" && <Pending />}
+      {/* Agents waiting at startup on this machine, which runs no session. */}
+      {shown.length === 0 && host && !group && pendingOn(startOn(host), host).map((x) => <PendingLaunchCard key={x.launch.launchId} launch={x.launch} via={x.via} />)}
       {shown.length === 0 && host && !group && launcherOf(host) && (
         <div className="flex flex-col items-start gap-2.5 px-8 py-16">
           <h2 className="font-read text-2xl">No agents running</h2>
@@ -662,7 +667,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
       <section key={h}>
         {fold(hostKey, h, list, { host: h }, oneGroup(list) ? { sessions: list, at: oneGroup(list)!, from: startOn(h) } : undefined)}
         {/* Agents waiting at startup, before any session: their terminals. */}
-        {pendingOn(p.sessions, h).map((x) => <PendingLaunchCard key={x.launch.launchId} launch={x.launch} via={x.via} />)}
+        {pendingOn([...p.sessions, ...startOn(h)], h).map((x) => <PendingLaunchCard key={x.launch.launchId} launch={x.launch} via={x.via} />)}
         {isOpen(hostKey) && (
           <>
             {/* Those in no folder first, straight under the host's name,
