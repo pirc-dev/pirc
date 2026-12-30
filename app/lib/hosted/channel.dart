@@ -193,9 +193,6 @@ class HostedChannel {
   /// sent a v2 frame.
   var speaksV2 = false;
 
-  // The computer's first v2 frame came: it took the hello.
-  var _heardV2 = false;
-
   // Counts flagged countFlag both ways (channel.proto): the computer offered
   // it and this side said so.
   var _apart = false;
@@ -303,12 +300,13 @@ class HostedChannel {
     if (phase != ChannelPhase.ready) return true;
     if (speaksV2) {
       if (f.whichBody() == ChannelFrame_Body.v2) {
-        _heardV2 = true;
         events.v2Frame(this, Uint8List.fromList(f.v2));
-      } else if (_heardV2 || !f.hasSession()) {
+      } else if (!f.hasSession()) {
         close(ErrorCode.ERROR_CODE_INVALID, 'a frame of today\'s protocol on a v2 channel');
       }
-      // Today's frames the computer sent before it took the hello are dropped.
+      // Today's session frames the computer queued before it took the hello
+      // are dropped, after its welcome too: an older pircd sends them in each
+      // session's turn, which can come after the welcome's.
       return true;
     }
     if (f.hasSession() && f.session.sessionId.isNotEmpty) {

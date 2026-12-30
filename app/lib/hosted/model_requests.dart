@@ -191,7 +191,12 @@ class ModelRequests {
     final listed = !link.current(instance, session);
     Future<v1.SessionMessage> run(String action, [RunAction? extra]) async {
       final a = _action(s, action);
-      if (!(listed && _listActions.contains(action)) && (a == null || !a.available)) return _invalid(id, a?.unavailableReason.isNotEmpty == true ? a!.unavailableReason : "this session's agent does not take that request; update it");
+      if (!(listed && _listActions.contains(action))) {
+        if (a == null) return _invalid(id, "this session's agent does not take that request; update it");
+        // Not now, while the agent works: busy, as today's pi says.
+        final status = s.info.state.status;
+        if (!a.available) return v1.errorReply(id, status == 2 || status == 4 ? v1.ErrorCode.ERROR_CODE_BUSY : v1.ErrorCode.ERROR_CODE_INVALID, a.unavailableReason.isNotEmpty ? a.unavailableReason : 'not now');
+      }
       return send(SessionCommand(action: (extra ?? RunAction())..id = action));
     }
 
@@ -246,7 +251,7 @@ class ModelRequests {
       case v1.SessionMessage_Body.statsRequest:
         final u = s.usage;
         return v1.SessionMessage(
-            stats: v1.Stats(requestId: id, total: u.hasCost() ? v1.Usage(cost: u.cost) : null, contextTokens: u.hasContextTokens() ? u.contextTokens : null, contextWindow: u.contextWindow));
+            stats: v1.Stats(requestId: id, total: v1.Usage(cost: u.cost, inputTokens: u.inputTokens, outputTokens: u.outputTokens, cacheReadTokens: u.cacheReadTokens, cacheWriteTokens: u.cacheWriteTokens), contextTokens: u.hasContextTokens() ? u.contextTokens : null, contextWindow: u.contextWindow));
       case v1.SessionMessage_Body.listCommands:
         // As derive.ts has it. Without `all`, today's set: what runs as
         // itself from here, and nothing an action, a setting or the

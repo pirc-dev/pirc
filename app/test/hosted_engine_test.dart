@@ -33,12 +33,13 @@ class _Events implements ChannelEvents {
   final states = <(Int64, Uint8List?)>[];
   final sessions = <SessionFrame>[];
   final closes = <String>[];
+  final v2s = <Uint8List>[];
   @override
   void listState(HostedChannel ch, Int64 counter, Uint8List? newer) => states.add((counter, newer));
   @override
   void session(HostedChannel ch, SessionFrame s) => sessions.add(s);
   @override
-  void v2Frame(HostedChannel ch, Uint8List frame) {}
+  void v2Frame(HostedChannel ch, Uint8List frame) => v2s.add(frame);
   @override
   void closed(HostedChannel ch, String why) => closes.add(why);
 }
@@ -275,6 +276,26 @@ void main() {
       expect(read(t, c.sent, from: n).single.session.message, [9]);
       c.ch.message(piece(t, ChannelFrame(session: SessionFrame(sessionId: 's1', announcement: [1]))));
       expect(c.events.sessions.single.announcement, [1]);
+    });
+
+    test("a v2 channel drops a session frame of today's protocol, before the computer's first v2 frame or after it; any other of today's ends it", () {
+      final c = open();
+      final t = c.handshake();
+      read(t, c.sent);
+      c.ch.message(piece(t, ChannelFrame(listState: ListState(counter: Int64.ONE, models: [2]))));
+      expect(c.ch.sendV2(Uint8List(0)), isTrue);
+      final announce = ChannelFrame(session: SessionFrame(sessionId: 'a', announcement: [1]));
+      c.ch.message(piece(t, announce));
+      c.ch.message(piece(t, ChannelFrame(v2: [7])));
+      // An older pircd sends what it queued in each session's turn, some
+      // after the welcome.
+      c.ch.message(piece(t, announce));
+      expect(c.events.sessions, isEmpty);
+      expect(c.events.v2s.single, [7]);
+      expect(c.events.closes, isEmpty);
+      expect(c.ch.ready, isTrue);
+      c.ch.message(piece(t, ChannelFrame(listState: ListState(counter: Int64(2)))));
+      expect(c.events.closes.single, contains("today's protocol on a v2 channel"));
     });
 
     test('at most 16 messages in flight until the computer counts them', () {

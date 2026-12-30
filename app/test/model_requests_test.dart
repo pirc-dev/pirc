@@ -201,6 +201,27 @@ void main() {
     expect(u.complete, isTrue);
   });
 
+  test("stats as derive.ts gives them: the cost and every token count; none said, zeros", () async {
+    var (_, r) = await ask(v1.SessionMessage(statsRequest: v1.StatsRequest(requestId: 'u1')));
+    expect(r!.stats.total.cost, 0);
+    expect(r.stats.total.inputTokens, Int64.ZERO);
+    host(HostFrame(changes: Changes(ref: ref, seq: Int64(2), events: [SessionEvent(usage: Usage(cost: 0.5, inputTokens: Int64(1200), outputTokens: Int64(300), cacheReadTokens: Int64(4000), cacheWriteTokens: Int64(80), contextTokens: Int64(9000), contextWindow: Int64(200000)))])));
+    (_, r) = await ask(v1.SessionMessage(statsRequest: v1.StatsRequest(requestId: 'u2')));
+    final u = r!.stats.total;
+    expect([u.cost, u.inputTokens, u.outputTokens, u.cacheReadTokens, u.cacheWriteTokens], [0.5, Int64(1200), Int64(300), Int64(4000), Int64(80)]);
+    expect(r.stats.contextTokens, Int64(9000));
+  });
+
+  test("an action not available: busy while the agent works, else invalid, with its reason or \"not now\"", () async {
+    var (cmd, r) = await ask(v1.SessionMessage(compact: v1.Compact(requestId: 'b1')));
+    expect(cmd, isNull);
+    expect(r!.error.code, v1.ErrorCode.ERROR_CODE_INVALID);
+    host(HostFrame(snapshot: Snapshot(ref: ref, epoch: 'e2', seq: Int64(1), state: SessionState(info: SessionInfo(state: State(status: 2)), actions: Actions(actions: [Action(id: 'compact', available: false)])))));
+    (cmd, r) = await ask(v1.SessionMessage(compact: v1.Compact(requestId: 'b2')));
+    expect(r!.error.code, v1.ErrorCode.ERROR_CODE_BUSY);
+    expect(r.error.message, 'not now');
+  });
+
   test('commands as derive.ts lists them: without `all` only what runs as itself; with it every one, with how each runs', () async {
     final (_, today) = await ask(v1.SessionMessage(listCommands: v1.ListCommands(requestId: 'c1')));
     expect([for (final c in today!.commands.commands) c.name], ['review']);
