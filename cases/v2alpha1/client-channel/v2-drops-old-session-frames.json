@@ -1,0 +1,12 @@
+{
+  "about": "A channel that speaks v2 drops a session frame of today's protocol, before the computer's first v2 frame (the welcome) and after it, and stays open: an older pircd sends the announcements it queued in each session's turn, some after the welcome (relay-client 7f3ce70c).",
+  "steps": [
+    { "in": { "listState": { "counter": "1", "models": [2] } } },
+    { "hello": true },
+    { "in": { "session": { "sessionId": "a", "instanceId": "i", "announcement": "AQ==" } } },
+    { "in": { "v2": "" } },
+    { "in": { "session": { "sessionId": "b", "instanceId": "i", "announcement": "AQ==" } } },
+    { "got": ["listState", "v2"] },
+    { "closed": false }
+  ]
+}

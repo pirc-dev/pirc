@@ -1,0 +1,88 @@
+{
+  "about": "What an old client asks, as the model command, the computer request or the reply it becomes (README, 'What old clients ask'). Every implementation of it runs these: pircd's derive.ts translate() and the app's hosted/model_requests.dart.",
+  "state": {
+    "info": { "folder": "/w/app", "agent": { "id": "pi" }, "state": { "status": 1 } },
+    "actions": {
+      "actions": [
+        { "id": "stop", "available": true },
+        { "id": "compact", "available": true },
+        { "id": "clear", "available": true },
+        { "id": "rename", "available": true },
+        { "id": "fork", "available": true },
+        { "id": "clone", "available": false, "unavailableReason": "not while it compacts" },
+        { "id": "resume", "available": true },
+        { "id": "pi/reload", "available": true },
+        { "id": "navigate", "available": true },
+        { "id": "quit", "available": true },
+        { "id": "mute", "available": true },
+        { "id": "unmute", "available": true },
+        { "id": "pin", "available": true },
+        { "id": "unpin", "available": true },
+        { "id": "hide", "available": true },
+        { "id": "unhide", "available": true }
+      ]
+    },
+    "settings": {
+      "settings": [
+        { "id": "model", "category": 1, "scope": 1, "current": "a/one", "values": [{ "id": "a/one", "label": "One" }, { "id": "a/two", "label": "Two", "reasoning": true, "contextWindow": "200000" }] },
+        { "id": "effort", "category": 2, "scope": 1, "current": "low", "values": [{ "id": "low" }, { "id": "high" }] }
+      ]
+    },
+    "usage": { "cost": 1.5, "currency": "USD", "inputTokens": "1000", "outputTokens": "200", "cacheReadTokens": "300", "cacheWriteTokens": "40", "contextTokens": "5000", "contextWindow": "200000" },
+    "commands": {
+      "commands": [
+        { "name": "review", "description": "Review the diff", "kind": 2 },
+        { "name": "deploy", "description": "Ship it", "kind": 3, "argumentHint": "<env>" },
+        { "name": "new", "description": "A new session", "action": "clear" },
+        { "name": "model", "description": "Pick a model", "setting": "model" },
+        { "name": "login", "description": "At the terminal", "atComputer": true }
+      ]
+    },
+    "requests": [
+      { "id": "q1", "revision": 2, "title": "Run make?", "permission": { "options": [{ "id": "here", "label": "At the computer", "atComputer": true }, { "id": "yes", "label": "Yes" }, { "id": "no", "label": "No", "takesReply": true }] } },
+      { "id": "q2", "revision": 1, "form": { "questions": [{ "id": "f1", "kind": 3, "text": "Sure?" }] } },
+      { "id": "q3", "revision": 1, "atComputer": true, "title": "In the terminal" }
+    ]
+  },
+  "cases": [
+    { "name": "prompt", "request": { "prompt": { "requestId": "r1", "text": "hello /review" } }, "command": { "idempotencyKey": "v1:r1", "prompt": { "text": "hello /review", "delivery": 1 } } },
+    { "name": "abort", "request": { "abort": { "requestId": "r1" } }, "command": { "idempotencyKey": "v1:r1", "action": { "id": "stop" } } },
+    { "name": "compact with instructions", "request": { "compact": { "requestId": "r1", "instructions": "keep the plan" } }, "command": { "idempotencyKey": "v1:r1", "action": { "id": "compact", "text": "keep the plan" } } },
+    { "name": "new session", "request": { "newSession": { "requestId": "r1" } }, "command": { "idempotencyKey": "v1:r1", "action": { "id": "clear" } } },
+    { "name": "rename", "request": { "rename": { "requestId": "r1", "name": "tests" } }, "command": { "idempotencyKey": "v1:r1", "action": { "id": "rename", "text": "tests" } } },
+    { "name": "fork", "request": { "fork": { "requestId": "r1", "entryId": "e7" } }, "command": { "idempotencyKey": "v1:r1", "action": { "id": "fork", "entryId": "e7" } } },
+    { "name": "resume", "request": { "resume": { "requestId": "r1", "path": "/s/a.jsonl" } }, "command": { "idempotencyKey": "v1:r1", "action": { "id": "resume", "ref": "/s/a.jsonl" } } },
+    { "name": "reload, pi's", "request": { "reload": { "requestId": "r1" } }, "command": { "idempotencyKey": "v1:r1", "action": { "id": "pi/reload" } } },
+    { "name": "navigate", "request": { "navigateTree": { "requestId": "r1", "entryId": "e3", "summarize": true } }, "command": { "idempotencyKey": "v1:r1", "action": { "id": "navigate", "entryId": "e3", "summarize": true } } },
+    { "name": "stop", "request": { "stop": { "requestId": "r1" } }, "command": { "idempotencyKey": "v1:r1", "action": { "id": "quit" } } },
+    { "name": "mute", "request": { "setMuted": { "requestId": "r1", "muted": true } }, "command": { "idempotencyKey": "v1:r1", "action": { "id": "mute" } } },
+    { "name": "unmute", "request": { "setMuted": { "requestId": "r1" } }, "command": { "idempotencyKey": "v1:r1", "action": { "id": "unmute" } } },
+    { "name": "pin at a place", "request": { "setPinned": { "requestId": "r1", "pinned": 3 } }, "command": { "idempotencyKey": "v1:r1", "action": { "id": "pin", "pinned": 3 } } },
+    { "name": "unpin", "request": { "setPinned": { "requestId": "r1" } }, "command": { "idempotencyKey": "v1:r1", "action": { "id": "unpin" } } },
+    { "name": "hide", "request": { "setHidden": { "requestId": "r1", "hidden": true } }, "command": { "idempotencyKey": "v1:r1", "action": { "id": "hide" } } },
+    { "name": "unhide", "request": { "setHidden": { "requestId": "r1" } }, "command": { "idempotencyKey": "v1:r1", "action": { "id": "unhide" } } },
+    { "name": "read up to a time", "request": { "setRead": { "requestId": "r1", "at": "2026-12-30T00:00:00Z" } }, "command": { "idempotencyKey": "v1:r1", "read": { "at": "1798588800000" } } },
+    { "name": "an action that is not available", "request": { "clone": { "requestId": "r1" } }, "reply": { "error": { "requestId": "r1", "code": "ERROR_CODE_INVALID", "message": "not while it compacts" } } },
+    { "name": "list models", "request": { "listModels": { "requestId": "r1" } }, "reply": { "models": { "requestId": "r1", "models": [{ "model": { "provider": "a", "id": "one", "name": "One" } }, { "model": { "provider": "a", "id": "two", "name": "Two" }, "reasoning": true, "contextWindow": "200000" }], "current": { "model": { "provider": "a", "id": "one", "name": "One" } } } } },
+    { "name": "set a model, by provider and id", "request": { "setModel": { "requestId": "r1", "model": { "provider": "a", "id": "two" } } }, "command": { "idempotencyKey": "v1:r1", "setSetting": { "id": "model", "value": "a/two" } } },
+    { "name": "set a model it does not have", "request": { "setModel": { "requestId": "r1", "model": { "provider": "b", "id": "x" } } }, "reply": { "error": { "requestId": "r1", "code": "ERROR_CODE_INVALID", "message": "no such model for this session" } } },
+    { "name": "set the thinking level", "request": { "setThinkingLevel": { "requestId": "r1", "level": "THINKING_LEVEL_HIGH" } }, "command": { "idempotencyKey": "v1:r1", "setSetting": { "id": "effort", "value": "high" } } },
+    { "name": "a thinking level it does not have", "request": { "setThinkingLevel": { "requestId": "r1", "level": "THINKING_LEVEL_MAX" } }, "reply": { "error": { "requestId": "r1", "code": "ERROR_CODE_INVALID", "message": "no such thinking level for this session" } } },
+    { "name": "stats: cost and every token count", "request": { "statsRequest": { "requestId": "r1" } }, "reply": { "stats": { "requestId": "r1", "total": { "cost": 1.5, "inputTokens": "1000", "outputTokens": "200", "cacheReadTokens": "300", "cacheWriteTokens": "40" }, "contextTokens": "5000", "contextWindow": "200000" } } },
+    { "name": "commands: today's set", "request": { "listCommands": { "requestId": "r1" } }, "reply": { "commands": { "requestId": "r1", "commands": [{ "name": "review", "description": "Review the diff", "source": "COMMAND_SOURCE_PROMPT" }, { "name": "deploy", "description": "Ship it", "source": "COMMAND_SOURCE_SKILL" }] } } },
+    { "name": "list the tree", "request": { "listTree": { "requestId": "r1" } }, "command": { "idempotencyKey": "v1:r1", "listBranches": {} } },
+    { "name": "answer: an option, by its index among those shown", "request": { "answer": { "requestId": "r1", "questionId": "q1#2", "option": 0 } }, "command": { "idempotencyKey": "v1:r1", "answer": { "requestId": "q1", "revision": 2, "optionId": "yes" } } },
+    { "name": "answer: a note with an option that takes a reply is that reply", "request": { "answer": { "requestId": "r1", "questionId": "q1#2", "option": 1, "note": "run the tests first" } }, "command": { "idempotencyKey": "v1:r1", "answer": { "requestId": "q1", "revision": 2, "optionId": "no", "reply": "run the tests first" } } },
+    { "name": "answer: a confirm", "request": { "answer": { "requestId": "r1", "questionId": "q2#1", "confirmed": true } }, "command": { "idempotencyKey": "v1:r1", "answer": { "requestId": "q2", "revision": 1, "fields": [{ "questionId": "f1", "text": "yes" }] } } },
+    { "name": "answer: a question that changed since", "request": { "answer": { "requestId": "r1", "questionId": "q1#1", "option": 0 } }, "reply": { "error": { "requestId": "r1", "code": "ERROR_CODE_INVALID", "message": "the question changed" } } },
+    { "name": "answer: one already answered", "request": { "answer": { "requestId": "r1", "questionId": "q9#1", "option": 0 } }, "reply": { "error": { "requestId": "r1", "code": "ERROR_CODE_CONFLICT", "message": "already answered" } } },
+    { "name": "launch, the session's agent", "request": { "launch": { "requestId": "r1", "cwd": "/w/new", "name": "fresh" } }, "computer": { "idempotencyKey": "v1:r1", "launch": { "agent": "pi", "folder": "/w/new", "name": "fresh" } } },
+    { "name": "check a folder", "request": { "checkFolder": { "requestId": "r1", "path": "/w/x" } }, "computer": { "checkFolder": { "folder": "/w/x" } } },
+    { "name": "past sessions, this folder", "request": { "listPastSessions": { "requestId": "r1" } }, "computer": { "pastSessions": { "agent": "pi", "folder": "/w/app", "max": 200 } } },
+    { "name": "past sessions, every folder", "request": { "listPastSessions": { "requestId": "r1", "allFolders": true } }, "computer": { "pastSessions": { "agent": "pi", "max": 200 } } },
+    { "name": "an action not available while it works is busy", "state": { "info": { "folder": "/w/app", "agent": { "id": "pi" }, "state": { "status": 2 } }, "actions": { "actions": [{ "id": "compact", "available": false, "unavailableReason": "not while it works" }] } }, "request": { "compact": { "requestId": "r1" } }, "reply": { "error": { "requestId": "r1", "code": "ERROR_CODE_BUSY", "message": "not while it works" } } },
+    { "name": "reload, Claude Code's", "state": { "info": { "agent": { "id": "claude-code" } }, "actions": { "actions": [{ "id": "claude-code/reload", "available": true }] } }, "request": { "reload": { "requestId": "r1" } }, "command": { "idempotencyKey": "v1:r1", "action": { "id": "claude-code/reload" } } },
+    { "name": "an action the session does not have", "state": { "info": { "agent": { "id": "codex" } } }, "request": { "fork": { "requestId": "r1", "entryId": "e1" } }, "reply": { "error": { "requestId": "r1", "code": "ERROR_CODE_INVALID", "message": "this session's agent does not take that request; update it" } } },
+    { "name": "no model to choose", "state": { "info": { "agent": { "id": "codex" } } }, "request": { "listModels": { "requestId": "r1" } }, "reply": { "error": { "requestId": "r1", "code": "ERROR_CODE_INVALID", "message": "this session has no model to choose" } } }
+  ]
+}

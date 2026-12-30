@@ -1,0 +1,10 @@
+{
+  "about": "A computer that does not serve v2 (no 2 in ListState.models): the client cannot say hello, and today's session frames reach it.",
+  "steps": [
+    { "in": { "listState": { "counter": "1" } } },
+    { "hello": false },
+    { "in": { "session": { "sessionId": "s1", "instanceId": "i", "announcement": "AQ==" } } },
+    { "got": ["listState", "session s1"] },
+    { "closed": false }
+  ]
+}

@@ -6,8 +6,8 @@ no v2 hello, until v1alpha1 leaves pircd. Adapters then speak only local
 link version 4: the Claude Code and Codex bridges lose their stand-in pi,
 and the pi extension its v1alpha1 code, with old clients still served.
 This is the mapping, one way for what a session tells, the other for
-what an old client asks. Cases in this folder hold model events in, and
-the v1alpha1 messages out (and back).
+what an old client asks. `requests.json` holds the second: a request in,
+the command, computer request or reply out (see `../README.md`).
 
 ## The announcement, from SessionState and the computer
 

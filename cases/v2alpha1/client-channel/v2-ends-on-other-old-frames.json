@@ -1,0 +1,11 @@
+{
+  "about": "A channel that speaks v2 ends on any other frame of today's protocol: a list state after the hello.",
+  "steps": [
+    { "in": { "listState": { "counter": "1", "models": [2] } } },
+    { "hello": true },
+    { "in": { "v2": "" } },
+    { "in": { "listState": { "counter": "2" } } },
+    { "got": ["listState", "v2"] },
+    { "closed": true }
+  ]
+}

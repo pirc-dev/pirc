@@ -11,6 +11,18 @@ schema; the schema is made to fit them, then every implementation is.
   launching an agent, checking a folder, past sessions.
 - `selfhosted/`: the same over a self-hosted relay (`v1alpha1`), where
   pircd holds one connection per agent's instance.
+- `derive/`: what an old client asks, as the model command, computer
+  request or reply it becomes (`requests.json`: a session's state, then
+  cases of a request and its `command`, `computer` or `reply`). Run by
+  `extension/test/derive-cases.test.ts` against pircd's `derive.ts` and by
+  `app/test/derive_cases_test.dart` against the app's
+  `hosted/model_requests.dart`.
+- `client-channel/`: a client's end of a channel to a computer, after its
+  list: the computer's frames in (`in`), the client's v2 hello (`hello`,
+  whether it went), what the client was told since the last check (`got`)
+  and whether the channel ended (`closed`). Run by
+  `relay-client/test/client-channel-cases.test.ts` and
+  `app/test/client_channel_cases_test.dart`.
 - `session/`: a session's content (the log, requests, settings,
   children, the queue, actions) as every holder applies it
   (`protocol/session.ts`). A `snapshot` step is a client taking a
