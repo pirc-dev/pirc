@@ -11,6 +11,7 @@
 // runs (while idle it starts the CLI's rewind); a choice by its number,
 // only while the screen shows the choices it was read from.
 import { create } from "@bufbuild/protobuf";
+import { agent } from "@pirc/protocol/agents";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { Place } from "@pirc/protocol";
 import type { Attachment, EntrySchema, Option, Request } from "@pirc/protocol/session";
@@ -25,7 +26,8 @@ import { AGENTS, cursorLine, labelOf, type Panel, showsCommand, spawnedOf, TASKS
 import { choices, footer, footerMode, footerModel, inputEmpty, MODES, type Choice, type Mode } from "./screen.ts";
 import { STATUS, TYPE, type Call, type Step } from "./steps.ts";
 
-export const AGENT = { id: "agy", name: "Antigravity" };
+const SELF = agent("agy");
+export const AGENT = { id: SELF.id, name: SELF.name };
 
 /** A model the CLI offers (agy models): its id and its name. */
 export type Model = { id: string; name: string };

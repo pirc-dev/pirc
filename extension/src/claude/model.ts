@@ -6,6 +6,7 @@
 import { create } from "@bufbuild/protobuf";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { Place } from "@pirc/protocol";
+import { agent } from "@pirc/protocol/agents";
 import type { Attachment, EntrySchema, FileChange, Option, Prompt, Request } from "@pirc/protocol/session";
 import { AttachmentSchema, OptionSchema, PromptSchema } from "@pirc/protocol/session";
 
@@ -17,6 +18,9 @@ import { nextNumber, noticeText, plainText } from "../notice.ts";
 import { ANSWERED, ANSWERED_OUTSIDE, BUSY, CONFLICT, FAILED, INVALID, DISMISSED, GONE, ModelSession, NOT_OFFERED, pinPlace, Refused, TIMED_OUT, WITHDRAWN, type Handler } from "../model/session.ts";
 
 // How long an answer waits for the plugin to say whether the ask took it.
+
+// This agent, as protocol/agents.json lists it.
+const SELF = agent("claude-code");
 export const ANSWER_WAIT_MS = 30_000;
 // How long after that an answer still unheard of keeps the ask from another.
 export const LATE_GIVE_UP_MS = 120_000;
@@ -348,7 +352,7 @@ export class ClaudeSession {
       if (marks) this.o.marks?.write(String(h.sessionId), marks);
     }
     this.model.info({
-      agent: { id: "claude-code", name: "Claude Code", adapterVersion: this.o.version },
+      agent: { id: SELF.id, name: SELF.name, adapterVersion: this.o.version },
       name: this.name,
       replaces: this.o.replaces ?? "",
       launchId: this.o.launchId ?? "",

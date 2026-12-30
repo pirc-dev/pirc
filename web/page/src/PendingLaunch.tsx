@@ -5,6 +5,8 @@
 // or HTML.
 import { useState } from "react";
 
+import { agentInfo } from "@pirc/protocol/agents";
+
 import type { PendingLaunchView } from "../../core/model.ts";
 import type { SessionView } from "../../core/view.ts";
 import { hostOf } from "./beside.ts";
@@ -52,12 +54,9 @@ export function pendingFor(sessions: SessionView[], beside: SessionView, launchI
   return pendingOn([beside, ...sessions], hostOf(beside)).find((x) => x.launch.launchId === launchId);
 }
 
-// The agents' own names, for a computer that has not said them (one that
-// runs no session).
-const NAMES: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", agy: "Antigravity", pi: "pi" };
 
 function agentLabel(l: PendingLaunchView, via: SessionView): string {
-  return via.sessionModel?.agentsHere.find((a) => a.id === l.agent)?.name || NAMES[l.agent] || l.agent || "The agent";
+  return via.sessionModel?.agentsHere.find((a) => a.id === l.agent)?.name || agentInfo(l.agent)?.name || l.agent || "The agent";
 }
 
 const key = "min-w-11 h-10 rounded-[10px] border border-rule bg-card px-2.5 text-[14px] font-medium text-ink disabled:opacity-40 active:bg-wash";

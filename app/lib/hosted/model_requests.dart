@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:fixnum/fixnum.dart';
 import 'package:protobuf/well_known_types/google/protobuf/timestamp.pb.dart' show Timestamp;
 
+import '../core/agents.dart' show reloadActions;
 import '../core/attachments.dart' show FileUpload, OutgoingFile, Uploads, uploads;
 import '../core/protocol.dart' as v1;
 import '../core/view.dart' show OptionView, QuestionView, QuestionnaireItemView;
@@ -218,7 +219,7 @@ class ModelRequests {
       case v1.SessionMessage_Body.resume:
         return run('resume', RunAction(ref: m.resume.path));
       case v1.SessionMessage_Body.reload:
-        return run(const ['pi/reload', 'claude-code/reload'].firstWhere((x) => _action(s, x) != null, orElse: () => 'pi/reload'));
+        return run(reloadActions.firstWhere((x) => _action(s, x) != null, orElse: () => 'pi/reload'));
       case v1.SessionMessage_Body.navigateTree:
         return run('navigate', RunAction(entryId: m.navigateTree.entryId, summarize: m.navigateTree.summarize));
       case v1.SessionMessage_Body.stop:

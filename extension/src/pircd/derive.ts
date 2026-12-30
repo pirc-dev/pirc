@@ -41,6 +41,7 @@ import {
   type State,
   type Setting,
 } from "@pirc/protocol/v2";
+import { RELOADS } from "@pirc/protocol/agents";
 import { eventsOf, historyOf, noticeItem, splitModel, V1_KEY } from "./logderive.ts";
 
 // Rejection codes (session.proto) as today's error codes.
@@ -51,8 +52,6 @@ const LEVEL_NAMES = Object.fromEntries(Object.entries(LEVELS).map(([k, v]) => [v
 const NOTICE: Record<number, NoticeKind> = { 1: NoticeKind.FINISHED, 2: NoticeKind.FAILED, 3: NoticeKind.QUESTION, 4: NoticeKind.QUESTION, 5: NoticeKind.QUESTION };
 // Today's SELECT holds at most this many options.
 const SELECT_MAX = 64;
-// Each agent's own reload, today's Reload.
-const RELOADS = ["pi/reload", "claude-code/reload"];
 /**
  * The smallest frame v2 is served over: an entry of 512 KiB (session.proto)
  * with room for its frame. A relay whose frames are smaller gets today's

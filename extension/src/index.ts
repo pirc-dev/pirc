@@ -26,12 +26,15 @@ import { cleanEnv, pircdCommand, PircdLink } from "./pircd/link.ts";
 import { MODEL_MINOR, type PiFrameKind } from "./pircd/wire.ts";
 import { ModelAdapter } from "./model/adapter.ts";
 import { ManifestSchema, RelayMode, type PircdWelcome } from "@pirc/protocol/local";
+import { agent } from "@pirc/protocol/agents";
 import { PLACE_EVENT, run } from "./place.ts";
 import { rexHere } from "./rex.ts";
 import { KIT_TESTED, KIT_TOOLS, kitVersion } from "./tuikit.ts";
 
 // Set by sh/release.sh when it bundles the extension; "dev" from source.
 declare const PIRC_VERSION: string | undefined;
+// pi, as protocol/agents.json lists it.
+const PI = agent("pi");
 const EXTENSION_VERSION = typeof PIRC_VERSION === "string" ? PIRC_VERSION : "dev";
 
 // Process-wide state, on globalThis: pi re-runs the factory for every
@@ -172,7 +175,7 @@ function linkPircd(root: string, again = false): void {
     (model ??= new ModelAdapter(
       { sendFrame: (f) => link.sendFrame(f as PiFrameKind) },
       () => create(ManifestSchema, {
-        agent: { id: "pi", name: "pi", version: proc.host.versions.pi, adapterVersion: EXTENSION_VERSION },
+        agent: { id: PI.id, name: PI.name, version: proc.host.versions.pi, adapterVersion: EXTENSION_VERSION },
         launchCommand: launch,
         nameArgs: ["--name", "{}"],
         resumeArgs: ["--session", "{}"],

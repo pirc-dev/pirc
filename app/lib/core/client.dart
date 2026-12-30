@@ -9,6 +9,7 @@ import 'dart:typed_data';
 
 import 'package:fixnum/fixnum.dart';
 
+import 'agents.dart';
 import 'files.dart';
 import 'images.dart';
 import 'protocol.dart';
@@ -499,7 +500,7 @@ class Client {
     // A bridge to another agent says that agent's name where pi says its
     // version, which is how a computer that does not speak the session
     // model tells it.
-    final bridge = _bridges[a.piVersion];
+    final bridge = bridgedAgents[a.piVersion];
     final announced = _sessionView(id, e, a);
     // Whether it works and what it asks, from its v2 link while one says
     // them; today's announcement says neither for such a session.
@@ -1261,6 +1262,3 @@ class Client {
   }
 }
 
-// The agents bridges stand in for, by the name each says in pi's version's
-// place (extension/src/agent/standin.ts).
-const _bridges = {'Claude Code': 'claude-code', 'Codex': 'codex'};

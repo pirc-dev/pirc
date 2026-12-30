@@ -1021,8 +1021,9 @@ function waitsFor(s: SessionView): { text: string; you: boolean } | undefined {
 // The session's agent's mark on a tile: its own colour, or dark on a
 // light page and light on a dark one.
 function AgentTile(p: { agent: string; dot?: "asking" | "done"; small?: boolean }) {
+  const tile = agentTile(p.agent);
   return (
-    <span className={`relative grid flex-none place-items-center ${agentTile(p.agent)} ${p.small ? "size-[30px] rounded-[9px]" : "size-[34px] rounded-[10px]"}`}>
+    <span className={`relative grid flex-none place-items-center ${tile.className} ${p.small ? "size-[30px] rounded-[9px]" : "size-[34px] rounded-[10px]"}`} style={tile.style}>
       <AgentMark agent={p.agent || "?"} className={p.agent === "pi" ? "size-3.5" : "size-[17px]"} />
       {p.dot && <span className={`absolute -top-[3px] -right-[3px] size-[11px] rounded-full ring-2 ring-card ${p.dot === "asking" ? "bg-attn" : "bg-brand"}`} aria-hidden="true" />}
     </span>

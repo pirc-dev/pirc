@@ -23,6 +23,7 @@ import {
 } from "@pirc/protocol";
 import type { SessionCommand, SessionReply } from "@pirc/protocol/session";
 import { conversation, latestReply, SessionReplySchema } from "@pirc/protocol/session";
+import { agent } from "@pirc/protocol/agents";
 
 import { ANSWERED, ANSWERED_OUTSIDE, BUSY, DISMISSED, EXPIRED, WITHDRAWN, CONFLICT, FAILED, GONE, INVALID, ModelSession, NOT_OFFERED, pinPlace, RATE_LIMITED, Refused, TIMED_OUT, type Handler } from "../model/session.ts";
 import { PROMPT_ECHO_MS } from "../live.ts";
@@ -57,6 +58,8 @@ export interface LiveLike {
 }
 
 // v1 error codes as Rejection codes.
+// pi, as protocol/agents.json lists it.
+const PI = agent("pi");
 const CODE: Partial<Record<ErrorCode, number>> = {
   [ErrorCode.INVALID]: INVALID,
   [ErrorCode.TOO_LARGE]: INVALID,
@@ -515,7 +518,7 @@ export class PiModel {
     const before = this.announced;
     this.announced = a;
     this.model.infoChange({
-      agent: { id: "pi", name: "pi", version: a.piVersion, adapterVersion: a.extensionVersion },
+      agent: { id: PI.id, name: PI.name, version: a.piVersion, adapterVersion: a.extensionVersion },
       name: a.name,
       firstPrompt: a.firstPrompt,
       folder: a.cwd,

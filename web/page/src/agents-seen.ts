@@ -1,6 +1,8 @@
 // Which agent a session runs, for its mark and the words that name it, and
 // each session's agent as last said, kept across loads (agents.tsx draws
 // the marks).
+import { BRIDGED } from "@pirc/protocol/agents";
+
 import type { SessionView } from "../../core/view.ts";
 
 // Each session's agent as last said, by session ID, kept across loads so
@@ -47,10 +49,9 @@ export function forgetSeen(): void {
 // A bridge to another agent says that agent's name where pi says its
 // version (extension/src/agent/standin.ts), which is how a computer that
 // does not speak the session model tells it.
-const BRIDGES: Record<string, string> = { "Claude Code": "claude-code", Codex: "codex", Antigravity: "agy" };
 
 /** The agent a bridge says it stands in for, by its id. */
-export const bridged = (s: SessionView) => BRIDGES[s.piVersion];
+export const bridged = (s: SessionView) => BRIDGED.get(s.piVersion);
 
 /**
  * The agent a session runs, when known: as its computer says on the

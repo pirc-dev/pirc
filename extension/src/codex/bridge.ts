@@ -30,6 +30,7 @@ import { fileURLToPath } from "node:url";
 
 import { create } from "@bufbuild/protobuf";
 import { ManifestSchema } from "@pirc/protocol/local";
+import { agent } from "@pirc/protocol/agents";
 import WebSocket from "ws";
 
 import { standIn, type Model, type PromptPart } from "../agent/standin.ts";
@@ -45,6 +46,8 @@ import { CodexSession, EFFORTS, pastOf, THREAD_GONE, type MarkStore, type Model 
 import { codexPlace, codexTerminal, codexTerminalProc, PLACE_KEYS } from "./terminal.ts";
 
 declare const PIRC_VERSION: string;
+// This agent, as protocol/agents.json lists it.
+const SELF = agent("codex");
 const VERSION = typeof PIRC_VERSION === "string" ? PIRC_VERSION : "dev";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CODEX_HOME = process.env.CODEX_HOME || join(homedir(), ".codex");
@@ -239,7 +242,7 @@ async function bridge(thread: string, replaces?: string): Promise<void> {
   const adapter = new ModelAdapter(
     { sendFrame: (f) => toPircd?.(f as PiFrameKind) ?? false },
     () => create(ManifestSchema, {
-      agent: { id: "codex", name: "Codex", adapterVersion: VERSION },
+      agent: { id: SELF.id, name: SELF.name, adapterVersion: VERSION },
       launchCommand: CODEX ? [CODEX] : [],
       resumeArgs: ["resume", "{}"],
       minor: MODEL_MINOR,
@@ -272,7 +275,7 @@ async function bridge(thread: string, replaces?: string): Promise<void> {
 
   const s = standIn(
     {
-      name: "Codex",
+      name: SELF.name,
       version: VERSION,
       requests: ["prompt", "abort", "setModel", "setThinkingLevel", "compact", "rename", "answer", "attachmentChunk", "historyRequest", "listModels", "statsRequest", "setMuted", "setPinned", "setHidden"],
       models: () => models,

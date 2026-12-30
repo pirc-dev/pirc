@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 
 import { create } from "@bufbuild/protobuf";
 import { ManifestSchema } from "@pirc/protocol/local";
+import { agent } from "@pirc/protocol/agents";
 
 import { standIn, type Model, type PromptPart } from "../agent/standin.ts";
 import { configPath, pircdSettings } from "../config.ts";
@@ -27,6 +28,8 @@ import { HistoryParts } from "./parts.ts";
 import { pastSessions, queuedOf, stampsOf, stepsOf, summariesOf, titleOf } from "./past.ts";
 
 declare const PIRC_VERSION: string;
+// This agent, as protocol/agents.json lists it.
+const SELF = agent("claude-code");
 const VERSION = typeof PIRC_VERSION === "string" ? PIRC_VERSION : "dev";
 
 const MODELS: Model[] = [
@@ -96,7 +99,7 @@ const CLAUDE = onPath("claude", process.env.PATH);
 const adapter = new ModelAdapter(
   { sendFrame: (f) => toPircd?.(f as PiFrameKind) ?? false },
   () => create(ManifestSchema, {
-    agent: { id: "claude-code", name: "Claude Code", adapterVersion: VERSION },
+    agent: { id: SELF.id, name: SELF.name, adapterVersion: VERSION },
     launchCommand: CLAUDE ? [CLAUDE] : [],
     nameArgs: ["-n", "{}"],
     resumeArgs: ["--resume", "{}"],
@@ -170,7 +173,7 @@ function readPhoto(path: string): Uint8Array | undefined {
 
 const s = standIn(
   {
-    name: "Claude Code",
+    name: SELF.name,
     version: VERSION,
     // Claude Code starts the bridge itself (the plugin's process.open).
     pid: process.ppid,

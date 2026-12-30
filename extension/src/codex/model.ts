@@ -6,6 +6,7 @@
 import { create } from "@bufbuild/protobuf";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { Place } from "@pirc/protocol";
+import { agent } from "@pirc/protocol/agents";
 import type { Attachment, EntrySchema, FileChange, Option, Request, RequestSchema } from "@pirc/protocol/session";
 import { AttachmentSchema, OptionSchema } from "@pirc/protocol/session";
 import type { PastSessionsSchema } from "@pirc/protocol/v2";
@@ -76,6 +77,8 @@ type Asked = { itemId: string; turn: string; open: number[]; all: Item[]; stale?
 type Q = { id: string; header: string; question: string; isOther?: boolean; isSecret?: boolean; options?: { label: string; description: string }[] | null };
 
 // The message that answers Codex's questions, as its terminal sends it.
+// This agent, as protocol/agents.json lists it.
+const SELF = agent("codex");
 const REPLY_START = "<send_user_message_question_reply>";
 const REPLY_END = "</send_user_message_question_reply>";
 
@@ -281,7 +284,7 @@ export class CodexSession {
     this.model = new ModelSession({ sessionId: thread, emit: this.o.emit, handler: this.handler(), now: this.o.now });
     const marks = this.o.marks?.read(thread) ?? (this.o.replaces ? this.o.marks?.read(this.o.replaces) : undefined);
     this.model.info({
-      agent: { id: "codex", name: "Codex", adapterVersion: this.o.version },
+      agent: { id: SELF.id, name: SELF.name, adapterVersion: this.o.version },
       name: this.name,
       launchId: this.o.launchId ?? "",
       replaces: this.o.replaces ?? "",
