@@ -69,6 +69,7 @@ class SessionView {
     this.agent,
     this.agentName,
     this.doing,
+    this.replaces,
   });
 
   final String id;
@@ -143,6 +144,10 @@ class SessionView {
   // in a line (session.proto, Doing); null when nothing runs, or from a
   // computer that does not say.
   final DoingView? doing;
+  // The view ID of the session this one took the place of (a clear or New
+  // chat that started another process's session), so that a chat showing
+  // that one follows; null otherwise.
+  final String? replaces;
 
   SessionView withLast(LastView? last) => SessionView(
         id: id, sessionId: sessionId, hostLabel: hostLabel, hostname: hostname, name: name, first: first, cwd: cwd,
@@ -150,7 +155,7 @@ class SessionView {
         piVersion: piVersion, extensionVersion: extensionVersion, requests: requests, place: place,
         launcher: launcher, launchId: launchId, startsAgents: startsAgents, launcherLabel: launcherLabel,
         launcherDescription: launcherDescription, launcherUnavailable: launcherUnavailable, updateAvailable: updateAvailable, notificationsMuted: notificationsMuted, pinned: pinned, hidden: hidden, readAt: readAt, last: last, questions: questions, notice: notice, usage: usage,
-        agent: agent, agentName: agentName, doing: doing,
+        agent: agent, agentName: agentName, doing: doing, replaces: replaces,
       );
 
   SessionView withAgent(String? agent, String? agentName) => SessionView(
@@ -159,7 +164,7 @@ class SessionView {
         piVersion: piVersion, extensionVersion: extensionVersion, requests: requests, place: place,
         launcher: launcher, launchId: launchId, startsAgents: startsAgents, launcherLabel: launcherLabel,
         launcherDescription: launcherDescription, launcherUnavailable: launcherUnavailable, updateAvailable: updateAvailable, notificationsMuted: notificationsMuted, pinned: pinned, hidden: hidden, readAt: readAt, last: last, questions: questions, notice: notice, usage: usage,
-        agent: agent, agentName: agentName, doing: doing,
+        agent: agent, agentName: agentName, doing: doing, replaces: replaces,
       );
 
   SessionView withAsks(bool working, List<QuestionView>? questions, [NoticeView? notice]) => SessionView(
@@ -168,7 +173,16 @@ class SessionView {
         piVersion: piVersion, extensionVersion: extensionVersion, requests: requests, place: place,
         launcher: launcher, launchId: launchId, startsAgents: startsAgents, launcherLabel: launcherLabel,
         launcherDescription: launcherDescription, launcherUnavailable: launcherUnavailable, updateAvailable: updateAvailable, notificationsMuted: notificationsMuted, pinned: pinned, hidden: hidden, readAt: readAt, last: last, questions: questions, notice: notice ?? this.notice, usage: usage,
-        agent: agent, agentName: agentName, doing: doing,
+        agent: agent, agentName: agentName, doing: doing, replaces: replaces,
+      );
+
+  SessionView withReplaces(String? replaces) => SessionView(
+        id: id, sessionId: sessionId, hostLabel: hostLabel, hostname: hostname, name: name, first: first, cwd: cwd,
+        model: model, thinking: thinking, working: working, compacting: compacting, startedAt: startedAt,
+        piVersion: piVersion, extensionVersion: extensionVersion, requests: requests, place: place,
+        launcher: launcher, launchId: launchId, startsAgents: startsAgents, launcherLabel: launcherLabel,
+        launcherDescription: launcherDescription, launcherUnavailable: launcherUnavailable, updateAvailable: updateAvailable, notificationsMuted: notificationsMuted, pinned: pinned, hidden: hidden, readAt: readAt, last: last, questions: questions, notice: notice, usage: usage,
+        agent: agent, agentName: agentName, doing: doing, replaces: replaces,
       );
 
   factory SessionView.fromJson(Json j) => SessionView(
@@ -206,6 +220,7 @@ class SessionView {
         agent: j['agent'] as String?,
         agentName: j['agentName'] as String?,
         doing: j['doing'] == null ? null : DoingView.fromJson(j['doing'] as Json),
+        replaces: j['replaces'] as String?,
       );
 
   Json toJson() => _json({
@@ -243,6 +258,7 @@ class SessionView {
         'agent': agent,
         'agentName': agentName,
         'doing': doing?.toJson(),
+        'replaces': replaces,
       });
 }
 

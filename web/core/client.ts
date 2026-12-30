@@ -111,6 +111,8 @@ interface Live {
   said?: LastView;
   // What the session model says of it (model.ts), for the session it names.
   model?: { sessionId: string; view: SessionModel };
+  // The view of the session this one took the place of, for the session it names.
+  replaces?: { sessionId: string; id: string };
 }
 
 interface Pending {
@@ -493,7 +495,8 @@ export class Client {
     const kept = s && s.ref.sessionId === ref.sessionId ? lastOf(s.chat.items) ?? s.view.last : undefined;
     const last = newer(announced.last, kept);
     const sessionModel = s?.model?.sessionId === ref.sessionId ? s.model.view : undefined;
-    const view = { ...announced, ...(last ? { last } : {}), ...(sessionModel ? { sessionModel } : {}) };
+    const replaces = s?.replaces?.sessionId === ref.sessionId ? s.replaces.id : undefined;
+    const view = { ...announced, ...(last ? { last } : {}), ...(sessionModel ? { sessionModel } : {}), ...(replaces ? { replaces } : {}) };
     if (!s) {
       const live: Live = { view, ref, chat: this.seeded(ref.sessionId), lastSeq: undefined, buffered: [], historyId: undefined, endTimer: undefined, unsaved: 0, said: announced.last };
       this.sessions.set(id, live);
@@ -861,6 +864,23 @@ export class Client {
     const { sessionModel: had, ...rest } = s.view;
     if (JSON.stringify(had) === JSON.stringify(model)) return;
     s.view = model ? { ...rest, sessionModel: model } : rest;
+    this.o.onEvent({ type: "session", session: s.view });
+  }
+
+  /**
+   * The session a process's session took the place of (SessionGone's
+   * replaced_by), by that one's agent instance, or none: given with its
+   * view as `replaces` from then on, while it runs that session.
+   */
+  setReplaces(hostKey: Uint8Array, instanceId: string, sessionId: string, replacedInstance: string | undefined): void {
+    const id = viewId({ $typeName: "pirc.v1alpha1.SessionRef", hostKey, instanceId, sessionId });
+    const s = this.sessions.get(id);
+    if (!s || s.ref.sessionId !== sessionId) return;
+    const was = replacedInstance && replacedInstance !== instanceId ? viewId({ $typeName: "pirc.v1alpha1.SessionRef", hostKey, instanceId: replacedInstance, sessionId: "" }) : undefined;
+    s.replaces = was ? { sessionId, id: was } : undefined;
+    const { replaces: had, ...rest } = s.view;
+    if (had === was) return;
+    s.view = was ? { ...rest, replaces: was } : rest;
     this.o.onEvent({ type: "session", session: s.view });
   }
 

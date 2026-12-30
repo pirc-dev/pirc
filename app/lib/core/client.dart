@@ -507,7 +507,8 @@ class Client {
     final asks = told2?.session == ref.sessionId ? told2 : null;
     final view = (asks == null ? announced : announced.withAsks(asks.working, asks.questions, asks.notice))
         .withLast(last)
-        .withAgent(agent?.id ?? bridge ?? unsaidAgent, agent?.name ?? (bridge != null ? a.piVersion : null));
+        .withAgent(agent?.id ?? bridge ?? unsaidAgent, agent?.name ?? (bridge != null ? a.piVersion : null))
+        .withReplaces(_replaces[id]?.session == ref.sessionId ? _replaces[id]!.id : null);
     if (s != null) {
       s.announcedWorking = announced.working;
       s.announcedQuestions = announced.questions;
@@ -834,6 +835,28 @@ class Client {
     onEvent(SessionChanged(s.view));
   }
 
+  /// The session a process's session took the place of (SessionGone's
+  /// replaced_by), by that one's agent instance, or none, as its v2 link
+  /// says, whether or not the session is listed yet: given with its view as
+  /// `replaces` while it runs that session.
+  void modelReplaces(SessionRef ref, String? replacedInstance) {
+    final key = viewId(ref);
+    final was = replacedInstance != null && replacedInstance.isNotEmpty && replacedInstance != ref.instanceId
+        ? viewId(SessionRef(hostKey: ref.hostKey, instanceId: replacedInstance))
+        : null;
+    if (was == null) {
+      if (_replaces.remove(key) == null) return;
+    } else {
+      final had = _replaces[key];
+      if (had != null && had.session == ref.sessionId && had.id == was) return;
+      _replaces[key] = (session: ref.sessionId, id: was);
+    }
+    final s = _sessions[key];
+    if (s == null || s.ref.sessionId != ref.sessionId || s.view.replaces == was) return;
+    s.view = s.view.withReplaces(was);
+    onEvent(SessionChanged(s.view));
+  }
+
   /// Whether a session works, and its open requests as questions, as its
   /// v2 link says (hosted/model_chat.dart): the session's status 2 or 3,
   /// its requests (model_requests.dart questionOf) and its latest notice, a
@@ -865,6 +888,7 @@ class Client {
 
   // Each session's agent by its view's ID, from modelAgent.
   final _agents = <String, ({String session, String id, String name})>{};
+  final _replaces = <String, ({String session, String id})>{};
 
   /// Whether a session's chat comes from a v2 link (modelChat).
   bool isModel(String id) => _sessions[id]?.model ?? false;

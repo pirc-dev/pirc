@@ -75,6 +75,8 @@ export const PIECES_MAX = 64 << 20;
 export const PIECES_MS = 10 * 60_000;
 
 const key = (instance: string, session: string) => `${instance} ${session}`;
+/** Replacements told before their session came, at most. */
+export const REPLACING_KEPT = 64;
 
 /** A random key of 128 bits, in hex: idempotency keys and upload refs. */
 export function randomKey(): string {
@@ -117,6 +119,9 @@ interface Held {
   awaited?: boolean;
   // Today's events have been started for the Client (Derivation.start).
   started: boolean;
+  // The agent instance of the session this one took the place of (a
+  // SessionGone's replaced_by), so that a client showing that one follows.
+  replaces?: string;
   // Children whose log was let go and not answered yet: what of it is on
   // its way is ignored (channel.proto, Expand).
   dropping?: Map<string, number>;
@@ -156,6 +161,8 @@ export class ModelLink {
   /** Every session has been sent once since the welcome. */
   listed = false;
   private readonly held = new Map<string, Held>();
+  // A replacing session told before it came: its key to the instance it replaces.
+  private readonly replacing = new Map<string, string>();
   private seq = 0n;
   private readonly replies = new Map<bigint, Waiter>();
   // Today's attachment pieces, by session, then the file's ID.
@@ -196,6 +203,11 @@ export class ModelLink {
   }
 
   /** The sessions this computer runs, by instance and ID. */
+  /** The agent instance of the session a held one took the place of, if any (SessionGone.replaced_by). */
+  replaces(instance: string, session: string): string | undefined {
+    return this.held.get(key(instance, session))?.replaces;
+  }
+
   sessions(): { instance: string; session: string; info: SessionInfo | undefined }[] {
     return [...this.held.values()].map((h) => ({ instance: h.instance, session: h.session, info: h.info }));
   }
@@ -243,7 +255,22 @@ export class ModelLink {
         const h = this.held.get(k);
         this.held.delete(k);
         for (const w of h?.waiting ?? []) w.deliver(errorReply(messageRequestId(w.m), ErrorCode.SESSION_GONE, "the session has ended"));
-        return this.o.changed?.(ref.instance, ref.session);
+        this.o.changed?.(ref.instance, ref.session);
+        // The session that took its place: told now when held, else once it comes.
+        const by = b.value.replacedBy;
+        if (by?.instance && by.session && by.instance !== ref.instance) {
+          const nk = key(by.instance, by.session);
+          const n = this.held.get(nk);
+          if (n) {
+            n.replaces = ref.instance;
+            this.o.changed?.(n.instance, n.session);
+          } else {
+            this.replacing.delete(nk);
+            this.replacing.set(nk, ref.instance);
+            if (this.replacing.size > REPLACING_KEPT) this.replacing.delete(this.replacing.keys().next().value!);
+          }
+        }
+        return;
       }
       case "listed":
         this.listed = true;
@@ -377,6 +404,11 @@ export class ModelLink {
     if (!h) {
       const d = new Derivation(instance, session, { computer: () => this.computer ?? create(ComputerSchema), budget: () => BUDGET }, 0n);
       h = { instance, session, info: undefined, state: undefined, epoch: "", seq: 0n, d, watched: false, waiting: [], closed: [], current: false, draining: 0, watches: 0, started: false };
+      const was = this.replacing.get(k);
+      if (was !== undefined) {
+        this.replacing.delete(k);
+        h.replaces = was;
+      }
       this.held.set(k, h);
     }
     return h;

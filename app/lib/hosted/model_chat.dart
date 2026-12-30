@@ -299,6 +299,7 @@ class ModelChats {
       if ((instance != null && x.instance != instance) || (session != null && x.session != session)) continue;
       final ref = common.SessionRef(hostKey: hostKey, instanceId: x.instance, sessionId: x.session);
       client.modelAsks(ref, link.closed ? null : asksOf(link, x.instance, x.session, x.info));
+      client.modelReplaces(ref, link.replaces(x.instance, x.session));
       final agent = x.info?.agent;
       if (agent == null || agent.id.isEmpty) continue;
       client.modelAgent(ref, agent.id, agent.name);

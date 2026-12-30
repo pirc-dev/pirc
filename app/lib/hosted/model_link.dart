@@ -42,6 +42,9 @@ const dropped = 'the connection to the computer dropped before it answered';
 /// Why a request was not sent: one frame cannot carry it.
 const tooLarge = 'too large to send in one message';
 
+/// Replacements told before their session came, at most.
+const replacingKept = 64;
+
 /// Requests closed lately, kept per session.
 const closedKept = 5;
 
@@ -108,6 +111,9 @@ class _Held {
   var draining = 0;
   // Subscribes sent, so that a refusal undoes only its own.
   var watches = 0;
+  // The agent instance of the session this one took the place of (a
+  // SessionGone's replaced_by), so that a client showing that one follows.
+  String? replaces;
   // A page on its way, per log ('' the session's own).
   final paging = <String>{};
   // Children whose Expand off pircd has not answered yet: what of them is
@@ -220,6 +226,20 @@ class ModelLink {
         final ref = f.gone.ref;
         _held.remove(_key(ref.instance, ref.session));
         changed?.call(ref.instance, ref.session);
+        // The session that took its place: told now when held, else once it comes.
+        final by = f.gone.replacedBy;
+        if (by.instance.isNotEmpty && by.session.isNotEmpty && by.instance != ref.instance) {
+          final nk = _key(by.instance, by.session);
+          final n = _held[nk];
+          if (n != null) {
+            n.replaces = ref.instance;
+            changed?.call(n.instance, n.session);
+          } else {
+            _replacing.remove(nk);
+            _replacing[nk] = ref.instance;
+            if (_replacing.length > replacingKept) _replacing.remove(_replacing.keys.first);
+          }
+        }
       case HostFrame_Body.listed:
         listed = true;
         changed?.call(null, null);
@@ -270,7 +290,17 @@ class ModelLink {
     }
   }
 
-  _Held _hold(String instance, String session) => _held.putIfAbsent(_key(instance, session), () => _Held(instance, session));
+  _Held _hold(String instance, String session) {
+    final k = _key(instance, session);
+    return _held.putIfAbsent(k, () => _Held(instance, session)..replaces = _replacing.remove(k));
+  }
+
+  /// The agent instance of the session a held one took the place of, if any
+  /// (SessionGone.replaced_by).
+  String? replaces(String instance, String session) => _held[_key(instance, session)]?.replaces;
+
+  // A replacing session told before it came: its key to the instance it replaces.
+  final _replacing = <String, String>{};
 
   // A session whole: the entries held stay, the rest is the snapshot's
   // (channel.proto, Snapshot).

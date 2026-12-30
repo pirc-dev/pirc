@@ -129,6 +129,7 @@ export class BrowserAccount {
           if ((instance && x.instance !== instance) || (session && x.session !== session)) continue;
           const st = link.state(x.instance, x.session);
           this.engine.client.setModel(hostKey, x.instance, x.session, st ? sessionModel(st, link.client, link.closings(x.instance, x.session), link.computer) : undefined);
+          this.engine.client.setReplaces(hostKey, x.instance, x.session, link.replaces(x.instance, x.session));
         }
       },
     });

@@ -88,6 +88,10 @@ export interface SessionView {
   // requests in the agent's terms, settings, children (model.ts); absent
   // from a computer that does not speak v2.
   sessionModel?: SessionModel;
+  // The view ID of the session this one took the place of (a clear or New
+  // chat that started another process's session), so that a chat showing
+  // that one follows; absent otherwise.
+  replaces?: string;
   // The latest thing worth a notification the host has seen in the
   // session; absent before the first, from a host older than notices, or
   // of a kind this client does not know.
