@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { create } from "@bufbuild/protobuf";
 import { PlaceSchema } from "@pirc/protocol";
 
-import { codexPlace, placeVars, shownOn, terminalOf, terminals, type Look, type Proc } from "../src/codex/terminal.ts";
+import { chatEmpty, codexPlace, placeVars, shownOn, terminalOf, terminals, type Look, type Proc } from "../src/codex/terminal.ts";
 
 const T = "01a2b236-cb14-7640-b1b2-9352100290d4";
 const OTHER = "01a2b238-18c6-7852-ba26-2360bc3f3548";
@@ -120,4 +120,14 @@ test("two terminals in the session's folder: the one whose screen shows the sess
   read.length = 0;
   assert.equal((await codexPlace(T, "/w", l, () => [PROMPT]))?.window, "block:22");
   assert.deepEqual(read, []);
+});
+
+test("an empty chat on a Codex terminal's screen: its header and nothing said yet; one with a turn, or with its header scrolled away, is not", () => {
+  const RULE = "─".repeat(60);
+  const head = ["╭──────────────────────────────╮", "│ >_ OpenAI Codex (v0.180.0)   │", "│ /w                           │", "╰──────────────────────────────╯", "  permissions: YOLO mode"];
+  const foot = [RULE, "› Ask Codex to do anything", RULE, "  GPT-5.6 Luna low · /w"];
+  assert.equal(chatEmpty([...head, "", "  Local  ⌃x b cycle", ...foot].join("\n")), true);
+  assert.equal(chatEmpty([...head, "› Reply with just the word one.", "• one", "  Worked for 1s • 13:33", ...foot].join("\n")), false);
+  assert.equal(chatEmpty(["• a long reply's last lines", "  and more", ...foot].join("\n")), false);
+  assert.equal(chatEmpty("$ ls\nfile"), undefined);
 });

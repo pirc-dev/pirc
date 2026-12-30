@@ -198,6 +198,21 @@ export async function codexTerminalProc(thread: string, folder: string, l: Look 
   return { pid: c[i]!.pid, env: envs[i]! };
 }
 
+/**
+ * Whether a Codex terminal's screen shows a chat with nothing in it yet: its
+ * header, and above the composer no prompt (›) nor anything Codex did (•).
+ * A chat with a turn shows one or the other, or has scrolled its header
+ * away; undefined when the screen is not Codex's.
+ */
+export function chatEmpty(screen: string): boolean | undefined {
+  const lines = screen.split("\n");
+  const rules = lines.flatMap((l, i) => (/^─{20,}/.test(l) ? [i] : []));
+  if (rules.length < 2 || !/^›/.test(lines[rules.at(-2)! + 1] ?? "")) return undefined;
+  const above = lines.slice(0, rules.at(-2));
+  if (!above.some((l) => /OpenAI Codex \(v/.test(l))) return false;
+  return !above.some((l) => /^\s*[›•]\s/.test(l));
+}
+
 /** The Codex terminal of a process, as the adapter types into it (model.ts). */
 export async function codexTerminal(pid: number, env: NodeJS.ProcessEnv): Promise<import("./model.ts").CodexTerminal | string> {
   const o = await openedOf(env, pid).catch(() => undefined);

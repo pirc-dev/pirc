@@ -82,9 +82,13 @@ A session shows in PiRC under the name Codex gives it.
   running in the background (its background terminals) is a task too,
   stopped as `/ps` stops it.
 - New chat and Quit are typed into the session's terminal (`/new`, `/exit`),
-  only while it is idle with nothing typed in it; a session with no
-  terminal quits by leaving PiRC. A new chat, from PiRC or typed in the
-  terminal, takes the place of the session it left.
+  only while it is idle with nothing typed in it. A session no terminal
+  shows quits by leaving PiRC, and starts a new chat, or a fresh chat that
+  carries out a plan ("Yes, clear context and implement"), in Codex's
+  server, with the session's model, effort, mode, approvals and sandbox. A
+  new chat, from PiRC or typed in the terminal, takes the place of the
+  session it left: at once when the terminal is in tmux, Rex or herdr,
+  whose screen then shows the empty chat.
 - The session leaves PiRC when Codex closes, archives or deletes its thread,
   and about a minute after its terminal quits, once Codex closes the thread
   no other client holds. A thread another client still holds (a terminal
@@ -92,18 +96,21 @@ A session shows in PiRC under the name Codex gives it.
 
 ## Limits
 
-- A Codex terminal started with `--no-daemon` has no app server to attach
-  to: its sessions are not shared.
+- A Codex terminal started with `--no-daemon`, or with a configuration
+  override (`-c`, `--enable`, `--disable`), runs its own app server rather
+  than the shared one: its sessions are not shared. Codex says so in its
+  startup warnings; `--model` and the other options keep it shared.
 - A session is placed under its terminal (tmux, Rex, herdr) by the Codex
   process that names it, or, with several Codex terminals in one folder, by
   which screen shows its latest messages. Until one does, it shows without
   a place.
-- New chat, Quit and "Yes, clear context and implement" type into the
-  session's terminal, so they need it in tmux, Rex or herdr; with several
-  Codex terminals in one folder, the one whose screen shows the session's
-  latest messages.
-- A new chat typed in the terminal is noticed when Codex closes the chat it
-  left, a minute later.
+- For a session a terminal shows, New chat, Quit and "Yes, clear context
+  and implement" type into that terminal, so they need it in tmux, Rex or
+  herdr; with several Codex terminals in one folder, the one whose screen
+  shows the session's latest messages.
+- A new chat typed in a terminal PiRC cannot read (outside tmux, Rex and
+  herdr, or one of several Codex terminals in one folder) is noticed when
+  Codex closes the chat it left, a minute later.
 
 ## Source and building
 

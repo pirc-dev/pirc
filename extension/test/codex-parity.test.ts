@@ -8,14 +8,14 @@ import { test } from "node:test";
 import { emptyState, reduce, SessionCommandSchema, type SessionEvent } from "@pirc/protocol/session";
 
 import { ownCommands, skillCommands } from "../src/codex/commands.ts";
-import { CodexSession, composerEmpty, type CodexTerminal, type Model } from "../src/codex/model.ts";
+import { CodexSession, composerEmpty, type CodexTerminal, type Model, type NewChat } from "../src/codex/model.ts";
 
 const MODELS: Model[] = [{ provider: "openai", id: "gpt-6.2-sol", name: "GPT-6.2 Sol", reasoning: true, contextWindow: 400_000, input: ["text"], efforts: ["low", "medium"] }];
 const T = "thr-1";
 const RULE = "─".repeat(60);
 const screen = (composer = "Ask Codex to do anything", more: string[] = []) => ["  >_ OpenAI Codex (v0.180.0)", ...more, RULE, `› ${composer}`, RULE, "  GPT-6.2 Sol low · /w"].join("\n");
 
-function rig(o: { terminal?: () => Promise<CodexTerminal | string | undefined>; rpc?: (m: string, p: any) => any } = {}) {
+function rig(o: { terminal?: () => Promise<CodexTerminal | string | undefined>; rpc?: (m: string, p: any) => any; startChat?: (o: NewChat) => Promise<void> } = {}) {
   const sent: SessionEvent[] = [];
   const rpcs: [string, any][] = [];
   const ends: [number, string | undefined][] = [];
@@ -28,6 +28,7 @@ function rig(o: { terminal?: () => Promise<CodexTerminal | string | undefined>; 
     savePhoto: () => "/tmp/p.png",
     now: () => (t += 7),
     terminal: o.terminal,
+    startChat: o.startChat,
     end: (reason, replacedBy) => void ends.push([reason, replacedBy]),
   });
   c.start(T, { model: "gpt-6.2-sol", reasoningEffort: "low", cwd: "/w", thread: { id: T, cwd: "/w", turns: [] } }, MODELS);
@@ -258,4 +259,33 @@ test("a plan carried out or kept from here is chosen in the terminal's own plan 
   await p.cmd({ case: "answer", value: { requestId: p.req.id, revision: p.req.revision, optionId: "implement" } });
   assert.deepEqual(f.typed, []);
   assert.equal((p.rpcs.find(([m]) => m === "turn/start")?.[1] as any)?.input?.[0]?.text, "Implement the plan.");
+});
+
+test("with no terminal, New chat and clear context and implement start the new chat in Codex's server, with the session's settings, to take its place", async () => {
+  const chats: NewChat[] = [];
+  const startChat = async (o: NewChat) => void chats.push(o);
+  // New chat: the session's model and effort, no prompt.
+  let r = rig({ terminal: async () => undefined, startChat });
+  assert.equal((await r.cmd({ case: "action", value: { id: "clear" } })).body.case, "accepted");
+  assert.deepEqual(chats[0], { model: "gpt-6.2-sol", effort: "low" });
+  assert.equal(chats.length, 1);
+  assert.equal(r.c.newChat("/w"), true);
+  // Clear context and implement: the plan, carried out in Default mode.
+  r = rig({ terminal: async () => undefined, startChat });
+  r.n("turn/started", { turn: { id: "u1" } });
+  r.n("item/completed", { turnId: "u1", item: { type: "plan", id: "p1", text: "1. Do it" } });
+  r.n("turn/completed", { turn: { id: "u1", status: "completed" } });
+  const q = r.flush().requests.find((x) => x.kind.case === "planReview")!;
+  assert.equal((await r.cmd({ case: "answer", value: { requestId: q.id, revision: q.revision, optionId: "fresh" } })).body.case, "accepted");
+  assert.equal(chats[1].plan, "1. Do it");
+  assert.equal(r.rpcs.filter(([m]) => m === "turn/start").length, 0, "the new chat's bridge starts its turn, not this one");
+  assert.equal((chats[1].collaborationMode as any)?.mode, "default");
+  assert.equal(r.c.newChat("/w"), true);
+  // Codex not starting it: refused, and the next new thread is not taken.
+  r = rig({ terminal: async () => undefined, startChat: async () => { throw new Error("it did not start in time"); } });
+  assert.equal((await r.cmd({ case: "action", value: { id: "clear" } })).body.case, "rejection");
+  assert.equal(r.c.newChat("/w"), false);
+  // No way to start one: refused as before.
+  r = rig({ terminal: async () => undefined });
+  assert.equal((await r.cmd({ case: "action", value: { id: "clear" } })).body.case, "rejection");
 });

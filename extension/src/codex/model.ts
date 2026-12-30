@@ -66,13 +66,26 @@ export interface CodexOptions {
   terminal?: () => Promise<CodexTerminal | string | undefined>;
   /** Ends the bridge's session: quit (1), or replaced by another thread. */
   end?: (reason: number, replacedBy?: string) => void;
+  /**
+   * Starts a new chat in Codex's server, in this session's folder and with
+   * its settings, to take this session's place (thread/started, newChat):
+   * for a session no terminal shows. With a plan, its first turn carries it out.
+   */
+  startChat?: (o: NewChat) => Promise<void>;
   now?: () => number;
 }
+
+/**
+ * A new chat's settings, from this session's; and a plan to carry out as
+ * its first turn, which Codex puts in the new chat's context and makes the
+ * turn's prompt of (thread/prepareApprovedPlan, on the new thread).
+ */
+export type NewChat = { model?: string; effort?: string; collaborationMode?: Item; plan?: string };
 
 // What one of Codex's requests waits on, kept to answer it.
 // A question Codex asked in its reply (request_user_input_async) is answered
 // by a message (asked), not by a reply to a request.
-type Pending = { rpcId: number | string; answers: Map<string, unknown>; questions?: Q[]; answered?: string; asked?: Asked; plan?: boolean };
+type Pending = { rpcId: number | string; answers: Map<string, unknown>; questions?: Q[]; answered?: string; asked?: Asked; plan?: boolean; text?: string };
 type Asked = { itemId: string; turn: string; open: number[]; all: Item[]; stale?: boolean };
 type Q = { id: string; header: string; question: string; isOther?: boolean; isSecret?: boolean; options?: { label: string; description: string }[] | null };
 
@@ -343,10 +356,10 @@ export class CodexSession {
     if ([...this.pending.values()].some((q) => q.asked)) return;
     const id = this.id(`p.${turn}`);
     if (this.pending.has(id)) return;
-    this.pending.set(id, { rpcId: "", answers: new Map(), plan: true });
+    this.pending.set(id, { rpcId: "", answers: new Map(), plan: true, text: plan });
     const options = [
       opt("implement", "Yes, implement this plan", 1, { description: "Switch to Default and start coding" }),
-      opt("fresh", "Yes, clear context and implement", 1, { description: "Start a fresh chat with the plan, in Codex's terminal" }),
+      opt("fresh", "Yes, clear context and implement", 1, { description: "Start a fresh chat with the plan" }),
       opt("stay", "No, stay in Plan mode", 4, { description: "Continue planning with the model" }),
     ];
     this.model.request({ id, title: "Implement this plan?", blocking: true, kind: { case: "planReview", value: { plan: cutText(plan)[0], takesReply: true, options } } });
@@ -1071,8 +1084,9 @@ export class CodexSession {
     if (!t) {
       // No terminal shows it: the session runs in Codex's server alone,
       // and quitting it is ending it here.
+      // A new chat is started there, as the terminal's /new would.
       if (what === "quit") return this.o.end?.(1);
-      throw new Refused(NOT_OFFERED, "no Codex terminal shows this session: start a new chat in one");
+      return this.startChat();
     }
     const screen = await t.screen();
     if (screen === undefined) throw new Refused(GONE, "Codex's terminal has gone");
@@ -1104,11 +1118,12 @@ export class CodexSession {
   // Chooses "Yes, clear context and implement" in the plan question Codex's
   // terminal shows: Codex starts a new chat with the plan, which then takes
   // this session's place (newChat).
-  private async freshFromPlan(): Promise<void> {
+  // With no terminal, Codex's server starts it, with the plan.
+  private async freshFromPlan(plan: string): Promise<void> {
     if (this.working) throw new Refused(BUSY, "Codex is working");
     const t = await this.o.terminal?.();
     if (typeof t === "string") throw new Refused(NOT_OFFERED, t);
-    if (!t) throw new Refused(NOT_OFFERED, "no Codex terminal shows this session: start it fresh there");
+    if (!t) return this.startChat(plan, "default");
     const screen = (await t.screen()) ?? "";
     const n = /(\d)\.\s+Yes, clear context and implement/.exec(screen)?.[1];
     if (!n) throw new Refused(NOT_OFFERED, "Codex's terminal does not show its plan question: answer it there");
@@ -1140,6 +1155,24 @@ export class CodexSession {
     }
     await new Promise((r) => setTimeout(r, 300));
     return !!n && !/Implement this plan\?/.test((await t.screen()) ?? "");
+  }
+
+  // A new chat in Codex's server, with this session's model, effort and
+  // mode (or the one given), to take its place once started (newChat).
+  private async startChat(plan?: string, mode = this.mode): Promise<void> {
+    if (!this.o.startChat) throw new Refused(NOT_OFFERED, "no Codex terminal shows this session: start a new chat in one");
+    this.typed = { what: "clear", at: this.now() };
+    try {
+      await this.o.startChat({
+        ...(this.current ? { model: this.current.id } : {}),
+        ...(this.effort ? { effort: this.effort } : {}),
+        ...(mode ? { collaborationMode: { mode, settings: { model: this.current?.id ?? "", reasoning_effort: this.effort || null, developer_instructions: null } } } : {}),
+        ...(plan ? { plan } : {}),
+      });
+    } catch (e) {
+      this.typed = undefined;
+      throw new Refused(FAILED, `Codex did not start the new chat: ${(e as Error).message}`);
+    }
   }
 
   /**
@@ -1431,7 +1464,7 @@ export class CodexSession {
           // Carried out as Codex's terminal does: "Implement the plan." in
           // Default mode; words go as a prompt, still planning.
           if (!a.dismiss && a.optionId === "fresh") {
-            await this.freshFromPlan();
+            await this.freshFromPlan(plan.text ?? "");
             this.pending.delete(r.id);
             this.model.closeRequest(r.id, ANSWERED, client);
             this.state();

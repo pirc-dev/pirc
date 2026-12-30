@@ -9,6 +9,10 @@
 //                                   the bridge for one session; one that
 //                                   took another's place (a new chat
 //                                   started from PiRC) names it
+//   node bridge.mjs --start <thread it replaces> <file>
+//                                   starts a new chat in Codex's server,
+//                                   as the file says (startChat), and is
+//                                   its bridge
 //
 // The bridge is a client of Codex's own app server, the background server a
 // Codex terminal starts and attaches to ($CODEX_HOME/app-server-control/):
@@ -42,8 +46,8 @@ import { INVALID, Refused } from "../model/session.ts";
 import { PlaceTracker } from "../place.ts";
 import type { PiFrameKind } from "../pircd/wire.ts";
 import { MODEL_MINOR } from "../pircd/wire.ts";
-import { CodexSession, EFFORTS, pastOf, THREAD_GONE, type MarkStore, type Model as CodexModel } from "./model.ts";
-import { codexPlace, codexTerminal, codexTerminalProc, PLACE_KEYS } from "./terminal.ts";
+import { CodexSession, EFFORTS, pastOf, THREAD_GONE, type MarkStore, type Model as CodexModel, type NewChat } from "./model.ts";
+import { chatEmpty, codexPlace, codexTerminal, codexTerminalProc, PLACE_KEYS } from "./terminal.ts";
 
 declare const PIRC_VERSION: string;
 // This agent, as protocol/agents.json lists it.
@@ -114,6 +118,20 @@ async function hook(): Promise<void> {
 // The bridge for a session, on its own; one already there keeps it (claim).
 function startBridge(thread: string, replaces?: string): void {
   const child = spawn(process.execPath, [fileURLToPath(import.meta.url), thread, ...(replaces ? [replaces] : [])], { detached: true, stdio: "ignore", env: process.env });
+  child.unref();
+}
+
+// A new chat started from PiRC for a session no terminal shows: its bridge
+// starts it, so that its own connection follows it from the start (Codex
+// closes a thread no client follows, and follows one not yet saved only for
+// the client that started it). What to start goes in a file of its own.
+type StartFile = NewChat & { cwd: string; approvalPolicy?: unknown; sandboxPolicy?: unknown };
+function startChatBridge(replaces: string, o: StartFile): void {
+  const dir = join(tmpdir(), "pirc-codex-start");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = join(dir, `${replaces}.${process.pid}.${Date.now()}.json`);
+  writeFileSync(file, JSON.stringify(o), { mode: 0o600 });
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "--start", replaces, file], { detached: true, stdio: "ignore", env: process.env });
   child.unref();
 }
 
@@ -201,11 +219,16 @@ type Item = Record<string, any>;
 // Codex's server runs its hooks with the environment of the terminal that
 // started it, which may not be the session's own: the session's terminal
 // is found by itself (terminal.ts), and the bridge's own says nothing.
-async function bridge(thread: string, replaces?: string): Promise<void> {
+async function bridge(threadId: string, replaces?: string, startFile?: string): Promise<void> {
   for (const k of PLACE_KEYS) delete process.env[k];
-  const claimed = claim(thread);
-  if (!claimed) return;
-  const release: () => void = claimed;
+  // A bridge that starts its chat (startChatBridge) has its thread once Codex has.
+  let thread = startFile ? "" : threadId;
+  let release: () => void = () => {};
+  if (thread) {
+    const claimed = claim(thread);
+    if (!claimed) return;
+    release = claimed;
+  }
   let terminalsTimer: ReturnType<typeof setInterval> | undefined;
   let leftTimer: ReturnType<typeof setInterval> | undefined;
   const socket = join(CODEX_HOME, "app-server-control", "app-server-control.sock");
@@ -597,7 +620,7 @@ async function bridge(thread: string, replaces?: string): Promise<void> {
 
   // This session's thread and its subagents' threads, which Codex names on
   // the spawning call and when each starts.
-  const family = new Set<string>([thread]);
+  const family = new Set<string>(thread ? [thread] : []);
   function noteChild(item: Item | undefined): void {
     if (item?.type === "collabAgentToolCall") for (const t of (item.receiverThreadIds ?? []) as string[]) family.add(t);
   }
@@ -610,19 +633,31 @@ async function bridge(thread: string, replaces?: string): Promise<void> {
     }
   }
 
+  // The session's approvals and sandbox as Codex last said, for a new chat
+  // started from here to keep (startChat).
+  let kept: { approvalPolicy?: unknown; sandboxPolicy?: unknown } = {};
+  // A new chat started from here for a session no terminal shows, until it
+  // has started (startChat).
+  let chatStarted: (() => void) | undefined;
+
   // A new chat started from here (/new typed into the session's terminal):
   // the new thread's bridge first, and this session ends as replaced by it
   // once pircd has that one's.
-  async function handOver(next: string): Promise<void> {
-    rmSync(upFile(next), { force: true });
-    startBridge(next, thread);
+  // One started from here, or seen in the terminal (leftFor), has its bridge
+  // already.
+  async function handOver(next: string, started = !!chatStarted): Promise<void> {
+    if (!started) rmSync(upFile(next), { force: true });
+    if (!started) startBridge(next, thread);
+    chatStarted = undefined;
     for (let i = 0; i < 50 && !closed && !existsSync(upFile(next)); i++) await new Promise((r) => setTimeout(r, 100));
     await request("thread/unsubscribe", { threadId: thread }).catch(() => undefined);
     quit(2, next);
   }
 
   // A new thread in this session's folder, from a terminal: whether this
-  // session's terminal left it for that one (its /new, /fork). Codex says
+  // session's terminal left it for that one (its /new, /fork). A terminal
+  // PiRC can read (tmux, Rex, herdr) says so at once by showing an empty
+  // chat (a /new). Otherwise: Codex says
   // nothing of who follows a thread, but closes one no client follows, a
   // minute after the last lets go: this bridge lets go of the thread, and
   // Codex closing it says the terminal had left (thread/closed, then this
@@ -660,6 +695,13 @@ async function bridge(thread: string, replaces?: string): Promise<void> {
     if (probing || rejoining || closed || turn) return;
     const t = await codexTerminalProc(thread, folderOf(), undefined, () => said).catch(() => undefined);
     if (t === undefined) return;
+    // The session's terminal (tmux, Rex, herdr) showing an empty chat now,
+    // where it showed this session's turns: it left it for that one.
+    if (typeof t !== "string" && !unsaved) {
+      const term = await codexTerminal(t.pid, t.env).catch(() => undefined);
+      const screen = term && typeof term !== "string" ? await term.screen().catch(() => undefined) : undefined;
+      if (screen !== undefined && chatEmpty(screen) && !probing && !closed) return handOver(next, true);
+    }
     await probe(next);
   }
   // Lets go of the thread for a while, as `marker` (leftFor's next thread,
@@ -731,14 +773,20 @@ async function bridge(thread: string, replaces?: string): Promise<void> {
       else w?.resolve(m.result);
       return;
     }
+    // Starting its chat: nothing is this bridge's yet.
+    if (!thread) return;
     const p = (m.params ?? {}) as Item;
+    if (m.method === "thread/settings/updated" && p.threadId === thread && p.threadSettings) kept = { approvalPolicy: p.threadSettings.approvalPolicy, sandboxPolicy: p.threadSettings.sandboxPolicy };
     // Codex tells every client of a new session, and runs PiRC's hook only
     // once its first turn begins: each bridge starts the bridge of one
     // (a session's own, not a subagent's nor a passing one such as the
     // naming of a session).
     if (m.method === "thread/started" && p.thread && !p.thread.ephemeral && !p.thread.parentThreadId && typeof p.thread.id === "string" && p.thread.id !== thread) {
       const cwd = String(p.thread.cwd ?? "");
-      if (codex?.newChat(cwd)) void handOver(p.thread.id);
+      if (codex?.newChat(cwd)) {
+        chatStarted?.();
+        void handOver(p.thread.id);
+      }
       else {
         startBridge(p.thread.id);
         if (cwd === folderOf()) void leftFor(p.thread.id);
@@ -836,6 +884,26 @@ async function bridge(thread: string, replaces?: string): Promise<void> {
   await request("initialize", { clientInfo: { name: "pirc", title: "PiRC", version: VERSION }, capabilities: { experimentalApi: true } });
   send({ method: "initialized" });
 
+  if (startFile) {
+    let o: StartFile;
+    try {
+      o = JSON.parse(readFileSync(startFile, "utf8")) as StartFile;
+    } finally {
+      rmSync(startFile, { force: true });
+    }
+    const r = await request<Item>("thread/start", { cwd: o.cwd, ...(o.model ? { model: o.model } : {}), sessionStartSource: "clear" });
+    thread = String(r?.thread?.id ?? "");
+    const claimed = thread ? claim(thread) : undefined;
+    if (!claimed) return quit();
+    release = claimed;
+    family.add(thread);
+    const set: Item = { ...(o.approvalPolicy ? { approvalPolicy: o.approvalPolicy } : {}), ...(o.sandboxPolicy ? { sandboxPolicy: o.sandboxPolicy } : {}), ...(o.effort ? { effort: o.effort } : {}), ...(o.collaborationMode ? { collaborationMode: o.collaborationMode } : {}) };
+    if (Object.keys(set).length) await request("thread/settings/update", { threadId: thread, ...set }).catch(() => undefined);
+    // The plan in the new chat's context, and the prompt Codex makes of it.
+    const prompt = o.plan ? String((await request<Item>("thread/prepareApprovedPlan", { threadId: thread, markdown: o.plan }))?.prompt ?? "") : "";
+    if (prompt) await request("turn/start", { threadId: thread, input: [{ type: "text", text: prompt, text_elements: [] }], ...(o.model ? { model: o.model } : {}), ...(o.effort ? { effort: o.effort } : {}), ...(o.collaborationMode ? { collaborationMode: o.collaborationMode } : {}) });
+  }
+
   // Codex saves a new session once its first turn begins, and resumes,
   // which is to follow, only a saved one: until then the session is read,
   // and followed once its first turn begins (follow).
@@ -843,6 +911,12 @@ async function bridge(thread: string, replaces?: string): Promise<void> {
   try {
     resumed = await resume();
   } catch (e) {
+    // A Codex started with -c, --enable or --disable runs its own server,
+    // which holds the session: Codex's shared one cannot follow it.
+    if (/active writer/.test((e as Error).message)) {
+      s.log("its Codex runs without the shared background server (started with -c, --enable or --disable): not shared");
+      return quit();
+    }
     if (!/no rollout/.test((e as Error).message)) throw e;
   }
   if (!resumed) {
@@ -865,6 +939,7 @@ async function bridge(thread: string, replaces?: string): Promise<void> {
   s.state.model = own;
   if (resumed.reasoningEffort) s.state.thinking = Object.entries(EFFORT).find(([, v]) => v === resumed!.reasoningEffort)?.[0] ?? "medium";
 
+  kept = { approvalPolicy: resumed.approvalPolicy, sandboxPolicy: resumed.sandbox };
   const t = resumed.thread as Item;
   sessionFolder = String(t.cwd ?? resumed.cwd ?? "");
   void terminalLeft();
@@ -907,6 +982,18 @@ async function bridge(thread: string, replaces?: string): Promise<void> {
         const t = await codexTerminalProc(thread, folder, undefined, () => said).catch(() => undefined);
         return t && typeof t !== "string" ? codexTerminal(t.pid, t.env) : t;
       },
+      startChat: (o) =>
+        new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => {
+            chatStarted = undefined;
+            reject(new Error("it did not start in time"));
+          }, 20_000);
+          chatStarted = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+          startChatBridge(thread, { ...o, cwd: folder, ...kept });
+        }),
       end: (reason, replacedBy) => {
         void request("thread/unsubscribe", { threadId: thread }).catch(() => undefined).finally(() => quit(reason, replacedBy ?? ""));
       },
@@ -944,6 +1031,7 @@ async function bridge(thread: string, replaces?: string): Promise<void> {
 const arg = process.argv[2];
 const replacing = process.argv[3];
 if (arg === "--hook") await hook();
+else if (arg === "--start" && replacing && /^[\w-]+$/.test(replacing) && process.argv[4]) await bridge("", replacing, process.argv[4]);
 else if (arg) await bridge(arg, replacing && /^[\w-]+$/.test(replacing) ? replacing : undefined);
 else {
   console.error("usage: node bridge.mjs --hook | <thread id>");
