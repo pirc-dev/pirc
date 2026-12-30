@@ -181,7 +181,7 @@ async function modelSetup(bus: FakeBus, pi = new FakePi()) {
   await model.load();
   const state = () => (model.model.flush(), reduce(emptyState(), sent));
   const cmd = (body: any) => model.command(create(SessionCommandSchema, { idempotencyKey: "", body }), "phone");
-  return { model, state, cmd };
+  return { model, state, cmd, sent };
 }
 
 test("on the session model: tasks are children, there at the start and as they come and go; Stop and messages reach pi-subagents", async () => {
@@ -298,4 +298,45 @@ test("a task whose status says it has ended, before its end event: kept as ended
   assert.deepEqual(s.ended().map((e) => [e.id, e.title, e.outcome]), [["a1", "Helper two", 1]], "ended at once, never neither running nor ended");
   bus.emit("subagents:completed", agent("a1", { status: "completed", description: "Helper two", alias: "general-purpose-2", result: "done it" }));
   assert.deepEqual(s.ended().map((e) => [e.id, e.title, e.handle, e.result]), [["a1", "Helper two", "general-purpose-2", "done it"]]);
+});
+
+test("an agent that ends before pi-subagents saves its last record stays, ended, with its log: its record still saying running changes nothing", async () => {
+  const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = mkdtempSync(join(tmpdir(), "pirc-records-"));
+  const file = join(dir, "helper.jsonl");
+  const line = (o: object) => JSON.stringify({ timestamp: "2026-12-27T10:00:00.000Z", ...o }) + "\n";
+  const usage = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { total: 0 } };
+  writeFileSync(file, [
+    line({ type: "session", version: 3, id: "s" }),
+    line({ type: "message", id: "u1", parentId: null, message: { role: "user", content: [{ type: "text", text: "find the bug" }], timestamp: 0 } }),
+    line({ type: "message", id: "a1", parentId: "u1", message: { role: "assistant", content: [{ type: "text", text: "found it" }], provider: "p", model: "m", usage, stopReason: "stop", timestamp: 0 } }),
+  ].join(""));
+  const pi = new FakePi();
+  const record = (data: object) => pi.entries.push({ type: "custom", id: `r${pi.entries.length}`, parentId: null, timestamp: "2026-12-27T10:00:00.000Z", customType: "subagents:record", data } as never);
+  const bus = new FakeBus();
+  piSubagents(bus);
+  const { state, sent } = await modelSetup(bus, pi);
+  await tick();
+  bus.emit("subagents:started", agent("helper", { sessionFile: file }));
+  record({ id: "helper", type: "Explore", description: "look at helper", status: "running", startedAt: 1000, sessionFile: file });
+  const logged = async () => {
+    for (let i = 0; i < 40 && !state().entries.some((e) => e.childId === "helper"); i++) await new Promise((r) => setTimeout(r, 5));
+  };
+  await logged();
+  assert.equal(state().entries.filter((e) => e.childId === "helper").length, 2, "its log, while it runs");
+  // It ends: pi-subagents says so before it saves the record that says so.
+  bus.emit("subagents:completed", agent("helper", { status: "completed", completedAt: 3000, sessionFile: file }));
+  await tick();
+  const kid = () => state().children.find((c) => c.id === "helper");
+  assert.equal(kid()?.state?.status, 1, "ended, not gone, while its record still says running");
+  assert.equal(state().entries.filter((e) => e.childId === "helper").length, 2, "its log kept");
+  record({ id: "helper", type: "Explore", description: "look at helper", status: "completed", startedAt: 1000, completedAt: 3000, sessionFile: file });
+  bus.emit("subagents:started", agent("other"));
+  await tick();
+  assert.equal(kid()?.state?.status, 1);
+  assert.equal(state().entries.filter((e) => e.childId === "helper").length, 2);
+  assert.ok(!sent.some((e) => e.body.case === "childRemoved" && (e.body.value as any).childId === "helper"), "never removed");
+  rmSync(dir, { recursive: true });
 });

@@ -441,9 +441,14 @@ export class PiModel {
         handle: str(r.alias) || str(r.handle) || a?.handle || "",
       });
     }
-    // Ended here, its record not on the branch yet: pi-subagents writes it
-    // as it settles.
-    for (const a of seen.values()) if (!out.has(a.id) && !running.has(a.id) && !latest.has(a.id)) out.set(a.id, a);
+    // Ended here, its last record not on the branch yet: pi-subagents says
+    // an agent ended before it saves the record that says so, so the one
+    // there may still say running. What this process saw stands; the file
+    // from that record, if the end did not name it.
+    for (const a of seen.values()) {
+      if (out.has(a.id) || running.has(a.id)) continue;
+      out.set(a.id, a.sessionFile ? a : { ...a, sessionFile: str(latest.get(a.id)?.sessionFile) });
+    }
     return [...out.values()].sort((x, y) => (x.endedAt || x.startedAt) - (y.endedAt || y.startedAt)).slice(-ENDED_SHOWN);
   }
 
