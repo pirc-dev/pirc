@@ -39,6 +39,9 @@ class _LiveSubagentScreenState extends State<LiveSubagentScreen> {
   // again, as a child let go of drops its log, as one does for a moment
   // as it ends.
   var _listed = true;
+  // Whether its log was there when last drawn: one lost while it is still
+  // listed is asked for again, once.
+  var _held = false;
 
   @override
   void initState() {
@@ -66,8 +69,10 @@ class _LiveSubagentScreenState extends State<LiveSubagentScreen> {
           final parent = widget.model.session(widget.id);
           final child = (widget.model.chat(widget.id)?.children ?? const <ChildView>[]).where((c) => c.id == widget.childId).firstOrNull;
           final listed = parent != null && child != null;
-          if (listed && !_listed) unawaited(_client.expandChildOf(widget.id, widget.childId, true));
+          final held = listed && _client.childChatOf(widget.id, widget.childId) != null;
+          if (listed && (!_listed || (!held && _held))) unawaited(_client.expandChildOf(widget.id, widget.childId, true));
           _listed = listed;
+          _held = held;
           if (parent == null || child == null) {
             return ColoredBox(
               color: look.page,

@@ -175,6 +175,14 @@ export function LiveSubagent(p: { parent: SessionView; childId: string; wide?: b
     return () => void logs.expand(sid, p.childId, false);
   }, [logs, sid, p.childId, listed]);
   const held = logs?.chat(sid, p.childId);
+  // Its log lost while it is still listed is asked for again, once.
+  const had = useRef(false);
+  const lost = listed && !held && had.current;
+  had.current = held !== undefined;
+  useEffect(() => {
+    if (lost && logs) void logs.expand(sid, p.childId, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lost]);
   // Its leaf changes as the log grows: a new copy then, the same one else.
   const leaf = child?.leaf;
   const chat = useMemo<ChatView | undefined>(() => (held ? { items: held.items, earlier: held.earlier, truncated: false, loading: false } : undefined),

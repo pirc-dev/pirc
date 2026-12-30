@@ -284,7 +284,8 @@ class _LaunchSheetState extends State<LaunchSheet> {
     if (_opened) return;
     if (starting == null) return setState(() {});
     final started = widget.model.sessions.where((x) => x.launchId == starting.requestId).firstOrNull;
-    if (started == null) return;
+    // Not connected yet: it may be waiting at startup, its card shown.
+    if (started == null) return setState(() {});
     _opened = true;
     _waiting?.cancel();
     if (widget.resume != null) {

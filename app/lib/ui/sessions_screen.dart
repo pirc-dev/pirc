@@ -405,6 +405,16 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
         final launchers = group != null ? const <Launcher>[] : [for (final l in model.launchers) if (host == null || machineOf(l.session) == host) l];
         final liveLaunchers = connected(launchers);
         final mine = host == null ? null : launchers.where((l) => machineOf(l.session) == host).firstOrNull;
+        // A machine with no sessions is listed while an agent waits there
+        // at startup, for its card.
+        if (host == null && group == null) {
+          for (final l in liveLaunchers) {
+            final m = machineOf(l);
+            if (!hosts.containsKey(m) && pendingOn(model, [l]).isNotEmpty) hosts[m] = [];
+          }
+        }
+        // Those waiting on this machine's own page.
+        final waitingHere = host == null || group != null ? const <({PendingLaunchView launch, String via})>[] : pendingOn(model, [...sessions, ...liveLaunchers]);
         final found = query.isEmpty ? const <({SessionView item, FuzzyMatch match})>[] : rank(query, sessions, _searched, name: title);
         // With Activity on, a failed turn's row says its error, in red, and
         // a working one what it is doing now.
@@ -472,6 +482,9 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
                     ),
                   SliverToBoxAdapter(child: JoinRequests(model: model, day: day)),
                   if (mine?.session.updateAvailable case final v?) SliverToBoxAdapter(child: _UpdateNote(host: host!, version: v)),
+                  // Agents waiting at startup on this machine: their terminals.
+                  if (waitingHere.isNotEmpty)
+                    SliverToBoxAdapter(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final w in waitingHere) PendingLaunchCard(key: ValueKey(w.launch.launchId), model: model, launch: w.launch, via: w.via)])),
                   if (all.isNotEmpty && _searching)
                     PinnedHeaderSliver(child: _SearchBar(look, _query, _search, sessions.length, kind: _filter ? ' needing you' : '', where: group != null ? ' in $group' : host != null ? ' on $host' : '', cancel: _closeSearch)),
                   if (all.isEmpty && mine != null)
@@ -885,7 +898,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
         ),
       ),
       // Agents waiting at startup, before any session: their terminals.
-      if (pendingOn(widget.model, list) case final waiting when waiting.isNotEmpty)
+      if (pendingOn(widget.model, [...list, ..._startOn(host)]) case final waiting when waiting.isNotEmpty)
         SliverToBoxAdapter(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final w in waiting) PendingLaunchCard(key: ValueKey(w.launch.launchId), model: widget.model, launch: w.launch, via: w.via)])),
       if (open) SliverToBoxAdapter(child: _body(look, host, list, news, row)),
     ]);

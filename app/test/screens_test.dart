@@ -1196,6 +1196,45 @@ void main() {
     expect(find.textContaining('has not connected yet'), findsOneWidget);
   }, skip: !drawsGoldens, variant: ios);
 
+  testWidgets('an agent waiting at startup on a computer with no sessions: its card in the New agent sheet, in the list under the computer, and on its page', (tester) async {
+    await phone(tester);
+    final model = await fixture(tester);
+    final solo = List<int>.filled(32, 3);
+    model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: SessionEntry(
+      session: SessionRef(hostKey: solo, sessionId: 's-l1', instanceId: 'l1'),
+      hostLabel: 'solo',
+      payload: SessionAnnouncement(cwd: '/home/me', hostname: 'solo.local', startsAgents: true, launcher: 'tmux', launcherLabel: 'new tmux window', requests: ['launch', 'list_past_sessions']).writeToBuffer(),
+    ))));
+    model.client.modelAgents(solo, [(id: 'claude-code', name: 'Claude Code', launch: true, why: '')]);
+    model.client.pastFolders = (ref, agent) async => ['/home/me/untrusted'];
+    model.client.launchAgent = (ref, agent, folder, name, {bool beside = false}) async => (launchId: 'L9', error: null);
+    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, host: 'solo'), still: true));
+    await tester.pump();
+    await tester.tap(find.bySemanticsLabel('New agent on solo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Start Claude Code'));
+    await tester.pump();
+    expect(find.textContaining('Opening Claude Code in'), findsOneWidget);
+    const screen = 'Do you trust the files in this folder?';
+    model.client.modelPending(solo, [(launchId: 'L9', agent: 'claude-code', folder: '/home/me/untrusted', name: '', state: 1, screen: screen, openedAt: 1, screenAt: 2, why: '')]);
+    await tester.pump();
+    expect(find.text(screen), findsNWidgets(2), reason: 'in the sheet at once, and on the page behind it');
+    expect(find.textContaining('Opening Claude Code in'), findsNothing);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text(screen), findsOneWidget, reason: "on the computer's page");
+    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}), still: true));
+    await tester.pump();
+    await tester.dragUntilVisible(find.text(screen), find.byType(Scrollable).first, const Offset(0, -200));
+    expect(find.text('solo'), findsWidgets, reason: 'listed while an agent waits there');
+    model.client.modelPending(solo, []);
+    await tester.pump();
+    expect(find.text(screen), findsNothing);
+    expect(find.text('solo'), findsNothing, reason: 'no sessions and none waiting: not listed');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: connectMs));
+  }, variant: ios);
+
   testWidgets("a computer with no agents running: the sheet's recent folders are the picked agent's saved sessions, asked of the computer", (tester) async {
     await phone(tester);
     final model = await fixture(tester);
@@ -3214,7 +3253,8 @@ void main() {
       expanded.add('$child $on');
       return true;
     };
-    model.client.childChat = (r, child) => child == 's1' ? subLog([subAsked, subReply]) : null;
+    var lost = false;
+    model.client.childChat = (r, child) => child == 's1' && !lost ? subLog([subAsked, subReply]) : null;
     model.client.olderChild = (_, _) async => false;
     model.client.messageChild = (r, child, text) async {
       sent.add('$child $text');
@@ -3247,10 +3287,21 @@ void main() {
     await tester.pump();
     expect(expanded, ['s1 true', 's1 true'], reason: 'its log asked for again');
     expect(find.text('PI ASKED SCOUT'), findsOneWidget);
+    // Its log lost while it stays listed: asked for again, once.
+    lost = true;
+    model.client.modelChat(ref, ChatView(items: items, truncated: false, loading: false, children: subs));
+    await tester.pump();
+    model.client.modelChat(ref, ChatView(items: items, truncated: false, loading: false, children: subs));
+    await tester.pump();
+    expect(expanded, ['s1 true', 's1 true', 's1 true'], reason: 'its lost log asked for again, once');
+    lost = false;
+    model.client.modelChat(ref, ChatView(items: items, truncated: false, loading: false, children: subs));
+    await tester.pump();
+    expect(find.text('PI ASKED SCOUT'), findsOneWidget);
     await tester.tap(find.bySemanticsLabel('Back to ${title(model.session(id)!)}'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
-    expect(expanded, ['s1 true', 's1 true', 's1 false'], reason: 'let go as it closes');
+    expect(expanded, ['s1 true', 's1 true', 's1 true', 's1 false'], reason: 'let go as it closes');
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 1));
   }, variant: ios);
