@@ -3,7 +3,7 @@
 // process, and with it the chat's ID (viewId), is new.
 import type { SessionView } from "./view.ts";
 
-type Held = Pick<SessionView, "id" | "sessionId" | "startedAt">;
+type Held = Pick<SessionView, "id" | "sessionId" | "startedAt" | "replaces">;
 
 // The conversation a session holds; undefined where its agent gave no ID.
 export function conversationOf(s: Held): string | undefined {
@@ -38,11 +38,12 @@ export function onePerConversation<T extends Held>(sessions: T[]): T[] {
 }
 
 // The session a chat of [was] should show now: the newest running its
-// conversation, where that is another process; else undefined.
+// conversation, where that is another process; else the one that took its
+// place (a clear that started another process); else undefined.
 export function followed<T extends Held>(was: Held, sessions: T[]): T | undefined {
   const c = conversationOf(was);
-  if (c === undefined) return undefined;
   let best: T | undefined;
-  for (const s of sessions) if (conversationOf(s) === c && (!best || newer(s, best))) best = s;
-  return best && best.id !== was.id ? best : undefined;
+  if (c !== undefined) for (const s of sessions) if (conversationOf(s) === c && (!best || newer(s, best))) best = s;
+  if (best && best.id !== was.id) return best;
+  return sessions.find((s) => s.replaces === was.id);
 }

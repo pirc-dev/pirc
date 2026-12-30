@@ -35,13 +35,19 @@ List<SessionView> onePerConversation(List<SessionView> sessions) {
 }
 
 // The session a chat of [was] should show now: the newest running its
-// conversation, where that is another process; else null.
+// conversation, where that is another process; else the one that took its
+// place (a clear that started another process); else null.
 SessionView? followed(SessionView was, List<SessionView> sessions) {
   final c = conversationOf(was);
-  if (c == null) return null;
   SessionView? best;
-  for (final s in sessions) {
-    if (conversationOf(s) == c && (best == null || _newer(s, best))) best = s;
+  if (c != null) {
+    for (final s in sessions) {
+      if (conversationOf(s) == c && (best == null || _newer(s, best))) best = s;
+    }
   }
-  return best == null || best.id == was.id ? null : best;
+  if (best != null && best.id != was.id) return best;
+  for (final s in sessions) {
+    if (s.replaces == was.id) return s;
+  }
+  return null;
 }

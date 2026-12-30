@@ -31,3 +31,13 @@ test("two processes on one conversation: one row, the newer, and the chat goes t
   const launcher = s("0101010101010101-l", "");
   assert.deepEqual(onePerConversation([launcher, other]), [launcher, other], "no ID: kept as it is");
 });
+
+test("an ended chat follows the session that took its place (a clear that started another process), its own conversation first", () => {
+  const was = s("0101010101010101-i2", "s-1", 1000);
+  const fresh = { ...s("0101010101010101-i5", "s-7", 2000), replaces: was.id };
+  assert.equal(followed(was, [s("0101010101010101-i3", "s-2"), fresh])?.id, fresh.id);
+  assert.equal(followed({ ...was, sessionId: "" }, [fresh])?.id, fresh.id, "an agent that gave no ID is followed too");
+  assert.equal(followed(was, [{ ...fresh, replaces: "0101010101010101-i4" }]), undefined, "another's replacement is not");
+  const resumed = s("0101010101010101-i9", "s-1", 9000);
+  assert.equal(followed(was, [fresh, resumed])?.id, resumed.id, "its conversation, resumed, comes first");
+});

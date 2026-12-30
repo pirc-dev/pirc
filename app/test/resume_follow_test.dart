@@ -53,6 +53,24 @@ void main() {
     await tester.pump(const Duration(minutes: 1));
   });
 
+  testWidgets('cleared, with another process taking its place: the open chat follows the session that replaced it', (tester) async {
+    await t.phone(tester);
+    final model = await t.fixture(tester);
+    final opened = <String>[];
+    await tester.pumpWidget(t.frame(ChatScreen(model: model, id: '0101010101010101-i2', open: opened.add)));
+    await tester.pump();
+    model.client.onFrame(Frame(sessionEnded: SessionEnded(session: SessionRef(hostKey: t.hostKey, sessionId: 's-i2', instanceId: 'i2'))));
+    model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: _as('i5', 's-new'))));
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pump();
+    expect(opened, isEmpty, reason: 'another conversation, not yet said to replace it');
+    model.client.modelReplaces(SessionRef(hostKey: t.hostKey, sessionId: 's-new', instanceId: 'i5'), 'i2');
+    await tester.pump();
+    await tester.pump();
+    expect(opened, ['0101010101010101-i5']);
+    await tester.pump(const Duration(minutes: 1));
+  });
+
   testWidgets('another conversation in the same folder is not followed', (tester) async {
     await t.phone(tester);
     final model = await t.fixture(tester);

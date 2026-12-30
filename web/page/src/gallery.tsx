@@ -719,5 +719,12 @@ createRoot(document.getElementById("root")!).render(<StrictMode><Gallery /></Str
 function Ended(p: { was: SessionView; alone: boolean; chat: ChatView; back: () => void; wide: boolean; open: (id: string) => void }) {
   const [session, setSession] = useState<SessionView | undefined>(p.was);
   useEffect(() => setSession(undefined), []);
-  return <Chat id={p.was.id} session={session} chat={p.chat} sessions={p.alone ? [] : sessions.filter((s) => s.id !== p.was.id)} back={p.back} wide={p.wide} open={p.open} />;
+  // ?replaced: a clear started another process, which took its place.
+  const replaced = new URLSearchParams(location.search).has("replaced");
+  const others = p.alone ? [] : sessions.filter((s) => s.id !== p.was.id);
+  const listed = replaced && !session ? [...others, { ...p.was, id: `${p.was.id}-cleared`, sessionId: "cleared", name: "After the clear", replaces: p.was.id }] : others;
+  const [to, setTo] = useState<string>();
+  const next = listed.find((s) => s.id === to);
+  if (next) return <Chat key={next.id} id={next.id} session={next} chat={{ items: [], truncated: false, loading: false }} sessions={listed} back={p.back} wide={p.wide} open={p.open} />;
+  return <Chat id={p.was.id} session={session} chat={p.chat} sessions={listed} back={p.back} wide={p.wide} open={p.open} follow={replaced ? setTo : undefined} />;
 }
