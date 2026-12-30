@@ -3,7 +3,7 @@
 // the server sends it to the page as it is. The page and the server both
 // import this file; nothing here runs only on Node.
 import type { ThinkingName } from "@pirc/protocol";
-import type { SessionModel } from "./model.ts";
+import type { PendingLaunchView, SessionModel } from "./model.ts";
 
 // One pi process's session. The ID stays the same when the process moves
 // to another session (/new, resume, fork): the chat is reset instead.
@@ -47,6 +47,10 @@ export interface SessionView {
   // its machine's way to start them, with no conversation (docs/design.md,
   // section 4). Lists leave it out and keep its machine listed.
   startsAgents?: true;
+  // On a machine's launcher (startsAgents) only: the launches on its
+  // computer whose session has not announced itself, as a session's
+  // sessionModel.pendingLaunches has them; absent for none.
+  pendingLaunches?: PendingLaunchView[];
   // How a new agent opens through launcher, in words for the person ("new
   // tmux window", "a window in tmux session pirc"); absent where unsaid.
   launcherLabel?: string;

@@ -220,6 +220,11 @@ export interface PendingLaunchView {
 }
 
 /** The page's view of a session's model state; `client` is this device as pircd names it (HostWelcome.client). */
+/** A computer's launches waiting for their session, as shown. */
+export function pendingLaunches(pending: Computer["pending"]): PendingLaunchView[] {
+  return pending.map((p) => ({ launchId: p.launchId, agent: p.agent, folder: p.folder, name: p.name, state: p.state, screen: p.screen, openedAt: Number(p.openedAt), screenAt: Number(p.screenAt), why: p.why }));
+}
+
 export function sessionModel(s: SessionState, client = "", closed: { requestId: string; title: string; outcome: number; answeredBy: string; reason: string; at: number }[] = [], computer?: Computer): SessionModel {
   const info = s.info;
   const st = info?.state;
@@ -254,7 +259,7 @@ export function sessionModel(s: SessionState, client = "", closed: { requestId: 
     closed: closed.map((c) => ({ requestId: c.requestId, title: c.title, outcome: c.outcome, mine: !!client && c.answeredBy === client, reason: c.reason, at: c.at })),
     agentsHere: (computer?.agents ?? []).map((a) => ({ id: a.agent?.id ?? "", name: a.agent?.name ?? "", launch: a.launch, why: a.why, headless: a.headless, pastSessions: a.pastSessions })),
     relocates: !!computer?.moves && !!info?.pastId && ["rex", "tmux", "herdr"].includes(info?.place?.kind ?? ""),
-    ...(computer?.pending.length ? { pendingLaunches: computer.pending.map((p) => ({ launchId: p.launchId, agent: p.agent, folder: p.folder, name: p.name, state: p.state, screen: p.screen, openedAt: Number(p.openedAt), screenAt: Number(p.screenAt), why: p.why })) } : {}),
+    ...(computer?.pending.length ? { pendingLaunches: pendingLaunches(computer.pending) } : {}),
     photos: photos(s),
     noPerson: rows(s).rows.flatMap(({ entry: e }) => (e.kind.case === "user" && e.kind.value.from === 3 ? [e.id] : [])),
     tools: Object.fromEntries(

@@ -15,7 +15,7 @@ import { FrameSchema, ListBodySchema, type ListBody } from "@pirc/protocol/v1alp
 import { browserSocket, HostedConnection, type OpenSocket } from "@pirc/relay-client/hosted";
 
 import { HostedSessions, type HostedList } from "../../../core/hosted/sessions.ts";
-import { sessionModel } from "../../../core/model.ts";
+import { pendingLaunches, sessionModel } from "../../../core/model.ts";
 import { upload } from "../../../core/upload.ts";
 import type { RelayView } from "../../../core/view.ts";
 import { Engine, NO_FILES } from "./engine.ts";
@@ -125,6 +125,7 @@ export class BrowserAccount {
       log: this.o.log,
       resync: (ref) => this.engine.client.resync(ref),
       modelChanged: (hostKey, link, instance, session) => {
+        this.engine.client.setLauncherPending(hostKey, pendingLaunches(link.pending()));
         for (const x of link.sessions()) {
           if ((instance && x.instance !== instance) || (session && x.session !== session)) continue;
           const st = link.state(x.instance, x.session);

@@ -36,7 +36,7 @@ import {
 
 import { FILE_CHUNK, FILES_REQUEST, type RelayAnswer } from "./api.ts";
 import { ImageStore, type StoredImage } from "./images.ts";
-import type { SessionModel } from "./model.ts";
+import type { PendingLaunchView, SessionModel } from "./model.ts";
 import { applyToChat, CHAT_LIMIT, lastOf, type ChatItem, type ChatView, type LastView, type DeviceView, type ExtensionUiView, type ModelView, type NoticeView, type PendingHostView, type PlaceView, type QuestionView, type RelayView, type SessionView, type Snapshot, type ViewEvent } from "./view.ts";
 
 // How long a process may be without a session before it is gone: a
@@ -282,6 +282,8 @@ const emptyChat = (loading: boolean): ChatView => ({ items: [], truncated: false
 
 export class Client {
   private sessions = new Map<string, Live>();
+  // Each computer's waiting launches, by its key's hex, for its launcher's view.
+  private launcherPending = new Map<string, PendingLaunchView[]>();
   private pending = new Map<string, Pending>();
   private accepted = new Set<string>();
   // Requests to the relay itself: decisions on waiting hosts, changes to
@@ -496,7 +498,8 @@ export class Client {
     const last = newer(announced.last, kept);
     const sessionModel = s?.model?.sessionId === ref.sessionId ? s.model.view : undefined;
     const replaces = s?.replaces?.sessionId === ref.sessionId ? s.replaces.id : undefined;
-    const view = { ...announced, ...(last ? { last } : {}), ...(sessionModel ? { sessionModel } : {}), ...(replaces ? { replaces } : {}) };
+    const pending = announced.startsAgents ? this.launcherPending.get(hex(ref.hostKey)) : undefined;
+    const view = { ...announced, ...(last ? { last } : {}), ...(sessionModel ? { sessionModel } : {}), ...(replaces ? { replaces } : {}), ...(pending ? { pendingLaunches: pending } : {}) };
     if (!s) {
       const live: Live = { view, ref, chat: this.seeded(ref.sessionId), lastSeq: undefined, buffered: [], historyId: undefined, endTimer: undefined, unsaved: 0, said: announced.last };
       this.sessions.set(id, live);
@@ -872,6 +875,26 @@ export class Client {
    * replaced_by), by that one's agent instance, or none: given with its
    * view as `replaces` from then on, while it runs that session.
    */
+  /**
+   * A computer's launches waiting for their session, on its launcher's
+   * view (SessionView.pendingLaunches), which no session model reaches: a
+   * computer with no session shows them too. Kept for a launcher
+   * announced later; none clears them.
+   */
+  setLauncherPending(hostKey: Uint8Array, pending: PendingLaunchView[]): void {
+    const host = hex(hostKey);
+    const was = this.launcherPending.get(host);
+    if (pending.length) this.launcherPending.set(host, pending);
+    else this.launcherPending.delete(host);
+    if (JSON.stringify(was ?? []) === JSON.stringify(pending)) return;
+    for (const s of this.sessions.values()) {
+      if (!s.view.startsAgents || hex(s.ref.hostKey) !== host) continue;
+      const { pendingLaunches: _, ...rest } = s.view;
+      s.view = pending.length ? { ...rest, pendingLaunches: pending } : rest;
+      this.o.onEvent({ type: "session", session: s.view });
+    }
+  }
+
   setReplaces(hostKey: Uint8Array, instanceId: string, sessionId: string, replacedInstance: string | undefined): void {
     const id = viewId({ $typeName: "pirc.v1alpha1.SessionRef", hostKey, instanceId, sessionId });
     const s = this.sessions.get(id);

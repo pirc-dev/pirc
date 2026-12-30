@@ -183,6 +183,11 @@ export class ModelLink {
     this.replies.clear();
   }
 
+  /** The computer's launches waiting for their session (computer.proto, PendingLaunch); none once the link closed. */
+  pending(): Computer["pending"] {
+    return this.closed ? [] : (this.computer?.pending ?? []);
+  }
+
   /** A session's state while subscribed; its info alone else; nothing once the link closed. */
   state(instance: string, session: string): SessionState | undefined {
     if (this.closed) return undefined;
