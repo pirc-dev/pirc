@@ -143,6 +143,11 @@ function parentOf(conv: string): string | undefined {
   }
 }
 
+// How long a bridge taking a session over waits for pircd to have it.
+const LINK_WAIT_MS = 60_000;
+// How often a bridge waiting for its CLI's first conversation looks at what the CLI holds open.
+const HELD_LOOK_MS = 15_000;
+
 // A session taken over from a bridge running older code: its process, and
 // the session's instance, ID and start on pircd.
 interface Takeover {
@@ -293,7 +298,12 @@ async function bridge(given: string | undefined, agyPid: number, folder: string,
   // Then the CLI and its conversation are this one's.
   const handover = async (): Promise<void> => {
     if (!takeover) return;
-    await isLinked;
+    // pircd never had it from this one: the old bridge stays, and this goes.
+    const timeout = new Promise<boolean>((r) => setTimeout(() => r(false), LINK_WAIT_MS).unref());
+    if (!(await Promise.race([isLinked.then(() => true), timeout]))) {
+      log(`pircd did not take the session from this bridge: bridge ${takeover.pid} keeps it`);
+      process.exit(0);
+    }
     await new Promise((r) => setTimeout(r, 1000));
     atCli = await takeOver(takeover.pid, agyPid, systemDeps(log));
     if (atCli) held.push(atCli, () => rmSync(conversationFile(agyPid), { force: true }));
@@ -330,7 +340,7 @@ async function bridge(given: string | undefined, agyPid: number, folder: string,
       }
       // The hook's word missed (its prompt came while no bridge waited):
       // the conversation the CLI holds open says it as well.
-      if (!conv && Date.now() - looked > 3000) {
+      if (!conv && Date.now() - looked > HELD_LOOK_MS) {
         looked = Date.now();
         const c = await heldConversation(agyPid).catch(() => undefined);
         if (c && (await ownConversation(c, agyPid, parentOf, 0))) conv = c;
