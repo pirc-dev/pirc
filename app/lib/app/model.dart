@@ -489,7 +489,9 @@ class PircModel extends ChangeNotifier {
       {required List<StoredImage> images, required List<OutgoingFile> files, List<String>? fileIds, String? delivery, int? retryKey}) async {
     final items = client.chat(id)?.items ?? const [];
     final key = retryKey ?? _nextKey++;
-    final requestId = client.id();
+    // A retry is the same request: if the agent has it already, it is not
+    // run again.
+    final requestId = pending(id).where((p) => p.key == key).firstOrNull?.requestId ?? client.id();
     final ids = fileIds != null && fileIds.length == files.length ? fileIds : [for (final _ in files) client.id()];
     final onModel = client.onModel(id);
     final going = onModel ? [for (final (n, f) in files.indexed) uploads.put(ids[n], f)] : const <FileUpload>[];
@@ -681,7 +683,7 @@ class PircModel extends ChangeNotifier {
   Outcome _answer(String id, int key, Outcome o) {
     _pending[id] = [
       for (final p in pending(id))
-        if (p.key != key) p else ?answered(p, o.ok, o.message, !o.ok && o.code == 'TIMEOUT'),
+        if (p.key != key) p else ?answered(p, o.ok, o.message, !o.ok && unanswered(o.code, o.message)),
     ];
     _settle(id);
     notifyListeners();

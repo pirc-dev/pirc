@@ -16,7 +16,6 @@ class Pending<I> {
     this.delivery,
     required this.state,
     this.error,
-    this.unsure = false,
     required this.before,
   });
 
@@ -42,18 +41,21 @@ class Pending<I> {
   int get total => (uploads ?? const []).fold(0, (n, u) => n + u.total);
   // "steer" or "followUp".
   final String? delivery;
-  // "sending", "sent", "queued", "failed" or "lost".
+  // "sending": not yet answered. "sent": pi took it, to run now.
+  // "queued": pi took it, to send to the model later. "unconfirmed": no
+  // answer came (the connection went, or the wait ran out), so pi may have
+  // it: its copy still settles it, and a retry, under the same request ID,
+  // runs it at most once. "failed": refused, or it never left. "lost": pi
+  // had it, then went idle without sending it.
   final String state;
   final String? error;
-  // Failed with no answer: pi may have it after all.
-  final bool unsure;
   // The user messages in the chat when it was sent.
   final Set<String> before;
 
-  Pending<I> copyWith({String? state, String? error, bool? unsure, List<({String name, int sent, int total})>? uploads, String? upload}) => Pending(
+  Pending<I> copyWith({String? state, String? error, List<({String name, int sent, int total})>? uploads, String? upload}) => Pending(
         key: key, requestId: requestId, text: text, images: images, files: files, fileIds: fileIds,
         uploads: uploads ?? this.uploads, upload: upload ?? this.upload, delivery: delivery,
-        state: state ?? this.state, error: error ?? this.error, unsure: unsure ?? this.unsure, before: before,
+        state: state ?? this.state, error: error ?? this.error, before: before,
       );
 }
 
@@ -68,7 +70,7 @@ List<Pending<I>> settle<I>(List<Pending<I>> pending, List<ChatItem> items) {
   final gone = <int>{};
   for (final how in const ['id', 'text', 'prefix']) {
     for (final p in pending) {
-      if (gone.contains(p.key) || (p.state == 'failed' && !p.unsure)) continue;
+      if (gone.contains(p.key) || p.state == 'failed') continue;
       final echo = items.whereType<UserItem>().where((x) =>
           !p.before.contains(x.id) &&
           !claimed.contains(x.id) &&
@@ -83,10 +85,24 @@ List<Pending<I>> settle<I>(List<Pending<I>> pending, List<ChatItem> items) {
   return gone.isEmpty ? pending : pending.where((p) => !gone.contains(p.key)).toList();
 }
 
-// pi's answer to a sent message: refused, or no answer at all (unsure). A
-// "/" command gets no copy in the chat; anything else waits for its copy.
+// The answers a client makes itself when none came: the relay connection
+// went with the request in flight, the connection to the computer went
+// before it answered, or the wait ran out. The message may have arrived.
+const relayLost = 'lost the connection to the relay';
+const computerDropped = 'the connection to the computer dropped before it answered';
+
+// Whether a failed request's answer says only that none came (by its code,
+// ErrorCode's name without its prefix, and message), so the session may
+// have it: unconfirmed, not refused. Any other failure is the session's
+// refusal, or a request that never left.
+bool unanswered(String code, String message) =>
+    code == 'TIMEOUT' || (code == 'SESSION_GONE' && (message == relayLost || message == computerDropped));
+
+// pi's answer to a sent message: refused, or no answer at all (unsure:
+// unconfirmed, never "not sent"). A "/" command gets no copy in the chat;
+// anything else waits for its copy.
 Pending<I>? answered<I>(Pending<I> p, bool ok, [String? error, bool unsure = false]) {
-  if (!ok) return p.copyWith(state: 'failed', error: error, unsure: unsure ? true : null);
+  if (!ok) return p.copyWith(state: unsure ? 'unconfirmed' : 'failed', error: error);
   // A message with files is never run as a command.
   if (p.text.startsWith('/') && (p.files ?? const []).isEmpty) return null;
   return p.copyWith(state: p.delivery != null ? 'queued' : 'sent');

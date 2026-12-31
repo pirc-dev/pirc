@@ -17,6 +17,7 @@ import '../core/session_state.dart';
 import '../gen/pirc/v2alpha1/channel.pb.dart';
 import '../gen/pirc/v2alpha1/computer.pb.dart';
 import '../gen/pirc/v2alpha1/session.pb.dart';
+import '../core/pending.dart' show computerDropped;
 
 /// The model version this client speaks, and its minor (ClientHello).
 const model = 2;
@@ -37,7 +38,7 @@ const uploadWindow = 4;
 const sendMax = 1 << 20;
 
 /// Why a request got no reply: the channel to the computer ended first.
-const dropped = 'the connection to the computer dropped before it answered';
+const dropped = computerDropped;
 
 /// Why a request was not sent: one frame cannot carry it.
 const tooLarge = 'too large to send in one message';

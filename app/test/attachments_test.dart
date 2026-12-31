@@ -282,6 +282,21 @@ void main() {
       expect((p.state, p.upload, p.sent), ('sending', 'paused', 4 << 20));
     });
 
+    test("a message whose answer never came (the relay connection gone): unconfirmed, never \"Not sent\"; its retry under the same request ID", () async {
+      final (m, sent) = v2();
+      final id = idOf(m);
+      final done = m.prompt(id, 'hello');
+      await pumpEventQueue();
+      final first = sent.single.prompt;
+      m.client.onFrame(Frame(routed: Routed(session: ref, payload: SessionMessage(error: Error(requestId: first.requestId, code: ErrorCode.ERROR_CODE_SESSION_GONE, message: relayLost)).writeToBuffer())));
+      await done;
+      expect(m.pending(id).single.state, 'unconfirmed');
+      sent.clear();
+      unawaited(m.retry(id, m.pending(id).single));
+      await pumpEventQueue();
+      expect(sent.single.prompt.requestId, first.requestId, reason: 'the agent runs it at most once');
+    });
+
     test('a refusal that is not the connection fails it, with why', () async {
       final (m, sent) = v2();
       final id = idOf(m);

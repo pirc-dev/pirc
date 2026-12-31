@@ -1506,6 +1506,9 @@ class _Unsent extends StatelessWidget {
   Widget build(BuildContext context) {
     final look = Look.of(context);
     final trouble = p.state == 'failed' || p.state == 'lost';
+    // No answer came: it may have arrived, and its copy settles it. A retry
+    // goes under the same request ID, so the agent runs it at most once.
+    final unconfirmed = p.state == 'unconfirmed' && p.upload != 'failed';
     // Its files on their way (uploads.dart).
     final uploading = p.upload == 'sending' || p.upload == 'paused';
     final files = p.files ?? const <OutgoingFile>[];
@@ -1517,6 +1520,7 @@ class _Unsent extends StatelessWidget {
           : p.delivery == 'steer'
               ? ('Steering', '$agent reads it after the current step')
               : ('Queued', 'sends when this turn ends'),
+      'unconfirmed' => ('', 'Not confirmed yet: it may have arrived'),
       'failed' => ('', 'Not sent: ${p.error ?? 'no answer'}'),
       _ => ('', 'Not sent: $agent stopped first, and put it back in its own input box'),
     };
@@ -1537,8 +1541,8 @@ class _Unsent extends StatelessWidget {
         faded: !trouble && !uploading,
         refused: trouble,
       ),
-      if (trouble) ...[
-        Text(why, textAlign: TextAlign.right, style: look.text(size: TextSize.footnote, color: look.block)),
+      if (trouble || unconfirmed) ...[
+        Text(why, textAlign: TextAlign.right, style: look.text(size: TextSize.footnote, color: trouble ? look.block : look.ink2)),
         Row(mainAxisSize: MainAxisSize.min, children: [
           link('Retry', () => model.retry(id, p)),
           link('Edit', edit),

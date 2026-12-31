@@ -14,6 +14,9 @@ import 'files.dart';
 import 'images.dart';
 import 'protocol.dart';
 import 'view.dart';
+import 'pending.dart' show relayLost;
+
+export 'pending.dart' show relayLost;
 
 // How long a process may be without a session before it is gone.
 const endGraceMs = 3000;
@@ -31,7 +34,6 @@ abstract class Clock {
 
 
 /// Why a request waiting on the relay failed when its connection went.
-const relayLost = 'lost the connection to the relay';
 class _RealClock implements Clock {
   @override
   Object setTimeout(void Function() fn, int ms) => Timer(Duration(milliseconds: ms), fn);

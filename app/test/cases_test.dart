@@ -46,7 +46,6 @@ Pending<Object?> pending(Object? v) {
     delivery: j['delivery'] as String?,
     state: j['state'] as String,
     error: j['error'] as String?,
-    unsure: j['unsure'] as bool? ?? false,
     before: {...(j['before'] as List).cast<String>()},
   );
 }
@@ -59,7 +58,6 @@ Json pendingOut(Pending<Object?> p) => {
       'delivery': ?p.delivery,
       'state': p.state,
       'error': ?p.error,
-      if (p.unsure) 'unsure': true,
       'before': p.before.toList(),
     };
 
@@ -129,6 +127,8 @@ Object? call(String fn, List<Object?> a) {
     case 'answered':
       final p = answered(pending(a[0]), a[1] as bool, a[2] as String?, a[3] as bool);
       return p == null ? null : pendingOut(p);
+    case 'unanswered':
+      return unanswered(a[0] as String, a[1] as String);
     case 'quiet':
       return quiet(items(a[0]));
     case 'runs':
