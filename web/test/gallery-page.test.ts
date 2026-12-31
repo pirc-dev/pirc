@@ -1,0 +1,112 @@
+// The page's own behaviour in Chromium, on the design gallery's fixtures
+// (page/src/gallery.tsx) served by Vite: what lives in the page's React
+// files, which the other tests cannot load. Each test here covers a fault
+// that came back or broke after it worked. Needs Playwright's Chromium.
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+
+import { chromium, type Browser, type Page } from "playwright";
+import { createServer, type ViteDevServer } from "vite";
+
+const skip = !existsSync(chromium.executablePath()) ? "Playwright's chromium not installed" : false;
+
+let server: ViteDevServer | undefined;
+let browser: Browser | undefined;
+let base = "";
+
+before(async () => {
+  if (skip) return;
+  server = await createServer({
+    configFile: join(import.meta.dirname, "..", "page", "vite.config.ts"),
+    logLevel: "error",
+    server: { host: "127.0.0.1", port: 0, strictPort: false },
+  });
+  await server.listen();
+  base = `http://127.0.0.1:${(server.httpServer!.address() as AddressInfo).port}`;
+  browser = await chromium.launch();
+});
+
+after(async () => {
+  await browser?.close();
+  await server?.close();
+});
+
+// A phone-sized page of the gallery, loaded.
+async function phone(query: string): Promise<Page> {
+  const page = await browser!.newPage({ viewport: { width: 400, height: 860 } });
+  await page.goto(`${base}/gallery.html${query}`);
+  await page.getByRole("button", { name: "Search sessions" }).or(page.getByRole("button", { name: "Back" })).first().waitFor();
+  return page;
+}
+
+const layer = (page: Page) => page.evaluate(() => (history.state as { layer?: number } | null)?.layer ?? 0);
+
+test("a subagent tapped in Background tasks opens its chat, the sheet's step back landing first", { skip, timeout: 60_000 }, async () => {
+  const page = await phone("?screen=working");
+  await page.getByRole("button", { name: /background tasks running/ }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.waitFor();
+  await sheet.getByRole("button", { name: /Explore how the relay closes idle sockets/ }).click();
+  await page.waitForFunction(() => new URLSearchParams(location.search).has("child"));
+  // Long enough for a step back that lands late to have undone it.
+  await page.waitForTimeout(500);
+  assert.equal(await sheet.count(), 0);
+  assert.ok(new URL(page.url()).searchParams.has("child"), "the subagent's step is still there");
+  await page.getByText("Explore how the relay closes idle sockets").first().waitFor();
+  await page.close();
+});
+
+test("a host's line folds when tapped, and its menu opens the host's own page", { skip, timeout: 60_000 }, async () => {
+  const page = await phone("");
+  const line = page.getByRole("button", { name: /^studio,/ });
+  assert.equal(await line.getAttribute("aria-expanded"), "true");
+  await line.click();
+  assert.equal(await line.getAttribute("aria-expanded"), "false");
+  await line.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Show only studio" }).or(page.getByRole("button", { name: "Show only studio" })).first().click();
+  // Its page: studio's sessions alone, no other computer's line.
+  await page.getByRole("button", { name: /^laptop,/ }).waitFor({ state: "detached" });
+  assert.equal(await page.getByRole("button", { name: /^build-box,/ }).count(), 0);
+  await page.close();
+});
+
+test("a search left open under a page pushed over it still closes on Escape", { skip, timeout: 60_000 }, async () => {
+  const page = await phone("");
+  await page.getByRole("button", { name: "Search sessions" }).click();
+  const search = page.getByRole("searchbox", { name: "Search sessions" });
+  await search.waitFor();
+  assert.equal(await layer(page), 1);
+  // A chat opened beside it, as the app's address does (App.tsx's go).
+  await page.evaluate(() => history.pushState(null, "", "/gallery.html?beside"));
+  await search.press("Escape");
+  await search.waitFor({ state: "detached", timeout: 3000 });
+  await page.close();
+});
+
+test("a layer's step that no layer owns, reached by Forward, is cleared and leaves the keys to the page", { skip, timeout: 60_000 }, async () => {
+  const page = await phone("");
+  await page.getByRole("button", { name: "Search sessions" }).click();
+  const search = page.getByRole("searchbox", { name: "Search sessions" });
+  await search.waitFor();
+  await page.goBack();
+  await search.waitFor({ state: "detached" });
+  await page.goForward();
+  await page.waitForTimeout(300);
+  assert.equal(await layer(page), 0, "the search's old step no longer says a layer is open");
+  assert.equal(await search.count(), 0);
+  await page.close();
+});
+
+test("a session model's model setting opens the searched model picker, not a menu of every value", { skip, timeout: 60_000 }, async () => {
+  const page = await phone("?screen=working&pi=settings");
+  await page.getByRole("button", { name: /^Model: DeepSeek 4\.1 Flash 1214, deepinfra/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "All models" }).click();
+  const search = page.getByPlaceholder("Search 6 models");
+  await search.waitFor();
+  await search.fill("kimi");
+  await page.getByText("Kimi K3").first().waitFor();
+  await page.close();
+});

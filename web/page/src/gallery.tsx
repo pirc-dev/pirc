@@ -646,7 +646,22 @@ function Gallery() {
   redraw = () => setDrawn((n) => n + 1);
   const [open, setOpen] = useState<string>();
   // A subagent's chat, opened from the background tasks (&child=a1|r1|t1).
-  const [child, setChild] = useState<string | undefined>(new URLSearchParams(location.search).get("child") ?? undefined);
+  // A subagent opened is a step in the history, as in the app (App.tsx's
+  // go): Back leaves it, and a step back that lands late undoes it.
+  const childNow = () => new URLSearchParams(location.search).get("child") ?? undefined;
+  const [child, setChildShown] = useState<string | undefined>(childNow);
+  useEffect(() => {
+    const popped = () => setChildShown(childNow());
+    window.addEventListener("popstate", popped);
+    return () => window.removeEventListener("popstate", popped);
+  }, []);
+  const setChild = (id: string | undefined) => {
+    const u = new URL(location.href);
+    if (id === undefined) u.searchParams.delete("child");
+    else u.searchParams.set("child", id);
+    history.pushState(null, "", u);
+    setChildShown(id);
+  };
   // &host=<name>: that machine's own page.
   const [scope, setScope] = useState<Scope>(() => { const h = new URLSearchParams(location.search).get("host"); return h ? { host: h } : {}; });
   const [settings, setSettings] = useState(screen === "settings");
