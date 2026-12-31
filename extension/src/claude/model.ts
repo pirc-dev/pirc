@@ -447,6 +447,9 @@ export class ClaudeSession {
     // A compaction's summary, which Claude Code keeps as a user message:
     // shown as the compaction, as it was live.
     const summaries = rows.length && this.o.summaries ? this.o.summaries(this.transcript) : new Map<string, { tokensBefore: number; tokensAfter: number; auto: boolean }>();
+    // A command typed in the terminal: shown, but never a session's latest
+    // live, so not read back as one.
+    const commands = new Set<string>();
     const user = (raw: string, startsTurn: boolean) => {
       // What no person sent says so, in a line, not as Claude Code's tags.
       const told = noPerson(raw);
@@ -460,6 +463,7 @@ export class ClaudeSession {
       if (!text && !attachments.length) return;
       if (startsTurn || !turnId) turnId = `h${++turns}`;
       if (told === undefined) this.raws.set(this.id(`h${n}`), raw);
+      if (/<command-name>/.test(raw)) commands.add(this.id(`h${n}`));
       out.push({ id: this.id(`h${n++}`), turnId, at, ...this.cut(text, (t) => ({ kind: { case: "user" as const, value: { text: t, attachments, from: told !== undefined ? 3 : 0 } } })) });
     };
     let begun = false;
@@ -515,7 +519,7 @@ export class ClaudeSession {
     }
     this.model.write(out);
     // The history's last message is the session's latest, for a list.
-    const latest = historyLatest(out);
+    const latest = historyLatest(out, (e) => !commands.has(e.id ?? ""));
     if (latest) this.model.infoChange({ latest });
   }
 

@@ -16,15 +16,17 @@ export function previewText(text: string, attachments: readonly Attachment[]): s
  * person's message or reply with something to show, as it would have been
  * had it been said while connected; undefined when there is none. A
  * message the record keeps no time for takes the time of the last one
- * before it that has one.
+ * before it that has one. `counts` leaves out what would not have been the
+ * latest live, such as a command typed in the agent's terminal.
  */
-export function historyLatest(entries: readonly MessageInitShape<typeof EntrySchema>[]): MessageInitShape<typeof LatestSchema> | undefined {
+export function historyLatest(entries: readonly MessageInitShape<typeof EntrySchema>[], counts: (e: MessageInitShape<typeof EntrySchema>) => boolean = () => true): MessageInitShape<typeof LatestSchema> | undefined {
   const at = (i: number): bigint => {
     for (; i >= 0; i--) if (entries[i].at) return BigInt(entries[i].at!);
     return 0n;
   };
   for (let i = entries.length - 1; i >= 0; i--) {
     const k = entries[i].kind;
+    if (!counts(entries[i])) continue;
     if (k?.case === "user") {
       const text = previewText(k.value.text ?? "", (k.value.attachments ?? []) as Attachment[]);
       if (text) return { from: k.value.from || 1, text, at: at(i) };
