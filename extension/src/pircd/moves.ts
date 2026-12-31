@@ -11,6 +11,7 @@ import type { Opened, Report } from "../launching.ts";
 import type { Asked } from "./pending.ts";
 import { launchName } from "../launch.ts";
 import type { Found, Relocator, Start } from "../relocate.ts";
+import { terminalOf } from "../terminals/index.ts";
 import { agentCommand } from "./carry.ts";
 
 export interface MovesOptions {
@@ -54,7 +55,7 @@ export class Moves {
     if (!st?.info) throw new Error("no such session");
     const info = st.info;
     const r = this.o.report(instance);
-    if (!r || !(r.rex || r.tmux || r.herdr)) throw new Error("this session's agent runs in none of Rex, tmux and herdr");
+    if (!r || !terminalOf(r)) throw new Error("this session's agent runs in none of Rex, tmux and herdr");
     const pid = r.agentPid ?? 0;
     if (!pid) throw new Error("this session's agent does not say which process it is: update its PiRC adapter");
     const m = this.o.manifest(instance);
@@ -97,7 +98,7 @@ export class Moves {
       const g = (await this.groups()).find((x) => x.id === id);
       if (!g) throw new Error("no such group here now: list them again");
       const reported = this.o.report(instance);
-      if (!reported || !(reported.rex || reported.tmux || reported.herdr)) throw new Error("this session's agent runs in none of Rex, tmux and herdr");
+      if (!reported || !terminalOf(reported)) throw new Error("this session's agent runs in none of Rex, tmux and herdr");
       const pid = reported.agentPid ?? 0;
       const shape = pid ? await this.o.relocator.shape(reported, pid) : undefined;
       const r = shape ? this.o.relocator.current(reported, shape) : reported;

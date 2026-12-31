@@ -15,6 +15,7 @@ import { pathToFileURL } from "node:url";
 import { agentArgs, type LauncherService } from "../config.ts";
 import { launchFolder, launchName, onPath, runnable } from "../launch.ts";
 import { envReport, Launching, type LaunchRequest, type LaunchSetting, type Opened, type Report } from "../launching.ts";
+import { isKind, terminalOf, terminals } from "../terminals/index.ts";
 import { LAUNCHER_REQUESTS, pastSessionsReply } from "../live.ts";
 
 // Answers kept for repeats of a launch (a change: run once per client and
@@ -249,7 +250,7 @@ export class Machine {
    */
   async launchAgent(newest: Report | undefined, launcher: string, command: string[], env: Record<string, string>, req: LaunchRequest): Promise<Opened | undefined> {
     const base = newest ?? this.alone(undefined);
-    const setting = launcher === "rex" || launcher === "tmux" || launcher === "herdr" ? ({ kind: launcher } as LaunchSetting) : this.o.setting();
+    const setting = isKind(launcher) ? ({ kind: launcher } as LaunchSetting) : this.o.setting();
     const opened = await this.o.launching.launch(setting, { ...base, command, env: { ...base.env, ...env } }, req);
     this.o.log(`launched ${req.launchId}: ${command[0]} in ${req.cwd}`);
     return opened;
@@ -262,12 +263,9 @@ export class Machine {
 
   /** The launchers here a v2 client may name, and the one set. */
   launchers(path: string): { id: string; name: string }[] {
-    const all = [
-      { id: "rex", name: "Rex" },
-      { id: "tmux", name: "tmux" },
-      { id: "herdr", name: "herdr" },
-    ];
-    return all.filter((l) => onPath(l.id, path));
+    return terminals()
+      .filter((t) => onPath(t.kind, path))
+      .map((t) => ({ id: t.kind, name: t.name }));
   }
 
   /** The launcher a launch naming none would use, beside the newest pi reporting: the setting's, as it would decide. */
@@ -350,10 +348,7 @@ export class Machine {
 
 /** The group a report's pi is in, as a key: the same multiplexer session. */
 export function groupOf(r: Report): string {
-  if (r.rex) return `rex\0${r.rex.server}\0${r.rex.sessionId}`;
-  if (r.herdr) return `herdr\0${r.herdr.socket}\0${r.herdr.workspace}`;
-  if (r.tmux) return `tmux\0${r.tmux.socket}\0${r.tmux.session}`;
-  return "";
+  return terminalOf(r)?.groupKey(r) ?? "";
 }
 
 // The command that runs pi, as the launcher saved it, else pi on its PATH.

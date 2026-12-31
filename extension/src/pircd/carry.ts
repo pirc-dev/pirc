@@ -29,6 +29,7 @@ import { ReadMarks } from "./reads.ts";
 import { Derivation } from "./derive.ts";
 import { Moves, quitCommand } from "./moves.ts";
 import { Relocator } from "../relocate.ts";
+import { terminalOf } from "../terminals/index.ts";
 import { SelfRelay } from "./selfrelay.ts";
 import { agentArgs, type HostConfig } from "../config.ts";
 import type { PircdFrameKind } from "./wire.ts";
@@ -203,7 +204,7 @@ export class Carry {
         manifest: (i) => this.model.manifestOf(i),
         agentArgs: (a) => (o.agentArgs ?? agentArgs)(a),
         env: (r, id) => machine.startEnv(r, id),
-        beside: (r, command, extra, folder, name, id) => machine.launchAgent(r, r.rex ? "rex" : r.herdr ? "herdr" : "tmux", command, extra, { cwd: folder, name, launchId: id }),
+        beside: (r, command, extra, folder, name, id) => machine.launchAgent(r, terminalOf(r)?.kind ?? "tmux", command, extra, { cwd: folder, name, launchId: id }),
         opened: (id, asked, pane) => this.launches?.opened(id, asked, pane && paneOf(pane, runTool)),
         quit: (i, s) => this.quitSession(i, s),
         log: o.log,

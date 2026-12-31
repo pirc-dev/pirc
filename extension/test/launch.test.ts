@@ -12,24 +12,25 @@ import { rexHere, type RexAt } from "../src/rex.ts";
 import { oneShotHerdr } from "./herdr-stand-in.ts";
 import { RexStandIn } from "./rex-stand-in.ts";
 
-test("tmux: a window after pi's, in the background, named, in the folder, with the variables, on pi's server", async () => {
+test("tmux: a window after pi's, in the background, named, in the folder, with the variables, on pi's server by its socket", async () => {
   const calls: { cmd: string; args: string[]; env: NodeJS.ProcessEnv }[] = [];
   const env = { TMUX: "/tmp/tmux-1/x,1,0", TMUX_PANE: "%3" };
   const waits: number[] = [];
-  const answer = (args: string[]) => (args[0] === "new-window" ? "%9\n" : args[3] === "%3" ? "@4\n" : "%9 0 0\n");
+  const answer = (args: string[]) => (args[2] === "new-window" ? "%9 41 7\n" : args[5] === "%3" ? "@4\n" : "%9 0 0\n");
   const l = tmuxLauncher(env, async (cmd, args, e) => (calls.push({ cmd, args, env: e }), answer(args)), async (ms) => void waits.push(ms));
   assert.equal(l?.name, "tmux");
   await l!.launch({ cwd: "/w", command: ["/node", "/pi.js"], env: { PIRC_LAUNCH: "r1", PI_OFFLINE: "1" }, name: "w #2" });
-  assert.deepEqual(calls, [{ cmd: "tmux", args: ["display-message", "-p", "-t", "%3", "#{window_id}"], env }, {
+  const on = ["-S", "/tmp/tmux-1/x"];
+  assert.deepEqual(calls, [{ cmd: "tmux", args: [...on, "display-message", "-p", "-t", "%3", "#{window_id}"], env }, {
     cmd: "tmux",
-    args: ["new-window", "-d", "-a", "-P", "-F", "#{pane_id}", "-t", "@4", "-n", "w ##2", "-c", "/w", "-e", "PIRC_LAUNCH=r1", "-e", "PI_OFFLINE=1", "--", "/node", "/pi.js"],
+    args: [...on, "new-window", "-d", "-a", "-P", "-F", "#{pane_id} #{pane_pid} #{pid}", "-t", "@4", "-n", "w ##2", "-c", "/w", "-e", "PIRC_LAUNCH=r1", "-e", "PI_OFFLINE=1", "--", "/node", "/pi.js"],
     env,
-  }, { cmd: "tmux", args: ["display-message", "-p", "-t", "%9", "#{pane_id} #{pane_dead} #{pane_dead_status}"], env }]);
+  }, { cmd: "tmux", args: [...on, "display-message", "-p", "-t", "%9", "#{pane_id} #{pane_dead} #{pane_dead_status}"], env }]);
   // Looked at once pi has had time to start.
   assert.deepEqual(waits, [STARTED_MS]);
   // No name: tmux's own.
   await l!.launch({ cwd: "/w", command: ["pi"], env: {}, name: "" });
-  assert.deepEqual(calls[4].args, ["new-window", "-d", "-a", "-P", "-F", "#{pane_id}", "-t", "@4", "-c", "/w", "--", "pi"]);
+  assert.deepEqual(calls[4].args, [...on, "new-window", "-d", "-a", "-P", "-F", "#{pane_id} #{pane_pid} #{pid}", "-t", "@4", "-c", "/w", "--", "pi"]);
   // tmux expands the folder as a format too, where #(...) would run a command.
   await l!.launch({ cwd: "/w/a#(touch x)", command: ["pi"], env: {}, name: "" });
   assert.deepEqual(calls[7].args.slice(-4), ["-c", "/w/a##(touch x)", "--", "pi"]);
@@ -40,8 +41,8 @@ test("tmux: a pi that closes at once fails the launch, with its status when tmux
   const env = { TMUX: "/tmp/tmux-1/x,1,0", TMUX_PANE: "%3" };
   const launcher = (dead: string | Error) =>
     tmuxLauncher(env, async (_cmd, args) => {
-      if (args[0] === "new-window") return "%9\n";
-      if (args[3] === "%3") return "@4\n";
+      if (args[2] === "new-window") return "%9\n";
+      if (args[5] === "%3") return "@4\n";
       if (dead instanceof Error) throw dead;
       return dead;
     }, async () => {})!;

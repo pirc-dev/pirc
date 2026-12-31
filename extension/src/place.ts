@@ -5,16 +5,12 @@
 // session starting, a prompt, a turn, a reconnect, a client's request), at
 // once when Rex says a session or tab changed, and every so often besides.
 import { create } from "@bufbuild/protobuf";
-import { execFile, spawn } from "node:child_process";
-import { createConnection, type Socket } from "node:net";
 
 import { PlaceSchema, type Place } from "@pirc/protocol";
 import { cutUtf8 } from "@pirc/relay-client";
 
-import { rexBin, rexHere, rexServer, type RexAt } from "./rex.ts";
-
-// How long a multiplexer has to answer.
-const DETECT_MS = 2000;
+import type { RexAt } from "./rex.ts";
+import { nearestFirst } from "./terminals/index.ts";
 // The longest name kept (session.proto, Place).
 const MAX_NAME = 128;
 
@@ -40,7 +36,8 @@ function num(n: unknown): number | undefined {
   return typeof n === "number" && Number.isInteger(n) && n >= 0 && n < 2 ** 32 ? n : undefined;
 }
 
-function place(p: PlaceGiven): Place | undefined {
+/** A place from what a program or an extension gives, its names cut to length; undefined with none. */
+export function placeOf(p: PlaceGiven): Place | undefined {
   const v = {
     kind: cut(p.kind),
     group: cut(p.group),
@@ -59,215 +56,29 @@ function place(p: PlaceGiven): Place | undefined {
 export function parseGiven(data: unknown): Place | undefined | null {
   if (data === null) return null;
   if (typeof data !== "object" || Array.isArray(data)) throw new Error("pirc:place takes an object, or null");
-  return place(data as PlaceGiven);
+  return placeOf(data as PlaceGiven);
 }
 
-// --- tmux -------------------------------------------------------------
-
-export function run(cmd: string, args: string[], env: NodeJS.ProcessEnv): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile(cmd, args, { env, timeout: DETECT_MS, encoding: "utf8" }, (err, out) => (err ? reject(err) : resolve(out)));
-  });
-}
-
-export async function tmuxPlace(env: NodeJS.ProcessEnv): Promise<Place | undefined> {
-  const pane = env.TMUX_PANE;
-  if (!env.TMUX || !pane) return undefined;
-  // $TMUX names the server's socket, so this asks the server pi runs in.
-  const out = await run("tmux", ["display-message", "-p", "-t", pane, "#{session_name}\t#{window_index}\t#{window_name}"], env);
-  const [group, windowNumber, window] = out.replace(/\n$/, "").split("\t");
-  return place({ kind: "tmux", group, window, windowNumber: Number(windowNumber) });
-}
-
-// --- herdr -------------------------------------------------------------
-
-// Requests on herdr's socket, one JSON object per line each way. herdr
-// answers one request per connection and then closes it (its
-// src/api/server.rs), so each request opens its own; a second request on
-// the first connection failed with EPIPE. close() ends those still open.
-export function herdrSession(path: string): { ask(method: string, params: object): Promise<Record<string, unknown>>; close(): void } {
-  const open = new Set<Socket>();
-  let n = 0;
-  let closed = false;
-  return {
-    ask(method, params) {
-      const id = `pirc-${++n}`;
-      return new Promise((resolve, reject) => {
-        if (closed) return reject(new Error("herdr did not answer in time"));
-        const socket = createConnection(path);
-        open.add(socket);
-        let buf = "";
-        let done = false;
-        const finish = (err: Error | undefined, result?: Record<string, unknown>) => {
-          if (done) return;
-          done = true;
-          open.delete(socket);
-          socket.destroy();
-          if (err) reject(err);
-          else resolve(result!);
-        };
-        socket.setEncoding("utf8");
-        socket.on("data", (d: string) => {
-          buf += d;
-          let i;
-          while ((i = buf.indexOf("\n")) >= 0) {
-            const line = buf.slice(0, i);
-            buf = buf.slice(i + 1);
-            let m: { id?: string; result?: Record<string, unknown>; error?: { message?: string } };
-            try {
-              m = JSON.parse(line);
-            } catch {
-              continue;
-            }
-            if (m.id !== id) continue;
-            if (m.result) finish(undefined, m.result);
-            else finish(new Error(`herdr: ${m.error?.message ?? "no result"}`));
-          }
-        });
-        socket.on("error", (e) => finish(new Error(`herdr: ${e.message}`)));
-        socket.on("close", () => finish(new Error(closed ? "herdr did not answer in time" : "herdr closed the connection")));
-        socket.write(`${JSON.stringify({ id, method, params })}\n`);
-      });
-    },
-    close() {
-      closed = true;
-      for (const s of open) s.destroy();
-    },
-  };
-}
-
-// herdr's socket and this process's pane, when pi runs in herdr.
-export function herdrPane(env: NodeJS.ProcessEnv): { socket: string; paneId: string } | undefined {
-  const path = env.HERDR_SOCKET_PATH;
-  const paneId = env.HERDR_PANE_ID;
-  if (env.HERDR_ENV !== "1" || !path || !paneId) return undefined;
-  return { socket: process.platform === "win32" ? `\\\\.\\pipe\\${path}` : path, paneId };
-}
-
-export async function herdrPlace(env: NodeJS.ProcessEnv): Promise<Place | undefined> {
-  const at = herdrPane(env);
-  if (!at) return undefined;
-  const paneId = at.paneId;
-  const h = herdrSession(at.socket);
-  const timer = setTimeout(() => h.close(), DETECT_MS);
-  try {
-    // The pane's current workspace and tab: a pane moved to another
-    // workspace keeps answering to its first ID.
-    const { pane } = (await h.ask("pane.current", { caller_pane_id: paneId })) as { pane?: { workspace_id?: string; tab_id?: string; label?: string } };
-    if (!pane?.workspace_id || !pane.tab_id) return undefined;
-    const [{ workspace }, { tab }] = (await Promise.all([
-      h.ask("workspace.get", { workspace_id: pane.workspace_id }),
-      h.ask("tab.get", { tab_id: pane.tab_id }),
-    ])) as [{ workspace?: { label?: string; number?: number } }, { tab?: { label?: string; number?: number } }];
-    return place({
-      kind: "herdr",
-      group: workspace?.label,
-      groupNumber: workspace?.number,
-      window: tab?.label,
-      windowNumber: tab?.number,
-      pane: pane.label,
-    });
-  } finally {
-    clearTimeout(timer);
-    h.close();
-  }
-}
-
-// --- Rex ---------------------------------------------------------------
-
-export function rexPlace(at: RexAt): Place | undefined {
-  return place({ kind: "rex", group: at.session, window: at.window, windowNumber: at.windowNumber, pane: at.pane });
-}
-
-// Rex's events after which a block's session, tab or their names or
-// numbers may differ: a label changed, a tab moved, opened or closed, a
-// session made or removed. Clients coming and going, the most frequent,
-// change nothing.
-const REX_MOVES = new Set([
-  "window_label_changed",
-  "session_label_changed",
-  "session_view_changed",
-  "window_created",
-  "window_closed",
-  "block_label_changed",
-  "session_created",
-  "session_removed",
-]);
-
-/** Whether a line of `rex events --json` may have moved a block. */
-export function rexMoved(line: string): boolean {
-  let e: { type?: unknown; payload?: { event?: { type?: unknown } } };
-  try {
-    e = JSON.parse(line);
-  } catch {
-    return false;
-  }
-  return REX_MOVES.has(String(e?.payload?.event?.type ?? "")) || REX_MOVES.has(String(e?.type ?? ""));
-}
-
-/**
- * Follows the Rex server this process runs in through `rex events`, so
- * that a rename or a move is checked at once: moved on each event that may
- * have moved a block, ended when the stream stops. Nothing when the
- * process is not in Rex.
- */
-export function rexFollow(env: NodeJS.ProcessEnv = process.env, start: typeof spawn = spawn): PlaceFollow {
-  return (p, moved, ended) => {
-    if (p.kind !== "rex") return undefined;
-    let stopped = false;
-    let kill = () => {};
-    void (async () => {
-      const at = await rexHere(env, run).catch(() => undefined);
-      const rex = rexBin(env);
-      if (stopped) return;
-      if (!at || !rex) return ended();
-      const child = start(rex, [...rexServer(at.server), "events", "--json"], { env, stdio: ["ignore", "pipe", "ignore"] });
-      // Never what keeps the process going.
-      child.unref();
-      (child.stdout as unknown as { unref?: () => void } | null)?.unref?.();
-      const onExit = () => child.kill();
-      process.once("exit", onExit);
-      kill = () => {
-        process.off("exit", onExit);
-        child.kill();
-      };
-      let buf = "";
-      child.stdout?.setEncoding("utf8");
-      child.stdout?.on("data", (d: string) => {
-        buf += d;
-        let i;
-        while ((i = buf.indexOf("\n")) >= 0) {
-          const line = buf.slice(0, i);
-          buf = buf.slice(i + 1);
-          if (rexMoved(line)) moved();
-        }
-      });
-      child.on("error", () => {});
-      child.on("close", () => {
-        process.off("exit", onExit);
-        if (!stopped) ended();
-      });
-    })();
-    return () => {
-      stopped = true;
-      kill();
-    };
-  };
-}
+export { run } from "./terminals/terminal.ts";
+export { tmuxPlace } from "./terminals/tmux.ts";
+export { herdrPane, herdrPlace, herdrSession } from "./terminals/herdr.ts";
+export { rexFollow, rexMoved, rexPlace } from "./terminals/rex.ts";
 
 // A terminal's place as session info gives it.
 export function placeInfo(p: Place | undefined) {
   return p ? { kind: p.kind, group: p.group, groupNumber: p.groupNumber, window: p.window, windowNumber: p.windowNumber, pane: p.pane, display: p.display } : undefined;
 }
 
-// What the environment says (of the process pid, which runs in it): Rex's
-// block first, when pi runs in it (seen
-// is told what was found of Rex); then herdr's pane before tmux's, since
-// herdr can run inside tmux and is then the nearer.
+// What the environment says (of the process pid, which runs in it), the
+// nearest program first (terminals/index.ts); seen is told what was found
+// of Rex, whose block counts only while it runs pid (rex.ts, rexHere).
 export async function detectPlace(env: NodeJS.ProcessEnv = process.env, seen?: (rex: RexAt | undefined) => void, pid = process.pid): Promise<Place | undefined> {
-  const rex = await rexHere(env, run, undefined, pid);
-  seen?.(rex);
-  return (rex && rexPlace(rex)) ?? (await herdrPlace(env)) ?? (await tmuxPlace(env));
+  for (const t of nearestFirst()) {
+    const found = await t.locate(env, pid);
+    if (t.kind === "rex") seen?.(found?.at as RexAt | undefined);
+    if (found?.place) return found.place;
+  }
+  return undefined;
 }
 
 /**
@@ -276,6 +87,11 @@ export async function detectPlace(env: NodeJS.ProcessEnv = process.env, seen?: (
  * cannot follow that place.
  */
 export type PlaceFollow = (p: Place, moved: () => void, ended: () => void) => (() => void) | undefined;
+
+/** Follows the program a place is in, where it tells of changes (Rex). */
+export function placeFollow(env: NodeJS.ProcessEnv = process.env): PlaceFollow {
+  return (p, moved, ended) => nearestFirst().find((t) => t.kind === p.kind)?.follow?.(env)(p, moved, ended);
+}
 
 export interface PlaceWatch {
   follow?: PlaceFollow;

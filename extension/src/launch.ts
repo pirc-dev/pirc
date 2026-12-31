@@ -8,8 +8,11 @@ import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 
-import { herdrPane, herdrSession, run } from "./place.ts";
-import { rexBin, rexHere, rexNewTab, rexStarted, type RexAt } from "./rex.ts";
+import type { Report } from "./launching.ts";
+import { rexBin, rexHere, type RexAt } from "./rex.ts";
+import { isKind, terminal, type Kind, type Tools } from "./terminals/index.ts";
+import { herdrPane, herdrSession } from "./terminals/herdr.ts";
+import { run } from "./terminals/terminal.ts";
 
 // How long a multiplexer has to open the window.
 const LAUNCH_MS = 5000;
@@ -158,9 +161,7 @@ export function launchFolder(cwd: string, home = homedir()): { path: string } | 
 // runs, when the launcher does not say.
 export function launcherDescription(l: Launcher, place: { kind: string; group: string } | undefined): string {
   if (l.description) return l.description;
-  if (place?.group && l.name === "rex") return `a tab in Rex session ${place.group}`;
-  if (place?.group && l.name === "tmux") return `a window in tmux session ${place.group}`;
-  if (place?.group && l.name === "herdr") return `a tab in herdr workspace ${place.group}`;
+  if (place?.group && isKind(l.name)) return terminal(l.name).where(place.group);
   return "";
 }
 
@@ -170,66 +171,41 @@ export function launchName(name: string): string {
   return name.replace(/[\p{Cc}\s]+/gu, " ").trim().slice(0, 64);
 }
 
-// A new window after pi's, in pi's tmux session and server ($TMUX), left
-// in the background so that the terminal stays where it is. new-window
-// takes a window, not a pane, so pi's pane's window is asked for first.
-// A name given turns tmux's automatic renaming off for that window; tmux
-// expands formats in it, so a # is doubled to stay one. A pi that does not
-// start closes its window (or leaves it dead, with remain-on-exit), which
-// is looked for STARTED_MS later.
-export function tmuxLauncher(env: NodeJS.ProcessEnv, exec = run, wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))): Launcher | undefined {
-  const pane = env.TMUX_PANE;
-  if (!env.TMUX || !pane) return undefined;
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+// What reaches the programs from this pi: its own environment.
+function own(env: NodeJS.ProcessEnv, exec: Tools["run"], wait: Tools["wait"], connect: Tools["herdr"] = herdrSession): Tools {
+  return { run: exec, env, find: onPath, wait, herdr: connect };
+}
+
+// A launcher beside this pi, opening as its program's adapter opens a tab
+// beside an agent (terminals/), with the report of where it runs now.
+function beside(kind: Kind, label: string, tools: () => Tools, where: () => Promise<Report>): Launcher {
   return {
-    name: "tmux",
-    label: "new tmux window",
-    async launch({ cwd, command, env: extra, name }) {
-      const window = (await exec("tmux", ["display-message", "-p", "-t", pane, "#{window_id}"], env)).trim();
-      if (!window) throw new Error("tmux did not say which window pi is in");
-      const vars = Object.entries(extra).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
-      const named = name ? ["-n", name.replaceAll("#", "##")] : [];
-      // The folder too is expanded as a format, where #(...) runs a command.
-      const opened = (await exec("tmux", ["new-window", "-d", "-a", "-P", "-F", "#{pane_id}", "-t", window, ...named, "-c", cwd.replaceAll("#", "##"), ...vars, "--", ...command], env)).trim();
-      if (!opened) return;
-      await wait(STARTED_MS);
-      // A pane that has gone answers for no pane: its own ID comes back
-      // only while it is there.
-      let dead: string;
-      try {
-        const [id, ...rest] = (await exec("tmux", ["display-message", "-p", "-t", opened, "#{pane_id} #{pane_dead} #{pane_dead_status}"], env)).trim().split(" ");
-        dead = id === opened ? rest.join(" ") : "1";
-      } catch {
-        dead = "1";
-      }
-      if (dead.startsWith("1")) {
-        const status = dead.split(" ")[1];
-        throw new Error(`pi closed as soon as it started${status ? `, with status ${status}` : ""}; start pi by hand in that folder to see why`);
-      }
+    name: kind,
+    label,
+    async launch(tab) {
+      await terminal(kind).openBeside(tools(), await where(), tab);
     },
   };
 }
 
+const report = (part: Partial<Report>): Report => ({ command: [], path: "", shell: "", env: {}, ...part });
+
+// A new window after pi's, in pi's tmux session and server ($TMUX), left
+// in the background; a pi that does not start fails the launch.
+export function tmuxLauncher(env: NodeJS.ProcessEnv, exec = run, wait = sleep): Launcher | undefined {
+  const pane = env.TMUX_PANE;
+  if (!env.TMUX || !pane) return undefined;
+  return beside("tmux", "new tmux window", () => own(env, exec, wait), async () => report({ tmux: { socket: env.TMUX!.split(",")[0]!, pane, session: "", window: "" } }));
+}
+
 // A new tab in pi's herdr workspace, not focused, labelled with the name
-// if given (herdr's layout.apply).
+// if given.
 export function herdrLauncher(env: NodeJS.ProcessEnv, connect = herdrSession): Launcher | undefined {
   const at = herdrPane(env);
   if (!at) return undefined;
-  return {
-    name: "herdr",
-    label: "new herdr tab",
-    async launch({ cwd, command, env: extra, name }) {
-      const h = connect(at.socket);
-      const timer = setTimeout(() => h.close(), LAUNCH_MS);
-      try {
-        const { pane } = (await h.ask("pane.current", { caller_pane_id: at.paneId })) as { pane?: { workspace_id?: string } };
-        if (!pane?.workspace_id) throw new Error("herdr did not say which workspace pi is in");
-        await h.ask("layout.apply", { workspace_id: pane.workspace_id, ...(name ? { tab_label: name } : {}), focus: false, root: { type: "pane", cwd, command, env: extra } });
-      } finally {
-        clearTimeout(timer);
-        h.close();
-      }
-    },
-  };
+  return beside("herdr", "new herdr tab", () => own(env, run, sleep, connect), async () => report({ herdr: { socket: at.socket, pane: at.paneId, workspace: "" } }));
 }
 
 // The tools' runner for launching, with launching's time.
@@ -242,20 +218,14 @@ const runLaunch = (cmd: string, args: string[], env: NodeJS.ProcessEnv) =>
 // name if given, once pi is found to run in its block (rex.ts, rexHere).
 // The block is asked for again at each launch: the tab opens in the
 // session that holds it then, by IDs.
-export function rexLauncher(env: NodeJS.ProcessEnv, at: RexAt | undefined, exec = runLaunch, wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)), here = rexHere): Launcher | undefined {
+export function rexLauncher(env: NodeJS.ProcessEnv, at: RexAt | undefined, exec = runLaunch, wait = sleep, here = rexHere): Launcher | undefined {
   if (!at) return undefined;
-  return {
-    name: "rex",
-    label: "new Rex tab",
-    async launch({ cwd, command, env: extra, name }) {
-      const now = await here(env, exec);
-      if (!now) throw new Error("pi's Rex block has gone");
-      const rex = rexBin(env);
-      if (!rex) throw new Error("Rex's command is not on pi's PATH");
-      const block = await rexNewTab(exec, rex, env, now.server, now.block, { cwd, command, env: extra, name });
-      await rexStarted(exec, rex, env, now.server, block, () => wait(STARTED_MS));
-    },
-  };
+  return beside("rex", "new Rex tab", () => own(env, exec, wait), async () => {
+    const now = await here(env, exec);
+    if (!now) throw new Error("pi's Rex block has gone");
+    if (!rexBin(env)) throw new Error("Rex's command is not on pi's PATH");
+    return report({ rex: { server: now.server, block: now.block, sessionId: now.sessionId, session: now.session, window: now.window } });
+  });
 }
 
 // Rex's first, when pi runs in it; then herdr's before tmux's, since herdr

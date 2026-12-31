@@ -10,9 +10,10 @@ import { existsSync, readFileSync, readlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { agyClaim, running } from "../agy/files.ts";
+import { terminals } from "../terminals/index.ts";
 
 // The pane's variables a bridge needs to find and type into it.
-export const PANE_KEYS = ["REX_BLOCK", "REX_SERVER", "REX_SESSION", "TMUX", "TMUX_PANE", "HERDR_ENV", "HERDR_SOCKET_PATH", "HERDR_PANE_ID", "ANTIGRAVITY_CLI_HOME"];
+export const PANE_KEYS = [...terminals().flatMap((t) => t.envKeys), "ANTIGRAVITY_CLI_HOME"];
 
 // How often to look, and how long a CLI started for is left before trying
 // again (its bridge failing at once, say).
@@ -47,7 +48,7 @@ export async function findAgys(f: AgyFinder, tried: Map<number, number>): Promis
     if (at !== undefined && f.now() - at < RETRY_MS) continue;
     if (f.claimed(p.pid)) continue;
     const env = await f.env(p.pid);
-    if (!env || !(env.REX_BLOCK || env.TMUX_PANE || env.HERDR_PANE_ID)) continue;
+    if (!env || !terminals().some((t) => env[t.paneKey])) continue;
     const cwd = await f.cwd(p.pid);
     if (!cwd) continue;
     const pane: Record<string, string> = {};

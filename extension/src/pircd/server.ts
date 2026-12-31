@@ -15,6 +15,7 @@ import type { Carry, CarriedPi } from "./carry.ts";
 import { clearStale, createRecord, INSTANCE_FILE, LOG_FILE, PID_FILE, privateDir, processId, readRecord, removeRecordOf, type PircdPaths, type PidRecord, type ProcessReader, thisSystem, alive } from "./files.ts";
 import type { AdapterLink } from "./model.ts";
 import { chooseVersion, decodePi, encodePircd, LOCAL_LEGACY_MAX_VERSION, LOCAL_MAX_VERSION, LOCAL_MIN_VERSION, MODEL_MINOR, readFrames, type PircdFrameKind } from "./wire.ts";
+import { terminalOf } from "../terminals/index.ts";
 
 export const PING_MS = 15_000;
 export const MISSED_PINGS = 3;
@@ -289,7 +290,7 @@ export class Pircd {
         return;
       case "report": {
         const r = k.value;
-        this.log(`pi ${pi.instanceId} reports ${r.rex ? `Rex session ${r.rex.sessionId}` : r.herdr ? `herdr workspace ${r.herdr.workspace}` : r.tmux ? `tmux session ${r.tmux.session}` : "no multiplexer"}, pi ${r.command.join(" ")}`);
+        this.log(`pi ${pi.instanceId} reports ${terminalOf(r)?.groupWords(r) ?? "no multiplexer"}, pi ${r.command.join(" ")}`);
         if (pi.carried && pi.version >= 3) this.carry?.frame(pi.carried, f);
         return;
       }

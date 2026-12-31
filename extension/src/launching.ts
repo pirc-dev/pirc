@@ -27,10 +27,13 @@ import { homedir } from "node:os";
 
 import { configPath } from "./config.ts";
 import { LAUNCH_ENV, launchFolder, onPath, STARTED_MS } from "./launch.ts";
-import { herdrSession } from "./place.ts";
-import { rexBackground, rexBin, rexNewTab, rexServer, rexStarted, REX_BACKGROUND, type RexAt } from "./rex.ts";
+import { rexBackground, rexBin, rexServer, rexStarted, REX_BACKGROUND, type RexAt } from "./rex.ts";
+import { isKind, nearestFirst, terminal, terminalOf, type Kind, type Terminal, type Tools } from "./terminals/index.ts";
+import { herdrSession } from "./terminals/herdr.ts";
+import { BACKGROUND_SESSION, tmuxBackground, tmuxStarted } from "./terminals/tmux.ts";
 
-export const BACKGROUND_SESSION = "pirc";
+export { BACKGROUND_SESSION, TMUX_OPENED, tmuxOpened } from "./terminals/tmux.ts";
+export { herdrOpened } from "./terminals/herdr.ts";
 export const COMMAND_TIMEOUT_MS = 5_000;
 // The requests a command can be sent; one not listed in its setting never is.
 export const COMMAND_REQUESTS = ["launch"] as const;
@@ -39,13 +42,13 @@ const TMUX_MS = 5_000;
 const REX_KNOWN_MS = 30_000;
 
 export type LaunchSetting =
-  | { kind: "auto" | "rex" | "tmux" | "herdr" }
+  | { kind: "auto" | Kind }
   | { kind: "command"; command: string[]; label: string; description: string; timeoutMs: number; requests: string[] };
 
 /** host.json's "launch", or why it cannot be used. */
 export function parseLaunch(v: unknown): LaunchSetting | { problem: string } {
   if (v === undefined || v === null || v === "auto") return { kind: "auto" };
-  if (v === "rex" || v === "tmux" || v === "herdr") return { kind: v };
+  if (typeof v === "string" && isKind(v)) return { kind: v };
   const argv = (a: unknown) => (Array.isArray(a) && a.length > 0 && a.every((x) => typeof x === "string") && (a[0] as string).length > 0 ? (a as string[]) : undefined);
   const text = (t: unknown, max: number) => (typeof t === "string" ? t.replace(/[\p{Cc}\s]+/gu, " ").trim().slice(0, max) : "");
   const direct = argv(v);
@@ -98,10 +101,8 @@ export interface Described {
 }
 
 type Method =
-  | { kind: "rex-beside"; rex: NonNullable<Report["rex"]> }
+  | { kind: "beside"; t: Terminal; r: Report }
   | { kind: "rex-background"; rex: string }
-  | { kind: "tmux-beside"; tmux: NonNullable<Report["tmux"]> }
-  | { kind: "herdr-beside"; herdr: NonNullable<Report["herdr"]> }
   | { kind: "background"; tmux: string }
   | { kind: "command" }
   | { kind: "none"; why: string };
@@ -166,10 +167,10 @@ export class Launching {
   private method(s: LaunchSetting, r: Report | undefined, rex: string | undefined): Method {
     if (s.kind === "command") return s.requests.includes("launch") ? { kind: "command" } : { kind: "none", why: 'the command in host.json "launch" takes no launch request' };
     const auto = s.kind === "auto";
-    if ((auto || s.kind === "rex") && r?.rex) return { kind: "rex-beside", rex: r.rex };
-    if ((auto || s.kind === "herdr") && r?.herdr) return { kind: "herdr-beside", herdr: r.herdr };
-    if (s.kind === "herdr") return { kind: "none", why: 'no pi here runs in herdr, which host.json "launch" names' };
-    if ((auto || s.kind === "tmux") && r?.tmux) return { kind: "tmux-beside", tmux: r.tmux };
+    // Beside the pi, in the nearest program it runs in that the setting allows.
+    for (const t of nearestFirst()) if ((auto || s.kind === t.kind) && r && t.in(r)) return { kind: "beside", t, r };
+    // A background session: Rex's, else tmux's; none of other programs.
+    if (s.kind !== "auto" && s.kind !== "rex" && s.kind !== "tmux") return { kind: "none", why: `no pi here runs in ${terminal(s.kind).name}, which host.json "launch" names` };
     if (s.kind !== "tmux" && rex) return { kind: "rex-background", rex };
     if (s.kind === "rex") return { kind: "none", why: 'no Rex server answers here, which host.json "launch" names: start Rex, or set "launch" in host.json' };
     const tmux = this.find("tmux", r?.path || process.env.PATH || "");
@@ -181,7 +182,7 @@ export class Launching {
   // and nothing nearer comes first.
   private mayRexBackground(s: LaunchSetting, r: Report | undefined): boolean {
     if (s.kind !== "auto" && s.kind !== "rex") return false;
-    return !r?.rex && !(s.kind === "auto" && (r?.herdr || r?.tmux));
+    return s.kind === "auto" ? !terminalOf(r) : !r?.rex;
   }
 
   private rexCommand(r: Report | undefined): string | undefined {
@@ -238,16 +239,10 @@ export class Launching {
     switch (m.kind) {
       case "command":
         return { name: "command", label: s.kind === "command" ? s.label : "command", description: s.kind === "command" ? s.description : "" };
-      case "rex-beside": {
-        const group = groupName || m.rex.session;
-        return { name: "rex", label: "new Rex tab", description: group ? `a tab in Rex session ${group}` : "" };
-      }
+      case "beside":
+        return { name: m.t.kind, ...m.t.besideWords(m.r, groupName) };
       case "rex-background":
         return { name: "rex", label: "new Rex session", description: `a tab in Rex session ${REX_BACKGROUND}` };
-      case "herdr-beside":
-        return { name: "herdr", label: "new herdr tab", description: groupName ? `a tab in herdr workspace ${groupName}` : "" };
-      case "tmux-beside":
-        return { name: "tmux", label: "new tmux window", description: `a window in tmux session ${groupName || m.tmux.session}` };
       case "background":
         return { name: "tmux", label: "new tmux session", description: `a window in tmux session ${BACKGROUND_SESSION}` };
       case "none":
@@ -297,17 +292,18 @@ export class Launching {
       case "command":
         await this.command(s as Extract<LaunchSetting, { kind: "command" }>, r, { cwd: folder.path, name: req.name, env });
         return undefined;
-      case "rex-beside":
-        return this.rexBeside(m.rex, folder.path, r.command, env, req.name, r);
+      case "beside":
+        return m.t.openBeside(this.tools(r), r, { cwd: folder.path, command: r.command, env, name: req.name });
       case "rex-background":
         return this.rexBackground(m.rex, folder.path, r.command, env, req.name, r);
-      case "herdr-beside":
-        return this.herdr(m.herdr, folder.path, r.command, env, req.name);
-      case "tmux-beside":
-        return this.tmux(["-S", m.tmux.socket], m.tmux.pane, folder.path, r.command, env, req.name, r);
       case "background":
         return this.background(m.tmux, folder.path, r.command, env, req.name, r);
     }
+  }
+
+  // What reaches the programs, for a launch beside or for the report's pi.
+  private tools(r: Report | undefined): Tools {
+    return { run: this.o.run ?? runTool, env: this.toolEnv(r), find: (n, p) => this.find(n, p), wait: this.o.wait ?? sleep, herdr: herdrSession };
   }
 
   // The tools' own environment: the pi's PATH, never a $TMUX or Rex
@@ -319,18 +315,6 @@ export class Launching {
     else if (process.env.TMUX_TMPDIR) e.TMUX_TMPDIR = process.env.TMUX_TMPDIR;
     if (process.env.XDG_RUNTIME_DIR) e.XDG_RUNTIME_DIR = process.env.XDG_RUNTIME_DIR;
     return e;
-  }
-
-  // A new tab in the pi's Rex session, found from its block, wherever the
-  // block is now, left in the background.
-  private async rexBeside(at: NonNullable<Report["rex"]>, cwd: string, command: string[], env: Record<string, string>, name: string, r: Report): Promise<Opened> {
-    const run = this.o.run ?? runTool;
-    const e = this.toolEnv(r);
-    const rex = this.rexCommand(r);
-    if (!rex) throw new Error("Rex's command is not on the PATH of the pi in Rex");
-    const block = await rexNewTab(run, rex, e, at.server, at.block, { cwd, command, env, name });
-    await rexStarted(run, rex, e, at.server, block, () => (this.o.wait ?? sleep)(STARTED_MS));
-    return { kind: "rex", rex, server: at.server, block, env: e };
   }
 
   // A tab in the background session "pirc" on the Rex server that
@@ -347,92 +331,25 @@ export class Launching {
     return { kind: "rex", rex, server, block, env: e };
   }
 
-  // A new window after the pi's, in its tmux session and server.
-  private async tmux(server: string[], pane: string, cwd: string, command: string[], env: Record<string, string>, name: string, r: Report): Promise<Opened | undefined> {
-    const run = this.o.run ?? runTool;
-    const e = this.toolEnv(r);
-    const tmux = this.find("tmux", e.PATH!) ?? "tmux";
-    const window = (await run(tmux, [...server, "display-message", "-p", "-t", pane, "#{window_id}"], e)).trim();
-    if (!window) throw new Error("tmux did not say which window pi is in");
-    const opened = tmuxOpened(await run(tmux, [...server, "new-window", "-d", "-a", "-P", "-F", TMUX_OPENED, "-t", window, ...named(name), ...folder(cwd), ...vars(env), "--", ...command], e));
-    await this.started(tmux, server, opened.pane, e);
-    return opened.pane ? { kind: "tmux", tmux, server, ...opened, env: e } : undefined;
-  }
-
   // A window in the background session "pirc" on the person's default
   // tmux server, made if missing.
   private async background(tmux: string, cwd: string, command: string[], env: Record<string, string>, name: string, r: Report): Promise<Opened | undefined> {
-    const run = this.o.run ?? runTool;
-    const e = this.toolEnv(r);
-    const target = `=${BACKGROUND_SESSION}`;
-    let exists = true;
-    try {
-      await run(tmux, ["has-session", "-t", target], e);
-    } catch {
-      exists = false;
-    }
-    const opened = tmuxOpened(
-      exists
-        ? await run(tmux, ["new-window", "-d", "-P", "-F", TMUX_OPENED, "-t", `${target}:`, ...named(name), ...folder(cwd), ...vars(env), "--", ...command], e)
-        : await run(tmux, ["new-session", "-d", "-P", "-F", TMUX_OPENED, "-s", BACKGROUND_SESSION, ...named(name), ...folder(cwd), ...vars(env), "--", ...command], e),
-    );
+    const t = this.tools(r);
+    const opened = await tmuxBackground(t, tmux, { cwd, command, env, name });
     if (!this.toldBackground) {
       this.toldBackground = true;
       this.o.log?.(`new agents open in tmux session ${BACKGROUND_SESSION}: tmux attach -t ${BACKGROUND_SESSION} shows them`);
     }
-    await this.started(tmux, [], opened.pane, e);
-    return opened.pane ? { kind: "tmux", tmux, server: [], ...opened, env: e } : undefined;
-  }
-
-  // A pi that does not start closes its window, or leaves it dead.
-  private async started(tmux: string, server: string[], pane: string, e: NodeJS.ProcessEnv): Promise<void> {
-    if (!pane) return;
-    const run = this.o.run ?? runTool;
-    await (this.o.wait ?? sleep)(STARTED_MS);
-    // A pane that has gone answers for no pane, or another: its own ID
-    // comes back only while it is there.
-    let dead: string;
-    try {
-      const [id, ...rest] = (await run(tmux, [...server, "display-message", "-p", "-t", pane, "#{pane_id} #{pane_dead} #{pane_dead_status}"], e)).trim().split(" ");
-      dead = id === pane ? rest.join(" ") : "1";
-    } catch {
-      dead = "1";
-    }
-    if (dead.startsWith("1")) {
-      const status = dead.split(" ")[1];
-      throw new Error(`pi closed as soon as it started${status ? `, with status ${status}` : ""}; start pi by hand in that folder to see why`);
-    }
-  }
-
-  // A new tab in the pi's herdr workspace, not focused.
-  private async herdr(at: NonNullable<Report["herdr"]>, cwd: string, command: string[], env: Record<string, string>, name: string): Promise<Opened | undefined> {
-    const h = herdrSession(at.socket);
-    const timer = setTimeout(() => h.close(), TMUX_MS);
-    try {
-      // The pane's workspace now: a pane moved keeps its first ID.
-      const { pane } = (await h.ask("pane.current", { caller_pane_id: at.pane })) as { pane?: { workspace_id?: string } };
-      const workspace = pane?.workspace_id || at.workspace;
-      if (!workspace) throw new Error("herdr did not say which workspace pi is in");
-      const made = await h.ask("layout.apply", { workspace_id: workspace, ...(name ? { tab_label: name } : {}), focus: false, root: { type: "pane", cwd, command, env } });
-      const opened = herdrOpened(made);
-      return opened ? { kind: "herdr", socket: at.socket, pane: opened } : undefined;
-    } finally {
-      clearTimeout(timer);
-      h.close();
-    }
+    await tmuxStarted(t, tmux, [], opened?.kind === "tmux" ? opened.pane : "");
+    return opened;
   }
 
   // The person's own command: the request's name as its first argument,
   // the request as JSON on standard input, in a process group of its own,
   // judged by its exit.
   private command(s: Extract<LaunchSetting, { kind: "command" }>, r: Report, req: { cwd: string; name: string; env: Record<string, string> }): Promise<void> {
-    const group = r.rex
-      ? { kind: "rex", server: r.rex.server, session: r.rex.session, sessionId: r.rex.sessionId, block: r.rex.block, window: r.rex.window }
-      : r.tmux
-      ? { kind: "tmux", socket: r.tmux.socket, session: r.tmux.session, window: r.tmux.window }
-      : r.herdr
-        ? { kind: "herdr", socket: r.herdr.socket, workspace: r.herdr.workspace }
-        : null;
+    const at = terminalOf(r);
+    const group = at ? at.commandGroup(r) : null;
     const input = JSON.stringify({ v: 1, cwd: req.cwd, command: r.command, env: req.env, name: req.name, group }) + "\n";
     const spawn = this.o.spawn ?? spawnChild;
     const env: Record<string, string> = { PATH: r.path || process.env.PATH || "/usr/bin:/bin", HOME: this.home };
@@ -480,41 +397,12 @@ export class Launching {
   }
 }
 
-/** What tmux prints of a pane it opened: its ID, its process and the server's. */
-export const TMUX_OPENED = "#{pane_id} #{pane_pid} #{pid}";
-export function tmuxOpened(out: string): { pane: string; who?: string } {
-  const [pane = "", ...who] = out.trim().split(" ");
-  return who.length === 2 ? { pane, who: who.join(" ") } : { pane };
-}
-
-/** The pane a herdr layout.apply made: its only pane's ID. */
-export function herdrOpened(result: Record<string, unknown>): string | undefined {
-  const root = (result.layout as { root?: { type?: string; pane_id?: string | null } } | undefined)?.root;
-  return root?.type === "pane" && root.pane_id ? root.pane_id : undefined;
-}
-
 function signalGroup(child: ChildProcess, sig: NodeJS.Signals): void {
   try {
     if (child.pid) process.kill(-child.pid, sig);
   } catch {
     // Gone already.
   }
-}
-
-// tmux expands formats in a name: a # is doubled to stay one. A name
-// given turns its automatic renaming off for that window.
-function named(name: string): string[] {
-  return name ? ["-n", name.replaceAll("#", "##")] : [];
-}
-
-// tmux expands formats in a start folder too, where #(...) runs a
-// command: a # is doubled to stay one.
-function folder(cwd: string): string[] {
-  return ["-c", cwd.replaceAll("#", "##")];
-}
-
-function vars(env: Record<string, string>): string[] {
-  return Object.entries(env).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));

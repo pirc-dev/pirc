@@ -241,6 +241,13 @@ Within this:
       it).
     - **tmux** by `$TMUX_PANE` (one `tmux display-message` for the names).
     Other multiplexers (zellij, wezterm, kitty) are left to extensions.
+    Each built-in multiplexer is one adapter (`extension/src/terminals/`)
+    behind one interface for everything PiRC asks of it: where a process
+    runs, a new tab beside an agent, a pane read and typed into, and an
+    agent's tab renamed, restarted in place, moved, and the groups listed.
+    Nothing outside the adapters asks which multiplexer it is, but the
+    launch report, which carries a field per multiplexer, and the
+    background session, which only Rex and tmux have.
   - **Given by another pi extension**, through pi's inter-extension events:
     `pirc:place` with fields replaces the built-in detection for that
     process until the next event, an empty place shows nothing (the way to

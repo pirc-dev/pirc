@@ -34,7 +34,7 @@ import { Uploads, type Saved } from "./attachments.ts";
 import { builtInLauncher, LAUNCH_ENV, LauncherChoice, piCommand, runnable, type Launcher } from "./launch.ts";
 import { envReport, herdrAt, Launching, ownReport, parseLaunch, tmuxAt } from "./launching.ts";
 import { piRangeNote } from "./pi.ts";
-import { detectPlace, PlaceTracker, rexFollow, run } from "./place.ts";
+import { detectPlace, PlaceTracker, placeFollow, run } from "./place.ts";
 import { rexHere, type RexAt } from "./rex.ts";
 import { Questions } from "./questions.ts";
 import { Widgets } from "./widgets.ts";
@@ -287,7 +287,7 @@ export class Host implements Sink {
     void this.places.refresh();
     // Then on Rex's changes and a timer too, so that an idle session
     // renamed or moved shows it.
-    this.places.watch({ follow: rexFollow(process.env) });
+    this.places.watch({ follow: placeFollow(process.env) });
     if (!this.conn && !this.hosted && !this.pircd) this.connect();
     else if (this.state.kind === "ready") this.announce(this.live);
     this.showStatus();
