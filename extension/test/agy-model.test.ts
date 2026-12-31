@@ -126,6 +126,38 @@ function rig(steps: Step[] = []) {
   return { a, cmd, flush, typed, tick, show: (s: string) => void (shown = s) };
 }
 
+test("Rewind: the CLI's /rewind picker, Up once per prompt back from the end, checked by its words, then Enter and the CLI's input emptied; the log moves back to before the prompt", async () => {
+  const run = async (listed: string[]) => {
+    const keys: string[] = [];
+    let picker = false;
+    let cursor = listed.length;
+    const draw = () =>
+      picker
+        ? screen(["Rewind Conversation", ...listed.flatMap((p, i) => [`${i === cursor ? ">" : " "} ${p}`, "    (just now)"]), `${cursor === listed.length ? ">" : " "} (current)`, "Keyboard: ↑/↓ navigate  enter select  esc cancel"])
+        : screen([]);
+    const term: Terminal = {
+      screen: async () => draw(),
+      type: async (x) => void (keys.push(`type:${x}`), x === "/rewind" && ((picker = true), (cursor = listed.length))),
+      key: async (k) => {
+        keys.push(k);
+        if (k === "up") cursor = Math.max(0, cursor - 1);
+        if (k === "enter" || k === "escape") picker = false;
+      },
+    };
+    const sent: SessionEvent[] = [];
+    const a = new AgySession({ version: "1", emit: (b) => sent.push(...b), terminal: term, quietMs: 0 });
+    a.start({ id: "c0ffee00-0000-4000-8000-000000000000", folder: "/w", model: "m" }, [user(0, "one"), reply(1, STATUS.done, "One."), user(2, "two"), reply(3, STATUS.done, "Two."), user(4, "three"), reply(5, STATUS.done, "Three.")], [{ id: "m", name: "M" }]);
+    const flush = () => (a.model.flush(), reduce(emptyState(), sent));
+    const two = conversation(flush()).entries.find((e) => e.kind.case === "user" && e.kind.value.text === "two")!;
+    const r = await a.model.command(create(SessionCommandSchema, { idempotencyKey: "k", body: { case: "action", value: { id: "rewind", entryId: two.id } } }), "phone");
+    const left = conversation(flush()).entries.flatMap((e) => (e.kind.case === "user" ? [e.kind.value.text] : []));
+    return { r: r.body.case, keys, left };
+  };
+  assert.deepEqual(await run(["one", "two", "three"]), { r: "accepted", keys: ["type:/rewind", "up", "up", "enter", "clear"], left: ["one"] });
+  // The picker lists something else there: closed, nothing rewound.
+  assert.deepEqual(await run(["one", "other", "three"]), { r: "rejection", keys: ["type:/rewind", "up", "up", "escape"], left: ["one", "two", "three"] });
+});
+
 test("Copy last reply: a client that asks gets the latest reply's text; with none, it is refused", async () => {
   const copy = async (cmd: (b: any) => Promise<any>) => {
     const r = await cmd({ case: "action", value: { id: "copy" } });

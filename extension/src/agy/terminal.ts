@@ -22,6 +22,8 @@ export function terminalOf(p: Pane): Terminal {
       if (/^[0-9]$/.test(k)) return p.text(k, false);
       if (k === "escape" || k === "enter" || k === "up" || k === "down") return p.key(k);
       if (k === "k") return p.text("k", false);
+      // Ctrl+U: the input emptied.
+      if (k === "clear") return p.text("\x15", false);
       // Shift+Tab, as a terminal sends it.
       if (k === "btab") return p.text("\x1b[Z", false);
       throw new Error(`no such key: ${k}`);

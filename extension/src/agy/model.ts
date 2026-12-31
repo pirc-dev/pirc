@@ -51,7 +51,7 @@ export interface Terminal {
    * next step.
    */
   type(text: string, now?: boolean): Promise<void>;
-  /** A key: "escape", "enter", "up", "down", "btab" (Shift+Tab), a digit, or "k". */
+  /** A key: "escape", "enter", "up", "down", "btab" (Shift+Tab), "clear" (Ctrl+U, the input emptied), a digit, or "k". */
   key(k: string): Promise<void>;
 }
 
@@ -279,14 +279,14 @@ export class AgySession {
   // The CLI rewound: what it did from step `from` on is no longer the
   // conversation. The log goes back to the last entry before it; what comes
   // next branches from there, the rest kept off the branch.
-  private rewound(from: number): void {
+  private rewound(from: number, composerText = ""): void {
     let back = "";
     for (const e of this.model.state.entries) {
       if (e.childId) continue;
       const idx = Number(/\.[uacq](\d+)(?:[.:][\w.:]*)?$/.exec(e.id)?.[1] ?? NaN);
       if (idx < from) back = e.id;
     }
-    this.model.move(back);
+    this.model.move(back, { composerText });
     this.gen++;
     for (const idx of [...this.seen.keys()]) if (idx >= from) this.seen.delete(idx);
     for (const idx of [...this.live.keys()]) if (idx >= from) this.live.delete(idx);
@@ -823,6 +823,7 @@ export class AgySession {
       actions: [
         { id: "stop", label: "Stop", available: this.working && !!this.o.terminal, unavailableReason: !this.o.terminal ? (this.o.noTerminal ?? "") : this.working ? "" : "nothing is running" },
         { id: "copy", label: "Copy last reply", available: true },
+        { id: "rewind", label: "Rewind", takes: [1], available: !!this.o.terminal && !this.working, unavailableReason: !this.o.terminal ? (this.o.noTerminal ?? "") : this.working ? "stop the turn first" : "" },
         ...TYPED.map((t) => ({ id: t.id, label: t.label, takes: t.id === "rename" ? [2] : [], available: !!this.o.terminal && !this.working, unavailableReason: !this.o.terminal ? (this.o.noTerminal ?? "") : this.working ? "stop the turn first" : "" })),
         { id: "mute", label: "Mute", available: !info?.muted },
         { id: "unmute", label: "Unmute", available: !!info?.muted },
@@ -874,6 +875,51 @@ export class AgySession {
   private showQueue(): void {
     const waiting = this.sent.filter((x) => x.delivery > 1);
     this.model.queue({ entries: waiting.map((x) => ({ id: x.id, text: x.text, delivery: x.delivery, editable: false, client: x.client })), complete: false });
+  }
+
+  // The CLI's own /rewind: its picker lists the prompts, oldest first, the
+  // cursor on "(current)" below them; Up once per prompt back from the end
+  // reaches this one, checked by its words before Enter. The CLI puts the
+  // prompt back in its input: emptied there, it goes to the client's composer.
+  private async rewind(entryId: string): Promise<void> {
+    const e = this.model.entry(entryId);
+    const idx = Number(/\.u(\d+)$/.exec(entryId)?.[1] ?? NaN);
+    if (!e || e.kind.case !== "user" || !Number.isFinite(idx)) throw new Refused(INVALID, "a message you sent, please");
+    const said = conversation(this.model.state).entries.filter((x) => x.kind.case === "user");
+    const at = said.findIndex((x) => x.id === entryId);
+    if (at < 0) throw new Refused(GONE, "that message is not in the conversation now");
+    const words = e.kind.value.text;
+    const t = await this.idleTerminal("rewind");
+    await t.type("/rewind");
+    let screen: string | undefined;
+    for (let i = 0; i < 30 && !(screen && rewindRows(screen)); i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      screen = await t.screen();
+    }
+    const close = async () => {
+      const s = await t.screen();
+      if (s && rewindRows(s)) await t.key("escape");
+    };
+    if (!screen || !rewindRows(screen)) {
+      await close();
+      throw new Refused(FAILED, "Antigravity's /rewind did not open");
+    }
+    for (let i = 0; i < said.length - at; i++) await t.key("up");
+    screen = (await t.screen()) ?? "";
+    const picked = rewindRows(screen)?.find((r) => r.selected)?.text ?? "";
+    if (!sameStart(picked, words)) {
+      await close();
+      throw new Refused(FAILED, "Antigravity's /rewind does not list that message where PiRC looked: rewind at the computer");
+    }
+    await t.key("enter");
+    for (let i = 0; i < 30; i++) {
+      const s = await t.screen();
+      if (s && !rewindRows(s)) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    await t.key("clear");
+    this.rewound(idx, words);
+    this.state();
   }
 
   private async idleTerminal(what: string, duringTurn = false): Promise<Terminal> {
@@ -1057,6 +1103,8 @@ export class AgySession {
             await t.key("escape");
             return;
           }
+          case "rewind":
+            return this.rewind(a.entryId);
           case "quit":
           case "clear":
           case "compact":
@@ -1094,6 +1142,28 @@ export class AgySession {
       },
     };
   }
+}
+
+/** The rows of the CLI's /rewind picker, or undefined when it is not shown. */
+export function rewindRows(screen: string): { text: string; selected: boolean }[] | undefined {
+  const lines = screen.split("\n");
+  const top = lines.findIndex((l) => l.trim() === "Rewind Conversation");
+  if (top < 0) return undefined;
+  const rows: { text: string; selected: boolean }[] = [];
+  for (const l of lines.slice(top + 1)) {
+    if (/^\s*Keyboard:/.test(l)) break;
+    // A prompt's row; its time sits below it, indented further.
+    const m = /^(> |  )(\S.*)$/.exec(l.trimEnd());
+    if (m) rows.push({ text: m[2]!, selected: m[1] === "> " });
+  }
+  return rows;
+}
+
+// Whether a row the CLI may have cut is the start of these words.
+function sameStart(row: string, words: string): boolean {
+  const a = row.replace(/(…|\.\.\.)$/, "").trim();
+  const b = words.split("\n")[0]!.trim();
+  return !!a && (b.startsWith(a) || a.startsWith(b));
 }
 
 // The actions run by typing the CLI's own command.
