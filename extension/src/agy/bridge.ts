@@ -11,6 +11,11 @@
 //   node bridge.mjs --pending <agy's pid> [<folder>]
 //                                     the bridge for a CLI not yet given its
 //                                     first prompt, which pircd starts
+//   node bridge.mjs --takeover <bridge's pid> <agy's pid> [<folder>]
+//                                     the installed bridge taking the session
+//                                     of one that predates it, which pircd
+//                                     starts (pircd/agy-find.ts) with that
+//                                     session's instance and ID
 //
 // The CLI offers another program no way into a conversation its terminal
 // runs: the bridge reads what the conversation holds from the CLI's own
@@ -47,6 +52,7 @@ import { agyPastSessions } from "./past.ts";
 import { openStore } from "./store.ts";
 import { agyCommands } from "./commands.ts";
 import { heldConversation, ownConversation } from "./held.ts";
+import { systemDeps, takeOver, TAKEOVER_ENV } from "./takeover.ts";
 import { agyClaim, claim, conversationFile, ID, STATE } from "./files.ts";
 
 declare const PIRC_VERSION: string;
@@ -137,7 +143,16 @@ function parentOf(conv: string): string | undefined {
   }
 }
 
-async function bridge(given: string | undefined, agyPid: number, folder: string, replaces?: string): Promise<void> {
+// A session taken over from a bridge running older code: its process, and
+// the session's instance, ID and start on pircd.
+interface Takeover {
+  pid: number;
+  instance: string;
+  sessionId: string;
+  startedAt: number;
+}
+
+async function bridge(given: string | undefined, agyPid: number, folder: string, replaces?: string, takeover?: Takeover): Promise<void> {
   const held: (() => void)[] = [];
   const release = (): void => {
     for (const r of held.splice(0).reverse()) r();
@@ -152,8 +167,8 @@ async function bridge(given: string | undefined, agyPid: number, folder: string,
   const wait = join(STATE, `${agyClaim(agyPid)}.wait`);
   // A subagent's conversation runs its hooks too: it is shown as a task of
   // its parent's session (model.ts), not as a session.
-  if (given && !(await ownConversation(given, agyPid, parentOf))) return;
-  if (given) {
+  if (given && !takeover && !(await ownConversation(given, agyPid, parentOf))) return;
+  if (given && !takeover) {
     const c = claim(given);
     if (!c) return;
     held.push(c);
@@ -164,19 +179,20 @@ async function bridge(given: string | undefined, agyPid: number, folder: string,
   // Says to pircd that a bridge is at this CLI.
   // One that takes a conversation from another bridge (a /clear) gets it
   // once that one lets go: tried again on each tick.
-  let atCli = claim(agyClaim(agyPid));
+  let atCli = takeover ? undefined : claim(agyClaim(agyPid));
   if (atCli) held.push(atCli, () => rmSync(conversationFile(agyPid), { force: true }));
-  else if (!given) return;
+  else if (!given && !takeover) return;
   const takeCli = () => {
     if (atCli) return;
     atCli = claim(agyClaim(agyPid));
     if (atCli) held.push(atCli, () => rmSync(conversationFile(agyPid), { force: true }));
   };
-  if (!given) {
+  const waitForConversation = () => {
     rmSync(conversationFile(agyPid), { force: true });
     writeFileSync(wait, String(process.pid), { mode: 0o600 });
     held.push(() => rmSync(wait, { force: true }));
-  }
+  };
+  if (!given && !takeover) waitForConversation();
   const env = { ...process.env };
   const AGY = onPath("agy", env.PATH ?? "");
 
@@ -193,10 +209,15 @@ async function bridge(given: string | undefined, agyPid: number, folder: string,
     // Every one but the conversation this bridge follows.
     (list) => agyPastSessions(list, AGY_HOME, (id) => id === conv),
   );
+  // Resolved once pircd has this bridge's sessions (its snapshot sent).
+  let linked: () => void = () => {};
+  let added = false;
+  const isLinked = new Promise<void>((r) => (linked = r));
   const s = standIn(
     {
       name: AGENT.name,
       version: VERSION,
+      instanceId: takeover?.instance,
       requests: [],
       models: () => [],
       api: "google",
@@ -213,6 +234,7 @@ async function bridge(given: string | undefined, agyPid: number, folder: string,
         connected: (sendFrame, version) => {
           toPircd = sendFrame;
           adapter.onConnected(version);
+          if (added) linked();
           // For the bridge whose conversation this one took: pircd has it now.
           if (conv) writeFileSync(upFile(conv), String(process.pid), { mode: 0o600 });
         },
@@ -266,13 +288,29 @@ async function bridge(given: string | undefined, agyPid: number, folder: string,
 
   // The conversation: the hook's, or the one the first prompt makes.
   let conv = given ?? "";
+  // The bridge before lets go once pircd has the session from this one:
+  // its last words about it come from a link pircd no longer follows it on.
+  // Then the CLI and its conversation are this one's.
+  const handover = async (): Promise<void> => {
+    if (!takeover) return;
+    await isLinked;
+    await new Promise((r) => setTimeout(r, 1000));
+    atCli = await takeOver(takeover.pid, agyPid, systemDeps(log));
+    if (atCli) held.push(atCli, () => rmSync(conversationFile(agyPid), { force: true }));
+  };
   if (!conv) {
-    const sessionId = randomUUID();
+    const sessionId = takeover?.sessionId || randomUUID();
     log(`a CLI with no conversation yet: ${opened ? `typed into its ${opened.kind} pane` : "followed only, its terminal is not Rex, tmux or herdr"}`);
-    agy.start({ id: sessionId, folder, pending: true }, [], m.now);
+    agy.start({ id: sessionId, folder, pending: true, startedAt: takeover?.startedAt }, [], m.now);
     adapter.add(agy.model);
+    added = true;
+    if (toPircd) linked();
     places.watch();
     s.start({ sessionId, cwd: folder, file: "", echo: false });
+    if (takeover) {
+      await handover();
+      waitForConversation();
+    }
     void m.fresh.then((list) => list && agy.setModels(list));
     const gone = () => {
       places.stop();
@@ -281,6 +319,7 @@ async function bridge(given: string | undefined, agyPid: number, folder: string,
       s.end();
       release();
     };
+    let looked = 0;
     while (!conv) {
       if (!alive()) return gone();
       try {
@@ -288,6 +327,13 @@ async function bridge(given: string | undefined, agyPid: number, folder: string,
         if (ID.test(c)) conv = c;
       } catch {
         // Not yet.
+      }
+      // The hook's word missed (its prompt came while no bridge waited):
+      // the conversation the CLI holds open says it as well.
+      if (!conv && Date.now() - looked > 3000) {
+        looked = Date.now();
+        const c = await heldConversation(agyPid).catch(() => undefined);
+        if (c && (await ownConversation(c, agyPid, parentOf, 0))) conv = c;
       }
       if (!conv) {
         // The model the terminal shows, until a reply names one.
@@ -349,12 +395,22 @@ async function bridge(given: string | undefined, agyPid: number, folder: string,
 
   if (given) {
     log(`conversation ${conv}: ${opened ? `typed into its ${opened.kind} pane` : "followed only, its terminal is not Rex, tmux or herdr"}`);
-    agy.start({ id: conv, folder, model: lastModel() }, read(), m.now);
+    const sessionId = takeover?.sessionId || conv;
+    agy.start({ id: sessionId, conversation: conv, folder, model: lastModel(), startedAt: takeover?.startedAt }, read(), m.now);
     adapter.add(agy.model);
+    added = true;
+    if (toPircd) linked();
     places.watch();
-    held.push(() => rmSync(upFile(conv), { force: true }));
-    s.start({ sessionId: conv, cwd: folder, file: "", echo: false });
+    s.start({ sessionId, cwd: folder, file: "", echo: false });
     void m.fresh.then((list) => list && agy.setModels(list));
+    if (takeover) {
+      await handover();
+      const c = claim(conv);
+      if (c) held.push(c);
+      else log(`conversation ${conv}: another bridge holds it`);
+      if (toPircd) writeFileSync(upFile(conv), String(process.pid), { mode: 0o600 });
+    }
+    held.push(() => rmSync(upFile(conv), { force: true }));
   } else {
     log(`conversation ${conv}: made by its first prompt`);
     agy.conversationIs(conv);
@@ -494,8 +550,17 @@ function hasPrompt(path: string): boolean {
 
 const arg = process.argv[2];
 const replaced = process.argv[5];
-if (arg && (ID.test(arg) || arg === "--pending") && Number(process.argv[3]) > 0) await bridge(arg === "--pending" ? undefined : arg, Number(process.argv[3]), process.argv[4] || process.cwd(), replaced && ID.test(replaced) ? replaced : undefined);
+if (arg === "--takeover" && Number(process.argv[3]) > 0 && Number(process.argv[4]) > 0 && process.env[TAKEOVER_ENV.instance] && process.env[TAKEOVER_ENV.session]) {
+  const agyPid = Number(process.argv[4]);
+  const conv = await heldConversation(agyPid).catch(() => undefined);
+  await bridge(conv, agyPid, process.argv[5] || process.cwd(), undefined, {
+    pid: Number(process.argv[3]),
+    instance: process.env[TAKEOVER_ENV.instance]!,
+    sessionId: process.env[TAKEOVER_ENV.session]!,
+    startedAt: Number(process.env[TAKEOVER_ENV.started]) || 0,
+  });
+} else if (arg && (ID.test(arg) || arg === "--pending") && Number(process.argv[3]) > 0) await bridge(arg === "--pending" ? undefined : arg, Number(process.argv[3]), process.argv[4] || process.cwd(), replaced && ID.test(replaced) ? replaced : undefined);
 else {
-  console.error("usage: node bridge.mjs <conversation id> | --pending <agy's pid> [<folder> [<conversation it replaces>]]");
+  console.error("usage: node bridge.mjs <conversation id> | --pending <agy's pid> [<folder> [<conversation it replaces>]] | --takeover <bridge's pid> <agy's pid> [<folder>]");
   process.exit(2);
 }

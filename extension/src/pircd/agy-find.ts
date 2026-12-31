@@ -5,11 +5,18 @@
 // plugin's bridge for each, pending (bridge.mjs --pending <pid> <folder>),
 // with the pane's variables, so that it shows at once as an empty session.
 // A CLI launched through PiRC starts its own (agy/launch.ts).
+//
+// A bridge keeps the code it started with, and the CLI has no way to reload
+// its plugin: so a bridge that started before the installed one was written
+// is replaced, once its session is idle, by the installed one taking it over
+// (bridge.mjs --takeover <bridge's pid> <pid> <folder>): the same session on
+// the same instance, which pircd moves to the new bridge's link.
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, readlinkSync } from "node:fs";
+import { existsSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
-import { agyClaim, running } from "../agy/files.ts";
+import { agyClaim, running, STATE } from "../agy/files.ts";
+import { TAKEOVER_ENV } from "../agy/takeover.ts";
 import { terminals } from "../terminals/index.ts";
 
 // The pane's variables a bridge needs to find and type into it.
@@ -33,7 +40,27 @@ export interface AgyFinder {
   start(command: string[], env: Record<string, string>): void;
   now(): number;
   log(line: string): void;
+  // The bridge holding a CLI, by its claim's pid.
+  holder?(pid: number): number | undefined;
+  // When a process started, in milliseconds.
+  startedAt?(pid: number): Promise<number | undefined>;
+  // When the installed bridge was written, in milliseconds.
+  written?(): number | undefined;
+  // The one session a bridge's link has on pircd, and whether it may be
+  // taken over now: idle, with nothing asked.
+  sessionOf?(bridgePid: number): HeldBy | undefined;
 }
+
+export interface HeldBy {
+  instance: string;
+  sessionId: string;
+  idle: boolean;
+  startedAt: bigint;
+}
+
+// How far a bridge's start may come before its file's time and still count
+// as running it: ps tells the start to the second.
+const STARTED_SLACK_MS = 2_000;
 
 /** One look: starts a pending bridge for each CLI that has none; answers their pids. */
 export async function findAgys(f: AgyFinder, tried: Map<number, number>): Promise<number[]> {
@@ -46,7 +73,10 @@ export async function findAgys(f: AgyFinder, tried: Map<number, number>): Promis
     seen.add(p.pid);
     const at = tried.get(p.pid);
     if (at !== undefined && f.now() - at < RETRY_MS) continue;
-    if (f.claimed(p.pid)) continue;
+    if (f.claimed(p.pid)) {
+      if (await freshen(f, p.pid, bridge, tried)) out.push(p.pid);
+      continue;
+    }
     const env = await f.env(p.pid);
     if (!env || !terminals().some((t) => env[t.paneKey])) continue;
     const cwd = await f.cwd(p.pid);
@@ -60,6 +90,33 @@ export async function findAgys(f: AgyFinder, tried: Map<number, number>): Promis
   }
   for (const pid of tried.keys()) if (!seen.has(pid)) tried.delete(pid);
   return out;
+}
+
+// A CLI whose bridge predates the installed one: the installed one takes it over.
+async function freshen(f: AgyFinder, pid: number, bridge: string, tried: Map<number, number>): Promise<boolean> {
+  const holder = f.holder?.(pid);
+  const written = f.written?.();
+  if (!holder || written === undefined) return false;
+  const started = await f.startedAt?.(holder);
+  if (started === undefined || started >= written - STARTED_SLACK_MS) return false;
+  const held = f.sessionOf?.(holder);
+  if (!held?.idle) return false;
+  const env = await f.env(pid);
+  const cwd = await f.cwd(pid);
+  if (!env || !cwd) return false;
+  const pane: Record<string, string> = {};
+  for (const k of PANE_KEYS) if (env[k]) pane[k] = env[k];
+  tried.set(pid, f.now());
+  f.log(`agy ${pid}: its bridge ${holder} predates the installed one, which takes its session ${held.sessionId} over`);
+  f.start([process.execPath, bridge, "--takeover", String(holder), String(pid), cwd], { ...pane, [TAKEOVER_ENV.instance]: held.instance, [TAKEOVER_ENV.session]: held.sessionId, [TAKEOVER_ENV.started]: String(held.startedAt) });
+  return true;
+}
+
+/** ps's elapsed time ([[dd-]hh:]mm:ss) in milliseconds. */
+export function etimeMs(etime: string): number | undefined {
+  const m = /^\s*(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)\s*$/.exec(etime);
+  if (!m) return undefined;
+  return (((Number(m[1] ?? 0) * 24 + Number(m[2] ?? 0)) * 60 + Number(m[3])) * 60 + Number(m[4])) * 1000;
 }
 
 /** The plugin's bridge where the CLI installs plugins. */
@@ -97,7 +154,7 @@ export function psEnv(line: string, keys: string[] = PANE_KEYS): Record<string, 
 }
 
 /** The real finder: ps, /proc on Linux, lsof on macOS. */
-export function systemFinder(log: (line: string) => void): AgyFinder {
+export function systemFinder(log: (line: string) => void, sessionOf?: (bridgePid: number) => HeldBy | undefined): AgyFinder {
   const linux = process.platform === "linux";
   const uid = process.getuid?.() ?? 0;
   return {
@@ -134,6 +191,30 @@ export function systemFinder(log: (line: string) => void): AgyFinder {
     },
     claimed: (pid) => running(agyClaim(pid)),
     bridge: () => agyBridge(),
+    holder(pid) {
+      try {
+        return Number(readFileSync(join(STATE, `${agyClaim(pid)}.pid`), "utf8")) || undefined;
+      } catch {
+        return undefined;
+      }
+    },
+    async startedAt(pid) {
+      try {
+        const ms = etimeMs(await run("ps", ["-o", "etime=", "-p", String(pid)]));
+        return ms === undefined ? undefined : Date.now() - ms;
+      } catch {
+        return undefined;
+      }
+    },
+    written() {
+      const b = agyBridge();
+      try {
+        return b ? statSync(b).mtimeMs : undefined;
+      } catch {
+        return undefined;
+      }
+    },
+    sessionOf,
     start(command, env) {
       const c = spawn(command[0]!, command.slice(1), { env: { PATH: process.env.PATH ?? "", HOME: homedir(), ...env }, detached: true, stdio: "ignore" });
       c.on("error", (e) => log(`agy bridge: ${e.message}`));

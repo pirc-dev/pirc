@@ -1,7 +1,7 @@
 // pircd finding Antigravity CLIs started by hand (src/pircd/agy-find.ts).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { findAgys, psEnv, RETRY_MS, type AgyFinder } from "../src/pircd/agy-find.ts";
+import { etimeMs, findAgys, psEnv, RETRY_MS, type AgyFinder, type HeldBy } from "../src/pircd/agy-find.ts";
 
 function finder(o: Partial<AgyFinder> & { procs: { pid: number; comm: string }[]; envs: Record<number, Record<string, string>>; held?: Set<number> }) {
   const started: { command: string[]; env: Record<string, string> }[] = [];
@@ -68,4 +68,49 @@ test("no plugin installed: nothing looked at", async () => {
 test("ps -E on macOS: the pane's variables by name, a value with a space not misread", () => {
   const line = "/Users/u/.local/bin/agy TERM=xterm REX_BIN_DIR=/Users/u/Library/Application Support/rex REX_BLOCK=block:01a2 REX_SERVER=unix:///Users/u/Library/Application%20Support/rex/server.sock TMUX_PANE=%4";
   assert.deepEqual(psEnv(line), { REX_BLOCK: "block:01a2", REX_SERVER: "unix:///Users/u/Library/Application%20Support/rex/server.sock", TMUX_PANE: "%4" });
+});
+
+// A CLI held by bridge 500, which started at `started`; the installed bridge written at 10_000.
+function stale(o: { started: number; held?: HeldBy }) {
+  return finder({
+    procs: [{ pid: 40, comm: "agy" }],
+    envs: { 40: { REX_BLOCK: "block:d", REX_SERVER: "unix:///s.sock" } },
+    held: new Set([40]),
+    holder: (pid) => (pid === 40 ? 500 : undefined),
+    startedAt: async (pid) => (pid === 500 ? o.started : undefined),
+    written: () => 10_000,
+    sessionOf: (pid) => (pid === 500 ? o.held : undefined),
+  });
+}
+const idle: HeldBy = { instance: "abc", sessionId: "s-1", idle: true, startedAt: 7n };
+
+test("a bridge older than the installed one, its session idle: the installed one takes the session over, on its instance", async () => {
+  const { f, started } = stale({ started: 5_000, held: idle });
+  assert.deepEqual(await findAgys(f, new Map()), [40]);
+  assert.equal(started.length, 1);
+  assert.deepEqual(started[0]!.command.slice(1), ["/p/bridge.mjs", "--takeover", "500", "40", "/work/40"]);
+  assert.deepEqual(started[0]!.env, { REX_BLOCK: "block:d", REX_SERVER: "unix:///s.sock", PIRC_AGY_INSTANCE: "abc", PIRC_AGY_SESSION: "s-1", PIRC_AGY_STARTED: "7" });
+});
+
+test("a bridge as new as the installed one, a session at work, or one pircd does not hold: left as it is", async () => {
+  for (const o of [{ started: 9_000, held: idle }, { started: 5_000, held: { ...idle, idle: false } }, { started: 5_000 }]) {
+    const { f, started } = stale(o);
+    assert.deepEqual(await findAgys(f, new Map()), []);
+    assert.equal(started.length, 0, JSON.stringify(o, (_k, v) => (typeof v === "bigint" ? String(v) : v)));
+  }
+});
+
+test("a takeover started is not started again within a minute", async () => {
+  const { f, started } = stale({ started: 5_000, held: idle });
+  const tried = new Map<number, number>();
+  await findAgys(f, tried);
+  await findAgys(f, tried);
+  assert.equal(started.length, 1);
+});
+
+test("ps's elapsed time: seconds, hours and days", () => {
+  assert.equal(etimeMs("   05:07"), 307_000);
+  assert.equal(etimeMs("03:54:36"), (3 * 3600 + 54 * 60 + 36) * 1000);
+  assert.equal(etimeMs("02-04:40:40\n"), ((2 * 24 + 4) * 3600 + 40 * 60 + 40) * 1000);
+  assert.equal(etimeMs("x"), undefined);
 });

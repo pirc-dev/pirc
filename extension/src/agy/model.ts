@@ -166,13 +166,15 @@ export class AgySession {
   // --- the session as found ------------------------------------------------------
 
   /** The session from its steps so far, with the CLI's models and the one in use. */
-  start(conv: { id: string; folder: string; name?: string; model?: string; pending?: boolean }, steps: Step[], models: Model[]): void {
+  // A session taken over from an older bridge keeps its ID, which need not
+  // be its conversation's (one started pending), and its start.
+  start(conv: { id: string; conversation?: string; folder: string; name?: string; model?: string; pending?: boolean; startedAt?: number }, steps: Step[], models: Model[]): void {
     this.models = models;
     this.current = conv.model ?? "";
     this.model = new ModelSession({ sessionId: conv.id, emit: this.o.emit, handler: this.handler(), now: this.o.now });
     // A CLI not yet given its first prompt has no conversation: the session
     // learns it then (conversationIs), and keeps its own ID.
-    this.conversation = conv.pending ? "" : conv.id;
+    this.conversation = conv.pending ? "" : (conv.conversation ?? conv.id);
     // One that took another's place keeps that one's marks until it has its own.
     const marks = (this.conversation ? this.o.marks?.read(this.conversation) : undefined) ?? (this.o.replaces ? this.o.marks?.read(this.o.replaces) : undefined);
     this.model.info({
@@ -185,7 +187,7 @@ export class AgySession {
       // The CLI resumes a conversation by its ID (agy --conversation).
       pastId: this.conversation,
       runsAt: 1,
-      startedAt: BigInt(this.now()),
+      startedAt: BigInt(conv.startedAt || this.now()),
       state: { status: 1 },
       modelLabel: this.label(this.current),
       deliveries: [1, 2, 3],

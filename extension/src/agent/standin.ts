@@ -41,6 +41,11 @@ export interface Agent {
   version: string;
   /** The agent's own process, which a restart stops; unset when not known. */
   pid?: number;
+  /**
+   * The instance to connect to pircd as: another bridge's, to take its
+   * session over (agy's, after its plugin is updated); a new one when unset.
+   */
+  instanceId?: string;
   /** The requests the agent answers; clients offer nothing else. */
   requests: string[];
   /** The agent's built-in slash commands, as clients run them (pi/commands.ts); none when unset. */
@@ -82,7 +87,7 @@ export type StandIn = ReturnType<typeof standIn>;
 
 export function standIn(agent: Agent, first: Model) {
   const SUPPORTED = new Set(agent.requests.map(requestName));
-  const host = Host.succeeding(undefined, randomBytes(8).toString("hex"), { pi: agent.name, extension: `${agent.version} (${agent.name} bridge)` });
+  const host = Host.succeeding(undefined, agent.instanceId || randomBytes(8).toString("hex"), { pi: agent.name, extension: `${agent.version} (${agent.name} bridge)` });
   // Not pi: none of pi's built-in commands.
   host.builtins = agent.builtins ?? [];
   const log = (s: string) => host.log(`${agent.name}: ${s}`);

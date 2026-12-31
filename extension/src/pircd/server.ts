@@ -252,7 +252,7 @@ export class Pircd {
       this.send(pi, { case: "welcome", value: { version: v, accountId: this.o.account?.accountId ?? new Uint8Array(), signingKey: this.o.account?.signingKey ?? new Uint8Array(), pircdVersion: this.o.version, instanceId: this.instanceId, pid: process.pid, minor: v >= 4 ? MODEL_MINOR : 0 } });
       this.log(`pi ${pi.instanceId} (PiRC ${k.value.extensionVersion}, pid ${k.value.pid}) connected at version ${v} (${this.connected()} connected)`);
       if (v >= 2 && this.carry && pi.instanceId) {
-        pi.carried = { instanceId: pi.instanceId, version: v, send: (kind) => this.send(pi, kind), sessions: new Map(), at: 0 };
+        pi.carried = { instanceId: pi.instanceId, pid: k.value.pid, version: v, send: (kind) => this.send(pi, kind), sessions: new Map(), at: 0 };
         this.carry.add(pi.carried);
       }
       if (v >= 4 && this.carry && pi.instanceId) {

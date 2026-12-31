@@ -20,7 +20,7 @@ import { PendingLaunches } from "./pending.ts";
 import { listThroughPi, type Machine, type Reporter } from "./machine.ts";
 import { page } from "../model/past.ts";
 import { agyPastSessions } from "../agy/past.ts";
-import { agyInstalled, FIND_MS, findAgys, systemFinder } from "./agy-find.ts";
+import { agyInstalled, FIND_MS, findAgys, systemFinder, type HeldBy } from "./agy-find.ts";
 import { LAUNCH_ENV, launchName } from "../launch.ts";
 import { checkFolder, ComputerService, type AgentLaunch } from "./computer.ts";
 import { clientName, DEDUPE_MS, ModelHost, NOT_OFFERED, type SessionChange } from "./model.ts";
@@ -58,6 +58,8 @@ interface Kept {
 /** A pi connected over the local link at version 2 or later; at 3, it reports what launching needs. */
 export interface CarriedPi extends Reporter {
   readonly instanceId: string;
+  // The process, as its hello says.
+  readonly pid?: number;
   // Its local link version: on a self-hosted relay pircd carries only
   // the model's (4), and the rest connect directly.
   readonly version?: number;
@@ -240,7 +242,7 @@ export class Carry {
   async start(): Promise<void> {
     // Antigravity CLIs started by hand, shown before their first prompt.
     if (this.o.machine && this.o.agyFind) {
-      const finder = systemFinder(this.o.log);
+      const finder = systemFinder(this.o.log, (pid) => this.heldBy(pid));
       const tried = new Map<number, number>();
       let looking = false;
       this.agyTimer = setInterval(() => {
@@ -573,6 +575,19 @@ export class Carry {
   }
 
   // --- Pis ----------------------------------------------------------------
+
+  // The one session the link of a bridge process holds on the model, for
+  // agy's bridges taking another's over (agy-find.ts).
+  private heldBy(pid: number): HeldBy | undefined {
+    const pi = [...this.pis].find((p) => p.pid === pid);
+    if (!pi) return undefined;
+    const held = this.model.held().filter((h) => h.instance === pi.instanceId);
+    if (held.length !== 1) return undefined;
+    const { session, state } = held[0]!;
+    const info = state.info;
+    const idle = info?.state?.status === 1 && !state.requests.length && !info.openRequests;
+    return { instance: pi.instanceId, sessionId: session, idle, startedAt: info?.startedAt ?? 0n };
+  }
 
   /** A pi greeted at version 2 or later. */
   add(pi: CarriedPi): void {
