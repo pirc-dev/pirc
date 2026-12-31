@@ -54,9 +54,10 @@ test("a subscription needs an https endpoint and the browser's keys", () => {
   assert.equal(badSubscription(undefined, false), "no endpoint");
 });
 
+// A pi session: its notices name pi.
 const session = (working: boolean, over: Partial<SessionView> = {}): SessionView => ({
   id: "h1-p1", sessionId: "s1", hostLabel: "laptop", hostname: "lap", name: "", first: "fix the tests", cwd: "/w/app",
-  working, compacting: false, piVersion: "", extensionVersion: "", ...over,
+  working, compacting: false, piVersion: "0.70.0", extensionVersion: "", ...over,
 });
 const user: ChatItem = { kind: "user", id: "u1", turnId: "u1", at: 1, text: "fix the tests", images: [] };
 const reply = (text: string, stop = "stop", error?: string): ChatItem =>
