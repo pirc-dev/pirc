@@ -949,7 +949,7 @@ void main() {
     expect(find.text('AGENT'), findsOneWidget);
     expect(find.text('Cannot start here: not installed'), findsOneWidget);
     expect(find.text('Start pi'), findsOneWidget, reason: "the one beside's");
-    await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('launch_agents_light.png')));
+    if (drawsGoldens) await expectLater(find.byType(CupertinoApp), matchesGoldenFile(golden('launch_agents_light.png')));
     await tester.tap(find.text('Codex'));
     await tester.pumpAndSettle();
     expect(find.text('Start pi'), findsOneWidget, reason: 'one it cannot start is not chosen');
