@@ -795,6 +795,8 @@ export class CodexSession {
         { id: "quit", label: "Quit Codex", available: !this.working, unavailableReason: this.working ? "stop the turn first" : "" },
         { id: "rename", label: "Rename", available: true, takes: [2] },
         { id: "copy", label: "Copy last reply", available: true },
+        // Codex's thread/revert: back to before a prompt. Files stay as they are.
+        { id: "rewind", label: "Rewind", available: !this.working, unavailableReason: this.working ? "stop the turn first" : "", takes: [1] },
         { id: "mute", label: "Mute", available: !info?.muted },
         { id: "unmute", label: "Unmute", available: !!info?.muted },
         { id: "pin", label: "Pin", available: true },
@@ -1567,6 +1569,17 @@ export class CodexSession {
             const text = latestReply(conversation(this.model.state).entries);
             if (!text) throw new Refused(GONE, "there is no reply to copy");
             return text;
+          }
+          case "rewind": {
+            const e = this.model.entry(a.entryId);
+            // Codex's turn, from the entry's: "t.<id>" live, "h.<id>" resumed.
+            const turn = e?.kind.case === "user" ? /^[th]\.(.+)$/.exec(e.turnId)?.[1] : undefined;
+            if (!e || !turn) throw new Refused(INVALID, "a message you sent, please");
+            if (!conversation(this.model.state).entries.some((x) => x.id === e.id)) throw new Refused(GONE, "that message is not in the conversation now");
+            if (this.working) throw new Refused(NOT_OFFERED, "stop the turn first");
+            await rpc("thread/revert", { threadId: this.thread, beforeTurnId: turn });
+            this.model.move(e.parent, { composerText: e.kind.case === "user" ? e.kind.value.text : "" });
+            return;
           }
           case "rename": {
             const name = a.text.trim();

@@ -20,8 +20,10 @@ function shellCall(tools: any[], command: string, n: number) {
   return undefined;
 }
 
-export async function fakeOpenAI(o: { trigger: string; command: string; slow?: () => number }): Promise<{ url: string; requests: string[]; close: () => Promise<void> }> {
+export async function fakeOpenAI(o: { trigger: string; command: string; slow?: () => number }): Promise<{ url: string; requests: string[]; bodies: string[]; close: () => Promise<void> }> {
   const requests: string[] = [];
+  // What each request sent the model.
+  const bodies: string[] = [];
   let n = 0;
   const server: Server = createServer((req, res) => {
     let body = "";
@@ -43,6 +45,7 @@ export async function fakeOpenAI(o: { trigger: string; command: string; slow?: (
       const lastUser = [...input].reverse().find((i) => i?.role === "user");
       const text = JSON.stringify(lastUser?.content ?? "");
       const tools: any[] = Array.isArray(j.tools) ? j.tools : [];
+      bodies.push(body);
       requests.push(`${req.method} ${url} tools=${tools.map((t) => t?.name ?? t?.type).join(",")}${afterCall ? " after-call" : ""}`);
       const wait = o.slow?.() ?? 0;
       if (wait) await new Promise((r) => setTimeout(r, wait));
@@ -57,5 +60,5 @@ export async function fakeOpenAI(o: { trigger: string; command: string; slow?: (
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const { port } = server.address() as AddressInfo;
-  return { url: `http://127.0.0.1:${port}/v1`, requests, close: () => new Promise((r) => server.close(() => r())) };
+  return { url: `http://127.0.0.1:${port}/v1`, requests, bodies, close: () => new Promise((r) => server.close(() => r())) };
 }

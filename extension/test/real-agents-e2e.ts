@@ -962,6 +962,20 @@ async function codexRun(): Promise<void> {
   slow = 0;
   console.log("  a turn stopped from the client");
 
+  // Rewind from the client: Codex's thread/revert, back to before a prompt.
+  await command(x, { prompt: { text: "second prompt" } }, "the second prompt").catch((e) => { throw why(e); });
+  const said = () => conversation(x.s).entries.filter((e) => e.kind.case === "user");
+  await until("the second prompt's turn over", () => status(x) === 1 && said().some((e) => e.kind.case === "user" && e.kind.value.text === "second prompt"), 30_000).catch((e) => { throw why(e); });
+  const second = said().find((e) => e.kind.case === "user" && e.kind.value.text === "second prompt")!;
+  await command(x, { action: { id: "rewind", entryId: second.id } }, "rewind").catch((e) => { throw why(e); });
+  await until("back to before the second prompt", () => !said().some((e) => e.id === second.id), 20_000).catch((e) => { throw why(e); });
+  const sent = fake.bodies.length;
+  await command(x, { prompt: { text: "third prompt" } }, "the third prompt").catch((e) => { throw why(e); });
+  await until("the third prompt's turn over", () => fake.bodies.length > sent && status(x) === 1, 30_000).catch((e) => { throw why(e); });
+  const last = fake.bodies.slice(sent).find((b) => b.includes("third prompt")) ?? "";
+  assert.ok(last && !last.includes("second prompt"), "the model no longer sees the rewound prompt");
+  console.log("  rewound from the client: gone at the client and from what Codex sends the model");
+
   // Quit from the client: the terminal's Codex exits, and the session goes.
   await command(x, { action: { id: "quit" } }, "quit").catch((e) => { throw why(e); });
   const alive = () => {

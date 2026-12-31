@@ -47,6 +47,20 @@ function rig(turns: unknown[] = [], place?: () => Place | undefined) {
   return { c, n, cmd, flush, rpcs, answers, marks, sent };
 }
 
+test("Rewind: Codex's thread/revert before the prompt's turn; the log moves back to before it, its words in the composer; a reply is refused", async () => {
+  const { cmd, flush, rpcs } = rig([
+    { id: "turn-a", status: "completed", items: [{ type: "userMessage", id: "i1", content: [{ type: "text", text: "one" }] }, { type: "agentMessage", id: "i2", text: "One." }] },
+    { id: "turn-b", status: "completed", items: [{ type: "userMessage", id: "i3", content: [{ type: "text", text: "two" }] }, { type: "agentMessage", id: "i4", text: "Two." }] },
+  ]);
+  const entries = () => conversation(flush()).entries;
+  const reply = entries().find((e) => e.kind.case === "agent")!;
+  assert.equal((await cmd({ case: "action", value: { id: "rewind", entryId: reply.id } })).body.case, "rejection");
+  const two = entries().find((e) => e.kind.case === "user" && e.kind.value.text === "two")!;
+  assert.equal((await cmd({ case: "action", value: { id: "rewind", entryId: two.id } })).body.case, "accepted");
+  assert.deepEqual(rpcs.at(-1), ["thread/revert", { threadId: T, beforeTurnId: "turn-b" }]);
+  assert.deepEqual(entries().map((e) => e.kind.case === "user" || e.kind.case === "agent" ? (e.kind.case === "user" ? e.kind.value.text : e.kind.value.blocks[0]?.text) : ""), ["one", "One."]);
+});
+
 test("Copy last reply: a client that asks gets the latest reply's text; with none, it is refused", async () => {
   const copy = async (cmd: (b: any) => Promise<any>) => {
     const r = await cmd({ case: "action", value: { id: "copy" } });
