@@ -55,6 +55,10 @@ interface Kept {
   pushed: bigint;
 }
 
+// How long a launch waits for the report of the agent it opens beside,
+// connected but not yet reported.
+const REPORT_WAIT_MS = 3_000;
+
 /** A pi connected over the local link at version 2 or later; at 3, it reports what launching needs. */
 export interface CarriedPi extends Reporter {
   readonly instanceId: string;
@@ -532,7 +536,7 @@ export class Carry {
       return "headless";
     }
     if (!this.o.machine) throw new Error("this pircd does not launch");
-    return this.o.machine.launchAgent(this.reportBeside(l.beside), l.launcher, command, { ...m.launchEnv }, { cwd: l.path, name: launchName(l.name), launchId: l.launchId });
+    return this.o.machine.launchAgent(await this.reportBeside(l.beside), l.launcher, command, { ...m.launchEnv }, { cwd: l.path, name: launchName(l.name), launchId: l.launchId });
   }
 
   // pi's manifest, with the command that runs it, for listing its saved
@@ -717,8 +721,14 @@ export class Carry {
   }
 
   // The settings a launch beside an instance takes: the newest pi of its
-  // group, else the newest pi.
-  private reportBeside(instance: string | undefined): Report | undefined {
+  // group, else the newest pi. An instance connected that has yet to
+  // report (a moment after it starts) is waited for, a while.
+  private async reportBeside(instance: string | undefined): Promise<Report | undefined> {
+    for (let t = 0; instance && t < REPORT_WAIT_MS; t += 100) {
+      const asking = [...this.pis].filter((p) => p.instanceId === instance);
+      if (!asking.length || asking.some((p) => p.report) || asking.every((p) => (p.version ?? 3) < 3)) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
     const reporting = [...this.pis].filter((p) => p.report);
     const named = reporting.find((p) => p.instanceId === instance);
     if (!named || !this.o.machine) return this.newestReport();
