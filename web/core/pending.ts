@@ -14,14 +14,14 @@ export interface Pending<I = unknown, F = unknown> {
   files?: F[];
   delivery?: "steer" | "followUp";
   // sending: not yet answered. sent: pi took it, to run now. queued: pi
-  // took it, to send to the model later. failed: refused, or not
-  // answered. lost: pi had it, then went idle without sending it
-  // (stopped, pi puts its queue back in its input box).
-  state: "sending" | "sent" | "queued" | "failed" | "lost";
+  // took it, to send to the model later. unconfirmed: no answer came (the
+  // connection went, or the wait ran out), so pi may have it: its copy
+  // still settles it, and a retry, under the same request ID, runs it at
+  // most once. failed: refused, or it never left. lost: pi had it, then
+  // went idle without sending it (stopped, pi puts its queue back in its
+  // input box).
+  state: "sending" | "sent" | "queued" | "unconfirmed" | "failed" | "lost";
   error?: string;
-  // Failed with no answer: pi may have it after all, so its copy still
-  // settles it.
-  unsure?: boolean;
   // The user messages in the chat when it was sent; pi's copy is a new one.
   before: Set<string>;
   // Its files on their way to the computer, one per file in files' order,
@@ -54,7 +54,7 @@ export function settle<P extends Pending>(pending: P[], items: ChatItem[]): P[] 
   const gone = new Set<number>();
   for (const how of ["id", "text", "prefix"] as const) {
     for (const p of pending) {
-      if (gone.has(p.key) || (p.state === "failed" && !p.unsure)) continue;
+      if (gone.has(p.key) || p.state === "failed") continue;
       const echo = items.find((x) =>
         x.kind === "user" && !p.before.has(x.id) && !claimed.has(x.id) &&
         (how === "id" ? x.requestId === p.requestId
@@ -68,11 +68,27 @@ export function settle<P extends Pending>(pending: P[], items: ChatItem[]): P[] 
   return gone.size === 0 ? pending : pending.filter((p) => !gone.has(p.key));
 }
 
-// pi's answer to a sent message: refused, or no answer at all (unsure). A
-// command (a "/" one) gets no copy in the chat; nor might a prompt
-// template, which pi expands. Anything else waits for its copy.
+// The answers a client makes itself when none came: the relay connection
+// went with the request in flight, the connection to the computer went
+// before it answered, or the wait ran out. The message may have arrived.
+export const RELAY_LOST = "lost the connection to the relay";
+export const COMPUTER_DROPPED = "the connection to the computer dropped before it answered";
+
+// Whether a failed request's answer says only that none came (by its code,
+// ErrorCode's name without its prefix, and message), so the session may
+// have it: unconfirmed, not refused. Any other failure is the session's
+// refusal, or a request that never left.
+export function unanswered(code: string, message: string): boolean {
+  if (code === "TIMEOUT") return true;
+  return code === "SESSION_GONE" && (message === RELAY_LOST || message === COMPUTER_DROPPED);
+}
+
+// pi's answer to a sent message: refused, or no answer at all (unsure:
+// unconfirmed, never "not sent"). A command (a "/" one) gets no copy in
+// the chat; nor might a prompt template, which pi expands. Anything else
+// waits for its copy.
 export function answered<P extends Pending>(p: P, ok: boolean, error?: string, unsure = false): P | undefined {
-  if (!ok) return { ...p, state: "failed", error, ...(unsure ? { unsure } : {}) };
+  if (!ok) return { ...p, state: unsure ? "unconfirmed" : "failed", error };
   if (p.text.startsWith("/")) return undefined;
   return { ...p, state: p.delivery ? "queued" : "sent" };
 }

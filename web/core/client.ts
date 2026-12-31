@@ -36,6 +36,7 @@ import {
 
 import { FILE_CHUNK, FILES_REQUEST, type RelayAnswer } from "./api.ts";
 import { ImageStore, type StoredImage } from "./images.ts";
+import { RELAY_LOST } from "./pending.ts";
 import type { PendingLaunchView, SessionModel } from "./model.ts";
 import { applyToChat, CHAT_LIMIT, lastOf, type ChatItem, type ChatView, type LastView, type DeviceView, type ExtensionUiView, type ModelView, type NoticeView, type PendingHostView, type PlaceView, type QuestionView, type RelayView, type SessionView, type Snapshot, type ViewEvent } from "./view.ts";
 
@@ -342,13 +343,13 @@ export class Client {
     if (this.devices.length > 0) this.setDevices([]);
     for (const d of this.deciding.values()) {
       this.clock.clearTimeout(d.timer);
-      d.resolve(failed(ErrorCode.SESSION_GONE, "lost the connection to the relay"));
+      d.resolve(failed(ErrorCode.SESSION_GONE, RELAY_LOST));
     }
     this.deciding.clear();
     // Requests in flight are lost with the connection.
     for (const [id, p] of this.pending) {
       this.clock.clearTimeout(p.timer);
-      p.resolve(errorReply(id, ErrorCode.SESSION_GONE, "lost the connection to the relay"));
+      p.resolve(errorReply(id, ErrorCode.SESSION_GONE, RELAY_LOST));
     }
     this.pending.clear();
     for (const s of this.sessions.values()) s.historyId = undefined;

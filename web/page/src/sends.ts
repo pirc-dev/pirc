@@ -6,7 +6,7 @@
 // parts before the prompt, which then names it.
 import { useSyncExternalStore } from "react";
 
-import { answered, settle, type Pending as SentPending } from "../../core/pending.ts";
+import { answered, settle, type Pending as SentPending, unanswered } from "../../core/pending.ts";
 import type { ChatItem } from "../../core/view.ts";
 import type { Attachment, PickedFile } from "./attach.ts";
 import { live, uploader } from "./live.ts";
@@ -169,11 +169,11 @@ export async function sendMessage(chat: string, m: { key: number; text: string; 
       ...(files.length ? { files: files.map((f) => (ahead ? { name: f.name, mimeType: f.mimeType, size: f.size, ref: f.ref! } : { name: f.name, mimeType: f.mimeType, data: f.data })) } : {}),
       ...(m.delivery ? { delivery: m.delivery } : {}),
     });
-    change((x) => answered(x, r.ok, r.ok ? undefined : r.message));
+    change((x) => (r.ok ? answered(x, true) : answered(x, false, r.message, unanswered(r.code, r.message))));
     // A command's answer for this page alone (/session): the chat shows it.
     return r.ok && r.result.kind === "accepted" ? r.result.text : undefined;
   } catch (e) {
-    change((x) => answered(x, false, `no answer (${(e as Error).message}); pi may have it`, true));
+    change((x) => answered(x, false, `no answer (${(e as Error).message})`, true));
   }
   return undefined;
 }

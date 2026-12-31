@@ -1111,6 +1111,9 @@ function Unsent(p: { pending: Pending; asking: boolean; compacting: boolean; ret
   const uploading = x.upload === "sending" || x.upload === "paused";
   const rate = useUploadRate(x);
   const trouble = x.state === "failed" || x.state === "lost" || upFailed;
+  // No answer came: it may have arrived, and its copy settles it. A retry
+  // goes under the same request ID, so the agent runs it at most once.
+  const unconfirmed = x.state === "unconfirmed" && !upFailed;
   const agent = useAgentName();
   const why = upFailed
     ? `Couldn't send: ${x.why || "the upload stopped"}`
@@ -1123,6 +1126,8 @@ function Unsent(p: { pending: Pending; asking: boolean; compacting: boolean; ret
     : x.state === "queued"
     ? p.compacting ? `sends when ${agent} finishes compacting`
     : (x.delivery === "steer" ? `${agent} sends it after the current step` : "sends when this turn ends")
+    : x.state === "unconfirmed"
+    ? "Not confirmed yet: it may have arrived"
     : x.state === "failed"
     ? `Not sent: ${x.error || "no answer"}`
     : `Not sent: ${agent} stopped first, and put it back in its own input box`;
@@ -1134,10 +1139,10 @@ function Unsent(p: { pending: Pending; asking: boolean; compacting: boolean; ret
         {x.files && <div className={x.text ? "pb-1.5" : ""}>{x.upload && x.upload !== "sent" ? <Uploads files={x.files} uploads={x.uploads ?? []} state={x.upload} stop={p.stop ?? p.dismiss} /> : <FileChips files={x.files} inBubble />}</div>}
         {x.text}
       </Bubble>
-      {trouble
+      {trouble || unconfirmed
         ? (
           <>
-            <p className="text-right text-[13.5px] leading-snug text-block">{why}</p>
+            <p className={`text-right text-[13.5px] leading-snug ${trouble ? "text-block" : "text-ink2"}`}>{why}</p>
             <div className="flex">
               <button className={link} onClick={p.retry}>Retry</button>
               <button className={link} onClick={p.edit}>Edit</button>

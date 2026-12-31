@@ -334,17 +334,16 @@
   },
   {
    "fn": "settle",
-   "about": "one with no answer may have reached pi",
+   "about": "one with no answer (unconfirmed) may have reached pi: its copy settles it",
    "args": [
     [
      {
       "key": 0,
       "requestId": "r0",
       "text": "hello",
-      "state": "failed",
+      "state": "unconfirmed",
       "before": [],
-      "error": "no answer",
-      "unsure": true
+      "error": "no answer"
      }
     ],
     [
@@ -414,7 +413,7 @@
   },
   {
    "fn": "answered",
-   "about": "no answer",
+   "about": "no answer: unconfirmed, never \"not sent\"",
    "args": [
     {
      "key": 0,
@@ -431,10 +430,9 @@
     "key": 0,
     "requestId": "r0",
     "text": "hello",
-    "state": "failed",
+    "state": "unconfirmed",
     "before": [],
-    "error": "no answer",
-    "unsure": true
+    "error": "no answer"
    }
   },
   {
@@ -681,6 +679,136 @@
     ]
    ],
    "is": true
+  },
+  {
+   "fn": "unanswered",
+   "about": "the relay connection went with it in flight: it may have arrived",
+   "args": [
+    "SESSION_GONE",
+    "lost the connection to the relay"
+   ],
+   "is": true
+  },
+  {
+   "fn": "unanswered",
+   "about": "the connection to the computer went before it answered: it may have arrived",
+   "args": [
+    "SESSION_GONE",
+    "the connection to the computer dropped before it answered"
+   ],
+   "is": true
+  },
+  {
+   "fn": "unanswered",
+   "about": "no answer in time (an agent that acks late): it may have arrived",
+   "args": [
+    "TIMEOUT",
+    "no answer from the session"
+   ],
+   "is": true
+  },
+  {
+   "fn": "unanswered",
+   "about": "the session has ended: refused",
+   "args": [
+    "SESSION_GONE",
+    "the session has ended"
+   ],
+   "is": false
+  },
+  {
+   "fn": "unanswered",
+   "about": "never left this device: not sent",
+   "args": [
+    "BUSY",
+    "not connected to the relay"
+   ],
+   "is": false
+  },
+  {
+   "fn": "unanswered",
+   "about": "the computer refused it for now: not sent",
+   "args": [
+    "BUSY",
+    "the session's agent is reconnecting: send it again in a moment"
+   ],
+   "is": false
+  },
+  {
+   "fn": "unanswered",
+   "about": "refused, with the reason",
+   "args": [
+    "INVALID",
+    "an empty prompt"
+   ],
+   "is": false
+  },
+  {
+   "fn": "settle",
+   "about": "an unconfirmed one is settled by its copy under its request ID",
+   "args": [
+    [
+     {
+      "key": 0,
+      "requestId": "r0",
+      "text": "hello",
+      "state": "unconfirmed",
+      "before": [
+       "e-1"
+      ],
+      "error": "lost the connection to the relay"
+     }
+    ],
+    [
+     {
+      "kind": "user",
+      "id": "e-1",
+      "turnId": "",
+      "at": 0,
+      "text": "hello",
+      "images": []
+     },
+     {
+      "kind": "user",
+      "id": "e-2",
+      "turnId": "",
+      "at": 0,
+      "text": "hello",
+      "images": [],
+      "requestId": "r0"
+     }
+    ]
+   ],
+   "is": []
+  },
+  {
+   "fn": "settle",
+   "about": "a refused one is not settled by a copy of the same text",
+   "args": [
+    [
+     {
+      "key": 0,
+      "requestId": "r0",
+      "text": "hello",
+      "state": "failed",
+      "before": [],
+      "error": "an empty prompt"
+     }
+    ],
+    [
+     {
+      "kind": "user",
+      "id": "e-1",
+      "turnId": "",
+      "at": 0,
+      "text": "hello",
+      "images": []
+     }
+    ]
+   ],
+   "is": [
+    0
+   ]
   }
  ]
 }

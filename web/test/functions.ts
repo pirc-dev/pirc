@@ -10,7 +10,7 @@ import { fuzzy, rank } from "../core/fuzzy.ts";
 import { imageKey } from "../core/images.ts";
 import { ago, details, folder, title, where, windowOf } from "../core/names.ts";
 import { compare, nextWaiting, pinnedOf, pinPlace, Starts } from "../core/order.ts";
-import { answered, type Pending, quiet, settle, userIds } from "../core/pending.ts";
+import { answered, type Pending, quiet, settle, unanswered, userIds } from "../core/pending.ts";
 import { cut, news, notification } from "../core/notices.ts";
 import { outcome } from "../core/results.ts";
 import { applyToChat, type ChatItem, type ChatView, lastOf, type SessionView, type ViewEvent } from "../core/view.ts";
@@ -66,6 +66,7 @@ const functions: Record<string, (a: Args) => unknown> = {
   settle: ([ps, list]) => settle((ps as JsonValue[]).map(pending), items(list)).map((p) => p.key),
   answered: ([p, ok, error, unsure]) =>
     pendingOut(answered(pending(p), ok as boolean, (error as string | null) ?? undefined, unsure as boolean)),
+  unanswered: ([code, message]) => unanswered(code as string, message as string),
   quiet: ([list]) => quiet(items(list)),
   runs: ([list]) => runs(items(list)).map((r) => r.map(part)),
   messageOf: ([it]) => messageOf(it as unknown as ChatItem),

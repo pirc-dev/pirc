@@ -12,6 +12,7 @@ import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/p
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { accepted, ConversationItemSchema, ErrorCode, errorReply, messageRequestId, SessionAnnouncementSchema, SessionMessageSchema, type ConversationItem, type SessionMessage } from "@pirc/protocol";
 import { SessionFrameSchema, type SessionFrame } from "@pirc/protocol/v1alpha2";
+import { COMPUTER_DROPPED } from "../pending.ts";
 import {
   ClientFrameSchema,
   ComputerReplySchema,
@@ -60,7 +61,7 @@ export const BUDGET = 64 << 20;
 export { UPLOAD_PART };
 
 /** Why a request got no reply: the channel to the computer ended first. */
-export const DROPPED = "the connection to the computer dropped before it answered";
+export const DROPPED = COMPUTER_DROPPED;
 /** Why a request was not sent: one frame cannot carry it (the computer would end the channel). */
 export const TOO_LARGE = "too large to send in one message";
 // What a Send may come to, less room for the channel frame around it.
