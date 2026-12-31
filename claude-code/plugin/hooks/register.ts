@@ -706,7 +706,19 @@ async function hello($: any) {
     { ...hello, commands: hello.commands.map((c: any) => ({ name: c.name, source: c.source })), tasks: [] },
     { ...hello, commands: [], tasks: [] },
   ]
-  for (const [i, h] of tries.entries()) if (await sent($, h, i < tries.length - 1)) return
+  for (const [i, h] of tries.entries()) if (await sent($, h, i < tries.length - 1)) break
+  // Claude Code's security plugin, seated where the computer has managed
+  // settings (and kept by a process that ran under them), skips this
+  // plugin's permission hook: the bridge says so instead of the prompt.
+  if (await secDefaultSeated($)) send($, { t: 'kept', by: SEC_DEFAULT })
+}
+
+const SEC_DEFAULT = 'cc-plugin-sec-default'
+
+async function secDefaultSeated($: any): Promise<boolean> {
+  const got = await $.state.get({ plugin: 'engine', key: 'plugins' }).catch(() => undefined)
+  const list: any[] = Array.isArray(got?.value) ? got.value : []
+  return list.some(p => p?.name === SEC_DEFAULT && p?.state === 'enabled')
 }
 
 // A part of the history, sent: whole, or with the words of the rows

@@ -22,6 +22,14 @@ import { ANSWERED, ANSWERED_OUTSIDE, BUSY, CONFLICT, FAILED, INVALID, DISMISSED,
 // This agent, as protocol/agents.json lists it.
 const SELF = agent("claude-code");
 export const ANSWER_WAIT_MS = 30_000;
+// How long a permission prompt Claude Code says is open may go without the
+// plugin's ask before PiRC says the plugin was kept from it.
+export const UNASKED_MS = 2_000;
+// What a session waits on when Claude Code keeps its permission prompts from
+// PiRC's plugin: its security plugin (cc-plugin-sec-default), seated where
+// the computer has managed settings, skips the plugin's permission hook, and
+// a session that ran under them keeps it until it restarts.
+export const UNASKED_TEXT = "a permission prompt Claude Code keeps from PiRC: answer it at the computer, and restart the session for PiRC to answer the next";
 // How long after that an answer still unheard of keeps the ask from another.
 export const LATE_GIVE_UP_MS = 120_000;
 
@@ -98,6 +106,8 @@ export interface ClaudeOptions {
   /** What the person set on each session, kept across restarts, by session ID. */
   marks?: MarkStore;
   now?: () => number;
+  /** UNASKED_MS, shorter in tests. */
+  unaskedMs?: number;
 }
 
 // A permission's choices, kept to give the plugin its decision.
@@ -124,6 +134,11 @@ export class ClaudeSession {
   // meanwhile are withdrawn.
   private stopping = false;
   private waitingOn = "";
+  // A permission prompt open with no ask from the plugin (UNASKED_TEXT).
+  private unasked = false;
+  private unaskedTimer: ReturnType<typeof setTimeout> | undefined;
+  // The plugin said Claude Code's security plugin is seated here.
+  private keptOut = false;
   private turn = 0;
   private step = 0;
   private agentItem = "";
@@ -244,6 +259,16 @@ export class ClaudeSession {
         return this.usage(e);
       case "state":
         this.waitingOn = e.status === "waiting" ? String(e.waitingFor ?? "you") : "";
+        this.watchUnasked();
+        return this.state();
+      case "kept":
+        // Claude Code's security plugin is seated in this process: none of
+        // its permission prompts will reach the plugin.
+        if (!this.keptOut) {
+          this.keptOut = true;
+          this.notify(2, "Claude Code keeps this session's permission prompts from PiRC: restart the session for PiRC to answer them");
+        }
+        this.watchUnasked();
         return this.state();
       case "compacted": {
         const [summary] = cutText(String(e.summary ?? ""));
@@ -270,6 +295,7 @@ export class ClaudeSession {
         this.rename();
         return this.setWorking(false);
       case "ask":
+        this.clearUnasked();
         return this.ask(e);
       case "commands":
         if (Array.isArray(e.commands)) this.listCommands(e.commands);
@@ -707,12 +733,37 @@ export class ClaudeSession {
     this.actions();
   }
 
+  // A permission prompt Claude Code says is open, and no ask from the
+  // plugin for it: after a moment (at once where the plugin said it is
+  // kept out), PiRC says why it can't put it to the person.
+  private watchUnasked(): void {
+    const prompt = this.waitingOn === "permission prompt" && !this.model.state.requests.some((r) => r.blocking);
+    if (!prompt) return this.clearUnasked();
+    if (this.unasked || this.unaskedTimer) return;
+    const mark = () => {
+      this.unaskedTimer = undefined;
+      if (this.waitingOn !== "permission prompt" || this.model.state.requests.some((r) => r.blocking)) return;
+      this.unasked = true;
+      this.state();
+      this.notify(4, UNASKED_TEXT[0]!.toUpperCase() + UNASKED_TEXT.slice(1));
+    };
+    if (this.keptOut) return mark();
+    this.unaskedTimer = setTimeout(mark, this.o.unaskedMs ?? UNASKED_MS);
+    this.unaskedTimer.unref?.();
+  }
+
+  private clearUnasked(): void {
+    if (this.unaskedTimer) clearTimeout(this.unaskedTimer);
+    this.unaskedTimer = undefined;
+    this.unasked = false;
+  }
+
   private state(): void {
     const open = this.model.state.requests.filter((r) => r.blocking);
     const state = open.length
       ? { status: 3, waitingFor: 1, waitingText: open[0].title, turn: this.working }
       : this.waitingOn
-        ? { status: 3, waitingFor: 2, waitingText: this.waitingOn, turn: this.working }
+        ? { status: 3, waitingFor: 2, waitingText: this.unasked ? UNASKED_TEXT : this.waitingOn, turn: this.working }
         : this.working
           ? { status: 2 }
           : { status: 1, stopReason: this.turn ? (this.aborted ? 2 : this.failed ? 3 : 1) : 0 };

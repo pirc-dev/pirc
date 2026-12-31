@@ -88,6 +88,13 @@ title Claude Code gives the conversation.
   branches are not offered.
 - A permission prompt answered from PiRC is answered once ("Yes" or "No"),
   never "don't ask again".
+- On a computer with managed settings, or an organization's Team or
+  Enterprise login, Claude Code seats its own security plugin, which keeps
+  permission prompts from every plugin a person installed, this one
+  included. PiRC then says "a permission prompt Claude Code keeps from
+  PiRC" and the prompt is answered at the computer. A session that ran
+  while the computer had managed settings keeps that plugin until it
+  restarts, even once they are removed.
 
 ## Source and building
 

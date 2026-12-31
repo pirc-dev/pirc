@@ -11,6 +11,11 @@
 // resumed, no prompt sent: every call since its last compaction reaches the
 // client, paged in. Not run unless named.
 //
+// approval: a real Claude Code with PiRC on a fake model (fake-anthropic.ts),
+// no login and no cost, in a folder of its own (CLAUDE_CONFIG_DIR): its
+// permission prompt must reach the client as a question, and the client's
+// answer run the command. sh/check.sh runs this one. Not run unless named.
+//
 // Needs go, tmux, pi and claude on PATH; pi's login for the model's
 // provider in ~/.pi/agent/auth.json (copied into the test pi's own folder,
 // that provider only); Claude Code signed in. Claude Code runs with
@@ -23,7 +28,7 @@ import { create, fromBinary, fromJson, toBinary, type JsonValue } from "@bufbuil
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -37,11 +42,13 @@ import { pircdSettings } from "../src/config.ts";
 import { PID_FILE, pircdPaths, readRecord } from "../src/pircd/files.ts";
 import { accountFolder, alice, computer, phone, v1, version } from "./account-fixture.ts";
 import { channel, device, signUp } from "./hosted-kit.ts";
+import { fakeAnthropic } from "./fake-anthropic.ts";
 
 const want = process.argv.slice(2);
 const runPi = !want.length || want.includes("pi");
 const runClaude = !want.length || want.includes("claude");
 const runResume = want.includes("resume");
+const runApproval = want.includes("approval");
 const PI_MODEL = process.env.PIRC_REAL_PI_MODEL || "zai/glm-5.3-flash";
 const CLAUDE_MODEL = process.env.PIRC_REAL_CLAUDE_MODEL || "haiku";
 
@@ -765,6 +772,77 @@ async function resumeRun(): Promise<void> {
   await until("the resumed session gone", () => gone.has(k), 60_000);
 }
 
+// --- Claude Code's permission prompts, on a fake model ----------------------
+
+async function approvalRun(): Promise<void> {
+  step("Claude Code on a fake model: a permission prompt answered from the client");
+  execFileSync("bash", [join(repo, "claude-code/build.sh")], { stdio: "inherit" });
+  const work = join(T, "approval-work");
+  const home = join(T, "approval-claude");
+  mkdirSync(work);
+  mkdirSync(home);
+  const marker = join(work, "approved-marker");
+  const fake = await fakeAnthropic("touch approved-marker");
+  h.onCleanup(() => fake.close());
+  // Claude Code's own folder: its first-run screens passed, the folder
+  // trusted, the fake key approved (by its last 20 characters).
+  const key = "sk-ant-pirc-e2e-fake-key-000000000000";
+  writeFileSync(join(home, ".claude.json"), JSON.stringify({
+    hasCompletedOnboarding: true,
+    theme: "dark",
+    customApiKeyResponses: { approved: [key.slice(-20)], rejected: [] },
+    projects: { [work]: { hasTrustDialogAccepted: true } },
+  }));
+  const sock = `pirc-approval-${process.pid}`;
+  const tmux = (...a: string[]) => execFileSync("tmux", ["-L", sock, ...a], { encoding: "utf8", env: withoutRex(process.env) });
+  const env = {
+    REX_SERVER: noRex(T), PIRC_CONFIG: config, PIRC_SERVICE_MANAGER: "none", PIRC_LOG: join(T, "approval-pirc.log"),
+    CLAUDE_CONFIG_DIR: home, ANTHROPIC_BASE_URL: fake.url, ANTHROPIC_API_KEY: key,
+  };
+  tmux("-f", "/dev/null", "new-session", "-d", "-s", sock, "-x", "160", "-y", "45", "-c", work);
+  tmux("set-option", "-g", "remain-on-exit", "on");
+  h.onCleanup(() => {
+    try {
+      tmux("has-session", "-t", `=${sock}`);
+    } catch {
+      return;
+    }
+    tmux("kill-server");
+  });
+  // Default mode: the Bash call asks (auto mode would judge it itself).
+  tmux("respawn-pane", "-k", "-t", `=${sock}:`, "-c", work, "env", ...Object.entries(env).map(([k, v]) => `${k}=${v}`),
+    "claude", "--setting-sources", "local", "--plugin-dir", join(repo, "claude-code/plugin"), "--model", "claude-haiku-5-5", "--permission-mode", "default", "-n", "pirc-approval-e2e");
+  const screen = () => tmux("capture-pane", "-p", "-t", `=${sock}:`);
+  const k = await (async () => {
+    const deadline = Date.now() + 90_000;
+    for (;;) {
+      if (!ch && endpoint()) await connect();
+      await drain();
+      const found = [...sessions].find(([kk, info]) => !gone.has(kk) && info.folder === work)?.[0];
+      if (found) return found;
+      if (Date.now() > deadline || /Pane is dead/.test(screen())) throw new Error(`Claude Code's session never came\n${screen()}\n${fake.requests.join("\n")}`);
+      await sleep(500);
+    }
+  })();
+  const x = await subscribe(k);
+  await command(x, { prompt: { text: "make the marker" } }, "the prompt");
+  // The dialog at the terminal, and the same question at the client.
+  const req = await until("the permission prompt at the client", () => x.s.requests.find((r) => r.kind.case === "permission"), 60_000)
+    .catch((e) => { throw new Error(`${(e as Error).message}\n--- screen ---\n${screen()}\n--- state ---\n${json(x.s.info?.state)}`); });
+  assert.match(screen(), /Do you want to proceed\?/, "the terminal shows the dialog too");
+  assert.match(req.title, /Bash/, `the question names the tool: ${req.title}`);
+  assert.notEqual(x.s.info?.state?.waitingText, undefined);
+  await answerRequests(x);
+  await until("the command run, on the client's answer", () => existsSync(marker), 30_000)
+    .catch((e) => { throw new Error(`${(e as Error).message}\n--- screen ---\n${screen()}`); });
+  await until("the question closed", () => !x.s.requests.some((r) => r.id === req.id), 20_000);
+  await until("the dialog gone from the terminal", () => !/Do you want to proceed\?/.test(screen()), 20_000)
+    .catch((e) => { throw new Error(`${(e as Error).message}\n--- screen ---\n${screen()}\n--- model requests ---\n${fake.requests.join("\n")}`); });
+  await until("the result back at the model", () => fake.requests.some((r) => r.includes("after-tool")), 30_000)
+    .catch((e) => { throw new Error(`${(e as Error).message}\n--- screen ---\n${screen()}\n--- model requests ---\n${fake.requests.join("\n")}`); });
+  console.log("  the prompt reached the client, and its answer ran the command");
+}
+
 let code = 1;
 try {
   await a.ready();
@@ -772,6 +850,7 @@ try {
   if (runPi) await piRun();
   if (runClaude) await claudeRun();
   if (runResume) await resumeRun();
+  if (runApproval) await approvalRun();
   code = 0;
   console.log("ok");
 } catch (e) {

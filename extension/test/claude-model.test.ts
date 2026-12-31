@@ -4,7 +4,7 @@ import { create } from "@bufbuild/protobuf";
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { conversation, emptyState, reduce, rows, SessionCommandSchema, type Entry, type SessionEvent, type SessionState } from "@pirc/protocol/session";
-import { ClaudeSession, type Model } from "../src/claude/model.ts";
+import { ClaudeSession, UNASKED_TEXT, type Model } from "../src/claude/model.ts";
 
 const MODELS: Model[] = [
   { provider: "anthropic", id: "claude-opus-5-5", name: "Opus 5.5", reasoning: true, contextWindow: 1_000_000, input: ["text", "image"] },
@@ -38,7 +38,7 @@ function chained(s: SessionState): void {
 
 const users = (s: SessionState) => s.entries.flatMap((e) => (e.kind.case === "user" ? [e.kind.value] : []));
 
-function rig() {
+function rig(more: Partial<ConstructorParameters<typeof ClaudeSession>[0]> = {}) {
   const sent: SessionEvent[] = [];
   const plugin: Record<string, unknown>[] = [];
   let t = 1_800_000_000_000;
@@ -51,6 +51,7 @@ function rig() {
     title: () => "fix the build",
     stamps: () => new Map([["u-1", 1_700_000_000_000], ["a-1", 1_700_000_005_000]]),
     now: () => (t += 7),
+    ...more,
   });
   c.onLine({ t: "hello", sessionId: "s1", cwd: "/w", transcript: "/t.jsonl", model: "claude-sonnet-5-5", history: [
     { role: "user", uuid: "u-1", text: "<command-name>/model</command-name><command-args>opus</command-args>" },
@@ -1315,6 +1316,61 @@ test("a background agent's dialog raised while the turn ran waits on after it, u
   // Answered at the terminal.
   c.onLine({ t: "state", status: "idle" });
   assert.deepEqual(at()?.slice(0, 2), [1, 0]);
+});
+
+test("a permission prompt Claude Code says is open but the plugin never asked: PiRC says Claude Code keeps it from PiRC, and raises a notice; an ask in time, or one late, puts the prompt itself", async () => {
+  const { c, flush } = rig({ unaskedMs: 20 });
+  const at = () => {
+    const s = flush();
+    const st = s.info?.state;
+    return { st: st && [st.status, st.waitingFor, st.waitingText], notice: s.info?.notice };
+  };
+  const wait = () => new Promise((res) => setTimeout(res, 40));
+  // The plugin's ask comes in time: the prompt itself, nothing said of a block.
+  c.onLine({ t: "state", status: "waiting", waitingFor: "permission prompt" });
+  c.onLine({ t: "ask", id: "k1", tool: "Bash", input: { command: "ls" } });
+  await wait();
+  assert.equal(at().st?.[2], "Allow Bash?");
+  c.onLine({ t: "ask_closed", id: "k1" });
+  c.onLine({ t: "state", status: "idle" });
+  assert.deepEqual(at().st?.slice(0, 2), [1, 0]);
+  // No ask: at first the bare wait, then why PiRC can't put it.
+  c.onLine({ t: "state", status: "waiting", waitingFor: "permission prompt" });
+  assert.deepEqual(at().st, [3, 2, "permission prompt"]);
+  await wait();
+  const kept = at();
+  assert.deepEqual(kept.st, [3, 2, UNASKED_TEXT]);
+  assert.equal(kept.notice?.kind, 4);
+  assert.match(kept.notice?.text ?? "", /^A permission prompt Claude Code keeps from PiRC/);
+  // Answered at the terminal: the mark goes.
+  c.onLine({ t: "state", status: "idle" });
+  assert.deepEqual(at().st?.slice(0, 2), [1, 0]);
+  // Another wait (not a permission prompt) is never marked.
+  c.onLine({ t: "state", status: "waiting", waitingFor: "input needed" });
+  await wait();
+  assert.deepEqual(at().st, [3, 2, "input needed"]);
+  c.onLine({ t: "state", status: "idle" });
+  // An ask that comes late still puts the prompt itself.
+  c.onLine({ t: "state", status: "waiting", waitingFor: "permission prompt" });
+  await wait();
+  assert.equal(at().st?.[2], UNASKED_TEXT);
+  c.onLine({ t: "ask", id: "k2", tool: "Bash", input: { command: "ls" } });
+  assert.equal(at().st?.[2], "Allow Bash?");
+});
+
+test("the plugin says Claude Code's security plugin is seated: a notice at once, and each permission prompt is said to be kept from PiRC without waiting", () => {
+  const { c, flush } = rig({ unaskedMs: 60_000 });
+  c.onLine({ t: "kept", by: "cc-plugin-sec-default" });
+  const n = flush().info?.notice;
+  assert.equal(n?.kind, 2);
+  assert.match(n?.text ?? "", /restart the session/);
+  c.onLine({ t: "state", status: "waiting", waitingFor: "permission prompt" });
+  const st = flush().info?.state;
+  assert.deepEqual(st && [st.status, st.waitingFor, st.waitingText], [3, 2, UNASKED_TEXT]);
+  // Said once: a second hello's line raises no new notice.
+  const before = flush().info?.notice?.number;
+  c.onLine({ t: "kept", by: "cc-plugin-sec-default" });
+  assert.equal(flush().info?.notice?.number, before);
 });
 
 test("a prompt queued for after the turn is held here, shown queued, and sent once the turn ends", async () => {

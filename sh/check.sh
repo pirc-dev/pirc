@@ -108,6 +108,16 @@ else
   echo "skipped: needs pi and tmux on PATH"
 fi
 
+step "end to end: Claude Code on a fake model, its permission prompt answered from a client"
+# A real Claude Code with the plugin, its own folder and a fake model (no
+# login, no cost): the prompt must reach the client, and the answer run.
+if command -v claude >/dev/null && command -v tmux >/dev/null && command -v go >/dev/null; then
+  echo "claude $(claude --version)"
+  node --experimental-transform-types --no-warnings extension/test/real-agents-e2e.ts approval
+else
+  echo "skipped: needs claude, tmux and go on PATH"
+fi
+
 step "end to end: restarting, moving and renaming an agent's tab in Rex, tmux and herdr"
 if command -v rex >/dev/null && command -v tmux >/dev/null && command -v herdr >/dev/null; then
   node --experimental-transform-types --no-warnings extension/test/relocate-e2e.ts
