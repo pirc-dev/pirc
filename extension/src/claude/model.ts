@@ -134,6 +134,9 @@ export class ClaudeSession {
   // meanwhile are withdrawn.
   private stopping = false;
   private waitingOn = "";
+  // Each prompt's words as Claude Code keeps them, by entry: how the plugin
+  // finds it to rewind or fork there.
+  private raws = new Map<string, string>();
   // A permission prompt open with no ask from the plugin (UNASKED_TEXT).
   private unasked = false;
   private unaskedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -446,6 +449,7 @@ export class ClaudeSession {
       const attachments = [...images(paths.map((p, i) => ({ mimeType: photoType(p), data: found[i] ?? new Uint8Array() })), (i) => (found[i] ? this.photoRef(paths[i]) : "")), ...files.map((f) => fileShown({ name: f.name, mimeType: f.mimeType, size: Number(f.size) }))];
       if (!text && !attachments.length) return;
       if (startsTurn || !turnId) turnId = `h${++turns}`;
+      if (told === undefined) this.raws.set(this.id(`h${n}`), raw);
       out.push({ id: this.id(`h${n++}`), turnId, at, ...this.cut(text, (t) => ({ kind: { case: "user" as const, value: { text: t, attachments, from: told !== undefined ? 3 : 0 } } })) });
     };
     let begun = false;
@@ -574,6 +578,7 @@ export class ClaudeSession {
     if (!text && !attachments.length) return "";
     // Typed while no turn runs, it starts the next.
     const id = this.id(`u${this.userN++}`);
+    if (from !== 3) this.raws.set(id, text);
     this.model.write([{ id, turnId: this.working ? this.turnId() : `t${this.turn + 1}`, at: BigInt(this.now()), ...this.cut(text, (t) => ({ kind: { case: "user" as const, value: { text: t, attachments, from, client, idempotencyKey } } })) }]);
     // Latest's 0 is the agent's reply: a prompt whose sender is not known
     // is still a person's, and previews as one.
@@ -815,6 +820,12 @@ export class ClaudeSession {
         { id: "compact", label: "Compact", available: !this.working, unavailableReason: this.working ? "stop the turn first" : "", takes: [2] },
         { id: "rename", label: "Rename", available: true, takes: [2] },
         { id: "copy", label: "Copy last reply", available: true },
+        // Claude Code's rewind and branch, through its plugin API: back to
+        // before a prompt, or a new session from what came before it, or
+        // from all of it.
+        { id: "rewind", label: "Rewind", available: !this.working, unavailableReason: this.working ? "stop the turn first" : "", takes: [1] },
+        { id: "fork", label: "Fork", available: !this.working, unavailableReason: this.working ? "stop the turn first" : "", takes: [1] },
+        { id: "clone", label: "Clone", available: !this.working, unavailableReason: this.working ? "stop the turn first" : "" },
         // Claude Code's /reload-plugins: the plugin and its bridge, as installed now.
         { id: "claude-code/reload", label: "Reload", available: !this.working, unavailableReason: this.working ? "stop the turn first" : "" },
         // Claude Code's /clear: a new conversation, which takes this one's place.
@@ -1161,6 +1172,23 @@ export class ClaudeSession {
             if (!text) throw new Refused(GONE, "there is no reply to copy");
             return text;
           }
+          case "rewind":
+          case "fork": {
+            const e = this.model.entry(a.entryId);
+            const raw = this.raws.get(a.entryId);
+            if (!e || e.kind.case !== "user" || raw === undefined) throw new Refused(INVALID, "a message you sent, please");
+            const path = conversation(this.model.state).entries;
+            const at = path.findIndex((x) => x.id === a.entryId);
+            if (at < 0) throw new Refused(GONE, "that message is not in the conversation now");
+            // The same words sent again since: counted, so the plugin finds this one.
+            const nth = path.slice(at + 1).filter((x) => x.kind.case === "user" && this.raws.get(x.id) === raw).length;
+            await must({ c: a.id, text: raw, nth });
+            if (a.id === "rewind") this.model.move(e.parent, { composerText: e.kind.value.text });
+            return;
+          }
+          case "clone":
+            await must({ c: "clone" });
+            return;
           case "claude-code/reload":
             await must({ c: "reload" });
             return;

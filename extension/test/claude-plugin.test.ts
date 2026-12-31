@@ -280,6 +280,45 @@ test("where Claude Code's security plugin is seated, the plugin says so after it
   assert.match(on.r.state().info?.state?.waitingText ?? "", /Claude Code keeps from PiRC/);
 });
 
+test("rewind, fork and clone from a client: the prompt found by its words, the nth from the end; Claude Code's swap given the rows before it, with the session's id only for a rewind, and a fork's new session said hello", async () => {
+  const r = rig();
+  let rows = [
+    { role: "user", text: "again", toolUses: [], uuid: "u0", handle: "h0" },
+    { role: "assistant", text: "ok", toolUses: [], uuid: "a0", handle: "h1" },
+    { role: "user", text: "again", toolUses: [], uuid: "u1", handle: "h2" },
+    { role: "user", text: "", toolUses: [], toolResults: [{ tool_use_id: "x", text: "again" }], uuid: "u2", handle: "h3" },
+    { role: "assistant", text: "ok", toolUses: [], uuid: "a1", handle: "h4" },
+  ];
+  const loads: any[] = [];
+  let id = "s1";
+  r.$.session.messages = async () => rows;
+  r.$.session.id = async () => id;
+  // A rewind leaves the rows given; a fork or clone is another session.
+  r.$.session.load = async (x: any) => (loads.push(x), x.id ? ((rows = x.messages), { id: x.id }) : ((id = "s2"), { id }));
+  await r.hook("session.start")(r.$, {}, async () => ({}));
+  await r.tick();
+  const [first, second] = conversation(r.state()).entries.filter((e) => e.kind.case === "user");
+  assert.ok(first && second, "both prompts shown");
+  const act = async (value: object) => (await r.cmd({ case: "action", value })).body.case;
+  // Back to before the second prompt: the rows before it, this session.
+  assert.equal(await act({ id: "rewind", entryId: second.id }), "accepted");
+  assert.deepEqual([loads[0].id, loads[0].messages.map((m: any) => m.handle)], ["s1", ["h0", "h1"]]);
+  // Back to before the first: Claude Code keeps one message at least.
+  assert.equal(await act({ id: "rewind", entryId: first.id }), "rejection");
+  assert.equal(loads.length, 1);
+  // A fork from the first: a new session with nothing before it, said hello.
+  const lines: any[] = [];
+  const send = r.$.process.send;
+  r.$.process.send = async (x: { text: string }) => (lines.push(JSON.parse(x.text)), send(x));
+  assert.equal(await act({ id: "fork", entryId: first.id }), "accepted");
+  assert.deepEqual([loads[1].id, loads[1].messages], [undefined, []]);
+  await r.tick();
+  assert.equal(lines.find((l) => l.t === "hello")?.sessionId, "s2");
+  // A clone: all of it.
+  assert.equal(await act({ id: "clone" }), "accepted");
+  assert.deepEqual(loads[2].messages.map((m: any) => m.handle), ["h0", "h1"]);
+});
+
 test("the effort is the person's setting at the start, then the one each step runs at, and a client's choice wins", async () => {
   const r = rig();
   r.$.settings = { read: async ({ key }: { key: string }) => (key === "effortLevel" ? "high" : undefined) };

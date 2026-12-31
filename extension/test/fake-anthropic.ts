@@ -25,8 +25,10 @@ function events(model: string, blocks: Block[], stop: string): string {
   return ev.map(([type, data]) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`).join("");
 }
 
-export async function fakeAnthropic(command: string): Promise<{ url: string; requests: string[]; close: () => Promise<void> }> {
+export async function fakeAnthropic(command: string): Promise<{ url: string; requests: string[]; bodies: string[]; close: () => Promise<void> }> {
   const requests: string[] = [];
+  // The main loop's request bodies: what the model was sent.
+  const bodies: string[] = [];
   let calls = 0;
   const server: Server = createServer((req, res) => {
     let body = "";
@@ -45,6 +47,7 @@ export async function fakeAnthropic(command: string): Promise<{ url: string; req
       const msgs: any[] = Array.isArray(j.messages) ? j.messages : [];
       const afterTool = msgs.some((m) => Array.isArray(m?.content) && m.content.some((c: any) => c?.type === "tool_result"));
       requests.push(`${req.method} ${url}${main ? " main" : ""}${afterTool ? " after-tool" : ""}`);
+      if (main) bodies.push(body);
       const json = (code: number, v: unknown) => {
         res.writeHead(code, { "content-type": "application/json" });
         res.end(JSON.stringify(v));
@@ -63,5 +66,5 @@ export async function fakeAnthropic(command: string): Promise<{ url: string; req
   });
   await new Promise<void>((res) => server.listen(0, "127.0.0.1", res));
   const { port } = server.address() as AddressInfo;
-  return { url: `http://127.0.0.1:${port}`, requests, close: () => new Promise((res) => server.close(() => res())) };
+  return { url: `http://127.0.0.1:${port}`, requests, bodies, close: () => new Promise((res) => server.close(() => res())) };
 }

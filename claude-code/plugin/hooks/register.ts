@@ -158,6 +158,40 @@ async function handle($: any, c: any) {
         await $.session.compact(c.instructions ? { instructions: c.instructions } : undefined)
         void reportUsage($)
         break
+      // Back to before a prompt (rewind), or a new session holding what came
+      // before it (fork) or all of it (clone): Claude Code's own swap, as
+      // /rewind and /branch make. The prompt is found by its words, the
+      // nth such from the end.
+      case 'rewind':
+      case 'fork':
+      case 'clone': {
+        const id = await $.session.id()
+        const rows: any = await $.session.messages({ id })
+        if (!Array.isArray(rows)) {
+          [ok, text] = [false, 'Claude Code would not give the conversation']
+          break
+        }
+        let cut = rows.length
+        if (c.c !== 'clone') {
+          cut = promptAt(rows, String(c.text ?? ''), Number(c.nth) || 0)
+          if (cut < 0) {
+            [ok, text] = [false, 'that message is no longer in the conversation (compacted, or rewound at the computer)']
+            break
+          }
+          if (c.c === 'rewind' && cut === 0) {
+            [ok, text] = [false, 'Claude Code keeps at least one message: start a new session instead']
+            break
+          }
+        }
+        const r: any = await $.session.load(c.c === 'rewind' ? { id, messages: rows.slice(0, cut) } : { messages: rows.slice(0, cut) })
+        if (r?.skip !== undefined) {
+          [ok, text] = [false, String(r.skip)]
+          break
+        }
+        // A fork or clone is another session in this process: its hello.
+        if (c.c !== 'rewind') await hello($)
+        break
+      }
       case 'answer':
         // Only one still asked: one answered at the terminal, or given up
         // on, was answered first.
@@ -714,6 +748,18 @@ async function hello($: any) {
 }
 
 const SEC_DEFAULT = 'cc-plugin-sec-default'
+
+// Where the nth prompt from the end with these words starts, among the
+// rows Claude Code gives: -1 if there is none.
+function promptAt(rows: any[], words: string, nth: number): number {
+  let seen = 0
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const r = rows[i]
+    if (r?.role !== 'user' || r.toolResults?.length || r.text !== words) continue
+    if (seen++ === nth) return i
+  }
+  return -1
+}
 
 async function secDefaultSeated($: any): Promise<boolean> {
   const got = await $.state.get({ plugin: 'engine', key: 'plugins' }).catch(() => undefined)

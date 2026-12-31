@@ -849,6 +849,32 @@ async function approvalRun(): Promise<void> {
   await until("the result back at the model", () => fake.requests.some((r) => r.includes("after-tool")), 30_000)
     .catch((e) => { throw new Error(`${(e as Error).message}\n--- screen ---\n${screen()}\n--- model requests ---\n${fake.requests.join("\n")}`); });
   console.log("  the prompt reached the client, and its answer ran the command");
+
+  // Rewind, fork and clone, from the client, through Claude Code's own swap.
+  await until("the turn over", () => status(x) === 1, 30_000);
+  await command(x, { prompt: { text: "second prompt" } }, "the second prompt");
+  await until("the second reply", () => status(x) === 1 && conversation(x.s).entries.filter((e) => e.kind.case === "user").length === 2, 30_000);
+  const second = conversation(x.s).entries.filter((e) => e.kind.case === "user")[1]!;
+  await command(x, { action: { id: "rewind", entryId: second.id } }, "rewind").catch((e) => { throw new Error(`${(e as Error).message}\n--- screen ---\n${screen()}`); });
+  await until("back to before the second prompt", () => !conversation(x.s).entries.some((e) => e.id === second.id), 20_000);
+  assert.equal(conversation(x.s).entries.filter((e) => e.kind.case === "user").length, 1, "one prompt left");
+  // Claude Code's own conversation lost it too: what it sends the model next.
+  const before = fake.requests.length;
+  await command(x, { prompt: { text: "third prompt" } }, "the third prompt");
+  await until("the third reply", () => fake.requests.length > before && status(x) === 1, 30_000);
+  assert.ok(!fake.bodies.at(-1)!.includes("second prompt"), "the model no longer sees the rewound prompt");
+  assert.ok(fake.bodies.at(-1)!.includes("third prompt"));
+  console.log("  rewound from the client: gone at the client and from what Claude Code sends the model");
+
+  // A fork from the first prompt: a new session in this process, holding
+  // what came before it.
+  const first = conversation(x.s).entries.find((e) => e.kind.case === "user")!;
+  const old = k;
+  await command(x, { action: { id: "fork", entryId: first.id } }, "fork");
+  const forked = await until("the forked session", () => [...sessions].find(([kk, info]) => kk !== old && !gone.has(kk) && info.folder === work)?.[0], 30_000);
+  const y = await subscribe(forked);
+  assert.equal(conversation(y.s).entries.filter((e) => e.kind.case === "user").length, 0, "the fork holds what came before the first prompt");
+  console.log("  forked from the client: a new session");
 }
 
 // --- Codex, on a fake model ------------------------------------------------

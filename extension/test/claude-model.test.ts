@@ -1392,6 +1392,36 @@ test("Copy last reply: a client that asks gets the latest reply's text; with non
   assert.deepEqual(await got(), ["ok", "All green."]);
 });
 
+test("Rewind and Fork: the plugin is asked for the prompt by its words and how many like it came after; a rewind moves back to before it, its words in the composer", async () => {
+  const { c, cmd, plugin, flush } = rig();
+  const turn = (text: string) => {
+    for (const l of [
+      { t: "user", text },
+      { t: "turn_start" },
+      { t: "step_start", model: "claude-sonnet-5-5" },
+      { t: "delta", kind: "text", block: 0, text: "ok" },
+      { t: "step_end", answer: "ok", stopReason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } },
+      { t: "turn_end", aborted: false, reason: "answer" },
+    ]) c.onLine(l);
+  };
+  turn("again");
+  turn("other");
+  turn("again");
+  const prompts = () => conversation(flush()).entries.filter((e) => e.kind.case === "user");
+  const [, firstAgain, , lastAgain] = prompts();
+  // A reply is not a message sent.
+  const reply = conversation(flush()).entries.find((e) => e.kind.case === "agent")!;
+  assert.equal((await cmd({ case: "action", value: { id: "rewind", entryId: reply.id } })).body.case, "rejection");
+  await cmd({ case: "action", value: { id: "fork", entryId: firstAgain.id } });
+  assert.deepEqual(plugin.at(-1), { c: "fork", text: "again", nth: 1 });
+  await cmd({ case: "action", value: { id: "rewind", entryId: lastAgain.id } });
+  assert.deepEqual(plugin.at(-1), { c: "rewind", text: "again", nth: 0 });
+  assert.ok(!conversation(flush()).entries.some((e) => e.id === lastAgain.id), "back to before it");
+  assert.equal(prompts().length, 3);
+  await cmd({ case: "action", value: { id: "clone" } });
+  assert.deepEqual(plugin.at(-1), { c: "clone" });
+});
+
 test("a prompt queued for after the turn is held here, shown queued, and sent once the turn ends", async () => {
   const { c, plugin, cmd, flush } = rig();
   c.onLine({ t: "turn_start" });
