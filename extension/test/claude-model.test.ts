@@ -4,7 +4,7 @@ import { create } from "@bufbuild/protobuf";
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { conversation, emptyState, reduce, rows, SessionCommandSchema, type Entry, type SessionEvent, type SessionState } from "@pirc/protocol/session";
-import { ClaudeSession, UNASKED_TEXT, type Model } from "../src/claude/model.ts";
+import { ClaudeSession, STEER_ACK_MS, UNASKED_TEXT, type Model } from "../src/claude/model.ts";
 
 const MODELS: Model[] = [
   { provider: "anthropic", id: "claude-opus-5-5", name: "Opus 5.5", reasoning: true, contextWindow: 1_000_000, input: ["text", "image"] },
@@ -38,14 +38,14 @@ function chained(s: SessionState): void {
 
 const users = (s: SessionState) => s.entries.flatMap((e) => (e.kind.case === "user" ? [e.kind.value] : []));
 
-function rig(more: Partial<ConstructorParameters<typeof ClaudeSession>[0]> = {}) {
+function rig(more: Partial<ConstructorParameters<typeof ClaudeSession>[0]> = {}, command?: (x: Record<string, unknown>) => Promise<{ ok: boolean; text: string }>) {
   const sent: SessionEvent[] = [];
   const plugin: Record<string, unknown>[] = [];
   let t = 1_800_000_000_000;
   const c = new ClaudeSession({
     version: "1.2.3",
     models: MODELS,
-    command: async (x) => (plugin.push(x), { ok: true, text: "" }),
+    command: async (x) => (plugin.push(x), command ? command(x) : { ok: true, text: "" }),
     emit: (b) => sent.push(...b),
     savePhoto: (_s, _d, m) => `/tmp/photo.${m.split("/")[1]}`,
     title: () => "fix the build",
@@ -1438,4 +1438,76 @@ test("a prompt queued for after the turn is held here, shown queued, and sent on
   // Not working: it goes at once.
   await cmd({ case: "prompt", value: { text: "now", delivery: 3 } });
   assert.deepEqual(plugin.at(-1), { c: "prompt", text: "now", wait: undefined });
+});
+
+// A message sent during a long command: Claude Code takes a steered prompt
+// only after the tool calls under way, so waiting for that left the client
+// with no answer, and "Not sent", while it was queued all along.
+test("a steered prompt Claude Code has not taken in yet is answered as queued, shown in the queue, then in the chat; a late refusal is said", { timeout: 10_000 }, async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const held: { resolve: (r: { ok: boolean; text: string }) => void }[] = [];
+    const { c, cmd, flush } = rig({}, (x) => (x.c === "prompt" ? new Promise((resolve) => held.push({ resolve })) : Promise.resolve({ ok: true, text: "" })));
+    c.onLine({ t: "turn_start" });
+    const reply = cmd({ case: "prompt", value: { text: "how is it going", delivery: 2 } }, "k-steer");
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    mock.timers.tick(STEER_ACK_MS);
+    const r = await reply;
+    assert.equal(r.body.case, "accepted", "answered before Claude Code takes it in");
+    let s = flush();
+    assert.deepEqual(s.queue?.entries.map((e) => [e.text, e.delivery, e.client]), [["how is it going", 2, "phone"]]);
+    assert.ok(!users(s).some((u) => u.idempotencyKey === "k-steer"), "not in the chat before Claude Code reads it");
+    held[0].resolve({ ok: true, text: "" });
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    s = flush();
+    assert.deepEqual(s.queue?.entries ?? [], []);
+    const u = users(s).find((x) => x.idempotencyKey === "k-steer");
+    assert.ok(u && u.text === "how is it going" && u.client === "phone", "in the chat under its key once taken in");
+    // Refused only once it entered: the session says so.
+    const second = cmd({ case: "prompt", value: { text: "and now", delivery: 2 } }, "k-two");
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    mock.timers.tick(STEER_ACK_MS);
+    assert.equal((await second).body.case, "accepted");
+    held[1].resolve({ ok: false, text: "blocked: a hook said no" });
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    s = flush();
+    assert.deepEqual(s.queue?.entries ?? [], []);
+    assert.ok(!users(s).some((x) => x.idempotencyKey === "k-two"));
+    assert.match(s.info?.notice?.text ?? "", /not sent: blocked: a hook said no/);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("a steered prompt Claude Code takes in at once is answered with its entry", async () => {
+  const { c, cmd, flush } = rig();
+  c.onLine({ t: "turn_start" });
+  const r = await cmd({ case: "prompt", value: { text: "quick", delivery: 2 } }, "k-q");
+  const u = flush().entries.at(-1);
+  assert.ok(u?.kind.case === "user" && u.kind.value.idempotencyKey === "k-q");
+  assert.equal(r.body.case === "accepted" && r.body.value.entryId, u.id);
+});
+
+// A client that heard nothing sends it again under the same key: Claude
+// Code gets it once, and the chat shows it once.
+test("a prompt sent again under its key, while held and after it was taken in, reaches Claude Code once", { timeout: 10_000 }, async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const held: (() => void)[] = [];
+    const { c, cmd, plugin, flush } = rig({}, (x) => (x.c === "prompt" ? new Promise((resolve) => held.push(() => resolve({ ok: true, text: "" }))) : Promise.resolve({ ok: true, text: "" })));
+    c.onLine({ t: "turn_start" });
+    const first = cmd({ case: "prompt", value: { text: "once", delivery: 2 } }, "k-once");
+    const again = cmd({ case: "prompt", value: { text: "once", delivery: 2 } }, "k-once");
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    mock.timers.tick(STEER_ACK_MS);
+    assert.equal((await first).body.case, "accepted");
+    assert.equal((await again).body.case, "accepted");
+    held[0]();
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    assert.equal((await cmd({ case: "prompt", value: { text: "once", delivery: 2 } }, "k-once")).body.case, "accepted");
+    assert.equal(plugin.filter((x) => x.c === "prompt").length, 1);
+    assert.equal(users(flush()).filter((u) => u.idempotencyKey === "k-once").length, 1);
+  } finally {
+    mock.timers.reset();
+  }
 });

@@ -30,6 +30,12 @@ export const UNASKED_MS = 2_000;
 // the computer has managed settings, skips the plugin's permission hook, and
 // a session that ran under them keeps it until it restarts.
 export const UNASKED_TEXT = "a permission prompt Claude Code keeps from PiRC: answer it at the computer, and restart the session for PiRC to answer the next";
+/**
+ * How long a message steered into a running turn may take to enter it
+ * before the client hears it is queued: Claude Code takes it after the
+ * tool calls under way, which can run for minutes.
+ */
+export const STEER_ACK_MS = 3_000;
 // How long after that an answer still unheard of keeps the ask from another.
 export const LATE_GIVE_UP_MS = 120_000;
 
@@ -127,6 +133,9 @@ export class ClaudeSession {
   private working = false;
   // Prompts to send once the turn under way ends, as the terminal's queue.
   private later: { p: Prompt; client: string; key: string; id: string }[] = [];
+  // Messages steered into the turn under way that Claude Code has not taken
+  // in yet, shown in the queue until it does.
+  private steering: { text: string; client: string; id: string }[] = [];
   private laterN = 0;
   private promptNow?: (p: Prompt, client: string, key: string) => Promise<string | void>;
   private aborted = false;
@@ -1000,7 +1009,10 @@ export class ClaudeSession {
   // --- clients' commands ----------------------------------------------------
 
   private showLater(): void {
-    this.model.queue({ entries: this.later.map((x) => ({ id: x.id, text: x.p.text.trim(), delivery: 3, editable: false, client: x.client })), complete: false });
+    this.model.queue({ entries: [
+      ...this.steering.map((x) => ({ id: x.id, text: x.text, delivery: 2, editable: false, client: x.client })),
+      ...this.later.map((x) => ({ id: x.id, text: x.p.text.trim(), delivery: 3, editable: false, client: x.client })),
+    ], complete: false });
   }
 
   // The first prompt queued, once the turn has ended; the next after its turn.
@@ -1080,9 +1092,45 @@ export class ClaudeSession {
         }
         const paths = photos.map((at) => this.o.savePhoto(this.model.sessionId, at.inline, at.mediaType));
         const text = withAttachments([p.text, ...paths.map(photoLine)].join("\n\n").trim(), files);
-        await must({ c: "prompt", text, wait: steer ? false : undefined });
+        const sent = must({ c: "prompt", text, wait: steer ? false : undefined });
         // The plugin does not hear its own prompt back: the entry is ours.
-        return this.user(p.text.trim(), 2, client, key, [...images(photos.map((a) => ({ mimeType: a.mediaType, data: a.inline })), (i) => this.photoRef(paths[i])), ...files.map(fileShown)]);
+        const shown = () => this.user(p.text.trim(), 2, client, key, [...images(photos.map((a) => ({ mimeType: a.mediaType, data: a.inline })), (i) => this.photoRef(paths[i])), ...files.map(fileShown)]);
+        if (!steer) {
+          await sent;
+          return shown();
+        }
+        // Steered: taken when it enters the turn, after the tool calls under
+        // way. Not in by then: the client hears it is queued, the queue
+        // shows it, and the chat does once Claude Code takes it in; refused
+        // then, the session says why.
+        let timer: NodeJS.Timeout | undefined;
+        const late = new Promise<"late">((res) => {
+          timer = setTimeout(() => res("late"), STEER_ACK_MS);
+          timer.unref?.();
+        });
+        try {
+          if ((await Promise.race([sent, late])) !== "late") return shown();
+        } finally {
+          clearTimeout(timer);
+        }
+        const id = `steer${++this.laterN}`;
+        this.steering.push({ text: p.text.trim(), client, id });
+        this.showLater();
+        const done = () => {
+          this.steering = this.steering.filter((x) => x.id !== id);
+          this.showLater();
+        };
+        sent.then(
+          () => {
+            done();
+            shown();
+          },
+          (e: unknown) => {
+            done();
+            this.notify(2, `A message was not sent: ${e instanceof Error ? e.message : String(e)}`);
+          },
+        );
+        return;
       },
       answer: async (a, r, client) => {
         const decision = this.decide(r, a);
