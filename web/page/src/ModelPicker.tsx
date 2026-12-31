@@ -46,24 +46,47 @@ export function ModelPicker(p: {
   const results = useMemo(() => rank(query, byProvider, (c) => searched(c.model)), [query, byProvider]);
   const current = p.current && key(p.current);
 
-  // Start on the current model, so that the arrows move from it.
+  // The list scrolls by itself only for what the person does: once when
+  // the models come, to the current one, so that the arrows move from it;
+  // to the top for a new search, or back to the current one when it is
+  // cleared; and to keep the row the arrows reach in view. A session's
+  // updates, which hand the picker its models again, and the pointer's
+  // hovering never move it.
+  const reveal = useRef(false);
+  const placed = useRef(false);
+  const at = (q: string) => (q ? 0 : Math.max(byProvider.findIndex((c) => key(c.model) === current), 0));
+  const show = (i: number) => list.current?.querySelector(`[data-index="${i}"]`)?.scrollIntoView({ block: "nearest" });
   useEffect(() => {
-    if (query) return;
-    const i = results.findIndex((r) => key(r.item.model) === current);
-    setActive(Math.max(i, 0));
-  }, [results, current, query]);
+    if (placed.current || !p.models?.length) return;
+    placed.current = true;
+    const i = at(query);
+    setActive(i);
+    show(i);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.models]);
+  // A search's rows are drawn before the list can scroll to them.
+  const search = (q: string) => {
+    setQuery(q);
+    setActive(at(q));
+    reveal.current = true;
+  };
   const dialog = useRef<HTMLDivElement>(null);
   useModal(dialog, { first: input });
   useLayoutEffect(() => {
-    list.current?.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [active, results]);
+    if (!reveal.current) return;
+    reveal.current = false;
+    show(active);
+  });
 
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") {
       if (!query) return;
-      setQuery("");
-    } else if (e.key === "ArrowDown") setActive((i) => Math.min(i + 1, results.length - 1));
-    else if (e.key === "ArrowUp") setActive((i) => Math.max(i - 1, 0));
+      search("");
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const i = e.key === "ArrowDown" ? Math.min(active + 1, results.length - 1) : Math.max(active - 1, 0);
+      setActive(i);
+      show(i);
+    }
     else if (e.key === "Enter" && results[active]) p.pick(results[active].item.model);
     else return;
     // Handled here: Escape that clears the search does not also close.
@@ -91,10 +114,7 @@ export function ModelPicker(p: {
             ref={input}
             type="search"
             value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setActive(0);
-            }}
+            onChange={(e) => search(e.target.value)}
             onKeyDown={onKey}
             placeholder={p.models ? `Search ${p.models.length} models` : "Loading models…"}
             autoCapitalize="off"

@@ -110,3 +110,28 @@ test("a session model's model setting opens the searched model picker, not a men
   await page.getByText("Kimi K3").first().waitFor();
   await page.close();
 });
+
+test("the model picker's list stays where it was scrolled when the page draws it again, as a session's updates do", { skip, timeout: 60_000 }, async () => {
+  const page = await browser!.newPage({ viewport: { width: 1200, height: 500 } });
+  await page.goto(`${base}/gallery.html?screen=chat&pi=settings`);
+  await page.getByRole("button", { name: /^Model: DeepSeek 4\.1 Flash 1214, deepinfra/ }).click();
+  const list = page.locator("#model-results");
+  await list.getByRole("option").first().waitFor();
+  const bottom = () => list.evaluate((e) => e.scrollHeight - e.clientHeight - e.scrollTop);
+  await list.evaluate((e) => (e.scrollTop = e.scrollHeight));
+  assert.ok((await list.evaluate((e) => e.scrollTop)) > 0, "the list scrolls");
+  // A taller window draws the composer, and the picker in it, again.
+  await page.setViewportSize({ width: 1200, height: 520 });
+  await page.waitForTimeout(300);
+  assert.ok((await bottom()) <= 1, `still at the end, ${await bottom()}px off`);
+  // The arrows still bring the row they reach into view.
+  await page.getByRole("combobox").press("ArrowUp");
+  await page.waitForTimeout(100);
+  const seen = await list.evaluate((e) => {
+    const row = e.querySelector("[aria-selected=true]")!.getBoundingClientRect();
+    const box = e.getBoundingClientRect();
+    return row.top >= box.top - 1 && row.bottom <= box.bottom + 1;
+  });
+  assert.ok(seen, "the highlighted row is in view");
+  await page.close();
+});
