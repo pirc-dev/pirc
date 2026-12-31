@@ -15,7 +15,7 @@ import type { ChildView, SessionModel } from "../../core/model.ts";
 import type { SessionView } from "../../core/view.ts";
 import { agentName, useAgentName } from "./agents.tsx";
 import { useNow } from "./time.ts";
-import { useLayer } from "./layer.ts";
+import { afterLayers, useLayer } from "./layer.ts";
 import { live } from "./live.ts";
 import { Sheet } from "./Sheet.tsx";
 import { childState, failed, foldWords, kindOf, running, taskName, tasksLine, taskStatus, unfolded } from "./tasks.ts";
@@ -112,7 +112,7 @@ function Tasks(p: { session: SessionView; children: ChildView[]; all: ChildView[
   const sheet = useLayer(open, () => setOpen(false));
   const row = (c: ChildView) => <ChildRow key={c.id} child={c} open={() => {
     sheet.close();
-    openChild!(c.id);
+    afterLayers(() => openChild!(c.id));
   }} />;
   const agent = useAgentName();
   const none = !p.children.some(running);
