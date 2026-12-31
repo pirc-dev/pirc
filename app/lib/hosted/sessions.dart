@@ -1155,6 +1155,9 @@ class HostedSessions implements ChannelEvents {
       final k = hexOf(p.hostKey);
       if (before[k] == _names[k]) continue;
       for (final s in p.sessions.values) {
+        // Only rows the list shows: a session the v2 link alone knows has
+        // none, and its gone ends nothing (_modelSession).
+        if (s.sealed == null && s.whole == null && s.kept == null) continue;
         toClient(v1.Frame(sessionUpdated: v1.SessionUpdated(entry: _entry(s))));
       }
     }
