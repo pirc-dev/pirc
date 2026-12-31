@@ -1,5 +1,18 @@
 // What a session is called, on screen and in a notification.
+import { agentInfo, BRIDGED } from "@pirc/protocol/agents";
 import type { SessionView } from "./view.ts";
+
+// The agent a session runs, by the name people know it by: as its
+// computer says on the session model, or a bridge says where pi says its
+// version; pi when a pi version is all it says. Undefined when nothing
+// says, for a neutral word in its place.
+export function agentName(s: SessionView): string | undefined {
+  const a = s.sessionModel?.agent;
+  if (a) return agentInfo(a.id)?.name ?? (a.name || undefined);
+  const bridged = BRIDGED.get(s.piVersion);
+  if (bridged) return agentInfo(bridged)?.name;
+  return s.piVersion ? "pi" : undefined;
+}
 
 export function folder(cwd: string): string {
   return cwd.split("/").filter(Boolean).pop() || cwd || "pi";

@@ -1,7 +1,7 @@
 // Notifications, written by each client from the latest notice the host
 // put in a session's announcement (docs/design.md, section 12, step 13):
 // which sessions have one not yet shown, and its title and text.
-import { title } from "./names.ts";
+import { agentName, title } from "./names.ts";
 import type { SessionView } from "./view.ts";
 
 export interface Notification {
@@ -21,8 +21,9 @@ export function cut(s: string, n: number): string {
 export function notification(s: SessionView): Notification | undefined {
   const n = s.notice;
   if (!n) return undefined;
-  const body = n.kind === "failed" ? `Failed: ${n.text || "pi gave no reason"}`
-    : n.kind === "question" ? `Asks: ${n.text || "a question in pi's terminal"}`
+  const agent = agentName(s);
+  const body = n.kind === "failed" ? `Failed: ${n.text || `${agent ?? "the agent"} gave no reason`}`
+    : n.kind === "question" ? `Asks: ${n.text || (agent ? `a question in ${agent}'s terminal` : "a question in its terminal")}`
     : n.text || "Finished";
   return { title: cut([title(s), s.hostLabel || s.hostname].filter(Boolean).join(" · "), 80), body };
 }

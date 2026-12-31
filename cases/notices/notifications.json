@@ -84,7 +84,7 @@
   },
   {
    "fn": "notification",
-   "about": "failed with no reason",
+   "about": "failed with no reason: pi's session says pi",
    "args": [
     {
      "id": "p",
@@ -95,7 +95,7 @@
      "cwd": "/src/app",
      "working": false,
      "compacting": false,
-     "piVersion": "",
+     "piVersion": "0.70.0",
      "extensionVersion": "",
      "notice": {
       "number": 5,
@@ -138,7 +138,115 @@
   },
   {
    "fn": "notification",
-   "about": "a question with neither",
+   "about": "a question with neither: pi's terminal",
+   "args": [
+    {
+     "id": "p",
+     "sessionId": "s",
+     "hostLabel": "laptop",
+     "hostname": "laptop.local",
+     "name": "release",
+     "cwd": "/src/app",
+     "working": false,
+     "compacting": false,
+     "piVersion": "0.70.0",
+     "extensionVersion": "",
+     "notice": {
+      "number": 5,
+      "kind": "question",
+      "text": ""
+     }
+    }
+   ],
+   "is": {
+    "title": "release · laptop",
+    "body": "Asks: a question in pi's terminal"
+   }
+  },
+  {
+   "fn": "notification",
+   "about": "failed with no reason: a Claude Code session says Claude Code, never pi",
+   "args": [
+    {
+     "id": "p",
+     "sessionId": "s",
+     "hostLabel": "laptop",
+     "hostname": "laptop.local",
+     "name": "release",
+     "cwd": "/src/app",
+     "working": false,
+     "compacting": false,
+     "piVersion": "Claude Code",
+     "extensionVersion": "",
+     "notice": {
+      "number": 5,
+      "kind": "failed",
+      "text": ""
+     }
+    }
+   ],
+   "is": {
+    "title": "release · laptop",
+    "body": "Failed: Claude Code gave no reason"
+   }
+  },
+  {
+   "fn": "notification",
+   "about": "a question with neither: a Codex session's own terminal, never pi's",
+   "args": [
+    {
+     "id": "p",
+     "sessionId": "s",
+     "hostLabel": "laptop",
+     "hostname": "laptop.local",
+     "name": "release",
+     "cwd": "/src/app",
+     "working": false,
+     "compacting": false,
+     "piVersion": "Codex",
+     "extensionVersion": "",
+     "notice": {
+      "number": 5,
+      "kind": "question",
+      "text": ""
+     }
+    }
+   ],
+   "is": {
+    "title": "release · laptop",
+    "body": "Asks: a question in Codex's terminal"
+   }
+  },
+  {
+   "fn": "notification",
+   "about": "failed with no reason, the agent not known: a neutral word, never pi",
+   "args": [
+    {
+     "id": "p",
+     "sessionId": "s",
+     "hostLabel": "laptop",
+     "hostname": "laptop.local",
+     "name": "release",
+     "cwd": "/src/app",
+     "working": false,
+     "compacting": false,
+     "piVersion": "",
+     "extensionVersion": "",
+     "notice": {
+      "number": 5,
+      "kind": "failed",
+      "text": ""
+     }
+    }
+   ],
+   "is": {
+    "title": "release · laptop",
+    "body": "Failed: the agent gave no reason"
+   }
+  },
+  {
+   "fn": "notification",
+   "about": "a question with neither, the agent not known: its terminal",
    "args": [
     {
      "id": "p",
@@ -160,7 +268,7 @@
    ],
    "is": {
     "title": "release · laptop",
-    "body": "Asks: a question in pi's terminal"
+    "body": "Asks: a question in its terminal"
    }
   },
   {

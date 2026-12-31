@@ -3,6 +3,7 @@
 // opens to its edits, each a diff with a way back to it in the chat.
 // Beside the chat on a computer, over it on a phone.
 import type { ChatItem, ToolItem } from "../../core/view.ts";
+import { useAgentName } from "./agents.tsx";
 import { DiffView, readPatch } from "./DiffView.tsx";
 import { Icon } from "./icons.tsx";
 
@@ -66,6 +67,7 @@ const changesSaid = (f: Changed) => (f.written && f.changes.length === 1 ? "writ
 // open: the file open, if one is; show: to the call that made a change,
 // in the same panel (Tools.tsx), whose way back is to this file.
 export function ChangesPanel(p: { files: Changed[]; open?: string; setOpen: (path: string | undefined) => void; wide: boolean; close: () => void; show: (id: string, file: string) => void }) {
+  const agent = useAgentName();
   const file = p.files.find((f) => f.path === p.open);
   const adds = p.files.reduce((n, f) => n + f.adds, 0);
   const dels = p.files.reduce((n, f) => n + f.dels, 0);
@@ -111,7 +113,7 @@ export function ChangesPanel(p: { files: Changed[]; open?: string; setOpen: (pat
                 </li>
               ))}
             </ul>
-            <p className="px-2.5 py-3 text-[12px] leading-relaxed text-ink3">What pi edited or wrote in the part of the chat loaded here. Open a file for its changes, each with a way to the call that made it.</p>
+            <p className="px-2.5 py-3 text-[12px] leading-relaxed text-ink3">What {agent} edited or wrote in the part of the chat loaded here. Open a file for its changes, each with a way to the call that made it.</p>
           </>
         )}
         {file && (

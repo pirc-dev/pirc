@@ -1,8 +1,9 @@
 // What a screen reader is told of an open chat as it changes (announce.ts):
-// pi's reply when a turn ends, that it failed, or what it asks, by the
+// the agent's reply when a turn ends, that it failed, or what it asks, by the
 // session's latest notice; an extension's warning or error; another
 // extension's message (a background agent's result); a message not sent. Only what happens while the chat is open: not what it showed when
 // it opened, nor earlier items loaded later.
+import { agentName } from "../../core/names.ts";
 import { cut } from "../../core/notices.ts";
 import type { ChatItem, SessionView } from "../../core/view.ts";
 
@@ -33,9 +34,10 @@ export function said(was: Heard | undefined, s: SessionView | undefined, items: 
   const say: Saying[] = [];
   const n = s?.notice;
   if (n && n.number > was.notice) {
-    say.push(n.kind === "failed" ? { text: `pi failed: ${n.text || "it gave no reason"}`, urgent: true }
-      : n.kind === "question" ? { text: `pi asks: ${n.text || "a question in its terminal"}`, urgent: false }
-      : { text: n.text ? `pi: ${n.text}` : "pi finished", urgent: false });
+    const agent = agentName(s!) ?? "The agent";
+    say.push(n.kind === "failed" ? { text: `${agent} failed: ${n.text || "it gave no reason"}`, urgent: true }
+      : n.kind === "question" ? { text: `${agent} asks: ${n.text || "a question in its terminal"}`, urgent: false }
+      : { text: n.text ? `${agent}: ${n.text}` : `${agent} finished`, urgent: false });
   }
   const from = was.last === undefined ? -1 : (items ?? []).findIndex((x) => x.id === was.last);
   if (items && (from >= 0 || was.last === undefined)) {
@@ -49,7 +51,7 @@ export function said(was: Heard | undefined, s: SessionView | undefined, items: 
   }
   for (const x of pending) {
     if (!failed.has(x.key) || was.failed.has(x.key)) continue;
-    say.push({ text: x.state === "lost" ? "Not sent: pi stopped first" : `Not sent: ${x.error || "no answer"}`, urgent: true });
+    say.push({ text: x.state === "lost" ? `Not sent: ${(s && agentName(s)) ?? "the agent"} stopped first` : `Not sent: ${x.error || "no answer"}`, urgent: true });
   }
   return { heard, say };
 }

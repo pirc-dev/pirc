@@ -193,7 +193,7 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
         const r = await live.command(id, "past", { allFolders: true });
         if (!r.ok) return failed(r.message);
         const saved = r.result.kind === "pastSessions" ? r.result.sessions.find((x) => x.sessionId === was.sessionId) : undefined;
-        if (!saved) return failed("pi has no saved session by its ID");
+        if (!saved) return failed(`${agentName(was)} has no saved session by its ID`);
         const done = await live.command(id, "resume", { path: saved.path });
         if (!done.ok) return failed(done.message);
         open();
@@ -331,7 +331,7 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
 
   return (
     <Sheet title={p.resume ? "Resume in a new agent" : "New agent"} sub={p.resume ? `In ${besideWhere(s)}` : undefined} done="Cancel" close={p.close}>
-      {p.resume && !starting && state.kind !== "failed" && say(`A new pi opens in ${p.resume.cwd} and picks up this conversation.`)}
+      {p.resume && !starting && state.kind !== "failed" && say(`A new ${agentName(p.resume)} opens in ${p.resume.cwd} and picks up this conversation.`)}
       {state.kind === "starting" && !waiting && say(`Opening ${chosenAgent?.name || (agents.length ? agentName(s) : "pi")} in ${state.cwd}…`)}
       {waiting && <PendingLaunchCard launch={waiting.launch} via={waiting.via} compact />}
       {state.kind === "resuming" && say("Resuming the conversation…")}
