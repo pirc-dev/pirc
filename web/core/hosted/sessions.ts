@@ -10,7 +10,8 @@
 //     list, the slot, the ordering value), and shown from what it holds:
 //     name, folder, model and the computer's name.
 //   - A channel to a computer when it is wanted: for the session being
-//     viewed, and for requests to its sessions. It goes to the computer's
+//     viewed, for requests to its sessions, and for a computer that shows
+//     only its launcher, whose launches waiting come only on its channel. It goes to the computer's
 //     host endpoint when the relay names one for the session
 //     (SessionEntry.host_instance_id), carrying every pi of the computer,
 //     and else to the pi process itself. Its first frames are the
@@ -159,6 +160,8 @@ interface Session {
   sealed?: AnnouncementSealed;
   announcedAt?: Timestamp;
   whole?: Uint8Array;
+  // A computer's own session, which only starts agents (startsAgents).
+  launcher?: boolean;
 }
 
 // What a channel goes to: a pi process connected directly, or a
@@ -194,6 +197,7 @@ export class HostedSessions implements ClientChannelEvents {
   // The highest ordering value seen per computer and session.
   private readonly highest = new Map<string, bigint>();
   private namesHighest: bigint | undefined;
+  private launchersSoon?: ReturnType<typeof setTimeout>;
   // The kept highest read, before any names are opened; then each Devices in turn.
   private namesChain: Promise<void>;
   private names = new Map<string, string>();
@@ -226,6 +230,7 @@ export class HostedSessions implements ClientChannelEvents {
   /** Ends every channel and stops taking frames. */
   dispose(): void {
     if (this.disposed) return;
+    clearTimeout(this.launchersSoon);
     this.closeAll("stopped", true);
     this.disposed = true;
     this.ready = false;
@@ -281,17 +286,20 @@ export class HostedSessions implements ClientChannelEvents {
           const entry = this.sealedEntry(e);
           if (entry) sessions.push(entry);
         }
-        return this.o.toClient(create(V1FrameSchema, { body: { case: "sessionList", value: { sessions, more: b.value.more } } }));
+        this.o.toClient(create(V1FrameSchema, { body: { case: "sessionList", value: { sessions, more: b.value.more } } }));
+        // The rest of the list may hold the computer's sessions.
+        if (!b.value.more) this.openLaunchers();
+        return;
       }
       case "sessionUpdated": {
         if (!b.value.entry) return;
         const entry = this.sealedEntry(b.value.entry);
         if (entry) this.o.toClient(create(V1FrameSchema, { body: { case: "sessionUpdated", value: { entry } } }));
-        return;
+        return this.openLaunchers();
       }
       case "sessionEnded":
         if (b.value.session) this.sessionEnded(b.value.session);
-        return;
+        return this.openLaunchers();
       case "devices": {
         const d = b.value;
         this.namesChain = this.namesChain.then(async () => {
@@ -427,6 +435,7 @@ export class HostedSessions implements ClientChannelEvents {
     if (!s) p.sessions.set(k, (s = known ?? { ref: { ...ref } }));
     this.viewing(p);
     s.sealed = r.body;
+    s.launcher = fromSealed(r.body).startsAgents;
     const own = r.body.computerName;
     if (own && this.computerNames.get(hex(ref.hostKey)) !== own) {
       this.computerNames.set(hex(ref.hostKey), own);
@@ -557,9 +566,29 @@ export class HostedSessions implements ClientChannelEvents {
     if (!p.channel && !p.reopen) this.open(p);
   }
 
-  // Whether a process needs its channel: viewed, or with requests waiting.
+  // Whether a process needs its channel: viewed, with requests waiting, or
+  // showing only its computer's launcher.
   private wanted(p: Process): boolean {
-    return this.isViewed(p) || p.held.length > 0;
+    return this.isViewed(p) || p.held.length > 0 || this.launcherAlone(p);
+  }
+
+  // A computer with no session but its launcher: nothing views it, and the
+  // launches waiting on it come only on its channel, so it has one.
+  private launcherAlone(p: Process): boolean {
+    if (!p.sessions.size) return false;
+    for (const s of p.sessions.values()) if (!s.launcher) return false;
+    return true;
+  }
+
+  // Looked at once the frames at hand are taken, so that a launcher listed
+  // before its computer's sessions opens nothing.
+  private openLaunchers(): void {
+    if (this.launchersSoon) return;
+    this.launchersSoon = setTimeout(() => {
+      this.launchersSoon = undefined;
+      if (!this.connected || this.disposed) return;
+      for (const p of this.processes.values()) if (!p.channel && !p.reopen && this.launcherAlone(p)) this.open(p);
+    }, 0);
   }
 
   /**
@@ -684,8 +713,9 @@ export class HostedSessions implements ClientChannelEvents {
     const k = sessionKey(instanceId, f.sessionId);
     const b = f.body;
     if (b.case === "announcement") {
+      let a: SessionAnnouncement;
       try {
-        fromBinary(SessionAnnouncementSchema, b.value);
+        a = fromBinary(SessionAnnouncementSchema, b.value);
       } catch {
         return ch.close(ErrorCode.INVALID, "an announcement did not parse");
       }
@@ -695,6 +725,7 @@ export class HostedSessions implements ClientChannelEvents {
         if (p.host && instanceId !== p.instanceId) this.via.set(processId(p.hostKey, instanceId), p.instanceId);
       }
       s.whole = b.value.slice();
+      s.launcher = a.startsAgents;
       clearTimeout(p.idle);
       p.idle = undefined;
       this.o.toClient(create(V1FrameSchema, { body: { case: "sessionUpdated", value: { entry: this.entry(s) } } }));

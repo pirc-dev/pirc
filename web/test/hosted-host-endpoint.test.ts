@@ -92,14 +92,14 @@ async function setUp() {
   await tick();
   let ordering = 0n;
   // The relay's entries for sessions, each reached through `host` ("" for a pi connected directly).
-  const list = (items: { instanceId: string; sessionId: string; host: string }[], updated = false) => {
+  const list = (items: { instanceId: string; sessionId: string; host: string; launcher?: boolean }[], updated = false) => {
     for (const it of items) {
       const sealed = e2e.seal({
         list: { counter: 2n, devices: body.devices },
         boxSecretKey: computerSecrets.box,
         slot: { accountId, computerKey: computer.signingKey, sessionId: utf8.encode(it.sessionId), kind: "announcement" },
         ordering: ++ordering,
-        body: { sessionName: it.sessionId, folder: "/f", model: "M", computerName: "c", notice: "", details: toBinary(SessionAnnouncementSchema, create(SessionAnnouncementSchema, {})) },
+        body: { sessionName: it.sessionId, folder: "/f", model: "M", computerName: "c", notice: "", details: toBinary(SessionAnnouncementSchema, create(SessionAnnouncementSchema, { startsAgents: it.launcher === true })) },
       });
       const copy = sealed.copies.find((c) => hex(c.recipientKey) === hex(alice.boxKey))!;
       const entry = { session: { hostKey: computer.signingKey, sessionId: it.sessionId, instanceId: it.instanceId }, sealed: copy.sealed, hostInstanceId: it.host };
@@ -243,5 +243,34 @@ test("a host endpoint started again: the viewed session goes to the new instance
     assert.deepEqual(now.drain(), ["session pi-a/s1"]);
   } finally {
     t.sessions.dispose();
+  }
+});
+
+test("a computer showing only its launcher gets a channel, for the launches waiting on it", async () => {
+  // Alone: its channel opens with the list, as nothing else would open it
+  // after a reload, and its launches waiting come only on it.
+  const t = await setUp();
+  try {
+    t.list([{ instanceId: "hd", sessionId: "pircd-hd", host: "hd", launcher: true }]);
+    await tick();
+    assert.deepEqual(t.opens(), ["hd"]);
+  } finally {
+    t.sessions.dispose();
+  }
+
+  // Beside a session: nothing opens until that session ends.
+  const u = await setUp();
+  try {
+    u.list([
+      { instanceId: "hd", sessionId: "pircd-hd", host: "hd", launcher: true },
+      { instanceId: "pi-a", sessionId: "s1", host: "hd" },
+    ]);
+    await tick();
+    assert.deepEqual(u.opens(), [], "a computer with sessions waits to be viewed");
+    u.sessions.onFrame(create(FrameSchema, { body: { case: "sessionEnded", value: { session: { $typeName: "pirc.v1alpha1.SessionRef", hostKey: computer.signingKey, sessionId: "s1", instanceId: "pi-a" } } } }));
+    await tick();
+    assert.deepEqual(u.opens(), ["hd"]);
+  } finally {
+    u.sessions.dispose();
   }
 });
