@@ -17,6 +17,7 @@ import { serviceFile as oldServiceFile, type Exec } from "../src/launcher.ts";
 import { Launching, ownReport, parseLaunch, type Report } from "../src/launching.ts";
 import { groupOf, Machine, type Reporter } from "../src/pircd/machine.ts";
 import { onPath } from "../src/launch.ts";
+import { paneOf } from "../src/pane.ts";
 import { RexStandIn } from "./rex-stand-in.ts";
 import { install, installed, launchdPlist, migrate, remove, serviceFile, start, systemdUnit } from "../src/service.ts";
 
@@ -301,6 +302,30 @@ test("with no group, auto opens a window in the background session pirc of the d
   } finally {
     execFileSync("tmux", ["-S", socket, "kill-server"], { env: { PATH: path } });
   }
+});
+
+test("a tmux window opened beside pi or in the background session is remembered with its process and server, so a pane ID reused after tmux restarts is never read", async () => {
+  const dir = scratch();
+  const opened = () =>
+    recorder((_cmd, args) => {
+      if (args.includes("has-session")) return "";
+      if (args.includes("#{window_id}")) return "@1\n";
+      if (args.includes("new-window") || args.includes("new-session")) return "%5 4242 99\n";
+      if (args.includes("#{pane_id} #{pane_dead} #{pane_dead_status}")) return "%5 0 \n";
+      return new Error(`unexpected: ${args.join(" ")}`);
+    });
+  const beside = opened();
+  const l = new Launching({ home: dir, run: beside.run, wait: async () => {}, find: (n) => (n === "tmux" ? "/bin/tmux" : undefined) });
+  const at = await l.launch({ kind: "tmux" }, report({ tmux: { socket: "/t/default", pane: "%1", session: "web", window: "api" } }), { cwd: dir, name: "", launchId: "a" });
+  assert.deepEqual(at && { ...at, env: undefined }, { kind: "tmux", tmux: "/bin/tmux", server: ["-S", "/t/default"], pane: "%5", who: "4242 99", env: undefined });
+  const bg = opened();
+  const b = new Launching({ home: dir, run: bg.run, wait: async () => {}, find: (n) => (n === "tmux" ? "/bin/tmux" : undefined) });
+  const there = await b.launch({ kind: "tmux" }, report(), { cwd: dir, name: "", launchId: "b" });
+  assert.equal(there?.kind === "tmux" && there.who, "4242 99");
+  // At its first read the pane ID answers for another pane (tmux restarted): gone.
+  const later = recorder(() => "%5 777 100 0 claude\n");
+  assert.equal(await paneOf(at!, later.run).read(), undefined);
+  assert.ok(!later.calls.some((c) => c.args.includes("capture-pane")));
 });
 
 // --- pircd's answers -----------------------------------------------------

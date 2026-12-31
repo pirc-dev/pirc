@@ -11,7 +11,8 @@ import { ComputerRequestSchema, SessionCommandSchema, SessionStateSchema, type S
 import type { Opened, Report } from "../src/launching.ts";
 import { ComputerService } from "../src/pircd/computer.ts";
 import { Moves, type MovesOptions } from "../src/pircd/moves.ts";
-import type { Found, Relocator, Shape, Start } from "../src/relocate.ts";
+import { Relocator as RealRelocator, type Found, type Relocator, type Shape, type Start } from "../src/relocate.ts";
+import { paneOf } from "../src/pane.ts";
 
 const manifest = create(ManifestSchema, { agent: { id: "pi", name: "pi" }, launchCommand: ["/bin/pi"], nameArgs: ["--name", "{}"], resumeArgs: ["--session", "{}"], launchEnv: { PI_X: "1" } });
 const state = (o: { pastId?: string; name?: string } = {}): SessionState =>
@@ -167,4 +168,20 @@ test("a restart or move gives the pane it started the agent in to its launch", a
   const inPlace = { ...g.relocator, startIn: async () => pane } as unknown as Relocator;
   await moves({ relocator: inPlace, opened }).m.move("i1", "s1", "g2", "L2");
   assert.deepEqual(seen, [`L1 pi /work tab ${JSON.stringify(pane)}`, `L2 pi /work tab ${JSON.stringify(pane)}`]);
+});
+
+test("an agent moved into a tmux session opens in a window remembered with its process and server, so a pane ID reused after tmux restarts is never read", async () => {
+  const calls: string[][] = [];
+  const run = async (_cmd: string, args: string[]) => {
+    calls.push(args);
+    if (args.includes("new-window")) return "%9 5151 77\n";
+    // That pane ID later, held by another pane: tmux restarted.
+    return "%9 888 78 0 claude\n";
+  };
+  const r = new RealRelocator({ home: "/h", run, find: (n) => (n === "tmux" ? "/bin/tmux" : undefined) });
+  const g: Found = { id: "g", kind: "tmux", name: "web", server: "/t/default", target: "$2" };
+  const at = await r.startIn(g, report(), { command: ["pi"], env: {}, folder: "/w" }, "x");
+  assert.equal(at?.kind === "tmux" && at.who, "5151 77");
+  assert.equal(await paneOf(at!, run).read(), undefined);
+  assert.ok(!calls.some((a) => a.includes("capture-pane")));
 });

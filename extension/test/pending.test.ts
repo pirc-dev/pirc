@@ -283,6 +283,9 @@ test("a Rex block is read, its end only, and typed into while its agent runs, by
   const exited = recorded({ " format ": JSON.stringify({ content: "bye\n" }), " process": JSON.stringify({ last_exit: { exit_code: 1 } }) });
   assert.deepEqual(await paneOf(o, exited.run).read(), { screen: "bye", ended: true });
   await assert.rejects(paneOf(o, exited.run).key("enter"), Refused);
+  // No program and no exit said (Rex has yet to start it, or is between programs): not ended.
+  const between = recorded({ " format ": JSON.stringify({ content: "x\n" }), " process": JSON.stringify({ child: null, last_exit: null }) });
+  assert.deepEqual(await paneOf(o, between.run).read(), { screen: "x", ended: false });
   // A failure to ask is a failed read, not an end.
   await assert.rejects(paneOf(o, recorded({ " format ": JSON.stringify({ content: "x\n" }), " process": new Error("deadline exceeded") }).run).read(), /deadline/);
   assert.equal(await paneOf(o, recorded({ " format ": new Error('block target "block:b1" not found') }).run).read(), undefined);
