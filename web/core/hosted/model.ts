@@ -148,6 +148,8 @@ export interface ModelLinkOptions {
   frame(f: SessionFrame): void;
   /** The computer or a session's state changed: the page may redraw what it reads of them. */
   changed?(instance: string | undefined, session: string | undefined): void;
+  /** A session ended (SessionGone): its row goes, as for the relay's SessionEnded. */
+  gone?(instance: string, session: string): void;
   log?(m: string): void;
 }
 
@@ -262,6 +264,7 @@ export class ModelLink {
         this.held.delete(k);
         for (const w of h?.waiting ?? []) w.deliver(errorReply(messageRequestId(w.m), ErrorCode.SESSION_GONE, "the session has ended"));
         this.o.changed?.(ref.instance, ref.session);
+        this.o.gone?.(ref.instance, ref.session);
         // The session that took its place: told now when held, else once it comes.
         const by = b.value.replacedBy;
         if (by?.instance && by.session && by.instance !== ref.instance) {

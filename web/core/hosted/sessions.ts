@@ -677,6 +677,9 @@ export class HostedSessions implements ClientChannelEvents {
         channel: ch,
         frame: (f) => this.session(ch, f),
         changed: (instance, session) => this.o.modelChanged?.(p.hostKey, link, instance, session),
+        // A session the computer told of only on this channel has no
+        // SessionEnded from the relay: its row goes on the computer's word.
+        gone: (instance, session) => this.sessionEnded({ $typeName: "pirc.v1alpha1.SessionRef", hostKey: p.hostKey, instanceId: instance, sessionId: session }),
         log: this.o.log,
       });
       if (link.start()) {

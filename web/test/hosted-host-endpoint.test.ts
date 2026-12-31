@@ -17,6 +17,8 @@ import { ClientChannel } from "@pirc/relay-client/channel";
 import { boxSecrets } from "../../e2e/test/make.ts";
 import { accountId, alice, computer, computerSecrets, phone, version } from "../../extension/test/account-fixture.ts";
 import { HostedSessions, WATCH_MAX } from "../core/hosted/sessions.ts";
+import { MODEL } from "../core/hosted/model.ts";
+import { HostFrameSchema } from "@pirc/protocol/v2";
 
 const utf8 = new TextEncoder();
 const tick = () => new Promise((res) => setTimeout(res, 5));
@@ -272,5 +274,29 @@ test("a computer showing only its launcher gets a channel, for the launches wait
     assert.deepEqual(u.opens(), ["hd"]);
   } finally {
     u.sessions.dispose();
+  }
+});
+
+test("a session the computer's v2 channel alone told of goes from the list when the channel says it is gone", async () => {
+  // A computer showing only its launcher: its channel opens, speaks v2,
+  // and tells of a session the relay's list has not; that session ending
+  // is told on the channel alone (SessionGone), and its row goes with it.
+  const t = await setUp();
+  try {
+    t.list([{ instanceId: "hd", sessionId: "pircd-hd", host: "hd", launcher: true }]);
+    await tick();
+    const ch = t.channels[0]!;
+    ch.give({ case: "listState", value: { $typeName: "pirc.v1alpha2.ListState", counter: 2n, list: new Uint8Array(), models: [MODEL], countsApart: false } });
+    await tick();
+    const host = (f: Parameters<typeof create<typeof HostFrameSchema>>[1]) => ch.give({ case: "v2", value: toBinary(HostFrameSchema, create(HostFrameSchema, f)) });
+    host({ body: { case: "session", value: { ref: { instance: "pi-a", session: "s1" }, info: { title: "s1" } } } });
+    await tick();
+    const told = (c: string) => t.toClient.filter((f) => f.body.case === c && (f.body.case === "sessionUpdated" ? f.body.value.entry?.session?.sessionId : f.body.case === "sessionEnded" ? f.body.value.session?.sessionId : "") === "s1").length;
+    assert.ok(told("sessionUpdated") > 0, "the session shown");
+    host({ body: { case: "gone", value: { ref: { instance: "pi-a", session: "s1" }, reason: 1 } } });
+    await tick();
+    assert.equal(told("sessionEnded"), 1, "the session's row goes");
+  } finally {
+    t.sessions.dispose();
   }
 });
