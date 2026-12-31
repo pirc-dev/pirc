@@ -32,10 +32,11 @@ import { Hosted, HOSTED_PAYLOAD_BYTES, type HostedStatus } from "./hosted.ts";
 import { errorText, Live, REQUESTS, type NoticeMemo, type Sink } from "./live.ts";
 import { Uploads, type Saved } from "./attachments.ts";
 import { builtInLauncher, LAUNCH_ENV, LauncherChoice, piCommand, runnable, type Launcher } from "./launch.ts";
-import { envReport, herdrAt, Launching, ownReport, parseLaunch, tmuxAt } from "./launching.ts";
+import { envReport, Launching, ownReport, parseLaunch } from "./launching.ts";
 import { piRangeNote } from "./pi.ts";
-import { detectPlace, PlaceTracker, placeFollow, run } from "./place.ts";
-import { rexHere, type RexAt } from "./rex.ts";
+import { detectPlace, PlaceTracker, placeFollow } from "./place.ts";
+import type { RexAt } from "./rex.ts";
+import { rexPart } from "./terminals/rex.ts";
 import { Questions } from "./questions.ts";
 import { Widgets } from "./widgets.ts";
 import type { SavedMessage } from "./extmessages.ts";
@@ -926,7 +927,7 @@ export class Host implements Sink {
     }
     if (!s.enabled) return this.launchers.current;
     const setting = parseLaunch(s.launch);
-    const report = envReport(process.env, [], this.rex);
+    const report = envReport(process.env, [], this.rex && rexPart(this.rex));
     const d = this.launching.describe(setting, report, this.places.current?.group ?? "");
     return {
       name: d.name,
@@ -935,7 +936,7 @@ export class Host implements Sink {
       unavailable: d.unavailable,
       // Where it runs asked again, as Rex's block may have moved.
       launch: async ({ cwd, command, env, name }) => {
-        const now = this.rex ? await ownReport(process.env, command, () => tmuxAt(process.env), () => herdrAt(process.env), () => rexHere(process.env, run)) : report;
+        const now = this.rex ? await ownReport(process.env, command) : report;
         await this.launching.launch(setting, { ...now, command, env }, { cwd, name, launchId: env[LAUNCH_ENV] ?? "" });
       },
     };

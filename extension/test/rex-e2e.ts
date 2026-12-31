@@ -156,8 +156,7 @@ try {
     assert.equal(mine.a.place?.group, pi1.rex!.session);
     assert.equal(mine.a.place?.window, "pi1-window");
     assert.equal(mine.a.place?.windowNumber, 1);
-    assert.equal(mine.a.launcherLabel, "new Rex tab");
-    assert.equal(mine.a.launcherDescription, `a tab in Rex session ${pi1.rex!.session}`);
+    assert.equal(mine.a.launcherLabel, "Rex");
     await until("pircd has pi1's Rex report", () => pircdLog().includes(` reports Rex session ${pi1.rex!.sessionId}`), 15_000);
     const at = { sessionId: mine.sessionId, instanceId: mine.instanceId };
     const r = await ask(ch, at, { case: "launch", value: { requestId: "L1", cwd: pi1.work, name: "beside #1" } });
@@ -190,10 +189,13 @@ try {
     pi3 = await startPi(h, undefined, "", "pi3", [], { config, asPackage: true, env: { ...noService, REX_BLOCK: pi1.rex!.block, REX_SERVER: rx.address } });
     const ch = await channel(noise, a, host, v2);
     const two = await ch.wait("pi2 in Rex", () => (mineOf(pi2)(ch)?.a.place?.kind === "rex" ? mineOf(pi2)(ch) : undefined), 40_000);
-    assert.equal(two.a.launcher, "rex");
+    // Each announcement names the computer's launcher, beside its newest
+    // agent; a launch beside pi3 below shows where pi3's own open.
+    assert.equal(two.a.place?.group, pi2.rex!.session);
     const three = await ch.wait("pi3 in tmux", () => (mineOf(pi3)(ch)?.a.place?.kind === "tmux" ? mineOf(pi3)(ch) : undefined), 40_000);
     assert.equal(three.a.place?.group, pi3.tmuxSession);
-    assert.equal(three.a.launcher, "tmux");
+    // Beside pi3 once pircd has its report: before, beside the newest pi.
+    await until("pircd has pi3's tmux report", () => pircdLog().includes(` reports tmux session ${pi3.tmuxSession}`), 15_000);
     const r = await ask(ch, three, { case: "launch", value: { requestId: "L2", cwd: pi3.work, name: "in tmux" } });
     assert.equal(r.body.case, "accepted", JSON.stringify(r.body));
     await ch.wait("the new pi announces L2", () => launchOf("L2")(ch), 60_000);

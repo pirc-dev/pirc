@@ -22,22 +22,23 @@
 //
 // The command's interface is fixed: fields may be added, never removed or
 // changed; a break would be "v": 2, with 1 kept.
-import { execFile, spawn as spawnChild, type ChildProcess, type SpawnOptions } from "node:child_process";
+import { spawn as spawnChild, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { homedir } from "node:os";
 
 import { configPath } from "./config.ts";
 import { LAUNCH_ENV, launchFolder, onPath, STARTED_MS } from "./launch.ts";
-import { rexBackground, rexBin, rexServer, rexStarted, REX_BACKGROUND, type RexAt } from "./rex.ts";
-import { isKind, nearestFirst, terminal, terminalOf, type Kind, type Terminal, type Tools } from "./terminals/index.ts";
+import { rexBackground, rexBin, rexServer, rexStarted, REX_BACKGROUND } from "./rex.ts";
+import { runTool } from "./terminals/terminal.ts";
+import { isKind, nearestFirst, terminal, terminalOf, type Kind, type ReportPart, type Terminal, type Tools } from "./terminals/index.ts";
 import { herdrSession } from "./terminals/herdr.ts";
 import { BACKGROUND_SESSION, tmuxBackground, tmuxStarted } from "./terminals/tmux.ts";
 
 export { BACKGROUND_SESSION, TMUX_OPENED, tmuxOpened } from "./terminals/tmux.ts";
+export { runTool } from "./terminals/terminal.ts";
 export { herdrOpened } from "./terminals/herdr.ts";
 export const COMMAND_TIMEOUT_MS = 5_000;
 // The requests a command can be sent; one not listed in its setting never is.
 export const COMMAND_REQUESTS = ["launch"] as const;
-const TMUX_MS = 5_000;
 // How long whether a Rex server answers is taken as known, for describing.
 const REX_KNOWN_MS = 30_000;
 
@@ -120,10 +121,6 @@ export type Opened =
   | { kind: "herdr"; socket: string; pane: string; terminal?: string };
 
 export type Run = (cmd: string, args: string[], env: NodeJS.ProcessEnv) => Promise<string>;
-export const runTool: Run = (cmd, args, env) =>
-  new Promise((resolve, reject) =>
-    execFile(cmd, args, { env, timeout: TMUX_MS, encoding: "utf8", maxBuffer: 8 * 1024 * 1024 }, (err, out, stderr) => (err ? reject(new Error((stderr || err.message).trim().split("\n")[0])) : resolve(out))),
-  );
 
 // What a new agent does not get from the pi beside it: the token, the
 // launch ID (its own is set), pi's own marker and the mark of pircd's
@@ -414,54 +411,34 @@ export function reportFrame(r: Report) {
 
 /**
  * This process's own report: what launching beside it needs, with its
- * group named. Rex comes first, when this process runs in it.
+ * group named, from the nearest program it runs in (Rex first). `part`
+ * asks a program (Terminal.ownPart); one that fails is passed over.
  */
-export async function ownReport(env: NodeJS.ProcessEnv, command: string[], tmuxAt: () => Promise<{ session: string; window: string } | undefined>, herdrWorkspace: () => Promise<string | undefined>, rexAt: () => Promise<RexAt | undefined> = async () => undefined): Promise<Report> {
-  const rex = await rexAt().catch(() => undefined);
-  const r = envReport(env, command, rex);
-  if (r.rex) return r;
-  if (r.herdr) r.herdr.workspace = (await herdrWorkspace().catch(() => undefined)) ?? "";
-  else if (r.tmux) {
-    const at = await tmuxAt().catch(() => undefined);
-    r.tmux.session = at?.session ?? "";
-    r.tmux.window = at?.window ?? "";
+export async function ownReport(env: NodeJS.ProcessEnv, command: string[], pid = process.pid, part: (t: Terminal) => Promise<ReportPart | undefined> = (t) => t.ownPart(env, pid)): Promise<Report> {
+  const r = baseReport(env, command);
+  for (const t of nearestFirst()) {
+    const p = await part(t).catch(() => undefined);
+    if (p) return { ...r, ...p };
   }
   return r;
 }
 
 /**
  * What the environment says of where this process runs, without asking
- * tmux or herdr: enough to choose a method and describe it. Rex's block
- * counts only once found to run this process (rexHere), and then alone.
+ * the programs: enough to choose a method and describe it. Rex's block
+ * counts only once found to run this process (rexHere): `found`.
  */
-export function envReport(env: NodeJS.ProcessEnv, command: string[] = [], rex?: Pick<RexAt, "server" | "block" | "sessionId" | "session" | "window">): Report {
+export function envReport(env: NodeJS.ProcessEnv, command: string[] = [], found?: ReportPart): Report {
+  const r = baseReport(env, command);
+  for (const p of found ? [found] : nearestFirst().map((t) => t.envPart(env))) if (p) return { ...r, ...p };
+  return r;
+}
+
+// A report but where it runs.
+function baseReport(env: NodeJS.ProcessEnv, command: string[]): Report {
   const r: Report = { command, path: env.PATH ?? "", shell: env.SHELL ?? "", env: {} };
   for (const [k, v] of Object.entries(env)) if (v !== undefined && /^(PI|PIRC)_/.test(k) && k !== "PIRC_TOKEN" && k !== LAUNCH_ENV && k !== "PI_CODING_AGENT") r.env[k] = v;
   if (env.TMUX_TMPDIR) r.tmuxTmpdir = env.TMUX_TMPDIR;
   if (env.REX_SERVER) r.rexServer = env.REX_SERVER;
-  if (rex) r.rex = { server: rex.server, block: rex.block, sessionId: rex.sessionId, session: rex.session, window: rex.window };
-  else if (env.HERDR_ENV === "1" && env.HERDR_SOCKET_PATH && env.HERDR_PANE_ID) r.herdr = { socket: env.HERDR_SOCKET_PATH, pane: env.HERDR_PANE_ID, workspace: "" };
-  else if (env.TMUX && env.TMUX_PANE) r.tmux = { socket: env.TMUX.split(",")[0]!, pane: env.TMUX_PANE, session: "", window: "" };
   return r;
-}
-
-/** This process's tmux session and window, as its server names them now. */
-export async function tmuxAt(env: NodeJS.ProcessEnv, run: Run = runTool): Promise<{ session: string; window: string } | undefined> {
-  if (!env.TMUX || !env.TMUX_PANE) return undefined;
-  const [session = "", window = ""] = (await run("tmux", ["display-message", "-p", "-t", env.TMUX_PANE, "#{session_name}\t#{window_name}"], env)).replace(/\n$/, "").split("\t");
-  return { session, window };
-}
-
-/** This process's herdr workspace, by ID. */
-export async function herdrAt(env: NodeJS.ProcessEnv): Promise<string | undefined> {
-  if (env.HERDR_ENV !== "1" || !env.HERDR_SOCKET_PATH || !env.HERDR_PANE_ID) return undefined;
-  const h = herdrSession(env.HERDR_SOCKET_PATH);
-  const timer = setTimeout(() => h.close(), TMUX_MS);
-  try {
-    const { pane } = (await h.ask("pane.current", { caller_pane_id: env.HERDR_PANE_ID })) as { pane?: { workspace_id?: string } };
-    return pane?.workspace_id;
-  } finally {
-    clearTimeout(timer);
-    h.close();
-  }
 }

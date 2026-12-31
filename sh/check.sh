@@ -125,9 +125,24 @@ else
   echo "skipped: needs claude or codex, and tmux and go, on PATH"
 fi
 
+step "end to end: what every terminal program's adapter does, in each on PATH"
+node --experimental-transform-types --no-warnings extension/test/terminals-e2e.ts
+
 step "end to end: restarting, moving and renaming an agent's tab in Rex, tmux and herdr"
 if command -v rex >/dev/null && command -v tmux >/dev/null && command -v herdr >/dev/null; then
   node --experimental-transform-types --no-warnings extension/test/relocate-e2e.ts
 else
   echo "skipped: needs rex, tmux and herdr on PATH"
+fi
+
+step "end to end: launching through pircd, beside a pi in tmux and in Rex, and in the background"
+if command -v pi >/dev/null && command -v tmux >/dev/null && command -v go >/dev/null; then
+  node --experimental-transform-types --no-warnings extension/test/launching-e2e.ts
+  if command -v rex >/dev/null; then
+    node --experimental-transform-types --no-warnings extension/test/rex-e2e.ts
+  else
+    echo "skipped Rex: needs rex on PATH"
+  fi
+else
+  echo "skipped: needs pi, tmux and go on PATH"
 fi

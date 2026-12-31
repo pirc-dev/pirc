@@ -11,7 +11,7 @@ import { AT_SHELL, GONE, isShell, NOT_THERE, Refused, screenText, type Key, type
 import { placeOf, type PlaceFollow } from "../place.ts";
 import { rexBin, rexHere, rexNewTab, rexServer, rexStarted, type RexAt } from "../rex.ts";
 import type { Found } from "../relocate.ts";
-import { run as detectRun, type Run, type Terminal, type Tools } from "./terminal.ts";
+import { run as detectRun, type ReportPart, type Run, type Terminal, type Tools } from "./terminal.ts";
 
 /** The most of a Rex block's text read: its end, past its scrollback. */
 export const REX_TAIL = 64 * 1024;
@@ -184,6 +184,11 @@ export function rexFollow(env: NodeJS.ProcessEnv = process.env, start: typeof sp
   };
 }
 
+/** A Rex block's part of a report, once found to run the process (rexHere). */
+export function rexPart(at: Pick<RexAt, "server" | "block" | "sessionId" | "session" | "window">): ReportPart {
+  return { rex: { server: at.server, block: at.block, sessionId: at.sessionId, session: at.session, window: at.window } };
+}
+
 export const rex: Terminal = {
   kind: "rex",
   name: "Rex",
@@ -191,6 +196,11 @@ export const rex: Terminal = {
   paneKey: "REX_BLOCK",
   follow: (env) => rexFollow(env),
 
+  envPart: () => undefined,
+  async ownPart(env, pid) {
+    const at = await rexHere(env, detectRun, undefined, pid);
+    return at && rexPart(at);
+  },
   // Only where the block is still there and runs the process (../rex.ts, rexHere).
   async locate(env, pid) {
     const at = await rexHere(env, detectRun, undefined, pid);

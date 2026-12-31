@@ -5,7 +5,7 @@ import { rex } from "./rex.ts";
 import type { Kind, Terminal } from "./terminal.ts";
 import { tmux } from "./tmux.ts";
 
-export type { Kind, NewTab, Terminal, Tools } from "./terminal.ts";
+export type { Kind, NewTab, ReportPart, Terminal, Tools } from "./terminal.ts";
 
 // Read when called, not at load: the adapters and the modules they use
 // import each other.

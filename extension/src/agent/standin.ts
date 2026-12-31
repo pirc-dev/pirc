@@ -25,10 +25,8 @@ import { configPath, pircdSettings } from "../config.ts";
 import { Host } from "../host.ts";
 import type { AgentMessage } from "../convert.ts";
 import { pircdPaths } from "../pircd/files.ts";
-import { herdrAt, ownReport, reportFrame, tmuxAt } from "../launching.ts";
-import { run } from "../place.ts";
+import { ownReport, reportFrame } from "../launching.ts";
 import { cleanEnv, PircdLink } from "../pircd/link.ts";
-import { rexHere } from "../rex.ts";
 import type { PiFrameKind } from "../pircd/wire.ts";
 
 export type Model = { provider: string; id: string; name: string; reasoning: boolean; contextWindow: number; input: string[] };
@@ -451,7 +449,7 @@ export function standIn(agent: Agent, first: Model) {
   async function report(): Promise<void> {
     const to = reportsTo;
     if (!to) return;
-    const r = await ownReport(process.env, [], () => tmuxAt(process.env), () => herdrAt(process.env), () => rexHere(process.env, run)).catch(() => undefined);
+    const r = await ownReport(process.env, []).catch(() => undefined);
     if (r && agent.pid) r.agentPid = agent.pid;
     if (r && to === reportsTo) to.sendFrame(reportFrame(r));
   }

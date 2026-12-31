@@ -19,7 +19,7 @@ import { LAUNCHER_EVENT, onPath, piCommand, runnable } from "./launch.ts";
 import { disable, enable, enabled, installedVersion, keptEnv, LAUNCHER_FLAG, latestOnNpm, newerInstalled, newerRelease, RELEASE_CHECK_MS, TMUX_SESSION, UPDATE_CHECK_MS } from "./launcher.ts";
 import { loadPhotos, onConverted, PHOTO_ENTRY, photoRenderer, type PiParts } from "./photos.ts";
 import { piVersion } from "./pi.ts";
-import { herdrAt, ownReport, reportFrame, tmuxAt } from "./launching.ts";
+import { ownReport, reportFrame } from "./launching.ts";
 import { pircdPaths } from "./pircd/files.ts";
 import * as service from "./service.ts";
 import { cleanEnv, pircdCommand, PircdLink } from "./pircd/link.ts";
@@ -27,8 +27,7 @@ import { MODEL_MINOR, type PiFrameKind } from "./pircd/wire.ts";
 import { ModelAdapter } from "./model/adapter.ts";
 import { ManifestSchema, RelayMode, type PircdWelcome } from "@pirc/protocol/local";
 import { agent } from "@pirc/protocol/agents";
-import { PLACE_EVENT, run } from "./place.ts";
-import { rexHere } from "./rex.ts";
+import { PLACE_EVENT } from "./place.ts";
 import { KIT_TESTED, KIT_TOOLS, kitVersion } from "./tuikit.ts";
 
 // Set by sh/release.sh when it bundles the extension; "dev" from source.
@@ -84,7 +83,7 @@ const HOSTED_ORIGIN = "wss://relay.pirc.dev";
 async function reportTo(link: PircdLink): Promise<void> {
   try {
     const command = await runnable(piCommand()).catch(() => piCommand());
-    const r = await ownReport(process.env, command, () => tmuxAt(process.env), () => herdrAt(process.env), () => rexHere(process.env, run));
+    const r = await ownReport(process.env, command);
     r.agentPid = process.pid;
     const sent = link.sendFrame(reportFrame(r));
     proc.host.log(`pircd: ${sent ? "reported" : "could not report"} what launching beside this pi needs`);

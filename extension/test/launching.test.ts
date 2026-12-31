@@ -14,7 +14,9 @@ import { SessionMessageSchema, type SessionMessage } from "@pirc/protocol";
 import { pircdSettings, updateConfig, updateConfigAsync } from "../src/config.ts";
 import { processId } from "../src/pircd/files.ts";
 import { serviceFile as oldServiceFile, type Exec } from "../src/launcher.ts";
-import { Launching, ownReport, parseLaunch, type Report } from "../src/launching.ts";
+import { envReport, Launching, ownReport, parseLaunch, type Report } from "../src/launching.ts";
+import type { ReportPart, Terminal } from "../src/terminals/index.ts";
+import { rexPart } from "../src/terminals/rex.ts";
 import { groupOf, Machine, type Reporter } from "../src/pircd/machine.ts";
 import { onPath } from "../src/launch.ts";
 import { paneOf } from "../src/pane.ts";
@@ -183,19 +185,41 @@ test("beside pi in Rex: a tab in the session that holds its block now, run direc
 test("a pi's own report: its Rex block alone when it runs in one, else herdr's or tmux's; the Rex server it names", async () => {
   const env = { PATH: "/bin", REX_SERVER: "unix:///r.sock", TMUX: "/t,1,0", TMUX_PANE: "%1", PIRC_CONFIG: "/c" };
   const at = { server: "unix:///r.sock", block: "block:1", sessionId: "session:1", session: "work", windowId: "window:1", window: "api", windowNumber: 1, pane: "" };
-  let tmuxAsked = 0;
-  const inRex = await ownReport(env, ["/pi"], async () => (tmuxAsked++, { session: "s", window: "w" }), async () => undefined, async () => at);
-  // In Rex, tmux is not asked.
-  assert.equal(tmuxAsked, 0);
+  let asked: string[] = [];
+  // Each program asked in turn; tmux names its session "s" and window "w".
+  const parts = (rex: () => Promise<ReportPart | undefined>) => (t: Terminal) => {
+    asked.push(t.kind);
+    if (t.kind === "rex") return rex();
+    const p = t.envPart(env);
+    return Promise.resolve(p?.tmux ? { tmux: { ...p.tmux, session: "s", window: "w" } } : p);
+  };
+  const inRex = await ownReport(env, ["/pi"], 1, parts(async () => rexPart(at)));
+  // In Rex, no other program is asked.
+  assert.deepEqual(asked, ["rex"]);
   assert.deepEqual(inRex.rex, { server: "unix:///r.sock", block: "block:1", sessionId: "session:1", session: "work", window: "api" });
   assert.equal(inRex.tmux, undefined);
   assert.equal(inRex.rexServer, "unix:///r.sock");
-  const notInRex = await ownReport(env, ["/pi"], async () => ({ session: "s", window: "w" }), async () => undefined, async () => undefined);
+  asked = [];
+  const notInRex = await ownReport(env, ["/pi"], 1, parts(async () => undefined));
+  assert.deepEqual(asked, ["rex", "herdr", "tmux"], "nearest first");
   assert.equal(notInRex.rex, undefined);
   assert.deepEqual(notInRex.tmux, { socket: "/t", pane: "%1", session: "s", window: "w" });
   // Rex unreachable is no Rex.
-  const failing = await ownReport(env, ["/pi"], async () => ({ session: "s", window: "w" }), async () => undefined, async () => Promise.reject(new Error("gone")));
+  const failing = await ownReport(env, ["/pi"], 1, parts(() => Promise.reject(new Error("gone"))));
   assert.equal(failing.rex, undefined);
+  assert.deepEqual(failing.tmux, { socket: "/t", pane: "%1", session: "s", window: "w" });
+});
+
+test("what the environment alone says: herdr's pane before tmux's, Rex's block only once found", () => {
+  const env = { PATH: "/bin", TMUX: "/t,1,0", TMUX_PANE: "%1", HERDR_ENV: "1", HERDR_SOCKET_PATH: "/h.sock", HERDR_PANE_ID: "p1", REX_BLOCK: "block:1" };
+  const both = envReport(env);
+  assert.deepEqual(both.herdr, { socket: "/h.sock", pane: "p1", workspace: "" });
+  assert.equal(both.tmux, undefined);
+  assert.equal(both.rex, undefined, "a Rex variable alone is no Rex");
+  assert.deepEqual(envReport({ ...env, HERDR_ENV: "" }).tmux, { socket: "/t", pane: "%1", session: "", window: "" });
+  const found = envReport(env, [], rexPart({ server: "unix:///r", block: "block:1", sessionId: "session:1", session: "s", window: "w" }));
+  assert.deepEqual(Object.keys(found).filter((k) => k === "rex" || k === "tmux" || k === "herdr"), ["rex"]);
+  assert.deepEqual(envReport({ PATH: "/bin" }).tmux ?? envReport({ PATH: "/bin" }).herdr ?? envReport({ PATH: "/bin" }).rex, undefined);
 });
 
 test("a command is told the Rex group; pircd groups pis by Rex server and session", async () => {

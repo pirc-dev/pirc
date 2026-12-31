@@ -12,7 +12,7 @@ import type { Opened, Report } from "../launching.ts";
 import { AT_SHELL, GONE, isShell, NOT_THERE, Refused, screenText, type Key, type Pane } from "../pane.ts";
 import { placeOf } from "../place.ts";
 import type { Found } from "../relocate.ts";
-import { DETECT_MS, type Terminal, type Tools } from "./terminal.ts";
+import { DETECT_MS, type ReportPart, type Terminal, type Tools } from "./terminal.ts";
 
 // How long herdr has to answer a request of a launch, a pane or a move.
 const HERDR_MS = 5000;
@@ -212,12 +212,42 @@ function opened(socket: string, made: Record<string, unknown>): Opened | undefin
   return pane ? { kind: "herdr", socket, pane } : undefined;
 }
 
+// The pane's part of a report, from herdr's variables, the socket's path as given.
+function herdrEnvPart(env: NodeJS.ProcessEnv): ReportPart | undefined {
+  return env.HERDR_ENV === "1" && env.HERDR_SOCKET_PATH && env.HERDR_PANE_ID ? { herdr: { socket: env.HERDR_SOCKET_PATH, pane: env.HERDR_PANE_ID, workspace: "" } } : undefined;
+}
+
+// How long herdr has to name a pane's workspace for a report.
+const REPORT_MS = 5_000;
+
+/** The workspace, by ID, of the pane $HERDR_PANE_ID names. */
+async function herdrAt(env: NodeJS.ProcessEnv): Promise<string | undefined> {
+  const part = herdrEnvPart(env)?.herdr;
+  if (!part) return undefined;
+  const s = herdrSession(part.socket);
+  const timer = setTimeout(() => s.close(), REPORT_MS);
+  try {
+    const { pane } = (await s.ask("pane.current", { caller_pane_id: part.pane })) as { pane?: { workspace_id?: string } };
+    return pane?.workspace_id;
+  } finally {
+    clearTimeout(timer);
+    s.close();
+  }
+}
+
 export const herdr: Terminal = {
   kind: "herdr",
   name: "herdr",
   envKeys: ["HERDR_ENV", "HERDR_SOCKET_PATH", "HERDR_PANE_ID"],
   paneKey: "HERDR_PANE_ID",
 
+  envPart: herdrEnvPart,
+  // Unnamed where herdr does not answer: still beside this pane.
+  async ownPart(env) {
+    const part = herdrEnvPart(env);
+    if (!part?.herdr) return undefined;
+    return { herdr: { ...part.herdr, workspace: (await herdrAt(env).catch(() => undefined)) ?? "" } };
+  },
   async locate(env) {
     const place = await herdrPlace(env);
     return place && { place };

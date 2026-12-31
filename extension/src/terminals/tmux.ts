@@ -13,7 +13,7 @@ import type { Opened, Report } from "../launching.ts";
 import { isShell as shellInFront, NOT_THERE, Refused, AT_SHELL, GONE, hexBytes, screenText, type Key, type Pane } from "../pane.ts";
 import { placeOf } from "../place.ts";
 import type { Found, Shape } from "../relocate.ts";
-import { run as detectRun, vars, type NewTab, type Run, type Terminal, type Tools } from "./terminal.ts";
+import { run as detectRun, runTool, vars, type NewTab, type ReportPart, type Run, type Terminal, type Tools } from "./terminal.ts";
 
 export const BACKGROUND_SESSION = "pirc";
 
@@ -150,12 +150,32 @@ async function paneNow(t: Tools, r: Report): Promise<{ pid: number; panes: numbe
   return { pid: Number(pid), panes: Number(panes), window: window!, name: name.join(" "), index: Number(index), session: session! };
 }
 
+// The pane's part of a report, from $TMUX and $TMUX_PANE.
+function tmuxEnvPart(env: NodeJS.ProcessEnv): ReportPart | undefined {
+  return env.TMUX && env.TMUX_PANE ? { tmux: { socket: env.TMUX.split(",")[0]!, pane: env.TMUX_PANE, session: "", window: "" } } : undefined;
+}
+
+/** The session and window of the pane $TMUX_PANE names, as its server names them now. */
+async function tmuxAt(env: NodeJS.ProcessEnv): Promise<{ session: string; window: string } | undefined> {
+  if (!env.TMUX || !env.TMUX_PANE) return undefined;
+  const [session = "", window = ""] = (await runTool("tmux", ["display-message", "-p", "-t", env.TMUX_PANE, "#{session_name}\t#{window_name}"], env)).replace(/\n$/, "").split("\t");
+  return { session, window };
+}
+
 export const tmux: Terminal = {
   kind: "tmux",
   name: "tmux",
   envKeys: ["TMUX", "TMUX_PANE"],
   paneKey: "TMUX_PANE",
 
+  envPart: tmuxEnvPart,
+  // Unnamed where tmux does not answer: still beside this pane.
+  async ownPart(env) {
+    const part = tmuxEnvPart(env);
+    if (!part?.tmux) return undefined;
+    const at = await tmuxAt(env).catch(() => undefined);
+    return { tmux: { ...part.tmux, session: at?.session ?? "", window: at?.window ?? "" } };
+  },
   async locate(env) {
     const place = await tmuxPlace(env);
     return place && { place };

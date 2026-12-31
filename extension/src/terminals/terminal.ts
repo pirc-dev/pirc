@@ -24,6 +24,9 @@ import type { Found, Shape, Start } from "../relocate.ts";
 
 export type Kind = "rex" | "tmux" | "herdr";
 
+/** A program's part of a launch report: its own field, and no other. */
+export type ReportPart = Partial<Pick<Report, Kind>>;
+
 export type Run = (cmd: string, args: string[], env: NodeJS.ProcessEnv) => Promise<string>;
 
 // How long a program has to answer where a process runs.
@@ -35,6 +38,15 @@ export function run(cmd: string, args: string[], env: NodeJS.ProcessEnv): Promis
     execFile(cmd, args, { env, timeout: DETECT_MS, encoding: "utf8" }, (err, out) => (err ? reject(err) : resolve(out)));
   });
 }
+
+// How long a program has to do what it is asked: open a tab, name a pane's group.
+export const TOOL_MS = 5_000;
+
+/** A command run with a tool's time, its output on success, else its first line of errors. */
+export const runTool: Run = (cmd, args, env) =>
+  new Promise((resolve, reject) =>
+    execFile(cmd, args, { env, timeout: TOOL_MS, encoding: "utf8", maxBuffer: 8 * 1024 * 1024 }, (err, out, stderr) => (err ? reject(new Error((stderr || err.message).trim().split("\n")[0])) : resolve(out))),
+  );
 
 /** What reaches the programs, as the caller has it. */
 export interface Tools {
@@ -74,6 +86,10 @@ export interface Terminal {
 
   /** Where the process `pid` runs, from its environment: its place, and what else the adapter found (Rex: RexAt). */
   locate(env: NodeJS.ProcessEnv, pid: number): Promise<{ place: Place | undefined; at?: unknown } | undefined>;
+  /** Its part of a report, from the environment alone, the group not named; none where that cannot say (Rex's block counts only once found to run the process: never). */
+  envPart(env: NodeJS.ProcessEnv): ReportPart | undefined;
+  /** Its part of the report of the process `pid`, the group named as the program names it now; none where the process does not run in it. */
+  ownPart(env: NodeJS.ProcessEnv, pid: number): Promise<ReportPart | undefined>;
   /** Follows the program for a place it found, so that a change is checked at once; none where it tells nothing. */
   follow?(env: NodeJS.ProcessEnv): PlaceFollow;
   /** The pane the process `pid` runs in, by its exact ID. */

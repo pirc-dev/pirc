@@ -27,7 +27,7 @@
 // Leaves nothing running.
 import assert from "node:assert/strict";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { create } from "@bufbuild/protobuf";
@@ -84,8 +84,17 @@ const tmuxDir = mkdtempSync("/tmp/pirc-lt-");
 process.env.TMUX_TMPDIR = tmuxDir;
 delete process.env.TMUX;
 delete process.env.TMUX_PANE;
-// Nor a Rex server of the person's: Rex is named one where none runs.
+// Nor a Rex server of the person's: Rex is named one where none runs, and
+// the rex first on PATH answers for no server. pircd keeps nothing of the
+// pi's but its settings and PATH (pircd/link.ts, cleanEnv), and Rex finds
+// its default server without HOME (on Linux, by the user's ID): without
+// this, the pircd a pi starts reaches the person's Rex.
 for (const k of Object.keys(process.env)) if (k.startsWith("REX_")) delete process.env[k];
+const noRexBin = join(h.dir, "no-rex-bin");
+mkdirSync(noRexBin);
+writeFileSync(join(noRexBin, "rex"), '#!/bin/sh\necho "no Rex server here: a test" >&2\nexit 1\n');
+chmodSync(join(noRexBin, "rex"), 0o755);
+process.env.PATH = `${noRexBin}:${process.env.PATH}`;
 const defaultSocket = join(tmuxDir, `tmux-${process.getuid!()}`, "default");
 const tmuxAt = (socket: string, ...args: string[]) => execFileSync("tmux", ["-S", socket, ...args], { encoding: "utf8" });
 cleanups.push(() => {
@@ -217,10 +226,9 @@ try {
     const first = await until("pi1's session, carried", () => entries().find((e) => e.hostInstanceId), 40_000);
     host = first.hostInstanceId;
     const ch = await channel(noise, a, host, v2);
-    const mine = await ch.wait("pi1's announcement", () => announcements(ch).find((x) => x.instanceId === first.session!.instanceId), 20_000);
-    assert.equal(mine.a.launcher, "tmux");
-    assert.equal(mine.a.launcherLabel, "new tmux window");
-    assert.match(mine.a.launcherDescription, /a window in tmux session pirc-e2e-/);
+    // Beside it, in tmux, once pircd has its report.
+    const mine = await ch.wait("pi1's announcement, launching beside it in tmux", () => announcements(ch).find((x) => x.instanceId === first.session!.instanceId && x.a.launcher === "tmux"), 20_000);
+    assert.equal(mine.a.launcherLabel, "tmux");
     await until("pircd has pi1's report", () => pircdLog().includes(" reports tmux session"), 15_000);
     const at = { sessionId: mine.sessionId, instanceId: mine.instanceId };
     const bad = await ask(ch, at, { case: "checkFolder", value: { requestId: "c1", path: join(h.dir, "nowhere") } });
