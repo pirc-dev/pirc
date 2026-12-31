@@ -16,13 +16,14 @@ import { chromium, firefox, webkit, type BrowserType } from "playwright";
 import { phone, v1, version } from "../../extension/test/account-fixture.ts";
 import { nextCounter, phoneJoins, relay, until } from "../../extension/test/join-phone.ts";
 import { Harness, sleep, startPi } from "../../test/harness.ts";
+import { forThisPlatform } from "./engines.ts";
 import { serveHosted, type Served } from "./hosted-serve.ts";
 
-const engines: [string, BrowserType][] = [
+const engines: [string, BrowserType][] = forThisPlatform([
   ["chromium", chromium],
   ["firefox", firefox],
   ["webkit", webkit],
-];
+]);
 const tools = (() => {
   try {
     execFileSync("pi", ["--version"], { stdio: "ignore" });

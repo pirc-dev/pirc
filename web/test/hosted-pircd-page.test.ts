@@ -19,9 +19,10 @@ import { chromium, webkit, type BrowserType } from "playwright";
 import { phone, v1, version } from "../../extension/test/account-fixture.ts";
 import { nextCounter, phoneJoins, relay, until } from "../../extension/test/join-phone.ts";
 import { Harness, sleep, startPi } from "../../test/harness.ts";
+import { forThisPlatform } from "./engines.ts";
 import { serveHosted, type Served } from "./hosted-serve.ts";
 
-const engines: [string, BrowserType][] = [["chromium", chromium], ["webkit", webkit]];
+const engines: [string, BrowserType][] = forThisPlatform([["chromium", chromium], ["webkit", webkit]]);
 
 // A one-page PDF, as small as a PDF goes.
 const PDF = `%PDF-1.1

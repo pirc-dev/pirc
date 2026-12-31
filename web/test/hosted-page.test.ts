@@ -16,13 +16,14 @@ import { chromium, firefox, webkit, type Browser, type BrowserType, type Page } 
 
 import { phone, v1, version } from "../../extension/test/account-fixture.ts";
 import { nextCounter, nextRequest, p, phoneJoins, relay } from "../../extension/test/join-phone.ts";
+import { forThisPlatform } from "./engines.ts";
 import { serveHosted, type Served } from "./hosted-serve.ts";
 
-const engines: [string, BrowserType][] = [
+const engines: [string, BrowserType][] = forThisPlatform([
   ["chromium", chromium],
   ["firefox", firefox],
   ["webkit", webkit],
-];
+]);
 const missing = engines.filter(([, e]) => !existsSync(e.executablePath())).map(([n]) => n);
 const skip = missing.length ? `Playwright's ${missing.join(", ")} not installed` : false;
 
