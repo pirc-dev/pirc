@@ -1,5 +1,18 @@
 // What a session is called and where it runs. A port of web/core/names.ts.
+import 'agents.dart';
 import 'view.dart';
+
+// The agent a session runs, by the name people know it by: as its
+// computer says on the session model, or a bridge says where pi says its
+// version; pi when a pi version is all it says. Null when nothing says,
+// for a neutral word in its place. As web/core/names.ts has it.
+String? agentName(SessionView s) {
+  final a = s.agent;
+  if (a != null && a.isNotEmpty) return agentInfo(a)?.name ?? (s.agentName?.isNotEmpty == true ? s.agentName : null);
+  final bridged = bridgedAgents[s.piVersion];
+  if (bridged != null) return agentInfo(bridged)?.name;
+  return s.piVersion.isNotEmpty ? 'pi' : null;
+}
 
 String folder(String cwd) {
   final parts = cwd.split('/').where((p) => p.isNotEmpty);

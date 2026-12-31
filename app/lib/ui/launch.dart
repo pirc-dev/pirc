@@ -14,6 +14,7 @@ import 'package:flutter/cupertino.dart';
 
 import '../app/model.dart';
 import '../core/fuzzy.dart';
+import '../core/names.dart' show agentName;
 import '../core/protocol.dart';
 import '../core/view.dart';
 import 'agent_mark.dart';
@@ -322,7 +323,7 @@ class _LaunchSheetState extends State<LaunchSheet> {
     if (!mounted) return;
     if (!past.ok || past.result?['kind'] != 'pastSessions') return failed(past.message);
     final saved = [for (final x in past.result!['sessions'] as List) x as Json].where((x) => x['sessionId'] == was.sessionId).firstOrNull;
-    if (saved == null) return failed('pi has no saved session by its ID');
+    if (saved == null) return failed('${agentName(was) ?? 'the agent'} has no saved session by its ID');
     final done = await widget.model.act(id, (r) => SessionMessage(resume: Resume(requestId: r, path: saved['path'] as String)));
     if (!mounted) return;
     if (!done.ok) return failed(done.message);

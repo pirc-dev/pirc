@@ -3,6 +3,7 @@
 // latest notice; an extension's warning or error; a message not sent. Only
 // what happens while the chat is open: not what it showed when it opened,
 // nor earlier items loaded later. A port of web/page/src/said.ts.
+import 'names.dart';
 import 'notices.dart';
 import 'pending.dart';
 import 'view.dart';
@@ -26,10 +27,11 @@ typedef Saying = ({String text, bool urgent});
   final say = <Saying>[];
   final n = s?.notice;
   if (n != null && n.number > was.notice) {
+    final agent = agentName(s!) ?? 'The agent';
     say.add(switch (n.kind) {
-      'failed' => (text: 'pi failed: ${n.text.isNotEmpty ? n.text : 'it gave no reason'}', urgent: true),
-      'question' => (text: 'pi asks: ${n.text.isNotEmpty ? n.text : 'a question in its terminal'}', urgent: false),
-      _ => (text: n.text.isNotEmpty ? 'pi: ${n.text}' : 'pi finished', urgent: false),
+      'failed' => (text: '$agent failed: ${n.text.isNotEmpty ? n.text : 'it gave no reason'}', urgent: true),
+      'question' => (text: '$agent asks: ${n.text.isNotEmpty ? n.text : 'a question in its terminal'}', urgent: false),
+      _ => (text: n.text.isNotEmpty ? '$agent: ${n.text}' : '$agent finished', urgent: false),
     });
   }
   final from = was.last == null ? -1 : items.indexWhere((x) => x.id == was.last);
@@ -42,7 +44,7 @@ typedef Saying = ({String text, bool urgent});
   }
   for (final x in pending) {
     if (!failed.contains(x.key) || was.failed.contains(x.key)) continue;
-    say.add((text: x.state == 'lost' ? 'Not sent: pi stopped first' : 'Not sent: ${x.error?.isNotEmpty == true ? x.error : 'no answer'}', urgent: true));
+    say.add((text: x.state == 'lost' ? 'Not sent: ${(s == null ? null : agentName(s)) ?? 'the agent'} stopped first' : 'Not sent: ${x.error?.isNotEmpty == true ? x.error : 'no answer'}', urgent: true));
   }
   return (heard: heard, say: say);
 }

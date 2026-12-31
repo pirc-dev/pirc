@@ -23,9 +23,10 @@ String cut(String s, int n) {
 Notification? notification(SessionView s) {
   final n = s.notice;
   if (n == null) return null;
+  final agent = agentName(s);
   final body = switch (n.kind) {
-    'failed' => 'Failed: ${n.text.isNotEmpty ? n.text : 'pi gave no reason'}',
-    'question' => 'Asks: ${n.text.isNotEmpty ? n.text : "a question in pi's terminal"}',
+    'failed' => 'Failed: ${n.text.isNotEmpty ? n.text : '${agent ?? 'the agent'} gave no reason'}',
+    'question' => 'Asks: ${n.text.isNotEmpty ? n.text : agent != null ? "a question in $agent's terminal" : 'a question in its terminal'}',
     _ => n.text.isNotEmpty ? n.text : 'Finished',
   };
   final host = s.hostLabel.isNotEmpty ? s.hostLabel : s.hostname;
