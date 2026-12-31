@@ -290,6 +290,54 @@ func TestChannelCaps(t *testing.T) {
 	})
 }
 
+// A closed channel is gone from both ends: the end that closed it is not
+// told of its own close, the other end can no longer send on it, and
+// channels closed one after another never fill the process's cap.
+func TestChannelClosedAtBothEnds(t *testing.T) {
+	h := newHarness(t, func(c *Config) { c.MaxChannelsPerProcess = 2; c.MaxChannelOpensPerMinute = 100 })
+	sa := newSealedAccount(h)
+	closeFrom := func(c *client, id uint64) {
+		c.send(&pb.Frame{Body: &pb.Frame_CloseChannel{CloseChannel: &pb.CloseChannel{ChannelId: id}}})
+	}
+	isClose := func(id uint64) func(*pb.Frame) bool {
+		return func(f *pb.Frame) bool { return f.GetCloseChannel() != nil && f.GetCloseChannel().ChannelId == id }
+	}
+
+	// Closed by the client: the process, told, can no longer send on it.
+	id := open(t, sa.b, sa.hc, sa.hst, "i1")
+	closeFrom(sa.b, id)
+	gotClose(sa.hc, id)
+	sa.b.quiet("a close of its own close", isClose(id))
+	sa.hc.send(msgFrame(id, filled(7, 20)))
+	if e := sa.hc.anError(); e.Code != pb1.ErrorCode_ERROR_CODE_SESSION_NOT_FOUND {
+		t.Errorf("the process after the client's close: %v", e)
+	}
+	sa.b.quiet("a message on a closed channel", func(f *pb.Frame) bool { return f.GetChannelMessage() != nil })
+
+	// Closed by the process: the client, told, can no longer send on it.
+	id = open(t, sa.b, sa.hc, sa.hst, "i1")
+	closeFrom(sa.hc, id)
+	gotClose(sa.b, id)
+	sa.hc.quiet("a close of its own close", isClose(id))
+	sa.b.send(msgFrame(id, filled(8, 20)))
+	if e := sa.b.anError(); e.Code != pb1.ErrorCode_ERROR_CODE_SESSION_NOT_FOUND {
+		t.Errorf("the client after the process's close: %v", e)
+	}
+	sa.hc.quiet("a message on a closed channel", func(f *pb.Frame) bool { return f.GetChannelMessage() != nil })
+
+	// Past the cap of two, one at a time, from either end's close.
+	for i := 0; i < 6; i++ {
+		id := open(t, sa.b, sa.hc, sa.hst, "i1")
+		if i%2 == 0 {
+			closeFrom(sa.b, id)
+			gotClose(sa.hc, id)
+		} else {
+			closeFrom(sa.hc, id)
+			gotClose(sa.b, id)
+		}
+	}
+}
+
 // A device removed: its channels close, PERMISSION_DENIED, on the other
 // end.
 func TestChannelRemoval(t *testing.T) {
