@@ -107,8 +107,14 @@ func TestTrafficDeleted(t *testing.T) {
 	h := newHarness(t, nil)
 	id := h.signUp(newDev(1))
 	c, _ := h.login(newDev(1), id)
-	h.srv.FlushTraffic()
-	if ts, _ := h.cfg.Store.TrafficOn(t0); len(ts) != 1 {
+	// The relay counts a frame once its write returns, which may be after
+	// the client has read it: flushed until the count is stored.
+	var ts []Traffic
+	for deadline := time.Now().Add(5 * time.Second); len(ts) != 1 && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		h.srv.FlushTraffic()
+		ts, _ = h.cfg.Store.TrafficOn(t0)
+	}
+	if len(ts) != 1 {
 		t.Fatalf("traffic %+v", ts)
 	}
 	c.send(&pb.Frame{Body: &pb.Frame_DeleteAccount{DeleteAccount: &pb.DeleteAccount{RequestId: "d"}}})
