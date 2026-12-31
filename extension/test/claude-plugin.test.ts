@@ -256,6 +256,30 @@ test("the tasks running come again in the hello of a reloaded plugin", async () 
   assert.deepEqual(lines.find((l) => l.t === "hello")?.tasks?.map((t: any) => t.id), ["b3"]);
 });
 
+test("where Claude Code's security plugin is seated, the plugin says so after its hello, and the session says each permission prompt is kept from PiRC; where it is not, nothing is said", async () => {
+  const hello = async (plugins: unknown) => {
+    const r = rig();
+    await r.$.state.set({ plugin: "engine", key: "plugins" }, plugins);
+    const lines: any[] = [];
+    const send = r.$.process.send;
+    r.$.process.send = async (x: { text: string }) => (lines.push(JSON.parse(x.text)), send(x));
+    await r.hook("session.start")(r.$, {}, async () => ({}));
+    await r.tick();
+    return { r, kinds: lines.map((l) => l.t) };
+  };
+  const off = await hello([{ name: "pirc", scope: "user", state: "enabled" }, { name: "cc-plugin-privacy", scope: "builtin", state: "enabled" }]);
+  assert.ok(off.kinds.includes("hello"));
+  assert.ok(!off.kinds.includes("kept"));
+  // Listed but turned off is not seated either.
+  assert.ok(!(await hello([{ name: "cc-plugin-sec-default", scope: "builtin", state: "disabled" }])).kinds.includes("kept"));
+  const on = await hello([{ name: "pirc", scope: "user", state: "enabled" }, { name: "cc-plugin-sec-default", scope: "builtin", state: "enabled" }]);
+  assert.ok(on.kinds.indexOf("kept") > on.kinds.indexOf("hello"), `kept after the hello: ${on.kinds}`);
+  assert.match(on.r.state().info?.notice?.text ?? "", /keeps this session's permission prompts from PiRC/);
+  await on.r.hook("session.state")(on.r.$, { status: "waiting", waitingFor: "permission prompt" }, async () => ({}));
+  await on.r.tick();
+  assert.match(on.r.state().info?.state?.waitingText ?? "", /Claude Code keeps from PiRC/);
+});
+
 test("the effort is the person's setting at the start, then the one each step runs at, and a client's choice wins", async () => {
   const r = rig();
   r.$.settings = { read: async ({ key }: { key: string }) => (key === "effortLevel" ? "high" : undefined) };

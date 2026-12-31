@@ -16,6 +16,12 @@
 // permission prompt must reach the client as a question, and the client's
 // answer run the command. sh/check.sh runs this one. Not run unless named.
 //
+// codex: a real Codex terminal on a real `codex app-server`, both on a fake
+// model (fake-openai.ts) in a CODEX_HOME of their own, followed by PiRC's
+// bridge: a prompt from the client, Codex's approval answered there, a turn
+// stopped there, and Codex quit there. sh/check.sh runs this one. Not run
+// unless named.
+//
 // Needs go, tmux, pi and claude on PATH; pi's login for the model's
 // provider in ~/.pi/agent/auth.json (copied into the test pi's own folder,
 // that provider only); Claude Code signed in. Claude Code runs with
@@ -43,12 +49,14 @@ import { PID_FILE, pircdPaths, readRecord } from "../src/pircd/files.ts";
 import { accountFolder, alice, computer, phone, v1, version } from "./account-fixture.ts";
 import { channel, device, signUp } from "./hosted-kit.ts";
 import { fakeAnthropic } from "./fake-anthropic.ts";
+import { fakeOpenAI } from "./fake-openai.ts";
 
 const want = process.argv.slice(2);
 const runPi = !want.length || want.includes("pi");
 const runClaude = !want.length || want.includes("claude");
 const runResume = want.includes("resume");
 const runApproval = want.includes("approval");
+const runCodex = want.includes("codex");
 const PI_MODEL = process.env.PIRC_REAL_PI_MODEL || "zai/glm-5.3-flash";
 const CLAUDE_MODEL = process.env.PIRC_REAL_CLAUDE_MODEL || "haiku";
 
@@ -843,6 +851,106 @@ async function approvalRun(): Promise<void> {
   console.log("  the prompt reached the client, and its answer ran the command");
 }
 
+// --- Codex, on a fake model ------------------------------------------------
+
+async function codexRun(): Promise<void> {
+  step("Codex on a fake model: a prompt, an approval, a stop and a quit, all from the client");
+  const out = join(T, "codex-bridge");
+  execFileSync("bash", [join(repo, "codex/build.sh"), "", out], { cwd: repo, stdio: "inherit" });
+  const work = join(T, "codex-work");
+  const home = join(T, "codex-home");
+  const codexHome = join(home, "codex");
+  const sockFile = join(codexHome, "app-server-control", "app-server-control.sock");
+  mkdirSync(join(codexHome, "app-server-control"), { recursive: true });
+  mkdirSync(work);
+  const marker = join(work, "approved-marker");
+  let slow = 0;
+  const fake = await fakeOpenAI({ trigger: "make the marker", command: "touch approved-marker", slow: () => slow });
+  h.onCleanup(() => fake.close());
+  // On request, in a read-only sandbox: a command asked to run outside it
+  // waits for the person.
+  writeFileSync(join(codexHome, "config.toml"), [
+    'model = "stand-in"', 'model_provider = "standin"', 'approval_policy = "on-request"', 'sandbox_mode = "read-only"', "check_for_update_on_startup = false", "",
+    "[model_providers.standin]", 'name = "stand-in"', `base_url = "${fake.url}"`, 'wire_api = "responses"', "request_max_retries = 0", "stream_max_retries = 0", "",
+    `[projects."${work}"]`, 'trust_level = "trusted"', "",
+  ].join("\n"));
+  const env: NodeJS.ProcessEnv = { ...withoutRex(process.env), CODEX_HOME: codexHome, HOME: home, PIRC_CONFIG: config, PIRC_SERVICE_MANAGER: "none", PIRC_LOG: join(T, "codex-pirc.log"), PLUGIN_DATA: join(home, "plugin"), REX_SERVER: noRex(T) };
+  for (const k of ["TMUX", "TMUX_PANE", "TMUX_TMPDIR", "PIRC_LAUNCH", "HERDR_ENV", "HERDR_PANE_ID", "HERDR_SOCKET_PATH"]) delete env[k];
+  const { spawn } = await import("node:child_process");
+  const { openSync } = await import("node:fs");
+  const server = spawn("codex", ["app-server", "--listen", `unix://${sockFile}`], { env, cwd: work, stdio: ["ignore", openSync(join(home, "server.log"), "w"), openSync(join(home, "server.err"), "w")] });
+  h.onCleanup(() => void (server.exitCode === null && server.signalCode === null && server.kill("SIGTERM")));
+  for (let i = 0; i < 100 && !existsSync(sockFile); i++) await sleep(100);
+  assert.ok(existsSync(sockFile), "codex app-server listens");
+  const sock = `pirc-codex-${process.pid}`;
+  const tmux = (...a: string[]) => execFileSync("tmux", ["-L", sock, "-f", "/dev/null", ...a], { encoding: "utf8", env });
+  h.onCleanup(() => {
+    try {
+      tmux("has-session", "-t", `=${sock}`);
+    } catch {
+      return;
+    }
+    tmux("kill-server");
+  });
+  // A first turn saves the thread, which the bridge follows by its id.
+  tmux("new-session", "-d", "-s", sock, "-x", "160", "-y", "45", "-c", work, ...["CODEX_HOME", "HOME", "PIRC_CONFIG"].flatMap((k) => ["-e", `${k}=${env[k]}`]), "codex", "Reply only READY.");
+  const screen = () => tmux("capture-pane", "-p", "-t", `=${sock}:`);
+  const terminal = Number(tmux("display-message", "-p", "-t", `=${sock}:`, "#{pane_pid}").trim());
+  const walk = (p: string): string[] => (existsSync(p) ? readdirSync(p, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(p, e.name)) : [join(p, e.name)])) : []);
+  let thread = "";
+  for (let i = 0; i < 300 && !thread; i++, await sleep(200)) thread = /([0-9a-f-]{36})\.jsonl$/.exec(walk(join(codexHome, "sessions")).find((f) => f.endsWith(".jsonl")) ?? "")?.[1] ?? "";
+  assert.ok(thread, `the terminal's thread is saved\n${screen()}`);
+  const bridge = spawn(process.execPath, [join(out, "bridge.mjs"), thread], { env, cwd: work, stdio: ["ignore", openSync(join(home, "bridge.out"), "w"), openSync(join(home, "bridge.err"), "w")] });
+  h.onCleanup(() => void (bridge.exitCode === null && bridge.signalCode === null && bridge.kill("SIGTERM")));
+  const why = (e: unknown) => new Error(`${(e as Error).message}\n--- screen ---\n${screen()}\n--- model requests ---\n${fake.requests.join("\n")}\n--- bridge ---\n${(() => { try { return readFileSync(join(home, "bridge.err"), "utf8").slice(-2000); } catch { return ""; } })()}`);
+  const k = await (async () => {
+    const deadline = Date.now() + 90_000;
+    for (;;) {
+      if (!ch && endpoint()) await connect();
+      await drain();
+      const found = [...sessions].find(([kk, info]) => !gone.has(kk) && info.folder === work)?.[0];
+      if (found) return found;
+      if (Date.now() > deadline) throw why(new Error("Codex's session never came"));
+      await sleep(500);
+    }
+  })();
+  const x = await subscribe(k);
+
+  // A prompt from the client; Codex's approval, at the terminal and the client.
+  await command(x, { prompt: { text: "make the marker" } }, "the prompt").catch((e) => { throw why(e); });
+  const req = await until("the approval at the client", () => x.s.requests.find((r) => r.kind.case === "permission"), 60_000).catch((e) => { throw why(e); });
+  assert.match(screen(), /Would you like to run the following command\?/, "the terminal shows the approval too");
+  await answerRequests(x);
+  await until("the command run, on the client's answer", () => existsSync(marker), 30_000).catch((e) => { throw why(e); });
+  await until("the approval closed", () => !x.s.requests.some((r) => r.id === req.id), 20_000).catch((e) => { throw why(e); });
+  await until("the turn over", () => status(x) === 1, 30_000).catch((e) => { throw why(e); });
+  assert.ok(fake.requests.some((r) => r.includes("after-call")), "the command's output went back to the model");
+  console.log("  the approval reached the client, and its answer ran the command");
+
+  // A turn stopped from the client while the model has not answered.
+  slow = 60_000;
+  await command(x, { prompt: { text: "take your time" } }, "the slow prompt").catch((e) => { throw why(e); });
+  await until("the slow turn working", () => status(x) === 2, 30_000).catch((e) => { throw why(e); });
+  await command(x, { action: { id: "stop" } }, "stop").catch((e) => { throw why(e); });
+  await until("the turn stopped", () => status(x) === 1, 30_000).catch((e) => { throw why(e); });
+  slow = 0;
+  console.log("  a turn stopped from the client");
+
+  // Quit from the client: the terminal's Codex exits, and the session goes.
+  await command(x, { action: { id: "quit" } }, "quit").catch((e) => { throw why(e); });
+  const alive = () => {
+    try {
+      process.kill(terminal, 0);
+      return /Pane is dead/.test(screen()) ? false : true;
+    } catch {
+      return false;
+    }
+  };
+  await until("the terminal's Codex gone", () => !alive() || !/OpenAI Codex/.test(screen()), 30_000).catch((e) => { throw why(e); });
+  await until("the session gone at the client", () => gone.has(k), 120_000).catch((e) => { throw why(e); });
+  console.log("  Codex quit from the client");
+}
+
 let code = 1;
 try {
   await a.ready();
@@ -851,6 +959,7 @@ try {
   if (runClaude) await claudeRun();
   if (runResume) await resumeRun();
   if (runApproval) await approvalRun();
+  if (runCodex) await codexRun();
   code = 0;
   console.log("ok");
 } catch (e) {

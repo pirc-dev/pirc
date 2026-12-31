@@ -108,14 +108,21 @@ else
   echo "skipped: needs pi and tmux on PATH"
 fi
 
-step "end to end: Claude Code on a fake model, its permission prompt answered from a client"
-# A real Claude Code with the plugin, its own folder and a fake model (no
-# login, no cost): the prompt must reach the client, and the answer run.
-if command -v claude >/dev/null && command -v tmux >/dev/null && command -v go >/dev/null; then
-  echo "claude $(claude --version)"
-  node --experimental-transform-types --no-warnings extension/test/real-agents-e2e.ts approval
+step "end to end: Claude Code and Codex on fake models, driven from a client"
+# Each real agent with PiRC, in folders of its own, on a fake model (no
+# login, no cost). Claude Code: its permission prompt reaches the client and
+# the answer runs. Codex: a prompt, its approval, a stop and a quit, all
+# from the client.
+fake_agents=""
+command -v claude >/dev/null && fake_agents="approval"
+command -v codex >/dev/null && fake_agents="$fake_agents codex"
+if [ -n "$fake_agents" ] && command -v tmux >/dev/null && command -v go >/dev/null; then
+  command -v claude >/dev/null && echo "claude $(claude --version)"
+  command -v codex >/dev/null && echo "$(codex --version)"
+  # shellcheck disable=SC2086
+  node --experimental-transform-types --no-warnings extension/test/real-agents-e2e.ts $fake_agents
 else
-  echo "skipped: needs claude, tmux and go on PATH"
+  echo "skipped: needs claude or codex, and tmux and go, on PATH"
 fi
 
 step "end to end: restarting, moving and renaming an agent's tab in Rex, tmux and herdr"
