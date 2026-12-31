@@ -1373,6 +1373,25 @@ test("the plugin says Claude Code's security plugin is seated: a notice at once,
   assert.equal(flush().info?.notice?.number, before);
 });
 
+test("Copy last reply: a client that asks gets the latest reply's text; with none, it is refused", async () => {
+  const { c, cmd } = rig();
+  const got = async () => {
+    const r = await cmd({ case: "action", value: { id: "copy" } });
+    return r.body.case === "accepted" ? ["ok", r.body.value.text] : [r.body.case, r.body.case === "rejection" ? r.body.value.code : 0];
+  };
+  // The history's reply, then a newer one from a turn.
+  assert.deepEqual(await got(), ["ok", "Looking."]);
+  for (const l of [
+    { t: "user", text: "and now?" },
+    { t: "turn_start" },
+    { t: "step_start", model: "claude-sonnet-5-5" },
+    { t: "delta", kind: "text", block: 0, text: "All green." },
+    { t: "step_end", answer: "All green.", stopReason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } },
+    { t: "turn_end", aborted: false, reason: "answer" },
+  ]) c.onLine(l);
+  assert.deepEqual(await got(), ["ok", "All green."]);
+});
+
 test("a prompt queued for after the turn is held here, shown queued, and sent once the turn ends", async () => {
   const { c, plugin, cmd, flush } = rig();
   c.onLine({ t: "turn_start" });

@@ -126,6 +126,15 @@ function rig(steps: Step[] = []) {
   return { a, cmd, flush, typed, tick, show: (s: string) => void (shown = s) };
 }
 
+test("Copy last reply: a client that asks gets the latest reply's text; with none, it is refused", async () => {
+  const copy = async (cmd: (b: any) => Promise<any>) => {
+    const r = await cmd({ case: "action", value: { id: "copy" } });
+    return r.body.case === "accepted" ? r.body.value.text : `refused ${r.body.case}`;
+  };
+  assert.match(await copy(rig().cmd), /^refused/);
+  assert.equal(await copy(rig([user(0, "hi"), reply(1, STATUS.done, "hello", "greeting back")]).cmd), "hello");
+});
+
 test("the conversation as found: its history, the model, and idle", () => {
   const { flush } = rig([user(0, "hi"), reply(1, STATUS.done, "hello", "greeting back")]);
   const s = flush();

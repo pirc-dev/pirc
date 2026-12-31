@@ -8,7 +8,7 @@ import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { Place } from "@pirc/protocol";
 import { agent } from "@pirc/protocol/agents";
 import type { Attachment, EntrySchema, FileChange, Option, Request, RequestSchema } from "@pirc/protocol/session";
-import { AttachmentSchema, OptionSchema } from "@pirc/protocol/session";
+import { AttachmentSchema, conversation, latestReply, OptionSchema } from "@pirc/protocol/session";
 import type { PastSessionsSchema } from "@pirc/protocol/v2";
 
 import { splitAttachments, withAttachments, type Saved } from "../attachments.ts";
@@ -794,6 +794,7 @@ export class CodexSession {
         { id: "clear", label: "New chat", available: !this.working, unavailableReason: this.working ? "stop the turn first" : "" },
         { id: "quit", label: "Quit Codex", available: !this.working, unavailableReason: this.working ? "stop the turn first" : "" },
         { id: "rename", label: "Rename", available: true, takes: [2] },
+        { id: "copy", label: "Copy last reply", available: true },
         { id: "mute", label: "Mute", available: !info?.muted },
         { id: "unmute", label: "Unmute", available: !!info?.muted },
         { id: "pin", label: "Pin", available: true },
@@ -1561,6 +1562,12 @@ export class CodexSession {
             return this.typeCommand("clear");
           case "quit":
             return this.typeCommand("quit");
+          case "copy": {
+            // A client copies the reply it shows; one that asks gets its text.
+            const text = latestReply(conversation(this.model.state).entries);
+            if (!text) throw new Refused(GONE, "there is no reply to copy");
+            return text;
+          }
           case "rename": {
             const name = a.text.trim();
             if (!name) throw new Refused(INVALID, "a name, please");

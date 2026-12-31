@@ -33,7 +33,9 @@ test("a /clear does not end the bridge: the next hello is the session in its pla
     await new Promise((r) => setTimeout(r, 1500));
     assert.equal(exited, false, "the bridge went on after the /clear");
     line({ t: "end", reason: "prompt_input_exit" });
-    await Promise.race([gone, new Promise((r) => setTimeout(r, 5000))]);
+    // Measured from half a second to 7.6 s on a busy computer: the bridge
+    // is still taking the hellos before it.
+    await Promise.race([gone, new Promise((r) => setTimeout(r, 20_000))]);
     assert.equal(exited, true, "the bridge went when Claude Code did");
   } finally {
     rmSync(dir, { recursive: true, force: true });

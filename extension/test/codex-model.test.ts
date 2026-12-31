@@ -47,6 +47,20 @@ function rig(turns: unknown[] = [], place?: () => Place | undefined) {
   return { c, n, cmd, flush, rpcs, answers, marks, sent };
 }
 
+test("Copy last reply: a client that asks gets the latest reply's text; with none, it is refused", async () => {
+  const copy = async (cmd: (b: any) => Promise<any>) => {
+    const r = await cmd({ case: "action", value: { id: "copy" } });
+    return r.body.case === "accepted" ? r.body.value.text : `refused ${r.body.case}`;
+  };
+  const none = rig();
+  assert.match(await copy(none.cmd), /^refused/);
+  const some = rig([{ id: "turn-a", status: "completed", items: [
+    { type: "userMessage", id: "i1", content: [{ type: "text", text: "list the files" }] },
+    { type: "agentMessage", id: "i2", text: "Two files." },
+  ] }]);
+  assert.equal(await copy(some.cmd), "Two files.");
+});
+
 test("the session as resumed: its info, settings and history from the thread's turns", () => {
   const { flush } = rig([
     {

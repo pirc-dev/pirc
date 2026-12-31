@@ -15,7 +15,7 @@ import { agent } from "@pirc/protocol/agents";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { Place } from "@pirc/protocol";
 import type { Attachment, EntrySchema, Option, Request } from "@pirc/protocol/session";
-import { AttachmentSchema, OptionSchema } from "@pirc/protocol/session";
+import { AttachmentSchema, conversation, latestReply, OptionSchema } from "@pirc/protocol/session";
 
 import { withAttachments, type Saved } from "../attachments.ts";
 import { ANSWERED, ANSWERED_OUTSIDE, BUSY, FAILED, GONE, INVALID, ModelSession, NOT_OFFERED, pinPlace, Refused, WITHDRAWN, type Handler } from "../model/session.ts";
@@ -822,6 +822,7 @@ export class AgySession {
     this.model.actions({
       actions: [
         { id: "stop", label: "Stop", available: this.working && !!this.o.terminal, unavailableReason: !this.o.terminal ? (this.o.noTerminal ?? "") : this.working ? "" : "nothing is running" },
+        { id: "copy", label: "Copy last reply", available: true },
         ...TYPED.map((t) => ({ id: t.id, label: t.label, takes: t.id === "rename" ? [2] : [], available: !!this.o.terminal && !this.working, unavailableReason: !this.o.terminal ? (this.o.noTerminal ?? "") : this.working ? "stop the turn first" : "" })),
         { id: "mute", label: "Mute", available: !info?.muted },
         { id: "unmute", label: "Unmute", available: !!info?.muted },
@@ -1072,6 +1073,12 @@ export class AgySession {
             if (a.id === "clear") this.typed = "clear";
             await t.type(`/${a.id === "quit" ? "exit" : a.id}`);
             return;
+          }
+          case "copy": {
+            // A client copies the reply it shows; one that asks gets its text.
+            const text = latestReply(conversation(this.model.state).entries);
+            if (!text) throw new Refused(GONE, "there is no reply to copy");
+            return text;
           }
           case "mute":
           case "unmute":

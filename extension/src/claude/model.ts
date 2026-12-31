@@ -8,7 +8,7 @@ import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { Place } from "@pirc/protocol";
 import { agent } from "@pirc/protocol/agents";
 import type { Attachment, EntrySchema, FileChange, Option, Prompt, Request } from "@pirc/protocol/session";
-import { AttachmentSchema, OptionSchema, PromptSchema } from "@pirc/protocol/session";
+import { AttachmentSchema, conversation, latestReply, OptionSchema, PromptSchema } from "@pirc/protocol/session";
 
 import { cutText, fileChange, images } from "../pi/items.ts";
 import { placeInfo } from "../place.ts";
@@ -814,6 +814,7 @@ export class ClaudeSession {
         { id: "stop", label: "Stop", available: this.working, unavailableReason: this.working ? "" : "nothing is running" },
         { id: "compact", label: "Compact", available: !this.working, unavailableReason: this.working ? "stop the turn first" : "", takes: [2] },
         { id: "rename", label: "Rename", available: true, takes: [2] },
+        { id: "copy", label: "Copy last reply", available: true },
         // Claude Code's /reload-plugins: the plugin and its bridge, as installed now.
         { id: "claude-code/reload", label: "Reload", available: !this.working, unavailableReason: this.working ? "stop the turn first" : "" },
         // Claude Code's /clear: a new conversation, which takes this one's place.
@@ -1154,6 +1155,12 @@ export class ClaudeSession {
             this.namingTurn = this.turn;
             this.model.infoChange({ name: this.name });
             return;
+          case "copy": {
+            // A client copies the reply it shows; one that asks gets its text.
+            const text = latestReply(conversation(this.model.state).entries);
+            if (!text) throw new Refused(GONE, "there is no reply to copy");
+            return text;
+          }
           case "claude-code/reload":
             await must({ c: "reload" });
             return;
