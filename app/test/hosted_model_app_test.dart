@@ -111,8 +111,11 @@ void main() {
     await tester.runAsync(() => addComputer(store, prefs, computer));
     await tester.runAsync(() => computer.until((l) => l == 'ready'));
     String? id() => model(tester).sessions.where((s) => model(tester).client.refOf(s.id)?.sessionId == 's-a').firstOrNull?.id;
-    await until(tester, () => id() != null);
-    expect(id(), isNotNull, reason: shown(tester));
+    // Its row drawn, not only the session known: the list shows it a frame
+    // or more later.
+    bool row() => id() != null && find.byKey(ValueKey('swipe ${id()}')).evaluate().isNotEmpty;
+    await until(tester, row);
+    expect(row(), isTrue, reason: shown(tester));
 
     // Opened from the list: its chat, from the state the link holds.
     await tester.tap(find.byKey(ValueKey('swipe ${id()}')));
@@ -150,8 +153,9 @@ void main() {
     await tester.runAsync(() => addComputer(store, prefs, computer));
     await tester.runAsync(() => computer.until((l) => l == 'ready', timeout: const Duration(seconds: 60)));
     String? id() => model(tester).sessions.where((s) => s.cwd.isNotEmpty).firstOrNull?.id;
-    await until(tester, () => id() != null, tries: 300);
-    expect(id(), isNotNull, reason: shown(tester));
+    bool row() => id() != null && find.byKey(ValueKey('swipe ${id()}')).evaluate().isNotEmpty;
+    await until(tester, row, tries: 300);
+    expect(row(), isTrue, reason: shown(tester));
 
     await tester.tap(find.byKey(ValueKey('swipe ${id()}')));
     await until(tester, () => find.byType(ChatScreen).evaluate().isNotEmpty && model(tester).client.isModel(id()!));
