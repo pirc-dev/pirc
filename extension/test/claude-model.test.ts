@@ -63,6 +63,24 @@ function rig(more: Partial<ConstructorParameters<typeof ClaudeSession>[0]> = {},
   return { c, sent, plugin, cmd, flush };
 }
 
+test("hello: the history's last message is the session's latest, with its time", () => {
+  const { flush } = rig();
+  const s = flush();
+  assert.deepEqual([s.info?.latest?.from, s.info?.latest?.text, s.info?.latest?.at], [0, "Looking.", 1_700_000_005_000n]);
+});
+
+test("hello: a history ending on the person's prompt previews it as theirs", () => {
+  const sent: SessionEvent[] = [];
+  const c = new ClaudeSession({ version: "1", models: MODELS, command: async () => ({ ok: true, text: "" }), emit: (b) => sent.push(...b), savePhoto: () => "", title: () => "", stamps: () => new Map([["a-1", 1_700_000_000_000], ["u-2", 1_700_000_009_000]]), now: () => 1_800_000_000_000 });
+  c.onLine({ t: "hello", sessionId: "s1", cwd: "/w", transcript: "/t.jsonl", model: "claude-sonnet-5-5", history: [
+    { role: "assistant", uuid: "a-1", text: "Done." },
+    { role: "user", uuid: "u-2", text: "ship it" },
+  ] });
+  c.model.flush();
+  const s = reduce(emptyState(), sent);
+  assert.deepEqual([s.info?.latest?.from, s.info?.latest?.text, s.info?.latest?.at], [1, "ship it", 1_700_000_009_000n]);
+});
+
 test("hello: info, settings, actions and the history as entries, typed commands kept and their output left out", () => {
   const { c, flush } = rig();
   const s = flush();

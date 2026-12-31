@@ -273,6 +273,28 @@ test("a turn that fails while its reply streams: the error is on that reply, and
   assert.deepEqual([e.kind.value.blocks[0]?.text, e.kind.value.stopReason, e.kind.value.error], ["Half a", 5, "stream disconnected\n\nafter 5 tries"]);
 });
 
+test("the session as resumed: its history's last message is its latest, with the last time the history keeps", () => {
+  const { flush } = rig([
+    {
+      id: "turn-a", status: "completed", items: [
+        { type: "userMessage", id: "i1", content: [{ type: "text", text: "list the files" }], startedAtMs: 1_700_000_000_000 },
+        { type: "agentMessage", id: "i2", text: "Two files." },
+      ],
+    },
+  ]);
+  const s = flush();
+  assert.deepEqual([s.info?.latest?.from, s.info?.latest?.text, s.info?.latest?.at], [0, "Two files.", 1_700_000_000_000n]);
+});
+
+test("the session as resumed: a history ending on the person's message previews it as theirs", () => {
+  const { flush } = rig([
+    { id: "turn-a", status: "completed", items: [{ type: "agentMessage", id: "i1", text: "Done.", startedAtMs: 1_700_000_000_000 }] },
+    { id: "turn-b", status: "interrupted", items: [{ type: "userMessage", id: "i2", content: [{ type: "text", text: "ship it" }], startedAtMs: 1_700_000_009_000 }] },
+  ]);
+  const s = flush();
+  assert.deepEqual([s.info?.latest?.from, s.info?.latest?.text, s.info?.latest?.at], [1, "ship it", 1_700_000_009_000n]);
+});
+
 test("a failed turn in the history read again ends on Codex's words too", () => {
   const { flush } = rig([
     { id: "turn-a", status: "failed", completedAt: 1_700_000_100, error: { message: LIMIT }, items: [{ type: "userMessage", id: "i1", content: [{ type: "text", text: "go on" }], startedAtMs: 1_700_000_000_000 }] },

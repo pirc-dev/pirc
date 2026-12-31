@@ -13,6 +13,7 @@ import type { PastSessionsSchema } from "@pirc/protocol/v2";
 
 import { splitAttachments, withAttachments, type Saved } from "../attachments.ts";
 import { bytesAsked, bytesReply } from "../model/detail.ts";
+import { historyLatest, previewText } from "../model/latest.ts";
 import { ANSWERED, ANSWERED_OUTSIDE, BUSY, DISMISSED, FAILED, GONE, INVALID, ModelSession, NOT_OFFERED, pinPlace, Refused, WITHDRAWN, type Handler } from "../model/session.ts";
 import { nextNumber, noticeText, plainText } from "../notice.ts";
 import { cutText, diffCounts, images, tailText } from "../pi/items.ts";
@@ -405,6 +406,9 @@ export class CodexSession {
       }
     }
     this.model.write(out);
+    // The history's last message is the session's latest, for a list.
+    const latest = historyLatest(out);
+    if (latest) this.model.infoChange({ latest });
   }
 
   // --- what the app server says -----------------------------------------------
@@ -1713,14 +1717,6 @@ function fileShown(f: Pick<Saved, "name" | "mimeType" | "size">): Attachment {
 export function photoType(path: string): string {
   const ext = /\.([a-z0-9]+)$/.exec(path)?.[1] ?? "png";
   return `image/${ext === "jpg" ? "jpeg" : ext}`;
-}
-
-function previewText(text: string, attachments: Attachment[]): string {
-  if (text) return text.slice(0, 300);
-  const photos = attachments.filter((a) => a.mediaType.startsWith("image/")).length;
-  const files = attachments.length - photos;
-  if (files) return files > 1 ? `${files} files` : `A file: ${attachments.find((a) => !a.mediaType.startsWith("image/"))!.name}`;
-  return photos > 1 ? `${photos} images` : photos ? "An image" : "";
 }
 
 // Codex's words for a failed turn, as its terminal shows them.
