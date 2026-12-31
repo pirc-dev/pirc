@@ -359,7 +359,15 @@ export function Composer(p: {
                   setAt((i) => (i + (e.key === "ArrowDown" ? 1 : found.length - 1)) % found.length);
                   return;
                 }
-                if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+                // Tab completes the name and runs nothing, as in a shell;
+                // Enter runs the command.
+                if (e.key === "Tab") {
+                  e.preventDefault();
+                  setShut(undefined);
+                  setText(`/${found[Math.min(at, found.length - 1)].name} `);
+                  return;
+                }
+                if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
                   choose(found[Math.min(at, found.length - 1)]);
                   return;

@@ -4528,6 +4528,17 @@ void main() {
     // A space ends the lookup: the menu goes.
     expect(find.textContaining('Compact the conversation', findRichText: true), findsNothing);
 
+    // Tab, from a keyboard, completes the name and runs nothing.
+    await tester.enterText(box, '/rel');
+    await tester.pump();
+    await tester.pump();
+    final tabbed = sent.length;
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    expect(tester.widget<CupertinoTextField>(box).controller!.text, '/reload ');
+    expect(sent.skip(tabbed).where((f) => f.hasRouted() && SessionMessage.fromBuffer(f.routed.payload).hasPrompt()), isEmpty);
+    expect(find.textContaining('Reload extensions', findRichText: true), findsNothing);
+
     await tester.enterText(box, '/rel');
     await tester.pump();
     await tester.pump();

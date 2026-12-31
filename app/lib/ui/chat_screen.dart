@@ -2339,7 +2339,15 @@ class _ComposerState extends State<_Composer> with WidgetsBindingObserver {
         setState(() => _at = (_at + (k == LogicalKeyboardKey.arrowDown ? 1 : found.length - 1)) % found.length);
         return KeyEventResult.handled;
       }
-      if (k == LogicalKeyboardKey.tab || (isReturn(e) && !HardwareKeyboard.instance.isShiftPressed)) {
+      // Tab completes the name and runs nothing, as in a shell; Return runs
+      // the command.
+      if (k == LogicalKeyboardKey.tab) {
+        final name = '/${found[math.min(_at, found.length - 1)].name} ';
+        _shut = null;
+        widget.text.value = TextEditingValue(text: name, selection: TextSelection.collapsed(offset: name.length));
+        return KeyEventResult.handled;
+      }
+      if (isReturn(e) && !HardwareKeyboard.instance.isShiftPressed) {
         _choose(found[math.min(_at, found.length - 1)]);
         return KeyEventResult.handled;
       }
