@@ -18,7 +18,7 @@ import 'sheet.dart';
 // How long a restarted agent has to connect again.
 const _connectMs = 45000;
 
-const _kinds = {'rex': 'Rex', 'tmux': 'tmux', 'herdr': 'herdr', 'zellij': 'zellij'};
+const _kinds = {'rex': 'Rex', 'tmux': 'tmux', 'herdr': 'herdr', 'zellij': 'zellij', 'cmux': 'cmux'};
 
 /// Restart, or Move to: `move` lists the groups to pick from.
 class RelocateSheet extends StatefulWidget {

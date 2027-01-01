@@ -84,7 +84,7 @@ test("a restart where its pane cannot take it opens a tab beside it, named as it
 test("a restart is refused, saying why, where it cannot be done", async () => {
   const f = fakeRelocator();
   await assert.rejects(moves({ relocator: f.relocator }, null).m.restart("i1", "s1", "L"), /no such session/);
-  await assert.rejects(moves({ relocator: f.relocator }, state(), report({ tmux: undefined })).m.restart("i1", "s1", "L"), /none of Rex, tmux, herdr and zellij/);
+  await assert.rejects(moves({ relocator: f.relocator }, state(), report({ tmux: undefined })).m.restart("i1", "s1", "L"), /none of Rex, tmux, herdr, zellij and cmux/);
   await assert.rejects(moves({ relocator: f.relocator }, state(), report({ agentPid: undefined })).m.restart("i1", "s1", "L"), /which process/);
   await assert.rejects(moves({ relocator: f.relocator }, state({ pastId: "" })).m.restart("i1", "s1", "L"), /cannot resume/);
   assert.deepEqual(f.calls, [], "nothing was stopped");

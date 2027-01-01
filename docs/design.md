@@ -219,7 +219,8 @@ Within this:
     alone, for a place whose structure the extension does not know.
   - **Built in**, detected from the environment, Rex first, then herdr,
     then zellij, then tmux, since herdr and zellij can run inside tmux and
-    are then the nearer:
+    are then the nearer, then cmux, a terminal window the others can run
+    in:
     - **Rex** by `REX_BLOCK`, the block's ID, and `REX_SERVER`, its
       server's address where set (else Rex's default server). Every call
       goes through Rex's own command (the one in `REX_BIN_DIR`, else `rex`
@@ -251,6 +252,16 @@ Within this:
       nothing of a pane that is not there, and moves no pane to another
       session, so a move there is a restart.
     - **tmux** by `$TMUX_PANE` (one `tmux display-message` for the names).
+    - **cmux** by `CMUX_SURFACE_ID` and `CMUX_SOCKET_PATH` (one `cmux
+      tree` for the tab's workspace, title and number, all by cmux's IDs,
+      which a rename or a move leaves as they are). cmux lets only
+      programs started inside it use its socket unless its socket mode is
+      `automation`: pircd, started outside it, needs that setting, and
+      says so when refused. cmux closes a tab whose program ended (one
+      that ended at once stays, marked as exited) and a workspace with its
+      last tab, a moment later; a restart in place makes the workspace
+      again by its name when it has closed. It moves a running tab to
+      another workspace.
     Other multiplexers (wezterm, kitty) are left to extensions.
     Each built-in multiplexer is one adapter (`extension/src/terminals/`)
     behind one interface for everything PiRC asks of it: where a process

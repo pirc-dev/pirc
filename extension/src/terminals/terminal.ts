@@ -1,5 +1,5 @@
 // What PiRC needs of a terminal program an agent runs in (Rex, tmux,
-// herdr, zellij): one adapter each, in this folder, so that nothing else asks
+// herdr, zellij, cmux): one adapter each, in this folder, so that nothing else asks
 // which program it is. An adapter does these things, and no more:
 //
 //   where    where a process runs: its place (group, tab, names), the pane
@@ -22,7 +22,7 @@ import type { Pane } from "../pane.ts";
 import type { PlaceFollow } from "../place.ts";
 import type { Found, Shape, Start } from "../relocate.ts";
 
-export type Kind = "rex" | "tmux" | "herdr" | "zellij";
+export type Kind = "rex" | "tmux" | "herdr" | "zellij" | "cmux";
 
 /** A program's part of a launch report: its own field, and no other. */
 export type ReportPart = Partial<Pick<Report, Kind>>;
@@ -74,7 +74,7 @@ export type HowOf = (via: "typed" | "script" | undefined, root: boolean) => Shap
 
 export interface Terminal {
   readonly kind: Kind;
-  // As people read it: "Rex", "tmux", "herdr", "zellij".
+  // As people read it: "Rex", "tmux", "herdr", "zellij", "cmux".
   readonly name: string;
   // The variables a process in it has, that say where: those a bridge
   // started for it needs (pircd/agy-find.ts), and the one that alone says

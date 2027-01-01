@@ -1074,7 +1074,7 @@ void main() {
     expect(find.text('A new window in tmux session work'), findsOneWidget);
     expect(find.descendant(of: find.byType(LaunchSheet), matching: find.text('SERVER')), findsOneWidget);
     expect(find.text("Can't start one here"), findsOneWidget);
-    expect(find.text('nothing there can start one: pi starts agents while it runs in Rex, herdr, zellij or tmux, or with none running once /pirc launcher has run there; Claude Code, only while one of its sessions is open there'), findsOneWidget);
+    expect(find.text('nothing there can start one: pi starts agents while it runs in Rex, herdr, zellij, tmux or cmux, or with none running once /pirc launcher has run there; Claude Code, only while one of its sessions is open there'), findsOneWidget);
     await tester.tap(find.descendant(of: find.byType(LaunchSheet), matching: find.text('work')));
     await tester.pumpAndSettle();
     expect(find.text('Opens in laptop › work'), findsOneWidget);

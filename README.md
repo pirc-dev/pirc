@@ -40,7 +40,7 @@
   asks something.
 
 PiRC attaches to the agents you already run, in your terminal, in
-[Rex](https://superlogical.com/rex), herdr, zellij or tmux. It doesn't run them
+[Rex](https://superlogical.com/rex), herdr, zellij, tmux or cmux. It doesn't run them
 for you, and the terminal keeps working as before.
 
 ## Any model, any agent

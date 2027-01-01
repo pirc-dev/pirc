@@ -376,7 +376,7 @@ class _ActionsState extends State<SessionActions> {
       if (widget.model.client.relocates(s.id))
         SheetGroup(children: [
           SheetRow(label: 'Restart ${_agent(s)}', sub: 'Stops it and starts it again on this session, in its terminal', onTap: () => setState(() => _mode = _Mode.restart)),
-          SheetRow(label: 'Move to…', sub: 'Another Rex, tmux or zellij session, or herdr workspace', onTap: () => setState(() => _mode = _Mode.move)),
+          SheetRow(label: 'Move to…', sub: 'Another Rex, tmux or zellij session, or herdr or cmux workspace', onTap: () => setState(() => _mode = _Mode.move)),
         ]),
       if (takes(s, 'stop') || (s.launcher != null && widget.open != null))
         SheetGroup(children: [

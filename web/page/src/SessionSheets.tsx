@@ -280,7 +280,7 @@ export function Actions(p: {
       {m?.relocates && (
         <SheetGroup>
           <SheetRow label={`Restart ${agent}`} sub="Stops it and starts it again on this session, in its terminal" onClick={() => setMode("restart")} />
-          <SheetRow label="Move to…" sub="Another Rex, tmux or zellij session, or herdr workspace" onClick={() => setMode("move")} />
+          <SheetRow label="Move to…" sub="Another Rex, tmux or zellij session, or herdr or cmux workspace" onClick={() => setMode("move")} />
         </SheetGroup>
       )}
       <SheetGroup>

@@ -210,7 +210,7 @@ test("a pi's own report: its Rex block alone when it runs in one, else herdr's o
   assert.deepEqual(failing.tmux, { socket: "/t", pane: "%1", session: "s", window: "w" });
 });
 
-test("what the environment alone says: herdr's or zellij's pane before tmux's, Rex's block only once found", () => {
+test("what the environment alone says: herdr's or zellij's pane before tmux's, tmux's before cmux's, Rex's block only once found", () => {
   const env = { PATH: "/bin", TMUX: "/t,1,0", TMUX_PANE: "%1", HERDR_ENV: "1", HERDR_SOCKET_PATH: "/h.sock", HERDR_PANE_ID: "p1", REX_BLOCK: "block:1" };
   const both = envReport(env);
   assert.deepEqual(both.herdr, { socket: "/h.sock", pane: "p1", workspace: "" });
@@ -226,6 +226,12 @@ test("what the environment alone says: herdr's or zellij's pane before tmux's, R
   const bare = envReport({ PATH: "/bin", ZELLIJ: "0", ZELLIJ_SESSION_NAME: "z", ZELLIJ_PANE_ID: "3", TMPDIR: "/tmpx" }).zellij;
   assert.deepEqual([bare?.sockets, bare?.cache], [`/tmpx/zellij-${process.getuid!()}`, ""]);
   if (process.platform === "linux") assert.equal(envReport({ PATH: "/bin", ZELLIJ: "0", ZELLIJ_SESSION_NAME: "z", ZELLIJ_PANE_ID: "3", XDG_RUNTIME_DIR: "/run/u" }).zellij?.sockets, "/run/u/zellij");
+  // cmux is a window the others run in: tmux inside it is the nearer.
+  const cx = { CMUX_SOCKET_PATH: "/c.sock", CMUX_WORKSPACE_ID: "W1", CMUX_SURFACE_ID: "S1" };
+  assert.deepEqual(envReport({ PATH: "/bin", ...cx }).cmux, { socket: "/c.sock", workspace: "W1", surface: "S1" });
+  const tmuxInCmux = envReport({ ...env, HERDR_ENV: "", ...cx });
+  assert.deepEqual([tmuxInCmux.tmux?.pane, tmuxInCmux.cmux], ["%1", undefined]);
+  assert.equal(envReport({ PATH: "/bin", ...cx, CMUX_SURFACE_ID: undefined }).cmux, undefined, "a socket alone is no cmux tab");
   const found = envReport(env, [], rexPart({ server: "unix:///r", block: "block:1", sessionId: "session:1", session: "s", window: "w" }));
   assert.deepEqual(Object.keys(found).filter((k) => k === "rex" || k === "tmux" || k === "herdr" || k === "zellij"), ["rex"]);
   assert.deepEqual(envReport({ PATH: "/bin" }).tmux ?? envReport({ PATH: "/bin" }).herdr ?? envReport({ PATH: "/bin" }).rex, undefined);

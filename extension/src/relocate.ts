@@ -67,9 +67,9 @@ export interface Found {
   name: string;
   number?: number;
   // The Rex server's address, the tmux server's socket, the herdr socket,
-  // zellij's folders (zellij.ts, Folders).
+  // zellij's folders (zellij.ts, Folders), the cmux socket.
   server: string;
-  // The Rex session's ID, the tmux session's ($N), the herdr workspace's.
+  // The Rex session's ID, the tmux session's ($N), the herdr or cmux workspace's.
   target: string;
 }
 
@@ -91,7 +91,7 @@ export interface Shape {
   index: number;
   // Rex: the session the tab is in now (a move changes it).
   session?: string;
-  // herdr: the tab's ID, and the workspace's ID and name.
+  // herdr and cmux: the tab's ID, and the workspace's ID and name.
   tab?: string;
   workspace?: string;
   workspaceName?: string;
@@ -196,7 +196,7 @@ export class Relocator {
     };
     const howOf = (via: "typed" | "script" | undefined, root: boolean): Shape["how"] => (via === "typed" ? "typed" : via === "script" || root ? "replaced" : "beside");
     const t = this.at(r);
-    if (!t) throw new Error("the agent runs in none of Rex, tmux, herdr and zellij");
+    if (!t) throw new Error("the agent runs in none of Rex, tmux, herdr, zellij and cmux");
     return t.shape(this.tools(r), r, pid, parent.ppid, viaShell, howOf);
   }
 

@@ -16,14 +16,16 @@
 //
 // zellij moves no pane to another session: a move there starts the agent
 // again, as a start does. What one program alone does after that is its
-// rig's `own` (a zellij session nobody has open), or relocate-e2e.ts (a
+// rig's `own` (a zellij session nobody has open, a cmux tab whose program
+// ended at once), or relocate-e2e.ts (a
 // tmux window split, a Rex session's only tab, a herdr pane's new ID after
 // a move).
 //
-//   node --experimental-transform-types --no-warnings extension/test/terminals-e2e.ts [rex|tmux|herdr|zellij ...]
+//   node --experimental-transform-types --no-warnings extension/test/terminals-e2e.ts [rex|tmux|herdr|zellij|cmux ...]
 //
 // Runs each program named, or each on PATH; says which it skipped. Leaves
-// nothing running.
+// nothing running. cmux, a Mac app, runs one at a time: its test starts
+// its own, on a socket of its own, and cannot while another cmux is open.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -47,8 +49,8 @@ const done = async (code: number) => {
 };
 process.once("SIGINT", () => void done(130));
 
-// Nothing of the person's programs: no Rex, tmux, herdr or zellij this runs in.
-for (const k of Object.keys(process.env)) if (/^(REX_|HERDR_|ZELLIJ)/.test(k)) delete process.env[k];
+// Nothing of the person's programs: no Rex, tmux, herdr, zellij or cmux this runs in.
+for (const k of Object.keys(process.env)) if (/^(REX_|HERDR_|ZELLIJ|CMUX_)/.test(k)) delete process.env[k];
 delete process.env.TMUX;
 delete process.env.TMUX_PANE;
 process.env.TMUX_TMPDIR = dir;
@@ -59,7 +61,7 @@ writeFileSync(
   agent,
   `import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
-const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(TMUX|REX_|HERDR_|ZELLIJ|XDG_RUNTIME_DIR$|XDG_CACHE_HOME$|TMPDIR$|PATH$|HOME$)/.test(k)));
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(TMUX|REX_|HERDR_|ZELLIJ|CMUX_|XDG_RUNTIME_DIR$|XDG_CACHE_HOME$|TMPDIR$|PATH$|HOME$)/.test(k)));
 writeFileSync(process.env.AGENT_OUT + "/" + process.pid, JSON.stringify({ argv: process.argv.slice(2), launch: process.env.PIRC_LAUNCH ?? "", cwd: process.cwd(), ppid: process.ppid, env }));
 createInterface({ input: process.stdin }).on("line", (l) => process.stdout.write("heard " + l + "\\n"));
 process.on("SIGTERM", () => process.exit(0));
@@ -253,11 +255,100 @@ async function zellijRig(): Promise<Rig> {
   };
 }
 
-const rigs: Record<Kind, () => Rig | Promise<Rig>> = { tmux: tmuxRig, rex: rexRig, herdr: herdrRig, zellij: zellijRig };
+async function cmuxRig(): Promise<Rig> {
+  const home = join(dir, "cmux");
+  mkdirSync(home);
+  const sock = join(home, "cmux.sock");
+  const app = "/Applications/cmux.app/Contents/MacOS/cmux";
+  // Its own socket, in the mode that lets the test's programs in, and none of the person's workspaces.
+  const env: NodeJS.ProcessEnv = {
+    ...withoutRex(process.env),
+    CMUX_ALLOW_SOCKET_OVERRIDE: "1",
+    CMUX_SOCKET_PATH: sock,
+    CMUX_SOCKET_MODE: "automation",
+    CMUX_DISABLE_SESSION_RESTORE: "1",
+    SHELL: "/bin/sh",
+    AGENT_OUT: out,
+  };
+  const server = spawn(app, [], { env, stdio: ["ignore", "ignore", "pipe"] });
+  let said = "";
+  server.stderr!.on("data", (b: Buffer) => void (said += b.toString()));
+  let exited = false;
+  server.once("exit", () => void (exited = true));
+  // The app the test started, by its PID, waited for here: cleanups are not awaited.
+  h.onCleanup(() => {
+    if (exited || !server.pid) return;
+    server.kill("SIGTERM");
+    const nap = new Int32Array(new SharedArrayBuffer(4));
+    for (let i = 0; i < 50 && alive(server.pid); i++) Atomics.wait(nap, 0, 0, 100);
+    if (alive(server.pid)) server.kill("SIGKILL");
+  });
+  const cli = (...a: string[]) => execFileSync("cmux", ["--socket", sock, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...withoutRex(process.env), CMUX_QUIET: "1" } }).trim();
+  const rpc = <T,>(method: string, params: Record<string, unknown>) => JSON.parse(cli("rpc", method, JSON.stringify(params))) as T;
+  await until("cmux's socket", () => {
+    if (exited) throw new Error(`cmux quit: ${said.includes("another instance") ? "another cmux is open; quit it to run this" : said.trim().split("\n").pop()}`);
+    return cli("ping") === "PONG";
+  }, 30_000);
+  // Every tab, with its workspace.
+  const tabs = () =>
+    (JSON.parse(cli("--json", "--id-format", "both", "tree", "--all")) as { windows: { workspaces: { id: string; panes: { surfaces: { id: string }[] }[] }[] }[] }).windows.flatMap((w) =>
+      w.workspaces.flatMap((ws) => ws.panes.flatMap((p) => p.surfaces.map((x) => ({ id: x.id, workspace: ws.id })))),
+    );
+  // The workspace cmux opens with: not the test's.
+  const first = rpc<{ workspaces: { id: string }[] }>("workspace.list", {}).workspaces.map((w) => w.id);
+  return {
+    async group(name) {
+      const made = rpc<{ workspace_id: string; surface_id: string }>("workspace.create", { title: name, working_directory: work, focus: false });
+      for (const id of first.splice(0)) cli("close-workspace", "--workspace", id);
+      // Its shell, ready for what is typed.
+      await sleep(1000);
+      return `${made.workspace_id}:${made.surface_id}`;
+    },
+    async typeIn(pane, line) {
+      const [ws, surface] = pane.split(":");
+      cli("send", "--workspace", ws!, "--surface", surface!, "--", line);
+      cli("send-key", "--workspace", ws!, "--surface", surface!, "enter");
+    },
+    // A program that ends at once leaves its tab, marked as ended, where
+    // cmux closes one that ran a while.
+    async own(t, r) {
+      step("cmux: a launch whose program ends at once fails, and its tab takes nothing");
+      const before = new Set(tabs().map((x) => x.id));
+      await assert.rejects(t.openBeside(tools, r, { cwd: work, command: ["/bin/sh", "-c", "exit 3"], env: {}, name: "ends" }), /closed as soon as it started/);
+      const ended = tabs().find((x) => !before.has(x.id));
+      assert.ok(ended, "the ended tab stays");
+      const gone = t.pane({ kind: "cmux", cmux: "cmux", socket: sock, workspace: ended.workspace, surface: ended.id, env: tools.env }, runTool);
+      assert.equal((await gone.read())?.ended, true);
+      await assert.rejects(gone.text("lost", true));
+      await assert.rejects(gone.key("enter"));
+
+      step("cmux: an agent alone in its workspace starts again there, though cmux closes a workspace with its last tab");
+      let seen = known();
+      rpc("workspace.create", { title: "solo", working_directory: work, initial_command: `${node} ${agent} --solo`, focus: false });
+      const w1 = await newAgent(seen);
+      const rw = { ...base(), ...(await t.ownPart(w1.env, w1.pid)), agentPid: w1.pid };
+      assert.equal(await rel.rename(rw, "solo tab"), true);
+      const shape = await rel.shape(rw, w1.pid);
+      assert.equal(shape.how, "replaced");
+      seen = known();
+      await rel.keepPane(rw, shape);
+      await rel.stop(w1.pid);
+      await rel.startInPlace(rw, shape, start("W2"));
+      const w2 = await newAgent(seen);
+      assert.equal(w2.launch, "W2");
+      const place = (await t.locate(w2.env, w2.pid))?.place;
+      assert.deepEqual([place?.group, place?.window], ["solo", "solo tab"]);
+      await sleep(3000);
+      assert.equal(alive(w2.pid), true, "still running, its workspace kept");
+    },
+  };
+}
+
+const rigs: Record<Kind, () => Rig | Promise<Rig>> = { tmux: tmuxRig, rex: rexRig, herdr: herdrRig, zellij: zellijRig, cmux: cmuxRig };
 
 // Whether a program moves an agent to another group running on: zellij
 // moves no pane to another session.
-const MOVES_LIVE: Record<Kind, boolean> = { tmux: true, rex: true, herdr: true, zellij: false };
+const MOVES_LIVE: Record<Kind, boolean> = { tmux: true, rex: true, herdr: true, zellij: false, cmux: true };
 
 // --- What every adapter does -------------------------------------------------
 
@@ -391,7 +482,7 @@ async function contract(t: Terminal, rig: Rig): Promise<void> {
 
 const asked = process.argv.slice(2);
 for (const a of asked) if (!isKind(a)) throw new Error(`not a terminal program: ${a}`);
-const kinds = (asked.length ? asked : ["rex", "tmux", "herdr", "zellij"]) as Kind[];
+const kinds = (asked.length ? asked : ["rex", "tmux", "herdr", "zellij", "cmux"]) as Kind[];
 const skipped: string[] = [];
 try {
   for (const kind of kinds) {

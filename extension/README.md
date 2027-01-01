@@ -101,8 +101,10 @@ Clients name a session by the terminal it runs in. In
 default one); in [herdr](https://herdr.dev), the workspace and tab
 (through its socket); in [zellij](https://zellij.dev), the session and
 tab (through `$ZELLIJ_SESSION_NAME` and `$ZELLIJ_PANE_ID`); in tmux, the
-tmux session and window (found through `$TMUX_PANE`). Where several are
-present, Rex comes first, then herdr, then zellij, then tmux. Rex counts only when pi really runs in that Rex block: a tmux
+tmux session and window (found through `$TMUX_PANE`); in
+[cmux](https://cmux.com), the workspace and tab (through
+`$CMUX_SURFACE_ID`). Where several are present, Rex comes first, then
+herdr, then zellij, then tmux, then cmux. Rex counts only when pi really runs in that Rex block: a tmux
 started inside Rex passes Rex's variables on, and pi there is in tmux.
 The names are checked again whenever pi does something: a prompt, a turn
 starting or ending, a client's request. So a window renamed while pi sits
@@ -138,15 +140,16 @@ document; if a pi version stops allowing it, `/pirc status` says so.
 A client can stop a pi, and open a new one beside it: in Rex, a tab in
 pi's Rex session; in herdr, a tab in its workspace; in zellij, a tab in
 its session (a pane in its current tab when no one has the session
-open, since zellij then makes no tab); in tmux, a window after pi's;
-each in the background, named as the client asks. The new pi
+open, since zellij then makes no tab); in tmux, a window after pi's; in
+cmux, a tab in its workspace; each in the background, named as the
+client asks. The new pi
 runs in the folder the client chose, with this pi's `PI_*` and `PIRC_*`
 settings, and `REX_SERVER`.
 
 `"launch"` in host.json says how: `"auto"` (the default) opens beside
 pi's Rex session, herdr workspace or tmux session, else in a background
 session `pirc`: in Rex when a Rex server answers, else in tmux; `"rex"`,
-`"tmux"`, `"herdr"` and `"zellij"` keep to one; or a command of your own
+`"tmux"`, `"herdr"`, `"zellij"` and `"cmux"` keep to one; or a command of your own
 (`docs/design.md`, section 4, "Launching"). On a hosted relay pircd
 opens every new agent this way.
 

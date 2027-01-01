@@ -257,6 +257,7 @@ message LaunchReport {
   HerdrPane herdr = 2;
   RexPane rex = 8;
   ZellijPane zellij = 11;
+  CmuxTab cmux = 12;
   // The command that runs pi now (runnable()), each part a full path.
   repeated string command = 3;
   // The pi's PATH and SHELL, which a service's bare environment lacks.
@@ -318,6 +319,17 @@ message ZellijPane {
   // $XDG_CACHE_HOME, when set: zellij keeps its sessions' names there, and
   // finds a session by its name only with the same one.
   string cache = 5;
+}
+
+// The pi's tab in cmux, by cmux's IDs, which a rename or a move leaves as
+// they are. A pircd before this field takes such a pi as in no
+// multiplexer.
+message CmuxTab {
+  // The control socket ($CMUX_SOCKET_PATH).
+  string socket = 1;
+  // The workspace the tab is in, and the tab (cmux's surface).
+  string workspace = 2;
+  string surface = 3;
 }
 
 // --- Version 4 ------------------------------------------------------------

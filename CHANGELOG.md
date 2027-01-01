@@ -8,6 +8,18 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Extension and pircd: agents running in cmux are found, named by their
+  cmux workspace and tab, and opened beside, read, typed into, renamed,
+  restarted and moved, running on, to another workspace, as in Rex, tmux,
+  herdr and zellij. A new agent opens in a new tab of its workspace.
+  pircd reaches cmux only when cmux's socket mode is `automation` (in
+  cmux's settings, or `"automation": {"socketControlMode": "automation"}`
+  in `~/.config/cmux/cmux.json`), since cmux otherwise lets only
+  programs started inside it control it; pircd says so when refused.
+  `"launch": "cmux"` in host.json keeps to it. Upgrade pircd with the
+  extension: an older pircd takes an agent in cmux as in no terminal
+  program.
+
 - Extension and pircd: agents running in zellij are found, named by
   their zellij session and tab, and opened beside, read, typed into,
   renamed, restarted and moved as in Rex, tmux and herdr. A new agent
