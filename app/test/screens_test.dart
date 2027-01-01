@@ -35,6 +35,7 @@ import 'package:pirc/gen/pirc/v1alpha1/session.pb.dart' as pb show Notification;
 import 'package:pirc/core/images.dart' show StoredImage;
 import 'package:pirc/core/view.dart';
 import 'package:pirc/ui/activity.dart';
+import 'package:pirc/ui/fresh.dart';
 import 'package:pirc/ui/running.dart';
 import 'package:pirc/join.dart';
 import 'package:pirc/keys/key_holder.dart';
@@ -603,6 +604,55 @@ void main() {
     await tester.pump();
     expect(find.text('Resume in a new agent'), findsNothing);
     expect(find.text('To go on, start Claude Code again on laptop, in /home/me/notes, and use /resume.'), findsOneWidget);
+  });
+
+  testWidgets('a session with no messages says where its agent runs, resumes the latest conversation in its folder in a tap, and opens the rest', (tester) async {
+    await phone(tester);
+    final model = await fixture(tester);
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0202020202020202-i4')));
+    await tester.pump();
+    expect(find.byType(Fresh), findsOneWidget);
+    expect(find.text('pi on server'), findsOneWidget);
+    expect(find.text('/srv/relay', findRichText: true), findsOneWidget);
+    expect(find.text('Type / for pi’s commands'), findsOneWidget);
+    final pastFrame = sent.lastWhere((f) => f.hasRouted() && f.routed.session.instanceId == 'i4' && SessionMessage.fromBuffer(f.routed.payload).hasListPastSessions());
+    final past = SessionMessage.fromBuffer(pastFrame.routed.payload).listPastSessions;
+    expect(past.allFolders, isFalse);
+    final m = 60 * 1000;
+    model.client.onFrame(Frame(routed: Routed(session: pastFrame.routed.session, payload: SessionMessage(pastSessions: PastSessions(requestId: past.requestId, sessions: [
+      PastSession(path: '/p/old.jsonl', sessionId: 's-old', cwd: '/srv/relay', firstPrompt: 'rotate the logs', modifiedAt: ts(now - 50 * 60 * m)),
+      PastSession(path: '/p/new.jsonl', sessionId: 's-new', cwd: '/srv/relay', firstPrompt: 'why does the socket drop after sleep?', modifiedAt: ts(now - 120 * m)),
+    ])).writeToBuffer())));
+    await tester.pump();
+    expect(find.text('why does the socket drop after sleep?'), findsOneWidget, reason: 'the latest first');
+    expect(find.text('Latest in this folder · 2h'), findsOneWidget);
+    expect(find.text('pi has 2 in this folder'), findsOneWidget);
+    await tester.tap(find.text('Resume an earlier conversation'));
+    await tester.pumpAndSettle();
+    expect(find.text('This folder'), findsOneWidget, reason: 'the resume sheet');
+    await tester.tapAt(const Offset(195, 60));
+    await tester.pumpAndSettle();
+    sent.clear();
+    await tester.tap(find.text('why does the socket drop after sleep?'));
+    await tester.pump();
+    final resumeFrame = sent.lastWhere((f) => f.hasRouted() && SessionMessage.fromBuffer(f.routed.payload).hasResume());
+    final resume = SessionMessage.fromBuffer(resumeFrame.routed.payload).resume;
+    expect(resume.path, '/p/new.jsonl');
+    model.client.onFrame(Frame(routed: Routed(session: resumeFrame.routed.session, payload: SessionMessage(accepted: Accepted(requestId: resume.requestId)).writeToBuffer())));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('Resumed why does the socket drop after sleep?'), findsWidgets);
+    await tester.pump(const Duration(minutes: 1));
+  });
+
+  testWidgets('a session with messages has no new session\'s lines', (tester) async {
+    await phone(tester);
+    final model = await fixture(tester);
+    await tester.pumpWidget(frame(ChatScreen(model: model, id: '0101010101010101-i2')));
+    await tester.pump();
+    expect(find.byType(Fresh), findsNothing);
+    expect(sent.where((f) => f.hasRouted() && f.routed.session.instanceId == 'i2' && SessionMessage.fromBuffer(f.routed.payload).hasListPastSessions()), isEmpty);
+    await tester.pump(const Duration(minutes: 1));
   });
 
   testWidgets('a session that ends before its conversation came stops loading', (tester) async {

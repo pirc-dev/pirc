@@ -32,6 +32,7 @@ import '../core/protocol.dart';
 import '../core/results.dart';
 import '../core/view.dart';
 import 'actions.dart';
+import 'fresh.dart';
 import 'line_icons.dart';
 import 'sessions_screen.dart' show day;
 import 'look.dart';
@@ -680,6 +681,16 @@ class _ChatScreenState extends State<ChatScreen> with ScreenKeys {
         final rows = <(String, Widget)>[
           if (chat?.truncated ?? false) ('note', const InColumn(child: _Note('Earlier messages are not shown'))),
           if (!ended && (chat == null || (chat.loading && items.isEmpty))) ('loading', const InColumn(child: _Loading())),
+          if (!ended && s != null && chat != null && !chat.loading && !chat.truncated && items.isEmpty && !working && model.pending(widget.id).isEmpty)
+            ('fresh', InColumn(child: Fresh(
+              model: model,
+              session: s,
+              more: () => showSheet<void>(context, (_) => SessionActions(model: widget.model, id: widget.id, run: _run, say: _say, start: ActionStart.resume)),
+              resume: (x) async {
+                final r = await _run((r) => SessionMessage(resume: Resume(requestId: r, path: x['path'] as String)));
+                if (r.ok) _say('Resumed ${pastTitle(x)}');
+              },
+            ))),
           for (final run in chatRuns)
             // A run of tool calls is one line, "Called 3 tools".
             if (run.length > 1 || run.first is ToolsPart || ((run.first as ItemPart).item is ToolItem && !alone((run.first as ItemPart).item)))
