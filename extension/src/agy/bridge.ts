@@ -270,6 +270,8 @@ async function bridge(given: string | undefined, agyPid: number, folder: string,
   const opened = await openedOf(env, agyPid).catch(() => undefined);
   const pane = opened && paneOf(opened, runTool);
   const m = models(AGY, log);
+  // Set once the conversation is followed (below): until then nothing is typed for it.
+  let cli: { conv(): string; closed(): boolean; switched(): Promise<void> } | undefined;
   const agy = new AgySession({
     version: VERSION,
     emit: (b) => adapter.emitter(agy.model.sessionId)(b),
@@ -282,6 +284,22 @@ async function bridge(given: string | undefined, agyPid: number, folder: string,
     marks,
     place: () => places.current,
     commands: () => agyCommands(),
+    holdsCli: async () => {
+      if (!cli) return true;
+      if (cli.closed()) return false;
+      const now = await heldConversation(agyPid).catch(() => undefined);
+      if (!cli.conv() || !now || now === cli.conv()) return true;
+      await cli.switched();
+      return false;
+    },
+    // Looked for every 150 ms for six seconds, not only on the beat.
+    switching: () =>
+      void (async () => {
+        for (let i = 0; i < 40 && cli && !cli.closed(); i++) {
+          await new Promise((r) => setTimeout(r, 150));
+          await cli?.switched();
+        }
+      })(),
     log,
   });
   const places = new PlaceTracker(
@@ -443,7 +461,9 @@ async function bridge(given: string | undefined, agyPid: number, folder: string,
     places.stop();
     agy.ended(reason, replacedBy);
     adapter.remove(agy.model.sessionId);
-    s.end();
+    // A moment for replies on their way after the end: a command refused
+    // as gone once another conversation took this one's place (holdsCli).
+    setTimeout(() => s.end(), 200).unref();
     store.close();
     for (const st of subStores.values()) st.close();
     release();
@@ -488,9 +508,10 @@ async function bridge(given: string | undefined, agyPid: number, folder: string,
   // The conversation the CLI holds: another than this one once /clear,
   // /resume or /fork has put one in its place, which a bridge of its own
   // then follows.
-  let asking = false;
-  const switched = async () => {
-    asking = true;
+  let asking: Promise<void> | undefined;
+  const switched = (): Promise<void> => (asking ??= switchOnce().finally(() => (asking = undefined)));
+  cli = { conv: () => conv, closed: () => closed, switched };
+  const switchOnce = async () => {
     try {
       const now = await heldConversation(agyPid);
       if (closed || !now || now === conv) return;
@@ -504,8 +525,6 @@ async function bridge(given: string | undefined, agyPid: number, folder: string,
       quit(reason, now);
     } catch (e) {
       log(`which conversation the CLI holds: ${(e as Error).message}`);
-    } finally {
-      asking = false;
     }
   };
   const tick = () => {

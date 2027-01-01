@@ -104,7 +104,7 @@ test("the terminal: its choices, whether a turn runs, and whether anything is ty
 
 // --- the session ---------------------------------------------------------------------------
 
-function rig(steps: Step[] = []) {
+function rig(steps: Step[] = [], more: Partial<ConstructorParameters<typeof AgySession>[0]> = {}) {
   const sent: SessionEvent[] = [];
   const typed: string[] = [];
   let shown = screen([]);
@@ -115,7 +115,7 @@ function rig(steps: Step[] = []) {
     key: async (k) => void typed.push(`key:${k}`),
   };
   const cmds = agyCommands(mkdtempSync(join(tmpdir(), "agy-home-")));
-  const a = new AgySession({ version: "1.2.3", emit: (b) => sent.push(...b), terminal: term, now: () => (t += 7), quietMs: 0, commands: () => cmds });
+  const a = new AgySession({ version: "1.2.3", emit: (b) => sent.push(...b), terminal: term, now: () => (t += 7), quietMs: 0, commands: () => cmds, ...more });
   a.start({ id: "c0ffee00-0000-4000-8000-000000000000", folder: "/w", model: "gemini-helium-low" }, steps, [{ id: "gemini-helium-low", name: "Gemini Helium (Low)" }, { id: "gemini-4-hydrogen-low", name: "Gemini Hydrogen (Low)" }]);
   const cmd = (body: any) => a.model.command(create(SessionCommandSchema, { idempotencyKey: String(Math.random()), body }), "phone");
   const flush = () => {
@@ -477,6 +477,21 @@ test("quit, clear, compact and rename type the CLI's own command, only while not
   assert.equal(offered("quit")?.available, false);
   assert.equal(offered("quit")?.unavailableReason, "stop the turn first");
   assert.equal(typed.length, 4);
+});
+
+test("nothing is typed once the CLI holds another conversation (a /clear not seen yet): refused as gone, for pircd to send to the session in its place; a clear from here looks for its conversation at once", async () => {
+  let holds = true;
+  let switching = 0;
+  const { cmd, typed } = rig([user(0, "hi"), reply(1, STATUS.done, "hello")], { holdsCli: async () => holds, switching: () => void switching++ });
+  assert.equal((await cmd({ case: "action", value: { id: "clear" } })).body.case, "accepted");
+  assert.equal(switching, 1);
+  holds = false;
+  for (const body of [{ case: "action", value: { id: "rename", text: "worms" } }, { case: "prompt", value: { text: "hi" } }, { case: "setSetting", value: { id: "model", value: "gemini-4-hydrogen-low" } }]) {
+    const r = await cmd(body);
+    assert.equal(r.body.case, "rejection", body.case);
+    assert.equal(r.body.value.code, 4, body.case);
+  }
+  assert.deepEqual(typed, ["type:/clear"]);
 });
 
 test("another conversation in this one's place: resumed when it holds a prompt, cleared when it does not, forked when /fork was typed here", async () => {

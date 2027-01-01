@@ -374,6 +374,11 @@ interface Pending {
   dedupe?: string;
   answer?: string;
   uploads?: string[];
+  // What was asked, and by whom, for the session in its place: an agent
+  // that refuses it as gone, once another session has taken its place,
+  // did not run it.
+  cmd: SessionCommand;
+  from: Sender;
 }
 
 interface Upload {
@@ -425,6 +430,8 @@ export class ModelHost {
   // numbers on from there, so a client's old position is never taken as
   // one of its new life.
   private readonly ended = new Map<string, bigint>();
+  // An ended session's key, to the session that took its place.
+  private readonly replaced = new Map<string, string>();
   private readonly clients = new Map<ModelChannel, Client>();
   private readonly adapters = new Map<string, AdapterLink>();
   // Every link of an instance open now; `adapters` has its latest.
@@ -588,6 +595,15 @@ export class ModelHost {
         if (!p || p.adapter !== a) return;
         this.pending.delete(k.value.id);
         const reply = k.value.reply ?? (create(SessionReplySchema, { body: { case: "accepted", value: {} } }));
+        // Refused as gone by an agent whose session another has taken the
+        // place of: it was not run, and goes to that one.
+        const n = reply.body.case === "rejection" && reply.body.value.code === GONE && !this.sessions.has(p.held.key) ? this.successor(p.held.key) : undefined;
+        if (n) {
+          const waiters = p.waiters;
+          p.waiters = [];
+          this.settle(p, reply, true);
+          return this.run(n, p.cmd, { ...p.from, done: (r) => { for (const w of waiters.slice(1)) w(r); p.from.done(r); } });
+        }
         return this.settle(p, reply, true);
       }
       case "historyPage": {
@@ -779,6 +795,10 @@ export class ModelHost {
     this.o.onSession?.({ kind: "ended", instance: h.instance, session: h.session, state: h.state, reason, replacedBy });
     this.ended.set(h.key, h.seq);
     if (this.ended.size > ENDED_KEPT) this.ended.delete(this.ended.keys().next().value!);
+    if (replacedBy) {
+      this.replaced.set(h.key, replacedBy);
+      if (this.replaced.size > ENDED_KEPT) this.replaced.delete(this.replaced.keys().next().value!);
+    }
     for (const c of this.live()) {
       c.subs.delete(h.key);
       c.left.delete(h.key);
@@ -1120,7 +1140,13 @@ export class ModelHost {
       c.reasons.delete(key);
       return this.reply(c, s.clientSeq, key, { case: "done", value: {} });
     }
-    if (!h) return this.reject(c, s.clientSeq, key, GONE, this.ended.has(key) ? "the session has ended" : "no such session");
+    if (!h) {
+      // An action on a session another took the place of (a /clear, say)
+      // is for the one the list shows in its place now.
+      const n = b.case === "command" && b.value.body.case === "action" ? this.successor(key) : undefined;
+      if (n && b.case === "command") return this.command(c, s.clientSeq, n, b.value);
+      return this.reject(c, s.clientSeq, key, GONE, this.ended.has(key) ? "the session has ended" : "no such session");
+    }
     switch (b.case) {
       case "subscribe":
         return this.subscribe(c, s.clientSeq, h, b.value.from);
@@ -1195,12 +1221,36 @@ export class ModelHost {
    * to `from.done` once.
    */
   sessionCommand(instance: string, session: string, cmd: SessionCommand, from: Sender): void {
-    const h = this.sessions.get(keyOf(instance, session));
-    if (!h) return from.done(rejection(GONE, this.ended.has(keyOf(instance, session)) ? "the session has ended" : "no such session"));
+    const key = keyOf(instance, session);
+    const h = this.sessions.get(key) ?? (cmd.body.case === "action" ? this.successor(key) : undefined);
+    if (!h) return from.done(rejection(GONE, this.ended.has(key) ? "the session has ended" : "no such session"));
     this.run(h, cmd, from);
   }
 
+  /**
+   * The live session that took an ended one's place, through any that
+   * took its place in turn. Found by its ID: an agent that runs one
+   * adapter per session (Antigravity's) has it in another instance, which
+   * may have come only after the end.
+   */
+  private successor(key: string): Held | undefined {
+    const seen = new Set<string>();
+    for (let k = key; !seen.has(k); ) {
+      seen.add(k);
+      const to = this.replaced.get(k);
+      if (to === undefined) return undefined;
+      const instance = k.slice(0, k.indexOf("\n"));
+      const live = this.sessions.get(keyOf(instance, to)) ?? [...this.sessions.values()].find((x) => x.session === to);
+      if (live) return live;
+      const next = [...this.replaced.keys()].find((x) => x.slice(x.indexOf("\n") + 1) === to);
+      if (next === undefined) return undefined;
+      k = next;
+    }
+    return undefined;
+  }
+
   private run(h: Held, cmd: SessionCommand, from: Sender): void {
+    const asked = { cmd, from };
     const accepted = this.o.accepted;
     if (accepted) {
       const given = cmd;
@@ -1306,7 +1356,7 @@ export class ModelHost {
       }
     }
     const id = ++this.nextId;
-    const p: Pending = { held: h, adapter: h.adapter, id, waiters: [from.done], dedupe, answer, uploads };
+    const p: Pending = { held: h, adapter: h.adapter, id, waiters: [from.done], dedupe, answer, uploads, ...asked };
     this.pending.set(id, p);
     if (dedupe) this.waiting.set(dedupe, p);
     if (answer) h.answering.set(answer, id);

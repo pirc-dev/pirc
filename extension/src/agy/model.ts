@@ -77,6 +77,15 @@ export interface AgyOptions {
   now?: () => number;
   /** The CLI's commands as its terminal lists them (commands.ts). */
   commands?: () => AgyCommand[];
+  /**
+   * Whether the CLI still holds this session's conversation. When it holds
+   * another (a /clear, /resume or /fork typed, not seen yet), the session
+   * in its place is settled first, this one ended, and it answers false:
+   * what is typed now would go to that one.
+   */
+  holdsCli?: () => Promise<boolean>;
+  /** A /clear typed from here: its new conversation is looked for at once. */
+  switching?: () => void;
   /** How long a turn may show no step at work before the screen is asked whether it ended. */
   quietMs?: number;
   log?: (s: string) => void;
@@ -929,6 +938,8 @@ export class AgySession {
     if (!t) throw new Refused(NOT_OFFERED, this.o.noTerminal ?? "Antigravity's terminal cannot be typed into from here");
     if (this.working && !duringTurn) throw new Refused(BUSY, `Antigravity is working: ${what} once the turn ends`);
     if (this.open) throw new Refused(BUSY, "Antigravity is waiting on an answer");
+    // Refused as gone, pircd sends it to the session in this one's place.
+    if (this.o.holdsCli && !(await this.o.holdsCli())) throw new Refused(GONE, "another conversation has taken this one's place in Antigravity");
     const screen = await t.screen();
     if (screen === undefined) throw new Refused(GONE, "Antigravity's terminal has gone");
     // The footer says "esc to cancel" while a menu or dialog is open too.
@@ -1122,6 +1133,7 @@ export class AgySession {
             }
             if (a.id === "clear") this.typed = "clear";
             await t.type(`/${a.id === "quit" ? "exit" : a.id}`);
+            if (a.id === "clear") this.o.switching?.();
             return;
           }
           case "copy": {

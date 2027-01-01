@@ -209,6 +209,88 @@ test("the command that put another session in its place is still answered, from 
   assert.equal(reply, "accepted");
 });
 
+// An agent that runs one adapter per session (Antigravity's): a /clear
+// ends the session for one in another instance.
+function replacedAcrossInstances() {
+  const { m } = host();
+  const sent: Record<string, { id: bigint; command: { body: { case?: string; value?: { id?: string; text?: string } } } }[]> = { i: [], j: [] };
+  const adapter = (instance: string) => ({ instance, send: (k: { case: string; value: unknown }) => void (k.case === "command" && sent[instance]!.push(k.value as never)) });
+  const a = adapter("i");
+  const b = adapter("j");
+  m.adapterConnected(a as never);
+  m.adapterFrame(a as never, snap("s1", { info: { sessionId: "s1" } }));
+  const replies: string[] = [];
+  const from = {
+    key: new Uint8Array(32),
+    name: "c",
+    done: (r: { $typeName: string; code?: number; body?: { case?: string; value?: { code?: number } } }) =>
+      void replies.push(r.$typeName === "pirc.v2alpha1.Rejection" ? `rejected ${r.code}` : r.body?.case === "rejection" ? `rejected ${r.body.value?.code}` : String(r.body?.case)),
+  };
+  const replace = () => {
+    m.adapterConnected(b as never);
+    m.adapterFrame(b as never, snap("s2", { info: { sessionId: "s2", replaces: "s1" } }));
+    m.adapterFrame(a as never, pi({ events: { sessionId: "s1", events: [{ ended: { reason: 2, replacedBy: "s2" } }] } }));
+  };
+  return { m, a, b, sent, replies, from: from as never, replace };
+}
+
+test("an action on a session another took the place of goes to that one: a rename opened before a /clear and sent after it", () => {
+  const { m, b, sent, replies, from, replace } = replacedAcrossInstances();
+  replace();
+  m.sessionCommand("i", "s1", fromJson(SessionCommandSchema, { idempotencyKey: "r", action: { id: "rename", text: "new name" } }), from);
+  assert.deepEqual(sent.j!.map((c) => [c.command.body.case, c.command.body.value?.id]), [["action", "rename"]]);
+  m.adapterFrame(b as never, pi({ commandReply: { id: String(sent.j![0]!.id) } }));
+  assert.deepEqual(replies, ["accepted"]);
+  // Through a v2 channel too.
+  const got: { body: { case?: string; value?: { result?: { case?: string } } } }[] = [];
+  const ch = { state: "ready", client: { signingKey: new Uint8Array(32).fill(1) }, sendV2: (_k: string, f: never) => (got.push(f), true), close: () => {} };
+  m.clientFrame(ch as never, fromJson(ClientFrameSchema, { hello: { models: [2] } }));
+  m.clientFrame(ch as never, fromJson(ClientFrameSchema, { send: { clientSeq: "5", ref: { instance: "i", session: "s1" }, command: { idempotencyKey: "r2", action: { id: "pin" } } } }));
+  assert.equal(sent.j!.at(-1)!.command.body.value?.id, "pin");
+  m.adapterFrame(b as never, pi({ commandReply: { id: String(sent.j!.at(-1)!.id) } }));
+  assert.equal(got.find((f) => f.body.case === "reply")?.body.value?.result?.case, "command");
+});
+
+test("a prompt for a session another took the place of is refused as gone, not sent to that one", () => {
+  const { m, sent, replies, from, replace } = replacedAcrossInstances();
+  replace();
+  m.sessionCommand("i", "s1", fromJson(SessionCommandSchema, { idempotencyKey: "p", prompt: { text: "hi" } }), from);
+  assert.deepEqual([sent.j!.length, replies], [0, ["rejected 4"]]);
+});
+
+test("a command the agent refuses as gone once another session took its place was not run, and goes to that one; one it ran or pircd gives up on does not", () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const { m, a, b, sent, replies, from, replace } = replacedAcrossInstances();
+    m.sessionCommand("i", "s1", fromJson(SessionCommandSchema, { idempotencyKey: "c", action: { id: "clear" } }), from);
+    m.sessionCommand("i", "s1", fromJson(SessionCommandSchema, { idempotencyKey: "r", action: { id: "rename", text: "n" } }), from);
+    m.sessionCommand("i", "s1", fromJson(SessionCommandSchema, { idempotencyKey: "p", prompt: { text: "hi" } }), from);
+    replace();
+    const [clear, rename, prompt] = sent.i!;
+    m.adapterFrame(a as never, pi({ commandReply: { id: String(rename!.id), reply: { rejection: { code: 4, message: "another conversation has taken this one's place" } } } }));
+    m.adapterFrame(a as never, pi({ commandReply: { id: String(prompt!.id), reply: { rejection: { code: 4, message: "another conversation has taken this one's place" } } } }));
+    assert.deepEqual(sent.j!.map((c) => c.command.body.case === "action" ? c.command.body.value?.id : c.command.body.case), ["rename", "prompt"]);
+    assert.deepEqual(replies, [], "answered by the session in its place");
+    m.adapterFrame(b as never, pi({ commandReply: { id: String(sent.j![0]!.id) } }));
+    m.adapterFrame(b as never, pi({ commandReply: { id: String(sent.j![1]!.id) } }));
+    assert.deepEqual(replies, ["accepted", "accepted"]);
+    // The clear, unanswered: refused by pircd after a while, not run again.
+    void clear;
+    mock.timers.tick(10_000);
+    assert.deepEqual(replies, ["accepted", "accepted", "rejected 4"]);
+    assert.equal(sent.j!.length, 2);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("a session refused as gone while it is still live (a subagent that ended) is not sent anywhere", () => {
+  const { m, a, sent, replies, from } = replacedAcrossInstances();
+  m.sessionCommand("i", "s1", fromJson(SessionCommandSchema, { idempotencyKey: "k", action: { id: "copy" } }), from);
+  m.adapterFrame(a as never, pi({ commandReply: { id: String(sent.i![0]!.id), reply: { rejection: { code: 4, message: "there is no reply to copy" } } } }));
+  assert.deepEqual([sent.j!.length, replies], [0, ["rejected 4"]]);
+});
+
 test("a client before minor 6, which drops Accepted.text, is offered /session, /export and /copy at the computer; a later one as actions", async () => {
   const { TEXT_MINOR } = await import("../src/pircd/model.ts");
   const m = new ModelHost({ pircdVersion: "dev", computer: () => create(ComputerSchema), log: () => {}, invalidCode: 4, epoch: "E" });
