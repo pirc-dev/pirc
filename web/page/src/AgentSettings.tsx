@@ -46,7 +46,9 @@ function grouped(values: Value[]): [string, Value[]][] {
 // (the value's group), and the value each stands for.
 const isModel = (x: SettingView) => x.category === 1 && x.kind === 1;
 const modelKey = (m: ModelView) => `${m.provider}/${m.id}`;
-function asModels(x: SettingView, values: Value[]): { models: ModelChoice[]; value: Map<string, string>; current?: ModelView } {
+// A value's reasoning, context and images come from the agent's model list
+// (`known`, by "provider/id"), when it has answered.
+function asModels(x: SettingView, values: Value[], known: Map<string, ModelChoice>): { models: ModelChoice[]; value: Map<string, string>; current?: ModelView } {
   const value = new Map<string, string>();
   let current: ModelView | undefined;
   const models = values.map((v) => {
@@ -56,7 +58,8 @@ function asModels(x: SettingView, values: Value[]): { models: ModelChoice[]; val
     const model = { provider: v.group, id, name: v.label };
     value.set(modelKey(model), v.id);
     if (v.id === x.current) current = model;
-    return { model, reasoning: false, contextWindow: 0, images: false };
+    const k = known.get(modelKey(model));
+    return { model, reasoning: k?.reasoning ?? false, contextWindow: k?.contextWindow ?? 0, images: k?.images ?? false };
   });
   return { models, value, current };
 }
@@ -64,7 +67,18 @@ function asModels(x: SettingView, values: Value[]): { models: ModelChoice[]; val
 // The model picker over a model setting's values; `after` runs once one
 // is picked, before it is set.
 function SettingModelPicker(p: { session: SessionView; setting: SettingView; all: SettingView[]; close: () => void; said: (t: string | undefined) => void }) {
-  const { models, value, current } = asModels(p.setting, valuesOf(p.setting, p.all));
+  const [known, setKnown] = useState(new Map<string, ModelChoice>());
+  useEffect(() => {
+    let open = true;
+    // Quietly: the list works without them.
+    void live.command(p.session.id, "models", {}).then((r) => {
+      if (open && r.ok && r.result.kind === "models") setKnown(new Map(r.result.models.map((c) => [modelKey(c.model), c])));
+    }, () => {});
+    return () => {
+      open = false;
+    };
+  }, [p.session.id]);
+  const { models, value, current } = asModels(p.setting, valuesOf(p.setting, p.all), known);
   return (
     <ModelPicker
       models={models}

@@ -121,6 +121,10 @@ test("the model picker's providers show one provider's models, count a search's 
   await rows.first().waitFor();
   assert.equal(await rows.count(), 7);
   assert.match(await rows.nth(2).innerText(), /fireworks · …\/models\/kimi-k3$/m, "the ID after accounts/fireworks/");
+  // What the agent's model list says of a model, where it lists it.
+  await page.getByText("deepseek-ai/DeepSeek-V4.1-Flash-1214 · reasoning · images").waitFor();
+  assert.match(await rows.first().innerText(), /160k/);
+  assert.doesNotMatch(await rows.nth(2).innerText(), /reasoning|images/);
   await chip(/^fireworks, 3$/).click();
   assert.equal(await rows.count(), 3);
   assert.equal(await chip(/^fireworks/).getAttribute("aria-pressed"), "true");
