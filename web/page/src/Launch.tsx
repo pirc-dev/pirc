@@ -41,7 +41,7 @@ const sentence = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 // its group is in ("A new window in tmux session work", "A new tab in
 // herdr workspace ci", "A new tab in Rex session main"), or as the
 // launcher says it opens one.
-const TERMINALS: Record<string, string> = { tmux: "tmux", herdr: "herdr", rex: "Rex" };
+const TERMINALS: Record<string, string> = { tmux: "tmux", herdr: "herdr", rex: "Rex", zellij: "zellij" };
 export function placeSub(s: SessionView): string | undefined {
   if (s.startsAgents) return s.launcherDescription ? sentence(s.launcherDescription) : undefined;
   const kind = s.place?.kind ?? "";
@@ -49,6 +49,7 @@ export function placeSub(s: SessionView): string | undefined {
   if (!group) return `Beside ${nameOf(s)}`;
   if (kind === "herdr") return `A new tab in herdr workspace ${group}`;
   if (kind === "rex") return `A new tab in Rex session ${group}`;
+  if (kind === "zellij") return `A new tab in zellij session ${group}`;
   return `A new window in ${TERMINALS[kind] ?? kind} session ${group}`.replace(" ", " ");
 }
 
@@ -242,7 +243,7 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
   const label = "pt-3 pb-1.5 text-[12.5px] font-medium tracking-[0.03em] text-ink2 uppercase px-3.5 ";
   const note = "pt-2 text-[13px] text-ink2 px-3.5";
   // Those that cannot start one, and why.
-  const unable = (p.unable ?? []).map((h) => ({ host: h, why: p.why?.[h] ?? "nothing there can start one: pi starts agents while it runs in Rex, herdr or tmux, or with none running once /pirc launcher has run there; Claude Code, only while one of its sessions is open there" }));
+  const unable = (p.unable ?? []).map((h) => ({ host: h, why: p.why?.[h] ?? "nothing there can start one: pi starts agents while it runs in Rex, herdr, zellij or tmux, or with none running once /pirc launcher has run there; Claude Code, only while one of its sessions is open there" }));
 
   if (view === "folder") {
     const ok = typed && (!checks || (check?.path === typed && check.ok === true));

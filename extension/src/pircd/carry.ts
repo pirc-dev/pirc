@@ -870,6 +870,7 @@ export function toReport(r: LaunchReport): Report {
     rex: r.rex ? { server: r.rex.server, block: r.rex.block, sessionId: r.rex.sessionId, session: r.rex.session, window: r.rex.window } : undefined,
     tmux: r.tmux ? { socket: r.tmux.socket, pane: r.tmux.pane, session: r.tmux.session, window: r.tmux.window } : undefined,
     herdr: r.herdr ? { socket: r.herdr.socket, pane: r.herdr.pane, workspace: r.herdr.workspace } : undefined,
+    zellij: r.zellij ? { sockets: r.zellij.sockets, cache: r.zellij.cache, session: r.zellij.session, sessionId: r.zellij.sessionId, pane: r.zellij.pane } : undefined,
     command: [...r.command],
     path: r.path,
     shell: r.shell,

@@ -8,16 +8,19 @@
 //           pane, its part of a report; the groups are listed
 //   open    a tab beside it runs a command in its group, under a name
 //   pane    that tab's screen is read, text and keys are typed into it; a
-//           pane whose program has gone reads as gone
+//           pane whose program has gone reads as gone, and takes nothing
 //   move    a rename names the agent's tab; a restart types it into its
 //           shell again, or opens it again where it was its tab's own
 //           program; a move takes it to another group, running on; a start
 //           opens it in another group
 //
-// What one program alone does (a tmux window split, a Rex session's only
-// tab, a herdr pane's new ID after a move) is relocate-e2e.ts.
+// zellij moves no pane to another session: a move there starts the agent
+// again, as a start does. What one program alone does after that is its
+// rig's `own` (a zellij session nobody has open), or relocate-e2e.ts (a
+// tmux window split, a Rex session's only tab, a herdr pane's new ID after
+// a move).
 //
-//   node --experimental-transform-types --no-warnings extension/test/terminals-e2e.ts [rex|tmux|herdr ...]
+//   node --experimental-transform-types --no-warnings extension/test/terminals-e2e.ts [rex|tmux|herdr|zellij ...]
 //
 // Runs each program named, or each on PATH; says which it skipped. Leaves
 // nothing running.
@@ -44,8 +47,8 @@ const done = async (code: number) => {
 };
 process.once("SIGINT", () => void done(130));
 
-// Nothing of the person's programs: no Rex, tmux or herdr this runs in.
-for (const k of Object.keys(process.env)) if (/^(REX_|HERDR_)/.test(k)) delete process.env[k];
+// Nothing of the person's programs: no Rex, tmux, herdr or zellij this runs in.
+for (const k of Object.keys(process.env)) if (/^(REX_|HERDR_|ZELLIJ)/.test(k)) delete process.env[k];
 delete process.env.TMUX;
 delete process.env.TMUX_PANE;
 process.env.TMUX_TMPDIR = dir;
@@ -56,7 +59,7 @@ writeFileSync(
   agent,
   `import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
-const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(TMUX|REX_|HERDR_|PATH$|HOME$)/.test(k)));
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(TMUX|REX_|HERDR_|ZELLIJ|XDG_RUNTIME_DIR$|XDG_CACHE_HOME$|TMPDIR$|PATH$|HOME$)/.test(k)));
 writeFileSync(process.env.AGENT_OUT + "/" + process.pid, JSON.stringify({ argv: process.argv.slice(2), launch: process.env.PIRC_LAUNCH ?? "", cwd: process.cwd(), ppid: process.ppid, env }));
 createInterface({ input: process.stdin }).on("line", (l) => process.stdout.write("heard " + l + "\\n"));
 process.on("SIGTERM", () => process.exit(0));
@@ -106,6 +109,8 @@ interface Rig {
   group(name: string): Promise<string>;
   /** A line typed into the pane, the test's own way. */
   typeIn(pane: string, line: string): Promise<void>;
+  /** What this program alone does, after the contract. */
+  own?(t: Terminal, r: Report): Promise<void>;
 }
 
 // --- The programs' servers ---------------------------------------------------
@@ -170,7 +175,89 @@ async function herdrRig(): Promise<Rig> {
   };
 }
 
-const rigs: Record<Kind, () => Rig | Promise<Rig>> = { tmux: tmuxRig, rex: rexRig, herdr: herdrRig };
+async function zellijRig(): Promise<Rig> {
+  const home = join(dir, "zellij");
+  const sockets = join(home, "sockets");
+  mkdirSync(sockets, { recursive: true });
+  const env: NodeJS.ProcessEnv = {
+    ...withoutRex(process.env),
+    HOME: home,
+    XDG_CONFIG_HOME: join(home, "config"),
+    XDG_CACHE_HOME: join(home, "cache"),
+    XDG_DATA_HOME: join(home, "data"),
+    ZELLIJ_SOCKET_DIR: sockets,
+    SHELL: "/bin/sh",
+    AGENT_OUT: out,
+  };
+  const zellij = (...a: string[]) => execFileSync("zellij", a, { env, cwd: work, encoding: "utf8" }).trim();
+  // zellij makes tabs only in a session a client is attached to: each
+  // session's, in a tmux server of the test's own.
+  const clients = join(home, "clients.sock");
+  const tmux = (...a: string[]) => execFileSync("tmux", ["-S", clients, ...a], { encoding: "utf8", env: withoutRex(process.env) }).trim();
+  const made: string[] = [];
+  h.onCleanup(() => {
+    if (existsSync(clients)) tmux("kill-server");
+    for (const name of made) {
+      try {
+        zellij("kill-session", name);
+      } catch (e) {
+        console.error(`zellij kill-session ${name}:`, (e as Error).message);
+      }
+    }
+  });
+  return {
+    async group(name) {
+      zellij("attach", "--create-background", name);
+      made.push(name);
+      const attach = ["env", ...Object.entries(env).map(([k, v]) => `${k}=${v}`), "zellij", "attach", name];
+      tmux("new-session", "-d", "-x", "160", "-y", "48", "-s", name, "--", ...attach);
+      await until(`a client in ${name}`, () => zellij("--session", name, "action", "list-clients").split("\n").length > 1);
+      const panes = JSON.parse(zellij("--session", name, "action", "list-panes", "--json", "--all")) as { id: number; is_plugin: boolean }[];
+      // Its shell, ready for what is typed.
+      await sleep(500);
+      return `${name}:${panes.find((p) => !p.is_plugin)!.id}`;
+    },
+    // A session nobody has open: zellij makes no tab there, so a start is a
+    // pane in its current tab.
+    async own(t, r) {
+      step("zellij: a start in a session nobody has open is a pane in its tab");
+      zellij("attach", "--create-background", "three");
+      made.push("three");
+      // A session just made drops what it is asked, saying nothing, until it has its first pane.
+      await until("session three ready", () => (JSON.parse(zellij("--session", "three", "action", "list-panes", "--json", "--all")) as { is_plugin: boolean }[]).some((p) => !p.is_plugin));
+      await sleep(500);
+      const three = (await rel.groups([r])).find((g) => g.kind === "zellij" && g.name === "three");
+      assert.ok(three, "session three listed");
+      const seen = known();
+      await rel.startIn(three, r, start("H1"), "no tab");
+      const a = await newAgent(seen);
+      assert.equal(a.launch, "H1");
+      const place = (await t.locate(a.env, a.pid))?.place;
+      assert.deepEqual([place?.group, place?.window], ["three", "Tab #1"]);
+
+      step("zellij: a pane closed reads as gone and takes nothing, though zellij takes text for it");
+      const o = await t.openedOf(a.env, a.pid);
+      assert.ok(o?.kind === "zellij");
+      await rel.stop(a.pid);
+      zellij("--session", "three", "action", "close-pane", "--pane-id", `terminal_${o.pane}`);
+      const gone = t.pane(o, runTool);
+      await until("the pane closed", async () => (await gone.read()) === undefined);
+      await assert.rejects(gone.text("lost", true));
+      await assert.rejects(gone.key("enter"));
+    },
+    async typeIn(pane, line) {
+      const [name, id] = pane.split(":");
+      zellij("--session", name!, "action", "write-chars", "--pane-id", `terminal_${id}`, line);
+      zellij("--session", name!, "action", "send-keys", "--pane-id", `terminal_${id}`, "Enter");
+    },
+  };
+}
+
+const rigs: Record<Kind, () => Rig | Promise<Rig>> = { tmux: tmuxRig, rex: rexRig, herdr: herdrRig, zellij: zellijRig };
+
+// Whether a program moves an agent to another group running on: zellij
+// moves no pane to another session.
+const MOVES_LIVE: Record<Kind, boolean> = { tmux: true, rex: true, herdr: true, zellij: false };
 
 // --- What every adapter does -------------------------------------------------
 
@@ -257,6 +344,8 @@ async function contract(t: Terminal, rig: Rig): Promise<void> {
     const s = await lastPane.read();
     return !s || s.ended;
   });
+  await assert.rejects(lastPane.text("lost", true), "nothing typed into it");
+  await assert.rejects(lastPane.key("enter"), "no key pressed in it");
 
   say("a rename names the agent's tab");
   assert.equal(await rel.rename(r1, "renamed"), true);
@@ -274,13 +363,18 @@ async function contract(t: Terminal, rig: Rig): Promise<void> {
   assert.deepEqual([a2.launch, a2.argv, a2.ppid], ["T1", ["--again"], a1.ppid], "in the same shell");
   assert.deepEqual([(await where(a2)).group, (await where(a2)).window], ["one", "renamed"]);
 
-  say("a move takes the agent to another group, running on");
   const r2 = await report(a2);
   shape = await rel.shape(r2, a2.pid);
-  assert.equal(rel.movesLive(r2, shape, two), true);
-  await rel.moveLive(r2, shape, two);
-  await until("in group two", async () => (await where(a2)).group === "two");
-  assert.equal(alive(a2.pid), true);
+  if (MOVES_LIVE[t.kind]) {
+    say("a move takes the agent to another group, running on");
+    assert.equal(rel.movesLive(r2, shape, two), true);
+    await rel.moveLive(r2, shape, two);
+    await until("in group two", async () => (await where(a2)).group === "two");
+    assert.equal(alive(a2.pid), true);
+  } else {
+    say("a move to another group is a start there, not a move running on");
+    assert.equal(rel.movesLive(r2, shape, two), false);
+  }
 
   say("a start opens the agent in another group, under a name");
   seen = known();
@@ -289,13 +383,15 @@ async function contract(t: Terminal, rig: Rig): Promise<void> {
   assert.equal(s1.launch, "S1");
   assert.deepEqual([(await where(s1)).group, (await where(s1)).window], ["two", "started there"]);
   assert.notEqual(t.groupKey(await report(s1)), t.groupKey(r1), "its report: another group");
+
+  await rig.own?.(t, r1);
 }
 
 // --- Each program -------------------------------------------------------------
 
 const asked = process.argv.slice(2);
 for (const a of asked) if (!isKind(a)) throw new Error(`not a terminal program: ${a}`);
-const kinds = (asked.length ? asked : ["rex", "tmux", "herdr"]) as Kind[];
+const kinds = (asked.length ? asked : ["rex", "tmux", "herdr", "zellij"]) as Kind[];
 const skipped: string[] = [];
 try {
   for (const kind of kinds) {

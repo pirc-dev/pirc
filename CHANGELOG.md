@@ -8,6 +8,16 @@ release that needs its parts upgraded together says so here.
 
 ## Unreleased
 
+- Extension and pircd: agents running in zellij are found, named by
+  their zellij session and tab, and opened beside, read, typed into,
+  renamed, restarted and moved as in Rex, tmux and herdr. A new agent
+  opens in a new tab of the session, or as a pane in its current tab
+  when no one has the session open, since zellij then makes no tab. A
+  move to another zellij session starts the agent again there: zellij
+  moves no pane between sessions. `"launch": "zellij"` in host.json
+  keeps to it. Upgrade pircd with the extension: an older pircd takes an
+  agent in zellij as in no terminal program.
+
 - Extension and pircd: a pi-subagents agent's conversation is its
   child's log, read from the session file the agent works in, live as
   it works and after it ends: the task first, then each step, a message

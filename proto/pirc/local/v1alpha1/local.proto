@@ -256,6 +256,7 @@ message LaunchReport {
   TmuxPane tmux = 1;
   HerdrPane herdr = 2;
   RexPane rex = 8;
+  ZellijPane zellij = 11;
   // The command that runs pi now (runnable()), each part a full path.
   repeated string command = 3;
   // The pi's PATH and SHELL, which a service's bare environment lacks.
@@ -300,6 +301,23 @@ message HerdrPane {
   string pane = 2;
   // The workspace the pane is in, by ID.
   string workspace = 3;
+}
+
+// The pi's pane in zellij. A pircd before this field takes such a pi as in
+// no multiplexer.
+message ZellijPane {
+  // The folder of zellij's sockets, as the pi's environment finds it
+  // ($ZELLIJ_SOCKET_DIR, else $XDG_RUNTIME_DIR/zellij on Linux, else
+  // zellij-<uid> in the temporary folder): a pane is not told it.
+  string sockets = 1;
+  // The session by its name, its ID ($ZELLIJ_SESSION_ID), and the pane's
+  // number in it ($ZELLIJ_PANE_ID).
+  string session = 2;
+  string session_id = 3;
+  string pane = 4;
+  // $XDG_CACHE_HOME, when set: zellij keeps its sessions' names there, and
+  // finds a session by its name only with the same one.
+  string cache = 5;
 }
 
 // --- Version 4 ------------------------------------------------------------

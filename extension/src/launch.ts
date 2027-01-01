@@ -10,7 +10,7 @@ import { basename, join } from "node:path";
 
 import type { Report } from "./launching.ts";
 import { rexBin, rexHere, type RexAt } from "./rex.ts";
-import { isKind, terminal, type Kind, type Tools } from "./terminals/index.ts";
+import { isKind, nearestFirst, terminal, type Kind, type Terminal, type Tools } from "./terminals/index.ts";
 import { herdrPane, herdrSession } from "./terminals/herdr.ts";
 import { run } from "./terminals/terminal.ts";
 
@@ -228,10 +228,24 @@ export function rexLauncher(env: NodeJS.ProcessEnv, at: RexAt | undefined, exec 
   });
 }
 
-// Rex's first, when pi runs in it; then herdr's before tmux's, since herdr
-// can run inside tmux and is then the nearer, as for the place.
+// Beside this pi in another program (terminals/), where its variables say
+// it runs.
+function envLauncher(t: Terminal, env: NodeJS.ProcessEnv): Launcher | undefined {
+  const part = t.envPart(env);
+  if (!part) return undefined;
+  const at = report(part);
+  return beside(t.kind, t.besideWords(at, "").label, () => own(env, run, sleep), async () => at);
+}
+
+// Rex's first, when pi runs in it; then the others', the nearest first, as
+// for the place.
 export function builtInLauncher(env: NodeJS.ProcessEnv = process.env, rex?: RexAt): Launcher | undefined {
-  return rexLauncher(env, rex) ?? herdrLauncher(env) ?? tmuxLauncher(env);
+  if (rex) return rexLauncher(env, rex);
+  for (const t of nearestFirst()) {
+    const l = t.kind === "rex" ? undefined : envLauncher(t, env);
+    if (l) return l;
+  }
+  return undefined;
 }
 
 // The process's launcher: given by another extension, else built in.

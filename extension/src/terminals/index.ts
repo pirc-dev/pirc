@@ -4,24 +4,25 @@ import { herdr } from "./herdr.ts";
 import { rex } from "./rex.ts";
 import type { Kind, Terminal } from "./terminal.ts";
 import { tmux } from "./tmux.ts";
+import { zellij } from "./zellij.ts";
 
 export type { Kind, NewTab, ReportPart, Terminal, Tools } from "./terminal.ts";
 
 // Read when called, not at load: the adapters and the modules they use
 // import each other.
 
-/** In the order they are offered and listed: Rex, tmux, herdr. */
+/** In the order they are offered and listed: Rex, tmux, herdr, zellij. */
 export function terminals(): Terminal[] {
-  return [rex, tmux, herdr];
+  return [rex, tmux, herdr, zellij];
 }
 
 /**
  * In the order a process is looked for in them, the nearest first: Rex,
- * then herdr before tmux, since herdr can run inside tmux and is then the
- * nearer.
+ * then herdr and zellij before tmux, since they can run inside tmux and
+ * are then the nearer.
  */
 export function nearestFirst(): Terminal[] {
-  return [rex, herdr, tmux];
+  return [rex, herdr, zellij, tmux];
 }
 
 export function isKind(k: string): k is Kind {

@@ -348,7 +348,7 @@ class ModelChats {
     final link = _links[hex(ref.hostKey)];
     if (link == null || link.closed || link.computer?.moves != true) return false;
     final info = link.sessions().where((x) => x.instance == ref.instanceId && x.session == ref.sessionId).firstOrNull?.info;
-    return info != null && info.pastId.isNotEmpty && const {'rex', 'tmux', 'herdr'}.contains(info.place.kind);
+    return info != null && info.pastId.isNotEmpty && const {'rex', 'tmux', 'herdr', 'zellij'}.contains(info.place.kind);
   }
 
   // A restart or move: the launch ID its new session announces (empty for

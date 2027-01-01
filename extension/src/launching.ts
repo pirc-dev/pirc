@@ -11,6 +11,7 @@
 //   "rex"      beside the pi's Rex session, else in the Rex session "pirc"
 //   "tmux"     beside the pi's tmux session, else in the session "pirc"
 //   "herdr"    beside the pi's herdr workspace only
+//   "zellij"   beside the pi's zellij session only
 //   a command  ["argv", ...] or {"command": [...], "label", "description",
 //              "timeout", "requests"}: run with the request's name as its
 //              first argument, before the setting's own, and the request
@@ -62,7 +63,7 @@ export function parseLaunch(v: unknown): LaunchSetting | { problem: string } {
     const requests = Array.isArray(o.requests) ? o.requests.filter((r): r is string => typeof r === "string") : ["launch"];
     return { kind: "command", command, label: text(o.label, 64) || "command", description: text(o.description, 120), timeoutMs: timeout, requests };
   }
-  return { problem: 'host.json "launch" must be "auto", "rex", "tmux", "herdr", a command, or {"command": [...]}' };
+  return { problem: 'host.json "launch" must be "auto", "rex", "tmux", "herdr", "zellij", a command, or {"command": [...]}' };
 }
 
 /** What a pi reports for launching beside it (local.proto, LaunchReport). */
@@ -72,6 +73,8 @@ export interface Report {
   rex?: { server: string; block: string; sessionId: string; session: string; window: string };
   tmux?: { socket: string; pane: string; session: string; window: string };
   herdr?: { socket: string; pane: string; workspace: string };
+  // zellij's folders, as the pi's environment finds them (terminals/zellij.ts).
+  zellij?: { sockets: string; cache: string; session: string; sessionId: string; pane: string };
   command: string[];
   path: string;
   shell: string;
@@ -118,7 +121,9 @@ export type Opened =
   // and herdr's terminal: what tells this pane from a later one given the
   // same ID; left out, it is taken when the pane is first read.
   | { kind: "tmux"; tmux: string; server: string[]; pane: string; who?: string; env: NodeJS.ProcessEnv }
-  | { kind: "herdr"; socket: string; pane: string; terminal?: string };
+  | { kind: "herdr"; socket: string; pane: string; terminal?: string }
+  // zellij's pane by its number in its session, with the session's ID where known.
+  | { kind: "zellij"; zellij: string; sockets: string; cache: string; session: string; pane: string; sessionId?: string; env: NodeJS.ProcessEnv };
 
 export type Run = (cmd: string, args: string[], env: NodeJS.ProcessEnv) => Promise<string>;
 
@@ -406,7 +411,7 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** A report as the local link carries it (local.proto, LaunchReport). */
 export function reportFrame(r: Report) {
-  return { case: "report" as const, value: { rex: r.rex, tmux: r.tmux, herdr: r.herdr, command: r.command, path: r.path, shell: r.shell, env: r.env, tmuxTmpdir: r.tmuxTmpdir ?? "", rexServer: r.rexServer ?? "", agentPid: r.agentPid ?? 0 } };
+  return { case: "report" as const, value: { rex: r.rex, tmux: r.tmux, herdr: r.herdr, zellij: r.zellij, command: r.command, path: r.path, shell: r.shell, env: r.env, tmuxTmpdir: r.tmuxTmpdir ?? "", rexServer: r.rexServer ?? "", agentPid: r.agentPid ?? 0 } };
 }
 
 /**

@@ -258,7 +258,7 @@ export function sessionModel(s: SessionState, client = "", closed: { requestId: 
     actions: (s.actions?.actions ?? []).map((a) => ({ id: a.id, label: a.label, available: a.available, unavailableReason: a.unavailableReason, atComputer: a.atComputer, takes: [...a.takes] })),
     closed: closed.map((c) => ({ requestId: c.requestId, title: c.title, outcome: c.outcome, mine: !!client && c.answeredBy === client, reason: c.reason, at: c.at })),
     agentsHere: (computer?.agents ?? []).map((a) => ({ id: a.agent?.id ?? "", name: a.agent?.name ?? "", launch: a.launch, why: a.why, headless: a.headless, pastSessions: a.pastSessions })),
-    relocates: !!computer?.moves && !!info?.pastId && ["rex", "tmux", "herdr"].includes(info?.place?.kind ?? ""),
+    relocates: !!computer?.moves && !!info?.pastId && ["rex", "tmux", "herdr", "zellij"].includes(info?.place?.kind ?? ""),
     ...(computer?.pending.length ? { pendingLaunches: pendingLaunches(computer.pending) } : {}),
     photos: photos(s),
     noPerson: rows(s).rows.flatMap(({ entry: e }) => (e.kind.case === "user" && e.kind.value.from === 3 ? [e.id] : [])),

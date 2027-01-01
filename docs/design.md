@@ -218,7 +218,8 @@ Within this:
     label, each with its number where it has one; or **a display string**
     alone, for a place whose structure the extension does not know.
   - **Built in**, detected from the environment, Rex first, then herdr,
-    then tmux, since herdr can run inside tmux and is then the nearer:
+    then zellij, then tmux, since herdr and zellij can run inside tmux and
+    are then the nearer:
     - **Rex** by `REX_BLOCK`, the block's ID, and `REX_SERVER`, its
       server's address where set (else Rex's default server). Every call
       goes through Rex's own command (the one in `REX_BIN_DIR`, else `rex`
@@ -239,8 +240,18 @@ Within this:
       workspace and tab, then their labels, each request on a connection
       of its own, since herdr answers one per connection and then closes
       it).
+    - **zellij** by `ZELLIJ_SESSION_NAME` and `ZELLIJ_PANE_ID` (one
+      `list-panes` for the tab). zellij names its sockets by each session's
+      ID and keeps the sessions' names in its cache folder, and a pane is
+      told neither folder: the report names both, as the pi's environment
+      finds them, since pircd's has neither. zellij makes a tab only in a
+      session a client is attached to (with none, `new-tab` answers and
+      makes nothing), so a new agent in a session nobody has open is a
+      pane in its current tab; it keeps a pane whose command ended, says
+      nothing of a pane that is not there, and moves no pane to another
+      session, so a move there is a restart.
     - **tmux** by `$TMUX_PANE` (one `tmux display-message` for the names).
-    Other multiplexers (zellij, wezterm, kitty) are left to extensions.
+    Other multiplexers (wezterm, kitty) are left to extensions.
     Each built-in multiplexer is one adapter (`extension/src/terminals/`)
     behind one interface for everything PiRC asks of it: where a process
     runs and its part of a launch report, a new tab beside an agent, a

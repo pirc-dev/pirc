@@ -201,7 +201,7 @@ test("a pi's own report: its Rex block alone when it runs in one, else herdr's o
   assert.equal(inRex.rexServer, "unix:///r.sock");
   asked = [];
   const notInRex = await ownReport(env, ["/pi"], 1, parts(async () => undefined));
-  assert.deepEqual(asked, ["rex", "herdr", "tmux"], "nearest first");
+  assert.deepEqual(asked, ["rex", "herdr", "zellij", "tmux"], "nearest first");
   assert.equal(notInRex.rex, undefined);
   assert.deepEqual(notInRex.tmux, { socket: "/t", pane: "%1", session: "s", window: "w" });
   // Rex unreachable is no Rex.
@@ -210,15 +210,24 @@ test("a pi's own report: its Rex block alone when it runs in one, else herdr's o
   assert.deepEqual(failing.tmux, { socket: "/t", pane: "%1", session: "s", window: "w" });
 });
 
-test("what the environment alone says: herdr's pane before tmux's, Rex's block only once found", () => {
+test("what the environment alone says: herdr's or zellij's pane before tmux's, Rex's block only once found", () => {
   const env = { PATH: "/bin", TMUX: "/t,1,0", TMUX_PANE: "%1", HERDR_ENV: "1", HERDR_SOCKET_PATH: "/h.sock", HERDR_PANE_ID: "p1", REX_BLOCK: "block:1" };
   const both = envReport(env);
   assert.deepEqual(both.herdr, { socket: "/h.sock", pane: "p1", workspace: "" });
   assert.equal(both.tmux, undefined);
   assert.equal(both.rex, undefined, "a Rex variable alone is no Rex");
   assert.deepEqual(envReport({ ...env, HERDR_ENV: "" }).tmux, { socket: "/t", pane: "%1", session: "", window: "" });
+  // zellij inside tmux is the nearer; its folders as zellij finds them.
+  const zj = { ZELLIJ: "0", ZELLIJ_SESSION_NAME: "z", ZELLIJ_SESSION_ID: "abc", ZELLIJ_PANE_ID: "3", ZELLIJ_SOCKET_DIR: "/zs", XDG_CACHE_HOME: "/c" };
+  const inZellij = envReport({ ...env, HERDR_ENV: "", ...zj });
+  assert.deepEqual(inZellij.zellij, { sockets: "/zs", cache: "/c", session: "z", sessionId: "abc", pane: "3" });
+  assert.equal(inZellij.tmux, undefined);
+  assert.equal(envReport({ ...env, HERDR_ENV: "", ...zj, ZELLIJ: undefined }).zellij, undefined, "a session's name alone is no zellij");
+  const bare = envReport({ PATH: "/bin", ZELLIJ: "0", ZELLIJ_SESSION_NAME: "z", ZELLIJ_PANE_ID: "3", TMPDIR: "/tmpx" }).zellij;
+  assert.deepEqual([bare?.sockets, bare?.cache], [`/tmpx/zellij-${process.getuid!()}`, ""]);
+  if (process.platform === "linux") assert.equal(envReport({ PATH: "/bin", ZELLIJ: "0", ZELLIJ_SESSION_NAME: "z", ZELLIJ_PANE_ID: "3", XDG_RUNTIME_DIR: "/run/u" }).zellij?.sockets, "/run/u/zellij");
   const found = envReport(env, [], rexPart({ server: "unix:///r", block: "block:1", sessionId: "session:1", session: "s", window: "w" }));
-  assert.deepEqual(Object.keys(found).filter((k) => k === "rex" || k === "tmux" || k === "herdr"), ["rex"]);
+  assert.deepEqual(Object.keys(found).filter((k) => k === "rex" || k === "tmux" || k === "herdr" || k === "zellij"), ["rex"]);
   assert.deepEqual(envReport({ PATH: "/bin" }).tmux ?? envReport({ PATH: "/bin" }).herdr ?? envReport({ PATH: "/bin" }).rex, undefined);
 });
 

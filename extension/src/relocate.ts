@@ -66,7 +66,8 @@ export interface Found {
   kind: Kind;
   name: string;
   number?: number;
-  // The Rex server's address, the tmux server's socket, the herdr socket.
+  // The Rex server's address, the tmux server's socket, the herdr socket,
+  // zellij's folders (zellij.ts, Folders).
   server: string;
   // The Rex session's ID, the tmux session's ($N), the herdr workspace's.
   target: string;
@@ -195,7 +196,7 @@ export class Relocator {
     };
     const howOf = (via: "typed" | "script" | undefined, root: boolean): Shape["how"] => (via === "typed" ? "typed" : via === "script" || root ? "replaced" : "beside");
     const t = this.at(r);
-    if (!t) throw new Error("the agent runs in none of Rex, tmux and herdr");
+    if (!t) throw new Error("the agent runs in none of Rex, tmux, herdr and zellij");
     return t.shape(this.tools(r), r, pid, parent.ppid, viaShell, howOf);
   }
 

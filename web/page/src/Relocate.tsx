@@ -22,7 +22,7 @@ interface Group {
   number?: number;
 }
 
-const KINDS: Record<string, string> = { rex: "Rex", tmux: "tmux", herdr: "herdr" };
+const KINDS: Record<string, string> = { rex: "Rex", tmux: "tmux", herdr: "herdr", zellij: "zellij" };
 
 type State = { kind: "idle" } | { kind: "working"; launchId?: string } | { kind: "failed"; message: string };
 
