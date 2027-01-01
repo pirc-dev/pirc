@@ -655,8 +655,24 @@ export class Carry {
         if (this.current(pi.instanceId) !== pi || this.mode !== RelayMode.CARRIED) return;
         return this.hosted?.broadcast(k.value.sessionId, k.value.message, pi.instanceId);
       case "report": {
-        this.o.machine?.reported(pi, toReport(k.value));
-        if (this.o.machine?.announcing) this.announceOwn();
+        const m = this.o.machine;
+        const was = m?.defaultLauncher(this.newestReport());
+        m?.reported(pi, toReport(k.value));
+        // The computer's launcher follows the newest pi's report: a pi
+        // found in Rex after it first reported changes it, for clients
+        // that have the computer already.
+        const now = m?.defaultLauncher(this.newestReport());
+        if (m && now !== was) {
+          this.o.log(`the default launcher is now ${now || "none"}, was ${was || "none"}`);
+          this.service.changed();
+          this.model.computerChanged();
+          // Each session's announcement names it too, for old clients.
+          for (const key of this.derived.keys()) {
+            const [instance, session] = key.split("\n");
+            this.announceModel(instance!, session!);
+          }
+        }
+        if (m?.announcing) this.announceOwn();
         return;
       }
       case "reply": {
