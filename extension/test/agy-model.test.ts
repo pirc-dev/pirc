@@ -479,6 +479,34 @@ test("quit, clear, compact and rename type the CLI's own command, only while not
   assert.equal(typed.length, 4);
 });
 
+test("a rename during a turn: the session takes the name at once, and /rename is typed once the turn ends and nothing is typed at the computer", async () => {
+  const { a, cmd, flush, typed, tick, show } = rig([user(0, "hi"), reply(1, STATUS.done, "hello")]);
+  show(screen([]));
+  a.steps([user(2, "again")]);
+  let s = flush();
+  assert.equal(s.actions?.actions.find((x) => x.id === "rename")?.available, true);
+  assert.equal(s.actions?.actions.find((x) => x.id === "compact")?.available, false);
+  assert.equal((await cmd({ case: "action", value: { id: "rename", text: "first" } })).body.case, "accepted");
+  assert.equal((await cmd({ case: "action", value: { id: "rename", text: "worms" } })).body.case, "accepted");
+  s = flush();
+  assert.equal(s.info?.name, "worms");
+  assert.deepEqual(typed, []);
+  // Something half typed at the computer as the turn ends: kept until it goes.
+  show(screen([], "> half a thought"));
+  a.turnEnded();
+  await tick();
+  await a.tick();
+  await tick();
+  assert.deepEqual(typed, []);
+  show(screen([]));
+  await a.tick();
+  await tick();
+  assert.deepEqual(typed, ["type:/rename worms"]);
+  await a.tick();
+  await tick();
+  assert.deepEqual(typed, ["type:/rename worms"], "typed once");
+});
+
 test("nothing is typed once the CLI holds another conversation (a /clear not seen yet): refused as gone, for pircd to send to the session in its place; a clear from here looks for its conversation at once", async () => {
   let holds = true;
   let switching = 0;

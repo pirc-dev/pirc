@@ -112,6 +112,9 @@ export class AgySession {
   // The steps as last seen, by their index.
   private seen = new Map<number, Step>();
   private working = false;
+  // A name given during a turn, typed as /rename once the CLI is idle.
+  private renaming: string | undefined;
+  private typingName = false;
   private turns = 0;
   private stopped = false;
   private failed = "";
@@ -715,6 +718,7 @@ export class AgySession {
    * or a tool refused.
    */
   tick(): Promise<void> {
+    if (!this.working && this.renaming !== undefined && !this.typingName) void this.typeName();
     if (!this.working && this.o.terminal && !this.checking && this.now() - this.modelReadAt >= MODEL_EVERY_MS) return this.readModel();
     if (!this.working || !this.o.terminal || this.checking) return Promise.resolve();
     const active = [...this.seen.values()].some((s) => busy(s.status));
@@ -792,10 +796,30 @@ export class AgySession {
     this.setWorking(false);
   }
 
+  // The name given during a turn, once nothing runs: kept while the
+  // terminal is busy (something typed, a question open), dropped when it
+  // cannot be typed at all.
+  private async typeName(): Promise<void> {
+    const name = this.renaming;
+    if (name === undefined) return;
+    this.typingName = true;
+    try {
+      const t = await this.idleTerminal("rename");
+      if (this.renaming !== name || this.working) return;
+      this.renaming = undefined;
+      await t.type(`/rename ${name}`);
+    } catch (e) {
+      if (!(e instanceof Refused && e.code === BUSY) && this.renaming === name) this.renaming = undefined;
+    } finally {
+      this.typingName = false;
+    }
+  }
+
   private setWorking(on: boolean): void {
     if (this.working === on) return;
     this.working = on;
     if (!on) this.backgrounded();
+    if (!on && this.renaming !== undefined && !this.typingName) void this.typeName();
     this.quietSince = 0;
     this.state();
     this.actions();
@@ -835,7 +859,8 @@ export class AgySession {
         { id: "stop", label: "Stop", available: this.working && !!this.o.terminal, unavailableReason: !this.o.terminal ? (this.o.noTerminal ?? "") : this.working ? "" : "nothing is running" },
         { id: "copy", label: "Copy last reply", available: true },
         { id: "rewind", label: "Rewind", takes: [1], available: !!this.o.terminal && !this.working, unavailableReason: !this.o.terminal ? (this.o.noTerminal ?? "") : this.working ? "stop the turn first" : "" },
-        ...TYPED.map((t) => ({ id: t.id, label: t.label, takes: t.id === "rename" ? [2] : [], available: !!this.o.terminal && !this.working, unavailableReason: !this.o.terminal ? (this.o.noTerminal ?? "") : this.working ? "stop the turn first" : "" })),
+        // Rename is taken during a turn too, and typed once it ends.
+        ...TYPED.map((t) => ({ id: t.id, label: t.label, takes: t.id === "rename" ? [2] : [], available: !!this.o.terminal && (!this.working || t.id === "rename"), unavailableReason: !this.o.terminal ? (this.o.noTerminal ?? "") : this.working && t.id !== "rename" ? "stop the turn first" : "" })),
         { id: "mute", label: "Mute", available: !info?.muted },
         { id: "unmute", label: "Unmute", available: !!info?.muted },
         { id: "pin", label: "Pin", available: true },
@@ -1122,15 +1147,24 @@ export class AgySession {
           case "clear":
           case "compact":
           case "rename": {
-            const t = await this.idleTerminal(a.id === "quit" ? "quit" : a.id);
             if (a.id === "rename") {
               const name = a.text.trim();
               if (!name) throw new Refused(INVALID, "a name, please");
               if (/[\p{Cc}]/u.test(name)) throw new Refused(INVALID, "one line, please");
+              if (!this.o.terminal) throw new Refused(NOT_OFFERED, this.o.noTerminal ?? "Antigravity's terminal cannot be typed into from here");
+              if (this.working) {
+                // Named now; typed once the turn ends.
+                this.renaming = name;
+                this.model.infoChange({ name });
+                return;
+              }
+              const t = await this.idleTerminal("rename");
+              this.renaming = undefined;
               await t.type(`/rename ${name}`);
               this.model.infoChange({ name });
               return;
             }
+            const t = await this.idleTerminal(a.id === "quit" ? "quit" : a.id);
             if (a.id === "clear") this.typed = "clear";
             await t.type(`/${a.id === "quit" ? "exit" : a.id}`);
             if (a.id === "clear") this.o.switching?.();
