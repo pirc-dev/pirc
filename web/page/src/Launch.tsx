@@ -11,7 +11,7 @@
 // For an ended session (resume), the new pi opens in its folder and, once
 // it connects, resumes its conversation (pi's /resume) before its chat
 // opens: one step for what was New agent, then Resume in its actions.
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { SessionView } from "../../core/view.ts";
 import { afterLayers } from "./layer.ts";
 import { live } from "./live.ts";
@@ -20,12 +20,9 @@ import { Sheet, SheetGroup, SheetRow } from "./Sheet.tsx";
 import { hostOf } from "./beside.ts";
 import { rank } from "../../core/fuzzy.ts";
 import { noFill } from "./fill.ts";
-import { PendingLaunchCard, pendingFor } from "./PendingLaunch.tsx";
+import { startId, startsStore } from "./starts.ts";
 
 export { besideEnded, launchable } from "./beside.ts";
-
-// How long a new pi has to connect before the sheet stops waiting for it.
-const CONNECT_MS = 45_000;
 
 // Where a new pi beside s opens, as the sheet says it; through a machine's
 // launcher, the machine and how ("laptop · new tmux window").
@@ -104,8 +101,7 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
   // The agent whose saved sessions are asked for: the one to start, or pi,
   // as the sheet shows, where the computer lists none of its agents.
   const pastAgent = agents.length ? agent : "pi";
-  const [state, setState] = useState<{ kind: "choosing" } | { kind: "starting"; requestId: string; cwd: string } | { kind: "resuming" } | { kind: "failed"; message: string }>({ kind: "choosing" });
-  const opened = useRef(false);
+  const [state, setState] = useState<{ kind: "choosing" } | { kind: "starting"; requestId: string; cwd: string } | { kind: "failed"; message: string }>({ kind: "choosing" });
 
   // The folders of the host's sessions, live, then saved, newest first.
   // A computer's own entry runs no agent to ask: the computer lists the
@@ -168,49 +164,24 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
     };
   }, [typed, s.id, checks]);
 
-  // The new pi, once it has connected.
-  const started = state.kind === "starting" ? sessions.find((x) => x.launchId === state.requestId) : undefined;
-  // The new agent waiting at startup, its terminal shown by the computer.
-  const waiting = state.kind === "starting" ? pendingFor(sessions, s, state.requestId) : undefined;
-  useEffect(() => {
-    if (!started || opened.current) return;
-    opened.current = true;
-    const id = started.id;
-    const open = () => {
-      p.close();
-      afterLayers(() => p.open(id));
-    };
-    const was = p.resume;
-    // The name asked for, as pi's name for the session (Rename).
-    if (!was) {
-      if (name.trim()) void live.command(id, "rename", { name: name.trim() }).catch(() => {});
-      return open();
-    }
-    // The ended conversation among the new pi's saved sessions, by pi's
-    // ID for it, then resumed there.
-    setState({ kind: "resuming" });
-    const failed = (why: string) => setState({ kind: "failed", message: `The new agent is open, but this conversation was not resumed in it: ${why}. Resume, in its actions, picks it up.` });
-    void (async () => {
-      try {
-        const r = await live.command(id, "past", { allFolders: true });
-        if (!r.ok) return failed(r.message);
-        const saved = r.result.kind === "pastSessions" ? r.result.sessions.find((x) => x.sessionId === was.sessionId) : undefined;
-        if (!saved) return failed(`${agentName(was)} has no saved session by its ID`);
-        const done = await live.command(id, "resume", { path: saved.path });
-        if (!done.ok) return failed(done.message);
-        open();
-      } catch (e) {
-        failed((e as Error).message);
-      }
-    })();
-    // Once, when it appears.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [started]);
-  useEffect(() => {
-    if (state.kind !== "starting" || waiting) return;
-    const t = setTimeout(() => setState({ kind: "failed", message: `${chosenAgent?.name || (agents.length ? agentName(s) : "pi")} opened in ${state.cwd} but has not connected yet; it shows in the list once it does.` }), CONNECT_MS);
-    return () => clearTimeout(t);
-  }, [state, !!waiting]);
+  // Accepted: the sheet closes, and the new agent's own screen opens
+  // (Starting.tsx), in the list at once.
+  const started = (launchId: string, cwd: string) => {
+    startsStore.add({
+      launchId,
+      agent: agents.length ? agent : "pi",
+      agentName: chosenAgent?.name || (agents.length ? agentName(s) : "pi"),
+      folder: cwd,
+      name: name.trim(),
+      via: s.id,
+      host: hostOf(s),
+      where: besideWhere(s),
+      at: Date.now(),
+      ...(p.resume ? { resume: { sessionId: p.resume.sessionId, agentName: agentName(p.resume) } } : {}),
+    });
+    p.close();
+    afterLayers(() => p.open(startId(launchId)));
+  };
 
   const launch = async (cwd: string) => {
     const requestId = crypto.randomUUID();
@@ -224,11 +195,13 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
         const r = await live.computer(s.id, { launch: { agent, folder: cwd, name: name.trim() || folderName(cwd), beside: s.startsAgents ? "" : s.id } });
         if (!r.ok) return setState({ kind: "failed", message: r.message });
         const id = (r.reply as { launched?: { launchId?: string } }).launched?.launchId;
-        if (id) setState({ kind: "starting", requestId: id, cwd });
+        if (id) started(id, cwd);
+        else setState({ kind: "failed", message: "The computer started it but gave no ID for it; it shows in the list once it connects." });
         return;
       }
       const r = await live.command(s.id, "launch", { cwd, name: name.trim() || folderName(cwd), requestId });
       if (!r.ok) setState({ kind: "failed", message: r.message });
+      else started(requestId, cwd);
     } catch (e) {
       setState({ kind: "failed", message: (e as Error).message });
     }
@@ -239,7 +212,7 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
     if (cwd && state.kind !== "starting") void launch(cwd);
   };
   const say = (text: string, bad = false) => <p className={`pb-3 text-[14.5px] px-3.5 ${bad ? "text-block" : "text-ink2"}`} role={bad ? "alert" : undefined}>{text}</p>;
-  const starting = state.kind === "starting" || state.kind === "resuming";
+  const starting = state.kind === "starting";
   const change = <span className="flex-none text-[15px] text-accent">Change</span>;
   const label = "pt-3 pb-1.5 text-[12.5px] font-medium tracking-[0.03em] text-ink2 uppercase px-3.5 ";
   const note = "pt-2 text-[13px] text-ink2 px-3.5";
@@ -334,9 +307,7 @@ export function LaunchSheet(p: { beside: SessionView; places?: SessionView[]; un
   return (
     <Sheet title={p.resume ? "Resume in a new agent" : "New agent"} sub={p.resume ? `In ${besideWhere(s)}` : undefined} done="Cancel" close={p.close}>
       {p.resume && !starting && state.kind !== "failed" && say(`A new ${agentName(p.resume)} opens in ${p.resume.cwd} and picks up this conversation.`)}
-      {state.kind === "starting" && !waiting && say(`Opening ${chosenAgent?.name || (agents.length ? agentName(s) : "pi")} in ${state.cwd}…`)}
-      {waiting && <PendingLaunchCard launch={waiting.launch} via={waiting.via} compact />}
-      {state.kind === "resuming" && say("Resuming the conversation…")}
+      {state.kind === "starting" && say(`Opening ${chosenAgent?.name || (agents.length ? agentName(s) : "pi")} in ${state.cwd}…`)}
       {state.kind === "failed" && say(state.message, true)}
       <form className="flex flex-col" onSubmit={(e) => {
         e.preventDefault();

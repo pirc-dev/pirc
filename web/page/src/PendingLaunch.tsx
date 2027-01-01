@@ -61,7 +61,8 @@ function agentLabel(l: PendingLaunchView, via: SessionView): string {
 
 const key = "min-w-11 h-10 rounded-[10px] border border-rule bg-card px-2.5 text-[14px] font-medium text-ink disabled:opacity-40 active:bg-wash";
 
-export function PendingLaunchCard(p: { launch: PendingLaunchView; via: SessionView; compact?: boolean }) {
+/** Keys for a waiting launch's pane, and a line to type into it. */
+export function PendingKeys(p: { launch: PendingLaunchView; via: SessionView }) {
   const l = p.launch;
   const [text, setOwn] = useState(drafts.get(l.launchId) ?? "");
   const setText = (t: string) => {
@@ -71,15 +72,64 @@ export function PendingLaunchCard(p: { launch: PendingLaunchView; via: SessionVi
   };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const name = agentLabel(l, p.via);
-  const send = async (answer: { key?: number; text?: string; enter?: boolean } | "forget") => {
+  const send = async (answer: { key?: number; text?: string; enter?: boolean }) => {
     setBusy(true);
     setError("");
-    const body = answer === "forget" ? { forgetLaunch: { launchId: l.launchId } } : { answerLaunch: { launchId: l.launchId, ...answer } };
-    const r = await live.computer(p.via.id, body).catch((e: Error) => ({ ok: false as const, code: "", message: e.message }));
+    const r = await live.computer(p.via.id, { answerLaunch: { launchId: l.launchId, ...answer } }).catch((e: Error) => ({ ok: false as const, code: "", message: e.message }));
     setBusy(false);
     if (!r.ok) return setError(r.message ? r.message.charAt(0).toUpperCase() + r.message.slice(1) : "Not sent");
-    if (answer !== "forget" && answer.text !== undefined) setText("");
+    if (answer.text !== undefined) setText("");
+  };
+  return (
+    <>
+      <div className="flex flex-wrap gap-1.5 pt-2.5" role="group" aria-label="Keys">
+        {KEYS.map((k) => (
+          <button key={k.key} className={key} disabled={busy} aria-label={k.name} onClick={() => void send({ key: k.key })}>
+            {k.label}
+          </button>
+        ))}
+        {TYPED.map((t) => (
+          <button key={t} className={key} disabled={busy} aria-label={`Type ${t}`} onClick={() => void send({ text: t })}>
+            {t}
+          </button>
+        ))}
+      </div>
+      <form
+        className="flex gap-1.5 pt-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (text) void send({ text, enter: true });
+        }}
+      >
+        <input {...noFill}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          aria-label="Text to type, then Enter"
+          placeholder="Type a line, then Enter"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          maxLength={1000}
+          className="min-w-0 flex-1 min-h-10 rounded-[10px] border border-rule bg-card px-3 text-[15px] text-ink outline-none placeholder:text-ink3 touch:text-base! focus:border-accent"
+        />
+        <button className={key} disabled={busy || !text}>Send</button>
+      </form>
+      {error && <p className="pt-2 text-[13.5px] text-block" role="alert">{error}</p>}
+    </>
+  );
+}
+
+export function PendingLaunchCard(p: { launch: PendingLaunchView; via: SessionView; compact?: boolean }) {
+  const l = p.launch;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const name = agentLabel(l, p.via);
+  const forget = async () => {
+    setBusy(true);
+    setError("");
+    const r = await live.computer(p.via.id, { forgetLaunch: { launchId: l.launchId } }).catch((e: Error) => ({ ok: false as const, code: "", message: e.message }));
+    setBusy(false);
+    if (!r.ok) setError(r.message ? r.message.charAt(0).toUpperCase() + r.message.slice(1) : "Not sent");
   };
   const waiting = l.state === WAITING;
   const head = waiting ? `${name} is waiting at startup` : l.state === ENDED ? `${name} ended at startup` : `PiRC stopped waiting for ${name}`;
@@ -98,45 +148,10 @@ export function PendingLaunchCard(p: { launch: PendingLaunchView; via: SessionVi
           {l.screen}
         </pre>
       )}
-      {waiting && !l.why && (
-        <>
-          <div className="flex flex-wrap gap-1.5 pt-2.5" role="group" aria-label="Keys">
-            {KEYS.map((k) => (
-              <button key={k.key} className={key} disabled={busy} aria-label={k.name} onClick={() => void send({ key: k.key })}>
-                {k.label}
-              </button>
-            ))}
-            {TYPED.map((t) => (
-              <button key={t} className={key} disabled={busy} aria-label={`Type ${t}`} onClick={() => void send({ text: t })}>
-                {t}
-              </button>
-            ))}
-          </div>
-          <form
-            className="flex gap-1.5 pt-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (text) void send({ text, enter: true });
-            }}
-          >
-            <input {...noFill}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              aria-label="Text to type, then Enter"
-              placeholder="Type a line, then Enter"
-              autoCapitalize="off"
-              autoCorrect="off"
-              spellCheck={false}
-              maxLength={1000}
-              className="min-w-0 flex-1 min-h-10 rounded-[10px] border border-rule bg-card px-3 text-[15px] text-ink outline-none placeholder:text-ink3 touch:text-base! focus:border-accent"
-            />
-            <button className={key} disabled={busy || !text}>Send</button>
-          </form>
-        </>
-      )}
+      {waiting && !l.why && <PendingKeys launch={l} via={p.via} />}
       {!waiting && (
         <div className="pt-2.5">
-          <button className={key} disabled={busy} onClick={() => void send("forget")}>Dismiss</button>
+          <button className={key} disabled={busy} onClick={() => void forget()}>Dismiss</button>
         </div>
       )}
       {error && <p className="pt-2 text-[13.5px] text-block" role="alert">{error}</p>}

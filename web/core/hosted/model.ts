@@ -560,8 +560,8 @@ export class ModelLink {
   async computerRequest(req: ComputerRequest): Promise<{ ok: true; reply: ComputerReply } | { ok: false; rejection: Rejection }> {
     if (!req.idempotencyKey) req.idempotencyKey = randomKey();
     const r = await this.ask(undefined, undefined, { case: "computer", value: req });
-    if (r?.case === "computer") return { ok: true, reply: r.value };
-    return { ok: false, rejection: r?.case === "rejected" ? r.value : rejection(4, DROPPED) };
+    const out = computerResult(r);
+    return out.$typeName === "pirc.v2alpha1.Rejection" ? { ok: false, rejection: out } : { ok: true, reply: out };
   }
 
   /** Today's request to a session, as the Client sends it: carried out on v2, answered in today's protocol. */

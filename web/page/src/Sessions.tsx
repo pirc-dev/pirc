@@ -10,7 +10,7 @@
 // needs the person, by need or under hosts and groups.
 import type { Pending } from "../../core/pending.ts";
 import { percent, rowSending } from "./upload.ts";
-import { memo, useContext, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { memo, useContext, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { chatChildren, childName, childState, foldWords, running, SideChildren, unfolded } from "./tasks.ts";
 import type { ChildView } from "../../core/model.ts";
 import { rank } from "../../core/fuzzy.ts";
@@ -48,7 +48,8 @@ import { Invite } from "./Invite.tsx";
 import { hostedMode } from "./mode.ts";
 import { noFill } from "./fill.ts";
 import { type ActivityChoice, doingSaid, failure, loadActivity, type Need, need, NEEDS, saveActivity } from "./activity.ts";
-import { PendingLaunchCard, pendingOn } from "./PendingLaunch.tsx";
+import { StartRows } from "./StartRows.tsx";
+import { nextShown, startsOn, startsStore } from "./starts.ts";
 
 
 // Which hosts and groups are folded, kept in this browser only. Everything
@@ -258,6 +259,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
   // Launchers connected that cannot start agents, and say why.
   const launchersAway = launchers.filter((l) => !l.offlineSince && l.session.launcherUnavailable).map((l) => l.session);
   const launcherOf = (h: string) => launchers.find((l) => hostOf(l.session) === h);
+  const mineStarting = useSyncExternalStore(startsStore.subscribe, startsStore.snapshot);
   const startOn = (h: string) => connected(launchers.filter((l) => hostOf(l.session) === h));
   // Each session once (counted), so that they add up.
   const asking = shown.filter((s) => counted(s, news.has(s.id)) === "asking").length;
@@ -344,11 +346,19 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
     if (to < 0 || to > others.length) return;
     void run(s.id)("pin", { pinned: pinPlace(others.map((x) => x.pinned!), to) });
   };
+  // A launch another page started shows once it has waited a while (starts.ts): drawn again then.
+  const [, startsDue] = useState(0);
+  const due = nextShown(liveLaunchers);
+  useEffect(() => {
+    if (due === undefined) return;
+    const t = setTimeout(() => startsDue((n) => n + 1), Math.max(0, due - Date.now()) + 50);
+    return () => clearTimeout(t);
+  }, [due]);
   const hosts = new Map<string, SessionView[]>();
   for (const s of listedHere) if (!pinnedIds.has(s.id)) hosts.set(hostOf(s), [...(hosts.get(hostOf(s)) ?? []), s]);
   // A machine with no sessions is listed while an agent waits there at
   // startup, for its card.
-  if (!host && !group) for (const l of liveLaunchers) if (!hosts.has(hostOf(l)) && pendingOn([l], hostOf(l)).length) hosts.set(hostOf(l), []);
+  if (!host && !group) for (const l of liveLaunchers) if (!hosts.has(hostOf(l)) && startsOn(hostOf(l), [l], mineStarting).length) hosts.set(hostOf(l), []);
   const why = (h: string, l: Launcher) => setNotice({ text: l.offlineSince ? `Can't start agents on ${h}: it has been offline since ${since(l.offlineSince, now)}.` : `Can't start agents on ${h}: ${l.session.launcherUnavailable}`, bad: true });
   const found = useMemo(() => (query.trim() ? rank(query, listedHere, searched, title) : []),
     // listedHere is derived from these.
@@ -485,7 +495,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
           nothing while the relay is out of reach (the banner says why). */}
       {shown.length === 0 && p.listing === "loading" && <Pending />}
       {/* Agents waiting at startup on this machine, which runs no session. */}
-      {shown.length === 0 && host && !group && pendingOn(startOn(host), host).map((x) => <PendingLaunchCard key={x.launch.launchId} launch={x.launch} via={x.via} />)}
+      {shown.length === 0 && host && !group && <StartRows host={host} sessions={[...p.sessions, ...startOn(host)]} open={p.open} selected={p.selected} card="mx-3.5 mb-2.5 overflow-hidden rounded-[22px] bg-card" />}
       {shown.length === 0 && host && !group && launcherOf(host) && (
         <div className="flex flex-col items-start gap-2.5 px-8 py-16">
           <h2 className="font-read text-2xl">No agents running</h2>
@@ -667,7 +677,7 @@ export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; lau
       <section key={h}>
         {fold(hostKey, h, list, { host: h }, oneGroup(list) ? { sessions: list, at: oneGroup(list)!, from: startOn(h) } : undefined)}
         {/* Agents waiting at startup, before any session: their terminals. */}
-        {pendingOn([...p.sessions, ...startOn(h)], h).map((x) => <PendingLaunchCard key={x.launch.launchId} launch={x.launch} via={x.via} />)}
+        <StartRows host={h} sessions={[...p.sessions, ...startOn(h)]} open={p.open} selected={p.selected} card={card} />
         {isOpen(hostKey) && (
           <>
             {/* Those in no folder first, straight under the host's name,

@@ -1,9 +1,10 @@
 // The hosted web client's page with a real pi under pircd, in Chromium: an
 // agent launched from the page that stops at a question in its terminal
-// before it connects (extension/test/startup-question.ts) shows as a card
-// with its terminal's screen, as plain text; the card's keys answer it,
-// and the new session then takes the card's place. One that exits at the
-// question shows as ended, with its last screen, until dismissed. Needs
+// before it connects (extension/test/startup-question.ts) shows it on its
+// own screen (Starting.tsx), the menu's choices as buttons, its terminal
+// as plain text on asking; a choice answers it, and the new session's chat
+// then takes the screen's place. One that exits at the question shows as
+// closed, with its last screen, until removed from the list. Needs
 // tmux and pi on PATH, and Playwright's Chromium.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -72,7 +73,7 @@ after(async () => {
   await h.close();
 });
 
-test("an agent waiting at a question at startup shows its terminal; its keys answer it, and its session takes the card's place", { skip, timeout: 180_000 }, async () => {
+test("an agent waiting at a question at startup shows it on its own screen; a choice answers it, and its chat takes the screen's place", { skip, timeout: 180_000 }, async () => {
   const browser = await chromium.launch();
   try {
     const pg = await (await browser.newContext()).newPage();
@@ -81,7 +82,10 @@ test("an agent waiting at a question at startup shows its terminal; its keys ans
     await pg.waitForFunction(() => (document.querySelector('[data-testid="join-text"]')?.textContent ?? "").length > 0, undefined, { timeout: 15_000 });
     const code = (await pg.getByTestId("join-text").textContent())!;
     assert.ok(await phoneJoins(code, { role: ROLE_CLIENT, list: (c) => (latest = version(nextCounter(), [phone, computer!, c], undefined, latest)) }));
-    const shows = async () => `\nthe page shows: ${await pg.locator("body").innerText()}`;
+    // What the page logged, for a failure's message: why a channel closed.
+    const logged: string[] = [];
+    pg.on("console", (m) => logged.push(`${new Date().toISOString().slice(11, 23)} ${m.text()}`));
+    const shows = async () => `\nthe page shows: ${await pg.locator("body").innerText()}\nthe page logged:\n${logged.slice(-40).join("\n")}`;
     // The session, opened, so the page has its computer.
     const row = pg.getByRole("button", { name: /pi-work/ }).first();
     await row.waitFor({ timeout: 30_000 }).catch(async (e) => {
@@ -95,42 +99,42 @@ test("an agent waiting at a question at startup shows its terminal; its keys ans
       await pg.getByRole("button", { name: "Start pi" }).click();
     };
 
-    // Answered from the card: Down, Up, then Enter takes "Yes".
+    // Start closes the sheet at once; the agent's own screen shows its
+    // question, the menu's choices as buttons.
     await launch();
-    // The sheet's own card, for the launch it made (the list shows one too).
-    const card = pg.getByRole("dialog").getByRole("region", { name: "pi is waiting at startup" });
+    await pg.getByRole("dialog").waitFor({ state: "detached", timeout: 5_000 });
+    const card = pg.getByRole("region", { name: "pi asks before it starts" });
     await card.waitFor({ timeout: 30_000 }).catch(async (e) => {
       throw new Error(`${(e as Error).message}${await shows()}`);
     });
-    const screen = card.getByLabel("pi's terminal");
-    await screen.getByText("Do you trust this folder?").waitFor();
+    await card.getByRole("heading", { name: "Do you trust this folder?" }).waitFor();
+    if (process.env.PIRC_SHOTS) await pg.screenshot({ path: join(process.env.PIRC_SHOTS, "pending-launch.png") });
+    // Its terminal, raw, when asked for: a plain block.
+    await card.getByRole("button", { name: "Show its terminal" }).click();
+    const screen = pg.getByLabel("pi's terminal");
     assert.equal(await screen.evaluate((e) => e.tagName), "PRE", "a plain block");
     assert.match((await screen.innerText()) ?? "", /❯ 1\. Yes, go on/);
-    if (process.env.PIRC_SHOTS) await pg.screenshot({ path: join(process.env.PIRC_SHOTS, "pending-launch.png") });
-    await card.getByRole("button", { name: "Down" }).click();
-    await screen.getByText("❯ 2. No, exit").waitFor({ timeout: 15_000 });
-    await card.getByRole("button", { name: "Up" }).click();
-    await screen.getByText("❯ 1. Yes, go on").waitFor({ timeout: 15_000 });
-    await card.getByRole("button", { name: "Enter" }).click();
-    // The new session opens in the card's place.
+    await pg.getByRole("button", { name: "Back to the choices" }).click();
+    await card.getByRole("button", { name: "Yes, go on" }).click();
+    // The new session's chat opens in the screen's place.
     await pg.getByRole("textbox", { name: "Message" }).waitFor({ timeout: 30_000 });
-    await pg.getByRole("region", { name: /waiting at startup/ }).first().waitFor({ state: "detached", timeout: 30_000 }).catch(async (e) => {
+    await card.waitFor({ state: "detached", timeout: 30_000 }).catch(async (e) => {
       throw new Error(`${(e as Error).message}${await shows()}`);
     });
 
-    // Refused at the question with a typed "2" and its Enter: the agent
-    // exits, shown ended with its last screen until dismissed.
+    // Refused at the question: the agent exits, shown closed with its last
+    // screen until removed from the list.
     await launch();
-    const next = pg.getByRole("dialog").getByRole("region", { name: "pi is waiting at startup" });
+    const next = pg.getByRole("region", { name: "pi asks before it starts" });
     await next.waitFor({ timeout: 30_000 });
-    await next.getByRole("textbox", { name: "Text to type, then Enter" }).fill("2");
-    await next.getByRole("button", { name: "Send" }).click();
-    const ended = pg.getByRole("dialog").getByRole("region", { name: "pi ended at startup" });
+    await next.getByRole("button", { name: "No, exit" }).click();
+    const ended = pg.getByRole("heading", { name: "pi closed before it connected" });
     await ended.waitFor({ timeout: 30_000 }).catch(async (e) => {
       throw new Error(`${(e as Error).message}${await shows()}`);
     });
-    await ended.getByRole("button", { name: "Dismiss" }).click();
-    await pg.getByRole("region", { name: "pi ended at startup" }).first().waitFor({ state: "detached", timeout: 15_000 });
+    await pg.getByRole("button", { name: "Remove from the list" }).click();
+    await pg.getByRole("button", { name: "Sessions" }).first().waitFor();
+    await pg.getByText("pi closed before it connected").first().waitFor({ state: "detached", timeout: 15_000 });
   } finally {
     await browser.close();
   }

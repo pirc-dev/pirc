@@ -187,3 +187,55 @@ test("the model picker's list stays where it was scrolled when the page draws it
   assert.ok(seen, "the highlighted row is in view");
   await page.close();
 });
+
+test("Start closes the new agent sheet at once and opens the agent's own screen, starting, and its row in the list", { skip, timeout: 60_000 }, async () => {
+  const page = await phone("?host=studio");
+  await page.getByRole("button", { name: "New agent" }).last().click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByRole("button", { name: /^Start / }).click();
+  await sheet.waitFor({ state: "detached", timeout: 5_000 });
+  await page.getByRole("heading", { name: /^Starting / }).waitFor();
+  await page.getByText(/Waiting for .* to connect · \d+s/).waitFor();
+  await page.getByRole("button", { name: "Sessions" }).click();
+  const rows = page.getByRole("list", { name: "Starting on studio" });
+  await rows.getByText(/^Starting .*…$/).waitFor();
+  await page.close();
+});
+
+// A start's own screen, opened by its link, on a phone.
+async function start(query: string): Promise<Page> {
+  const page = await browser!.newPage({ viewport: { width: 400, height: 860 } });
+  await page.goto(`${base}/gallery.html${query}`);
+  await page.getByRole("button", { name: "Sessions" }).first().waitFor();
+  return page;
+}
+
+test("an agent asking at startup shows its menu's choices as buttons, and a choice sends the keys that pick it", { skip, timeout: 60_000 }, async () => {
+  const page = await start("?screen=start-asks");
+  const card = page.getByRole("region", { name: "Codex asks before it starts" });
+  await card.getByRole("heading", { name: "Hooks need review" }).waitFor();
+  await page.locator("header").getByText("Codex · Asking you").waitFor();
+  await card.getByRole("button", { name: /Continue without trusting/ }).click();
+  await page.waitForFunction(() => (window as unknown as { asked: unknown[] }).asked.length >= 3);
+  const asked = await page.evaluate(() => (window as unknown as { asked: { answerLaunch?: { launchId: string; key: number } }[] }).asked);
+  assert.deepEqual(asked.map((x) => x.answerLaunch), [{ launchId: "L4", key: 4 }, { launchId: "L4", key: 4 }, { launchId: "L4", key: 1 }], "Down, Down, Enter");
+  // Its terminal, raw, on asking.
+  await card.getByRole("button", { name: "Show its terminal" }).click();
+  await page.getByLabel("Codex's terminal").getByText("Trust all and continue").waitFor();
+  await page.close();
+});
+
+test("a screen with no menu is a terminal to answer by hand; one that closed first offers Try again and leaves the list on Remove", { skip, timeout: 60_000 }, async () => {
+  const page = await start("?screen=start-other");
+  const card = page.getByRole("region", { name: "Codex has not connected yet" });
+  await card.getByLabel("Codex's terminal").getByText("Press Enter when done").waitFor();
+  await card.getByRole("textbox", { name: "Text to type, then Enter" }).waitFor();
+  await page.close();
+  const ended = await start("?screen=start-ended");
+  await ended.getByRole("heading", { name: "Codex closed before it connected" }).waitFor();
+  await ended.getByRole("button", { name: "Try again" }).waitFor();
+  await ended.getByRole("button", { name: "Remove from the list" }).click();
+  await ended.waitForFunction(() => (window as unknown as { asked: { forgetLaunch?: { launchId: string } }[] }).asked.some((x) => x.forgetLaunch?.launchId === "L6"));
+  assert.equal(await ended.getByRole("list", { name: "Starting on studio" }).getByText("closed before it connected").count(), 0);
+  await ended.close();
+});

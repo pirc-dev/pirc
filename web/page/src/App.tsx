@@ -2,6 +2,8 @@
 // on a screen as wide as a tablet's, the list and the chat side by side.
 // Routing is the address bar's path: /, /h/<host>, /h/<host>/<group>,
 // /s/<session ID>, /settings and /pair.
+import { Starting } from "./Starting.tsx";
+import { launchOf } from "./starts.ts";
 import { hostedMode } from "./mode.ts";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 
@@ -187,7 +189,7 @@ export function App() {
       open={openChat}
       banner={(state.loaded || slow) && <Banner relay={state.relay.state} reason={state.relay.reason} stream={state.stream} />}
       list={<Sessions key={list.current} sessions={listed} launchers={state.launchers} listing={listing} pendingHosts={state.pendingHosts} scope={scope} open={openChat} go={goScope} selected={chatId} settings={toggleSettings} inSettings={settings} wide={wide} uploads={uploads} />}
-      chat={settings ? <Settings back={() => go(before.current)} wide={wide} devices={state.devices} connected={state.relay.state === "ready"} /> : chatId && childId && session && logs ? <LiveSubagent key={`${chatId} ${childId}`} parent={session} childId={childId} wide={wide} back={() => go(chatPath)} /> : chatId ? <Chat key={chatId} openChild={openChild} id={chatId} session={session} chat={state.chat} loading={listing === "loading"} sessions={state.sessions} back={() => go(list.current)} wide={wide} open={(id) => go(`/s/${encodeURIComponent(id)}`)} follow={(id) => go(`/s/${encodeURIComponent(id)}`, true)} show={(s) => {
+      chat={settings ? <Settings back={() => go(before.current)} wide={wide} devices={state.devices} connected={state.relay.state === "ready"} /> : chatId && childId && session && logs ? <LiveSubagent key={`${chatId} ${childId}`} parent={session} childId={childId} wide={wide} back={() => go(chatPath)} /> : launchOf(chatId) ? <Starting key={chatId} launchId={launchOf(chatId)!} sessions={state.sessions} launchers={state.launchers.map((x) => x.session)} wide={wide} back={() => go(list.current)} open={(id) => go(`/s/${encodeURIComponent(id)}`, true)} /> : chatId ? <Chat key={chatId} openChild={openChild} id={chatId} session={session} chat={state.chat} loading={listing === "loading"} sessions={state.sessions} back={() => go(list.current)} wide={wide} open={(id) => go(`/s/${encodeURIComponent(id)}`)} follow={(id) => go(`/s/${encodeURIComponent(id)}`, true)} show={(s) => {
         if (!wide) return goScope(s);
         list.current = scopePath(s);
         setSideHidden(false);

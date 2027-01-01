@@ -4,6 +4,8 @@
 // only, at /gallery.html?screen=…; never part of the built page. Requests
 // the screens make are answered here, from the same made-up content.
 // screen=settings opens Settings.
+import { Starting } from "./Starting.tsx";
+import { launchOf, startsStore } from "./starts.ts";
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -631,6 +633,33 @@ if (screen === "pending") sessions[0] = {
 if (screen === "waiting") launchers[0] = { session: { ...launchers[0]!.session, pendingLaunches: [
   { launchId: "L3", agent: "claude-code", folder: "~/untrusted", name: "", state: 1, openedAt: now - 20_000, screenAt: now, why: "", screen: " Do you trust the files in this folder?\n\n ~/untrusted\n\n ❯ 1. Yes, I trust this folder\n   2. No, exit" },
 ] } };
+// Agents starting on studio (Starting.tsx): one this page started, not
+// yet reported (starting); one stopped at Codex's hooks question
+// (start-asks); one whose terminal shows no menu (start-other); one that
+// closed first (start-ended).
+const CODEX_HOOKS = "\n  Hooks need review\n  5 hooks are new or changed.\n  Hooks can run outside the sandbox after you trust\n\n\n› 1. Review hooks\n  2. Trust all and continue\n  3. Continue without trusting (hooks won't run)\n\n  enter confirm · esc skip\n";
+const STARTS: Record<string, string> = { starting: "L9", "start-asks": "L4", "start-other": "L5", "start-ended": "L6" };
+if (screen === "starting") startsStore.add({ launchId: "L9", agent: "codex", agentName: "Codex", folder: "~/src/convert", name: "convert", via: "studio-launcher", host: "studio", where: "studio › agents", at: now - 4_000 });
+if (screen?.startsWith("start-")) launchers[2] = { session: { ...launchers[2]!.session, pendingLaunches: [
+  { launchId: "L4", agent: "codex", folder: "~/src/convert", name: "convert", state: 1, openedAt: now - 12_000, screenAt: now, why: "", screen: CODEX_HOOKS },
+  { launchId: "L5", agent: "codex", folder: "~/src/api", name: "", state: 1, openedAt: now - 30_000, screenAt: now, why: "", screen: "Sign in to continue\nOpen this link in your browser:\nhttps://auth.example/device\nThen enter the code: QX4-7PL\n\nPress Enter when done" },
+  { launchId: "L6", agent: "codex", folder: "~/src/web", name: "web", state: 2, openedAt: now - 90_000, screenAt: now - 60_000, why: "", screen: "error: config.toml line 12:\nunknown key \"hook\"" },
+] } };
+// What the page asked of a computer, for the tests: keys for a launch.
+(window as unknown as { asked: unknown[] }).asked = [];
+let launched = 0;
+live.computer = async (_id, request) => {
+  (window as unknown as { asked: unknown[] }).asked.push(request);
+  if ("launch" in request) return { ok: true, reply: { launched: { launchId: `G${++launched}` } } };
+  if ("forgetLaunch" in request) {
+    const id = (request.forgetLaunch as { launchId: string }).launchId;
+    for (const l of launchers) if (l.session.pendingLaunches) l.session = { ...l.session, pendingLaunches: l.session.pendingLaunches.filter((x) => x.launchId !== id) };
+    redraw();
+    return { ok: true, reply: {} };
+  }
+  if ("answerLaunch" in request) return { ok: true, reply: {} };
+  return { ok: false, code: "NOT_OFFERED", message: "not in the gallery" };
+};
 // The chat a question holds up: its command, not yet run.
 const planned = tool("plan_mode_complete", {}, "## Tiny todo app\n\nA single-file Python CLI that keeps todos in `todo.json`.\n\n### Commands\n\n- `add <text>` adds a task\n- `list` shows them, open first\n- `done <id>` marks one done\n- `rm <id>` removes one\n\n### Storage\n\n`todo.json` in the current folder, written whole on each change; a missing file is an empty list.\n\n### Checks\n\nRun each command in a scratch folder and compare the output.");
 const waiting: ChatItem[] = [
@@ -647,6 +676,8 @@ function Gallery() {
   const [drawn, setDrawn] = useState(0);
   redraw = () => setDrawn((n) => n + 1);
   const [open, setOpen] = useState<string>();
+  // A start's own screen: one opened, or the screen's (STARTS).
+  const startOpen = open !== undefined ? launchOf(open) : STARTS[screen ?? ""];
   // A subagent's chat, opened from the background tasks (&child=a1|r1|t1).
   // A subagent opened is a step in the history, as in the app (App.tsx's
   // go): Back leaves it, and a step back that lands late undoes it.
@@ -685,9 +716,9 @@ function Gallery() {
   if (kid && !settings) chat = <SubagentChat key={kid.id} parent={relay} child={kid} chat={{ ...chatOf(childLogs[kid.id] ?? []), truncated: false }} wide={wide} back={() => setChild(undefined)} send={async () => undefined} stop={async () => undefined} />;
   else if (settings) chat = <Settings back={() => setSettings(false)} wide={wide} devices={shownDevices} connected />;
   else if (screen === "loading") chat = <Chat id={relay.id} session={sessions[4]} chat={{ items: [], truncated: false, loading: true }} back={back} wide={wide} />;
-  // A chat opened by its link, before the first snapshot.
   // A session with no messages yet, as New leaves it.
   else if (screen === "blank") chat = <Chat id={relay.id} session={{ ...relay, working: false, name: "", first: "", usage: undefined, questions: undefined, requests: relay.requests && [...relay.requests, "list_past_sessions"], sessionModel: relay.sessionModel && { ...relay.sessionModel, children: [], notices: [], usage: undefined } }} chat={{ items: [], truncated: false, loading: false }} back={back} wide={wide} />;
+  // A chat opened by its link, before the first snapshot.
   else if (screen === "cold") chat = <Chat id={relay.id} session={undefined} chat={undefined} loading back={back} wide={wide} />;
   // Seen running, then gone: on a machine where another pi can open one in
   // its place, or (&alone) where none can.
@@ -695,6 +726,7 @@ function Gallery() {
   // Files on their way, in each state (&upload=sending|paused|failed),
   // with the row's line and bar in the list.
   else if (screen === "uploads") chat = <Chat key={upState} id={relay.id} session={{ ...relay, working: false }} chat={chatOf(finished)} back={back} wide={wide} pending={uploading(upState)} />;
+  else if (startOpen) chat = <Starting key={startOpen} launchId={startOpen} sessions={sessions} launchers={launchers.map((l) => l.session)} wide={wide} back={back} open={setOpen} />;
   else if (screen === "chat" || screen === "working" || screen === "asks" || open !== undefined) {
     const picked = sessions.find((s) => s.id === open) ?? relay;
     const done = screen === "chat" || (open !== undefined && !picked.working);
