@@ -299,7 +299,8 @@ async function cmuxRig(): Promise<Rig> {
   return {
     async group(name) {
       const made = rpc<{ workspace_id: string; surface_id: string }>("workspace.create", { title: name, working_directory: work, focus: false });
-      for (const id of first.splice(0)) cli("close-workspace", "--workspace", id);
+      // --force: its shell may still be starting, which cmux asks about.
+      for (const id of first.splice(0)) cli("close-workspace", "--workspace", id, "--force");
       // Its shell, ready for what is typed.
       await sleep(1000);
       return `${made.workspace_id}:${made.surface_id}`;
