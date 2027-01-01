@@ -52,6 +52,7 @@ import 'account.dart';
 import 'channel.dart';
 import 'connection.dart';
 import 'keys.dart';
+import 'copies.dart';
 import 'model_link.dart';
 import 'model_requests.dart';
 
@@ -194,11 +195,25 @@ class HostedSessions implements ChannelEvents {
     this.hostEndpoints = true,
     this.model = false,
     this.onModel,
+    this.copies,
     Int64 Function()? now,
   }) : _now = now ?? (() => Int64(DateTime.now().millisecondsSinceEpoch)) {
     _boxSecret = main.box.secretKey.extractBytes();
     _listSub = account.changes.listen(_newer);
     _names0 = _loadSeen();
+    unawaited(_loadCopies());
+  }
+
+  /// Where each computer's copies are kept while the app is closed
+  /// (ModelLink.carry): written as the relay connection goes (the app sent
+  /// away), read as it starts.
+  final KeptCopies? copies;
+
+  Future<void> _loadCopies() async {
+    final kept = await copies?.load() ?? const <String, Carried>{};
+    for (final MapEntry(:key, :value) in kept.entries) {
+      _carried.putIfAbsent(key, () => value);
+    }
   }
 
   /// Where the highest names ordering seen is kept, with its names, so that
@@ -479,7 +494,7 @@ class HostedSessions implements ChannelEvents {
   // A newer version taken, from anywhere.
   void _removedNow() {
     _removed = true;
-    _closeAll('this phone was removed from the account', tell: true);
+    _closeAll('this phone was removed from the account', tell: true, keep: false);
     relayState(const RelayView(state: 'refused', reason: 'this phone was removed from the account'));
     onRemoved?.call();
   }
@@ -1105,7 +1120,7 @@ class HostedSessions implements ChannelEvents {
 
   // Every channel ends, and every process is forgotten: after a new login
   // the session list brings them back.
-  void _closeAll(String why, {required bool tell}) {
+  void _closeAll(String why, {required bool tell, bool keep = true}) {
     for (final p in _processes.values) {
       // What it watched, for the process the next connection brings.
       final kept = [...p.rewatch, ...p.watched];
@@ -1122,6 +1137,7 @@ class HostedSessions implements ChannelEvents {
       ch.close(ErrorCode.ERROR_CODE_SESSION_GONE, why, tell: tell);
     }
     _probes.clear();
+    if (keep && _carried.isNotEmpty) unawaited(copies?.save(Map.of(_carried)));
   }
 
   // --- Devices and names -------------------------------------------------

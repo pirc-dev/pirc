@@ -25,6 +25,7 @@ import 'connection.dart';
 import 'join.dart';
 import 'keys.dart';
 import 'link.dart';
+import 'copies.dart';
 import 'model_link.dart';
 import 'sessions.dart';
 
@@ -351,6 +352,7 @@ class HostedRun {
     void Function(common.SessionRef ref)? onResync,
     bool model = false,
     void Function(Uint8List hostKey, ModelLink link, String? instance, String? session)? onModel,
+    KeptCopies? copies,
   }) {
     final a = open.account;
     conn = HostedConnection(
@@ -362,7 +364,7 @@ class HostedRun {
       onFrame: (f) => sessions.onFrame(f),
       onState: (s) => sessions.onState(s),
     );
-    sessions = HostedSessions(e2e: e2e, account: a, main: open.main, sendRelay: conn.send, toClient: toClient, relayState: relayState, onRemoved: onRemoved, values: values, onWelcome: onWelcome, onRefused: onRefused, onReady: onReady, onResync: onResync, model: model, onModel: onModel);
+    sessions = HostedSessions(e2e: e2e, account: a, main: open.main, sendRelay: conn.send, toClient: toClient, relayState: relayState, onRemoved: onRemoved, values: values, onWelcome: onWelcome, onRefused: onRefused, onReady: onReady, onResync: onResync, model: model, onModel: onModel, copies: copies);
   }
 
   final OpenAccount open;

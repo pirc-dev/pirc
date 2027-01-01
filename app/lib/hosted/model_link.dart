@@ -7,6 +7,7 @@
 // nothing is turned into today's protocol. The web's counterpart is
 // web/core/hosted/model.ts.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -134,7 +135,48 @@ typedef SessionKey = ({String instance, String session});
 class Carried {
   Carried._(this._held);
   final Map<String, _Held> _held;
+
+  bool get isEmpty => _held.isEmpty;
+
+  /// As bytes, to keep on the phone (KeptCopies): each session's state and
+  /// position, those whose state is larger than [stateMax] left out.
+  Uint8List toBytes({int stateMax = copyStateMax}) => utf8.encode(jsonEncode({
+        'v': 1,
+        'sessions': [
+          for (final h in _held.values)
+            if (h.state!.writeToBuffer() case final b when b.length <= stateMax)
+              {'instance': h.instance, 'session': h.session, 'epoch': h.epoch, 'seq': h.seq.toString(), 'state': base64.encode(b)},
+        ],
+      }));
+
+  /// What [toBytes] gave; none of it when it does not read.
+  static Carried fromBytes(List<int> bytes) {
+    final out = <String, _Held>{};
+    try {
+      final j = jsonDecode(utf8.decode(bytes)) as Map<String, Object?>;
+      if (j['v'] != 1) return Carried._(out);
+      for (final x in j['sessions'] as List<Object?>) {
+        final m = x as Map<String, Object?>;
+        final state = SessionState.fromBuffer(base64.decode(m['state'] as String));
+        final h = _Held(m['instance'] as String, m['session'] as String)
+          ..state = state
+          ..info = state.hasInfo() ? state.info : null
+          ..epoch = m['epoch'] as String
+          ..seq = Int64.parseInt(m['seq'] as String)
+          ..resumed = true;
+        if (h.epoch.isEmpty) continue;
+        out[ModelLink._key(h.instance, h.session)] = h;
+      }
+    } on Object {
+      return Carried._({});
+    }
+    return Carried._(out);
+  }
 }
+
+/// The largest state of a session kept on the phone (Carried.toBytes):
+/// a larger one comes whole again after the app was closed.
+const copyStateMax = 8 << 20;
 
 class ModelLink {
   /// [from]: what the link of this computer's last channel held, so that a

@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'chat_cache.dart';
+import '../hosted/copies.dart';
 import 'drafts.dart';
 
 class PrivateFiles {
@@ -46,6 +47,17 @@ Future<ChatCache?> keptChats(PrivateFiles files) async {
     return FileChatCache(Directory('$private/chats'), protect: files.protect);
   } on Object catch (e) {
     debugPrint('pirc: no private folder, so no chats kept this time: $e');
+    return null;
+  }
+}
+
+// What each computer's v2 link held (hosted/copies.dart), in the private
+// folder; none kept, as for the chats, when the folder cannot be had.
+Future<KeptCopies?> keptCopies(PrivateFiles files) async {
+  try {
+    return FileKeptCopies(Directory('${await files.folder()}/copies'), protect: files.protect);
+  } on Object catch (e) {
+    debugPrint('pirc: no private folder, so no copies kept this time: $e');
     return null;
   }
 }

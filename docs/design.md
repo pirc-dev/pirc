@@ -1389,7 +1389,9 @@ adapter: no change to the clients, the relay or pircd.
   shows the copy at once: pircd sends only what came after it, or the
   session whole when it restarted or no longer holds the events since.
   Dropping the copy would bring every open chat back whole, or blank until
-  it came, after each drop of a computer that reconnects often.
+  it came, after each drop of a computer that reconnects often. The app
+  also keeps the copies on the phone while it is closed (section 12, "What
+  the phone keeps"); the web app keeps no chats, and starts whole.
 - **The agent's terms.** Options, settings and commands are the agent's
   own, as it words them; a setting says whether it is the session's or the
   agent's saved default for new sessions, and a client never changes a
@@ -2609,7 +2611,14 @@ built; steps 14 and 15 are not finished.
       smaller. JPEG by the `image` package (pure Dart, MIT), since the
       engine encodes only PNG, which for a photo is several times the
       size. A kept thumbnail opens full screen as it is, and the image
-      replaces it if the relay sends it again. **Still to be checked on a
+      replaces it if the relay sends it again. Beside the chats, each
+      computer's v2 copies (the sessions' states and positions, "A
+      client's copy outlives its channel"), written as the app is sent
+      away and read as it starts, so that after iOS closed the app a
+      session comes back with only what it missed and keeps the entries
+      it held: a file per computer's pi, protected the same way, a state
+      over 8 MiB left out, forgotten after 7 days unwritten and deleted
+      with the chats. **Still to be checked on a
       phone**: that a kept chat's file has complete protection after it is
       saved a second time. The simulator keeps no file protection, so it
       cannot show it; the plugin's "protection" call does. Reading the

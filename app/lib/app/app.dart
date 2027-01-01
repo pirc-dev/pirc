@@ -17,6 +17,7 @@ import '../hosted/account.dart' show AccountUnreadable, KeyValues, MemoryCounter
 import '../gen/pirc/v1alpha2/relay.pb.dart' as v2 show Welcome;
 import '../gen/pirc/v1alpha2/relay.pbenum.dart' show SignUpMode;
 import '../hosted/attest.dart';
+import '../hosted/copies.dart' show KeptCopies;
 import '../hosted/names.dart' show forgetNames;
 import '../ui/activity.dart';
 import '../ui/connection.dart';
@@ -200,7 +201,7 @@ class MemoryPrefs extends AppPrefs {
 }
 
 class PircApp extends StatefulWidget {
-  const PircApp({super.key, required this.store, required this.prefs, this.cache, this.drafts, this.scan, this.camera = false, this.protect = true, this.push, this.links, this.subscription, this.fontFamily, this.hosted = hostedBuild ? hostedRelay : null, this.attest = platformAttest, this.counter, this.storefront = hostedStorefront, this.proof = storeProof, this.model = modelBuild});
+  const PircApp({super.key, required this.store, required this.prefs, this.cache, this.drafts, this.copies, this.scan, this.camera = false, this.protect = true, this.push, this.links, this.subscription, this.fontFamily, this.hosted = hostedBuild ? hostedRelay : null, this.attest = platformAttest, this.counter, this.storefront = hostedStorefront, this.proof = storeProof, this.model = modelBuild});
 
   // PiRC's hosted relay, offered at first run; none in a build without
   // PIRC_HOSTED.
@@ -222,6 +223,9 @@ class PircApp extends StatefulWidget {
   final ChatCache? cache;
   // What is being written in each chat; none kept when absent.
   final Drafts? drafts;
+  // What each computer's v2 link held, for after the app was closed; none
+  // kept when absent.
+  final KeptCopies? copies;
   final Future<String?> Function()? scan;
   // Scanning with the camera (ScanScreen), when no scan is given.
   final bool camera;
@@ -834,6 +838,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
       e2e: e2e,
       open: open,
       model: widget.model,
+      copies: widget.copies,
       onModel: (hostKey, link, instance, session) => chats.changed(hostKey, link, instance, session),
       toClient: (f) {
         _notes?.onFrame(f);
@@ -1311,6 +1316,7 @@ class _PircAppState extends State<PircApp> with WidgetsBindingObserver {
     }
     await widget.cache?.clear();
     await widget.drafts?.clear();
+    await widget.copies?.clear();
     await widget.prefs.setRelay(null);
     _holder?.forget();
     _notes?.detach();
