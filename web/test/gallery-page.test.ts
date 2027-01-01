@@ -100,6 +100,28 @@ test("a layer's step that no layer owns, reached by Forward, is cleared and leav
   await page.close();
 });
 
+test("a session with no messages says where its agent runs, resumes the latest conversation in its folder in a tap, and opens the rest", { skip, timeout: 60_000 }, async () => {
+  const page = await browser!.newPage({ viewport: { width: 400, height: 860 } });
+  await page.goto(`${base}/gallery.html?screen=blank`);
+  const fresh = page.getByRole("region", { name: "A new session" });
+  await fresh.getByRole("heading", { name: "pi on studio" }).waitFor();
+  await fresh.getByText("~/src/relay").waitFor();
+  await fresh.getByText("Type / for pi’s commands").waitFor();
+  await fresh.getByRole("button", { name: /^Resume an earlier conversation pi has 3 in this folder/ }).click();
+  await page.getByRole("dialog").getByText("Why does the socket drop after sleep?").waitFor();
+  await page.keyboard.press("Escape");
+  await fresh.getByRole("button", { name: /^Why does the socket drop after sleep\? Latest in this folder/ }).click();
+  await page.locator("#main").getByText("Resumed Why does the socket drop after sleep?").waitFor();
+  await page.close();
+});
+
+test("a session with messages has no new session's lines", { skip, timeout: 60_000 }, async () => {
+  const page = await phone("?screen=chat");
+  await page.getByText("Message").first().waitFor();
+  assert.equal(await page.getByRole("region", { name: "A new session" }).count(), 0);
+  await page.close();
+});
+
 test("a session model's model setting opens the searched model picker, not a menu of every value", { skip, timeout: 60_000 }, async () => {
   const page = await phone("?screen=working&pi=settings");
   await page.getByRole("button", { name: /^Model: DeepSeek 4\.1 Flash 1214, deepinfra/ }).click();

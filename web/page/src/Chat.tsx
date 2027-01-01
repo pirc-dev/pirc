@@ -35,7 +35,8 @@ import { dots, groupOf, takeEntering, useSwipe } from "./swipe.ts";
 import { Rate, uploadLine } from "./upload.ts";
 import { Thumbs } from "./Images.tsx";
 import { FileChips } from "./Files.tsx";
-import { Actions, type FromMessage, MessageSheet, SaidSheet } from "./SessionSheets.tsx";
+import { Actions, type FromMessage, MessageSheet, pastTitle, SaidSheet } from "./SessionSheets.tsx";
+import { Fresh } from "./Fresh.tsx";
 import { choiceOf, latestReplyText, runsHere } from "../../core/commands.ts";
 import { SideToggle } from "./SideToggle.tsx";
 import { announce } from "./announce.ts";
@@ -466,6 +467,16 @@ export function Chat(p: { id: string; session: SessionView | undefined; chat: Ch
               }}
               dismiss={(x) => setPending((ps) => ps.filter((y) => y.key !== x.key))}
               top={p.wide ? 0 : overHeight}
+              head={s && p.chat && !p.chat.loading && !p.chat.earlier && !p.chat.truncated && p.chat.items.length === 0 && pending.length === 0 && !s.working ? (
+                <Fresh session={s} more={() => {
+                  setStart("resume");
+                  menu.show();
+                  setMenuOpen(true);
+                }} resume={async (x) => {
+                  const r = await run("resume", { path: x.path });
+                  if (r?.ok) setNotice({ text: `Resumed ${pastTitle(x)}` });
+                }} />
+              ) : undefined}
             />
           </Waiting.Provider>
         </OfferFrom.Provider>

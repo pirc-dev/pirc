@@ -303,7 +303,7 @@ export function Actions(p: {
   );
 }
 
-const pastTitle = (x: PastSession) => x.name || x.firstPrompt || "An empty session";
+export const pastTitle = (x: PastSession) => x.name || x.firstPrompt || "An empty session";
 
 // The sessions pi has saved, to go back to one: those of the session's
 // folder, or of every folder. pi moves to the folder of the one picked.

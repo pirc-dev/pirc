@@ -389,7 +389,7 @@ const answers: { [K in CommandName]?: (body: Body<K>) => Answer<K> } = {
     result: {
       kind: "pastSessions",
       truncated: false,
-      sessions: ["~/src/api", "~/src/web", "~/src/scratch"].map((cwd, i) => ({ path: `/s/${i}.jsonl`, sessionId: `p${i}`, cwd, name: "", firstPrompt: "", created: now - i * 3600_000, modified: now - i * 3600_000, messages: 4 })),
+      sessions: ["~/src/api", "~/src/web", "~/src/scratch"].map((cwd, i) => ({ path: `/s/${i}.jsonl`, sessionId: `p${i}`, cwd, name: "", firstPrompt: ["Why does the socket drop after sleep?", "Add a retry to the upload", ""][i], created: now - i * 3600_000, modified: now - i * 3600_000, messages: 4 })),
     },
   }),
   // A folder with "missing" in it does not exist on the host.
@@ -686,6 +686,8 @@ function Gallery() {
   else if (settings) chat = <Settings back={() => setSettings(false)} wide={wide} devices={shownDevices} connected />;
   else if (screen === "loading") chat = <Chat id={relay.id} session={sessions[4]} chat={{ items: [], truncated: false, loading: true }} back={back} wide={wide} />;
   // A chat opened by its link, before the first snapshot.
+  // A session with no messages yet, as New leaves it.
+  else if (screen === "blank") chat = <Chat id={relay.id} session={{ ...relay, working: false, name: "", first: "", usage: undefined, questions: undefined, requests: relay.requests && [...relay.requests, "list_past_sessions"], sessionModel: relay.sessionModel && { ...relay.sessionModel, children: [], notices: [], usage: undefined } }} chat={{ items: [], truncated: false, loading: false }} back={back} wide={wide} />;
   else if (screen === "cold") chat = <Chat id={relay.id} session={undefined} chat={undefined} loading back={back} wide={wide} />;
   // Seen running, then gone: on a machine where another pi can open one in
   // its place, or (&alone) where none can.
