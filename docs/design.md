@@ -1382,6 +1382,14 @@ adapter: no change to the clients, the relay or pircd.
   commands, usage) small and replaced whole. Item ids are the agent's own,
   so they survive a restart of pircd. `cases/v2alpha1/session/` holds what
   every implementation must give.
+- **A client's copy outlives its channel.** A client keeps each session's
+  state and its position (epoch and sequence number) when a channel to the
+  computer closes, whether the channel or the client's relay connection
+  went, and the next channel's link subscribes from that position and
+  shows the copy at once: pircd sends only what came after it, or the
+  session whole when it restarted or no longer holds the events since.
+  Dropping the copy would bring every open chat back whole, or blank until
+  it came, after each drop of a computer that reconnects often.
 - **The agent's terms.** Options, settings and commands are the agent's
   own, as it words them; a setting says whether it is the session's or the
   agent's saved default for new sessions, and a client never changes a

@@ -7,13 +7,14 @@ import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SessionAnnouncementSchema, SessionMessageSchema, type SessionMessage } from "@pirc/protocol";
-import { ClientFrameSchema, HostFrameSchema, type ClientFrame } from "@pirc/protocol/v2";
+import { ClientFrameSchema, conversation, HostFrameSchema, type ClientFrame, type SessionState } from "@pirc/protocol/v2";
 import { FRAME_MAX, type ClientChannel } from "@pirc/relay-client/channel";
 import { SessionFrameSchema, type SessionFrame } from "@pirc/protocol/v1alpha2";
 
 import { HISTORY_MS, ModelLink, UPLOAD_PART } from "../core/hosted/model.ts";
 import { UPLOAD_PART_MAX } from "../../extension/src/pircd/model.ts";
 
+const conversationIds = (s: SessionState | undefined) => (s ? conversation(s, "").entries.map((e) => e.id) : []);
 type Init = Parameters<typeof create<typeof HostFrameSchema>>[1];
 const entry = (id: string, parent: string) => ({ id, parent, kind: { case: "agent" as const, value: { blocks: [{ kind: 1, text: id }], stopReason: 1 } } });
 
@@ -243,4 +244,32 @@ test("a child's log: expanded, it comes as ChildLog and grows with the changes; 
   assert.equal(r.link.childItems("pi-a", "s1", "c1"), undefined);
   r.host({ body: { case: "reply", value: { clientSeq: r.lastSend().clientSeq, result: { case: "done", value: {} } } } });
   assert.equal(await off, true);
+});
+
+test("a new channel's link carries the last one's copy: subscribed from its position, shown at once, only what it missed applied, no resync", () => {
+  const r = rig();
+  r.host({ body: { case: "welcome", value: { epoch: "e1" } } });
+  r.host({ body: { case: "snapshot", value: { ref: r.ref, epoch: "e1", seq: 5n, state: { leaf: "e2", entries: [entry("e1", ""), entry("e2", "e1")] } } } });
+  r.link.close();
+
+  const sent: ClientFrame[] = [];
+  const frames: SessionFrame[] = [];
+  const channel = { sendV2: (b: Uint8Array) => (sent.push(fromBinary(ClientFrameSchema, b)), true), close: () => {} } as unknown as ClientChannel;
+  const next = new ModelLink({ channel, frame: (f) => frames.push(create(SessionFrameSchema, f)), from: r.link.carry() });
+  const host = (f: Init) => next.receive(toBinary(HostFrameSchema, create(HostFrameSchema, f)));
+  next.start();
+  // Watched before pircd lists it, as the page does on a new channel.
+  next.watch("pi-a", "s1");
+  const sub = sent.at(-1)!.body;
+  assert.ok(sub.case === "send" && sub.value.body.case === "subscribe");
+  assert.equal(sub.value.body.value.from?.epoch, "e1");
+  assert.equal(sub.value.body.value.from?.seq, 5n);
+  assert.deepEqual(conversationIds(next.state("pi-a", "s1")), ["e1", "e2"], "its copy shown as it stands, no snapshot waited for");
+  host({ body: { case: "welcome", value: { epoch: "e1" } } });
+  host({ body: { case: "session", value: { ref: r.ref, info: { title: "one" } } } });
+  host({ body: { case: "listed", value: {} } });
+
+  host({ body: { case: "changes", value: { ref: r.ref, seq: 6n, events: [{ body: { case: "appended", value: { entries: [entry("e3", "e2")] } } }] } } });
+  assert.deepEqual(conversationIds(next.state("pi-a", "s1")), ["e1", "e2", "e3"]);
+  assert.ok(!frames.some((f) => f.body.case === "resync"), "nothing to ask again");
 });

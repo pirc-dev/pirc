@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { create, toBinary } from "@bufbuild/protobuf";
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { load as loadE2e } from "@pirc/e2e";
 import { load as loadNoise } from "@pirc/e2e/noise";
 import { ErrorCode, FrameSchema as V1FrameSchema, hex, SessionAnnouncementSchema, type Frame as V1Frame } from "@pirc/protocol";
@@ -18,7 +18,7 @@ import { boxSecrets } from "../../e2e/test/make.ts";
 import { accountId, alice, computer, computerSecrets, phone, version } from "../../extension/test/account-fixture.ts";
 import { HostedSessions, WATCH_MAX } from "../core/hosted/sessions.ts";
 import { MODEL } from "../core/hosted/model.ts";
-import { HostFrameSchema } from "@pirc/protocol/v2";
+import { ClientFrameSchema, HostFrameSchema } from "@pirc/protocol/v2";
 
 const utf8 = new TextEncoder();
 const tick = () => new Promise((res) => setTimeout(res, 5));
@@ -296,6 +296,52 @@ test("a session the computer's v2 channel alone told of goes from the list when 
     host({ body: { case: "gone", value: { ref: { instance: "pi-a", session: "s1" }, reason: 1 } } });
     await tick();
     assert.equal(told("sessionEnded"), 1, "the session's row goes");
+  } finally {
+    t.sessions.dispose();
+  }
+});
+
+test("after the relay connection comes back, a watched v2 session is subscribed from where its copy stood: only what it missed comes, not the session whole", async () => {
+  const t = await setUp();
+  try {
+    const v2 = (ch: PlainChannel) => (f: Parameters<typeof create<typeof HostFrameSchema>>[1]) => ch.give({ case: "v2", value: toBinary(HostFrameSchema, create(HostFrameSchema, f)) });
+    const subscribes = (ch: PlainChannel) =>
+      ch.frames.flatMap((f) => {
+        if (f.body.case !== "v2") return [];
+        const c = fromBinary(ClientFrameSchema, f.body.value);
+        return c.body.case === "send" && c.body.value.body.case === "subscribe" ? [c.body.value.body.value] : [];
+      });
+    const ready = (ch: PlainChannel) => ch.give({ case: "listState", value: { $typeName: "pirc.v1alpha2.ListState", counter: 2n, list: new Uint8Array(), models: [MODEL], countsApart: false } });
+    const ref = { instance: "pi-a", session: "s1" };
+
+    t.list([{ instanceId: "pi-a", sessionId: "s1", host: "hd" }]);
+    t.sessions.view(viewOf("pi-a"));
+    await tick();
+    const first = t.channels[0]!;
+    ready(first);
+    await tick();
+    const host = v2(first);
+    host({ body: { case: "welcome", value: { epoch: "e1" } } });
+    host({ body: { case: "session", value: { ref, info: { title: "s1" } } } });
+    host({ body: { case: "listed", value: {} } });
+    await tick();
+    assert.equal(subscribes(first).at(-1)?.from, undefined, "nothing held: no position");
+    host({ body: { case: "snapshot", value: { ref, epoch: "e1", seq: 7n, state: { leaf: "u1", entries: [{ id: "u1", kind: { case: "user", value: { text: "hi" } } }] } } } });
+    await tick();
+
+    t.sessions.onState({ kind: "connecting" });
+    t.sessions.onState({ kind: "ready", welcome: create(WelcomeSchema, { listCounter: 2n }) });
+    await tick();
+    t.list([{ instanceId: "pi-a", sessionId: "s1", host: "hd" }]);
+    t.sessions.view(viewOf("pi-a"));
+    await tick();
+    const second = t.channels.at(-1)!;
+    assert.notEqual(second, first);
+    ready(second);
+    await tick();
+    const from = subscribes(second).at(-1)?.from;
+    assert.equal(from?.epoch, "e1");
+    assert.equal(from?.seq, 7n);
   } finally {
     t.sessions.dispose();
   }

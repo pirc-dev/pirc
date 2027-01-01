@@ -128,7 +128,14 @@ interface Held {
   dropping?: Map<string, number>;
   // Children whose earlier entries are being asked for.
   paging?: Set<string>;
+  // Carried from the link of an earlier channel (ModelLink.carry): its state
+  // is shown as it stands from its watch, and only what came after it is
+  // sent, or the session whole when pircd no longer can.
+  resumed?: boolean;
 }
+
+/** What a closed link held of its sessions, for the next channel's (ModelLink.carry). */
+export type Carried = ReadonlyMap<string, Held>;
 
 /** A request that no longer waits, with what it asked and how it ended (session.proto, RequestClosed). */
 export interface Closed {
@@ -151,6 +158,12 @@ export interface ModelLinkOptions {
   /** A session ended (SessionGone): its row goes, as for the relay's SessionEnded. */
   gone?(instance: string, session: string): void;
   log?(m: string): void;
+  /**
+   * What the link of this computer's last channel held, so that a session
+   * subscribes from where its copy stands and takes only what it missed
+   * (channel.proto, Subscribe), not the session whole.
+   */
+  from?: Carried;
 }
 
 type SendBody = MessageInitShape<typeof SendSchema>["body"];
@@ -171,8 +184,23 @@ export class ModelLink {
   // Today's attachment pieces, by session, then the file's ID.
   private readonly pieces = new Map<string, { parts: Uint8Array[]; size: number; at: number; failed?: string }>();
   private closed = false;
+  // The earlier link's copies, until pircd lists the session again, or has
+  // listed every one (HostFrame.listed) and the rest are gone.
+  private readonly carried: Map<string, Held>;
 
-  constructor(private readonly o: ModelLinkOptions) {}
+  constructor(private readonly o: ModelLinkOptions) {
+    this.carried = new Map(o.from);
+  }
+
+  /** What this link holds of each session, at the position it stands, for the link of the computer's next channel. */
+  carry(): Carried {
+    const out = new Map<string, Held>();
+    for (const [k, h] of this.held) {
+      if (!h.state || !h.epoch || h.parts) continue;
+      out.set(k, { instance: h.instance, session: h.session, info: h.info, state: h.state, epoch: h.epoch, seq: h.seq, d: h.d, watched: false, waiting: [], closed: h.closed, current: false, draining: 0, watches: 0, started: h.started, replaces: h.replaces, resumed: true });
+    }
+    return out;
+  }
 
   /** Says hello; false when the channel does not take v2. */
   start(): boolean {
@@ -262,6 +290,7 @@ export class ModelLink {
         const k = key(ref.instance, ref.session);
         const h = this.held.get(k);
         this.held.delete(k);
+        this.carried.delete(k);
         for (const w of h?.waiting ?? []) w.deliver(errorReply(messageRequestId(w.m), ErrorCode.SESSION_GONE, "the session has ended"));
         this.o.changed?.(ref.instance, ref.session);
         this.o.gone?.(ref.instance, ref.session);
@@ -283,6 +312,7 @@ export class ModelLink {
       }
       case "listed":
         this.listed = true;
+        this.carried.clear();
         return;
       case "reply": {
         const w = this.replies.get(b.value.clientSeq);
@@ -409,8 +439,11 @@ export class ModelLink {
 
   private hold(instance: string, session: string): Held {
     const k = key(instance, session);
-    let h = this.held.get(k);
-    if (!h) {
+    let h = this.held.get(k) ?? this.carried.get(k);
+    if (h) {
+      this.carried.delete(k);
+      this.held.set(k, h);
+    } else {
       const d = new Derivation(instance, session, { computer: () => this.computer ?? create(ComputerSchema), budget: () => BUDGET }, 0n);
       h = { instance, session, info: undefined, state: undefined, epoch: "", seq: 0n, d, watched: false, waiting: [], closed: [], current: false, draining: 0, watches: 0, started: false };
       const was = this.replacing.get(k);
@@ -474,7 +507,10 @@ export class ModelLink {
     h.awaited = false;
     if (h.watched) return true;
     h.watched = true;
-    h.current = false;
+    // A copy carried from the last channel is shown as it stands: on this
+    // channel pircd sends only what came after it, or the session whole.
+    h.current = !!h.resumed && !!h.state;
+    h.resumed = false;
     h.parts = undefined;
     // From where its copy stands. After an Unsubscribe the session comes
     // whole, so the state waits for that snapshot before it is current.
@@ -484,6 +520,7 @@ export class ModelLink {
     void this.ask(instance, session, { case: "subscribe", value: { from } }, (r) => {
       if (r?.case !== "rejected" || h.watches !== watches || !h.watched) return;
       h.watched = false;
+      h.current = false;
       h.awaited = r.value.code === REJECTED_GONE;
       this.o.log?.(`hosted: subscribing to ${session} refused: ${r.value.message}`);
     });

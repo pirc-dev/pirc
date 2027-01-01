@@ -56,7 +56,7 @@ import { ClientChannel, MAX_CLIENT_CHANNELS, type ClientChannelEvents, type Clie
 import type { HostedState } from "@pirc/relay-client/hosted";
 
 import type { RelayView } from "../view.ts";
-import { MODEL, ModelLink } from "./model.ts";
+import { type Carried, MODEL, ModelLink } from "./model.ts";
 
 /** How long a process's channel stays open after its last session ends. */
 export const IDLE_CLOSE_MS = 10_000;
@@ -68,6 +68,8 @@ export const HELD_MAX = 64;
 /** Sessions watched at once on a host endpoint's channel (channel.proto, Watch). */
 export const WATCH_MAX = 8;
 const SESSION_ID_MAX_BYTES = 128;
+/** The computers whose last link's copies are kept for their next channel. */
+const CARRIED_MAX = 16;
 
 const utf8 = new TextEncoder();
 const processId = (hostKey: Uint8Array, instanceId: string) => `${hex(hostKey)} ${instanceId}`;
@@ -191,6 +193,10 @@ interface Process {
 
 export class HostedSessions implements ClientChannelEvents {
   private readonly processes = new Map<string, Process>();
+  // What each computer's last v2 link held, by process ID, for its next
+  // channel's, whether the channel or the relay connection went: a session
+  // comes back with what it missed, not whole (ModelLink.carry).
+  private readonly carried = new Map<string, Carried>();
   // The host endpoint each pi's sessions are reached through, by the pi's
   // processId; a pi not here is reached directly.
   private readonly via = new Map<string, string>();
@@ -681,7 +687,9 @@ export class HostedSessions implements ClientChannelEvents {
         // SessionEnded from the relay: its row goes on the computer's word.
         gone: (instance, session) => this.sessionEnded({ $typeName: "pirc.v1alpha1.SessionRef", hostKey: p.hostKey, instanceId: instance, sessionId: session }),
         log: this.o.log,
+        from: this.carried.get(processId(p.hostKey, p.instanceId)),
       });
+      this.carried.delete(processId(p.hostKey, p.instanceId));
       if (link.start()) {
         p.model = link;
         this.o.log?.(`hosted: channel to ${p.instanceId} speaks v2`);
@@ -776,6 +784,10 @@ export class HostedSessions implements ClientChannelEvents {
     const link = p.model;
     p.model = undefined;
     if (!link) return;
+    const id = processId(p.hostKey, p.instanceId);
+    this.carried.delete(id);
+    this.carried.set(id, link.carry());
+    if (this.carried.size > CARRIED_MAX) this.carried.delete(this.carried.keys().next().value!);
     link.close();
     this.o.modelChanged?.(p.hostKey, link, undefined, undefined);
   }

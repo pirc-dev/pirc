@@ -120,13 +120,27 @@ class _Held {
   // Children whose Expand off pircd has not answered yet: what of them is
   // still on its way is ignored (channel.proto, Expand).
   final dropping = <String, int>{};
+  // Carried from the link of an earlier channel (ModelLink.carry): its state
+  // is shown as it stands from its watch, and only what came after it is
+  // sent, or the session whole when pircd no longer can.
+  var resumed = false;
 }
 
 /// A session's place: its pi and its ID on the computer.
 typedef SessionKey = ({String instance, String session});
 
+/// What a closed link held of its sessions, for the next channel's
+/// (ModelLink.carry).
+class Carried {
+  Carried._(this._held);
+  final Map<String, _Held> _held;
+}
+
 class ModelLink {
-  ModelLink(this.channel, {this.changed, this.log});
+  /// [from]: what the link of this computer's last channel held, so that a
+  /// session subscribes from where its copy stands and takes only what it
+  /// missed (channel.proto, Subscribe), not the session whole.
+  ModelLink(this.channel, {this.changed, this.log, Carried? from}) : _carried = {...?from?._held};
 
   final V2Channel channel;
 
@@ -144,6 +158,12 @@ class ModelLink {
   var listed = false;
 
   final _held = <String, _Held>{};
+  /// Sessions taken whole on this link (Snapshot), as a test counts them.
+  var wholes = 0;
+
+  // The earlier link's copies, until pircd lists the session again, or has
+  // listed every one (HostFrame.listed) and the rest are gone.
+  final Map<String, _Held> _carried;
   var _seq = Int64.ZERO;
   final _replies = <Int64, Completer<Reply?>>{};
   // What a reply changes, run as it is read, before any frame after it.
@@ -169,6 +189,21 @@ class ModelLink {
   }
 
   bool get closed => _closed;
+
+  /// What this link holds of each session, at the position it stands, for
+  /// the link of the computer's next channel.
+  Carried carry() => Carried._({
+        for (final MapEntry(:key, value: h) in _held.entries)
+          if (h.state != null && h.epoch.isNotEmpty && h.parts == null)
+            key: _Held(h.instance, h.session)
+              ..info = h.info
+              ..state = h.state
+              ..epoch = h.epoch
+              ..seq = h.seq
+              ..replaces = h.replaces
+              ..closed.addAll(h.closed)
+              ..resumed = true,
+      });
 
   /// A session's state while subscribed and current; its info alone else;
   /// nothing once the link closed.
@@ -226,6 +261,7 @@ class ModelLink {
       case HostFrame_Body.gone:
         final ref = f.gone.ref;
         _held.remove(_key(ref.instance, ref.session));
+        _carried.remove(_key(ref.instance, ref.session));
         changed?.call(ref.instance, ref.session);
         // The session that took its place: told now when held, else once it comes.
         final by = f.gone.replacedBy;
@@ -243,6 +279,7 @@ class ModelLink {
         }
       case HostFrame_Body.listed:
         listed = true;
+        _carried.clear();
         changed?.call(null, null);
       case HostFrame_Body.reply:
         _settle.remove(f.reply.clientSeq)?.call(f.reply);
@@ -293,7 +330,7 @@ class ModelLink {
 
   _Held _hold(String instance, String session) {
     final k = _key(instance, session);
-    return _held.putIfAbsent(k, () => _Held(instance, session)..replaces = _replacing.remove(k));
+    return _held.putIfAbsent(k, () => _carried.remove(k) ?? (_Held(instance, session)..replaces = _replacing.remove(k)));
   }
 
   /// The agent instance of the session a held one took the place of, if any
@@ -306,6 +343,7 @@ class ModelLink {
   // A session whole: the entries held stay, the rest is the snapshot's
   // (channel.proto, Snapshot).
   void _snapshot(_Held h, _Parts p) {
+    wholes++;
     final had = h.state;
     final s = had == null ? p.state : applySnapshot(had, p.state);
     for (final c in h.dropping.keys) {
@@ -328,7 +366,10 @@ class ModelLink {
     h.awaited = false;
     if (h.watched) return;
     h.watched = true;
-    h.current = false;
+    // A copy carried from the last channel is shown as it stands: on this
+    // channel pircd sends only what came after it, or the session whole.
+    h.current = h.resumed && h.state != null;
+    h.resumed = false;
     h.parts = null;
     // From where its copy stands. After an Unsubscribe the session comes
     // whole, so the state waits for that snapshot before it is current.
@@ -338,6 +379,7 @@ class ModelLink {
     unawaited(_ask(instance, session, Send(subscribe: Subscribe(from: from)), settled: (r) {
       if (r == null || r.whichResult() != Reply_Result.rejected || h.watches != watches || !h.watched) return;
       h.watched = false;
+      h.current = false;
       h.awaited = r.rejected.code == _rejectedGone;
       log?.call('hosted: subscribing to $session refused: ${r.rejected.message}');
       changed?.call(instance, session);

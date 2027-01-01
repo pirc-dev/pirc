@@ -112,6 +112,44 @@ void main() {
     expect(ids(s), ['u1', 'a1'], reason: 'the reply left Live as it entered the log');
   });
 
+  test("a new channel's link carries the last one's copy: subscribed from its position, shown at once, only what it missed applied", () {
+    host(HostFrame(welcome: HostWelcome(epoch: 'e1')));
+    host(HostFrame(session: SessionEntry(ref: ref, info: SessionInfo(title: 'one'))));
+    host(HostFrame(session: SessionEntry(ref: SessionRef(instance: 'pi-a', session: 's2'))));
+    link.watch('pi-a', 's1');
+    host(HostFrame(snapshot: Snapshot(ref: ref, epoch: 'e1', seq: Int64(5), state: SessionState(leaf: 'a2', entries: [user('u1', '', 'one'), agent('a2', 'u1', 'two')]))));
+    link.watch('pi-a', 's2');
+    host(HostFrame(snapshot: Snapshot(ref: SessionRef(instance: 'pi-a', session: 's2'), epoch: 'e1', seq: Int64(2), state: SessionState())));
+    link.close();
+
+    final ch2 = _Channel();
+    final next = ModelLink(ch2, from: link.carry());
+    void host2(HostFrame f) => next.receive(f.writeToBuffer());
+    expect(next.sessions(), isEmpty, reason: 'not listed until pircd lists it again');
+    host2(HostFrame(welcome: HostWelcome(epoch: 'e1')));
+    host2(HostFrame(session: SessionEntry(ref: ref, info: SessionInfo(title: 'one'))));
+    host2(HostFrame(listed: Listed()));
+    expect([for (final x in next.sessions()) x.session], ['s1'], reason: 's2 ended while the channel was down');
+
+    next.watch('pi-a', 's1');
+    final sub = ch2.lastSend.subscribe;
+    expect(sub.from.epoch, 'e1');
+    expect(sub.from.seq, Int64(5));
+    expect(next.current('pi-a', 's1'), isTrue, reason: 'its copy shown as it stands, no snapshot waited for');
+    expect(ids(next.state('pi-a', 's1')), ['u1', 'a2']);
+
+    host2(HostFrame(changes: Changes(ref: ref, seq: Int64(6), events: [SessionEvent(appended: Appended(entries: [user('u3', 'a2', 'three')]))])));
+    expect(ids(next.state('pi-a', 's1')), ['u1', 'a2', 'u3']);
+
+    // pircd could not resume it (restarted): the session whole, its entries kept.
+    next.unwatch('pi-a', 's1');
+    final third = ModelLink(_Channel(), from: next.carry());
+    third.receive(HostFrame(session: SessionEntry(ref: ref)).writeToBuffer());
+    third.watch('pi-a', 's1');
+    third.receive(HostFrame(snapshot: Snapshot(ref: ref, epoch: 'e2', seq: Int64(1), state: SessionState(leaf: 'a4', entries: [user('u3', 'a2', 'three'), agent('a4', 'u3', 'four')]))).writeToBuffer());
+    expect(ids(third.state('pi-a', 's1')), ['u1', 'a2', 'u3', 'a4']);
+  });
+
   test('unwatched: shown from its info, its frames dropped; watched again from its position, its entries kept across the snapshot', () async {
     host(HostFrame(session: SessionEntry(ref: ref, info: SessionInfo(title: 'one'))));
     link.watch('pi-a', 's1');

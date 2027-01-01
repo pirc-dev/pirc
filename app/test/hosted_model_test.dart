@@ -323,6 +323,69 @@ void main() {
     await computer.until((l) => l == 'answer Deploy now? yes');
   }, timeout: const Timeout(Duration(minutes: 2)));
 
+  test('after a relay restart, a chat on screen comes back with only what it missed: subscribed from its position, not whole, never blank', () async {
+    if (relay == null) return markTestSkipped('restarts the relay built here');
+    late final Client client;
+    late final ModelChats chats;
+    late final HostedSessions sessions;
+    String? shownId;
+    var blank = false;
+    final conn = HostedConnection(
+      origin: account.origin,
+      accountId: account.accountId,
+      publicKey: main.signing.publicKey,
+      sign: (m) async => main.sign(m),
+      listCounter: () => account.newest.counter,
+      onFrame: (f) => sessions.onFrame(f),
+      onState: (s) => sessions.onState(s),
+      minBackoff: const Duration(milliseconds: 50),
+    );
+    sessions = HostedSessions(
+      e2e: e2e,
+      account: account,
+      main: main,
+      sendRelay: conn.send,
+      toClient: (f) => client.onFrame(f),
+      relayState: (r) => client.onState(r),
+      model: true,
+      onModel: (hostKey, link, instance, session) => chats.changed(hostKey, link, instance, session),
+    );
+    client = Client(
+        send: sessions.fromClient,
+        onEvent: (_) {
+          final id = shownId;
+          if (id == null) return;
+          // Once shown, the chat never goes empty while it comes back.
+          if (client.chat(id)?.items.isEmpty ?? false) blank = true;
+        },
+        publicKey: main.signing.publicKey);
+    chats = ModelChats(client, wait: Duration.zero);
+    conn.start();
+    addTearDown(() {
+      sessions.dispose();
+      conn.stop();
+    });
+
+    final a = await until('s-a listed', () => client.snapshot().sessions.where((s) => client.refOf(s.id)?.sessionId == 's-a').firstOrNull);
+    final ref = client.refOf(a.id)!;
+    sessions.view(ref, true);
+    final link = await until('the link', () => sessions.modelOf(ref));
+    await until('s-a whole', () => link.current('pi-a', 's-a') ? true : null);
+    await until('its chat', () => (client.chat(a.id)?.items.isNotEmpty ?? false) ? true : null);
+    shownId = a.id;
+
+    await relay!.restart();
+    final again = await until('a new link', () {
+      final l = sessions.modelOf(ref);
+      return l != null && !identical(l, link) ? l : null;
+    }, timeout: const Duration(seconds: 30));
+    await until('s-a listed again', () => again.listed && again.current('pi-a', 's-a') ? true : null, timeout: const Duration(seconds: 30));
+    computer.say('ask Still there?');
+    await until('what came after, applied', () => again.state('pi-a', 's-a')!.requests.any((r) => r.title == 'Still there?') ? true : null);
+    expect(again.wholes, 0, reason: 'pircd kept running: only what was missed, no snapshot');
+    expect(blank, isFalse, reason: 'the chat shown stayed while the channel came back');
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
   test('after pircd restarts and the agent comes back to it later, a session watched off screen is watched again', () async {
     late final Client client;
     late final ModelChats chats;

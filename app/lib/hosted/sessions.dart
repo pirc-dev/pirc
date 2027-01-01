@@ -71,6 +71,9 @@ const heldMax = 64;
 const watchMax = 8;
 const watchRecent = 4;
 
+/// The computers whose last link's copies are kept for their next channel.
+const carriedMax = 16;
+
 String _processId(List<int> hostKey, String instanceId) => '${hexOf(hostKey)} $instanceId';
 
 // A session within its endpoint: its pi's instance and its ID.
@@ -268,6 +271,10 @@ class HostedSessions implements ChannelEvents {
   // Each computer's watched sessions while the relay connection is away,
   // by process ID (_Process.rewatch).
   final _rewatch = <String, List<String>>{};
+  // What each computer's last v2 link held, by process ID, for its next
+  // channel's, whether the channel or the relay connection went: a session
+  // comes back with what it missed, not whole (ModelLink.carry).
+  final _carried = <String, Carried>{};
   // The host endpoint carrying each pi, by the pi's process ID: pircd's
   // instance, from the session entries.
   final _route = <String, String>{};
@@ -900,6 +907,7 @@ class HostedSessions implements ChannelEvents {
     late final ModelLink link;
     link = ModelLink(
       _LinkChannel(ch),
+      from: _carried.remove(_processId(p.hostKey, p.instanceId)),
       changed: (instance, session) {
         if (!identical(p.model, link)) return;
         if (instance != null && session != null) _modelSession(p, instance, session);
@@ -1056,6 +1064,7 @@ class HostedSessions implements ChannelEvents {
     p.model = null;
     p.requests = null;
     if (link != null) {
+      _keepCopy(p, link);
       link.close();
       // Its sessions are known again from the next channel's link.
       p.sessions.clear();
@@ -1064,6 +1073,13 @@ class HostedSessions implements ChannelEvents {
     _keep(p);
     if (!_connected || !identical(_processes[_processId(p.hostKey, p.instanceId)], p)) return;
     if (_wanted(p)) _later(p);
+  }
+
+  void _keepCopy(_Process p, ModelLink link) {
+    final id = _processId(p.hostKey, p.instanceId);
+    _carried.remove(id);
+    _carried[id] = link.carry();
+    if (_carried.length > carriedMax) _carried.remove(_carried.keys.first);
   }
 
   // Ends a process's channel and its sessions.
@@ -1096,6 +1112,7 @@ class HostedSessions implements ChannelEvents {
       if (p.host && kept.isNotEmpty) _rewatch[_processId(p.hostKey, p.instanceId)] = kept;
       p.idle?.cancel();
       p.reopen?.cancel();
+      if (p.model case final m?) _keepCopy(p, m);
       final ch = p.channel;
       p.channel = null;
       ch?.close(ErrorCode.ERROR_CODE_SESSION_GONE, why, tell: tell);
