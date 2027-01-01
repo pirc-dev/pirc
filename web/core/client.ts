@@ -913,13 +913,35 @@ export class Client {
 
   // --- Requests ----------------------------------------------------------------
 
+  private live(id: string): Live | undefined {
+    const s = this.sessions.get(id);
+    return s && s.endTimer === undefined ? s : undefined;
+  }
+
+  // The session that took an ended one's place (an agent that runs one
+  // session per instance, Antigravity's, after a /clear), through any that
+  // took its place in turn: an action asked of the row, such as a rename
+  // opened before the clear, is for it. A prompt is not sent on: it was
+  // written for the conversation that ended.
+  private inPlaceOf(id: string): Live | undefined {
+    const seen = new Set<string>();
+    for (let was = id; !seen.has(was); ) {
+      seen.add(was);
+      const next = [...this.sessions.values()].find((x) => x.view.replaces === was);
+      if (!next) return undefined;
+      if (next.endTimer === undefined) return next;
+      was = next.view.id;
+    }
+    return undefined;
+  }
+
   // Sends a request to a session and resolves with its answer, or an error
   // made here (SESSION_GONE, BUSY, TIMEOUT). It never rejects. files are a
   // prompt's, the bytes of its attachments, sent first.
   ask(id: string, body: RequestBody, extend?: () => boolean, files: FileBytes[] = []): Promise<Reply> {
-    const s = this.sessions.get(id);
+    const s = this.live(id) ?? (body?.case === "prompt" ? undefined : this.inPlaceOf(id));
     const requestId = requestIdOf(body);
-    if (!s || s.endTimer !== undefined) return Promise.resolve(errorReply(requestId, ErrorCode.SESSION_GONE, "the session has ended"));
+    if (!s) return Promise.resolve(errorReply(requestId, ErrorCode.SESSION_GONE, "the session has ended"));
     // A request the session says it does not take would go unanswered.
     const name = body?.case ? requestName(body.case) : "";
     const takes = s.view.requests;

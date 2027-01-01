@@ -5,6 +5,7 @@
 // session whether it came before or after the gone, and the Client keeps
 // it on the view while the process runs that session. The web's
 // counterpart is web/test/replaces.test.ts.
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -103,5 +104,28 @@ void main() {
     session('pi-a', 's2');
     gone('pi-a', 's1', SessionRef(instance: 'pi-a', session: 's2'));
     expect(link.replaces('pi-a', 's2'), isNull);
+  });
+
+  test('an action asked of a session that ended goes to the one in its place (a rename opened before an Antigravity /clear); a prompt does not', () async {
+    final sent = <String>[];
+    final c = Client(send: (f) { sent.add(f.toString()); return true; }, onEvent: (_) {});
+    void announceTo(String instance, String session) => c.onFrame(v1.Frame(
+        sessionUpdated: v1.SessionUpdated(
+            entry: v1.SessionEntry(
+                session: common.SessionRef(hostKey: hostKey, instanceId: instance, sessionId: session),
+                hostLabel: 'laptop',
+                payload: v1.SessionAnnouncement(cwd: '/work').writeToBuffer()))));
+    announceTo('agy-a', 'c1');
+    announceTo('agy-b', 'c2');
+    c.modelReplaces(common.SessionRef(hostKey: hostKey, instanceId: 'agy-b', sessionId: 'c2'), 'agy-a');
+    c.onFrame(v1.Frame(sessionEnded: v1.SessionEnded(session: common.SessionRef(hostKey: hostKey, instanceId: 'agy-a', sessionId: 'c1'))));
+    sent.clear();
+    unawaited(c.ask('0707070707070707-agy-a', v1.SessionMessage(rename: v1.Rename(requestId: 'r1', name: 'worms'))));
+    expect(sent, hasLength(1));
+    expect(sent.single, allOf(contains('agy-b'), contains('c2')));
+    sent.clear();
+    final r = await c.ask('0707070707070707-agy-a', v1.SessionMessage(prompt: v1.Prompt(requestId: 'p1', text: 'hi')));
+    expect(sent, isEmpty);
+    expect(r.error.message, 'the session has ended');
   });
 }

@@ -1162,13 +1162,34 @@ class Client {
 
   // --- Requests ----------------------------------------------------------------
 
+  _Live? _live(String id) {
+    final s = _sessions[id];
+    return s != null && s.endTimer == null ? s : null;
+  }
+
+  // The session that took an ended one's place (an agent that runs one
+  // session per instance, Antigravity's, after a /clear), through any that
+  // took its place in turn: an action asked of the row, such as a rename
+  // opened before the clear, is for it. A prompt is not sent on: it was
+  // written for the conversation that ended.
+  _Live? _inPlaceOf(String id) {
+    final seen = <String>{};
+    for (var was = id; seen.add(was);) {
+      final next = _sessions.values.where((x) => x.view.replaces == was).firstOrNull;
+      if (next == null) return null;
+      if (next.endTimer == null) return next;
+      was = next.view.id;
+    }
+    return null;
+  }
+
   // Sends a request, the body of request, to a session and completes with
   // its answer, or an error made here (SESSION_GONE, BUSY, TIMEOUT, INVALID).
   // It never fails.
   Future<SessionMessage> ask(String id, SessionMessage request, [bool Function()? extend]) {
-    final s = _sessions[id];
+    final s = _live(id) ?? (requestName(request) == 'prompt' ? null : _inPlaceOf(id));
     final requestId = requestIdOf(bodyOf(request));
-    if (s == null || s.endTimer != null) {
+    if (s == null) {
       return Future.value(errorReply(requestId, ErrorCode.ERROR_CODE_SESSION_GONE, 'the session has ended'));
     }
     // A request the session says it does not take would go unanswered.

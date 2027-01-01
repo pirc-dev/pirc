@@ -93,3 +93,23 @@ test("the Client gives the replacing session's view `replaces`, the ended one's 
   client.setReplaces(hostKey, "codex-b", "t2", "codex-b");
   assert.equal(views.get(now)?.replaces, undefined);
 });
+
+test("an action asked of a session that ended goes to the one in its place (a rename opened before an Antigravity /clear); a prompt does not", async () => {
+  const sent: { body: { case?: string; value?: unknown } }[] = [];
+  const client = new Client({ send: (f) => (sent.push(f as never), true), onEvent: () => {}, newId: () => "id" });
+  client.onState({ state: "ready" });
+  client.onFrame(frameIn({ sessionList: { sessions: [announced("agy-a", "c1"), announced("agy-b", "c2")] } }));
+  client.setReplaces(hostKey, "agy-b", "c2", "agy-a");
+  client.onFrame(frameIn({ sessionEnded: { session: { hostKey: HOST_KEY, sessionId: "c1", instanceId: "agy-a" } } }));
+  const was = "0101010101010101-agy-a";
+  const to = () => JSON.stringify(sent.at(-1)?.body.value, (_k, v) => (typeof v === "bigint" || v instanceof Uint8Array ? undefined : v));
+  sent.splice(0);
+  void client.ask(was, { case: "rename", value: { requestId: "r1", name: "worms" } });
+  assert.equal(sent.length, 1);
+  assert.match(to(), /"instanceId":"agy-b"/);
+  assert.match(to(), /"sessionId":"c2"/);
+  sent.splice(0);
+  const r = await client.ask(was, { case: "prompt", value: { requestId: "p1", text: "hi" } });
+  assert.equal(sent.length, 0);
+  assert.equal(r.body.case === "error" && r.body.value.message, "the session has ended");
+});
