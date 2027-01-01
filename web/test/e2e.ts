@@ -539,7 +539,8 @@ try {
   // host-back.json).
   const replied = async (text: string) => {
     const before = chat.items.length;
-    assert.ok((await post<Outcome>(`/api/sessions/${encodeURIComponent(id)}/prompt`, { text })).ok);
+    const o = await post<Outcome>(`/api/sessions/${encodeURIComponent(id)}/prompt`, { text });
+    assert.ok(o.ok, JSON.stringify(o));
     await until(`the reply to "${text}"`, (items) => items.length > before && items.at(-1)?.kind === "assistant"
       && !(items.at(-1) as { streaming: boolean }).streaming && !session?.working);
   };
