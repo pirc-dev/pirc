@@ -104,10 +104,36 @@ test("a session model's model setting opens the searched model picker, not a men
   const page = await phone("?screen=working&pi=settings");
   await page.getByRole("button", { name: /^Model: DeepSeek 4\.1 Flash 1214, deepinfra/ }).click();
   await page.getByRole("dialog").getByRole("button", { name: "All models" }).click();
-  const search = page.getByPlaceholder("Search 6 models");
+  const search = page.getByPlaceholder("Search 7 models");
   await search.waitFor();
   await search.fill("kimi");
   await page.getByText("Kimi K3").first().waitFor();
+  await page.close();
+});
+
+test("the model picker's providers show one provider's models, count a search's matches with each, and a row shows the ID after what all its provider's IDs start with", { skip, timeout: 60_000 }, async () => {
+  const page = await phone("?screen=working&pi=settings");
+  await page.getByRole("button", { name: /^Model: DeepSeek 4\.1 Flash 1214, deepinfra/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "All models" }).click();
+  const providers = page.getByRole("group", { name: "Providers" });
+  const chip = (name: RegExp) => providers.getByRole("button", { name });
+  const rows = page.locator("#model-results [role=option]");
+  await rows.first().waitFor();
+  assert.equal(await rows.count(), 7);
+  assert.match(await rows.nth(2).innerText(), /fireworks · …\/models\/kimi-k3$/m, "the ID after accounts/fireworks/");
+  await chip(/^fireworks, 3$/).click();
+  assert.equal(await rows.count(), 3);
+  assert.equal(await chip(/^fireworks/).getAttribute("aria-pressed"), "true");
+  await page.getByPlaceholder("Search 3 fireworks models").waitFor();
+  assert.doesNotMatch(await rows.first().innerText(), /fireworks ·/, "a row under one provider does not name it again");
+  await page.getByRole("combobox").fill("kimi");
+  await chip(/^All, 2$/).waitFor();
+  await chip(/^deepinfra, 0$/).waitFor();
+  assert.equal(await rows.count(), 2);
+  // The same provider again shows every provider's matches.
+  await chip(/^fireworks, 2$/).click();
+  await page.getByRole("combobox").fill("deepseek");
+  assert.equal(await rows.count(), 3, "every provider's DeepSeek");
   await page.close();
 });
 

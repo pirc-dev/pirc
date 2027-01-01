@@ -687,7 +687,9 @@ class Quoted extends StatelessWidget {
 }
 
 // Choosing a model, from those pi offers, by searching: grouped by
-// provider, pi's order within each, the session's own marked.
+// provider, pi's order within each, the session's own marked. A row of
+// providers under the search, each with how many models match, shows one
+// provider's alone.
 class ModelPicker extends StatefulWidget {
   const ModelPicker({super.key, required this.models, required this.current});
   final List<Json>? models;
@@ -699,6 +701,8 @@ class ModelPicker extends StatefulWidget {
 
 class _ModelPickerState extends State<ModelPicker> {
   final _query = TextEditingController();
+  // The provider shown alone; null for all of them.
+  String? _only;
 
   static String _key(Json m) => '${m['provider']}/${m['id']}';
   static String _label(Json m) => (m['name'] as String? ?? '').isNotEmpty ? m['name'] as String : m['id'] as String;
@@ -713,6 +717,28 @@ class _ModelPickerState extends State<ModelPicker> {
   void dispose() {
     _query.dispose();
     super.dispose();
+  }
+
+  // Where a row's ID starts, by provider: after what all that provider's
+  // IDs start with, up to a "/" (Fireworks' all start "accounts/fireworks/"),
+  // so that a narrow row keeps the part that tells its models apart.
+  static Map<String, int> idPrefixes(Iterable<Json> models) {
+    final ids = <String, List<String>>{};
+    for (final m in models) {
+      ids.putIfAbsent(m['provider'] as String, () => []).add(m['id'] as String);
+    }
+    return {
+      for (final MapEntry(key: provider, value: xs) in ids.entries)
+        provider: () {
+          var common = xs.first;
+          for (final x in xs) {
+            while (!x.startsWith(common)) {
+              common = common.substring(0, common.length - 1);
+            }
+          }
+          return xs.length > 1 ? common.lastIndexOf('/') + 1 : 0;
+        }(),
+    };
   }
 
   // "200k", "1.5M".
@@ -732,10 +758,19 @@ class _ModelPickerState extends State<ModelPicker> {
         return pa != pb ? pa - pb : a.$1 - b.$1;
       });
     final query = _query.text;
-    final results = rank(query, [for (final x in byProvider) x.$2], (c) {
+    String provider(Json c) => (c['model'] as Json)['provider'] as String;
+    final matches = rank(query, [for (final x in byProvider) x.$2], (c) {
       final m = c['model'] as Json;
       return '${_label(m)} ${_key(m)}';
     });
+    final results = _only == null ? matches : [for (final r in matches) if (provider(r.item) == _only) r];
+    final providers = [...{for (final x in byProvider) provider(x.$2)}];
+    final matching = <String, int>{};
+    for (final r in matches) {
+      matching.update(provider(r.item), (n) => n + 1, ifAbsent: () => 1);
+    }
+    final prefixes = idPrefixes([for (final x in byProvider) x.$2['model'] as Json]);
+    final shown = _only == null ? ms.length : byProvider.where((x) => provider(x.$2) == _only).length;
     final current = widget.current == null ? null : '${widget.current!.provider}/${widget.current!.id}';
     final mono = look.mono(size: TextSize.footnote, color: look.ink2);
     return CupertinoPageScaffold(
@@ -777,27 +812,62 @@ class _ModelPickerState extends State<ModelPicker> {
             child: SearchField(
               controller: _query,
               autofocus: true,
-              placeholder: widget.models == null ? 'Loading models…' : 'Search ${ms.length} models',
+              placeholder: widget.models == null ? 'Loading models…' : _only == null ? 'Search ${ms.length} models' : 'Search $shown $_only models',
               onSubmitted: (_) {
                 if (results.isNotEmpty) _pick(results.first.item);
               },
             ),
           ),
+          if (providers.length > 1)
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+              child: Row(spacing: 6, children: [
+                for (final x in <String?>[null, ...providers]) _provider(look, x, x == null ? matches.length : matching[x] ?? 0),
+              ]),
+            ),
           Expanded(
             child: ListView(padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom), children: [
               if (widget.models != null && results.isEmpty)
-                Padding(padding: const EdgeInsets.fromLTRB(20, 24, 20, 24), child: Text('No model matches “$query”.', style: look.text(size: TextSize.callout, color: look.ink2))),
+                Padding(padding: const EdgeInsets.fromLTRB(20, 24, 20, 24), child: Text('No ${_only == null ? '' : '$_only '}model matches “$query”.', style: look.text(size: TextSize.callout, color: look.ink2))),
               for (final (i, r) in results.indexed) ...[
-                if (query.isEmpty && (r.item['model'] as Json)['provider'] != (i == 0 ? null : (results[i - 1].item['model'] as Json)['provider']))
+                if (query.isEmpty && _only == null && (r.item['model'] as Json)['provider'] != (i == 0 ? null : (results[i - 1].item['model'] as Json)['provider']))
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 18, 20, 4),
                     child: Text(((r.item['model'] as Json)['provider'] as String).toUpperCase(), style: look.text(size: TextSize.footnote, color: look.ink2, spacing: 0.4)),
                   ),
-                _row(look, r.item, r.match.positions.toSet(), current, mono),
+                _row(look, r.item, r.match.positions.toSet(), current, mono, prefixes),
               ],
             ]),
           ),
         ]),
+      ),
+    );
+  }
+
+  // A provider's button, or All's (null): tapped again, it shows all.
+  Widget _provider(Look look, String? x, int n) {
+    final on = x == _only;
+    final color = on ? look.page : look.ink;
+    return Semantics(
+      button: true,
+      selected: on,
+      label: '${x ?? 'All'}, $n',
+      excludeSemantics: true,
+      onTap: () => setState(() => _only = on ? null : x),
+      child: Opacity(
+        opacity: n == 0 && !on ? 0.45 : 1,
+        child: Press(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          minimumSize: const Size(0, 34),
+          color: on ? look.ink : look.wash,
+          borderRadius: BorderRadius.circular(99),
+          onPressed: () => setState(() => _only = on ? null : x),
+          child: Text.rich(TextSpan(children: [
+            TextSpan(text: x ?? 'All', style: look.text(size: TextSize.footnote, color: color)),
+            TextSpan(text: '  $n', style: look.text(size: TextSize.footnote, color: on ? look.page.withValues(alpha: 0.75) : look.ink2).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+          ])),
+        ),
       ),
     );
   }
@@ -807,12 +877,13 @@ class _ModelPickerState extends State<ModelPicker> {
     Navigator.of(context).pop(ModelView(provider: m['provider'] as String, id: m['id'] as String, name: m['name'] as String? ?? ''));
   }
 
-  Widget _row(Look look, Json c, Set<int> positions, String? current, TextStyle mono) {
+  Widget _row(Look look, Json c, Set<int> positions, String? current, TextStyle mono, Map<String, int> prefixes) {
     final m = c['model'] as Json;
     final name = _label(m);
     final key = _key(m);
     final provider = m['provider'] as String? ?? '';
     final mine = key == current;
+    final cut = prefixes[provider] ?? 0;
     final window = c['contextWindow'] as int? ?? 0;
     final also = [if (c['reasoning'] == true) 'reasoning', if (c['images'] == true) 'images'];
     return GestureDetector(
@@ -830,11 +901,12 @@ class _ModelPickerState extends State<ModelPicker> {
               marked(look, name, 0, positions, look.text(size: TextSize.callout)),
               Text.rich(
                 TextSpan(children: [
-                  if (provider.isNotEmpty) ...[
+                  if (provider.isNotEmpty && _only == null) ...[
                     markedSpan(look, provider, name.length + 1, positions, look.text(size: TextSize.footnote, weight: FontWeight.w500, color: look.ink)),
                     TextSpan(text: ' · ', style: look.text(size: TextSize.footnote, color: look.ink2)),
                   ],
-                  markedSpan(look, m['id'] as String, name.length + 1 + provider.length + 1, positions, mono),
+                  if (cut > 0) TextSpan(text: '…/', style: mono),
+                  markedSpan(look, (m['id'] as String).substring(cut), name.length + 1 + provider.length + 1 + cut, positions, mono),
                   if (also.isNotEmpty) TextSpan(text: ' · ${also.join(' · ')}', style: look.text(size: TextSize.footnote, color: look.ink3)),
                 ]),
                 maxLines: 1,

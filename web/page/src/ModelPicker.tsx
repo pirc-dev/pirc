@@ -1,6 +1,7 @@
 // Choosing a session's model: every model the host offers, by provider,
 // and a search box that ranks them fuzzily against name, provider and ID.
-// Full screen on a phone, a dialog on anything wider.
+// A row of providers under it, each with how many models match, shows one
+// provider's alone. Full screen on a phone, a dialog on anything wider.
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { rank } from "../../core/fuzzy.ts";
@@ -20,6 +21,21 @@ const key = (m: ModelView) => `${m.provider}/${m.id}`;
 const label = (m: ModelView) => m.name || m.id;
 const searched = (m: ModelView) => `${label(m)} ${key(m)}`;
 
+// Where a row's ID starts, by provider: after what all that provider's
+// IDs start with, up to a "/" (Fireworks' all start "accounts/fireworks/"),
+// so that a narrow row keeps the part that tells its models apart.
+export function idPrefixes(models: ModelView[]): Map<string, number> {
+  const ids = new Map<string, string[]>();
+  for (const m of models) ids.set(m.provider, [...(ids.get(m.provider) ?? []), m.id]);
+  const out = new Map<string, number>();
+  for (const [provider, xs] of ids) {
+    let common = xs[0];
+    for (const x of xs) while (!x.startsWith(common)) common = common.slice(0, -1);
+    out.set(provider, xs.length > 1 ? common.lastIndexOf("/") + 1 : 0);
+  }
+  return out;
+}
+
 function tokens(n: number): string {
   if (n >= 1_000_000) return `${+(n / 1_000_000).toFixed(1)}M`;
   return `${Math.round(n / 1000)}k`;
@@ -33,6 +49,8 @@ export function ModelPicker(p: {
 }) {
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
+  // The provider shown alone; undefined for all of them.
+  const [only, setOnly] = useState<string | undefined>();
   useHold(true);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
@@ -43,7 +61,17 @@ export function ModelPicker(p: {
     ms.forEach((c, i) => first.has(c.model.provider) || first.set(c.model.provider, i));
     return ms.map((c, i) => ({ c, i })).sort((a, b) => first.get(a.c.model.provider)! - first.get(b.c.model.provider)! || a.i - b.i).map((x) => x.c);
   }, [p.models]);
-  const results = useMemo(() => rank(query, byProvider, (c) => searched(c.model)), [query, byProvider]);
+  const matches = useMemo(() => rank(query, byProvider, (c) => searched(c.model)), [query, byProvider]);
+  const results = useMemo(() => (only === undefined ? matches : matches.filter((r) => r.item.model.provider === only)), [matches, only]);
+  const providers = useMemo(() => [...new Set(byProvider.map((c) => c.model.provider))], [byProvider]);
+  const matching = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const r of matches) n.set(r.item.model.provider, (n.get(r.item.model.provider) ?? 0) + 1);
+    return n;
+  }, [matches]);
+  const prefixes = useMemo(() => idPrefixes(byProvider.map((c) => c.model)), [byProvider]);
+  const all = byProvider.length;
+  const mine = (o: string | undefined) => (o === undefined ? byProvider : byProvider.filter((c) => c.model.provider === o));
   const current = p.current && key(p.current);
 
   // The list scrolls by itself only for what the person does: once when
@@ -54,7 +82,7 @@ export function ModelPicker(p: {
   // hovering never move it.
   const reveal = useRef(false);
   const placed = useRef(false);
-  const at = (q: string) => (q ? 0 : Math.max(byProvider.findIndex((c) => key(c.model) === current), 0));
+  const at = (q: string, o = only) => (q ? 0 : Math.max(mine(o).findIndex((c) => key(c.model) === current), 0));
   const show = (i: number) => list.current?.querySelector(`[data-index="${i}"]`)?.scrollIntoView({ block: "nearest" });
   useEffect(() => {
     if (placed.current || !p.models?.length) return;
@@ -68,6 +96,11 @@ export function ModelPicker(p: {
   const search = (q: string) => {
     setQuery(q);
     setActive(at(q));
+    reveal.current = true;
+  };
+  const choose = (o: string | undefined) => {
+    setOnly(o);
+    setActive(at(query, o));
     reveal.current = true;
   };
   const dialog = useRef<HTMLDivElement>(null);
@@ -116,7 +149,7 @@ export function ModelPicker(p: {
             value={query}
             onChange={(e) => search(e.target.value)}
             onKeyDown={onKey}
-            placeholder={p.models ? `Search ${p.models.length} models` : "Loading models…"}
+            placeholder={!p.models ? "Loading models…" : only === undefined ? `Search ${all} models` : `Search ${mine(only).length} ${only} models`}
             autoCapitalize="off"
             autoCorrect="off"
             spellCheck={false}
@@ -128,13 +161,35 @@ export function ModelPicker(p: {
             className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink3 text-[17px] leading-normal"
           />
         </label>
+        {providers.length > 1 && (
+          <div role="group" aria-label="Providers" className="flex flex-none gap-1.5 overflow-x-auto px-4 pt-1.5 pb-1.5 [scrollbar-width:none]">
+            {[undefined, ...providers].map((x) => {
+              const n = x === undefined ? matches.length : (matching.get(x) ?? 0);
+              const on = x === only;
+              return (
+                <button
+                  key={x ?? ""}
+                  type="button"
+                  aria-pressed={on}
+                  aria-label={`${x ?? "All"}, ${n}`}
+                  onClick={() => choose(on ? undefined : x)}
+                  className={`min-h-8 flex-none rounded-full px-3 text-[14px] whitespace-nowrap ${on ? "bg-ink text-paper" : "bg-wash text-ink"} ${n === 0 && !on ? "opacity-45" : ""}`}
+                >
+                  {x ?? "All"}<span className={`ml-1.5 tabular-nums ${on ? "opacity-75" : "text-ink2"}`}>{n}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
         <ul ref={list} id="model-results" role="listbox" className="flex-1 overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom)]">
-          {p.models && results.length === 0 && <li className="px-5 py-6 font-read text-ink2">No model matches “{query}”.</li>}
+          {p.models && results.length === 0 && <li className="px-5 py-6 font-read text-ink2">No {only === undefined ? "" : `${only} `}model matches “{query}”.</li>}
           {results.map(({ item: c, match }, i) => {
             const m = c.model;
             const positions = new Set(match.positions);
             const name = label(m);
-            const provider = !query && m.provider !== results[i - 1]?.item.model.provider;
+            const provider = !query && only === undefined && m.provider !== results[i - 1]?.item.model.provider;
+            const cut = prefixes.get(m.provider) ?? 0;
+            const idAt = name.length + 1 + m.provider.length + 1;
             return (
               <Fragment key={key(m)}>
                 {provider && <li role="presentation" className="pt-4.5 pb-1 uppercase px-4 text-[13px] font-normal tracking-[0.03em] text-ink2">{m.provider}</li>}
@@ -151,9 +206,9 @@ export function ModelPicker(p: {
                   <span className="w-4 flex-none text-[15px] font-semibold text-accent" aria-hidden="true">{key(m) === current ? "✓" : ""}</span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-base"><Marked text={name} offset={0} positions={positions} />{key(m) === current && <span className="sr-only">, current</span>}</span>
-                    <span className="block truncate text-[13px] text-ink2">
-                      {m.provider && <span className="font-medium text-ink"><Marked text={m.provider} offset={name.length + 1} positions={positions} /> · </span>}
-                      <span className="font-mono text-xs"><Marked text={m.id} offset={name.length + 1 + m.provider.length + 1} positions={positions} /></span>
+                    <span className="block truncate text-[13px] text-ink2" title={`${m.provider}/${m.id}`}>
+                      {m.provider && only === undefined && <span className="font-medium text-ink"><Marked text={m.provider} offset={name.length + 1} positions={positions} /> · </span>}
+                      <span className="font-mono text-xs">{cut > 0 && "…/"}<Marked text={m.id.slice(cut)} offset={idAt + cut} positions={positions} /></span>
                       {(c.reasoning || c.images) && <span className="font-ui text-ink3"> · {[c.reasoning && "reasoning", c.images && "images"].filter(Boolean).join(" · ")}</span>}
                     </span>
                   </span>

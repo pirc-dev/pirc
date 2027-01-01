@@ -129,6 +129,7 @@ const PI_SETTINGS: SessionModel["settings"] = [
     piModel("deepinfra", "deepseek-ai/DeepSeek-V4.1-Flash-1214", "DeepSeek 4.1 Flash 1214"),
     piModel("fireworks", "accounts/fireworks/models/deepseek-v4p1-flash-1214", "DeepSeek 4.1 Flash 1214"),
     piModel("fireworks", "accounts/fireworks/models/kimi-k3", "Kimi K3"),
+    piModel("fireworks", "accounts/fireworks/routers/kimi-k3-fast", "Kimi K3 Fast"),
     piModel("openrouter", "deepseek/deepseek-v4.1-flash-1214", "DeepSeek 4.1 Flash 1214"),
     piModel("zai", "glm-5.3", "GLM 5.3"),
     piModel("zai", "glm-5.3-flash", "GLM 5.3 Flash"),
@@ -363,6 +364,7 @@ const models: ModelChoice[] = [
   ["deepinfra", "deepseek-ai/DeepSeek-V4.1-Flash-1214", "DeepSeek 4.1 Flash 1214", 160_000],
   ["deepinfra", "deepseek-ai/DeepSeek-V4.1-Flash-1214-flex", "DeepSeek 4.1 Flash 1214 (flex)", 160_000],
   ["fireworks", "accounts/fireworks/models/deepseek-v4p1-flash-1214", "DeepSeek 4.1 Flash 1214", 160_000],
+  ["fireworks", "accounts/fireworks/routers/deepseek-v4p1-flash-1214-spot", "DeepSeek 4.1 Flash 1214 (spot)", 160_000],
   ["openrouter", "deepseek/deepseek-v4.1-flash-1214", "DeepSeek 4.1 Flash 1214", 160_000],
 ].map(([provider, id, name, contextWindow]) => ({ model: { provider: provider as string, id: id as string, name: name as string }, reasoning: true, contextWindow: contextWindow as number, images: true }));
 
