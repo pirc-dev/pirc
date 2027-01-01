@@ -11,8 +11,13 @@ import { PendingLaunchSchema, type PendingLaunch } from "@pirc/protocol/v2";
 
 import { typable, type Key, type Pane } from "../pane.ts";
 
-/** How long a session has to announce itself before its pane is read. */
-export const WAIT_MS = 10_000;
+/**
+ * How long a session has to announce itself before its pane is first read
+ * and the launch listed. Clients hold a WAITING launch younger than 10 s
+ * back from their lists, except where it was launched, so an ordinary start
+ * shows no card.
+ */
+export const WAIT_MS = 2_000;
 /** How often a waiting pane is read again. */
 export const READ_MS = 3_000;
 /** How long after its pane opened a launch is given up on. */
