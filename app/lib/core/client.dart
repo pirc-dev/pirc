@@ -606,6 +606,9 @@ class Client {
     s.endTimer = _clock.setTimeout(() {
       if (_sessions[s.view.id] != s) return;
       _sessions.remove(s.view.id);
+      // Its chat kept, should it come back (its computer only reconnecting):
+      // it starts from what it showed, not blank until the history comes.
+      if (s.chat.items.isNotEmpty) _seeds[s.ref.sessionId] = s.chat;
       _failPending(s.ref, 'the session has ended');
       onEvent(SessionGone(s.view.id));
     }, endGraceMs);

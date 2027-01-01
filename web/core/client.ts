@@ -583,6 +583,9 @@ export class Client {
     s.endTimer = this.clock.setTimeout(() => {
       if (this.sessions.get(s.view.id) !== s) return;
       this.sessions.delete(s.view.id);
+      // Its chat kept, should it come back (its computer only reconnecting):
+      // it starts from what it showed, not blank until the history comes.
+      if (s.chat.items.length > 0) this.seeds.set(s.ref.sessionId, s.chat);
       this.failPending(s.ref, "the session has ended");
       this.o.onEvent({ type: "sessionGone", id: s.view.id });
     }, END_GRACE_MS);
