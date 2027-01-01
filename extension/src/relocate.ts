@@ -18,7 +18,8 @@
 //
 // Stopping asks the agent first (`stop`, its quit), then sends SIGTERM,
 // then SIGKILL.
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 
 import { LAUNCH_ENV, onPath } from "./launch.ts";
@@ -206,10 +207,12 @@ export class Relocator {
     if (this.o.alive) return this.o.alive(pid);
     try {
       process.kill(pid, 0);
-      return true;
     } catch (e) {
       return (e as NodeJS.ErrnoException).code === "EPERM";
     }
+    // A process that ended is a zombie until its parent (a busy tmux
+    // server, say) collects it: it has stopped.
+    return !zombie(pid);
   }
 
   private async gone(pid: number, ms: number): Promise<boolean> {
@@ -237,7 +240,7 @@ export class Relocator {
       }
       if (await this.gone(pid, ms)) return;
     }
-    throw new Error("the agent did not stop");
+    throw new Error(`the agent did not stop${psOf(pid)}`);
   }
 
   // --- Restart --------------------------------------------------------------
@@ -290,5 +293,25 @@ export class Relocator {
   /** Starts the agent in a new tab of `g`, labelled `name`. */
   async startIn(g: Found, base: Report, s: Start, name: string): Promise<Opened | undefined> {
     return terminal(g.kind).startIn(this.tools({ ...base }), g, s, name);
+  }
+}
+
+// Whether a process has ended and waits for its parent to collect it.
+function zombie(pid: number): boolean {
+  try {
+    if (process.platform === "linux") return /^\d+ \(.*\) Z/s.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
+    return execFileSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8", timeout: 2000 }).trim().startsWith("Z");
+  } catch {
+    return false;
+  }
+}
+
+// What ps says of a process: its state, parent and command, for an error.
+function psOf(pid: number): string {
+  try {
+    const out = execFileSync("ps", ["-o", "stat=,ppid=,comm=", "-p", String(pid)], { encoding: "utf8", timeout: 2000 }).trim().replace(/\s+/g, " ");
+    return out ? ` (ps: ${out})` : "";
+  } catch {
+    return "";
   }
 }
