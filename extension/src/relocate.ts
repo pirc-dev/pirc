@@ -205,14 +205,7 @@ export class Relocator {
 
   private alive(pid: number): boolean {
     if (this.o.alive) return this.o.alive(pid);
-    try {
-      process.kill(pid, 0);
-    } catch (e) {
-      return (e as NodeJS.ErrnoException).code === "EPERM";
-    }
-    // A process that ended is a zombie until its parent (a busy tmux
-    // server, say) collects it: it has stopped.
-    return !zombie(pid);
+    return running(pid);
   }
 
   private async gone(pid: number, ms: number): Promise<boolean> {
@@ -294,6 +287,16 @@ export class Relocator {
   async startIn(g: Found, base: Report, s: Start, name: string): Promise<Opened | undefined> {
     return terminal(g.kind).startIn(this.tools({ ...base }), g, s, name);
   }
+}
+
+/** Whether a process runs: one that ended is a zombie until its parent (a busy tmux server, say) collects it, and has stopped. */
+export function running(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+  return !zombie(pid);
 }
 
 // Whether a process has ended and waits for its parent to collect it.

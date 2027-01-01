@@ -34,7 +34,7 @@ import { join } from "node:path";
 import { Harness, rexReady, rexServerAt, sleep, step, withoutRex } from "../../test/harness.ts";
 import { onPath } from "../src/launch.ts";
 import type { Report } from "../src/launching.ts";
-import { Relocator } from "../src/relocate.ts";
+import { Relocator, running } from "../src/relocate.ts";
 import { isKind, terminal, terminalOf, type Kind, type Terminal, type Tools } from "../src/terminals/index.ts";
 import { herdrSession } from "../src/terminals/herdr.ts";
 import { runTool } from "../src/terminals/terminal.ts";
@@ -73,15 +73,19 @@ mkdirSync(out);
 const work = join(dir, "work dir");
 mkdirSync(work);
 type Ran = { pid: number; argv: string[]; launch: string; cwd: string; ppid: number; env: NodeJS.ProcessEnv };
-const ran = (): Ran[] => (existsSync(out) ? readdirSync(out).map((f) => ({ pid: Number(f), ...JSON.parse(readFileSync(join(out, f), "utf8")) })) : []);
-const alive = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
+// Each agent's record; one being written is left for the next look.
+const ran = (): Ran[] =>
+  existsSync(out)
+    ? readdirSync(out).flatMap((f) => {
+        try {
+          return [{ pid: Number(f), ...JSON.parse(readFileSync(join(out, f), "utf8")) }];
+        } catch {
+          return [];
+        }
+      })
+    : [];
+// A zombie, ended but not yet collected by its parent, has stopped.
+const alive = running;
 async function until<T>(what: string, f: () => T | undefined | Promise<T | undefined>, ms = 15_000): Promise<T> {
   let last: unknown;
   for (let t = 0; t < ms; t += 100) {
