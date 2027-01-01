@@ -159,14 +159,29 @@ try {
   }
   await until("the turn to end", () => (ann && !ann.working ? true : undefined), 30_000);
 
-  step("pi's /mcp manager, with no turn running, is asked of the client as a select and closed from it");
-  pi.keys("/mcp", "Enter");
-  const m = await until("the /mcp manager's menu", () => ann?.questions.find((x) => x.kind === QuestionKind.SELECT && x.answerable));
-  console.log(`  /mcp on pi ${execFileSync("pi", ["--version"], { encoding: "utf8" }).trim()}: ${JSON.stringify([m.title, m.options])}`);
-  assert.equal(ann!.working, false, "a command's dialog runs with no turn");
-  send(create(SessionMessageSchema, { body: { case: "answer", value: { requestId: "m1", questionId: m.id, value: { case: "dismissed", value: true } } } }));
-  assert.equal((await reply("m1")).body.case, "accepted");
-  await until("the manager closed", () => (ann?.questions.length === 0 ? true : undefined));
+  // The /mcp manager is asked of clients only on the pi versions it was
+  // checked against (index.ts, MCP_TESTED); on others it stays in pi's
+  // terminal.
+  const piAt = execFileSync("pi", ["--version"], { encoding: "utf8" }).trim();
+  if (/^1\.1[0-2]\./.test(piAt)) {
+    step("pi's /mcp manager, with no turn running, is asked of the client as a select and closed from it");
+    pi.keys("/mcp", "Enter");
+    const m = await until("the /mcp manager's menu", () => ann?.questions.find((x) => x.kind === QuestionKind.SELECT && x.answerable));
+    console.log(`  /mcp on pi ${piAt}: ${JSON.stringify([m.title, m.options])}`);
+    assert.equal(ann!.working, false, "a command's dialog runs with no turn");
+    send(create(SessionMessageSchema, { body: { case: "answer", value: { requestId: "m1", questionId: m.id, value: { case: "dismissed", value: true } } } }));
+    assert.equal((await reply("m1")).body.case, "accepted");
+    await until("the manager closed", () => (ann?.questions.length === 0 ? true : undefined));
+  } else {
+    step(`pi ${piAt}, a version whose /mcp manager is not checked: it stays in pi's terminal, no select a client answers`);
+    pi.keys("/mcp", "Enter");
+    await until("the /mcp manager drawn", () => (/MCP servers/.test(pi.screen()) ? true : undefined));
+    await sleep(1000);
+    drain();
+    assert.ok(!ann?.questions.some((x) => x.kind === QuestionKind.SELECT && x.answerable), `no answerable select: ${JSON.stringify(ann?.questions)}`);
+    pi.keys("Escape");
+    await until("the manager closed", () => (/MCP servers/.test(pi.screen()) ? undefined : true));
+  }
   if (subagents) {
     step("pi-subagents' widgets, its agents and its FleetView, stay in pi's terminal; clients show its agents as children");
     const before = uis.length;

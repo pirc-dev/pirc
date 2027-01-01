@@ -1,13 +1,17 @@
-# sh/check.sh on every push and pull request: on Linux everything but the
+# sh/check.sh on every push to master, release tag and pull request (a
+# tag's run, in a group of its own, is never cancelled by a later push:
+# the release steps wait for it): on Linux everything but the
 # mobile app, end-to-end tests included, once with pi 1.0.0 and once with
-# the current pi; on macOS the mobile app (without its
-# golden images: GitHub's Macs draw them differently) and the iOS
-# notification extension, which need Apple's frameworks.
+# the current pi, the terminals' in Rex, tmux, herdr and zellij; on macOS
+# the mobile app (without its golden images: GitHub's Macs draw them
+# differently), the iOS notification extension, which need Apple's
+# frameworks, and the terminals' end-to-end test in cmux, a Mac app.
 name: check
 
 on:
   push:
     branches: [master]
+    tags: ["v*"]
   pull_request:
 
 concurrency:
@@ -50,6 +54,20 @@ jobs:
           fi
           npm install -g "@earendil-works/pi-coding-agent@${version}"
           pi --version
+      # Each at the version the adapters were checked against, its
+      # download checked by its SHA-256: a new version is a change here.
+      - name: Rex, herdr and zellij, for the terminals' end-to-end tests
+        working-directory: ${{ runner.temp }}
+        run: |
+          get() { curl -fsSLo "$1" "$2" && echo "$3  $1" | sha256sum -c -; }
+          get rex.deb https://pkgs.superlogical.com/rex/apt/pool/main/r/rex/rex_1.0.1_amd64.deb 184bdd3c16baac8f9aa5b9624b129962ad3e9e6b717b13a6388be1ee07a13810
+          sudo apt-get install -y --no-install-recommends ./rex.deb
+          get herdr https://github.com/herdrdev/herdr/releases/download/v0.9.5/herdr-linux-x86_64 14d9e8bc8b4a9e0118d77c32266f76d461f09b40342eb23752960bd89f59929d
+          get zellij.tar.gz https://github.com/zellij-org/zellij/releases/download/v0.46.2/zellij-x86_64-unknown-linux-musl.tar.gz f2b958c18cbb44dd05b6bc470e49fa96e1e20954de2b7c6436f9e8f2afc0e838
+          tar xzf zellij.tar.gz zellij
+          sudo install -m 0755 herdr zellij /usr/local/bin/
+          herdr --version
+          zellij --version
       - name: Playwright's browsers, for the hosted web client's page
         run: |
           COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack pnpm install --frozen-lockfile --silent
@@ -76,3 +94,7 @@ jobs:
       - run: sh/generate.sh # the notification extension's tests run a relay
       - run: sh/app.sh
       - run: sh/notices.sh
+      # Its own cmux app, on a socket of its own, quit when done.
+      - name: cmux, for its terminal's end-to-end test
+        run: brew install --cask cmux
+      - run: node --experimental-transform-types --no-warnings extension/test/terminals-e2e.ts cmux
