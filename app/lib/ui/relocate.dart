@@ -139,7 +139,7 @@ class _RelocateState extends State<RelocateSheet> {
     final id = _launchId;
     if (id == null || id.isEmpty) return null;
     final host = machineOf(widget.session);
-    return pendingOn(widget.model, [widget.session, for (final s in widget.model.sessions) if (machineOf(s) == host) s]).where((x) => x.launch.launchId == id).firstOrNull;
+    return pendingOn(widget.model, [widget.session, for (final s in widget.model.sessions) if (machineOf(s) == host) s], young: true).where((x) => x.launch.launchId == id).firstOrNull;
   }
 
   bool _here(GroupHere g) => g.kind == widget.session.place?.kind && g.name == widget.session.place?.group;

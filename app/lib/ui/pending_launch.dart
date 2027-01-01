@@ -3,6 +3,8 @@
 // itself, its pane's screen as the computer read it, and keys for it. The
 // screen is a program's output, untrusted: shown as plain text in a
 // monospace block, never as Markdown.
+import 'dart:math';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 
@@ -28,12 +30,25 @@ const _keys = [
 // Typed as they are, without Enter: a menu's number, a yes or no.
 const _typed = ['1', '2', '3', 'y', 'n'];
 
+/// How long a launch waits at startup before a list shows its card: pircd
+/// reads a new pane early, and most launches are connected before this.
+const pendingQuietMs = 10000;
+
 /// The launches waiting at startup on the computer of the sessions in
-/// [list], each once, with the session a request for it goes through.
-List<({PendingLaunchView launch, String via})> pendingOn(PircModel model, Iterable<SessionView> list) {
+/// [list], each once, with the session a request for it goes through. One
+/// waiting less than [pendingQuietMs] is left out unless [young] (a screen
+/// opened for that launch), and [later] told in how long it is due.
+List<({PendingLaunchView launch, String via})> pendingOn(PircModel model, Iterable<SessionView> list, {bool young = false, void Function(int ms)? later, int Function()? now}) {
   final out = <String, ({PendingLaunchView launch, String via})>{};
+  final at = (now ?? () => DateTime.now().millisecondsSinceEpoch)();
   for (final s in list) {
     for (final l in model.client.pendingLaunches(s.id)) {
+      // Its age by either clock: the phone's, or the computer's last read.
+      final age = max(at - l.openedAt, l.screenAt - l.openedAt);
+      if (!young && l.state == _waiting && age < pendingQuietMs) {
+        later?.call(pendingQuietMs - age);
+        continue;
+      }
       out.putIfAbsent(l.launchId, () => (launch: l, via: s.id));
     }
   }

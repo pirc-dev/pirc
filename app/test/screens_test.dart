@@ -64,6 +64,7 @@ import 'package:pirc/ui/markdown.dart';
 import 'package:pirc/ui/wide.dart' show FullScreen;
 import 'package:pirc/ui/paywall_screen.dart';
 import 'package:pirc/ui/relay_address.dart';
+import 'package:pirc/ui/pending_launch.dart' show pendingQuietMs;
 import 'package:pirc/ui/sessions_screen.dart';
 import 'package:pirc/ui/settings_screen.dart';
 import 'package:pirc/ui/sheet.dart';
@@ -1283,6 +1284,29 @@ void main() {
     expect(find.text('solo'), findsNothing, reason: 'no sessions and none waiting: not listed');
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(milliseconds: connectMs));
+  }, variant: ios);
+
+  testWidgets('an agent waiting at startup less than 10 s: no card in the list yet, as most launches connect by then; shown once older', (tester) async {
+    await phone(tester);
+    final model = await fixture(tester);
+    final solo = List<int>.filled(32, 3);
+    model.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: SessionEntry(
+      session: SessionRef(hostKey: solo, sessionId: 's-l1', instanceId: 'l1'),
+      hostLabel: 'solo',
+      payload: SessionAnnouncement(cwd: '/home/me', hostname: 'solo.local', startsAgents: true, launcher: 'tmux', launcherLabel: 'new tmux window', requests: ['launch']).writeToBuffer(),
+    ))));
+    const screen = 'Do you trust the files in this folder?';
+    final opened = DateTime.now().millisecondsSinceEpoch;
+    model.client.modelPending(solo, [(launchId: 'L9', agent: 'claude-code', folder: '/home/me', name: '', state: 1, screen: screen, openedAt: opened, screenAt: opened + 2000, why: '')]);
+    await tester.pumpWidget(frame(SessionsScreen(model: model, open: (_) {}, host: 'solo'), still: true));
+    await tester.pump();
+    expect(find.text(screen), findsNothing, reason: 'too young for its card');
+    // The computer's next read says it has waited 10 s.
+    model.client.modelPending(solo, [(launchId: 'L9', agent: 'claude-code', folder: '/home/me', name: '', state: 1, screen: screen, openedAt: opened, screenAt: opened + pendingQuietMs, why: '')]);
+    await tester.pump();
+    expect(find.text(screen), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 11));
   }, variant: ios);
 
   testWidgets("a computer with no agents running: the sheet's recent folders are the picked agent's saved sessions, asked of the computer", (tester) async {

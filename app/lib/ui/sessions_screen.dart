@@ -180,6 +180,21 @@ class SessionsScreen extends StatefulWidget {
 }
 
 class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
+  // A launch at startup too young for its card: built again once it is due.
+  Timer? _young;
+  int? _youngAt;
+  void _showLater(int ms) {
+    final at = DateTime.now().millisecondsSinceEpoch + ms;
+    if (_young != null && _youngAt! <= at) return;
+    _young?.cancel();
+    _youngAt = at;
+    _young = Timer(Duration(milliseconds: ms + 50), () {
+      _young = null;
+      _youngAt = null;
+      if (mounted) setState(() {});
+    });
+  }
+
   // The row lit on coming back from its chat, and for how long.
   String? _flash;
   Timer? _flashEnd;
@@ -309,6 +324,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
     widget.reveal?.removeListener(_revealed);
     widget.back?.removeListener(_cameBack);
     _flashEnd?.cancel();
+    _young?.cancel();
     _query.dispose();
     _search.dispose();
     super.dispose();
@@ -410,11 +426,11 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
         if (host == null && group == null) {
           for (final l in liveLaunchers) {
             final m = machineOf(l);
-            if (!hosts.containsKey(m) && pendingOn(model, [l]).isNotEmpty) hosts[m] = [];
+            if (!hosts.containsKey(m) && pendingOn(model, [l], later: _showLater).isNotEmpty) hosts[m] = [];
           }
         }
         // Those waiting on this machine's own page.
-        final waitingHere = host == null || group != null ? const <({PendingLaunchView launch, String via})>[] : pendingOn(model, [...sessions, ...liveLaunchers]);
+        final waitingHere = host == null || group != null ? const <({PendingLaunchView launch, String via})>[] : pendingOn(model, [...sessions, ...liveLaunchers], later: _showLater);
         final found = query.isEmpty ? const <({SessionView item, FuzzyMatch match})>[] : rank(query, sessions, _searched, name: title);
         // With Activity on, a failed turn's row says its error, in red, and
         // a working one what it is doing now.
@@ -898,7 +914,7 @@ class _SessionsScreenState extends State<SessionsScreen> with ScreenKeys {
         ),
       ),
       // Agents waiting at startup, before any session: their terminals.
-      if (pendingOn(widget.model, [...list, ..._startOn(host)]) case final waiting when waiting.isNotEmpty)
+      if (pendingOn(widget.model, [...list, ..._startOn(host)], later: _showLater) case final waiting when waiting.isNotEmpty)
         SliverToBoxAdapter(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final w in waiting) PendingLaunchCard(key: ValueKey(w.launch.launchId), model: widget.model, launch: w.launch, via: w.via)])),
       if (open) SliverToBoxAdapter(child: _body(look, host, list, news, row)),
     ]);
