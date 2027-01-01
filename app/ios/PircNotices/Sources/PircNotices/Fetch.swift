@@ -144,7 +144,8 @@ extension Session {
             hostLabel: e.hostLabel,
             hostname: a.hostname,
             notice: Notice(a.notice, present: a.hasNotice),
-            notificationsMuted: a.notificationsMuted ? true : nil
+            notificationsMuted: a.notificationsMuted ? true : nil,
+            piVersion: a.piVersion
         )
     }
 

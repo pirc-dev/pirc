@@ -48,6 +48,21 @@ public struct Session: Codable, Equatable, Sendable {
     /// The person muted the session's notifications, on every client:
     /// none is shown for it. True or absent, as web/core has it.
     public var notificationsMuted: Bool?
+    /// pi's version, or a bridged agent's name where the bridge says it
+    /// (web/core's piVersion); empty when not known.
+    public var piVersion: String?
+}
+
+/// The agents a bridge runs, by the name it gives as the pi version, as
+/// core/agents.dart's bridged ones.
+let bridgedAgents: Set<String> = ["Claude Code", "Codex", "Antigravity"]
+
+/// The session's agent by name, as web/core's agentName: a bridged one's
+/// own, pi for a pi version, none when not known.
+public func agentName(_ s: Session) -> String? {
+    let v = s.piVersion ?? ""
+    if bridgedAgents.contains(v) { return v }
+    return v.isEmpty ? nil : "pi"
 }
 
 /// Cut to n Unicode code points, "…" included, as the host cuts a notice.
@@ -93,8 +108,8 @@ public func notification(_ s: Session) -> (title: String, body: String)? {
     guard let n = s.notice else { return nil }
     let body: String
     switch n.kind {
-    case "failed": body = "Failed: " + (n.text.isEmpty ? "pi gave no reason" : n.text)
-    case "question": body = "Asks: " + (n.text.isEmpty ? "a question in pi's terminal" : n.text)
+    case "failed": body = "Failed: " + (n.text.isEmpty ? "\(agentName(s) ?? "the agent") gave no reason" : n.text)
+    case "question": body = "Asks: " + (n.text.isEmpty ? agentName(s).map { "a question in \($0)'s terminal" } ?? "a question in its terminal" : n.text)
     default: body = n.text.isEmpty ? "Finished" : n.text
     }
     let host = s.hostLabel.isEmpty ? s.hostname : s.hostLabel
