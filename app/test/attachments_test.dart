@@ -10,7 +10,7 @@ import 'package:pirc/ui/chat_screen.dart';
 import 'package:pirc/ui/sessions_screen.dart';
 import 'package:pirc/app/model.dart';
 import 'package:pirc/core/attachments.dart';
-import 'package:pirc/core/client.dart' show relayLost;
+import 'package:pirc/core/client.dart' show endGraceMs, relayLost;
 import 'package:pirc/core/protocol.dart';
 import 'package:pirc/core/view.dart';
 import 'package:pirc/ui/files.dart';
@@ -295,6 +295,28 @@ void main() {
       unawaited(m.retry(id, m.pending(id).single));
       await pumpEventQueue();
       expect(sent.single.prompt.requestId, first.requestId, reason: 'the agent runs it at most once');
+    });
+
+    test('an unconfirmed message outlives its session leaving the list a while (a relay back before the computer), as on the web', () async {
+      final (m, sent) = v2();
+      final id = idOf(m);
+      final done = m.prompt(id, 'hello');
+      await pumpEventQueue();
+      final first = sent.single.prompt;
+      m.client.onFrame(Frame(routed: Routed(session: ref, payload: SessionMessage(error: Error(requestId: first.requestId, code: ErrorCode.ERROR_CODE_SESSION_GONE, message: relayLost)).writeToBuffer())));
+      await done;
+      // The relay's list, before the computer is back: the session ends.
+      m.client.onFrame(Frame(sessionList: SessionList()));
+      await Future<void>.delayed(const Duration(milliseconds: endGraceMs + 200));
+      expect(m.sessions, isEmpty);
+      // The computer back: the same session, its message still there.
+      m.client.onFrame(Frame(sessionUpdated: SessionUpdated(entry: SessionEntry(session: ref, hostLabel: 'laptop', payload: SessionAnnouncement(cwd: '/src', requests: ['prompt', 'attachment_chunk', 'history_request']).writeToBuffer()))));
+      expect(idOf(m), id);
+      expect(m.pending(id).single.state, 'unconfirmed');
+      sent.clear();
+      unawaited(m.retry(id, m.pending(id).single));
+      await pumpEventQueue();
+      expect(sent.where((s) => s.hasPrompt()).single.prompt.requestId, first.requestId);
     });
 
     test('a refusal that is not the connection fails it, with why', () async {

@@ -252,7 +252,9 @@ class PircModel extends ChangeNotifier {
         _keep(id);
       case SessionGone(:final id):
         _openedAt.remove(id);
-        _pending.remove(id);
+        // Its unsent and unconfirmed messages stay, as the web's: a session
+        // can leave the list a while (a relay back before its computer) and
+        // come back under the same ID, and its person's words go with it.
         _keys.remove(id);
         _working.remove(id);
         _lastAt.remove(id);
