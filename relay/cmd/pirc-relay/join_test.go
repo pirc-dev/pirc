@@ -87,7 +87,7 @@ func TestAddWithURL(t *testing.T) {
 	if got := decodeDrawn(t, info.String()); got+"\n" != out.String() {
 		t.Errorf("the code reads %q", got)
 	}
-	if !regexp.MustCompile(`\nScan it with PiRC's app, or paste the link into it; valid until \d\d:\d\d \S+\.\n$`).MatchString(info.String()) {
+	if !regexp.MustCompile(`\nScan it with PiRC's app, or paste the link into it; valid until (\d{4}-\d\d-\d\d )?\d\d:\d\d \S+\.\n$`).MatchString(info.String()) {
 		t.Errorf("stderr ends %q", info.String()[max(0, info.Len()-100):])
 	}
 
@@ -99,7 +99,7 @@ func TestAddWithURL(t *testing.T) {
 	if !regexp.MustCompile(`^/pirc enrol wss://other\.example [A-Za-z0-9_-]{22}\n$`).MatchString(out.String()) {
 		t.Errorf("stdout %q", out.String())
 	}
-	if !regexp.MustCompile(`^Run it in pi on that computer; valid until \d\d:\d\d \S+\.\n$`).MatchString(info.String()) {
+	if !regexp.MustCompile(`^Run it in pi on that computer; valid until (\d{4}-\d\d-\d\d )?\d\d:\d\d \S+\.\n$`).MatchString(info.String()) {
 		t.Errorf("stderr %q", info.String())
 	}
 }
